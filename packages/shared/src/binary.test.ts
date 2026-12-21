@@ -21,7 +21,7 @@ describe("ByteWriter / ByteReader", () => {
 
 describe("paquet d'input stickman", () => {
   it("fait l'aller-retour et reste compact", () => {
-    const input = { seq: 513, tick: 123_456, buttons: Btn.Left | Btn.Jump | Btn.Punch, aim: 1.2345 };
+    const input = { seq: 513, tick: 123_456, buttons: Btn.Left | Btn.Jump | Btn.Attack, aim: 1.2345 };
     const bytes = encodeStickInput(input);
     expect(bytes.length).toBeLessThanOrEqual(10);
     const out = decodeStickInput(bytes);

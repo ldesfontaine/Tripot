@@ -7,3 +7,4 @@ export * from "./lag.js";
 export * from "./games/monoflop/index.js";
 export * from "./games/types.js";
 export { GAME_DEFS, type GameDef } from "./games/registry.js";
+export * from "./games/thestick/index.js";

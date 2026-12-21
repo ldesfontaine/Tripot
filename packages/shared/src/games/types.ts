@@ -58,6 +58,24 @@ export interface GameEngine<S = unknown, M = unknown, E = unknown> {
   isOver(state: S): boolean;
 }
 
+/**
+ * Moteur temps réel (pas fixe). L'état est mutable pour tenir 60 Hz sans copies ; il vit en
+ * mémoire uniquement (un match interrompu par un redémarrage repart au salon).
+ */
+export interface RealtimeEngine<H = unknown> {
+  tickRate: number;
+  create(players: GamePlayer[], settings: never, ctx: GameCtx): H;
+  /** Paquet binaire d'un joueur. false = invalide (sanction côté serveur). */
+  input(h: H, playerId: string, data: Uint8Array): boolean;
+  /** Avance d'un tick. viewChanged = la vue JSON (scores, fin) doit être rediffusée. */
+  step(h: H): { viewChanged: boolean };
+  /** Paquet binaire à envoyer à ce joueur pour ce tick (null = rien). */
+  snapshotFor(h: H, playerId: string): Uint8Array | null;
+  view(h: H, playerId: string): unknown;
+  forfeit?(h: H, playerId: string): void;
+  isOver(h: H): boolean;
+}
+
 export interface GameDefinition<Id extends string = string, Settings extends z.ZodType = z.ZodType> {
   meta: GameMeta<Id>;
   /** Schéma strict des paramètres de partie, avec valeurs par défaut. */
@@ -65,6 +83,10 @@ export interface GameDefinition<Id extends string = string, Settings extends z.Z
   fields: SettingField[];
   /** Absent tant que le jeu n'est pas jouable (le salon lance alors l'écran d'attente). */
   engine?: GameEngine<any, any, any>;
+  /** Pour un jeu temps réel, à la place de `engine`. */
+  realtime?: RealtimeEngine<any>;
+  /** Vérifie qu'on peut lancer avec ces paramètres et ce nombre de joueurs (message d'erreur sinon). */
+  canStart?(settings: never, players: number): string | null;
 }
 
 /** Aide au typage : conserve l'id littéral du jeu. */

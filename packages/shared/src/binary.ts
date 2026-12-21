@@ -1,6 +1,5 @@
 /*
  * Codec binaire du canal temps réel (TheStick). Little-endian, quantifié.
- * Phase 1 : primitives + paquet d'input. Les snapshots delta arriveront au jalon 3.
  */
 
 export const BinOp = {
@@ -64,6 +63,12 @@ export class ByteWriter {
     return this;
   }
 
+  /** Entier signé (zigzag + LEB128) : petit en valeur absolue = peu d'octets. */
+  svar(v: number): this {
+    const n = Math.max(-0x3fffffff, Math.min(0x3fffffff, Math.round(v)));
+    return this.varuint(n >= 0 ? n * 2 : -n * 2 - 1);
+  }
+
   finish(): Uint8Array {
     return this.buf.slice(0, this.pos);
   }
@@ -115,6 +120,11 @@ export class ByteReader {
     }
   }
 
+  svar(): number {
+    const z = this.varuint();
+    return z % 2 === 0 ? z / 2 : -(z + 1) / 2;
+  }
+
   get remaining(): number {
     return this.buf.byteLength - this.pos;
   }
@@ -129,16 +139,18 @@ export function dequantizeAngle(q: number): number {
   return (q / 32767) * Math.PI;
 }
 
-/** Bits des boutons d'input. */
+/** Bits des boutons d'input (TheStick). */
 export const Btn = {
   Left: 1 << 0,
   Right: 1 << 1,
   Jump: 1 << 2,
   Down: 1 << 3,
-  Punch: 1 << 4,
-  Kick: 1 << 5,
-  Grab: 1 << 6,
-  Use: 1 << 7,
+  /** Frapper (ou charger l'arc tant qu'on le tient). */
+  Attack: 1 << 4,
+  /** Viser vers le haut (frappe haute). */
+  Up: 1 << 5,
+  /** Ramasser / lancer l'objet tenu. */
+  Use: 1 << 6,
 } as const;
 
 export interface StickInput {

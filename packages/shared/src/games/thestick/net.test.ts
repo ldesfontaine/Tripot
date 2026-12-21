@@ -1,0 +1,203 @@
+import { describe, expect, it } from "vitest";
+import { Btn } from "../../binary.js";
+import { BrClient, BrHost, SNAPSHOT_EVERY, TICK_MS, decodeInputPacket, decodeSnapshot, encodeInputPacket, encodeSnapshot, quantize, type QF } from "./net.js";
+import { MAX_REWIND_TICKS, createWorld } from "./sim.js";
+
+const PLAYERS = [
+  { id: "a", name: "Ana", color: 1 },
+  { id: "b", name: "Bob", color: 2 },
+];
+const SETTINGS = { mode: "ffa" as const, lives: 3, roundSec: 180, items: false, arena: "toits" };
+
+describe("codec : inputs", () => {
+  it("fait l'aller-retour d'un paquet d'inputs redondant", () => {
+    const pkt = { ackSnap: 42, viewTick: 1234, inputs: [1, 2, 3, 4].map((seq) => ({ seq, buttons: Btn.Right | Btn.Attack })) };
+    const bytes = encodeInputPacket(pkt);
+    expect(bytes.length).toBeLessThanOrEqual(20);
+    expect(decodeInputPacket(bytes)).toEqual(pkt);
+  });
+
+  it("rejette les paquets corrompus", () => {
+    const good = encodeInputPacket({ ackSnap: 1, viewTick: 1, inputs: [{ seq: 1, buttons: 0 }] });
+    expect(decodeInputPacket(good.slice(0, -1))).toBeNull();
+    expect(decodeInputPacket(new Uint8Array([1, 0, 0, 0, 0]))).toBeNull(); // 0 input
+    expect(decodeInputPacket(new Uint8Array([9]))).toBeNull();
+  });
+});
+
+describe("codec : snapshots delta", () => {
+  const w = createWorld(PLAYERS, SETTINGS, 1);
+  const full = (fighters: QF[], id: number, baseId = 0xffff) => ({ id, baseId, tick: 10, ackSeq: 7, ticksLeft: 100, winner: -1, fighters, items: [], events: [] });
+
+  it("encode un état complet, puis seulement ce qui change", () => {
+    const base = w.fighters.map(quantize);
+    const fullBytes = encodeSnapshot(full(base, 1), null);
+    const moved = base.map((q) => [...q]);
+    moved[0]![0]! += 40; // A a bougé, B non
+    const deltaBytes = encodeSnapshot(full(moved, 2, 1), base);
+    expect(deltaBytes.length).toBeLessThan(fullBytes.length / 2);
+    const store = new Map<number, QF[]>([[1, base]]);
+    const dec = decodeSnapshot(deltaBytes, (id) => store.get(id));
+    expect(dec).not.toBe("nobase");
+    expect((dec as { fighters: QF[] }).fighters).toEqual(moved);
+  });
+
+  it("signale une base inconnue (le client redemande un état complet)", () => {
+    const base = w.fighters.map(quantize);
+    expect(decodeSnapshot(encodeSnapshot(full(base, 3, 2), base), () => undefined)).toBe("nobase");
+  });
+
+  it("transporte objets, projectiles et événements", () => {
+    const base = w.fighters.map(quantize);
+    const bytes = encodeSnapshot(
+      { ...full(base, 4), items: [{ id: 9, kind: 101, sub: 0, x: 812.25, y: 300.5, a: -12 }], events: [{ e: "fire", p: 0, power: 80 }, { e: "boom", x: 10, y: -4 }, { e: "slip", p: 1 }] },
+      null,
+    );
+    const dec = decodeSnapshot(bytes, () => undefined) as Exclude<ReturnType<typeof decodeSnapshot>, "nobase" | null>;
+    expect(dec.items).toEqual([{ id: 9, kind: 101, sub: 0, x: 812.25, y: 300.5, a: -12 }]);
+    expect(dec.events.map((e) => e.e)).toEqual(["fire", "boom", "slip"]);
+  });
+});
+
+/**
+ * Banc réseau virtuel : un serveur, deux clients, latence + gigue par lien (ordre conservé,
+ * comme TCP), horloge simulée. Chaque client envoie ses inputs à 60 Hz et prédit son bonhomme.
+ */
+function bench(oneWayMs: number, jitterMs: number, seed = 1) {
+  let rnd = seed;
+  const random = () => ((rnd = (rnd * 16807) % 2147483647) / 2147483647);
+  const host = new BrHost(PLAYERS, SETTINGS, 7);
+  const clients = [new BrClient(0, "toits"), new BrClient(1, "toits")];
+  type Msg = { at: number; run: () => void };
+  const links: { q: Msg[]; last: number }[] = Array.from({ length: 4 }, () => ({ q: [], last: 0 }));
+  let now = 0;
+  const sendOn = (link: number, run: () => void) => {
+    const l = links[link]!;
+    const at = Math.max(l.last, now + oneWayMs + (random() * 2 - 1) * jitterMs);
+    l.last = at;
+    l.q.push({ at, run });
+  };
+  const buttons = [0, 0];
+  let serverAcc = 0;
+  const step = () => {
+    now += TICK_MS;
+    for (const l of links) while (l.q[0] && l.q[0].at <= now) l.q.shift()!.run();
+    clients.forEach((c, k) => {
+      const pkt = c.tickInput(buttons[k]!, now);
+      sendOn(k, () => host.input(PLAYERS[k]!.id, pkt));
+    });
+    serverAcc += TICK_MS;
+    while (serverAcc >= TICK_MS - 1e-9) {
+      serverAcc -= TICK_MS;
+      host.step();
+      if (host.hasFreshSnapshot) {
+        clients.forEach((c, k) => {
+          const snap = host.snapshotFor(PLAYERS[k]!.id)!;
+          sendOn(2 + k, () => c.onSnapshot(snap, now));
+        });
+      }
+    }
+    clients.forEach((c) => c.decay(TICK_MS));
+  };
+  /** Place les bonshommes sur le toit, entre les deux cheminées (terrain dégagé). */
+  const openGround = () => {
+    host.world.fighters[0]!.x = 620;
+    host.world.fighters[1]!.x = 1000;
+  };
+  return { host, clients, buttons, step, openGround, run: (n: number) => Array.from({ length: n }, step), now: () => now };
+}
+
+describe("netcode : prédiction, réconciliation, interpolation (150 ms de RTT, gigue 20 ms)", () => {
+  it("le bonhomme local réagit à l'image même où l'on appuie, avant tout retour serveur", () => {
+    const b = bench(75, 20);
+    b.run(150); // atterrissage + horloges calées
+    const me = b.clients[0]!;
+    const x0 = me.local!.x;
+    const server0 = b.host.world.fighters[0]!.x;
+    b.buttons[0] = Btn.Right;
+    b.step();
+    expect(me.local!.x).toBeGreaterThan(x0); // prédit tout de suite
+    expect(b.host.world.fighters[0]!.x).toBe(server0); // le serveur n'a encore rien reçu
+  });
+
+  it("converge vers l'état serveur une fois l'action finie (erreur < 1 px)", () => {
+    const b = bench(75, 20);
+    b.openGround();
+    b.run(150);
+    b.buttons[0] = Btn.Right;
+    b.run(30);
+    b.buttons[0] = Btn.Jump | Btn.Left;
+    b.run(12);
+    b.buttons[0] = 0;
+    b.run(90);
+    const me = b.clients[0]!;
+    const srv = b.host.world.fighters[0]!;
+    expect(Math.abs(me.local!.x - srv.x)).toBeLessThan(1);
+    expect(Math.abs(me.local!.y - srv.y)).toBeLessThan(1);
+    // Les corrections de prédiction restent petites malgré la gigue.
+    expect(Math.max(...me.corrections.slice(10))).toBeLessThan(40);
+  });
+
+  it("interpole l'adversaire sans saut en arrière ni téléportation", () => {
+    const b = bench(75, 20, 3);
+    b.openGround();
+    b.run(150);
+    b.buttons[0] = Btn.Right;
+    const seen: number[] = [];
+    for (let k = 0; k < 120; k++) {
+      b.step();
+      const r = b.clients[1]!.render(b.now())!;
+      seen.push(r.fighters[0]!.x);
+    }
+    const moving = seen.slice(30);
+    for (let k = 1; k < moving.length; k++) {
+      expect(moving[k]!).toBeGreaterThanOrEqual(moving[k - 1]! - 0.01); // jamais en arrière
+      expect(moving[k]! - moving[k - 1]!).toBeLessThan(430 * (TICK_MS / 1000) * 2.5); // pas de saut
+    }
+    expect(moving.at(-1)! - moving[0]!).toBeGreaterThan(200);
+  });
+
+  it("affiche l'adversaire dans le passé d'un tampon adapté à la gigue", () => {
+    const calm = bench(75, 0);
+    const shaky = bench(75, 40);
+    calm.run(300);
+    shaky.run(300);
+    expect(calm.clients[1]!.interpTicks()).toBeGreaterThanOrEqual(SNAPSHOT_EVERY * 2);
+    expect(shaky.clients[1]!.interpTicks()).toBeGreaterThan(calm.clients[1]!.interpTicks());
+  });
+
+  it("transmet au serveur le tick vu à l'écran, borné pour la compensation de latence", () => {
+    const b = bench(150, 20); // 300 ms de RTT
+    b.run(240);
+    const f = b.host.world.fighters[0]!;
+    const back = b.host.world.tick - f.viewTick;
+    expect(back).toBeGreaterThan(MAX_REWIND_TICKS); // le client voit plus de 250 ms en arrière…
+    expect(back).toBeLessThanOrEqual(60); // … mais le serveur borne ce qu'il accepte
+  });
+
+  it("supporte les inputs redondants et dupliqués sans en jouer deux fois", () => {
+    const host = new BrHost(PLAYERS, SETTINGS, 7);
+    const pkt = encodeInputPacket({ ackSnap: 0xffff, viewTick: 0, inputs: [1, 2, 3].map((seq) => ({ seq, buttons: Btn.Right })) });
+    host.input("a", pkt);
+    host.input("a", pkt);
+    for (let k = 0; k < 5; k++) host.step();
+    expect(host.world.fighters[0]!.lastSeq).toBe(3);
+    expect(host.input("a", new Uint8Array([1, 2]))).toBe(false);
+    expect(host.input("inconnu", pkt)).toBe(false);
+  });
+
+  it("envoie des snapshots delta compacts : moins de 60 octets par snapshot en jeu", () => {
+    const b = bench(75, 20);
+    b.openGround();
+    b.run(150);
+    b.buttons[0] = Btn.Right;
+    b.buttons[1] = Btn.Left;
+    const sizes: number[] = [];
+    for (let k = 0; k < 60; k++) {
+      b.step();
+      if (b.host.hasFreshSnapshot) sizes.push(b.host.snapshotFor("a")!.length);
+    }
+    const avg = sizes.reduce((a, s) => a + s, 0) / sizes.length;
+    expect(avg).toBeLessThan(60);
+  });
+});
