@@ -49,6 +49,7 @@ interface Conn {
   ip: string;
   session: Session | null;
   bucket: TokenBucket;
+  binBucket: TokenBucket;
   strikes: number;
   alive: boolean;
   inLag: LagQueue;
@@ -146,9 +147,45 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, l
 
   /** Chaque joueur reçoit sa propre vue (le moteur y retire les informations cachées). */
   function sendGame(c: Conn, room: Room, events: unknown[]): void {
-    const engine = getGame(room.game).engine;
+    const def = getGame(room.game);
+    const engine = def.engine ?? def.realtime;
     if (room.state === null || !engine || !c.session) return;
     send(c, { t: "game", seq: room.seq, state: engine.view(room.state, c.session.id), events });
+  }
+
+  function sendBinary(c: Conn, data: Uint8Array): void {
+    c.outLag.push(() => {
+      if (c.ws.readyState !== WebSocket.OPEN) return;
+      if (c.ws.bufferedAmount > MAX_BUFFERED) {
+        c.ws.terminate();
+        return;
+      }
+      c.ws.send(data);
+    });
+  }
+
+  /** Boucle temps réel : pas fixe de 60 Hz, snapshots binaires à chaque joueur et observateur. */
+  let rtLast = performance.now();
+  let rtAcc = 0;
+  function realtimeLoop(): void {
+    const now = performance.now();
+    rtAcc = Math.min(rtAcc + (now - rtLast), 100);
+    rtLast = now;
+    while (rtAcc >= 1000 / 60) {
+      rtAcc -= 1000 / 60;
+      for (const room of lobby.realtimeRooms()) {
+        const rt = getGame(room.game).realtime!;
+        if (rt.isOver(room.state)) continue;
+        const { viewChanged } = rt.step(room.state);
+        for (const id of [...room.players, ...room.spectators]) {
+          const c = connBySession.get(id);
+          if (!c) continue;
+          const snap = rt.snapshotFor(room.state, id);
+          if (snap) sendBinary(c, snap);
+          if (viewChanged) sendGame(c, room, []);
+        }
+      }
+    }
   }
 
   const lobby = new Lobby(
@@ -287,8 +324,18 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, l
 
   function onMessage(c: Conn, data: RawData, isBinary: boolean): void {
     if (c.closing) return;
+    if (isBinary) {
+      // Canal temps réel : ~60 paquets/s attendus, seau dédié.
+      if (!c.session) return bye(c, "unauthorized");
+      if (!c.binBucket.take()) return strike(c, "rate_limited");
+      const room = c.session.roomCode ? lobby.rooms.get(c.session.roomCode) : undefined;
+      const rt = room ? getGame(room.game).realtime : undefined;
+      if (!room || !rt || room.state === null || room.paused || !room.players.includes(c.session.id)) return;
+      const buf = Array.isArray(data) ? Buffer.concat(data) : Buffer.from(data as ArrayBuffer);
+      if (!rt.input(room.state, c.session.id, new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength))) strike(c, "bad_message");
+      return;
+    }
     if (!c.bucket.take()) return strike(c, "rate_limited");
-    if (isBinary) return c.session ? strike(c, "bad_message") : bye(c, "unauthorized");
 
     const parsed = parseClientMessage(data.toString());
     if (!parsed.ok) {
@@ -334,6 +381,7 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, l
       ip,
       session: null,
       bucket: new TokenBucket(30, 15),
+      binBucket: new TokenBucket(240, 150),
       strikes: 0,
       alive: true,
       inLag: new LagQueue({ ...config.lag }),
@@ -390,6 +438,7 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, l
     }
   }, 5_000);
   const gameClock = setInterval(() => lobby.tickGames(), 250);
+  const rtClock = setInterval(realtimeLoop, 4);
   const saver = setInterval(persist, 1_000);
 
   return {
@@ -404,6 +453,7 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, l
       clearInterval(heartbeat);
       clearInterval(housekeeping);
       clearInterval(gameClock);
+      clearInterval(rtClock);
       if (adminTimer) clearTimeout(adminTimer);
       clearInterval(saver);
       persist();

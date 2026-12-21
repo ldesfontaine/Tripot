@@ -363,11 +363,14 @@ export class Lobby {
         if (room.phase !== "lobby") return r("room_started");
         const everyoneReady = room.players.every((id) => id === room.hostId || room.ready.has(id));
         if (room.players.length < GAMES[room.game].minPlayers || !everyoneReady) return r("not_ready");
+        const def = getGame(room.game);
+        const refusal = def.canStart?.(room.settings as never, room.players.length);
+        if (refusal) return r("not_ready", refusal);
         room.phase = "playing";
         room.state = null;
         room.paused = false;
         room.departed.clear();
-        const engine = getGame(room.game).engine;
+        const engine = def.engine ?? def.realtime;
         if (engine) {
           const players = room.players.map((id) => ({
             id,
@@ -456,6 +459,8 @@ export class Lobby {
       return null;
     }
     // Quitter une partie en cours : selon l'option du salon, tour automatique ou faillite.
+    const rt = getGame(room.game).realtime;
+    if (room.state !== null && rt && !rt.isOver(room.state)) rt.forfeit?.(room.state, s.id);
     const engine = getGame(room.game).engine;
     if (room.state !== null && engine && !engine.isOver(room.state)) {
       const mode = (room.settings as { leaveMode?: string }).leaveMode;
@@ -653,7 +658,7 @@ export class Lobby {
         lastActionId: s.lastActionId,
         recentAcks: [...s.recentAcks.entries()],
       })),
-      rooms: [...this.rooms.values()].map((r) => ({
+      rooms: [...this.rooms.values()].map((r) => this.persistable(r)).map((r) => ({
         code: r.code,
         salon: r.salon,
         game: r.game,
@@ -673,6 +678,17 @@ export class Lobby {
         chat: r.chat,
       })),
     };
+  }
+
+  /** Un match temps réel vit en mémoire seulement : sauvegardé, le salon repart en attente. */
+  private persistable(r: Room): Room {
+    if (!getGame(r.game).realtime || r.state === null) return r;
+    return { ...r, state: null, phase: "lobby", paused: false };
+  }
+
+  /** Salons dont le match temps réel doit avancer. */
+  realtimeRooms(): Room[] {
+    return [...this.rooms.values()].filter((r) => r.state !== null && r.phase === "playing" && !r.paused && getGame(r.game).realtime);
   }
 
   /** Restaure après redémarrage : tout le monde est « déconnecté » et peut reprendre sa place. */

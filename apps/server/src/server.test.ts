@@ -38,7 +38,8 @@ class Peer {
 
   constructor(origin = `http://127.0.0.1:${port}`) {
     this.ws = new WebSocket(`ws://127.0.0.1:${port}/ws`, { headers: { Origin: origin } });
-    this.ws.on("message", (d) => {
+    this.ws.on("message", (d, bin) => {
+      if (bin) return;
       this.inbox.push(JSON.parse(d.toString()) as ServerMessage);
       this.waiters.splice(0).forEach((w) => w());
     });
@@ -152,11 +153,11 @@ describe("serveur WebSocket", () => {
     expect(await a.closed).toBe(4003);
   });
 
-  it("refuse les messages binaires sur le canal de contrôle", async () => {
+  it("ignore le binaire hors d'un match temps réel, et coupe un client qui en abuse", async () => {
     const a = new Peer();
     await a.hello("Bin");
-    a.ws.send(Buffer.from([1, 2, 3]));
-    expect(await a.next("error")).toEqual({ t: "error", code: "bad_message" });
+    for (let k = 0; k < 400; k++) a.ws.send(Buffer.from([1, 2, 3]));
+    expect(await a.next("error", (m) => m.code === "rate_limited")).toBeTruthy();
     a.ws.close();
   });
 
@@ -274,5 +275,54 @@ describe("serveur WebSocket", () => {
     expect(readFileSync(join(dir, "audit.log"), "utf8")).toContain("admin.kick");
     a.ws.close();
     g.ws.close();
+  });
+
+  it("joue un match TheStick : inputs binaires en entrée, snapshots delta en sortie", async () => {
+    const { encodeInputPacket, decodeSnapshot, Btn } = await import("@tripot/shared");
+    const a = new Peer();
+    await a.hello("Ana");
+    a.send({ t: "room.create", id: 1, game: "thestick" });
+    const { room } = await a.next("room", (m) => m.room !== null);
+    const b = new Peer();
+    await b.hello("Bob", undefined, { salon: room!.salon });
+    b.send({ t: "room.ready", id: 1, ready: true });
+    await b.next("ack");
+    a.send({ t: "room.start", id: 2 });
+    await a.next("game");
+    const snaps: Uint8Array[] = [];
+    a.ws.on("message", (d, bin) => bin && snaps.push(new Uint8Array(d as Buffer)));
+    let seq = 0;
+    for (let k = 0; k < 60; k++) {
+      seq++;
+      a.ws.send(encodeInputPacket({ ackSnap: 0xffff, viewTick: 0, inputs: [{ seq, buttons: k > 20 ? Btn.Right : 0 }] }));
+      await new Promise((r) => setTimeout(r, 16));
+    }
+    await new Promise((r) => setTimeout(r, 200));
+    expect(snaps.length).toBeGreaterThan(20);
+    const first = decodeSnapshot(snaps[0]!, () => undefined);
+    const last = decodeSnapshot(snaps.at(-1)!, () => undefined);
+    expect(first && first !== "nobase" && last && last !== "nobase").toBe(true);
+    const x0 = (first as { fighters: number[][] }).fighters[0]![0]!;
+    const x1 = (last as { fighters: number[][] }).fighters[0]![0]!;
+    expect(x1).toBeGreaterThan(x0);
+    expect((last as { ackSeq: number }).ackSeq).toBeGreaterThan(40);
+    a.ws.close();
+    b.ws.close();
+  });
+
+  it("refuse de lancer un 2 contre 2 à deux joueurs", async () => {
+    const a = new Peer();
+    await a.hello("Ana");
+    a.send({ t: "room.create", id: 1, game: "thestick" });
+    const { room } = await a.next("room", (m) => m.room !== null);
+    a.send({ t: "room.settings", id: 2, settings: { mode: "teams" } });
+    const b = new Peer();
+    await b.hello("Bob", undefined, { salon: room!.salon });
+    b.send({ t: "room.ready", id: 1, ready: true });
+    await b.next("ack");
+    a.send({ t: "room.start", id: 3 });
+    expect(await a.next("ack", (m) => m.id === 3)).toMatchObject({ ok: false, code: "not_ready", msg: expect.stringMatching(/2 contre 2/) });
+    a.ws.close();
+    b.ws.close();
   });
 });
