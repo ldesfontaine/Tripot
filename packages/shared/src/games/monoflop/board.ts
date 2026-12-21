@@ -1,5 +1,5 @@
 /*
- * Plateau de Cadastre : ville imaginaire de Bourg-les-Bizarres. Noms, prix et textes originaux.
+ * Plateau de MonoFlop : ville imaginaire de Bourg-les-Bizarres. Noms, prix et textes originaux.
  * Les prix et loyers sont calculés par formule (pas de table recopiée d'un jeu existant).
  */
 
@@ -12,9 +12,11 @@ export interface Tile {
   /** Quartier (0-7) pour les rues. */
   group?: number;
   price?: number;
-  /** Loyers : [nu, 1-4 cabanes, tour]. */
+  /** Loyers par niveau : [nu, 1..n-1 maisons, hôtel]. Le dernier niveau est l'« hôtel ». */
   rents?: number[];
   houseCost?: number;
+  /** Coût de chaque niveau (index = niveau atteint), si différent de houseCost. */
+  levelCosts?: number[];
   tax?: number;
 }
 
@@ -32,7 +34,7 @@ export const QUARTIERS = [
 const round10 = (n: number) => Math.round(n / 10) * 10;
 const RENT_MULT = [1, 5, 15, 40, 55, 70];
 
-function street(i: number, group: number, name: string): Tile {
+export function street(i: number, group: number, name: string): Tile {
   const price = round10(50 + 9 * i);
   const base = Math.max(4, Math.round(price * 0.08));
   return {
@@ -46,7 +48,7 @@ function street(i: number, group: number, name: string): Tile {
   };
 }
 
-const T = (i: number, kind: TileKind, name: string, extra: Partial<Tile> = {}): Tile => ({ i, kind, name, ...extra });
+export const T = (i: number, kind: TileKind, name: string, extra: Partial<Tile> = {}): Tile => ({ i, kind, name, ...extra });
 
 export const CABLE_PRICE = 180;
 export const CABLE_RENTS = [20, 45, 90, 180];
@@ -102,8 +104,10 @@ export const BOARD: Tile[] = [
   street(39, 7, "Colline des Milliardaires Distraits"),
 ];
 
+/** Compatibilité : cases du plateau par défaut. */
 export const BUYABLE = new Set(BOARD.filter((t) => t.price !== undefined).map((t) => t.i));
 
+/* Fonctions du plateau par défaut (Bourg-les-Bizarres). Pour un plateau précis : themes.ts. */
 export function groupTiles(group: number): number[] {
   return BOARD.filter((t) => t.group === group).map((t) => t.i);
 }
@@ -119,4 +123,21 @@ export function mortgageValue(i: number): number {
 /** Levée d'hypothèque : valeur + 10 % d'intérêts. */
 export function unmortgageCost(i: number): number {
   return Math.ceil(mortgageValue(i) * 1.1);
+}
+
+/** Niveau maximal d'une rue (le dernier niveau est l'hôtel). */
+export function maxLevel(t: Tile): number {
+  return (t.rents?.length ?? 6) - 1;
+}
+
+/** Coût pour atteindre le niveau `level` (1 = première maison). */
+export function levelCost(t: Tile, level: number): number {
+  return t.levelCosts?.[level] ?? t.houseCost ?? 0;
+}
+
+/** Valeur cumulée des constructions jusqu'au niveau `houses`. */
+export function buildingsValue(t: Tile, houses: number): number {
+  let v = 0;
+  for (let k = 1; k <= houses; k++) v += levelCost(t, k);
+  return v;
 }

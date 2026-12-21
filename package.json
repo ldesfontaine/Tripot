@@ -15,7 +15,7 @@
     "test:watch": "vitest",
     "typecheck": "pnpm -r typecheck",
     "invite": "pnpm --filter @tripot/server invite",
-    "e2e": "node scripts/e2e-cadastre.mjs"
+    "e2e": "node scripts/e2e-monoflop.mjs"
   },
   "devDependencies": {
     "@types/node": "^20.19.0",

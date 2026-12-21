@@ -22,7 +22,7 @@ describe("Lobby", () => {
   it("crée un salon dont le créateur est hôte", () => {
     const { lobby, mk, act } = setup();
     const a = mk("Ana");
-    expect(act(a, { t: "room.create", game: "cadastre" })).toBeNull();
+    expect(act(a, { t: "room.create", game: "monoflop" })).toBeNull();
     const room = lobby.rooms.get(a.roomCode!)!;
     expect(room.hostId).toBe(a.id);
     expect(lobby.view(room).players[0]).toMatchObject({ name: "Ana", host: true });
@@ -32,7 +32,7 @@ describe("Lobby", () => {
     const { mk, act } = setup();
     const a = mk("Ana");
     const b = mk("Bob");
-    act(a, { t: "room.create", game: "cadastre" });
+    act(a, { t: "room.create", game: "monoflop" });
     expect(act(b, { t: "room.join", code: "ZZZZZ" })).toBe("room_not_found");
     expect(act(b, { t: "room.join", code: a.roomCode!.toLowerCase() })).toBeNull();
     expect(b.roomCode).toBe(a.roomCode);
@@ -42,17 +42,17 @@ describe("Lobby", () => {
     const { mk, act } = setup();
     const a = mk("Ana");
     const b = mk("Bob");
-    act(a, { t: "room.create", game: "cadastre" });
+    act(a, { t: "room.create", game: "monoflop" });
     act(b, { t: "room.join", code: a.roomCode! });
     expect(act(b, { t: "room.settings", settings: { startingCash: 2000 } })).toBe("not_host");
-    expect(act(b, { t: "room.game", game: "batons-rompus" })).toBe("not_host");
+    expect(act(b, { t: "room.game", game: "thestick" })).toBe("not_host");
     expect(act(b, { t: "room.start" })).toBe("not_host");
   });
 
   it("valide les paramètres côté serveur", () => {
     const { lobby, mk, act } = setup();
     const a = mk("Ana");
-    act(a, { t: "room.create", game: "cadastre" });
+    act(a, { t: "room.create", game: "monoflop" });
     expect(act(a, { t: "room.settings", settings: { startingCash: 99_999_999 } })).toBe("settings_invalid");
     expect(act(a, { t: "room.settings", settings: { hack: true } })).toBe("settings_invalid");
     expect(act(a, { t: "room.settings", settings: { startingCash: 2500 } })).toBeNull();
@@ -63,7 +63,7 @@ describe("Lobby", () => {
     const { lobby, mk, act } = setup();
     const a = mk("Ana");
     const b = mk("Bob");
-    act(a, { t: "room.create", game: "cadastre" });
+    act(a, { t: "room.create", game: "monoflop" });
     expect(act(a, { t: "room.start" })).toBe("not_ready");
     act(b, { t: "room.join", code: a.roomCode! });
     expect(act(a, { t: "room.start" })).toBe("not_ready");
@@ -78,7 +78,7 @@ describe("Lobby", () => {
     const { lobby, mk, act } = setup();
     const a = mk("Ana");
     const b = mk("Bob");
-    act(a, { t: "room.create", game: "cadastre" });
+    act(a, { t: "room.create", game: "monoflop" });
     act(b, { t: "room.join", code: a.roomCode! });
     act(b, { t: "room.ready", ready: true });
     act(a, { t: "room.settings", settings: { auctions: false } });
@@ -88,7 +88,7 @@ describe("Lobby", () => {
   it("refuse un salon plein", () => {
     const { mk, act } = setup();
     const a = mk("Ana");
-    act(a, { t: "room.create", game: "cadastre" });
+    act(a, { t: "room.create", game: "monoflop" });
     act(a, { t: "room.settings", settings: { maxPlayers: 2 } });
     expect(act(mk("Bob"), { t: "room.join", code: a.roomCode! })).toBeNull();
     expect(act(mk("Cy"), { t: "room.join", code: a.roomCode! })).toBe("room_full");
@@ -98,7 +98,7 @@ describe("Lobby", () => {
     const { lobby, mk, act, left } = setup();
     const a = mk("Ana");
     const b = mk("Bob");
-    act(a, { t: "room.create", game: "cadastre" });
+    act(a, { t: "room.create", game: "monoflop" });
     const code = a.roomCode!;
     act(b, { t: "room.join", code });
     act(a, { t: "room.leave" });
@@ -111,21 +111,21 @@ describe("Lobby", () => {
   it("est idempotent : une action renvoyée n'est pas rejouée et garde son résultat", () => {
     const { lobby, mk } = setup();
     const a = mk("Ana");
-    expect(lobby.apply(a, { t: "room.create", id: 1, game: "cadastre" })?.code ?? null).toBeNull();
+    expect(lobby.apply(a, { t: "room.create", id: 1, game: "monoflop" })?.code ?? null).toBeNull();
     const code = a.roomCode;
     // Renvoi après reconnexion : même id → même résultat, aucun second salon.
-    expect(lobby.apply(a, { t: "room.create", id: 1, game: "cadastre" })?.code ?? null).toBeNull();
+    expect(lobby.apply(a, { t: "room.create", id: 1, game: "monoflop" })?.code ?? null).toBeNull();
     expect(lobby.rooms.size).toBe(1);
     expect(a.roomCode).toBe(code);
     expect(lobby.apply(a, { t: "room.start", id: 2 })?.code ?? null).toBe("not_ready");
     expect(lobby.apply(a, { t: "room.start", id: 2 })?.code ?? null).toBe("not_ready");
-    expect(lobby.apply(a, { t: "room.create", id: 3, game: "cadastre" })?.code ?? null).toBe("already_in_room");
+    expect(lobby.apply(a, { t: "room.create", id: 3, game: "monoflop" })?.code ?? null).toBe("already_in_room");
   });
 
   it("limite le nombre de salons", () => {
     const { mk, act } = setup();
-    for (let i = 0; i < 3; i++) expect(act(mk(`P${i}`), { t: "room.create", game: "cadastre" })).toBeNull();
-    expect(act(mk("Trop"), { t: "room.create", game: "cadastre" })).toBe("server_full");
+    for (let i = 0; i < 3; i++) expect(act(mk(`P${i}`), { t: "room.create", game: "monoflop" })).toBeNull();
+    expect(act(mk("Trop"), { t: "room.create", game: "monoflop" })).toBe("server_full");
   });
 
   it("reprend une session uniquement avec la même invitation", () => {
@@ -142,7 +142,7 @@ describe("Lobby", () => {
     const { lobby, mk, act } = setup(() => t);
     const a = mk("Ana");
     const b = mk("Bob");
-    act(a, { t: "room.create", game: "cadastre" });
+    act(a, { t: "room.create", game: "monoflop" });
     const code = a.roomCode!;
     act(b, { t: "room.join", code });
     lobby.setConnected(a, false);
@@ -160,7 +160,7 @@ describe("Lobby", () => {
   it("incrémente la révision à chaque changement diffusé", () => {
     const { lobby, mk, act, changed } = setup();
     const a = mk("Ana");
-    act(a, { t: "room.create", game: "cadastre" });
+    act(a, { t: "room.create", game: "monoflop" });
     const room = lobby.rooms.get(a.roomCode!)!;
     const rev = room.rev;
     act(a, { t: "room.settings", settings: { auctions: false } });
@@ -171,19 +171,19 @@ describe("Lobby", () => {
   it("n'attribue jamais deux fois la même couleur dans un salon", () => {
     const { lobby, mk, act } = setup();
     const a = mk("Ana");
-    act(a, { t: "room.create", game: "cadastre" });
+    act(a, { t: "room.create", game: "monoflop" });
     for (let i = 0; i < 5; i++) act(mk(`P${i}`), { t: "room.join", code: a.roomCode! });
     const colors = lobby.view(lobby.rooms.get(a.roomCode!)!).players.map((p) => p.color);
     expect(new Set(colors).size).toBe(colors.length);
   });
 });
 
-describe("Lobby : parties de Cadastre", () => {
+describe("Lobby : parties de MonoFlop", () => {
   const started = () => {
     const ctx = setup();
     const a = ctx.mk("Ana");
     const b = ctx.mk("Bob");
-    ctx.act(a, { t: "room.create", game: "cadastre" });
+    ctx.act(a, { t: "room.create", game: "monoflop" });
     ctx.act(b, { t: "room.join", code: a.roomCode! });
     ctx.act(b, { t: "room.ready", ready: true });
     expect(ctx.act(a, { t: "room.start" })).toBeNull();
@@ -220,7 +220,7 @@ describe("Lobby : parties de Cadastre", () => {
     const ctx = setup(() => t);
     const a = ctx.mk("Ana");
     const b = ctx.mk("Bob");
-    ctx.act(a, { t: "room.create", game: "cadastre" });
+    ctx.act(a, { t: "room.create", game: "monoflop" });
     ctx.act(b, { t: "room.join", code: a.roomCode! });
     ctx.act(b, { t: "room.ready", ready: true });
     ctx.act(a, { t: "room.start" });
@@ -246,7 +246,7 @@ describe("Lobby : parties de Cadastre", () => {
     const ctx = setup(() => t);
     const a = ctx.mk("Ana");
     const b = ctx.mk("Bob");
-    ctx.act(a, { t: "room.create", game: "cadastre" });
+    ctx.act(a, { t: "room.create", game: "monoflop" });
     ctx.act(b, { t: "room.join", code: a.roomCode! });
     ctx.act(b, { t: "room.ready", ready: true });
     ctx.act(a, { t: "room.start" });
@@ -272,9 +272,9 @@ describe("Lobby : parties de Cadastre", () => {
   it("limite un invité de salon à son salon", () => {
     const { lobby, act, mk } = setup();
     const a = mk("Ana");
-    act(a, { t: "room.create", game: "cadastre" });
+    act(a, { t: "room.create", game: "monoflop" });
     const guest = lobby.createSession(salonInviteId(a.roomCode!), "Gus").session;
-    expect(act(guest, { t: "room.create", game: "cadastre" })).toBe("salon_only");
+    expect(act(guest, { t: "room.create", game: "monoflop" })).toBe("salon_only");
     expect(act(guest, { t: "room.join", code: a.roomCode! })).toBeNull();
   });
 });
@@ -284,7 +284,7 @@ describe("Lobby : absents et lien de salon", () => {
     const ctx = setup(now);
     const a = ctx.mk("Ana");
     const b = ctx.mk("Bob");
-    ctx.act(a, { t: "room.create", game: "cadastre" });
+    ctx.act(a, { t: "room.create", game: "monoflop" });
     ctx.act(a, { t: "room.settings", settings: { afkSec: 30 } });
     ctx.act(b, { t: "room.join", code: a.roomCode! });
     ctx.act(b, { t: "room.ready", ready: true });
@@ -335,7 +335,7 @@ describe("Lobby : absents et lien de salon", () => {
   it("régénère le lien du salon (hôte seulement) et révoque l'ancien", () => {
     const { lobby, act, mk } = setup();
     const a = mk("Ana");
-    act(a, { t: "room.create", game: "cadastre" });
+    act(a, { t: "room.create", game: "monoflop" });
     const room = lobby.rooms.get(a.roomCode!)!;
     const old = room.salon;
     const g = lobby.createSession(salonInviteId(room.code), "Gus");

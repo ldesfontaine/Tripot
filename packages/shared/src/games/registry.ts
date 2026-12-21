@@ -1,13 +1,13 @@
 import type { z } from "zod";
-import { batonsRompusGame } from "./batons-rompus/definition.js";
-import { boutDuMoisGame } from "./bout-du-mois/definition.js";
-import { cadastreGame } from "./cadastre/definition.js";
+import { theStickGame } from "./thestick/definition.js";
+import { jourDePaieGame } from "./jour-de-paie/definition.js";
+import { monoflopGame } from "./monoflop/definition.js";
 
 /**
  * Registre des jeux. Ajouter un jeu = créer games/<id>/definition.ts et l'ajouter ici.
  * Rien d'autre à toucher côté serveur (voir docs/ADDING_A_GAME.md).
  */
-export const GAME_DEFS = [cadastreGame, boutDuMoisGame, batonsRompusGame] as const;
+export const GAME_DEFS = [monoflopGame, jourDePaieGame, theStickGame] as const;
 
 export type GameDef = (typeof GAME_DEFS)[number];
 export type GameId = GameDef["meta"]["id"];

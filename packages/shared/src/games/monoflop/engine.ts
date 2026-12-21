@@ -2,28 +2,23 @@ import type { GameCtx, GamePlayer } from "../types.js";
 import {
   AUCTION_EXTEND_MS,
   AUCTION_MS,
-  BOARD,
-  BUYABLE,
-  CABLE_RENTS,
   HOTEL_SUPPLY,
   HOUSE_SUPPLY,
   JAIL_FINE,
   JAIL_INDEX,
-  UTILITY_MULT,
-  groupTiles,
-  mortgageValue,
-  unmortgageCost,
 } from "./board.js";
-import { CARDS, type Deck } from "./cards.js";
-import type { CadastreMove, Offer } from "./moves.js";
+import { buildingsValue, levelCost, maxLevel, type Tile } from "./board.js";
+import type { Deck } from "./cards.js";
+import { groupTilesOf, isBuyable, mortgageOf, theme, unmortgageOf } from "./themes.js";
+import type { MonoFlopMove, Offer } from "./moves.js";
 
 /*
- * Moteur de règles de Cadastre. Fonctions pures : (état, coup, contexte) → nouvel état + événements.
+ * Moteur de règles de MonoFlop. Fonctions pures : (état, coup, contexte) → nouvel état + événements.
  * Aucune E/S, aucun hasard caché : le hasard vient de ctx.rng (crypto côté serveur, graine en test).
  */
 
-import type { CadastreSettings } from "./settings.js";
-export type { CadastreSettings };
+import type { MonoFlopSettings } from "./settings.js";
+export type { MonoFlopSettings };
 
 export interface CPlayer {
   id: string;
@@ -90,7 +85,7 @@ export type CEvent =
 
 export interface CState {
   v: 1;
-  settings: CadastreSettings;
+  settings: MonoFlopSettings;
   players: CPlayer[];
   tiles: Owned[];
   turn: number;
@@ -108,6 +103,8 @@ export interface CState {
   startedAt: number;
   bankruptOrder: string[];
   ended: { winner: string | null; ranking: string[]; reason: "last" | "rounds" | "time" } | null;
+  /** Rue possédée sur laquelle le joueur courant s'est arrêté ce tour (règle « construire en s'arrêtant »). */
+  landedOwn?: number | null;
   /** Derniers événements (journal visible après reconnexion). */
   log: CEvent[];
 }
@@ -132,7 +129,7 @@ function shuffle(n: number, rng: Ctx["rng"]): number[] {
 
 export function createGame(
   players: GamePlayer[],
-  settings: CadastreSettings,
+  settings: MonoFlopSettings,
   ctx: Ctx,
 ): CState {
   // L'ordre de jeu est tiré au sort.
@@ -149,14 +146,14 @@ export function createGame(
       jailCards: [],
       bankrupt: false,
     })),
-    tiles: BOARD.map(() => ({ owner: null, houses: 0, mortgaged: false })),
+    tiles: theme(settings.board).tiles.map(() => ({ owner: null, houses: 0, mortgaged: false })),
     turn: 0,
     round: 1,
     doubles: 0,
     canRollAgain: false,
     dice: null,
     stage: { k: "roll" },
-    decks: { rumeur: shuffle(CARDS.rumeur.length, ctx.rng), arrete: shuffle(CARDS.arrete.length, ctx.rng) },
+    decks: { rumeur: shuffle(theme(settings.board).cards.rumeur.length, ctx.rng), arrete: shuffle(theme(settings.board).cards.arrete.length, ctx.rng) },
     pot: 0,
     houses: HOUSE_SUPPLY,
     hotels: HOTEL_SUPPLY,
@@ -167,6 +164,11 @@ export function createGame(
     ended: null,
     log: [{ e: "turn", p: order[0]!.id, round: 1 }],
   };
+}
+
+/** Cases du plateau de la partie. */
+export function tilesOf(s: { settings: { board?: string } }): Tile[] {
+  return theme(s.settings.board).tiles;
 }
 
 export function toView(s: CState): CView {
@@ -185,35 +187,36 @@ export function current(s: { players: CPlayer[]; turn: number }): CPlayer {
   return s.players[s.turn]!;
 }
 
-export function ownsGroup(s: { tiles: Owned[] }, pid: string, group: number): boolean {
-  return groupTiles(group).every((i) => s.tiles[i]!.owner === pid);
+export function ownsGroup(s: { tiles: Owned[]; settings: { board?: string } }, pid: string, group: number): boolean {
+  return groupTilesOf(s.settings.board, group).every((i) => s.tiles[i]!.owner === pid);
 }
 
 function countOwned(s: CState, pid: string, kind: "cable" | "utility"): number {
-  return BOARD.filter((t) => t.kind === kind && s.tiles[t.i]!.owner === pid).length;
+  return tilesOf(s).filter((t) => t.kind === kind && s.tiles[t.i]!.owner === pid).length;
 }
 
 /** Loyer dû sur une case (0 si hypothéquée ou sans propriétaire). */
 export function rentFor(s: CState, i: number, diceSum: number, opts: { cableDouble?: boolean; utilityMult?: number } = {}): number {
-  const t = BOARD[i]!;
+  const t = tilesOf(s)[i]!;
   const o = s.tiles[i]!;
   if (!o.owner || o.mortgaged) return 0;
   if (t.kind === "street") {
     if (o.houses > 0) return t.rents![o.houses]!;
-    return t.rents![0]! * (ownsGroup(s, o.owner, t.group!) ? 2 : 1);
+    return t.rents![0]! * (s.settings.groupDoubleRent && ownsGroup(s, o.owner, t.group!) ? 2 : 1);
   }
-  if (t.kind === "cable") return CABLE_RENTS[countOwned(s, o.owner, "cable") - 1]! * (opts.cableDouble ? 2 : 1);
-  if (t.kind === "utility") return diceSum * (opts.utilityMult ?? UTILITY_MULT[countOwned(s, o.owner, "utility") - 1]!);
+  const th = theme(s.settings.board);
+  if (t.kind === "cable") return th.cableRents[countOwned(s, o.owner, "cable") - 1]! * (opts.cableDouble ? 2 : 1);
+  if (t.kind === "utility") return diceSum * (opts.utilityMult ?? th.utilityMult[countOwned(s, o.owner, "utility") - 1]!);
   return 0;
 }
 
-export function netWorth(s: { tiles: Owned[] }, pid: string, cash: number): number {
+export function netWorth(s: { tiles: Owned[]; settings: { board?: string } }, pid: string, cash: number): number {
   let total = cash;
   s.tiles.forEach((o, i) => {
     if (o.owner !== pid) return;
-    const t = BOARD[i]!;
-    total += o.mortgaged ? (t.price ?? 0) - mortgageValue(i) : (t.price ?? 0);
-    total += o.houses * (t.houseCost ?? 0);
+    const t = tilesOf(s)[i]!;
+    total += o.mortgaged ? (t.price ?? 0) - mortgageOf(s.settings.board, i) : (t.price ?? 0);
+    total += buildingsValue(t, o.houses);
   });
   return total;
 }
@@ -302,7 +305,7 @@ class Engine {
   }
 
   land(p: CPlayer, opts: { cableDouble?: boolean; utilityCard?: boolean } = {}): void {
-    const t = BOARD[p.pos]!;
+    const t = tilesOf(this.s)[p.pos]!;
     switch (t.kind) {
       case "street":
       case "cable":
@@ -312,7 +315,11 @@ class Engine {
           this.s.stage = { k: "buy", tile: t.i };
           return;
         }
-        if (o.owner === p.id || o.mortgaged) return;
+        if (o.owner === p.id) {
+          if (t.kind === "street") this.s.landedOwn = t.i;
+          return;
+        }
+        if (o.mortgaged) return;
         // Règle maison : pas de loyer pour un propriétaire en Fourrière.
         if (!this.s.settings.jailRent && player(this.s, o.owner)?.inJail) return;
         let sum = this.s.dice ? this.s.dice[0] + this.s.dice[1] : 7;
@@ -355,7 +362,7 @@ class Engine {
     const pile = this.s.decks[deck];
     const idx = pile.shift();
     if (idx === undefined) return; // tous les bons sont sortis et rien d'autre : impossible en pratique
-    const card = CARDS[deck][idx]!;
+    const card = theme(this.s.settings.board).cards[deck][idx]!;
     this.emit({ e: "card", p: p.id, deck, text: card.text });
     if (card.effect.k === "jailCard") p.jailCards.push(deck);
     else pile.push(idx);
@@ -370,7 +377,7 @@ class Engine {
       case "nearest": {
         let i = p.pos;
         do i = (i + 1) % 40;
-        while (BOARD[i]!.kind !== fx.kind);
+        while (tilesOf(this.s)[i]!.kind !== fx.kind);
         this.moveTo(p, i, fx.kind === "cable" ? { cableDouble: true } : { utilityCard: true });
         break;
       }
@@ -395,9 +402,9 @@ class Engine {
       }
       case "repairs": {
         let total = 0;
-        this.s.tiles.forEach((o) => {
-          if (o.owner !== p.id) return;
-          total += o.houses === 5 ? fx.hotel : o.houses * fx.house;
+        this.s.tiles.forEach((o, i) => {
+          if (o.owner !== p.id || o.houses === 0) return;
+          total += o.houses === maxLevel(tilesOf(this.s)[i]!) ? fx.hotel : o.houses * fx.house;
         });
         this.owe(p, [{ to: null, amount: total }], "travaux");
         break;
@@ -487,6 +494,7 @@ class Engine {
     this.s.doubles = 0;
     this.s.canRollAgain = false;
     this.s.dice = null;
+    this.s.landedOwn = null;
     this.s.stage = { k: "roll" };
     const max = this.s.settings.maxRounds;
     if (max > 0 && this.s.round > max) {
@@ -513,9 +521,9 @@ class Engine {
     // Les bâtiments retournent à la banque contre la moitié de leur prix.
     this.s.tiles.forEach((o, i) => {
       if (o.owner !== p.id || o.houses === 0) return;
-      const t = BOARD[i]!;
-      p.cash += Math.floor((t.houseCost! * o.houses) / 2);
-      if (o.houses === 5) this.s.hotels++;
+      const t = tilesOf(this.s)[i]!;
+      p.cash += Math.floor(buildingsValue(t, o.houses) / 2);
+      if (o.houses === maxLevel(t)) this.s.hotels++;
       else this.s.houses += o.houses;
       o.houses = 0;
     });
@@ -531,7 +539,7 @@ class Engine {
     });
     for (const deck of p.jailCards) {
       if (creditor) creditor.jailCards.push(deck);
-      else this.s.decks[deck].push(CARDS[deck].findIndex((c) => c.effect.k === "jailCard"));
+      else this.s.decks[deck].push(theme(this.s.settings.board).cards[deck].findIndex((c) => c.effect.k === "jailCard"));
     }
     p.jailCards = [];
     p.bankrupt = true;
@@ -561,70 +569,79 @@ class Engine {
   // --- Gestion des biens -----------------------------------------------------
 
   build(p: CPlayer, i: number): string | null {
-    const t = BOARD[i]!;
+    const t = tilesOf(this.s)[i]!;
     const o = this.s.tiles[i]!;
     if (t.kind !== "street") return "On ne construit que sur les rues.";
     if (o.owner !== p.id) return "Cette rue n'est pas à toi.";
-    const group = groupTiles(t.group!);
-    if (!ownsGroup(this.s, p.id, t.group!)) return "Il faut posséder tout le quartier.";
-    if (group.some((g) => this.s.tiles[g]!.mortgaged)) return "Une rue du quartier est hypothéquée.";
-    if (o.houses >= 5) return "Déjà une tour ici.";
-    if (this.s.settings.evenBuilding && o.houses > Math.min(...group.map((g) => this.s.tiles[g]!.houses)))
+    const th = theme(this.s.settings.board);
+    const group = groupTilesOf(this.s.settings.board, t.group!);
+    const full = ownsGroup(this.s, p.id, t.group!);
+    // Règle maison : on peut construire sur la rue où l'on vient de s'arrêter, quartier complet ou non.
+    const landed = this.s.settings.buildOnLanding && this.s.landedOwn === i && current(this.s).id === p.id;
+    if (!landed && !(full && this.s.settings.groupBuilding))
+      return this.s.settings.buildOnLanding ? "On construit sur la case où l'on vient de s'arrêter." : "Il faut posséder tout le quartier.";
+    if (o.mortgaged || (full && group.some((g) => this.s.tiles[g]!.mortgaged))) return "Une rue du quartier est hypothéquée.";
+    const top = maxLevel(t);
+    const cost = levelCost(t, o.houses + 1);
+    if (o.houses >= top) return `Déjà un ${th.hotel} ici.`;
+    if (full && this.s.settings.evenBuilding && o.houses > Math.min(...group.map((g) => this.s.tiles[g]!.houses)))
       return "Construction équilibrée : construis d'abord sur les autres rues du quartier.";
-    if (p.cash < t.houseCost!) return "Pas assez d'argent.";
-    if (o.houses === 4) {
-      if (this.s.hotels === 0) return "Plus de tours en réserve.";
+    if (p.cash < cost) return "Pas assez d'argent.";
+    if (o.houses === top - 1) {
+      if (this.s.hotels === 0) return `Plus de ${th.hotel}s en réserve.`;
       this.s.hotels--;
-      this.s.houses += 4;
+      this.s.houses += top - 1;
     } else {
-      if (this.s.houses === 0) return "Plus de cabanes en réserve.";
+      if (this.s.houses === 0) return `Plus de ${th.houses} en réserve.`;
       this.s.houses--;
     }
     o.houses++;
-    this.transfer(p, null, t.houseCost!, "construction");
+    this.transfer(p, null, cost, "construction");
     this.emit({ e: "build", p: p.id, tile: i, houses: o.houses });
     return null;
   }
 
   sell(p: CPlayer, i: number): string | null {
-    const t = BOARD[i]!;
+    const t = tilesOf(this.s)[i]!;
     const o = this.s.tiles[i]!;
     if (o.owner !== p.id) return "Cette rue n'est pas à toi.";
     if (o.houses === 0) return "Rien à vendre ici.";
-    const group = groupTiles(t.group!);
+    const group = groupTilesOf(this.s.settings.board, t.group!);
     if (this.s.settings.evenBuilding && o.houses < Math.max(...group.map((g) => this.s.tiles[g]!.houses)))
       return "Construction équilibrée : vends d'abord sur les rues les plus construites.";
-    if (o.houses === 5) {
-      if (this.s.houses < 4) return "Pas assez de cabanes en réserve pour démonter la tour.";
-      this.s.houses -= 4;
+    const top = maxLevel(t);
+    const refund = Math.floor(levelCost(t, o.houses) / 2);
+    if (o.houses === top) {
+      if (this.s.houses < top - 1) return "Pas assez de maisons en réserve pour démonter l'hôtel.";
+      this.s.houses -= top - 1;
       this.s.hotels++;
     } else {
       this.s.houses++;
     }
     o.houses--;
-    this.transfer(null, p, Math.floor(t.houseCost! / 2), "vente de bâtiment");
+    this.transfer(null, p, refund, "vente de bâtiment");
     this.emit({ e: "sell", p: p.id, tile: i, houses: o.houses });
     return null;
   }
 
   mortgage(p: CPlayer, i: number): string | null {
-    const t = BOARD[i]!;
+    const t = tilesOf(this.s)[i]!;
     const o = this.s.tiles[i]!;
-    if (!BUYABLE.has(i) || o.owner !== p.id) return "Ce bien n'est pas à toi.";
+    if (!isBuyable(this.s.settings.board, i) || o.owner !== p.id) return "Ce bien n'est pas à toi.";
     if (o.mortgaged) return "Déjà hypothéqué.";
-    if (t.group !== undefined && groupTiles(t.group).some((g) => this.s.tiles[g]!.houses > 0))
+    if (t.group !== undefined && groupTilesOf(this.s.settings.board, t.group).some((g) => this.s.tiles[g]!.houses > 0))
       return "Vends d'abord les bâtiments du quartier.";
     o.mortgaged = true;
-    this.transfer(null, p, mortgageValue(i), "hypothèque");
+    this.transfer(null, p, mortgageOf(this.s.settings.board, i), "hypothèque");
     this.emit({ e: "mortgage", p: p.id, tile: i, on: true });
     return null;
   }
 
   unmortgage(p: CPlayer, i: number): string | null {
     const o = this.s.tiles[i]!;
-    if (!BUYABLE.has(i) || o.owner !== p.id) return "Ce bien n'est pas à toi.";
+    if (!isBuyable(this.s.settings.board, i) || o.owner !== p.id) return "Ce bien n'est pas à toi.";
     if (!o.mortgaged) return "Ce bien n'est pas hypothéqué.";
-    const cost = unmortgageCost(i);
+    const cost = unmortgageOf(this.s.settings.board, i);
     if (p.cash < cost) return "Pas assez d'argent.";
     o.mortgaged = false;
     this.transfer(p, null, cost, "levée d'hypothèque");
@@ -639,10 +656,10 @@ class Engine {
     if (owner.jailCards.length < offer.jailCards) return `${owner.name} n'a pas ces bons de sortie.`;
     for (const i of offer.tiles) {
       const o = this.s.tiles[i]!;
-      if (!BUYABLE.has(i) || o.owner !== owner.id) return `${BOARD[i]!.name} n'appartient pas à ${owner.name}.`;
-      const g = BOARD[i]!.group;
-      if (g !== undefined && groupTiles(g).some((x) => this.s.tiles[x]!.houses > 0))
-        return `Il faut d'abord vendre les bâtiments du quartier de ${BOARD[i]!.name}.`;
+      if (!isBuyable(this.s.settings.board, i) || o.owner !== owner.id) return `${tilesOf(this.s)[i]!.name} n'appartient pas à ${owner.name}.`;
+      const g = tilesOf(this.s)[i]!.group;
+      if (g !== undefined && groupTilesOf(this.s.settings.board, g).some((x) => this.s.tiles[x]!.houses > 0))
+        return `Il faut d'abord vendre les bâtiments du quartier de ${tilesOf(this.s)[i]!.name}.`;
     }
     return null;
   }
@@ -669,7 +686,7 @@ class Engine {
     if (err) return err;
     // Biens hypothéqués reçus : 10 % d'intérêts à payer tout de suite.
     const fee = (tiles: number[]) =>
-      tiles.reduce((a, i) => a + (this.s.tiles[i]!.mortgaged ? Math.ceil(mortgageValue(i) * 0.1) : 0), 0);
+      tiles.reduce((a, i) => a + (this.s.tiles[i]!.mortgaged ? Math.ceil(mortgageOf(this.s.settings.board, i) * 0.1) : 0), 0);
     const feeTo = fee(t.give.tiles);
     const feeFrom = fee(t.get.tiles);
     if (p.cash - t.get.cash + t.give.cash < feeTo) return `${p.name} ne pourrait pas payer les intérêts d'hypothèque.`;
@@ -690,7 +707,7 @@ class Engine {
 }
 
 /** Applique un coup. Retourne un nouvel état (l'ancien n'est jamais modifié) ou une erreur lisible. */
-export function applyMove(state: CState, pid: string, move: CadastreMove, ctx: Ctx): MoveResult {
+export function applyMove(state: CState, pid: string, move: MonoFlopMove, ctx: Ctx): MoveResult {
   if (state.ended) return { ok: false, error: "La partie est terminée." };
   const s = structuredClone(state);
   const g = new Engine(s, ctx);
@@ -722,18 +739,27 @@ export function applyMove(state: CState, pid: string, move: CadastreMove, ctx: C
       if (st.k !== "roll" || !p.inJail) return err("Tu n'es pas à la Fourrière.");
       const deck = p.jailCards.shift();
       if (!deck) return err("Tu n'as pas de bon de sortie.");
-      s.decks[deck].push(CARDS[deck].findIndex((c) => c.effect.k === "jailCard"));
+      s.decks[deck].push(theme(s.settings.board).cards[deck].findIndex((c) => c.effect.k === "jailCard"));
       g.release(p, "card");
       break;
     }
     case "buy": {
       if (!mine) return err(NOT_YOUR_TURN);
       if (st.k !== "buy") return err("Rien à acheter.");
-      const price = BOARD[st.tile]!.price!;
+      const tile = tilesOf(s)[st.tile]!;
+      const houses = move.houses ?? 0;
+      if (houses > 0 && (!s.settings.buyWithHouses || tile.kind !== "street")) return err("Achat avec maisons non autorisé ici.");
+      if (houses > s.houses) return err("Plus assez de maisons en réserve.");
+      const price = tile.price! + buildingsValue(tile, houses);
       if (p.cash < price) return err("Pas assez d'argent : hypothèque, vends, ou laisse passer.");
-      g.transfer(p, null, price, "achat");
+      g.transfer(p, null, price, houses ? `achat avec ${houses} maison${houses > 1 ? "s" : ""}` : "achat");
       s.tiles[st.tile]!.owner = p.id;
       g.emit({ e: "buy", p: p.id, tile: st.tile, price });
+      if (houses > 0) {
+        s.tiles[st.tile]!.houses = houses;
+        s.houses -= houses;
+        g.emit({ e: "build", p: p.id, tile: st.tile, houses });
+      }
       s.stage = { k: "done" };
       g.settle();
       break;
@@ -885,7 +911,7 @@ export function autoPlay(s: CState, pid: string, ctx: Ctx): { state: CState; eve
   if (s.ended) return null;
   const p = player(s, pid);
   if (!p || p.bankrupt) return null;
-  const candidates: CadastreMove[] = [];
+  const candidates: MonoFlopMove[] = [];
   const st = s.stage;
   if (st.k === "auction") {
     if (st.active.includes(pid) && st.bidder !== pid) candidates.push({ k: "pass" });

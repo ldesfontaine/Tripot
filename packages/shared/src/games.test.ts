@@ -8,14 +8,14 @@ describe("paramètres de partie", () => {
   });
 
   it("fusionne un patch sur la base et valide les bornes", () => {
-    const base = defaultSettings("cadastre");
-    const r = parseSettings("cadastre", { startingCash: 3000 }, base);
+    const base = defaultSettings("monoflop");
+    const r = parseSettings("monoflop", { startingCash: 3000 }, base);
     expect(r.ok && r.value.startingCash).toBe(3000);
     expect(r.ok && r.value.auctions).toBe(base.auctions);
-    expect(parseSettings("cadastre", { startingCash: 10 }, base).ok).toBe(false);
-    expect(parseSettings("cadastre", { startingCash: 1500.5 }, base).ok).toBe(false);
-    expect(parseSettings("cadastre", { inconnu: 1 }, base).ok).toBe(false);
-    expect(parseSettings("batons-rompus", { arena: "lune" }, defaultSettings("batons-rompus")).ok).toBe(false);
+    expect(parseSettings("monoflop", { startingCash: 10 }, base).ok).toBe(false);
+    expect(parseSettings("monoflop", { startingCash: 1500.5 }, base).ok).toBe(false);
+    expect(parseSettings("monoflop", { inconnu: 1 }, base).ok).toBe(false);
+    expect(parseSettings("thestick", { arena: "lune" }, defaultSettings("thestick")).ok).toBe(false);
   });
 
   it("garde les descripteurs d'UI cohérents avec les schémas", () => {

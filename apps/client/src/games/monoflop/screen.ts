@@ -9,7 +9,7 @@ import {
   netWorth,
   ownsGroup,
   unmortgageCost,
-  type CadastreMove,
+  type MonoFlopMove,
   type CEvent,
   type CPlayer,
   type CView,
@@ -22,14 +22,14 @@ import { clear, h, hex } from "../../ui/dom.js";
 import { BoardView } from "./board.js";
 
 /*
- * Écran de partie Cadastre. Le serveur envoie (état, événements) ; on rejoue les événements
+ * Écran de partie MonoFlop. Le serveur envoie (état, événements) ; on rejoue les événements
  * en animation (dés, pions, pièces, constructions) puis on se cale sur l'état. Pendant
  * l'aller-retour réseau, les dés tournent déjà (lancer optimiste) : la latence ne se voit pas.
  */
 
 const fmt = (n: number) => `${n.toLocaleString("fr-FR")} ¤`;
 
-export class CadastreScreen implements GameScreen {
+export class MonoFlopScreen implements GameScreen {
   readonly el: HTMLElement;
   private board: BoardView | null = null;
   private view: CView | null = null;
@@ -111,7 +111,7 @@ export class CadastreScreen implements GameScreen {
     return this.deps.client.state.playerId;
   }
 
-  private move(m: CadastreMove): void {
+  private move(m: MonoFlopMove): void {
     if (m.k === "roll") this.board?.startShake();
     this.deps.client.act({ t: "game.move", move: m });
     this.renderActions();
@@ -401,7 +401,7 @@ export class CadastreScreen implements GameScreen {
     const mine = cur.id === this.me;
     const st = v.stage;
     const wait = this.busy || this.pendingMove();
-    const btn = (label: string, m: CadastreMove, primary = false, disabled = false) =>
+    const btn = (label: string, m: MonoFlopMove, primary = false, disabled = false) =>
       h("button", { class: `btn${primary ? " primary" : ""}`, attrs: { disabled: disabled || wait }, on: { click: () => this.move(m) } }, label);
 
     if (v.ended) {
@@ -586,7 +586,7 @@ export class CadastreScreen implements GameScreen {
     }
     if (mine) {
       const row = h("div", { class: "row wrap" });
-      const act = (label: string, m: CadastreMove, ok = true) =>
+      const act = (label: string, m: MonoFlopMove, ok = true) =>
         row.append(h("button", { class: "btn small", attrs: { disabled: !ok || this.busy }, on: { click: () => this.move(m) } }, label));
       if (t.kind === "street") {
         const full = ownsGroup(v, owner.id, t.group!);

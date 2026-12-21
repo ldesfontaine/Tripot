@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /*
  * Parcours headless : 3 joueurs (hôte + 2 invités par lien de salon) jouent une partie de
- * Cadastre via l'interface jusqu'à au moins une faillite (et si possible la fin de partie).
+ * MonoFlop via l'interface jusqu'à au moins une faillite (et si possible la fin de partie).
  * Prérequis : `pnpm build`. Navigateur : Chromium de Playwright (CHROMIUM_PATH pour forcer).
  * Usage : pnpm e2e   (captures dans e2e-out/)
  */
@@ -67,7 +67,7 @@ async function newPlayer(name, url) {
 }
 
 try {
-  // 2. L'hôte crée un salon Cadastre et règle une partie courte (peu d'argent, pas de prime).
+  // 2. L'hôte crée un salon MonoFlop et règle une partie courte (peu d'argent, pas de prime).
   const host = await newPlayer("Ana", inviteLink);
   await host.click(".game-card.g0");
   await host.waitForSelector(".salon-link");

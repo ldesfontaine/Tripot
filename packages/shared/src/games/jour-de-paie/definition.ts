@@ -4,10 +4,10 @@ import { defineGame } from "../types.js";
 const int = (min: number, max: number, def: number) => z.number().int().min(min).max(max).default(def);
 
 /** Jalon 0.4 : pas encore de moteur, le salon affiche l'écran d'attente. */
-export const boutDuMoisGame = defineGame({
+export const jourDePaieGame = defineGame({
   meta: {
-    id: "bout-du-mois",
-    name: "Bout du Mois",
+    id: "jour-de-paie",
+    name: "Jour de paie",
     tagline: "Trente jours de factures, de paris et de coups de chance.",
     minPlayers: 2,
     kind: "board",

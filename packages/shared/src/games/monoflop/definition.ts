@@ -1,10 +1,10 @@
 import { defineGame, type GameEngine } from "../types.js";
 import { applyMove, autoPlay, createGame, forfeit, tick, toView, waitingFor, type CEvent, type CState } from "./engine.js";
-import { CadastreMoveSchema, type CadastreMove } from "./moves.js";
-import { CADASTRE_FIELDS, CadastreSettingsSchema } from "./settings.js";
+import { MonoFlopMoveSchema, type MonoFlopMove } from "./moves.js";
+import { MONOFLOP_FIELDS, MonoFlopSettingsSchema } from "./settings.js";
 
-const engine: GameEngine<CState, CadastreMove, CEvent> = {
-  moveSchema: CadastreMoveSchema,
+const engine: GameEngine<CState, MonoFlopMove, CEvent> = {
+  moveSchema: MonoFlopMoveSchema,
   create: (players, settings, ctx) => createGame(players, settings, ctx),
   apply: applyMove,
   view: (s) => toView(s),
@@ -21,15 +21,15 @@ const engine: GameEngine<CState, CadastreMove, CEvent> = {
   isOver: (s) => s.ended !== null,
 };
 
-export const cadastreGame = defineGame({
+export const monoflopGame = defineGame({
   meta: {
-    id: "cadastre",
-    name: "Cadastre",
+    id: "monoflop",
+    name: "MonoFlop",
     tagline: "Achète la ville rue par rue, ruine tes potes.",
     minPlayers: 2,
     kind: "board",
   },
-  settings: CadastreSettingsSchema,
-  fields: CADASTRE_FIELDS,
+  settings: MonoFlopSettingsSchema,
+  fields: MONOFLOP_FIELDS,
   engine,
 });

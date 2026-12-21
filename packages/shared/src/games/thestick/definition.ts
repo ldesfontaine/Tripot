@@ -4,10 +4,10 @@ import { defineGame } from "../types.js";
 const int = (min: number, max: number, def: number) => z.number().int().min(min).max(max).default(def);
 
 /** Jalon 0.3 : temps réel, moteur à venir (canal binaire). */
-export const batonsRompusGame = defineGame({
+export const theStickGame = defineGame({
   meta: {
-    id: "batons-rompus",
-    name: "Bâtons Rompus",
+    id: "thestick",
+    name: "TheStick",
     tagline: "Bagarre de bonshommes bâtons. Aucune dignité.",
     minPlayers: 2,
     kind: "realtime",

@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { defaultSettings } from "../../games.js";
-import { BOARD, HOTEL_SUPPLY, HOUSE_SUPPLY, JAIL_FINE, groupTiles, mortgageValue, unmortgageCost } from "./board.js";
+import { BOARD, HOTEL_SUPPLY, HOUSE_SUPPLY, JAIL_FINE, groupTiles, maxLevel, mortgageValue, unmortgageCost } from "./board.js";
 import { CARDS } from "./cards.js";
-import { applyMove, createGame, nextDeadline, rentFor, tick, type CState, type Ctx } from "./engine.js";
-import type { CadastreMove } from "./moves.js";
+import { theme } from "./themes.js";
+import { applyMove, createGame, nextDeadline, rentFor, tick, tilesOf, type CState, type Ctx } from "./engine.js";
+import type { MonoFlopMove } from "./moves.js";
 
 /** PRNG déterministe (mulberry32) pour les tests. */
 export function seeded(seed: number): (n: number) => number {
@@ -23,8 +24,18 @@ const PLAYERS = [
   { id: "c", name: "Cy", color: 3 },
 ];
 
-function game(settings: Partial<ReturnType<typeof defaultSettings<"cadastre">>> = {}, n = 3): CState {
-  const s = createGame(PLAYERS.slice(0, n), { ...defaultSettings("cadastre"), ...settings }, { rng: seeded(1), now: 0 });
+/** Préréglage « classique » (plateau à usines, règles du jeu de société traditionnel). */
+const CLASSIC = {
+  board: "bizarres",
+  groupBuilding: true,
+  groupDoubleRent: true,
+  evenBuilding: true,
+  buyWithHouses: false,
+  buildOnLanding: false,
+} as const;
+
+function game(settings: Partial<ReturnType<typeof defaultSettings<"monoflop">>> = {}, n = 3): CState {
+  const s = createGame(PLAYERS.slice(0, n), { ...defaultSettings("monoflop"), ...CLASSIC, ...settings }, { rng: seeded(1), now: 0 });
   // Ordre fixe a, b, c pour la lisibilité des tests.
   s.players.sort((x, y) => x.id.localeCompare(y.id));
   s.log = [];
@@ -37,13 +48,13 @@ function dice(...values: number[]): Ctx {
   return { rng: () => (q.shift() ?? 1) - 1, now: 1000 };
 }
 
-function play(s: CState, pid: string, move: CadastreMove, ctx: Ctx = dice()): CState {
+function play(s: CState, pid: string, move: MonoFlopMove, ctx: Ctx = dice()): CState {
   const r = applyMove(s, pid, move, ctx);
   if (!r.ok) throw new Error(r.error);
   return r.state;
 }
 
-function fail(s: CState, pid: string, move: CadastreMove, ctx: Ctx = dice()): string {
+function fail(s: CState, pid: string, move: MonoFlopMove, ctx: Ctx = dice()): string {
   const r = applyMove(s, pid, move, ctx);
   if (r.ok) throw new Error("le coup aurait dû être refusé");
   return r.error;
@@ -551,12 +562,13 @@ describe("parties aléatoires complètes (invariants)", () => {
     for (let seed = 1; seed <= 40; seed++) {
       const rng = seeded(seed);
       const ctx = (now: number): Ctx => ({ rng, now });
-      let s = createGame(PLAYERS, { ...defaultSettings("cadastre"), startingCash: 800, laneSalary: 50 }, ctx(0));
+      const preset = seed % 2 ? {} : CLASSIC;
+      let s = createGame(PLAYERS, { ...defaultSettings("monoflop"), ...preset, startingCash: 800, laneSalary: 50 }, ctx(0));
       let now = 0;
       for (let step = 0; step < 4000 && !s.ended; step++) {
         now += 100;
         const cur = s.players[s.turn]!;
-        const moves: [string, CadastreMove][] = [];
+        const moves: [string, MonoFlopMove][] = [];
         const st = s.stage;
         if (st.k === "roll") moves.push([cur.id, { k: "roll" }]);
         if (st.k === "buy") moves.push([cur.id, rng(3) ? { k: "buy" } : { k: "decline" }]);
@@ -590,15 +602,17 @@ describe("parties aléatoires complètes (invariants)", () => {
           expect(p.cash, `seed ${seed}`).toBeGreaterThanOrEqual(0);
           if (p.bankrupt) expect(s.tiles.some((o) => o.owner === p.id)).toBe(false);
         }
-        const built = s.tiles.reduce((a, o) => a + (o.houses < 5 ? o.houses : 0), 0);
-        const towers = s.tiles.filter((o) => o.houses === 5).length;
+        const top = (i: number) => maxLevel(tilesOf(s)[i]!);
+        const built = s.tiles.reduce((a, o, i) => a + (o.houses > 0 && o.houses < top(i) ? o.houses : 0), 0);
+        const towers = s.tiles.filter((o, i) => o.houses > 0 && o.houses === top(i)).length;
         expect(built + s.houses).toBe(HOUSE_SUPPLY);
         expect(towers + s.hotels).toBe(HOTEL_SUPPLY);
         s.tiles.forEach((o) => {
           if (o.houses > 0) expect(o.mortgaged).toBe(false);
         });
         const held = s.players.reduce((a, p) => a + p.jailCards.length, 0);
-        expect(s.decks.rumeur.length + s.decks.arrete.length + held).toBe(CARDS.rumeur.length + CARDS.arrete.length);
+        const cards = theme(s.settings.board).cards;
+        expect(s.decks.rumeur.length + s.decks.arrete.length + held).toBe(cards.rumeur.length + cards.arrete.length);
       }
       if (s.ended) ended++;
     }
@@ -661,5 +675,88 @@ describe("tour automatique d'un absent", () => {
     t = play(t, "a", { k: "roll" }, dice(2, 4));
     t = autoPlay(t, "a", dice())!.state;
     expect(P(t, "a").bankrupt).toBe(true);
+  });
+});
+
+describe("règles du projet d'origine", () => {
+  it("achète un terrain avec 2 maisons d'un coup si l'option est active", () => {
+    let s = game({ buyWithHouses: true });
+    s = play(s, "a", { k: "roll" }, dice(1, 2));
+    s = play(s, "a", { k: "buy", houses: 2 });
+    expect(s.tiles[3]).toMatchObject({ owner: "a", houses: 2 });
+    expect(P(s, "a").cash).toBe(1500 - BOARD[3]!.price! - 2 * BOARD[3]!.houseCost!);
+    expect(s.houses).toBe(HOUSE_SUPPLY - 2);
+    let t = game();
+    t = play(t, "a", { k: "roll" }, dice(1, 2));
+    expect(fail(t, "a", { k: "buy", houses: 1 })).toMatch(/non autorisé/);
+  });
+
+  it("construit en s'arrêtant sur sa rue, sans le quartier complet", () => {
+    let s = game({ buildOnLanding: true });
+    own(s, "a", 3);
+    expect(fail(s, "a", { k: "build", tile: 3 })).toMatch(/s'arrêter/);
+    s = play(s, "a", { k: "roll" }, dice(1, 2));
+    s = play(s, "a", { k: "build", tile: 3 });
+    s = play(s, "a", { k: "build", tile: 3 });
+    expect(s.tiles[3]!.houses).toBe(2);
+    s = play(s, "a", { k: "end" });
+    expect(fail(s, "a", { k: "build", tile: 3 })).toMatch(/s'arrêter/);
+  });
+
+  it("joue sur le plateau du Caillou avec ses noms et ses cartes", async () => {
+    const { theme } = await import("./themes.js");
+    const s = createGame(PLAYERS, { ...defaultSettings("monoflop"), board: "caillou" }, { rng: seeded(3), now: 0 });
+    expect(theme("caillou").tiles[39]!.name).toBe("Baie des Citrons");
+    expect(theme("caillou").tiles.filter((t) => t.kind === "utility")).toHaveLength(0);
+    expect(s.decks.rumeur).toHaveLength(theme("caillou").cards.rumeur.length);
+    for (const d of ["rumeur", "arrete"] as const) expect(theme("caillou").cards[d].filter((c) => c.effect.k === "jailCard")).toHaveLength(1);
+  });
+});
+
+describe("MonoFlop par défaut = le jeu du projet d'origine", () => {
+  const repo = () => {
+    const s = createGame(PLAYERS, defaultSettings("monoflop"), { rng: seeded(5), now: 0 });
+    s.players.sort((x, y) => x.id.localeCompare(y.id));
+    return s;
+  };
+
+  it("utilise le plateau du Caillou et ses valeurs (Poya Nord à 60, loyers 2/10/30/90/160)", () => {
+    const s = repo();
+    expect(s.settings.board).toBe("caillou");
+    const t = tilesOf(s)[1]!;
+    expect(t.name).toBe("Poya Nord");
+    expect(t.price).toBe(60);
+    expect(t.rents).toEqual([2, 10, 30, 90, 160]);
+    expect(maxLevel(t)).toBe(4);
+    expect(tilesOf(s)[5]!.name).toBe("Tribu de St-Laurent");
+    expect(tilesOf(s)[12]).toMatchObject({ kind: "tax", tax: 150 });
+  });
+
+  it("achète avec maisons au prix cumulé des niveaux", () => {
+    let s = repo();
+    s = play(s, "a", { k: "roll" }, dice(1, 2)); // Poya Sud
+    s = play(s, "a", { k: "buy", houses: 2 });
+    expect(P(s, "a").cash).toBe(1500 - (60 + 110 + 160));
+    expect(s.tiles[3]!.houses).toBe(2);
+  });
+
+  it("n'exige ni quartier complet ni équilibre, et ne double pas le loyer nu", () => {
+    let s = repo();
+    own(s, "b", 1, 3);
+    expect(rentFor(s, 3, 7)).toBe(4);
+    s = play(s, "a", { k: "roll" }, dice(1, 2));
+    expect(P(s, "a").cash).toBe(1496);
+  });
+
+  it("monte jusqu'à l'hôtel au niveau 4 en s'arrêtant sur son terrain", () => {
+    let s = repo();
+    own(s, "a", 3);
+    s = play(s, "a", { k: "roll" }, dice(1, 2));
+    for (let k = 0; k < 4; k++) s = play(s, "a", { k: "build", tile: 3 });
+    expect(s.tiles[3]!.houses).toBe(4);
+    expect(s.hotels).toBe(HOTEL_SUPPLY - 1);
+    expect(s.houses).toBe(HOUSE_SUPPLY);
+    expect(P(s, "a").cash).toBe(1500 - (110 + 160 + 210 + 260));
+    expect(fail(s, "a", { k: "build", tile: 3 })).toMatch(/Déjà/);
   });
 });

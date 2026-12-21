@@ -174,7 +174,7 @@ input:focus { border-color: var(--orange); }
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }
 
-/* ---------- Cadastre ---------- */
+/* ---------- MonoFlop ---------- */
 .screen[data-screen="game"] { padding: 0; }
 .mute { background: transparent; border: 1px solid var(--line); border-radius: 999px; padding: 3px 12px; font-size: 0.8rem; color: var(--text-soft); cursor: pointer; margin-right: 14px; }
 .mute.off { color: var(--muted); text-decoration: line-through; }

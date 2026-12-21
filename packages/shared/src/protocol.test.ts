@@ -58,7 +58,7 @@ describe("parseClientMessage", () => {
   });
 
   it("valide les actions de salon", () => {
-    expect(ok({ t: "room.create", id: 1, game: "cadastre" }).ok).toBe(true);
+    expect(ok({ t: "room.create", id: 1, game: "monoflop" }).ok).toBe(true);
     expect(ok({ t: "room.create", id: 1, game: "echecs" }).ok).toBe(false);
     expect(ok({ t: "room.join", id: 2, code: "ABCDE" }).ok).toBe(true);
     expect(ok({ t: "room.join", id: 2, code: "A".repeat(50) }).ok).toBe(false);

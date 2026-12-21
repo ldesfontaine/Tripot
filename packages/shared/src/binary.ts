@@ -1,5 +1,5 @@
 /*
- * Codec binaire du canal temps réel (Bâtons Rompus). Little-endian, quantifié.
+ * Codec binaire du canal temps réel (TheStick). Little-endian, quantifié.
  * Phase 1 : primitives + paquet d'input. Les snapshots delta arriveront au jalon 3.
  */
 

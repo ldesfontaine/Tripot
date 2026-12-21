@@ -531,6 +531,20 @@ export class Lobby {
   /** Restaure après redémarrage : tout le monde est « déconnecté » et peut reprendre sa place. */
   restore(snap: LobbySnapshot): void {
     const now = this.now();
+    // Migration 0.2.x → 0.3.0 : les jeux ont été renommés.
+    const RENAMED: Record<string, GameId> = { cadastre: "monoflop", "bout-du-mois": "jour-de-paie", "batons-rompus": "thestick" };
+    for (const r of snap.rooms) {
+      const old = r.game as string;
+      if (RENAMED[old]) {
+        r.game = RENAMED[old]!;
+        // Une partie commencée avant 0.3.0 garde le plateau et les règles classiques de l'époque.
+        const classic = { board: "bizarres", groupBuilding: true, groupDoubleRent: true, evenBuilding: true, buyWithHouses: false, buildOnLanding: false };
+        if (r.state && typeof r.state === "object" && "settings" in r.state) Object.assign((r.state as { settings: object }).settings, { ...classic, ...(r.state as { settings: object }).settings });
+        r.settings = { ...classic, ...(r.settings as object) } as AnySettings;
+      }
+      const parsed = parseSettings(r.game, r.settings);
+      if (parsed.ok) r.settings = parsed.value;
+    }
     for (const x of snap.sessions) {
       const s: Session = { ...x, recentAcks: new Map(x.recentAcks), connected: false, disconnectedAt: now };
       this.sessions.set(s.id, s);

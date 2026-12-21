@@ -10,9 +10,10 @@ const PlayerId = z.string().min(1).max(32);
 const TradeId = z.number().int().min(1).max(1_000_000);
 
 /** Coups possibles. Le serveur valide la forme ici, puis la légalité dans le moteur. */
-export const CadastreMoveSchema = z.discriminatedUnion("k", [
+export const MonoFlopMoveSchema = z.discriminatedUnion("k", [
   z.strictObject({ k: z.literal("roll") }),
-  z.strictObject({ k: z.literal("buy") }),
+  /** houses : règle maison « acheter avec 1 ou 2 maisons d'un coup ». */
+  z.strictObject({ k: z.literal("buy"), houses: z.number().int().min(0).max(2).optional() }),
   z.strictObject({ k: z.literal("decline") }),
   z.strictObject({ k: z.literal("bid"), amount: z.number().int().min(1).max(1_000_000) }),
   z.strictObject({ k: z.literal("pass") }),
@@ -31,5 +32,5 @@ export const CadastreMoveSchema = z.discriminatedUnion("k", [
   z.strictObject({ k: z.literal("cancel"), trade: TradeId }),
 ]);
 
-export type CadastreMove = z.infer<typeof CadastreMoveSchema>;
+export type MonoFlopMove = z.infer<typeof MonoFlopMoveSchema>;
 export type Offer = z.infer<typeof OfferSchema>;

@@ -4,7 +4,7 @@ import { GameIdSchema, type AnySettings, type GameId } from "./games.js";
 
 /*
  * Protocole « contrôle » (lobby + jeux de plateau) : JSON validé par zod, schémas stricts
- * (toute clé inconnue est rejetée). Le temps réel (Bâtons Rompus) utilisera un canal binaire
+ * (toute clé inconnue est rejetée). Le temps réel (TheStick) utilisera un canal binaire
  * séparé (voir binary.ts) sur le même WebSocket.
  *
  * Fiabilité : chaque action client porte un `id` croissant. Le serveur traite dans l'ordre,
@@ -48,7 +48,7 @@ export const ActionSchema = z.discriminatedUnion("t", [
   action("room.pause", { paused: z.boolean() }),
   /** Nouveau lien d'invitation du salon (hôte) : l'ancien est révoqué. */
   action("room.relink", {}),
-  /** Coup de jeu : forme validée ensuite par le schéma du jeu (ex. CadastreMoveSchema). */
+  /** Coup de jeu : forme validée ensuite par le schéma du jeu (ex. MonoFlopMoveSchema). */
   action("game.move", { move: z.unknown() }),
 ]);
 

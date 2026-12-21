@@ -5,7 +5,7 @@ import { palette } from "../../theme.js";
 import { sfx } from "../../sound.js";
 
 /*
- * Plateau de Cadastre en PixiJS. Purement visuel : l'état vient du serveur ; ce module ne
+ * Plateau de MonoFlop en PixiJS. Purement visuel : l'état vient du serveur ; ce module ne
  * fait qu'animer (pions qui sautent case par case, dés, pièces, constructions).
  */
 

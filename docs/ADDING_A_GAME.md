@@ -42,7 +42,7 @@ export const monJeu = defineGame({
 Puis l'ajouter au registre, `packages/shared/src/games/registry.ts` :
 
 ```ts
-export const GAME_DEFS = [cadastreGame, boutDuMoisGame, batonsRompusGame, monJeu] as const;
+export const GAME_DEFS = [monoflopGame, jourDePaieGame, theStickGame, monJeu] as const;
 ```
 
 Si les paramètres contiennent un entier `afkSec` (secondes, 0 = jamais) et que le moteur
@@ -70,7 +70,7 @@ l'abandon fonctionnent.
 
 À côté du moteur (`engine.test.ts`) : un test par règle, et une boucle de parties aléatoires
 complètes (graine fixe) qui vérifie les invariants du jeu à chaque coup. Voir
-`games/cadastre/engine.test.ts`.
+`games/monoflop/engine.test.ts`.
 
 ## 2. Côté écran : `apps/client/src/games/<id>/`
 
@@ -92,7 +92,7 @@ export class MonJeuScreen implements GameScreen {
 Puis l'enregistrer :
 
 ```ts
-export const GAME_SCREENS = { cadastre: …, "mon-jeu": (deps) => new MonJeuScreen(deps) };
+export const GAME_SCREENS = { monoflop: …, "mon-jeu": (deps) => new MonJeuScreen(deps) };
 ```
 
 Fournis gratuitement par la plateforme : lobby, paramètres, lien d'invitation, pause (bouton
@@ -106,7 +106,7 @@ palette prune, sans vert ni teal ; noms, textes et visuels 100 % originaux.
 
 Pour un jeu temps réel (`kind: "realtime"`), le canal JSON ci-dessus sert au lobby et aux
 événements rares ; la simulation passe par le canal binaire (`packages/shared/src/binary.ts`)
-décrit dans `ARCHITECTURE.md` §6. L'interface sera étendue au jalon de Bâtons Rompus.
+décrit dans `ARCHITECTURE.md` §6. L'interface sera étendue au jalon de TheStick.
 
 ## 4. Version
 
