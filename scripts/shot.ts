@@ -1,10 +1,10 @@
 #!/usr/bin/env tsx
 /* Atelier : ouvre une partie avancée et photographie. usage : shot.ts <sortie> <tours> [instants après le lancer, ms] */
 import { beJoueur, writeScene } from "./lib/stage.ts";
-import { monoflopStep } from "./lib/robots.ts";
+import { jourDePaieStep, monoflopStep } from "./lib/robots.ts";
 import { withTripot } from "./lib/harness.mjs";
 import { blind, freeze, installBlinds, installClock, skip, step } from "./lib/tape.mjs";
-import type { MonoFlop } from "../packages/shared/src/index.ts";
+import type { JourDePaie, MonoFlop } from "../packages/shared/src/index.ts";
 
 const [out = "shot", rounds = "9", times = ""] = process.argv.slice(2);
 const names = ["Ana", "Bob", "Cleo", "Dan"];
@@ -38,7 +38,9 @@ process.exit(
     },
     {
       seed: (dir) =>
-        writeScene<MonoFlop.MState>(dir, { game: "monoflop", names, seed: Number(process.env.SEED ?? 7), step: monoflopStep, until: (s) => s.round >= Number(rounds) && s.players[s.turn]!.name === "Ana" && s.stage.k === "roll" && !s.players[s.turn]!.held }),
+        process.env.GAME === "jdp"
+          ? writeScene<JourDePaie.JState>(dir, { game: "jour-de-paie", names, seed: Number(process.env.SEED ?? 7), step: jourDePaieStep, until: (s) => s.month >= 2 && s.players[s.turn]!.name === "Ana" && s.stage.k === "roll" && s.players[s.turn]!.pos >= Number(rounds) })
+          : writeScene<MonoFlop.MState>(dir, { game: "monoflop", names, seed: Number(process.env.SEED ?? 7), step: monoflopStep, until: (s) => s.round >= Number(rounds) && s.players[s.turn]!.name === "Ana" && s.stage.k === "roll" && !s.players[s.turn]!.held }),
     },
   ),
 );

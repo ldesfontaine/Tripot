@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { BRASS, DARK, IVORY, pawnBase } from "../../common/three/pawn.js";
 import { assemble, ball, paint, rod, slab, tube, turned } from "../../common/three/shapes.js";
 
 /*
@@ -6,15 +7,7 @@ import { assemble, ball, paint, rod, slab, tube, turned } from "../../common/thr
  * cagou, crabe de cocotier, roussette, tortue, dugong, nautile. Hauteur ≈ 0,6 ; face vers +z.
  */
 
-const IVORY = 0xfff3dc;
-const DARK = 0x2b1a2b;
-const BRASS = 0xdca450;
 const CORAL = 0xe8683f;
-
-const base = (c: number) => [
-  paint(turned([[0, 0], [0.18, 0], [0.19, 0.015], [0.185, 0.035], [0.15, 0.05], [0, 0.052]], 40, false), c),
-  paint(turned([[0.186, 0], [0.197, 0.008], [0.186, 0.016]], 40, false), BRASS, [0, 0.012, 0]),
-];
 
 const MODELS: ((c: number, shade: number) => THREE.BufferGeometry[])[] = [
   // Cagou : corps rond, huppe déployée, bec et pattes corail.
@@ -149,5 +142,5 @@ const MODELS: ((c: number, shade: number) => THREE.BufferGeometry[])[] = [
 /** Pion complet du joueur n° `kind`, à sa couleur. */
 export function pawnGeometry(kind: number, color: number): THREE.BufferGeometry {
   const shade = new THREE.Color(color).multiplyScalar(0.45).getHex();
-  return assemble([...base(color), ...MODELS[kind % MODELS.length]!(color, shade)]);
+  return assemble([...pawnBase(color), ...MODELS[kind % MODELS.length]!(color, shade)]);
 }

@@ -6,10 +6,12 @@ const int = (min: number, max: number, def: number) => z.number().int().min(min)
 export const JourDePaieSettingsSchema = z.strictObject({
   maxPlayers: int(2, 6, 6),
   months: int(1, 12, 3),
-  startingCash: int(0, 20_000, 3000),
-  payday: int(500, 10_000, 3500),
+  startingCash: int(0, 20_000, 1500),
+  payday: int(500, 10_000, 2000),
   /** Intérêts mensuels des prêts bancaires (%). */
   loanRate: int(0, 30, 10),
+  /** Tours restants pour les autres quand un joueur a fini. 0 = pas de limite. */
+  lastTurns: int(0, 20, 3),
   lottery: z.boolean().default(true),
   bets: z.boolean().default(true),
   miniGames: z.boolean().default(true),
@@ -24,6 +26,7 @@ export const JOUR_DE_PAIE_FIELDS: SettingField[] = [
   { key: "startingCash", label: "Argent de départ", type: "int", min: 0, max: 20_000, step: 500, unit: "¤" },
   { key: "payday", label: "Salaire de fin de mois", type: "int", min: 500, max: 10_000, step: 250, unit: "¤" },
   { key: "loanRate", label: "Intérêts des prêts par mois", type: "int", min: 0, max: 30, step: 5, unit: "%" },
+  { key: "lastTurns", label: "Tours restants quand un joueur a fini", type: "int", min: 0, max: 20, step: 1, zeroLabel: "sans limite", hint: "Ensuite, la fin du mois tombe d'un coup pour les retardataires." },
   { key: "lottery", label: "Loterie de quartier", type: "bool" },
   { key: "bets", label: "Pari sportif", type: "bool" },
   { key: "miniGames", label: "Mini-jeux entre joueurs", type: "bool" },

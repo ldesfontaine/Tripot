@@ -201,6 +201,9 @@ export abstract class Stage3D {
     return new Promise((done) => this.tweens.push({ t: 0, dur: Math.max(1, ms / this.speed), step, done }));
   }
 
+  /** La même chose, à passer aux pièces du plateau (dés, pions). */
+  protected readonly play = (ms: number, step: (k: number) => void): Promise<void> => this.tween(ms, step);
+
   wait(ms: number): Promise<void> {
     return this.tween(ms, () => {});
   }

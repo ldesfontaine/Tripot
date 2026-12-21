@@ -4,7 +4,7 @@ import { SPECIALS } from "./cards.js";
  * Le plateau est un calendrier : case 0 « Début du mois », puis les jours 1 à 31.
  * Les cases spéciales du pack sont posées sur leur jour suggéré ; le salaire est versé le
  * dernier jour (Jour de paie), comme demandé. Les autres jours alternent courrier, affaires,
- * acheteurs, malus, bonus et mini-jeux.
+ * petites annonces, malus, bonus et mini-jeux.
  */
 
 export type DayKind =
@@ -55,18 +55,18 @@ const BASIC: Record<number, [DayKind, string, string, number?]> = {
   2: ["affaire", "Bonne affaire", "Une affaire vous est proposée."],
   3: ["courrier", "Courrier", "Deux lettres arrivent.", 2],
   5: ["malus", "Tuile", "Piochez un malus."],
-  6: ["acheteur", "Acheteur", "Vendez une de vos affaires au prix de revente."],
+  6: ["acheteur", "Petites annonces", "Vendez une de vos affaires. Rien à vendre ? On vous en propose une à 10 % de moins."],
   8: ["courrier", "Courrier", "Une lettre arrive.", 1],
   10: ["affaire", "Bonne affaire", "Une affaire vous est proposée."],
   11: ["bonus", "Coup de chance", "Piochez un bonus."],
-  13: ["acheteur", "Acheteur", "Vendez une de vos affaires au prix de revente."],
+  13: ["acheteur", "Petites annonces", "Vendez une de vos affaires. Rien à vendre ? On vous en propose une à 10 % de moins."],
   14: ["mini", "Mini-jeu", "Un mini-jeu entre joueurs."],
   16: ["courrier", "Courrier", "Deux lettres arrivent.", 2],
   18: ["malus", "Tuile", "Piochez un malus."],
   19: ["affaire", "Bonne affaire", "Une affaire vous est proposée."],
   21: ["bonus", "Coup de chance", "Piochez un bonus."],
   22: ["courrier", "Courrier", "Une lettre arrive.", 1],
-  24: ["acheteur", "Acheteur", "Vendez une de vos affaires au prix de revente."],
+  24: ["acheteur", "Petites annonces", "Vendez une de vos affaires. Rien à vendre ? On vous en propose une à 10 % de moins."],
   25: ["affaire", "Bonne affaire", "Une affaire vous est proposée."],
   27: ["malus", "Tuile", "Piochez un malus."],
   29: ["courrier", "Courrier", "Deux lettres arrivent.", 2],

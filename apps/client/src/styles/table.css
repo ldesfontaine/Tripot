@@ -56,6 +56,12 @@
 .estate-chip.l2::after { height: 5px; }
 .estate-chip.l3::after { height: 7px; }
 .estate-chip.l4::after { height: 11px; }
+/* Comptes d'un joueur (Jour de paie) : factures, prêts, affaires et leur prix de revente. */
+.ledger { flex: 1; display: flex; flex-direction: column; gap: 2px; line-height: 1.4; }
+.ledger ul { list-style: none; margin: 0; padding: 0; }
+.ledger li { display: flex; justify-content: space-between; gap: var(--s2); }
+.bank { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: var(--s2); }
+.actions .bank .btn { justify-content: center; }
 .floater { position: absolute; right: 0; top: -4px; pointer-events: none; animation: float-up 1.9s var(--ease) forwards; }
 .floater.plus { color: var(--amber); }
 .floater.minus { color: var(--crit); }

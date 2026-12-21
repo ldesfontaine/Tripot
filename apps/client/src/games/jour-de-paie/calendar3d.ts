@@ -1,526 +1,251 @@
 import * as THREE from "three";
-import { DAYS, WEEKDAYS, type Day, type JView } from "@tripot/shared";
-import { sfx } from "../../sound.js";
-import { BILL_GEO, DIE, billMaterial, dieFace, ease, makePawn, simulateDie } from "../common/three-kit.js";
+import { DAYS, type JView } from "@tripot/shared";
+import { Bills } from "../common/three/bills.js";
+import { Deck3D, coinGeometry, type DeckLook } from "../common/three/decks.js";
+import { DiceCup } from "../common/three/dice-cup.js";
+import { ease } from "../common/three/ease.js";
+import { PawnTrack, type Stand } from "../common/three/pawn-track.js";
+import { rod } from "../common/three/shapes.js";
+import { Stage3D } from "../common/three/stage3d.js";
+import { TitleBand, dayAtlas, dayGeometry, dayIcon, padTexture } from "./scene/days.js";
+import { makeJar, makeKitchen, makePad } from "./scene/kitchen.js";
+import { CELL, DECKS, DICE_ZONE, HEAD, JAR, PAD, SPOTS, TILE, TITLE } from "./scene/layout.js";
+import { pawnGeometry } from "./scene/pawns.js";
 
 /*
- * Calendrier 3D de Jour de paie : une grande feuille de calendrier posée sur la table, le pion
- * de chaque joueur qui saute de jour en jour, un dé qui roule devant le calendrier, la pile de
- * courrier et le bocal de la cagnotte. Purement visuel : l'état vient du serveur.
+ * Le calendrier de Jour de paie, posé sur la table de la cuisine : trente et un cartons, les quatre
+ * pioches en marge du titre, la piste du dé dans les cases vides, le bocal de la cagnotte. Les jours
+ * déjà vécus par le joueur local sont barrés au crayon rouge.
  */
 
-const CW = 2048;
-const CH = 1400;
-const BW = 12; // largeur du calendrier (monde)
-const BH = (BW * CH) / CW;
-const TOP = 0.12;
-const HEAD = 240; // bandeau titre + jours de la semaine (px de texture)
-const CELL = CW / 8;
-const ROWH = (CH - HEAD) / 5;
+export type DeckName = (typeof DECKS)[number]["deck"];
+const COINS = 34;
+const TOP = PAD.top + TILE.top;
 
-const KIND_COLOR: Record<string, number> = {
-  start: 0x69407b,
-  courrier: 0xb999c7,
-  affaire: 0xe8b04a,
-  acheteur: 0xd99a42,
-  malus: 0xe0607e,
-  bonus: 0x8c9cff,
-  mini: 0xc2417a,
-  paie: 0xd96542,
+const DECK_LOOKS: Record<DeckName, Omit<DeckLook, "motif"> & { icon: "courrier" | "affaire" | "malus" | "bonus" }> = {
+  courrier: { title: "Courrier", back: "#c6cbee", ink: "#2a1b2c", icon: "courrier" },
+  affaires: { title: "Affaires", back: "#f0c465", ink: "#2a1b2c", icon: "affaire" },
+  malus: { title: "Tuiles", back: "#d3506a", ink: "#fdf4e3", icon: "malus" },
+  bonus: { title: "Chance", back: "#7486dc", ink: "#fdf4e3", icon: "bonus" },
 };
 
-interface Tween {
-  t: number;
-  dur: number;
-  step: (k: number) => void;
-  done: () => void;
-}
-
-/** Rectangle (px de texture) d'un jour du calendrier ; le 0 est la case « Début du mois ». */
-export function dayRect(d: number): { x: number; y: number; w: number; h: number } {
-  if (d === 0) return { x: 0, y: HEAD, w: CELL, h: ROWH };
-  const col = ((d - 1) % 7) + 1;
-  const row = Math.floor((d - 1) / 7);
-  return { x: col * CELL, y: HEAD + row * ROWH, w: CELL, h: ROWH };
-}
-
-const toWorld = (x: number, y: number) => new THREE.Vector3((x / CW - 0.5) * BW, TOP, (y / CH - 0.5) * BH);
-const hex = (n: number) => `#${n.toString(16).padStart(6, "0")}`;
-
-export class Calendar3D {
-  private readonly renderer: THREE.WebGLRenderer;
-  private readonly scene = new THREE.Scene();
-  private readonly camera = new THREE.PerspectiveCamera(36, 1, 0.1, 200);
-  private readonly canvas = document.createElement("canvas");
-  private readonly texture: THREE.CanvasTexture;
-  private readonly sheet: THREE.Mesh;
-  private readonly tokens = new Map<string, THREE.Group>();
-  private readonly tokenPos = new Map<string, number>();
-  private readonly moving = new Set<string>();
-  private readonly die: { group: THREE.Group; mesh: THREE.Mesh };
-  private readonly jarCoins: THREE.Mesh;
-  private readonly mailPile = new THREE.Group();
-  private readonly fx = new THREE.Group();
-  private readonly raycaster = new THREE.Raycaster();
-  private readonly ro: ResizeObserver;
-  private tweens: Tween[] = [];
+export class Calendar3D extends Stage3D {
+  private readonly tiles: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>[];
+  private readonly pawns: PawnTrack;
+  private readonly dice: DiceCup;
+  private readonly bills: Bills;
+  private readonly decks = new Map<DeckName, Deck3D>();
+  private readonly title: TitleBand;
+  private readonly strokes: THREE.InstancedMesh;
+  private readonly coins: THREE.InstancedMesh;
+  private readonly glow: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
   private view: JView | null = null;
-  private dirty = true;
-  private hover = -1;
-  private shaking = false;
-  private shakeT = 0;
-  private last = performance.now();
-  private focus = new THREE.Vector3(0, 0, 0.8);
-  private target = new THREE.Vector3(0, 0, 0.8);
-  speed = 1;
-  onDayClick: (d: number) => void = () => {};
-  onDayHover: (d: number | null, x: number, y: number) => void = () => {};
+  private lit = -1;
 
-  private constructor(private readonly host: HTMLElement) {
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance", preserveDrawingBuffer: location.search.includes("fast") });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    host.appendChild(this.renderer.domElement);
-    this.scene.background = new THREE.Color(0x18131f);
-
-    this.scene.add(new THREE.HemisphereLight(0xfff1e0, 0x2a2132, 0.95));
-    const sun = new THREE.DirectionalLight(0xffe9cc, 2.1);
-    sun.position.set(-7, 14, 9);
-    sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048);
-    Object.assign(sun.shadow.camera, { left: -10, right: 10, top: 10, bottom: -10 });
-    sun.shadow.bias = -0.0004;
-    this.scene.add(sun);
-    const rim = new THREE.DirectionalLight(0xb999c7, 0.5);
-    rim.position.set(9, 6, -10);
-    this.scene.add(rim);
-
-    const table = new THREE.Mesh(new THREE.CircleGeometry(40, 64), new THREE.MeshStandardMaterial({ color: 0x241b2d, roughness: 0.92 }));
-    table.rotation.x = -Math.PI / 2;
-    table.receiveShadow = true;
-    this.scene.add(table);
-
-    // La feuille de calendrier, légèrement épaisse, avec une reliure à spirale en haut.
-    this.canvas.width = CW;
-    this.canvas.height = CH;
-    this.texture = new THREE.CanvasTexture(this.canvas);
-    this.texture.colorSpace = THREE.SRGBColorSpace;
-    this.texture.anisotropy = this.renderer.capabilities.getMaxAnisotropy();
-    const side = new THREE.MeshStandardMaterial({ color: 0xd9cbb3, roughness: 0.9 });
-    this.sheet = new THREE.Mesh(new THREE.BoxGeometry(BW, TOP, BH), [side, side, new THREE.MeshStandardMaterial({ map: this.texture, roughness: 0.82 }), side, side, side]);
-    this.sheet.position.y = TOP / 2;
-    this.sheet.receiveShadow = true;
-    this.sheet.castShadow = true;
-    this.scene.add(this.sheet);
-    const ringMat = new THREE.MeshStandardMaterial({ color: 0xaaa1ae, metalness: 0.7, roughness: 0.3 });
-    for (let k = 0; k < 16; k++) {
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.03, 8, 20), ringMat);
-      ring.position.set(-BW / 2 + 0.5 + k * ((BW - 1) / 15), TOP + 0.02, -BH / 2);
-      ring.castShadow = true;
-      this.scene.add(ring);
-    }
-
-    // Pile de courrier (à gauche) et bocal de la cagnotte (à droite).
-    const env = new THREE.MeshStandardMaterial({ color: 0xf2e6d8, roughness: 0.9 });
-    for (let k = 0; k < 7; k++) {
-      const e = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.03, 0.7), env);
-      e.position.set(0, 0.015 + k * 0.035, 0);
-      e.rotation.y = (k % 3) * 0.12 - 0.1;
-      e.castShadow = true;
-      this.mailPile.add(e);
-    }
-    this.mailPile.position.set(-BW / 2 - 1.3, 0, 0.5);
-    this.scene.add(this.mailPile);
-    const jar = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.5, 1.2, 32, 1, true), new THREE.MeshStandardMaterial({ color: 0xded6e0, transparent: true, opacity: 0.28, roughness: 0.1, side: THREE.DoubleSide }));
-    jar.position.set(BW / 2 + 1.3, 0.6, 0.5);
-    this.scene.add(jar);
-    this.jarCoins = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.46, 1, 24), new THREE.MeshStandardMaterial({ color: 0xe8b04a, metalness: 0.6, roughness: 0.35 }));
-    this.jarCoins.position.set(BW / 2 + 1.3, 0, 0.5);
-    this.jarCoins.scale.y = 0.01;
-    this.scene.add(this.jarCoins);
-    this.scene.add(this.fx);
-
-    const faces = [2, 5, 1, 6, 3, 4].map((v) => new THREE.MeshStandardMaterial({ map: dieFace(v), roughness: 0.35 }));
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(DIE, DIE, DIE), faces);
-    mesh.castShadow = true;
-    const group = new THREE.Group();
-    group.add(mesh);
-    group.position.set(0, DIE / 2, BH / 2 + 1.2);
-    this.scene.add(group);
-    this.die = { group, mesh };
-
-    const el = this.renderer.domElement;
-    el.addEventListener("pointermove", (e) => this.pointer(e, false));
-    el.addEventListener("click", (e) => this.pointer(e, true));
-    el.addEventListener("pointerleave", () => this.setHover(-1, 0, 0));
-    this.ro = new ResizeObserver(() => this.resize());
-    this.ro.observe(host);
-    this.resize();
-    this.renderer.setAnimationLoop(this.frame);
-  }
-
-  static async create(host: HTMLElement): Promise<Calendar3D> {
-    return new Calendar3D(host);
-  }
-
-  private resize(): void {
-    const w = Math.max(1, this.host.clientWidth);
-    const h = Math.max(1, this.host.clientHeight);
-    this.renderer.setSize(w, h, false);
-    this.renderer.domElement.style.width = `${w}px`;
-    this.renderer.domElement.style.height = `${h}px`;
-    this.camera.aspect = w / h;
-    this.camera.updateProjectionMatrix();
-  }
-
-  // --- Texture --------------------------------------------------------------------
-
-  private drawTexture(): void {
-    const g = this.canvas.getContext("2d")!;
-    g.fillStyle = "#f4ead8";
-    g.fillRect(0, 0, CW, CH);
-    const v = this.view;
-    const months = v?.settings.months ?? 1;
-    const me = v?.players[0];
-    g.fillStyle = "#69407b";
-    g.fillRect(0, 0, CW, 150);
-    g.fillStyle = "#f5f1f4";
-    g.textBaseline = "middle";
-    g.font = "800 92px 'Bricolage Grotesque Variable', sans-serif";
-    g.fillText("Jour de paie", 40, 78);
-    g.textAlign = "right";
-    g.font = "600 54px 'DM Sans Variable', sans-serif";
-    g.fillText(`Partie en ${months} mois${me ? "" : ""}`, CW - 40, 78);
-    g.textAlign = "center";
-    g.fillStyle = "#2a1f33";
-    g.font = "700 40px 'DM Sans Variable', sans-serif";
-    WEEKDAYS.forEach((w, k) => {
-      g.fillStyle = k === 6 ? "#d96542" : "#2a1f33";
-      g.fillText(w, (k + 1.5) * CELL, 195);
+  constructor(
+    host: HTMLElement,
+    private readonly me: string | null,
+  ) {
+    const x = PAD.w / 2 + 0.15;
+    const z = PAD.h / 2 + 0.15;
+    super(host, {
+      shot: { target: new THREE.Vector3(0, 0, 0.1), pitch: 1.12, yaw: 0, aperture: 0.08 },
+      corners: [-x, x].flatMap((cx) => [new THREE.Vector3(cx, 0, z + 0.15), new THREE.Vector3(cx, 0.2, -z - 0.1)]),
+      radius: PAD.w / 2 + 3,
     });
-    for (const day of DAYS) this.drawDay(g, day);
-    // Colonne de gauche : légende.
-    const legend: [string, number][] = [
-      ["Courrier", KIND_COLOR.courrier!],
-      ["Affaire", KIND_COLOR.affaire!],
-      ["Acheteur", KIND_COLOR.acheteur!],
-      ["Malus", KIND_COLOR.malus!],
-      ["Bonus", KIND_COLOR.bonus!],
-      ["Mini-jeu", KIND_COLOR.mini!],
-      ["Spécial", 0xd96542],
-    ];
-    g.textAlign = "left";
-    g.font = "600 30px 'DM Sans Variable', sans-serif";
-    legend.forEach(([label, color], k) => {
-      const y = HEAD + ROWH + 40 + k * 58;
-      g.fillStyle = hex(color);
-      g.fillRect(24, y - 16, 34, 32);
-      g.fillStyle = "#2a1f33";
-      g.fillText(label, 72, y);
+    const aniso = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
+    this.scene.add(makeKitchen().group, makePad(padTexture(PAD, HEAD, CELL)));
+
+    const atlas = dayAtlas(aniso);
+    this.tiles = DAYS.map(({ d }) => {
+      const m = new THREE.Mesh(dayGeometry(d), new THREE.MeshStandardMaterial({ map: atlas, roughness: 0.72, emissive: 0xfff0d8, emissiveIntensity: 0 }));
+      m.position.set(SPOTS[d]!.x, PAD.top, SPOTS[d]!.y);
+      m.castShadow = m.receiveShadow = true;
+      this.scene.add(m);
+      return m;
     });
-    // Cases libres en bas à droite : la cagnotte et les pioches.
-    const free = { x: 4 * CELL, y: HEAD + 4 * ROWH, w: 4 * CELL, h: ROWH };
-    g.textAlign = "center";
-    g.fillStyle = "#69407b";
-    g.font = "800 58px 'Bricolage Grotesque Variable', sans-serif";
-    g.fillText(`Cagnotte : ${(v?.pot ?? 0).toLocaleString("fr-FR")} ¤`, free.x + free.w / 2, free.y + free.h * 0.38);
-    g.fillStyle = "#6e5a4c";
-    g.font = "600 30px 'DM Sans Variable', sans-serif";
-    g.fillText("Le 31 : salaire, factures et intérêts. Puis mois suivant.", free.x + free.w / 2, free.y + free.h * 0.7);
-    this.texture.needsUpdate = true;
-    this.dirty = false;
-    this.drawnPot = v?.pot ?? 0;
-  }
 
-  private drawnPot = -1;
+    this.title = new TitleBand(aniso);
+    const band = new THREE.Mesh(new THREE.PlaneGeometry(TITLE.w, TITLE.h), new THREE.MeshStandardMaterial({ map: this.title.texture, transparent: true, roughness: 0.9 }));
+    band.rotation.x = -Math.PI / 2;
+    band.position.set(TITLE.x, PAD.top + 0.004, TITLE.z);
+    band.receiveShadow = true;
+    this.scene.add(band);
 
-  private drawDay(g: CanvasRenderingContext2D, day: Day): void {
-    const r = dayRect(day.d);
-    const sunday = day.d > 0 && (day.d - 1) % 7 === 6;
-    g.fillStyle = day.d === this.hover ? "#fffaf0" : day.d === 0 ? "#efe2cc" : "#f8f0e2";
-    g.fillRect(r.x + 3, r.y + 3, r.w - 6, r.h - 6);
-    g.strokeStyle = "#b79c78";
-    g.lineWidth = 3;
-    g.strokeRect(r.x + 1.5, r.y + 1.5, r.w - 3, r.h - 3);
-    const color = KIND_COLOR[day.kind] ?? 0xd96542;
-    g.fillStyle = hex(color);
-    g.fillRect(r.x + 6, r.y + r.h - 30, r.w - 12, 24);
-    g.textAlign = "left";
-    g.textBaseline = "top";
-    g.fillStyle = sunday ? "#d96542" : "#2a1f33";
-    g.font = "800 64px 'Bricolage Grotesque Variable', sans-serif";
-    if (day.d > 0) g.fillText(String(day.d), r.x + 16, r.y + 12);
-    g.fillStyle = "#2a1f33";
-    g.textAlign = "center";
-    g.textBaseline = "middle";
-    g.font = `${day.kind === "paie" || day.d === 0 ? 800 : 600} 30px 'DM Sans Variable', sans-serif`;
-    const words = day.name.split(" ");
-    const lines: string[] = [];
-    let cur = "";
-    for (const w of words) {
-      const t = cur ? `${cur} ${w}` : w;
-      if (g.measureText(t).width > r.w - 24 && cur) {
-        lines.push(cur);
-        cur = w;
-      } else cur = t;
+    DECKS.forEach(({ deck, at }, k) => {
+      const { icon, ...look } = DECK_LOOKS[deck];
+      const d = new Deck3D({ ...look, motif: (g) => dayIcon(g, icon, look.back) }, at, [0.04, -0.03, 0.02, -0.05][k]!, aniso);
+      this.decks.set(deck, d);
+      this.scene.add(d.group);
+    });
+
+    // Deux traits de crayon par jour vécu.
+    this.strokes = new THREE.InstancedMesh(rod(0.022, 1, 6), new THREE.MeshStandardMaterial({ color: 0xb3262e, roughness: 0.95 }), 62);
+    this.strokes.count = 0;
+    this.strokes.frustumCulled = false;
+    this.scene.add(this.strokes);
+
+    const jar = makeJar();
+    jar.position.copy(JAR);
+    this.coins = new THREE.InstancedMesh(coinGeometry(), new THREE.MeshStandardMaterial({ color: 0xf0b84e, metalness: 0.45, roughness: 0.32 }), COINS);
+    const o = new THREE.Object3D();
+    for (let k = 0; k < COINS; k++) {
+      const a = k * 2.4;
+      const r = k % 7 === 0 ? 0.03 : 0.12 + ((k * 13) % 10) * 0.017;
+      o.position.set(JAR.x + Math.cos(a) * r, JAR.y + 0.03 + Math.floor(k / 4) * 0.055 + (k % 4) * 0.012, JAR.z + Math.sin(a) * r);
+      o.rotation.set(Math.sin(k * 3.1) * 0.35, k, Math.cos(k * 1.7) * 0.35);
+      o.updateMatrix();
+      this.coins.setMatrixAt(k, o.matrix);
     }
-    lines.push(cur);
-    lines.slice(0, 3).forEach((l, k) => g.fillText(l, r.x + r.w / 2, r.y + r.h * 0.6 + (k - (lines.length - 1) / 2) * 34, r.w - 16));
+    this.coins.count = 0;
+    this.coins.frustumCulled = false;
+    this.coins.castShadow = true;
+    this.scene.add(this.coins, jar);
+
+    this.glow = new THREE.Mesh(new THREE.PlaneGeometry(TILE.w, TILE.h), new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false }));
+    this.glow.rotation.x = -Math.PI / 2;
+    this.glow.visible = false;
+    this.scene.add(this.glow);
+
+    this.pawns = new PawnTrack(this.scene, pawnGeometry, (pos, k, n) => this.standOf(pos, k, n));
+    this.dice = new DiceCup(this.scene, 1, { ...DICE_ZONE, top: PAD.top });
+    this.bills = new Bills(this.fx, "¤", { paper: "#e9e0f2", ink: "#5b2f78", accent: "#d3506a" });
+    this.begin();
   }
 
-  // --- État ------------------------------------------------------------------------------
+  // --- État ------------------------------------------------------------------------------------
 
   sync(view: JView): void {
-    const first = !this.view;
     this.view = view;
-    if (first) this.dirty = true;
-    for (const p of view.players) {
-      let t = this.tokens.get(p.id);
-      if (!t) {
-        t = makePawn(p.color);
-        this.scene.add(t);
-        this.tokens.set(p.id, t);
-      }
-      t.visible = !p.left;
-      if (!this.moving.has(p.id)) this.tokenPos.set(p.id, p.pos);
-    }
-    this.restack();
-    if (view.pot !== this.drawnPot) this.dirty = true;
-    const h = Math.min(1.1, view.pot / 400);
-    this.jarCoins.scale.y = Math.max(0.01, h);
-    this.jarCoins.position.y = h / 2;
+    this.pawns.sync(view.players, (p) => view.players.find((x) => x.id === p.id)!.left);
+    const mine = view.players.find((p) => p.id === this.me);
+    this.title.draw(mine?.month ?? view.month, view.settings.months);
+    this.cross(mine && !mine.finished ? mine.pos : 0);
+    this.setPot(view.pot);
+    this.setTurn(view.ended ? null : (view.players[view.turn]?.id ?? null));
+    this.wake();
   }
 
-  tokenDay(pid: string): number | null {
-    return this.tokenPos.get(pid) ?? null;
+  setTurn(pid: string | null): void {
+    this.pawns.setTurn(pid, this.view?.players.find((p) => p.id === pid)?.color);
   }
 
-  private spot(pid: string, d: number): THREE.Vector3 {
-    const r = dayRect(d);
-    const c = toWorld(r.x + r.w / 2, r.y + r.h * 0.55);
-    const here = [...this.tokenPos.entries()].filter(([id, p]) => p === d && this.tokens.get(id)?.visible).map(([id]) => id);
-    const k = Math.max(0, here.indexOf(pid));
-    if (here.length > 1) {
-      const a = (k / here.length) * Math.PI * 2;
-      c.x += Math.cos(a) * 0.32;
-      c.z += Math.sin(a) * 0.26;
-    }
-    return c;
+  setPot(pot: number): void {
+    this.coins.count = pot > 0 ? Math.min(COINS, 3 + Math.floor(pot / 8)) : 0;
   }
 
-  private restack(): void {
-    for (const [id, d] of this.tokenPos) {
-      const t = this.tokens.get(id);
-      if (t && !this.moving.has(id)) t.position.copy(this.spot(id, d));
-    }
-  }
-
-  // --- Animations ---------------------------------------------------------------------------
-
-  private tween(ms: number, step: (k: number) => void): Promise<void> {
-    if (this.speed >= 50) {
-      step(1);
-      return Promise.resolve();
-    }
-    return new Promise((done) => this.tweens.push({ t: 0, dur: Math.max(1, ms / this.speed), step, done }));
-  }
-
-  wait(ms: number): Promise<void> {
-    return this.tween(ms, () => {});
-  }
-
-  /** Le pion saute de jour en jour (ou glisse au début du mois). */
-  async moveToken(pid: string, from: number, to: number): Promise<void> {
-    const tok = this.tokens.get(pid);
-    if (!tok) return;
-    this.moving.add(pid);
-    if (to === 0 && from > 0 && from >= 28) {
-      const a = tok.position.clone();
-      const b = this.spot(pid, 0);
-      await this.tween(1400, (k) => {
-        tok.position.lerpVectors(a, b, ease.inOut(k));
-        tok.position.y = TOP + Math.sin(k * Math.PI) * 2.4;
-        tok.rotation.y = k * Math.PI * 2;
+  /** Barre les jours avant `day`, deux coups de crayon chacun. */
+  private cross(day: number): void {
+    const o = new THREE.Object3D();
+    const long = Math.hypot(TILE.w, TILE.h) * 0.66;
+    for (let d = 1; d < day; d++)
+      [1, -1].forEach((s, k) => {
+        o.position.set(SPOTS[d]!.x, TOP + 0.004, SPOTS[d]!.y);
+        o.rotation.set(Math.PI / 2, s * (Math.atan2(TILE.w, TILE.h) + Math.sin(d * 5.3 + k) * 0.07), 0, "YXZ");
+        o.scale.set(1, long * (0.92 + Math.sin(d * 3.7 + k) * 0.06), 0.22);
+        o.updateMatrix();
+        this.strokes.setMatrixAt((d - 1) * 2 + k, o.matrix);
       });
-      tok.rotation.y = 0;
-    } else {
+    this.strokes.count = Math.max(0, day - 1) * 2;
+    this.strokes.instanceMatrix.needsUpdate = true;
+  }
+
+  portrait(pid: string): HTMLCanvasElement | null {
+    const p = this.pawns.get(pid);
+    return p ? this.portraitOf(p.mesh) : null;
+  }
+
+  private standOf(pos: number, k: number, n: number): Stand {
+    const { x, y } = SPOTS[pos]!;
+    const row = Math.min(3, n);
+    const dx = n === 1 ? 0.12 : 0.5 - (k % 3) * (0.86 / Math.max(1, row - 1));
+    return { at: new THREE.Vector3(x + dx, TOP, y + 0.02 + (n > 3 ? Math.floor(k / 3) * 0.3 - 0.12 : 0)), scale: n > 3 ? 0.82 : n > 1 ? 1 : 1.2 };
+  }
+
+  // --- Animations ----------------------------------------------------------------------------------
+
+  /** De jour en jour ; fin de mois : grand saut jusqu'au début. */
+  async moveToken(pid: string, from: number, to: number): Promise<void> {
+    const follow = (at: THREE.Vector3) => this.shoot({ target: new THREE.Vector3(at.x * 0.8, 0.1, at.z * 0.8), dist: 11, pitch: 0.86, yaw: at.x * 0.02, aperture: 0.7 }, 1.7);
+    if (to === 0) await this.pawns.fly(pid, 0, this.play, { ms: 1600, height: 2, follow });
+    else {
       const dir = Math.sign(to - from);
-      for (let d = from; d !== to; d += dir) {
-        const a = tok.position.clone();
-        const b = this.spot(pid, d + dir);
-        this.target = new THREE.Vector3(b.x * 0.4, 0, b.z * 0.4 + 0.8);
-        await this.tween(340, (q) => {
-          tok.position.lerpVectors(a, b, ease.inOutSine(q));
-          tok.position.y = TOP + Math.sin(q * Math.PI) * 0.5;
-          const s = Math.sin(q * Math.PI);
-          tok.scale.set(1.15 * (1 - s * 0.06), 1.15 * (1 + s * 0.1), 1.15 * (1 - s * 0.06));
-        });
-        sfx.step();
-      }
-      tok.scale.setScalar(1.15);
+      const path = Array.from({ length: Math.abs(to - from) }, (_, k) => from + dir * (k + 1));
+      await this.pawns.walk(pid, path, this.play, { hop: path.length > 10 ? 190 : 350, follow, landed: (d) => this.dip(d) });
     }
-    this.tokenPos.set(pid, to);
-    this.moving.delete(pid);
-    this.restack();
-    this.target = new THREE.Vector3(0, 0, 0.8);
+    await this.wait(240);
+    this.rig.rest();
+  }
+
+  private dip(d: number): void {
+    const m = this.tiles[d]!;
+    void this.tween(380, (k) => (m.position.y = PAD.top - Math.sin(k * Math.PI) * (1 - k) * 0.06));
+  }
+
+  private get zone(): THREE.Vector3 {
+    return new THREE.Vector3(DICE_ZONE.x, PAD.top + 0.2, DICE_ZONE.z);
   }
 
   startShake(): void {
-    if (this.shaking) return;
-    this.shaking = true;
-    this.shakeT = 0;
-    sfx.dice();
+    this.dice.shake();
+    this.shoot({ target: this.zone, dist: 9.5, pitch: 0.74, aperture: 0.8 }, 2.2);
+    this.wake();
   }
 
-  /** Lancer physique sur la table, devant le calendrier, qui s'arrête sur la valeur du serveur. */
   async showDie(value: number): Promise<void> {
-    this.shaking = false;
-    sfx.dice();
-    const run = simulateDie(0, value, {
-      top: 0,
-      bound: 1.6,
-      center: { x: 0, z: BH / 2 + 0.9 },
-      start: new THREE.Vector3(3, 1.6, BH / 2 + 2.4),
-      vel: new THREE.Vector3(-3.2, 1.2, -2.6),
-    });
-    this.die.mesh.quaternion.copy(run.fix);
-    const n = run.frames.length;
-    await this.tween((n / 120) * 1000 * 1.25, (q) => {
-      const f = run.frames[Math.min(n - 1, Math.floor(q * (n - 1)))]!;
-      this.die.group.position.copy(f.p);
-      this.die.group.quaternion.copy(f.q);
-    });
-    await this.wait(300);
+    this.shoot({ target: this.zone, dist: 8.4, pitch: 0.9, aperture: 0.8 }, 2);
+    await this.dice.throwTo([value], this.play);
+    await this.wait(480);
+    this.rig.rest();
   }
 
-  /** Billets qui volent d'un pion à l'autre (null = banque, ou le bocal si `pot`). */
-  async bills(from: string | null, to: string | null, amount: number, pot = false): Promise<void> {
-    const bank = new THREE.Vector3(0, TOP, BH / 2 + 1);
-    const jar = new THREE.Vector3(BW / 2 + 1.3, 1.2, 0.5);
-    const at = (id: string | null, isPot: boolean) => (id ? (this.tokens.get(id)?.position.clone() ?? bank) : isPot ? jar : bank);
-    const a = at(from, false);
-    const b = at(to, pot && !to);
-    const n = Math.min(6, 1 + Math.floor(amount / 150));
-    const notes = Array.from({ length: n }, () => {
-      const m = new THREE.Mesh(BILL_GEO, billMaterial("¤"));
-      m.castShadow = true;
-      this.fx.add(m);
-      return m;
-    });
-    await this.tween(1150 + n * 90, (t) => {
-      notes.forEach((m, k) => {
-        const tt = Math.min(1, Math.max(0, t * 1.35 - k * 0.07));
-        m.position.lerpVectors(a, b, ease.inOut(tt));
-        m.position.y = TOP + 0.1 + Math.sin(tt * Math.PI) * 1.8;
-        m.rotation.set(-Math.PI / 2 + Math.sin(tt * 9 + k) * 0.5, tt * 3 + k, Math.cos(tt * 7 + k) * 0.4);
-        m.visible = tt > 0 && tt < 1;
-      });
-    });
-    notes.forEach((m) => this.fx.remove(m));
+  /** Billets entre joueurs ; null : la banque (la pile de courrier), ou le bocal si `pot`. */
+  async pay(moves: { from: string | null; to: string | null }[], amount: number, pot: boolean): Promise<void> {
+    const bank = new THREE.Vector3(-PAD.w / 2 - 1.1, 0.35, 0.9);
+    const jar = JAR.clone().setY(PAD.top + 1.05);
+    const at = (id: string | null) => (id ? this.pawns.get(id)?.mesh.position.clone().setY(TOP + 0.45) : undefined) ?? (pot ? jar : bank);
+    const each = Math.max(1, Math.min(8, 1 + Math.floor(amount / 180)) / moves.length) | 0;
+    const flights = moves.slice(0, 5).map((m) => this.bills.flight(at(m.from), at(m.to), each, 1.3));
+    await this.tween(1050 + each * 60, (k) => flights.forEach((f) => f(k)));
   }
 
-  /** Une enveloppe quitte la pile et vole jusqu'au joueur. */
-  async letter(pid: string): Promise<void> {
-    const tok = this.tokens.get(pid);
-    if (!tok) return;
-    const env = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.03, 0.7), new THREE.MeshStandardMaterial({ color: 0xf2e6d8 }));
-    env.castShadow = true;
-    this.fx.add(env);
-    const a = this.mailPile.position.clone().setY(0.3);
-    const b = tok.position.clone().setY(0.9);
-    await this.tween(900, (t) => {
-      env.position.lerpVectors(a, b, ease.inOut(t));
-      env.position.y += Math.sin(t * Math.PI) * 1.6;
-      env.rotation.set(Math.sin(t * 6) * 0.3, t * 4, 0);
-      env.scale.setScalar(1 - t * 0.5);
-    });
-    this.fx.remove(env);
-    env.geometry.dispose();
+  async drawCard(deck: DeckName): Promise<void> {
+    const d = this.decks.get(deck)!;
+    this.shoot({ target: d.group.position.clone().setY(0.5), dist: 9.5, pitch: 0.9, aperture: 0.7 }, 2.2);
+    await this.tween(900, (k) => d.lift(k));
+    this.rig.rest();
   }
 
   async pulseDay(d: number, color = 0xd96542): Promise<void> {
-    const r = dayRect(d);
-    const c = toWorld(r.x + r.w / 2, r.y + r.h / 2);
-    const plane = new THREE.Mesh(new THREE.PlaneGeometry((r.w / CW) * BW, (r.h / CH) * BH), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.5, depthWrite: false }));
-    plane.rotation.x = -Math.PI / 2;
-    plane.position.set(c.x, TOP + 0.01, c.z);
-    this.fx.add(plane);
-    await this.tween(900, (t) => ((plane.material as THREE.MeshBasicMaterial).opacity = 0.5 * (1 - ease.out(t))));
-    this.fx.remove(plane);
-    plane.geometry.dispose();
+    this.glow.position.set(SPOTS[d]!.x, TOP + 0.012, SPOTS[d]!.y);
+    this.glow.material.color.set(color);
+    this.glow.visible = true;
+    await this.tween(800, (k) => (this.glow.material.opacity = 0.55 * (1 - ease.out(k))));
+    this.glow.visible = false;
   }
 
-  // --- Survol -------------------------------------------------------------------------
+  // --- Stage3D ----------------------------------------------------------------------------------------
 
-  private pointer(e: MouseEvent, click: boolean): void {
-    const rect = this.renderer.domElement.getBoundingClientRect();
-    this.raycaster.setFromCamera(new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1), this.camera);
-    const hit = this.raycaster.intersectObject(this.sheet)[0];
-    let day = -1;
-    if (hit?.uv && hit.point.y >= TOP - 0.01) {
-      const x = hit.uv.x * CW;
-      const y = (1 - hit.uv.y) * CH;
-      day = DAYS.findIndex((d) => {
-        const r = dayRect(d.d);
-        return x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
-      });
-    }
-    if (click) {
-      if (day >= 0) this.onDayClick(day);
-      return;
-    }
-    this.setHover(day, e.clientX, e.clientY);
+  protected pick(ray: THREE.Ray): number {
+    const hit = ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -TOP), new THREE.Vector3());
+    return hit ? SPOTS.findIndex((s) => Math.abs(hit.x - s.x) < TILE.w / 2 && Math.abs(hit.z - s.y) < TILE.h / 2) : -1;
   }
 
-  private setHover(day: number, x: number, y: number): void {
-    this.renderer.domElement.style.cursor = day >= 0 ? "pointer" : "default";
-    if (day !== this.hover) {
-      this.hover = day;
-      this.dirty = true;
-    }
-    this.onDayHover(day >= 0 ? day : null, x, y);
+  protected highlight(zone: number): void {
+    this.lit = zone;
   }
 
-  private readonly frame = (): void => {
-    const now = performance.now();
-    // Mode test : on rend peu d'images pour ménager le rendu logiciel.
-    if (this.speed >= 50 && now - this.last < 500) return;
-    const dt = Math.min(100, now - this.last);
-    this.last = now;
-    if (this.dirty) this.drawTexture();
-    const list = this.tweens;
-    this.tweens = [];
-    const keep: Tween[] = [];
-    for (const tw of list) {
-      tw.t += dt;
-      const k = Math.min(1, tw.t / tw.dur);
-      tw.step(k);
-      if (k >= 1) tw.done();
-      else keep.push(tw);
-    }
-    this.tweens.push(...keep);
-    if (this.shaking) {
-      this.shakeT += dt / 1000;
-      this.die.group.position.set(Math.sin(this.shakeT * 31) * 0.08, 1 + Math.abs(Math.sin(this.shakeT * 17)) * 0.2, BH / 2 + 0.9);
-      this.die.group.rotation.set(this.shakeT * 9, this.shakeT * 7, this.shakeT * 11);
-    }
-    this.focus.lerp(this.target, 1 - Math.pow(0.05, dt / 1000));
-    const fit = 19 / Math.min(1, this.camera.aspect / 1.45);
-    const breathe = Math.sin(now / 4000) * 0.1;
-    this.camera.position.set(this.focus.x + breathe, fit * 0.86, this.focus.z + fit * 0.52);
-    this.camera.lookAt(this.focus.x, 0, this.focus.z - 0.1);
-    this.renderer.render(this.scene, this.camera);
-  };
+  protected tick(dt: number, now: number): void {
+    const f = 1 - Math.exp(-dt * 11);
+    this.tiles.forEach((t, d) => {
+      const goal = d === this.lit ? 1 : 0;
+      t.material.emissiveIntensity += (goal * 0.1 - t.material.emissiveIntensity) * f;
+    });
+    this.pawns.update(now);
+    this.dice.update(dt);
+  }
 
-  destroy(): void {
-    this.renderer.setAnimationLoop(null);
-    this.ro.disconnect();
-    this.scene.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
-    this.texture.dispose();
-    this.renderer.dispose();
-    this.host.replaceChildren();
+  protected get animating(): boolean {
+    return this.dice.shaking;
   }
 }

@@ -37,6 +37,8 @@ export function describeEvent(e: JEvent, s: { players: JPlayer[] }): string {
       return `${n(e.p)} reçoit une facture : ${MAIL[e.card]!.titre}`;
     case "payday":
       return `Jour de paie de ${n(e.p)} (mois ${e.month}) : salaire ${money(e.salary)}, factures ${money(e.bills)}, intérêts ${money(e.interest)}`;
+    case "lastcall":
+      return `${n(e.p)} a fini : plus que ${e.turns} tours pour les autres`;
     case "skip":
       return `${n(e.p)} passe son tour`;
     case "vote":

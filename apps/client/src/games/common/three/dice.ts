@@ -70,6 +70,8 @@ export interface DieThrow {
   top: number;
   /** Demi-côté de la zone où le dé reste (bords invisibles), centrée en `center`. */
   bound: number;
+  /** Demi-largeur en x si la zone n'est pas carrée. */
+  boundX?: number;
   center: { x: number; z: number };
   start: THREE.Vector3;
   vel: THREE.Vector3;
@@ -137,7 +139,7 @@ export function simulateDie(value: number, opt: DieThrow, others: DieRun[] = [])
     }
     for (const axis of ["x", "z"] as const) {
       const d = p[axis] - center[axis];
-      if (Math.abs(d) > bound && Math.sign(v[axis]) === Math.sign(d)) {
+      if (Math.abs(d) > (axis === "x" ? (opt.boundX ?? bound) : bound) && Math.sign(v[axis]) === Math.sign(d)) {
         v[axis] *= -0.5;
         w.multiplyScalar(0.8);
       }

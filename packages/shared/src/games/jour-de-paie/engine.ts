@@ -2,7 +2,7 @@ import type { GameCtx, GamePlayer } from "../types.js";
 import { DAYS } from "./board.js";
 import { BONUS, DEALS, MAIL, MALUS, MINI_GAMES, luckRule, mailRule, type LuckEffect } from "./cards.js";
 import type { JourDePaieMove } from "./moves.js";
-import type { JourDePaieSettings } from "./settings.js";
+import { JourDePaieSettingsSchema, type JourDePaieSettings } from "./settings.js";
 
 /*
  * Moteur de Jour de paie. Fonctions pures : (état, coup, ctx) → nouvel état + événements.
@@ -54,6 +54,8 @@ export interface JPlayer {
   shields: number;
   /** Nombre de tours joués. */
   turns: number;
+  /** Tours qui lui restent une fois que quelqu'un a fini (null : pas de limite). */
+  lastTurns: number | null;
   left: boolean;
 }
 
@@ -101,6 +103,8 @@ export type JEvent =
   | { e: "bill"; p: string; card: number }
   | { e: "payday"; p: string; salary: number; bills: number; interest: number; month: number }
   | { e: "skip"; p: string }
+  /** Quelqu'un a fini : chacun des autres n'a plus que `turns` tours. */
+  | { e: "lastcall"; p: string; turns: number }
   | { e: "vote"; title: string; winner: string; tally: Record<string, number> }
   | { e: "rps"; a: string; b: string; pa: Rps; pb: Rps; winner: string | null }
   | { e: "info"; text: string }
@@ -132,6 +136,10 @@ export type Ctx = GameCtx;
 export type MoveResult = { ok: true; state: JState; events: JEvent[] } | { ok: false; error: string };
 
 const LOG_SIZE = 200;
+/** Cadeau empoisonné : petit gain sûr pour celui qui choisit, ou malus (83 en moyenne) pour l'autre. */
+const GIFT = 40;
+/** Remise du coupon sur les factures du mois. */
+const COUPON = 40;
 const GARDEN = new Set(["Barbecue géant", "Four à pizza de jardin"]);
 
 function shuffle(n: number, rng: Ctx["rng"]): number[] {
@@ -149,7 +157,7 @@ export function createGame(players: GamePlayer[], settings: JourDePaieSettings, 
     settings,
     players: shuffle(players.length, ctx.rng).map((i) => {
       const p = players[i]!;
-      return { ...p, cash: settings.startingCash, loan: 0, freeLoan: 0, pos: 0, month: 1, finished: false, skip: 0, deals: [], pans: 0, boost: 0, ious: [], bills: [], coupons: 0, billCancels: 0, shields: 0, turns: 0, left: false };
+      return { ...p, cash: settings.startingCash, loan: 0, freeLoan: 0, pos: 0, month: 1, finished: false, skip: 0, deals: [], pans: 0, boost: 0, ious: [], bills: [], coupons: 0, billCancels: 0, shields: 0, turns: 0, lastTurns: null, left: false };
     }),
     turn: 0,
     turnCount: 0,
@@ -182,8 +190,9 @@ export const player = (s: { players: JPlayer[] }, id: string | null) => (id ? s.
 export function upgradeState(s: JState): JState {
   return {
     ...s,
+    settings: JourDePaieSettingsSchema.parse(s.settings),
     month: s.month ?? 1,
-    players: s.players.map((p) => ({ ...p, pans: p.pans ?? 0, boost: p.boost ?? 0, ious: p.ious ?? [] })),
+    players: s.players.map((p) => ({ ...p, pans: p.pans ?? 0, boost: p.boost ?? 0, ious: p.ious ?? [], lastTurns: p.lastTurns ?? null })),
   };
 }
 
@@ -206,10 +215,32 @@ export function dealAction(s: Pick<JState, "stage">, p: JPlayer, k: number): str
   }
 }
 
-/** Score final : argent + moitié de la revente des affaires gardées − prêts. */
+/** Une affaire gardée jusqu'au bout compte pour la moitié de son prix d'achat ou de revente, le plus bas des deux. */
+export const keptValue = (card: number): number => Math.floor(Math.min(DEALS[card]!.prix_achat, DEALS[card]!.prix_revente) / 2);
+
+/** Score : argent + valeur des affaires gardées − prêts − factures en attente. À la fin, il n'y a plus de factures. */
 export function score(p: JPlayer): number {
-  return p.cash + p.deals.reduce((a, d) => a + Math.floor(DEALS[d.card]!.prix_revente / 2), 0) - p.loan - p.freeLoan;
+  const bills = p.bills.reduce((a, i) => a - MAIL[i]!.effet.montant, 0);
+  return p.cash + p.deals.reduce((a, d) => a + keptValue(d.card), 0) - p.loan - p.freeLoan - bills;
 }
+
+/** Prix de revente du moment, hors dés. */
+export function resalePrice(p: Pick<JPlayer, "pos" | "month">, d: OwnedDeal, months: number): number {
+  const c = DEALS[d.card]!;
+  switch (c.titre) {
+    case "Machine à pain":
+      return p.pos <= 15 ? c.prix_revente : 45;
+    case "Appareil à raclette 12 personnes":
+      return p.month === months ? 120 : c.prix_revente;
+    case "Meuble à monter soi-même":
+      return d.built ? c.prix_revente : 40;
+    default:
+      return c.prix_revente;
+  }
+}
+
+/** Prochain jour du mois où l'on peut vendre (null : plus avant le mois prochain). */
+export const nextSaleDay = (pos: number): number | null => DAYS.find((x) => x.d > pos && (x.kind === "acheteur" || x.kind === "vide-grenier"))?.d ?? null;
 
 class Engine {
   readonly ev: JEvent[] = [];
@@ -419,8 +450,8 @@ class Engine {
           }
         }
         if (!left) break;
-        this.ask(left, "Cadeau empoisonné", `${left.name}, à toi de choisir pour ${p.name} : lui donner 100, ou lui faire piocher un malus.`, [
-          { id: "donner", label: `Donner 100 à ${p.name}` },
+        this.ask(left, "Cadeau empoisonné", `${left.name}, à toi de choisir : ${p.name} te donne ${GIFT}, ou pioche un malus.`, [
+          { id: "recevoir", label: `Recevoir ${GIFT} de ${p.name}` },
           { id: "malus", label: `${p.name} pioche un malus` },
         ], { c: "empoisonne", target: p.id });
         break;
@@ -466,6 +497,9 @@ class Engine {
           { id: "non", label: "Non merci" },
           { id: "oui", label: "Payer 100" },
         ], { c: "matelas" });
+        return;
+      case "Catalogue de jardinage":
+        this.s.queue.unshift({ t: "deal", discount: 0.2, penalty: 0 });
         return;
       case "Coupon de réduction":
         p.coupons++;
@@ -607,36 +641,22 @@ class Engine {
 
   offerSell(p: JPlayer, again: boolean): void {
     if (!p.deals.length && !p.pans) {
-      this.emit({ e: "info", text: `${p.name} n'a aucune affaire à vendre.` });
+      if (again) this.emit({ e: "info", text: `${p.name} n'a aucune affaire à vendre.` });
+      else this.offerDeal(p, 0.1, 0);
       return;
     }
-    this.ask(p, DAYS[p.pos]!.name, again ? "Vends tout ce que tu veux, une affaire après l'autre." : "Vends une de tes affaires (certaines se jouent aux dés).", [
+    this.ask(p, DAYS[p.pos]!.name, again ? "Vends tout ce que tu veux, une affaire après l'autre." : "Vends une de tes affaires (certaines se jouent au dé).", [
       { id: "rien", label: "Ne rien vendre" },
-      ...p.deals.map((d, k) => ({ id: String(k), label: `${DEALS[d.card]!.titre} (revente ${this.resale(p, d)})` })),
+      ...p.deals.map((d, k) => ({ id: String(k), label: `${DEALS[d.card]!.titre} (revente ${resalePrice(p, d, this.s.settings.months)})` })),
       ...(p.pans ? [{ id: "poele", label: "La poêle dorée (revente 20)" }] : []),
     ], { c: "sell", again });
-  }
-
-  /** Prix de revente du moment, hors dés. */
-  resale(p: JPlayer, d: OwnedDeal): number {
-    const c = DEALS[d.card]!;
-    switch (c.titre) {
-      case "Machine à pain":
-        return p.pos <= 15 ? c.prix_revente : 45;
-      case "Appareil à raclette 12 personnes":
-        return p.month === this.s.settings.months ? 120 : c.prix_revente;
-      case "Meuble à monter soi-même":
-        return d.built ? c.prix_revente : 40;
-      default:
-        return c.prix_revente;
-    }
   }
 
   /** Vente à la banque, avec les règles particulières du pack (dés à la place des actions en vrai). */
   sellDeal(p: JPlayer, k: number): void {
     const d = p.deals[k]!;
     const c = DEALS[d.card]!;
-    let price = this.resale(p, d);
+    let price = resalePrice(p, d, this.s.settings.months);
     const roll = (why: string) => {
       const v = this.die();
       this.emit({ e: "dice", p: p.id, d: [v], why });
@@ -644,10 +664,13 @@ class Engine {
     };
     switch (c.titre) {
       case "Montre « de marque »":
-        price = roll("contrefaçon ?") <= 3 ? 10 : c.prix_achat;
+        price = roll("contrefaçon ?") <= 3 ? c.prix_revente : 200;
         break;
       case "Collection de timbres":
         price = roll("expertise des timbres") === 6 ? 300 : 20;
+        break;
+      case "Aquarium avec poissons":
+        price = roll("Kevin a-t-il grandi ?") >= 4 ? 160 : c.prix_revente;
         break;
       case "Vieux vinyles de disco":
         price = c.prix_revente + (roll("refrain en chœur") >= 5 ? 50 : 0);
@@ -704,7 +727,7 @@ class Engine {
       p.billCancels--;
       bills += MAIL[p.bills.pop()!]!.effet.montant;
     }
-    bills = Math.max(0, bills - p.coupons * 10);
+    bills = Math.max(0, bills - p.coupons * COUPON);
     p.coupons = 0;
     p.bills = [];
     const interest = Math.ceil((p.loan * S.loanRate) / 100 / 10) * 10;
@@ -721,6 +744,25 @@ class Engine {
     } else {
       p.finished = true;
       this.emit({ e: "info", text: `${p.name} a fini ses ${S.months} mois.` });
+      this.lastCall(p);
+    }
+  }
+
+  /** Le premier arrivé ferme la marche : personne ne joue seul pendant dix tours. */
+  lastCall(p: JPlayer): void {
+    const turns = this.s.settings.lastTurns;
+    const late = this.others(p).filter((o) => !o.finished && o.lastTurns === null);
+    if (!turns || !late.length) return;
+    for (const o of late) o.lastTurns = turns;
+    this.emit({ e: "lastcall", p: p.id, turns });
+  }
+
+  /** Plus de tours : ses paies restantes tombent d'un coup, factures et intérêts compris. */
+  rushHome(p: JPlayer): void {
+    this.emit({ e: "info", text: `${p.name} n'a plus de tours : la fin du mois tombe.` });
+    while (!p.finished) {
+      if (p.pos < DAYS.length - 1) this.moveBy(p, DAYS.length - 1 - p.pos);
+      this.payday(p);
     }
   }
 
@@ -811,7 +853,7 @@ class Engine {
         break;
       case "empoisonne": {
         const target = player(this.s, cx.target)!;
-        if (option === "donner") this.pay(who, target, 100, "cadeau empoisonné");
+        if (option === "recevoir") this.pay(target, who, GIFT, "cadeau empoisonné");
         else this.luck(target, "malus");
         break;
       }
@@ -954,6 +996,7 @@ class Engine {
       return;
     }
     s.extraTurn = false;
+    if (this.cur.lastTurns !== null && !this.cur.finished && !this.cur.left && --this.cur.lastTurns <= 0) this.rushHome(this.cur);
     this.closeMonth();
     const n = s.players.length;
     for (let guard = 0; guard < n * 12; guard++) {
@@ -1102,7 +1145,7 @@ export function autoMove(s: JState, pid: string, ctx: Ctx): JourDePaieMove | nul
   const st = s.stage;
   if (s.ended) return null;
   if (st.k === "choice" && st.who === pid) {
-    const safe = ["refuser", "rien", "non", "donner"].find((id) => st.options.some((o) => o.id === id));
+    const safe = ["refuser", "rien", "non", "recevoir"].find((id) => st.options.some((o) => o.id === id));
     return { k: "choose", option: safe ?? st.options[0]!.id };
   }
   if (st.k === "vote" && st.voters.includes(pid) && !st.votes[pid]) {
