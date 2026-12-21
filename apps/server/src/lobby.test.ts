@@ -1,19 +1,21 @@
 import type { Action, ActionInput } from "@tripot/shared";
 import { describe, expect, it, vi } from "vitest";
-import { Lobby } from "./lobby.js";
+import type { CState } from "@tripot/shared";
+import { Lobby, salonInviteId } from "./lobby.js";
 
 function setup(now = () => 0) {
   const changed = vi.fn();
   const left = vi.fn();
-  const lobby = new Lobby({ roomChanged: changed, leftRoom: left }, { maxRooms: 3, now, graceMs: 1000 });
-  const mk = (name: string) => lobby.createSession(`inv-${name}`, name);
+  const games = vi.fn();
+  const lobby = new Lobby({ roomChanged: changed, leftRoom: left, gameChanged: games }, { maxRooms: 3, now, graceMs: 1000, rng: () => 0 });
+  const mk = (name: string) => lobby.createSession(`inv-${name}`, name).session;
   const ids = new Map<string, number>();
   const act = (s: ReturnType<typeof mk>, a: ActionInput) => {
     const n = (ids.get(s.id) ?? 0) + 1;
     ids.set(s.id, n);
-    return lobby.apply(s, { ...a, id: n } as Action);
+    return lobby.apply(s, { ...a, id: n } as Action)?.code ?? null;
   };
-  return { lobby, mk, act, changed, left };
+  return { lobby, mk, act, changed, left, games };
 }
 
 describe("Lobby", () => {
@@ -109,15 +111,15 @@ describe("Lobby", () => {
   it("est idempotent : une action renvoyée n'est pas rejouée et garde son résultat", () => {
     const { lobby, mk } = setup();
     const a = mk("Ana");
-    expect(lobby.apply(a, { t: "room.create", id: 1, game: "cadastre" })).toBeNull();
+    expect(lobby.apply(a, { t: "room.create", id: 1, game: "cadastre" })?.code ?? null).toBeNull();
     const code = a.roomCode;
     // Renvoi après reconnexion : même id → même résultat, aucun second salon.
-    expect(lobby.apply(a, { t: "room.create", id: 1, game: "cadastre" })).toBeNull();
+    expect(lobby.apply(a, { t: "room.create", id: 1, game: "cadastre" })?.code ?? null).toBeNull();
     expect(lobby.rooms.size).toBe(1);
     expect(a.roomCode).toBe(code);
-    expect(lobby.apply(a, { t: "room.start", id: 2 })).toBe("not_ready");
-    expect(lobby.apply(a, { t: "room.start", id: 2 })).toBe("not_ready");
-    expect(lobby.apply(a, { t: "room.create", id: 3, game: "cadastre" })).toBe("already_in_room");
+    expect(lobby.apply(a, { t: "room.start", id: 2 })?.code ?? null).toBe("not_ready");
+    expect(lobby.apply(a, { t: "room.start", id: 2 })?.code ?? null).toBe("not_ready");
+    expect(lobby.apply(a, { t: "room.create", id: 3, game: "cadastre" })?.code ?? null).toBe("already_in_room");
   });
 
   it("limite le nombre de salons", () => {
@@ -127,10 +129,11 @@ describe("Lobby", () => {
   });
 
   it("reprend une session uniquement avec la même invitation", () => {
-    const { lobby, mk } = setup();
-    const a = mk("Ana");
-    expect(lobby.resumeSession(a.resume, "inv-Ana")).toBe(a);
-    expect(lobby.resumeSession(a.resume, "inv-autre")).toBeNull();
+    const { lobby } = setup();
+    const { session: a, resume } = lobby.createSession("inv-Ana", "Ana");
+    expect(lobby.resumeSession(resume, "inv-Ana")).toBe(a);
+    expect(lobby.resumeSession(resume, "inv-autre")).toBeNull();
+    expect(a.resumeHash).not.toContain(resume);
     expect(lobby.resumeSession("inconnu", "inv-Ana")).toBeNull();
   });
 
@@ -172,5 +175,106 @@ describe("Lobby", () => {
     for (let i = 0; i < 5; i++) act(mk(`P${i}`), { t: "room.join", code: a.roomCode! });
     const colors = lobby.view(lobby.rooms.get(a.roomCode!)!).players.map((p) => p.color);
     expect(new Set(colors).size).toBe(colors.length);
+  });
+});
+
+describe("Lobby : parties de Cadastre", () => {
+  const started = () => {
+    const ctx = setup();
+    const a = ctx.mk("Ana");
+    const b = ctx.mk("Bob");
+    ctx.act(a, { t: "room.create", game: "cadastre" });
+    ctx.act(b, { t: "room.join", code: a.roomCode! });
+    ctx.act(b, { t: "room.ready", ready: true });
+    expect(ctx.act(a, { t: "room.start" })).toBeNull();
+    const room = ctx.lobby.rooms.get(a.roomCode!)!;
+    return { ...ctx, a, b, room };
+  };
+
+  it("crée l'état de jeu au lancement et le diffuse", () => {
+    const { room, games } = started();
+    expect((room.state as CState | null)?.players.map((p) => p.name).sort()).toEqual(["Ana", "Bob"]);
+    expect(games).toHaveBeenCalled();
+  });
+
+  it("valide la forme puis la légalité des coups côté serveur", () => {
+    const { lobby, room, a, b, act } = started();
+    const cur = (room.state as CState).players[(room.state as CState).turn]!.id === a.id ? a : b;
+    const other = cur === a ? b : a;
+    expect(act(other, { t: "game.move", move: { k: "roll" } })).toBe("move_invalid");
+    expect(act(cur, { t: "game.move", move: { k: "teleport", to: 39 } })).toBe("bad_message");
+    expect(act(cur, { t: "game.move", move: { k: "roll" } })).toBeNull();
+    expect((room.state as CState).dice).not.toBeNull();
+    const r = lobby.apply(other, { t: "game.move", id: 99, move: { k: "end" } });
+    expect(r?.msg).toMatch(/pas ton tour/);
+  });
+
+  it("transforme un départ en cours de partie en abandon", () => {
+    const { lobby, room, b } = started();
+    lobby.leave(b);
+    expect((room.state as CState).ended?.winner).toBe(room.players[0]);
+  });
+
+  it("garde la place d'un joueur déconnecté pendant une partie", () => {
+    let t = 0;
+    const ctx = setup(() => t);
+    const a = ctx.mk("Ana");
+    const b = ctx.mk("Bob");
+    ctx.act(a, { t: "room.create", game: "cadastre" });
+    ctx.act(b, { t: "room.join", code: a.roomCode! });
+    ctx.act(b, { t: "room.ready", ready: true });
+    ctx.act(a, { t: "room.start" });
+    ctx.lobby.setConnected(b, false);
+    t = 10_000;
+    expect(ctx.lobby.sweep()).toEqual([]);
+    expect(ctx.lobby.rooms.get(a.roomCode!)!.players).toContain(b.id);
+  });
+
+  it("restaure salons, sessions et partie depuis un instantané", () => {
+    const { lobby, room } = started();
+    const json = JSON.parse(JSON.stringify(lobby.snapshot()));
+    const fresh = new Lobby({ roomChanged() {}, leftRoom() {}, gameChanged() {} }, { maxRooms: 3 });
+    fresh.restore(json);
+    const r2 = fresh.rooms.get(room.code)!;
+    expect(r2.state).toEqual(room.state);
+    expect(fresh.roomBySalon(room.salon)).toBe(r2);
+    expect([...fresh.sessions.values()].every((s) => !s.connected)).toBe(true);
+  });
+
+  it("met en pause (hôte), refuse les coups pendant la pause, puis décale les échéances", () => {
+    let t = 1000;
+    const ctx = setup(() => t);
+    const a = ctx.mk("Ana");
+    const b = ctx.mk("Bob");
+    ctx.act(a, { t: "room.create", game: "cadastre" });
+    ctx.act(b, { t: "room.join", code: a.roomCode! });
+    ctx.act(b, { t: "room.ready", ready: true });
+    ctx.act(a, { t: "room.start" });
+    const room = ctx.lobby.rooms.get(a.roomCode!)!;
+    const before = (room.state as CState).startedAt;
+    expect(ctx.act(b, { t: "room.pause", paused: true })).toBe("not_host");
+    expect(ctx.act(a, { t: "room.pause", paused: true })).toBeNull();
+    const cur = (room.state as CState).players[(room.state as CState).turn]!.id === a.id ? a : b;
+    expect(ctx.act(cur, { t: "game.move", move: { k: "roll" } })).toBe("move_invalid");
+    t = 61_000;
+    expect(ctx.act(a, { t: "room.pause", paused: false })).toBeNull();
+    expect((room.state as CState).startedAt).toBe(before + 60_000);
+    expect(ctx.act(cur, { t: "game.move", move: { k: "roll" } })).toBeNull();
+  });
+
+  it("reprend une partie restaurée en pause", () => {
+    const { lobby, room } = started();
+    const fresh = new Lobby({ roomChanged() {}, leftRoom() {}, gameChanged() {} }, { maxRooms: 3 });
+    fresh.restore(JSON.parse(JSON.stringify(lobby.snapshot())));
+    expect(fresh.rooms.get(room.code)!.paused).toBe(true);
+  });
+
+  it("limite un invité de salon à son salon", () => {
+    const { lobby, act, mk } = setup();
+    const a = mk("Ana");
+    act(a, { t: "room.create", game: "cadastre" });
+    const guest = lobby.createSession(salonInviteId(a.roomCode!), "Gus").session;
+    expect(act(guest, { t: "room.create", game: "cadastre" })).toBe("salon_only");
+    expect(act(guest, { t: "room.join", code: a.roomCode! })).toBeNull();
   });
 });

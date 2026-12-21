@@ -1,3 +1,4 @@
+import { randomInt } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createServer as createHttp, type Server } from "node:http";
 import { createServer as createHttps } from "node:https";
@@ -9,6 +10,7 @@ import {
   isAction,
   parseClientMessage,
   sanitizeName,
+  getGame,
   type ErrorCode,
   type Hello,
   type ServerMessage,
@@ -17,7 +19,8 @@ import { WebSocket, WebSocketServer, type RawData } from "ws";
 import type { ServerConfig } from "./config.js";
 import { createHttpHandler } from "./http.js";
 import type { InviteStore } from "./invites.js";
-import { Lobby, type Session } from "./lobby.js";
+import { Lobby, salonInviteId, type Room, type Session } from "./lobby.js";
+import { StateFile } from "./persist.js";
 import { clientIp, originAllowed } from "./net.js";
 import { TokenBucket, WindowCounter } from "./rateLimit.js";
 
@@ -67,8 +70,27 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, l
   const perIp = new Map<string, number>();
   const authFailures = new WindowCounter(10 * 60_000);
 
+  const stateFile = new StateFile(config.dataDir);
+  let dirty = false;
+
+  /** Chaque joueur reçoit sa propre vue (le moteur y retire les informations cachées). */
+  function sendGame(c: Conn, room: Room, events: unknown[]): void {
+    const engine = getGame(room.game).engine;
+    if (room.state === null || !engine || !c.session) return;
+    send(c, { t: "game", seq: room.seq, state: engine.view(room.state, c.session.id), events });
+  }
+
   const lobby = new Lobby(
     {
+      dirty() {
+        dirty = true;
+      },
+      gameChanged(room, events) {
+        for (const id of room.players) {
+          const c = connBySession.get(id);
+          if (c) sendGame(c, room, events);
+        }
+      },
       roomChanged(room) {
         const view = lobby.view(room);
         for (const id of room.players) {
@@ -81,8 +103,27 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, l
         if (c) send(c, { t: "room", room: null });
       },
     },
-    { maxRooms: config.limits.maxRooms },
+    { maxRooms: config.limits.maxRooms, rng: (n) => randomInt(n) },
   );
+  const saved = stateFile.load();
+  if (saved) {
+    lobby.restore(saved);
+    log(`Reprise de ${lobby.rooms.size} salon(s) sauvegardé(s).`);
+  }
+
+  function persist(): void {
+    if (!dirty) return;
+    dirty = false;
+    try {
+      stateFile.save(lobby.snapshot());
+    } catch (e) {
+      log(`échec de sauvegarde : ${(e as Error).message}`);
+    }
+  }
+
+  function inviteActive(inviteId: string): boolean {
+    return inviteId.startsWith("salon:") ? lobby.rooms.has(inviteId.slice(6)) : invites.isActive(inviteId);
+  }
 
   function send(c: Conn, msg: ServerMessage): void {
     const data = JSON.stringify(msg);
@@ -114,16 +155,20 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, l
   function onHello(c: Conn, msg: Hello): void {
     if (authFailures.count(c.ip) >= config.limits.authFailuresPerIp) return bye(c, "unauthorized");
     invites.reload();
-    const invite = invites.verify(msg.invite);
-    if (!invite) {
+    // Accès : invitation personnelle (hôte), ou lien d'un salon existant (invité de ce salon).
+    const invite = msg.invite ? invites.verify(msg.invite) : null;
+    const salonRoom = msg.salon ? lobby.roomBySalon(msg.salon) : undefined;
+    if (!invite && !salonRoom) {
       authFailures.add(c.ip);
       log(`auth refusée depuis ${c.ip}`);
       return bye(c, "unauthorized");
     }
+    const inviteId = invite ? invite.id : salonInviteId(salonRoom!.code);
     const name = sanitizeName(msg.name);
     if (!name) return bye(c, "name_invalid");
 
-    let session = msg.resume ? lobby.resumeSession(msg.resume, invite.id) : null;
+    let session = msg.resume ? lobby.resumeSession(msg.resume, inviteId) : null;
+    let resume = msg.resume ?? "";
     if (session) {
       const old = connBySession.get(session.id);
       if (old && old !== c) {
@@ -131,7 +176,9 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, l
         bye(old, "replaced");
       }
     } else {
-      session = lobby.createSession(invite.id, name);
+      const created = lobby.createSession(inviteId, name);
+      session = created.session;
+      resume = created.resume;
     }
     if (c.authTimer) clearTimeout(c.authTimer);
     c.authTimer = null;
@@ -144,12 +191,19 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, l
       t: "welcome",
       playerId: session.id,
       name: session.name,
-      resume: session.resume,
+      resume,
       lastAck: session.lastActionId,
       serverTime: Date.now(),
     });
-    const room = session.roomCode ? lobby.rooms.get(session.roomCode) : undefined;
+    let room = session.roomCode ? lobby.rooms.get(session.roomCode) : undefined;
+    // Arrivée par un lien de salon : on y entre directement.
+    if (!room && salonRoom) {
+      const err = lobby.join(session, salonRoom.code);
+      if (err) send(c, { t: "error", code: err.code });
+      room = session.roomCode ? lobby.rooms.get(session.roomCode) : undefined;
+    }
     send(c, { t: "room", room: room ? lobby.view(room) : null });
+    if (room) sendGame(c, room, []);
   }
 
   function onMessage(c: Conn, data: RawData, isBinary: boolean): void {
@@ -172,7 +226,7 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, l
     if (msg.t === "ping") return send(c, { t: "pong", n: msg.n, serverTime: Date.now() });
     if (isAction(msg)) {
       const err = lobby.apply(c.session, msg);
-      send(c, err ? { t: "ack", id: msg.id, ok: false, code: err } : { t: "ack", id: msg.id, ok: true });
+      send(c, err ? { t: "ack", id: msg.id, ok: false, ...err } : { t: "ack", id: msg.id, ok: true });
     }
   }
 
@@ -243,19 +297,20 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, l
   const housekeeping = setInterval(() => {
     lobby.sweep();
     authFailures.sweep();
-    // Révocation à chaud : une invitation révoquée coupe immédiatement ses sessions.
-    if (invites.reload()) {
-      for (const c of conns) {
-        if (c.session && !invites.isActive(c.session.inviteId)) {
-          const s = c.session;
-          c.session = null;
-          connBySession.delete(s.id);
-          lobby.drop(s);
-          bye(c, "unauthorized");
-        }
+    invites.reload();
+    // Révocation à chaud : invitation révoquée ou salon disparu → sessions coupées.
+    for (const c of conns) {
+      if (c.session && !inviteActive(c.session.inviteId)) {
+        const s = c.session;
+        c.session = null;
+        connBySession.delete(s.id);
+        lobby.drop(s);
+        bye(c, "unauthorized");
       }
     }
   }, 5_000);
+  const gameClock = setInterval(() => lobby.tickGames(), 250);
+  const saver = setInterval(persist, 1_000);
 
   return {
     lobby,
@@ -268,6 +323,9 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, l
     close(): Promise<void> {
       clearInterval(heartbeat);
       clearInterval(housekeeping);
+      clearInterval(gameClock);
+      clearInterval(saver);
+      persist();
       for (const c of conns) c.ws.terminate();
       return new Promise((r) => http.close(() => r()));
     },

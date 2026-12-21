@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { PROTOCOL_VERSION, type ServerMessage } from "@tripot/shared";
+import { PROTOCOL_VERSION, type CView, type ServerMessage } from "@tripot/shared";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { WebSocket } from "ws";
 import { loadConfig } from "./config.js";
@@ -13,10 +13,11 @@ let port: number;
 let invite: string;
 let invites: InviteStore;
 let server: ReturnType<typeof createTripotServer>;
+let config: ReturnType<typeof loadConfig>;
 
 beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), "tripot-"));
-  const config = loadConfig({ TRIPOT_PORT: "0", TRIPOT_DATA_DIR: dir, TRIPOT_STATIC_DIR: "none" }, dir);
+  config = loadConfig({ TRIPOT_PORT: "0", TRIPOT_DATA_DIR: dir, TRIPOT_STATIC_DIR: "none" }, dir);
   invites = new InviteStore(config.dataDir);
   invite = invites.create("test").token;
   server = createTripotServer(config, invites);
@@ -65,9 +66,9 @@ class Peer {
     }
   }
 
-  async hello(name: string, resume?: string) {
+  async hello(name: string, resume?: string, auth: object = { invite }) {
     await this.open();
-    this.send({ t: "hello", v: PROTOCOL_VERSION, invite, name, ...(resume ? { resume } : {}) });
+    this.send({ t: "hello", v: PROTOCOL_VERSION, ...auth, name, ...(resume ? { resume } : {}) });
     return this.next("welcome");
   }
 }
@@ -172,5 +173,62 @@ describe("serveur WebSocket", () => {
     q.send({ t: "hello", v: PROTOCOL_VERSION, invite: extra.token, name: "Temp" });
     expect(await q.closed).toBe(4001);
     p.ws.close();
+  });
+
+  it("fait entrer un invité par le lien du salon, puis lance une partie de Cadastre", async () => {
+    const a = new Peer();
+    await a.hello("Ana");
+    a.send({ t: "room.create", id: 1, game: "cadastre" });
+    const { room } = await a.next("room", (m) => m.room !== null);
+    const g = new Peer();
+    await g.hello("Gus", undefined, { salon: room!.salon });
+    const joined = await g.next("room", (m) => m.room !== null);
+    expect(joined.room!.code).toBe(room!.code);
+    g.send({ t: "room.create", id: 1, game: "cadastre" });
+    expect(await g.next("ack")).toMatchObject({ ok: false, code: "salon_only" });
+    g.send({ t: "room.ready", id: 2, ready: true });
+    await g.next("ack", (m) => m.id === 2);
+    a.send({ t: "room.start", id: 2 });
+    const game = await a.next("game");
+    expect((game.state as CView).players).toHaveLength(2);
+    expect("decks" in (game.state as object)).toBe(false);
+    a.ws.close();
+    g.ws.close();
+  });
+
+  it("refuse un lien de salon inconnu", async () => {
+    const p = new Peer();
+    await p.open();
+    p.send({ t: "hello", v: PROTOCOL_VERSION, salon: "z".repeat(32), name: "Intrus" });
+    expect(await p.closed).toBe(4001);
+  });
+
+  it("reprend une partie en cours après redémarrage du serveur", async () => {
+    const a = new Peer();
+    const w = await a.hello("Ana");
+    a.send({ t: "room.create", id: 1, game: "cadastre" });
+    const { room } = await a.next("room", (m) => m.room !== null);
+    const b = new Peer();
+    const wb = await b.hello("Bob", undefined, { salon: room!.salon });
+    b.send({ t: "room.ready", id: 1, ready: true });
+    await b.next("ack");
+    a.send({ t: "room.start", id: 2 });
+    const before = await a.next("game");
+    a.ws.close();
+    b.ws.close();
+    await server.close();
+
+    server = createTripotServer({ ...config, port: 0 }, invites);
+    port = (await server.listen()).port;
+    const a2 = new Peer();
+    const w2 = await a2.hello("Ana", w.resume);
+    expect(w2.playerId).toBe(w.playerId);
+    const after = await a2.next("game");
+    expect((after.state as CView).players).toEqual((before.state as CView).players);
+    const b2 = new Peer();
+    const wb2 = await b2.hello("Bob", wb.resume, { salon: room!.salon });
+    expect(wb2.playerId).toBe(wb.playerId);
+    a2.ws.close();
+    b2.ws.close();
   });
 });
