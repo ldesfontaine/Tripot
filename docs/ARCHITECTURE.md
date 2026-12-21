@@ -91,6 +91,12 @@ qui roulent et rebondissent, cabanes en forme de maison. Partie longue confortab
 continue, reprise après coupure ou redémarrage (la partie revient en pause), pause par l'hôte,
 journal des actions, échanges à tout moment.
 
+**Joueur absent** (0.2.1) : si la partie attend un joueur déconnecté depuis `afkSec`
+(90 s par défaut, réglable, 0 = jamais), le serveur joue pour lui prudemment, un coup toutes
+les 0,8 s : lancer, ne rien acheter, se retirer des enchères, payer (en vendant puis
+hypothéquant si besoin, faillite en dernier recours), finir le tour. Les autres voient
+« absent · tour automatique dans N s ». Il reprend la main dès qu'il se reconnecte.
+
 **Simplifications assumées** : « chaque joueur vous offre X » prend ce que le joueur a, sans
 le mettre en faillite hors de son tour ; une faillite envers plusieurs créanciers va à la banque ;
 quitter une partie en cours = faillite envers la banque.
@@ -175,7 +181,7 @@ Cible : jouable et juste à 300 ms de RTT avec 2 % de perte.
 
 | Menace | Mesure (en place) |
 |---|---|
-| Accès non invité | **Un lien d'invitation par salon** (`#salon=…`, jeton 192 bits) : il ouvre ce salon et rien d'autre (pas de création de salon), et meurt avec le salon. L'hôte a une invitation personnelle : jeton 256 bits CSPRNG, transmis dans le fragment d'URL (`#invite=`, jamais envoyé au serveur HTTP ni dans un Referer), stocké en `localStorage`, envoyé dans `hello`. Serveur : SHA-256 seulement, comparaison à temps constant. Révocation à chaud (`pnpm invite revoke <id>`) qui coupe les sessions actives. |
+| Accès non invité | **Un lien d'invitation par salon** (`#salon=…`, jeton 192 bits) : il ouvre ce salon et rien d'autre (pas de création de salon), et meurt avec le salon. L'hôte peut le régénérer (« Nouveau lien ») : l'ancien est révoqué, les invités déjà admis reviennent avec leur jeton de reprise. L'hôte a une invitation personnelle : jeton 256 bits CSPRNG, transmis dans le fragment d'URL (`#invite=`, jamais envoyé au serveur HTTP ni dans un Referer), stocké en `localStorage`, envoyé dans `hello`. Serveur : SHA-256 seulement, comparaison à temps constant. Révocation à chaud (`pnpm invite revoke <id>`) qui coupe les sessions actives. |
 | Brute-force | 10 échecs d'auth / 10 min / IP → refus dès l'upgrade (429). |
 | Vol de session | Jeton de reprise distinct, lié à l'invitation d'origine ; une reprise ailleurs ferme l'ancienne connexion. |
 | Cross-site WebSocket hijacking | Vérification stricte de l'en-tête `Origin` (même hôte, ou liste `TRIPOT_ALLOWED_ORIGINS`). |

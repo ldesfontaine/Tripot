@@ -26,6 +26,8 @@ const engine: GameEngine<MonEtat, MonCoup, MonEvenement> = {
   tick(state, ctx) { … },                        // optionnel : échéances (chronos, enchères)
   forfeit(state, playerId, ctx) { … },           // optionnel : un joueur quitte la partie
   shiftTime(state, ms) { … },                    // optionnel : décaler les échéances après une pause
+  waitingFor(state) { … },                       // optionnel : joueurs dont on attend une décision
+  autoPlay(state, playerId, ctx) { … },          // optionnel : coup prudent pour un absent
   isOver(state) { … },
 };
 
@@ -42,6 +44,10 @@ Puis l'ajouter au registre, `packages/shared/src/games/registry.ts` :
 ```ts
 export const GAME_DEFS = [cadastreGame, boutDuMoisGame, batonsRompusGame, monJeu] as const;
 ```
+
+Si les paramètres contiennent un entier `afkSec` (secondes, 0 = jamais) et que le moteur
+fournit `waitingFor` + `autoPlay`, la plateforme joue automatiquement pour un joueur attendu
+et déconnecté depuis ce délai (affiché aux autres avec un compte à rebours), jusqu'à son retour.
 
 C'est tout côté serveur : le jeu apparaît dans le catalogue, ses paramètres dans le salon
 (validés par son schéma), ses coups passent par `game.move` (validés par `moveSchema` puis

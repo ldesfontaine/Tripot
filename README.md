@@ -19,13 +19,15 @@ pnpm typecheck
 pnpm build        # client (apps/client/dist) + serveur (apps/server/dist)
 pnpm start        # serveur de prod : sert le client et le WebSocket sur 127.0.0.1:8787
 pnpm e2e          # parcours headless à 3 joueurs jusqu'à une faillite (après build)
+pnpm invite host         # nouveau lien d'hôte (l'ancien est révoqué)
 pnpm invite create Bob   # crée une invitation personnelle d'hôte (affichée une seule fois)
 pnpm invite list
 pnpm invite revoke <id>  # coupe immédiatement ses sessions
 ```
 
-Au premier démarrage, s'il n'existe aucune invitation, le serveur en crée une (« hôte ») et
-affiche son lien dans la console. Ouvre-le, choisis un pseudo, crée un salon : le salon fournit
+En dev (`pnpm dev`), chaque démarrage affiche dans la console un lien d'hôte neuf qui pointe
+sur Vite (port 5173). En prod, le premier démarrage affiche le lien d'hôte ; s'il est perdu,
+`pnpm invite host` en génère un nouveau. Ouvre-le, choisis un pseudo, crée un salon : le salon fournit
 son propre **lien d'invitation** à envoyer aux autres joueurs (ils arrivent directement dedans).
 Les parties en cours survivent à un redémarrage du serveur (`data/state.json`) et reviennent en
 pause ; l'hôte peut aussi mettre en pause à tout moment.
