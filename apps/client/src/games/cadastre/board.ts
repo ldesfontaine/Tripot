@@ -97,7 +97,7 @@ export class BoardView {
     host.appendChild(app.canvas);
     const b = new BoardView(app, host);
     // Mode test : on économise le CPU du navigateur headless (rendu logiciel).
-    if (location.search.includes("fast")) app.ticker.maxFPS = 4;
+    if (location.search.includes("fast")) app.ticker.maxFPS = 1;
     b.build();
     return b;
   }

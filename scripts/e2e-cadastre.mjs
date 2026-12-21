@@ -127,7 +127,9 @@ try {
         if (b < 0) continue;
         idx = b;
       }
-      await btns.nth(idx).click({ timeout: 2000 }).catch(() => {});
+      // dispatchEvent plutôt que click() : en rendu WebGL logiciel (headless), les contrôles
+      // d'actionnabilité de Playwright attendent des frames qui arrivent trop lentement.
+      await btns.nth(idx).dispatchEvent("click", undefined, { timeout: 2000 }).catch((e) => process.env.E2E_DEBUG && log("clic raté", labels[idx], String(e).split("\n").slice(0, 12).join(" | ")));
       actions++;
       acted = true;
       break;
@@ -161,7 +163,11 @@ try {
   log("échec :", e);
 } finally {
   await browser.close();
-  server.kill();
-  rmSync(dataDir, { recursive: true, force: true });
+  // Le serveur sauvegarde à l'arrêt : on attend sa sortie avant de nettoyer.
+  await new Promise((r) => {
+    server.once("exit", r);
+    server.kill();
+  });
+  rmSync(dataDir, { recursive: true, force: true, maxRetries: 3 });
 }
 process.exit(exitCode);
