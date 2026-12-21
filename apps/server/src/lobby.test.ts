@@ -1,6 +1,6 @@
 import type { Action, ActionInput } from "@tripot/shared";
 import { describe, expect, it, vi } from "vitest";
-import type { CState } from "@tripot/shared";
+import type { MState } from "@tripot/shared";
 import { Lobby, salonInviteId } from "./lobby.js";
 
 function setup(now = () => 0) {
@@ -193,27 +193,27 @@ describe("Lobby : parties de MonoFlop", () => {
 
   it("crée l'état de jeu au lancement et le diffuse", () => {
     const { room, games } = started();
-    expect((room.state as CState | null)?.players.map((p) => p.name).sort()).toEqual(["Ana", "Bob"]);
+    expect((room.state as MState | null)?.players.map((p) => p.name).sort()).toEqual(["Ana", "Bob"]);
     expect(games).toHaveBeenCalled();
   });
 
   it("valide la forme puis la légalité des coups côté serveur", () => {
     const { lobby, room, a, b, act } = started();
-    const cur = (room.state as CState).players[(room.state as CState).turn]!.id === a.id ? a : b;
+    const cur = (room.state as MState).players[(room.state as MState).turn]!.id === a.id ? a : b;
     const other = cur === a ? b : a;
     expect(act(other, { t: "game.move", move: { k: "roll" } })).toBe("move_invalid");
     expect(act(cur, { t: "game.move", move: { k: "teleport", to: 39 } })).toBe("bad_message");
     expect(act(cur, { t: "game.move", move: { k: "roll" } })).toBeNull();
-    expect((room.state as CState).dice).not.toBeNull();
+    expect((room.state as MState).dice).not.toBeNull();
     const r = lobby.apply(other, { t: "game.move", id: 99, move: { k: "end" } });
-    expect(r?.msg).toMatch(/pas ton tour/);
+    expect(r?.msg).toMatch(/au tour de/);
   });
 
   it("transforme un départ en cours de partie en abandon (option faillite)", () => {
     const { lobby, room, b } = started();
     room.settings = { ...room.settings, leaveMode: "bankrupt" } as typeof room.settings;
     lobby.leave(b);
-    expect((room.state as CState).ended?.winner).toBe(room.players[0]);
+    expect((room.state as MState).ended?.winner).toBe(room.players[0]);
   });
 
   it("garde la place d'un joueur déconnecté pendant une partie", () => {
@@ -252,14 +252,14 @@ describe("Lobby : parties de MonoFlop", () => {
     ctx.act(b, { t: "room.ready", ready: true });
     ctx.act(a, { t: "room.start" });
     const room = ctx.lobby.rooms.get(a.roomCode!)!;
-    const before = (room.state as CState).startedAt;
+    const before = (room.state as MState).startedAt;
     expect(ctx.act(b, { t: "room.pause", paused: true })).toBe("not_host");
     expect(ctx.act(a, { t: "room.pause", paused: true })).toBeNull();
-    const cur = (room.state as CState).players[(room.state as CState).turn]!.id === a.id ? a : b;
+    const cur = (room.state as MState).players[(room.state as MState).turn]!.id === a.id ? a : b;
     expect(ctx.act(cur, { t: "game.move", move: { k: "roll" } })).toBe("move_invalid");
     t = 61_000;
     expect(ctx.act(a, { t: "room.pause", paused: false })).toBeNull();
-    expect((room.state as CState).startedAt).toBe(before + 60_000);
+    expect((room.state as MState).startedAt).toBe(before + 60_000);
     expect(ctx.act(cur, { t: "game.move", move: { k: "roll" } })).toBeNull();
   });
 
@@ -291,7 +291,7 @@ describe("Lobby : absents et lien de salon", () => {
     ctx.act(b, { t: "room.ready", ready: true });
     ctx.act(a, { t: "room.start" });
     const room = ctx.lobby.rooms.get(a.roomCode!)!;
-    const st = () => room.state as CState;
+    const st = () => room.state as MState;
     const cur = st().players[st().turn]!.id === a.id ? a : b;
     return { ...ctx, a, b, room, st, cur };
   };
@@ -308,7 +308,7 @@ describe("Lobby : absents et lien de salon", () => {
     lobby.tickGames();
     expect(st().dice).not.toBeNull();
     // Tant qu'il est absent, la partie continue pour lui, sans rien acheter.
-    for (let k = 0; k < 20 && st().players[st().turn]!.id === cur.id; k++) {
+    for (let k = 0; k < 40 && st().players[st().turn]!.id === cur.id; k++) {
       t += 1000;
       lobby.tickGames();
     }
@@ -366,7 +366,7 @@ describe("Lobby : quitter une partie", () => {
     }
     ctx.act(a, { t: "room.start" });
     const room = ctx.lobby.rooms.get(a.roomCode!)!;
-    return { ...ctx, a, b, c, room, st: () => room.state as CState, tick: (ms: number) => ((t += ms), ctx.lobby.tickGames()) };
+    return { ...ctx, a, b, c, room, st: () => room.state as MState, tick: (ms: number) => ((t += ms), ctx.lobby.tickGames()) };
   };
 
   it("en mode tour auto, le joueur parti est joué automatiquement et la partie continue", () => {

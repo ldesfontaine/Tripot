@@ -1,47 +1,7 @@
 /* Jour de paie dans le client de playtest : affichage lisible, actions possibles, commandes. */
-import { DAYS, DEALS, MAIL, JourDePaie, type JEvent, type JourDePaieMove, type JView } from "../../packages/shared/src/index.ts";
+import { DAYS, DEALS, MAIL, JourDePaie, type JourDePaieMove, type JView } from "../../packages/shared/src/index.ts";
 
-const name = (v: JView, id: string | null) => (id === null ? "la banque" : (v.players.find((p) => p.id === id)?.name ?? "?"));
-
-export function jdpDescribe(e: JEvent, v: JView): string {
-  const n = (id: string | null) => name(v, id);
-  switch (e.e) {
-    case "turn":
-      return `— à ${n(e.p)}`;
-    case "dice":
-      return `${n(e.p)} · ${e.why} : ${e.d.join(" + ")}`;
-    case "move":
-      return `${n(e.p)} va ${e.to === 0 ? "au début du mois" : `au ${e.to} (${DAYS[e.to]!.name})`}`;
-    case "pay":
-      return `${n(e.from)} → ${e.pot && !e.to ? "cagnotte" : n(e.to)} : ${e.amount} (${e.why})`;
-    case "pays":
-      return `${e.list.map((x) => `${n(x.from)} → ${e.pot && !x.to ? "cagnotte" : n(x.to)} : ${x.amount}`).join(", ")} (${e.why})`;
-    case "month":
-      return `NOUVEAU MOIS ${e.month} pour tout le monde${e.first ? ` · ${n(e.first)}, le plus endetté, joue en premier` : ""}`;
-    case "card":
-      return `${n(e.p)} tire « ${e.title} » : ${e.text}${e.rule ? ` [${e.rule}]` : ""}`;
-    case "deal":
-      return e.sold ? `${n(e.p)} revend ${DEALS[e.card]!.titre} pour ${e.price}` : `${n(e.p)} acquiert ${DEALS[e.card]!.titre} (${e.price})`;
-    case "loan":
-      return `${n(e.p)} emprunte ${e.amount}${e.free ? " à taux zéro" : ""}`;
-    case "repay":
-      return `${n(e.p)} rembourse ${e.amount}`;
-    case "bill":
-      return `${n(e.p)} reçoit une facture : ${MAIL[e.card]!.titre}`;
-    case "payday":
-      return `JOUR DE PAIE de ${n(e.p)} (mois ${e.month}) : +${e.salary}, factures −${e.bills}, intérêts −${e.interest}`;
-    case "skip":
-      return `${n(e.p)} passe son tour`;
-    case "vote":
-      return `Vote « ${e.title} » : ${n(e.winner)} l'emporte (${Object.entries(e.tally).map(([id, k]) => `${n(id)} ${k}`).join(", ")})`;
-    case "rps":
-      return `Pierre-feuille-facture : ${n(e.a)} ${e.pa} contre ${n(e.b)} ${e.pb} → ${e.winner ? n(e.winner) : "égalité"}`;
-    case "info":
-      return e.text;
-    case "end":
-      return `FIN DE PARTIE · ${n(e.winner)} gagne`;
-  }
-}
+const name = JourDePaie.nameOf;
 
 export function jdpMyTurn(v: JView, me: string): boolean {
   if (v.ended) return false;
@@ -85,8 +45,8 @@ export function jdpState(v: JView, me: string | null, head: string): string {
   return lines.join("\n");
 }
 
-export function jdpActions(v: JView, me: string): string {
-  if (v.ended) return "Partie terminée. salon quitter · dire <texte>";
+export function jdpActions(v: JView, me: string, host: boolean): string {
+  if (v.ended) return `Partie terminée. ${host ? "salon retour (relancer une partie) · " : "l'hôte peut relancer · "}dire <texte>`;
   const st = v.stage;
   const out: string[] = [];
   if (st.k === "choice" && st.who === me) out.push(`« ${st.title} » : ${st.options.map((o, k) => `jouer choisir ${k + 1} (${o.label})`).join(" · ")}`);

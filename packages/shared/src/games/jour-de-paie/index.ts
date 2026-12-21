@@ -4,3 +4,4 @@ export * from "./moves.js";
 export * from "./settings.js";
 export * from "./engine.js";
 export * from "./definition.js";
+export * from "./journal.js";

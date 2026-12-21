@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { defaultSettings } from "../../games.js";
+import { DAYS } from "./board.js";
 import { seeded } from "../test-utils.js";
 import { applyMove, autoMove, createGame, dealAction, forfeit, waitingFor, type Ctx, type JState } from "./engine.js";
 import type { JourDePaieMove } from "./moves.js";
@@ -33,12 +34,11 @@ describe("Jour de paie : parties aléatoires complètes", () => {
         const r = applyMove(s, who, m, c);
         if (!r.ok) throw new Error(`graine ${seed}, coup ${JSON.stringify(m)} : ${r.error}`);
         s = r.state;
-        expect(s.month).toBeGreaterThanOrEqual(month);
+        if (s.month < month) throw new Error(`graine ${seed} : le mois recule`);
         month = s.month;
         for (const p of s.players) {
-          expect(Number.isInteger(p.cash) && p.cash >= 0, `graine ${seed} : ${p.cash}`).toBe(true);
-          expect(p.pos >= 0 && p.pos <= 31).toBe(true);
-          expect(p.loan >= 0 && p.pans >= 0 && p.skip >= 0).toBe(true);
+          const ok = Number.isInteger(p.cash) && p.cash >= 0 && p.pos >= 0 && p.pos < DAYS.length && p.loan >= 0 && p.pans >= 0 && p.skip >= 0;
+          if (!ok) throw new Error(`graine ${seed} : ${JSON.stringify(p)}`);
         }
       }
       expect(s.ended, `graine ${seed}`).not.toBeNull();

@@ -1,55 +1,86 @@
-/** Cartes Rumeur et Arrêté municipal : textes originaux. */
+/*
+ * Cartes « Événement de la vie » et « Coutume ». Les histoires viennent du projet d'origine de Lucas
+ * et ses potes ; les effets sont propres à MonoFlop et s'appuient sur son plateau.
+ * `rule` est la phrase affichée sous l'histoire : c'est exactement ce que fait le moteur.
+ */
+
+export type Deck = "event" | "custom";
+export const DECK_NAMES: Record<Deck, string> = { event: "Événement de la vie", custom: "Coutume" };
+
+/** Bons gardés jusqu'à leur usage : sortie du Camp Est, prochain loyer, prochain chantier. */
+export type Voucher = "exit" | "rent" | "build";
+export const VOUCHER_NAMES: Record<Voucher, string> = { exit: "bon de sortie", rent: "loyer offert", build: "chantier offert" };
 
 export type CardEffect =
-  | { k: "move"; to: number }
-  | { k: "moveBy"; n: number }
-  | { k: "nearest"; kind: "cable" | "utility" }
-  | { k: "jail" }
-  | { k: "jailCard" }
+  | { k: "camp" }
+  | { k: "voucher"; v: Voucher }
   | { k: "cash"; amount: number }
-  | { k: "each"; amount: number }
-  | { k: "repairs"; house: number; hotel: number };
+  | { k: "goto"; to: number }
+  /** Recule d'une case. */
+  | { k: "back" }
+  /** Revient à la dernière tribu passée, ou file à la prochaine (la coutume est déjà faite). */
+  | { k: "tribe"; dir: 1 | -1 }
+  /** Montant par case restante jusqu'à l'aéroport. */
+  | { k: "taxi"; perTile: number }
+  /** Lance deux dés : gagne (ou paie) le total multiplié. */
+  | { k: "dice"; mult: number }
+  | { k: "perRegion"; regions: number[]; amount: number; min: number }
+  | { k: "perTile"; amount: number; min: number }
+  | { k: "perBuilding"; amount: number; min: number }
+  | { k: "unlessRegion"; region: number; amount: number }
+  /** Le joueur suivant touche la même chose. */
+  | { k: "shareNext"; amount: number }
+  | { k: "toNext"; amount: number }
+  | { k: "toPoorest"; amount: number }
+  | { k: "fromRichest"; amount: number }
+  | { k: "toTribes"; amount: number }
+  | { k: "all"; amount: number }
+  | { k: "pity"; poorest: number; other: number }
+  /** Un niveau de construction offert tout de suite sur son terrain le moins cher. */
+  | { k: "familyHouse"; amount: number };
 
 export interface Card {
+  title: string;
   text: string;
+  rule: string;
   effect: CardEffect;
 }
 
-export type Deck = "rumeur" | "arrete";
+const card = (title: string, text: string, rule: string, effect: CardEffect): Card => ({ title, text, rule, effect });
 
-export const CARDS: Record<Deck, Card[]> = {
-  rumeur: [
-    { text: "Un pigeon voyageur vous convoque à l'Hôtel de Ville. Avancez jusqu'au départ.", effect: { k: "move", to: 0 } },
-    { text: "Vous suivez une odeur de viennoiserie jusqu'à l'Avenue du Croissant Cosmique.", effect: { k: "move", to: 26 } },
-    { text: "Un téléphérique en fuite vous aspire. Allez au plus proche ; s'il a un propriétaire, payez-lui le double.", effect: { k: "nearest", kind: "cable" } },
-    { text: "Deuxième téléphérique en fuite (c'est une épidémie). Allez au plus proche ; propriétaire = loyer double.", effect: { k: "nearest", kind: "cable" } },
-    { text: "Votre montre fond. Allez à l'usine la plus proche ; si elle a un propriétaire, payez 12 × un nouveau lancer.", effect: { k: "nearest", kind: "utility" } },
-    { text: "Vous avez oublié votre parapluie. Reculez de 3 cases.", effect: { k: "moveBy", n: -3 } },
-    { text: "Un pigeon vous dénonce. La Fourrière vient vous chercher en trottinette.", effect: { k: "jail" } },
-    { text: "Bon de sortie de Fourrière, signé par un hamster. Gardez-le précieusement.", effect: { k: "jailCard" } },
-    { text: "Votre podcast sur les moufles cartonne. Recevez 150 ¤.", effect: { k: "cash", amount: 150 } },
-    { text: "Vous dressez un escargot de course. Il finit premier, seul en lice : 65 ¤.", effect: { k: "cash", amount: 65 } },
-    { text: "Votre chapeau bloque la vue du kiosque à musique. Dédommagez la fanfare : 35 ¤.", effect: { k: "cash", amount: -35 } },
-    { text: "Vous perdez un pari contre une mouette. Tournée générale : 30 ¤ à chaque joueur.", effect: { k: "each", amount: -30 } },
-    { text: "Les pigeons exigent des balcons : 20 ¤ par cabane, 90 ¤ par tour.", effect: { k: "repairs", house: 20, hotel: 90 } },
-    { text: "Rendez-vous galant au Belvédère du Caviar Tiède. Allez-y.", effect: { k: "move", to: 37 } },
-    { text: "Le Téléphérique du Nord offre le chocolat chaud. Vous y courez.", effect: { k: "move", to: 5 } },
+export const CARDS: Record<Deck, readonly Card[]> = {
+  event: [
+    card("Pied au plancher", "La gendarmerie vous a flashé à 270 km/h sur la SavExpress. Même eux étaient impressionnés.", "Vous dormez au Camp Est.", { k: "camp" }),
+    card("Le bon cousin", "Vous êtes de la famille du directeur du Camp Est.", "Gardez ce bon : il vous fera sortir du Camp Est.", { k: "voucher", v: "exit" }),
+    card("Taxi familial", "Toute la famille atterrit à Tontouta, et c'est vous qui avez la benne.", "Recevez 50 par case qui vous sépare de l'aéroport.", { k: "taxi", perTile: 50 }),
+    card("Un verre à la Barca", "Un ami vous attend à la Baie des Citrons. Il a déjà commandé.", "Allez à la Baie des Citrons.", { k: "goto", to: 31 }),
+    card("Détente à la marina", "Un transat vous attend à Port Ouenghi.", "Allez à Port Ouenghi.", { k: "goto", to: 37 }),
+    card("Balade dans le Sud", "La moto est prête, la route est rouge, direction Yaté.", "Allez à Yaté.", { k: "goto", to: 20 }),
+    card("Clés perdues", "Vous les aviez en faisant la coutume. Demi-tour.", "Revenez à la dernière tribu. La coutume y est déjà faite.", { k: "tribe", dir: -1 }),
+    card("Arrêt photo", "La vue était plus belle au virage d'avant. Votre famille voudra voir ça.", "Reculez d'une case.", { k: "back" }),
+    card("Pause en tribu", "On vous fait signe depuis le bord de la route. Le bougna est chaud.", "Allez à la prochaine tribu. La coutume est offerte.", { k: "tribe", dir: 1 }),
+    card("Élevage de cerfs", "Votre élevage en Province Nord tourne tout seul. Les cerfs aussi.", "Recevez 350 par terrain en Brousse ou à VKP (400 au minimum).", { k: "perRegion", regions: [0, 1], amount: 350, min: 400 }),
+    card("Marché de Bourail", "Votre manioc part comme des petits pains.", "Lancez les dés : recevez 80 par point.", { k: "dice", mult: 80 }),
+    card("Récolte de taros", "Bonne récolte. Le voisin a prêté la benne, il a droit à sa part.", "Recevez 600, et le joueur suivant aussi.", { k: "shareNext", amount: 600 }),
+    card("Radar du Médipôle", "110 km/h devant le Médipôle. Au moins, vous étiez au bon endroit.", "Lancez les dés : payez 80 par point.", { k: "dice", mult: -80 }),
+    card("Inondation", "Grosses pluies, petite toiture.", "Payez 250 par bâtiment (300 au minimum).", { k: "perBuilding", amount: -250, min: -300 }),
+    card("Moteur en panne", "Parti à la pêche, revenu à la rame.", "Payez 700 de remorquage, sauf si vous avez un terrain dans le Lagon.", { k: "unlessRegion", region: 5, amount: -700 }),
   ],
-  arrete: [
-    { text: "La mairie retrouve votre doudou et vous présente ses excuses : 170 ¤.", effect: { k: "cash", amount: 170 } },
-    { text: "Votre moustache est classée monument municipal. Subvention : 35 ¤.", effect: { k: "cash", amount: 35 } },
-    { text: "Votre poisson rouge réclame un psychologue : 60 ¤.", effect: { k: "cash", amount: -60 } },
-    { text: "Votre grimace illustre le nouveau timbre local. Droits d'image : 30 ¤.", effect: { k: "cash", amount: 30 } },
-    { text: "Vous organisez une visite guidée de votre salon. Chaque joueur paie son billet : 15 ¤.", effect: { k: "each", amount: 15 } },
-    { text: "Un pigeon retraité vous confie son bas de laine : 110 ¤.", effect: { k: "cash", amount: 110 } },
-    { text: "Votre hamac dépasse sur la voie publique : 55 ¤.", effect: { k: "cash", amount: -55 } },
-    { text: "Convocation officielle : retournez à l'Hôtel de Ville.", effect: { k: "move", to: 0 } },
-    { text: "Arrêté anti-bruit pour chant sous la douche : direction la Fourrière.", effect: { k: "jail" } },
-    { text: "Bon de sortie de Fourrière, tamponné trois fois. Gardez-le.", effect: { k: "jailCard" } },
-    { text: "Vente de votre collection de bouchons : 45 ¤.", effect: { k: "cash", amount: 45 } },
-    { text: "Le fisc découvre votre élevage de tamagotchis : 30 ¤ par cabane, 110 ¤ par tour.", effect: { k: "repairs", house: 30, hotel: 110 } },
-    { text: "Prime municipale de bonne humeur : 25 ¤.", effect: { k: "cash", amount: 25 } },
-    { text: "Vous avez salué un lampadaire. Frais de dossier : 25 ¤.", effect: { k: "cash", amount: -25 } },
-    { text: "La peluche du maire a perdu un œil sous votre garde : 90 ¤.", effect: { k: "cash", amount: -90 } },
+  custom: [
+    card("Soirée barbecue", "Le barbecue a pris, puis la haie, puis celle du voisin.", "Vous dormez au Camp Est.", { k: "camp" }),
+    card("L'ami riche", "Il paie votre prochaine caution. Il dit que ça le détend.", "Gardez ce bon : il vous fera sortir du Camp Est.", { k: "voucher", v: "exit" }),
+    card("Coutume de tabac", "Vous rendez visite à des amis, du tabac sous le bras.", "Donnez 300 au joueur le plus pauvre.", { k: "toPoorest", amount: 300 }),
+    card("Coutume de tissu", "Un beau manou, plié comme il faut.", "Donnez 200 par tribu possédée par un autre joueur.", { k: "toTribes", amount: 200 }),
+    card("Pack de six", "On n'arrive jamais les mains vides chez un ami.", "Donnez 250 au joueur suivant.", { k: "toNext", amount: 250 }),
+    card("Tournée générale", "Vous êtes d'humeur généreuse, et c'est la banque qui régale.", "Chaque joueur, vous compris, reçoit 300.", { k: "all", amount: 300 }),
+    card("Bon anniversaire", "Le plus fortuné de la table insiste pour vous inviter.", "Le joueur le plus riche vous donne 600.", { k: "fromRichest", amount: 600 }),
+    card("Coup de pouce", "Toute la table a vu votre compte en banque. Silence gêné.", "Recevez 1 200 si vous êtes le plus pauvre, 250 sinon.", { k: "pity", poorest: 1200, other: 250 }),
+    card("Distributeur généreux", "Le distributeur de la rue déraille, et vous étiez devant.", "Lancez les dés : recevez 100 par point.", { k: "dice", mult: 100 }),
+    card("Bonne bouteille", "Vous offrez la bouteille à votre futur propriétaire. Il s'en souviendra.", "Gardez ce bon : votre prochain loyer est offert.", { k: "voucher", v: "rent" }),
+    card("Diplôme en poche", "Vos parents sont si fiers qu'ils paient les travaux.", "Gardez ce bon : votre prochaine construction est offerte.", { k: "voucher", v: "build" }),
+    card("Vide-grenier", "Tout doit disparaître, y compris le canapé de tatie.", "Recevez 150 par bien possédé (300 au minimum).", { k: "perTile", amount: 150, min: 300 }),
+    card("La maison de famille", "Les cousins débarquent un dimanche avec des outils et de la bière.", "Un niveau offert sur votre terrain le moins cher (ou 600 si c'est impossible).", { k: "familyHouse", amount: 600 }),
+    card("Tonton est passé", "Il a laissé une enveloppe et un conseil. Gardez surtout l'enveloppe.", "Recevez 550.", { k: "cash", amount: 550 }),
+    card("Miss Nouvelle-Calédonie", "L'écharpe est à vous. Le défilé commence dans dix minutes.", "Allez à l'Anse Vata.", { k: "goto", to: 30 }),
   ],
 };

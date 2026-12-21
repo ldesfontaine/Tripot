@@ -56,8 +56,8 @@ export interface GameEngine<S = unknown, M = unknown, E = unknown> {
   /** Coup prudent joué à la place d'un joueur absent. null = rien à faire. */
   autoPlay?(state: S, playerId: string, ctx: GameCtx): { state: S; events: E[] } | null;
   isOver(state: S): boolean;
-  /** Met à niveau une partie sauvegardée par une version précédente du jeu. */
-  upgrade?(state: S): S;
+  /** Met à niveau une partie sauvegardée par une version précédente. null = irrécupérable, retour au salon. */
+  upgrade?(state: S): S | null;
 }
 
 /**

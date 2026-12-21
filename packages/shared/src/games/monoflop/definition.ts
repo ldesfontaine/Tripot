@@ -1,31 +1,28 @@
 import { defineGame, type GameEngine } from "../types.js";
-import { applyMove, autoPlay, createGame, forfeit, tick, toView, waitingFor, type CEvent, type CState } from "./engine.js";
+import { applyMove, autoPlay, createGame, forfeit, shiftTime, tick, toView, waitingFor, type MEvent, type MState } from "./engine.js";
 import { MonoFlopMoveSchema, type MonoFlopMove } from "./moves.js";
 import { MONOFLOP_FIELDS, MonoFlopSettingsSchema } from "./settings.js";
 
-const engine: GameEngine<CState, MonoFlopMove, CEvent> = {
+const engine: GameEngine<MState, MonoFlopMove, MEvent> = {
   moveSchema: MonoFlopMoveSchema,
   create: (players, settings, ctx) => createGame(players, settings, ctx),
   apply: applyMove,
   view: (s) => toView(s),
   tick,
   forfeit,
-  shiftTime: (s, ms) => {
-    const next = structuredClone(s);
-    next.startedAt += ms;
-    if (next.stage.k === "auction") next.stage.deadline += ms;
-    return next;
-  },
+  shiftTime,
   waitingFor,
   autoPlay,
   isOver: (s) => s.ended !== null,
+  // L'ancien plateau (avant 0.6) n'a pas d'équivalent : sa partie ne peut pas reprendre.
+  upgrade: (s) => (s.v === 2 ? s : null),
 };
 
 export const monoflopGame = defineGame({
   meta: {
     id: "monoflop",
     name: "MonoFlop",
-    tagline: "Achète la ville rue par rue, ruine tes potes.",
+    tagline: "Le tour du Caillou, terrain par terrain. Tes potes paient le loyer.",
     minPlayers: 2,
     kind: "board",
   },

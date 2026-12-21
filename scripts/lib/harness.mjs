@@ -1,0 +1,131 @@
+/*
+ * Banc commun des parcours headless et du showcase : serveur de production jetable (port libre,
+ * données temporaires), Chromium de Playwright, joueurs qui passent par la vraie interface.
+ * Prérequis : pnpm build. CHROMIUM_PATH pour forcer un navigateur.
+ */
+import { spawn } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { createServer } from "node:net";
+import { homedir, tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { chromium } from "playwright-core";
+
+export const OUT = "e2e-out";
+
+function findChromium() {
+  if (process.env.CHROMIUM_PATH) return process.env.CHROMIUM_PATH;
+  const root = join(homedir(), ".cache", "ms-playwright");
+  if (!existsSync(root)) return undefined;
+  for (const d of readdirSync(root).sort().reverse()) {
+    for (const rel of ["chrome-headless-shell-linux64/chrome-headless-shell", "chrome-linux64/chrome", "chrome-linux/chrome"]) {
+      const p = join(root, d, rel);
+      if (d.startsWith("chromium") && existsSync(p)) return p;
+    }
+  }
+  return undefined;
+}
+
+/** Port libre attribué par le système : aucun risque de collision entre parcours parallèles. */
+const freePort = () =>
+  new Promise((ok) => {
+    const s = createServer();
+    s.listen(0, "127.0.0.1", () => {
+      const { port } = s.address();
+      s.close(() => ok(port));
+    });
+  });
+
+/**
+ * Lance serveur et navigateur, exécute `run`, nettoie toujours. Retourne le code de sortie :
+ * 0 si `run` va au bout sans exception ni erreur dans la console des navigateurs.
+ */
+export async function withTripot(tag, run, { root = ".", env = {}, launch = {} } = {}) {
+  const log = (...a) => console.log(`[${tag}]`, ...a);
+  mkdirSync(OUT, { recursive: true });
+  const dataDir = mkdtempSync(join(tmpdir(), "tripot-e2e-"));
+  const port = await freePort();
+  const base = `http://127.0.0.1:${port}`;
+  const server = spawn(process.execPath, ["apps/server/dist/index.js"], {
+    cwd: resolve(root),
+    env: { ...process.env, TRIPOT_PORT: String(port), TRIPOT_DATA_DIR: dataDir, TRIPOT_PUBLIC_URL: base, ...env },
+    stdio: ["ignore", "pipe", "inherit"],
+  });
+  const errors = [];
+  let browser;
+  let code = 1;
+  try {
+    const hostLink = await new Promise((ok, ko) => {
+      let buf = "";
+      const t = setTimeout(() => ko(new Error("le serveur n'a pas donné de lien d'hôte")), 15_000);
+      server.stdout.on("data", (d) => {
+        buf += d;
+        const m = /(http:\/\/\S+#invite=[\w-]+)/.exec(buf);
+        if (m && buf.includes("écoute")) {
+          clearTimeout(t);
+          ok(m[1]);
+        }
+      });
+    });
+    browser = await chromium.launch({ executablePath: findChromium(), ...launch });
+
+    /** Ouvre un navigateur neuf par un lien d'invitation et choisit un pseudo. */
+    const join_ = async (name, link, { query = "", viewport = { width: 1280, height: 800 }, before } = {}) => {
+      const page = await (await browser.newContext({ viewport })).newPage();
+      page.on("pageerror", (e) => errors.push(`[${name}] ${e.message}`));
+      page.on("console", (m) => m.type() === "error" && errors.push(`[${name}] ${m.text()}`));
+      await before?.(page);
+      await page.goto(link.replace(`${base}/`, `${base}/${query ? `?${query}` : ""}`));
+      await page.fill("input", name);
+      await page.keyboard.press("Enter");
+      await page.locator("text=C'est parti").dispatchEvent("click");
+      return page;
+    };
+
+    await run({ log, base, hostLink, join: join_, browser, errors });
+    code = errors.length ? 1 : 0;
+  } catch (e) {
+    log("échec :", e);
+  } finally {
+    if (errors.length) log("erreurs navigateur :\n" + errors.join("\n"));
+    await browser?.close();
+    // Le serveur sauvegarde à l'arrêt : on attend sa sortie avant de nettoyer.
+    await new Promise((r) => {
+      if (server.exitCode !== null) return r();
+      server.once("exit", r);
+      server.kill();
+    });
+    rmSync(dataDir, { recursive: true, force: true, maxRetries: 3 });
+  }
+  return code;
+}
+
+/** Clic direct : en rendu logiciel, les contrôles d'actionnabilité de Playwright attendent trop. */
+export const click = (page, sel, opts) => page.locator(sel, opts).first().dispatchEvent("click");
+
+/** L'hôte crée une salle pour ce jeu et retourne le lien d'invitation. */
+export async function createRoom(host, game, roomName) {
+  await click(host, ".pick", { hasText: game });
+  if (roomName) await host.fill('input[placeholder^="Nom de la salle"]', roomName);
+  await click(host, "text=Créer la salle");
+  await host.waitForSelector(".salon-link");
+  return host.inputValue(".salon-link");
+}
+
+/** Descend (ou monte) un réglage numérique jusqu'à sa borne. */
+export async function setToLimit(host, label, dir = "moins") {
+  const btn = host.locator(".field", { hasText: label }).locator(`button[aria-label=${dir}]`);
+  for (let i = 0; i < 60 && (await btn.isEnabled()); i++) {
+    await btn.dispatchEvent("click");
+    await host.waitForTimeout(30);
+  }
+}
+
+export async function ready(guest) {
+  await guest.waitForSelector(".room");
+  await click(guest, "text=Je suis prêt");
+}
+
+export async function start(host) {
+  await host.waitForSelector("button:has-text('Lancer la partie'):not([disabled])");
+  await click(host, "button:has-text('Lancer la partie')");
+}

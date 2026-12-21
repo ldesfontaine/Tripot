@@ -1,0 +1,69 @@
+import { execFile } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { promisify } from "node:util";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { loadConfig } from "../../apps/server/src/config.js";
+import { InviteStore, inviteLink } from "../../apps/server/src/invites.js";
+import { createTripotServer } from "../../apps/server/src/server.js";
+
+/* Le client de playtest, lancé comme le ferait un agent, face à de vrais serveurs. */
+
+const run = promisify(execFile);
+const scratch = mkdtempSync(join(tmpdir(), "tripot-cli-"));
+const bundle = join(scratch, "cli.mjs");
+const cli = async (...args: string[]) => (await run(process.execPath, [bundle, ...args], { env: { ...process.env, TMPDIR: scratch } })).stdout.trim();
+
+// Un seul fichier compilé d'avance : chaque commande démarre en une fraction de seconde.
+beforeAll(async () => {
+  const banner = "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);";
+  await run("apps/server/node_modules/.bin/esbuild", ["scripts/playtest/cli.ts", "--bundle", "--platform=node", "--format=esm", `--banner:js=${banner}`, `--outfile=${bundle}`]);
+});
+
+async function server(port = 0, dir = mkdtempSync(join(scratch, "data-"))) {
+  const config = loadConfig({ TRIPOT_PORT: String(port), TRIPOT_DATA_DIR: dir, TRIPOT_STATIC_DIR: "none" }, dir);
+  const invites = new InviteStore(dir);
+  const srv = createTripotServer(config, invites);
+  const url = `http://127.0.0.1:${(await srv.listen()).port}`;
+  return { srv, url, dir, invites };
+}
+
+afterAll(() => rmSync(scratch, { recursive: true, force: true }));
+
+describe("client de playtest", () => {
+  it("survit à une coupure du serveur, reprend sa place, enchaîne deux parties et cohabite avec un autre serveur", async () => {
+    const one = await server();
+    const two = await server();
+    const link = (s: typeof one) => inviteLink(s.url, s.invites.create("hôte").token);
+    // Même nom sur deux serveurs : chaque commande va au bon.
+    const [hostOne] = await Promise.all([cli("serve", "requin", "--invite", link(one), "--url", one.url), cli("serve", "requin", "--invite", link(two), "--url", two.url)]);
+    expect(hostOne).toMatch(/aucun salon/);
+    await expect(cli("do", "requin", "etat")).rejects.toThrow(/plusieurs serveurs/);
+    const created = await cli("do", "requin", "salon creer monoflop Table", "--url", one.url);
+    const salon = /(http\S+#salon=[\w-]+)/.exec(created)![1]!;
+    expect(await cli("do", "requin", "etat", "--url", two.url)).toMatch(/aucun salon/);
+
+    await cli("serve", "bob", "--invite", salon, "--url", one.url);
+    await cli("do", "bob", "pret");
+    expect(await cli("do", "requin", "lancer-partie", "--url", one.url)).toBe("ok");
+    expect(await cli("do", "requin", "case citrons", "--url", one.url)).toMatch(/Baie des Citrons.*\n.*loyers.*\n.*chantiers.*\n.*région Les Baies/);
+
+    // Serveur arrêté puis relancé sur le même port : la session revient seule, à la même place.
+    const port = Number(new URL(one.url).port);
+    await one.srv.close();
+    await new Promise((r) => setTimeout(r, 1500));
+    const back = await server(port, one.dir);
+    await expect.poll(() => cli("do", "bob", "etat"), { timeout: 15_000, interval: 300 }).toMatch(/partie en pause/);
+    expect(await cli("do", "bob", "journal 5")).toMatch(/reconnecté/);
+
+    // Fin de partie : retour au salon, puis une deuxième partie avec les mêmes joueurs.
+    expect(await cli("do", "requin", "salon retour", "--url", one.url)).toBe("ok");
+    await cli("do", "bob", "pret");
+    expect(await cli("do", "requin", "lancer-partie", "--url", one.url)).toBe("ok");
+    expect(await cli("do", "bob", "etat")).toMatch(/partie en cours/);
+
+    await Promise.all([cli("stop", "bob"), cli("stop", "requin", "--url", one.url), cli("stop", "requin", "--url", two.url)]);
+    await Promise.all([back.srv.close(), two.srv.close()]);
+  }, 60_000);
+});

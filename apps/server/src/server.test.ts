@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { PROTOCOL_VERSION, type CView, type ServerMessage } from "@tripot/shared";
+import { PROTOCOL_VERSION, type MView, type ServerMessage } from "@tripot/shared";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { WebSocket } from "ws";
 import { loadConfig } from "./config.js";
@@ -191,7 +191,7 @@ describe("serveur WebSocket", () => {
     await g.next("ack", (m) => m.id === 2);
     a.send({ t: "room.start", id: 2 });
     const game = await a.next("game");
-    expect((game.state as CView).players).toHaveLength(2);
+    expect((game.state as MView).players).toHaveLength(2);
     expect("decks" in (game.state as object)).toBe(false);
     a.ws.close();
     g.ws.close();
@@ -225,7 +225,7 @@ describe("serveur WebSocket", () => {
     const w2 = await a2.hello("Ana", w.resume);
     expect(w2.playerId).toBe(w.playerId);
     const after = await a2.next("game");
-    expect((after.state as CView).players).toEqual((before.state as CView).players);
+    expect((after.state as MView).players).toEqual((before.state as MView).players);
     const b2 = new Peer();
     const wb2 = await b2.hello("Bob", wb.resume, { salon: room!.salon });
     expect(wb2.playerId).toBe(wb.playerId);

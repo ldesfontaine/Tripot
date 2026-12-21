@@ -245,7 +245,8 @@ export class Lobby {
         continue;
       }
       const s = this.sessions.get(id);
-      if (s && !s.connected && Number.isFinite(delay)) out[id] = Math.max(since, s.disconnectedAt) + delay;
+      // Le délai court depuis son départ : on n'attend pas de nouveau à chacun de ses tours.
+      if (s && !s.connected && Number.isFinite(delay)) out[id] = Math.max(since, s.disconnectedAt + delay);
     }
     return out;
   }
@@ -756,10 +757,12 @@ export class Lobby {
     if (!GAME_IDS.includes(x.game)) throw new Error(`jeu inconnu : ${String(x.game)}`);
     const { engine } = getGame(x.game);
     const settings = parseSettings(x.game, x.settings);
+    const state = x.state !== null && engine?.upgrade ? engine.upgrade(x.state) : x.state;
     const room: Room = {
       ...x,
       settings: settings.ok ? settings.value : defaultSettings(x.game),
-      state: x.state !== null && engine?.upgrade ? engine.upgrade(x.state) : x.state,
+      state,
+      phase: x.state !== null && state === null ? "lobby" : x.phase,
       spectators: new Set(),
       departed: new Set(x.departed),
       ready: new Set(x.ready),
@@ -767,7 +770,8 @@ export class Lobby {
       awaitSince: new Map(),
       lastAuto: 0,
     };
-    if (room.state !== null) {
+    if (room.state === null) room.paused = false;
+    else {
       for (const id of engine?.waitingFor?.(room.state) ?? []) room.awaitSince.set(id, now);
       // Après un redémarrage, une partie reprend en pause : l'hôte relance quand tout le monde est là.
       if (!room.paused) {
