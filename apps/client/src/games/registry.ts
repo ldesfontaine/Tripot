@@ -1,6 +1,7 @@
 import type { GameId } from "@tripot/shared";
 import type { ClientState, GameClient } from "../net/client.js";
 import { MonoFlopScreen } from "./monoflop/screen.js";
+import { TheStickScreen } from "./thestick/screen.js";
 
 /*
  * Registre des écrans de jeu côté client. Ajouter un jeu = créer games/<id>/ et l'ajouter ici.
@@ -21,4 +22,5 @@ export interface GameScreen {
 
 export const GAME_SCREENS: Partial<Record<GameId, (deps: GameScreenDeps) => GameScreen>> = {
   monoflop: (deps) => new MonoFlopScreen(deps),
+  thestick: (deps) => new TheStickScreen(deps),
 };

@@ -18,7 +18,7 @@ import { GameClient, wsUrl, type ClientState } from "../net/client.js";
 import { GAME_DEFS, type AdminView } from "@tripot/shared";
 
 /** Jeux réellement jouables (les autres affichent « bientôt »). */
-const PLAYABLE = new Set(GAME_DEFS.filter((d) => "engine" in d && d.engine).map((d) => d.meta.id));
+const PLAYABLE = new Set(GAME_DEFS.filter((d) => ("engine" in d && d.engine) || ("realtime" in d && d.realtime)).map((d) => d.meta.id));
 import { extractInvite, store } from "../storage.js";
 import { loadLag, mountLagPanel } from "./devlag.js";
 import { clear, h, hex } from "./dom.js";

@@ -100,6 +100,7 @@ export class GameClient {
   private lastPong = 0;
   private readonly listeners = new Set<(s: ClientState) => void>();
   private readonly errorListeners = new Set<(code: ErrorCode, msg?: string) => void>();
+  private readonly binaryListeners = new Set<(data: Uint8Array) => void>();
   private readonly adminListeners = new Set<(data: AdminView) => void>();
   private readonly gameListeners = new Set<(view: unknown, events: unknown[]) => void>();
   private sendLag: LagQueue;
@@ -144,6 +145,21 @@ export class GameClient {
     return () => this.errorListeners.delete(fn);
   }
 
+  /** Trames binaires du canal temps réel (snapshots). */
+  onBinary(fn: (data: Uint8Array) => void): () => void {
+    this.binaryListeners.add(fn);
+    return () => this.binaryListeners.delete(fn);
+  }
+
+  /** Envoie une trame binaire (inputs temps réel) ; non fiable par nature : les inputs sont redondants. */
+  sendBinary(data: Uint8Array): void {
+    const ws = this.ws;
+    if (!ws || this.state.status !== "online") return;
+    this.sendLag.push(() => {
+      if (ws === this.ws && ws.readyState === WebSocket.OPEN) ws.send(data);
+    });
+  }
+
   onAdmin(fn: (data: AdminView) => void): () => void {
     this.adminListeners.add(fn);
     return () => this.adminListeners.delete(fn);
@@ -168,6 +184,7 @@ export class GameClient {
     if (this.reconnectTimer !== null) clearTimeout(this.reconnectTimer);
     this.reconnectTimer = null;
     const ws = new WebSocket(this.url);
+    ws.binaryType = "arraybuffer";
     this.ws = ws;
     ws.onopen = () => {
       this.rawSend({
@@ -180,6 +197,13 @@ export class GameClient {
       });
     };
     ws.onmessage = (ev) => {
+      if (ev.data instanceof ArrayBuffer) {
+        const bytes = new Uint8Array(ev.data);
+        this.recvLag.push(() => {
+          if (this.ws === ws) for (const fn of this.binaryListeners) fn(bytes);
+        });
+        return;
+      }
       if (typeof ev.data !== "string") return;
       const data = ev.data;
       this.recvLag.push(() => {

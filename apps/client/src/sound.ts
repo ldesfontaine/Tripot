@@ -75,4 +75,19 @@ export const sfx = {
   bankrupt: () => tone(300, 0.9, { type: "sawtooth", gain: 0.06, slide: 0.25 }),
   win: () => [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.25, { type: "triangle", gain: 0.07, delay: i * 0.12 })),
   error: () => tone(180, 0.15, { type: "square", gain: 0.04 }),
+  // TheStick
+  punch: (kb: number) => {
+    noise(0.06, 0.12);
+    tone(kb > 600 ? 90 : 140, 0.12, { type: "square", gain: 0.07, slide: 0.6 });
+  },
+  ko: () => {
+    noise(0.35, 0.08);
+    tone(880, 0.5, { type: "triangle", gain: 0.06, slide: 0.3, delay: 0.05 });
+  },
+  bow: (power: number) => tone(300 + power * 6, 0.18, { type: "triangle", gain: 0.06, slide: 1.8 }),
+  boom: () => {
+    noise(0.5, 0.16);
+    tone(70, 0.5, { type: "sawtooth", gain: 0.07, slide: 0.5 });
+  },
+  slip: () => tone(900, 0.4, { type: "sine", gain: 0.06, slide: 0.3 }),
 };
