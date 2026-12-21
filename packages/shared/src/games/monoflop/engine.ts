@@ -301,7 +301,7 @@ class Engine {
   /** Prime de passage ; règle maison : doublée si l'on s'arrête pile sur l'Hôtel de Ville. */
   salary(p: CPlayer, exact: boolean): void {
     const double = exact && this.s.settings.exactStartBonus;
-    this.transfer(null, p, this.s.settings.laneSalary * (double ? 2 : 1), double ? "prime doublée (arrêt pile)" : "prime de l'Hôtel de Ville");
+    this.transfer(null, p, this.s.settings.laneSalary * (double ? 2 : 1), double ? "prime doublée (arrêt pile)" : "prime de passage");
   }
 
   land(p: CPlayer, opts: { cableDouble?: boolean; utilityCard?: boolean } = {}): void {
@@ -350,7 +350,7 @@ class Engine {
           const pot = this.s.pot;
           this.s.pot = 0;
           p.cash += pot;
-          this.emit({ e: "pay", from: null, to: p.id, amount: pot, why: "cagnotte du Square", pot: true });
+          this.emit({ e: "pay", from: null, to: p.id, amount: pot, why: `cagnotte · ${t.name}`, pot: true });
         }
         return;
       default:
@@ -437,7 +437,7 @@ class Engine {
       } else {
         p.jailTurns++;
         if (p.jailTurns >= 3) {
-          if (!this.owe(p, [{ to: null, amount: JAIL_FINE }], "sortie de Fourrière", sum)) return null;
+          if (!this.owe(p, [{ to: null, amount: JAIL_FINE }], `sortie · ${this.jailName}`, sum)) return null;
           this.release(p, "fine");
           this.moveBy(p, sum);
         }
@@ -451,6 +451,10 @@ class Engine {
     }
     this.settle();
     return null;
+  }
+
+  get jailName(): string {
+    return tilesOf(this.s)[JAIL_INDEX]!.name;
   }
 
   release(p: CPlayer, how: "fine" | "card"): void {
@@ -546,6 +550,8 @@ class Engine {
     p.inJail = false;
     this.s.bankruptOrder.push(p.id);
     this.s.trades = this.s.trades.filter((t) => t.from !== p.id && t.to !== p.id);
+    // Une dette envers quelqu'un qui n'est plus là revient à la banque.
+    if (this.s.stage.k === "debt") for (const d of this.s.stage.debts) if (d.to === p.id) d.to = null;
     this.emit({ e: "bankrupt", p: p.id, to: creditor?.id ?? null });
 
     const alive = this.s.players.filter((q) => !q.bankrupt);
@@ -729,14 +735,14 @@ export function applyMove(state: CState, pid: string, move: MonoFlopMove, ctx: C
       break;
     case "jailPay":
       if (!mine) return err(NOT_YOUR_TURN);
-      if (st.k !== "roll" || !p.inJail) return err("Tu n'es pas à la Fourrière.");
+      if (st.k !== "roll" || !p.inJail) return err("Tu n'es pas en prison.");
       if (p.cash < JAIL_FINE) return err("Pas assez d'argent.");
-      g.transfer(p, null, JAIL_FINE, "sortie de Fourrière");
+      g.transfer(p, null, JAIL_FINE, `sortie · ${g.jailName}`);
       g.release(p, "fine");
       break;
     case "jailCard": {
       if (!mine) return err(NOT_YOUR_TURN);
-      if (st.k !== "roll" || !p.inJail) return err("Tu n'es pas à la Fourrière.");
+      if (st.k !== "roll" || !p.inJail) return err("Tu n'es pas en prison.");
       const deck = p.jailCards.shift();
       if (!deck) return err("Tu n'as pas de bon de sortie.");
       s.decks[deck].push(theme(s.settings.board).cards[deck].findIndex((c) => c.effect.k === "jailCard"));
@@ -777,7 +783,7 @@ export function applyMove(state: CState, pid: string, move: MonoFlopMove, ctx: C
       if (s.stage.k !== "auction") return err("Pas d'enchère en cours.");
       const a = s.stage;
       if (!a.active.includes(pid)) return err("Tu t'es retiré de cette enchère.");
-      if (move.amount <= a.bid) return err(`Il faut dépasser ${a.bid} ¤.`);
+      if (move.amount <= a.bid) return err(`Il faut dépasser ${a.bid} ${theme(s.settings.board).currency}.`);
       if (move.amount > p.cash) return err("Tu n'as pas cette somme.");
       a.bid = move.amount;
       a.bidder = pid;
@@ -804,7 +810,7 @@ export function applyMove(state: CState, pid: string, move: MonoFlopMove, ctx: C
     case "pay": {
       if (!mine || st.k !== "debt") return err("Aucune dette à régler.");
       const total = st.debts.reduce((a, d) => a + d.amount, 0);
-      if (p.cash < total) return err(`Il te manque ${total - p.cash} ¤ : vends ou hypothèque.`);
+      if (p.cash < total) return err(`Il te manque ${total - p.cash} ${theme(s.settings.board).currency} : vends ou hypothèque.`);
       for (const d of st.debts) g.transfer(p, player(s, d.to) ?? null, d.amount, st.reason);
       g.afterDebt(st.thenMove);
       break;

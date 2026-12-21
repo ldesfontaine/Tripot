@@ -52,7 +52,7 @@ export const THEMES: Record<BoardId, BoardTheme> = {
     tiles: CAILLOU_TILES,
     quartiers: CAILLOU_QUARTIERS,
     cards: CAILLOU_CARDS,
-    deckNames: { rumeur: "Evenement de la vie", arrete: "Coutume" },
+    deckNames: { rumeur: "Événement de la vie", arrete: "Coutume" },
     currency: "F",
     cableRents: CAILLOU_CABLE_RENTS,
     utilityMult: UTILITY_MULT,

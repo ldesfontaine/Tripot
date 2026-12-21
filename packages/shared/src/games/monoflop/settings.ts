@@ -10,7 +10,7 @@ const int = (min: number, max: number, def: number) => z.number().int().min(min)
  * (enchères, hypothèques, échanges, prison, doubles) et restent disponibles en option.
  */
 export const MonoFlopSettingsSchema = z.strictObject({
-  /** Plateau : Bourg-les-Bizarres (défaut) ou Le Caillou (Nouvelle-Calédonie). */
+  /** Plateau : Le Caillou (Nouvelle-Calédonie, défaut) ou Bourg-les-Bizarres. */
   board: z.enum(["caillou", "bizarres"]).default("caillou"),
   maxPlayers: int(2, 6, 6),
   startingCash: int(500, 20_000, 1500),
