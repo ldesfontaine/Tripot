@@ -21,6 +21,8 @@ export const CadastreSettingsSchema = z.strictObject({
   maxRounds: int(0, 500, 0),
   /** 0 = illimité. */
   timeLimitMin: int(0, 600, 0),
+  /** Tour joué automatiquement (prudemment) pour un joueur absent après ce délai. 0 = jamais. */
+  afkSec: int(0, 600, 90),
 });
 
 export type CadastreSettings = z.infer<typeof CadastreSettingsSchema>;
@@ -36,4 +38,5 @@ export const CADASTRE_FIELDS: SettingField[] = [
   { key: "jailRent", label: "Loyers perçus depuis la Fourrière", type: "bool" },
   { key: "maxRounds", label: "Limite de tours", type: "int", min: 0, max: 500, step: 5, zeroLabel: "illimitée" },
   { key: "timeLimitMin", label: "Limite de temps", type: "int", min: 0, max: 600, step: 15, unit: "min", zeroLabel: "aucune" },
+  { key: "afkSec", label: "Tour automatique d'un absent après", type: "int", min: 0, max: 600, step: 15, unit: "s", zeroLabel: "jamais" },
 ];

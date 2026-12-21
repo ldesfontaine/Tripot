@@ -870,3 +870,40 @@ export function forfeit(state: CState, pid: string, ctx: Ctx): { state: CState; 
   s.log = [...s.log, ...g.ev].slice(-LOG_SIZE);
   return { state: s, events: g.ev };
 }
+
+/** Joueurs dont on attend une décision (l'enchère, elle, se termine seule à l'échéance). */
+export function waitingFor(s: CState): string[] {
+  if (s.ended || s.stage.k === "auction") return [];
+  return [current(s).id];
+}
+
+/**
+ * Tour automatique prudent d'un joueur absent : lancer, ne rien acheter, ne pas enchérir,
+ * payer ce qui est dû (en vendant puis hypothéquant si besoin), sinon faillite, puis finir le tour.
+ */
+export function autoPlay(s: CState, pid: string, ctx: Ctx): { state: CState; events: CEvent[] } | null {
+  if (s.ended) return null;
+  const p = player(s, pid);
+  if (!p || p.bankrupt) return null;
+  const candidates: CadastreMove[] = [];
+  const st = s.stage;
+  if (st.k === "auction") {
+    if (st.active.includes(pid) && st.bidder !== pid) candidates.push({ k: "pass" });
+  } else if (current(s).id === pid) {
+    if (st.k === "roll") candidates.push({ k: "roll" });
+    if (st.k === "buy") candidates.push({ k: "decline" });
+    if (st.k === "done") candidates.push({ k: "end" });
+    if (st.k === "debt") {
+      candidates.push({ k: "pay" });
+      const mine = s.tiles.map((o, i) => ({ o, i })).filter(({ o }) => o.owner === pid);
+      for (const { i } of [...mine].sort((a, b) => b.o.houses - a.o.houses)) if (s.tiles[i]!.houses > 0) candidates.push({ k: "sell", tile: i });
+      for (const { o, i } of mine) if (!o.mortgaged) candidates.push({ k: "mortgage", tile: i });
+      candidates.push({ k: "bankrupt" });
+    }
+  }
+  for (const m of candidates) {
+    const r = applyMove(s, pid, m, ctx);
+    if (r.ok) return { state: r.state, events: r.events };
+  }
+  return null;
+}

@@ -46,6 +46,8 @@ export const ActionSchema = z.discriminatedUnion("t", [
   action("room.end", {}),
   /** Pause / reprise de la partie (hôte). */
   action("room.pause", { paused: z.boolean() }),
+  /** Nouveau lien d'invitation du salon (hôte) : l'ancien est révoqué. */
+  action("room.relink", {}),
   /** Coup de jeu : forme validée ensuite par le schéma du jeu (ex. CadastreMoveSchema). */
   action("game.move", { move: z.unknown() }),
 ]);
@@ -100,6 +102,8 @@ export interface RoomView {
   settings: AnySettings;
   phase: "lobby" | "playing";
   paused: boolean;
+  /** Joueurs absents attendus par la partie → heure serveur du tour automatique. */
+  afk: Record<string, number>;
   players: PlayerView[];
   /** Révision monotone : le client ignore un état plus ancien que celui affiché. */
   rev: number;

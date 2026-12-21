@@ -619,3 +619,47 @@ describe("abandon", () => {
     expect(r.state.houses).toBe(HOUSE_SUPPLY);
   });
 });
+
+describe("tour automatique d'un absent", () => {
+  it("lance, refuse l'achat, puis finit le tour", async () => {
+    const { autoPlay, waitingFor } = await import("./engine.js");
+    let s = game();
+    expect(waitingFor(s)).toEqual(["a"]);
+    const ctx = dice(1, 2);
+    s = autoPlay(s, "a", ctx)!.state;
+    expect(s.stage).toEqual({ k: "buy", tile: 3 });
+    s = autoPlay(s, "a", ctx)!.state;
+    expect(s.stage.k).toBe("auction");
+    expect(waitingFor(s)).toEqual([]);
+    expect(s.tiles[3]!.owner).toBeNull();
+    s = autoPlay(s, "a", ctx)!.state; // se retire de l'enchère
+    expect(s.stage.k === "auction" && s.stage.active.includes("a")).toBe(false);
+    for (const id of ["b", "c"]) s = play(s, id, { k: "pass" });
+    s = autoPlay(s, "a", ctx)!.state;
+    expect(s.players[s.turn]!.id).toBe("b");
+    expect(autoPlay(s, "a", ctx)).toBeNull();
+  });
+
+  it("paie ses dettes en hypothéquant, et ne fait faillite qu'en dernier recours", async () => {
+    const { autoPlay } = await import("./engine.js");
+    let s = game();
+    own(s, "b", ...groupTiles(1));
+    s.tiles[6]!.houses = 1;
+    s.houses--;
+    own(s, "a", 39);
+    P(s, "a").cash = 10;
+    s = play(s, "a", { k: "roll" }, dice(2, 4));
+    expect(s.stage.k).toBe("debt");
+    while (s.stage.k === "debt") s = autoPlay(s, "a", dice())!.state;
+    expect(P(s, "a").bankrupt).toBe(false);
+    expect(s.tiles[39]!.mortgaged).toBe(true);
+    let t = game();
+    own(t, "b", ...groupTiles(1));
+    t.tiles[6]!.houses = 5;
+    t.hotels--;
+    P(t, "a").cash = 10;
+    t = play(t, "a", { k: "roll" }, dice(2, 4));
+    t = autoPlay(t, "a", dice())!.state;
+    expect(P(t, "a").bankrupt).toBe(true);
+  });
+});

@@ -51,6 +51,10 @@ export interface GameEngine<S = unknown, M = unknown, E = unknown> {
   forfeit?(state: S, playerId: string, ctx: GameCtx): { state: S; events: E[] } | null;
   /** Décale les échéances après une pause de `ms` millisecondes. */
   shiftTime?(state: S, ms: number): S;
+  /** Joueurs dont la partie attend une décision (pour le tour automatique des absents). */
+  waitingFor?(state: S): string[];
+  /** Coup prudent joué à la place d'un joueur absent. null = rien à faire. */
+  autoPlay?(state: S, playerId: string, ctx: GameCtx): { state: S; events: E[] } | null;
   isOver(state: S): boolean;
 }
 
