@@ -98,7 +98,8 @@ async function shootBoard<S>(tag: "monoflop" | "jour-de-paie", scene: Scene<S>, 
     for (let k = 0; k < 34; k++) {
       const played = await page.evaluate(() => {
         if (document.querySelector(".table")!.getAttribute("aria-busy") === "true") return "occupé";
-        const b = document.querySelector<HTMLButtonElement>(".actions button.primary:not([disabled])");
+        // Le bouton principal, sinon le premier choix proposé (un vote, un adversaire).
+        const b = document.querySelector<HTMLButtonElement>(".actions button.primary:not([disabled]), .actions > .btn:not([disabled])");
         b?.click();
         return b ? "Ana" : null;
       });

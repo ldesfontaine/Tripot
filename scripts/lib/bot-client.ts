@@ -20,6 +20,7 @@ export class BotClient {
   private stick: BrClient | null = null;
   private stickTimer: NodeJS.Timeout | null = null;
   private busy = false;
+  private readonly acks = new Map<number, (refusal: string | null) => void>();
   private readonly waiters: { test: () => boolean; done: () => void }[] = [];
 
   private constructor(
@@ -50,8 +51,11 @@ export class BotClient {
     if (this.ws.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(m));
   }
 
-  act(a: ActionInput): void {
-    this.raw({ ...a, id: ++this.seq });
+  /** Envoie une action ; la promesse donne la réponse du serveur (null : acceptée, sinon le code du refus). */
+  act(a: ActionInput): Promise<string | null> {
+    const id = ++this.seq;
+    this.raw({ ...a, id });
+    return new Promise((done) => this.acks.set(id, done));
   }
 
   /** Attend qu'une condition devienne vraie (réévaluée à chaque message, et deux fois par seconde). */
@@ -71,11 +75,14 @@ export class BotClient {
     if (m.t === "welcome") {
       this.id = m.playerId;
       this.seq = m.lastAck;
+    } else if (m.t === "ack") {
+      this.acks.get(m.id)?.(m.ok ? null : m.code);
+      this.acks.delete(m.id);
     } else if (m.t === "room") {
       this.room = m.room;
       if (m.room?.phase !== "playing") this.stopGame();
       const me = m.room?.players.find((p) => p.id === this.id);
-      if (me && !me.host && !me.ready && m.room!.phase === "lobby") this.act({ t: "room.ready", ready: true });
+      if (me && !me.host && !me.ready && m.room!.phase === "lobby") void this.act({ t: "room.ready", ready: true });
     } else if (m.t === "game") {
       const over = (this.game as { ended?: unknown } | null)?.ended;
       this.game = m.state;
@@ -110,7 +117,7 @@ export class BotClient {
     const move = this.room.game === "monoflop" ? monoflopMove(this.game as MView, this.id!, rng) : jourDePaieMove(this.game as JView, this.id!, rng);
     if (!move) return;
     this.moves++;
-    this.act({ t: "game.move", move });
+    void this.act({ t: "game.move", move });
   }
 
   /** TheStick : 60 paquets par seconde, un pilote simple qui bouge, saute et frappe. */

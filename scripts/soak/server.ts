@@ -35,23 +35,24 @@ try {
 
   const table = async (k: number, games: GameId[]) => {
     const host = await BotClient.join(link, `Hote ${k}`, THINK);
-    host.act({ t: "room.create", game: games[0]! });
+    await host.act({ t: "room.create", game: games[0]! });
     await host.until(() => host.room !== null);
     const salon = `http://127.0.0.1:${PORT}/#salon=${host.room!.salon}`;
     const guests = [await BotClient.join(salon, `Bob ${k}`, THINK), await BotClient.join(salon, `Cleo ${k}`, THINK)];
     const all = [host, ...guests];
     for (let g = 0; !stop; g++) {
       const game = games[g % games.length]!;
-      host.act({ t: "room.game", game });
-      if (game === "monoflop") host.act({ t: "room.settings", settings: { maxRounds: 25 } });
-      if (game === "thestick") host.act({ t: "room.settings", settings: { roundSec: 60 } });
+      await host.act({ t: "room.game", game });
+      if (game === "monoflop") await host.act({ t: "room.settings", settings: { maxRounds: 25 } });
+      if (game === "thestick") await host.act({ t: "room.settings", settings: { roundSec: 60 } });
       await host.until(() => host.room!.game === game && host.room!.players.length === 3 && host.room!.players.every((p) => p.host || p.ready));
-      host.act({ t: "room.start" });
+      const refusal = await host.act({ t: "room.start" });
+      if (refusal) throw new Error(`${game} refuse de démarrer : ${refusal}`);
       await host.until(() => host.over || stop, 900_000);
       if (stop) break;
       totals.games++;
       totals.byGame[game] = (totals.byGame[game] ?? 0) + 1;
-      host.act({ t: "room.end" });
+      await host.act({ t: "room.end" });
       await host.until(() => host.room!.phase === "lobby");
     }
     totals.moves += all.reduce((a, b) => a + b.moves, 0);

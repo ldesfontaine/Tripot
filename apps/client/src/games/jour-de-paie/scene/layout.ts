@@ -29,5 +29,5 @@ export const DECKS = (["courrier", "affaires", "malus", "bonus"] as const).map((
 
 const free = (col: number) => left + (col + 0.5) * CELL.w;
 const lastRow = top + HEAD + 4.5 * CELL.h;
-export const DICE_ZONE = { x: (free(3) + free(5)) / 2 - 0.1, z: lastRow, half: 0.5, halfX: 1.7 } as const;
+export const DICE_ZONE = { x: (free(3) + free(5)) / 2 - 0.1, z: lastRow + 0.06, half: 0.3, halfX: 1.6 } as const;
 export const JAR = new THREE.Vector3(free(6) + 0.05, PAD.top, lastRow);
