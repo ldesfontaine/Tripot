@@ -20,6 +20,7 @@ function side(v: MView, p: MPlayer, label: string): { el: HTMLElement; read: () 
     });
     list.append(b);
   });
+  const built = list.querySelector("button:disabled") !== null;
   if (!list.childElementCount) list.append(h("p", { class: "muted small" }, "Aucun bien."));
   const int = (i: HTMLInputElement, max: number) => Math.min(max, Math.max(0, Math.floor(Number(i.value) || 0)));
   return {
@@ -28,6 +29,7 @@ function side(v: MView, p: MPlayer, label: string): { el: HTMLElement; read: () 
       { class: "trade-side" },
       h("h3", {}, label),
       list,
+      built ? h("p", { class: "muted small" }, "Les terrains bâtis ne s'échangent qu'une fois leur bâtiment vendu.") : null,
       h("label", { class: "field" }, h("span", { class: "field-label" }, `Argent (max ${money(p.cash)})`), cash),
       p.vouchers.exit ? h("label", { class: "field" }, h("span", { class: "field-label" }, "Bons de sortie"), exits) : null,
     ),

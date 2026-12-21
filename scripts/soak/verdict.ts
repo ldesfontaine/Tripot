@@ -29,7 +29,8 @@ const WATCH: { key: Key; label: string; abs: number; rel: number; digits: number
   { key: "listeners", label: "Écouteurs d'événements", abs: 12, rel: 0.05, digits: 0 },
   { key: "timers", label: "Minuteries actives dans la salle", abs: 1, rel: 0, digits: 0 },
   { key: "contexts", label: "Contextes WebGL vivants dans la salle", abs: 0, rel: 0, digits: 0 },
-  { key: "geometries", label: "Géométries en jeu", abs: 0, rel: 0, digits: 0, perGame: true },
+  // Un niveau de bâtiment n'est envoyé à la carte qu'à sa première apparition : le total varie avec la partie.
+  { key: "geometries", label: "Géométries en jeu", abs: 8, rel: 0, digits: 0, perGame: true },
   { key: "textures", label: "Textures en jeu", abs: 1, rel: 0, digits: 0, perGame: true },
   { key: "serverMo", label: "Mémoire du serveur (Mo)", abs: 12, rel: 0.1, digits: 0 },
   { key: "stateKo", label: "Sauvegarde (Ko)", abs: 8, rel: 0.1, digits: 1 },

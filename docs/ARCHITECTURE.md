@@ -212,7 +212,15 @@ joueur et observateur son snapshot. Un match n'est pas persisté (redémarrage =
 
 Budgets par image, mesurés sur la build de production :
 
-BUDGETS
+| Jeu | CPU par image (budget) | Appels de dessin (budget) | Triangles (budget) | Géométries | Textures |
+|---|---:|---:|---:|---:|---:|
+| MonoFlop | 1,3 ms (6) | 287 (300) | 704 539 (850 000) | 106 | 46 |
+| Jour de paie | 0,8 ms (5) | 198 (260) | 113 049 (300 000) | 74 | 33 |
+| TheStick | 1,1 ms (4) | 12 (40) | 4 491 (20 000) | 25 | 26 |
+
+Relevé par `pnpm budget` : 1920 × 1080, qualité haute, partie avancée, en pleine action. Le temps CPU
+est celui du code (la machine de mesure n'a pas de carte graphique, les pixels ne sont pas calculés) ;
+les images par seconde se vérifient sur un vrai PC avec **F2**.
 
 ## 11. Outils de mesure
 

@@ -9,6 +9,8 @@ import type { Calendar3D } from "./calendar3d.js";
 
 const { money, nameOf, describeEvent, DECK_NAMES, dealAction, keptValue, nextSaleDay, resalePrice, score } = JourDePaie;
 const TONE: Record<JourDePaie.Deck, string> = { courrier: "blue", affaires: "amber", malus: "rose", bonus: "blue" };
+/** Options qui reviennent à ne rien faire. */
+const PASS = new Set(["rien", "non", "refuser"]);
 const lcfirst = (s: string) => s[0]!.toLowerCase() + s.slice(1);
 
 export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove, Calendar3D> {
@@ -119,7 +121,10 @@ export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove,
     const st = v.stage;
     if (st.k === "choice") {
       box.append(h("p", {}, st.text));
-      if (st.who === me.id) st.options.forEach((o, k) => box.append(this.button(o.label, { k: "choose", option: o.id }, { primary: k === 0 })));
+      if (st.who !== me.id) return;
+      // Passer son tour d'agir vient en dernier ; seul un choix qui fait avancer mérite le bouton principal.
+      const options = [...st.options].sort((a, b) => Number(PASS.has(a.id)) - Number(PASS.has(b.id)));
+      for (const o of options) box.append(this.button(o.label, { k: "choose", option: o.id }, { primary: o.id === "acheter" || o.id === "recevoir" }));
       return;
     }
     if (st.k === "vote") {

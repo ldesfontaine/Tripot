@@ -42,7 +42,7 @@ function playGame(seed: number, overrides: Partial<MonoFlopSettings>, horizon: n
         st.builds++;
         if (s.round <= horizon / 3) st.earlyBuilds++;
       }
-      if (e.e === "pay" && e.from && e.to && /loyer|coutume ·/.test(e.why)) {
+      if (e.e === "pay" && e.from && e.to && /^(loyer|coutume),/.test(e.why)) {
         st.rents += e.amount;
         st.maxRent = Math.max(st.maxRent, e.amount);
       } else if (e.e === "pay" && e.from && e.pot) st.fines += e.amount;

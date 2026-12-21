@@ -391,7 +391,7 @@ class Engine {
       this.emit({ e: "voucher", p: p.id, v: "rent", used: true });
       return;
     }
-    this.owe(p, [{ to: owner, amount }], t.kind === "tribe" ? `coutume · ${t.name}` : `loyer · ${t.name}`);
+    this.owe(p, [{ to: owner, amount }], t.kind === "tribe" ? `coutume, ${t.name}` : `loyer, ${t.name}`);
   }
 
   tax(p: MPlayer, t: Tile): void {
