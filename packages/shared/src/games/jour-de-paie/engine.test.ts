@@ -325,6 +325,21 @@ describe("mini-jeux", () => {
     expect(P(s, "a").cash).toBe(2975);
   });
 
+  it("pierre-feuille-ciseaux : après trois égalités, un dé départage", () => {
+    let s = game();
+    at(s, "a", 12);
+    s = play(s, "a", { k: "roll" }, ctx(2, 3));
+    s = play(s, "a", { k: "choose", option: "b" });
+    for (let r = 0; r < 2; r++) {
+      s = play(s, "a", { k: "rps", pick: "pierre" });
+      s = play(s, "b", { k: "rps", pick: "pierre" });
+    }
+    s = play(s, "a", { k: "rps", pick: "pierre" });
+    s = play(s, "b", { k: "rps", pick: "pierre" }, ctx(2, 5));
+    expect(s.stage.k).toBe("done");
+    expect(P(s, "b").cash).toBe(3025);
+  });
+
   it("tribunal des voisins : les jurés votent, le perdant paie 40", () => {
     let s = game();
     at(s, "a", 12);

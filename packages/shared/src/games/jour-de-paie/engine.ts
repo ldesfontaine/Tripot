@@ -726,8 +726,19 @@ class Engine {
     const pa = st.picks[st.a]!;
     const pb = st.picks[st.b]!;
     const beats: Record<Rps, Rps> = { pierre: "ciseaux", feuille: "pierre", ciseaux: "feuille" };
-    const winner = pa === pb ? null : beats[pa] === pb ? st.a : st.b;
+    let winner = pa === pb ? null : beats[pa] === pb ? st.a : st.b;
     this.emit({ e: "rps", a: st.a, b: st.b, pa, pb, winner });
+    if (!winner && st.round >= 3) {
+      // Trois égalités d'affilée : un dé départage (sinon deux têtus bloqueraient la partie).
+      let da = 0;
+      let db = 0;
+      while (da === db) {
+        da = this.die();
+        db = this.die();
+      }
+      this.emit({ e: "dice", p: st.a, d: [da, db], why: "départage après trois égalités" });
+      winner = da > db ? st.a : st.b;
+    }
     if (!winner) {
       this.s.stage = { k: "rps", a: st.a, b: st.b, picks: {}, round: st.round + 1 };
       return;
