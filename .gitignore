@@ -8,3 +8,4 @@ data/
 *.pem
 *.key
 coverage/
+e2e-out/
