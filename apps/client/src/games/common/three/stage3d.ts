@@ -30,8 +30,8 @@ const LEVELS = [
 ] as const;
 const LEVEL_OF = { auto: 0, haute: 0, moyenne: 1, basse: 2 } as const;
 const AUTO_KEY = "tripot.3d.niveau";
-/** En auto : au-delà de ce temps par image (moyenne sur 120 images), on baisse d'un cran. */
-const SLOW_FRAME_MS = 26;
+/** En auto : au-delà de ce temps par image (moyenne sur 120 images), les 60 images/s sont perdues, on baisse d'un cran. */
+const SLOW_FRAME_MS = 21;
 /** Scène immobile depuis CALM_AFTER ms : une image toutes les CALM_FRAME ms suffit. */
 const CALM_AFTER = 1500;
 const CALM_FRAME = 1000 / 24;

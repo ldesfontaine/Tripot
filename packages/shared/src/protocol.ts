@@ -74,7 +74,6 @@ export const ClientMessageSchema = z.discriminatedUnion("t", [
 
 export type Hello = z.infer<typeof HelloSchema>;
 export type Action = z.infer<typeof ActionSchema>;
-export type ActionType = Action["t"];
 export type ClientMessage = z.infer<typeof ClientMessageSchema>;
 /** Action sans son id (l'id est attribué par l'outbox du client). */
 export type ActionInput = Action extends infer A ? (A extends { id: number } ? Omit<A, "id"> : never) : never;
