@@ -209,6 +209,37 @@ ignore un état plus ancien que celui affiché. Pas de delta côté plateau : pl
 - **Playtests par agents** : client CLI `pnpm playtest` sur le vrai protocole, voir [`PLAYTEST.md`](PLAYTEST.md).
 - **Essayer une version taguée** sans toucher au dossier de développement : `scripts/try-tag.sh [v0.3.0]`.
 
+## 6 bis. Jour de paie (0.5.0)
+
+**Plateau** (`packages/shared/src/games/jour-de-paie/board.ts`) : une feuille de calendrier,
+case « Début du mois » puis les jours 1 à 31 (le 1er est un lundi). Les cases spéciales du pack
+sont posées sur leur jour suggéré ; le **salaire est versé le dernier jour** (Jour de paie), avec
+les factures en attente et les intérêts. Les autres jours : courrier (1 ou 2 lettres), bonne
+affaire, acheteur, malus, bonus, mini-jeu. Un dé ; on s'arrête au 31 même si le dé dépasse.
+Chacun avance à son rythme : après sa paie, il repart au début du mois suivant ; la partie se
+termine quand tout le monde a fini ses mois (réglable de 1 à 12).
+
+**Pack de cartes** (`cartes.json`, fourni par Lucas, intégré tel quel) : 39 courriers, 20
+affaires, 25 malus, 15 bonus, 12 cases spéciales, 6 mini-jeux. Ce qui se faisait « en vrai » se
+joue en ligne (`ADAPTATIONS` dans `cards.ts`) : **votes** (apéro, concours de mauvaise foi,
+tribunal des voisins ; on se raconte dans le chat), **dés** (vinyles, guitare, costume, timbres,
+montre, pétanque, pari, duel de marchandage, dictée du banquier, blague de la pause café),
+**pierre-feuille-ciseaux à choix secrets** (la vue d'un joueur masque le choix de l'autre),
+**tirage au sort** (tombola). Les notes des cartes trop interactives sont affichées pour le
+plaisir mais sans effet mécanique (ex. « les autres paient 5 pour jouer au ping-pong »).
+
+**Argent** : pas de faillite. Factures payées le jour de paie ; amendes, pubs, cadeaux, demandes
+d'argent tout de suite. Prêt bancaire à tout moment de son tour (par 500 ou 1000), intérêts
+mensuels réglables (10 % par défaut) ; si l'on ne peut pas payer, la banque prête d'office par
+tranches de 100. Score final = argent + moitié de la revente des affaires gardées − prêts.
+
+**Client** : calendrier 3D (Three.js, briques partagées avec MonoFlop dans
+`apps/client/src/games/common/three-kit.ts`) : feuille à spirale, pions, dé physique qui roule
+devant le calendrier, enveloppes qui volent de la pile au joueur, billets, bocal de la cagnotte.
+Mêmes conforts que MonoFlop : animations lentes réglables, aide des règles, infobulles par jour,
+statut et consigne toujours visibles, tour auto des absents, quitter, sauvegarde, admin.
+Tests : `jour-de-paie/engine.test.ts` (28 cas, dont 40 parties complètes), `pnpm e2e:jdp`.
+
 ## 6. TheStick et netcode temps réel (0.4.0)
 
 **Jeu** (`packages/shared/src/games/thestick/sim.ts`) : brawler 2D de profil, stickmen
@@ -291,7 +322,7 @@ trois jeux sont stables. Pas de saut de version.
 | **0.2.1** (fait) | Tour automatique d'un absent (délai réglable), régénération du lien de salon, lien d'hôte affiché à chaque `pnpm dev`. | Tests lobby/serveur. |
 | **0.3.0** (fait) | **MonoFlop, refonte** : renommage des jeux, règles et plateau du projet d'origine (Le Caillou), plateau 3D Three.js avec dés physiques, animations lentes et réglables, quitter à tout moment, panneau admin journalisé, chat, observateurs, accueil « Créer / Rejoindre une salle », guide de première visite, aide des règles, infobulles, client de playtest CLI. | Tests de règles (défaut et classique) ; parcours headless à 3 joueurs jusqu'à la faillite. |
 | **0.4.0** (fait) | **TheStick** (spec révisée) : 2D de profil, stickmen, frappe gauche/droite/haut, plateformes traversables vers le bas, chute hors arène, physique simple sans ragdoll complexe ; objets au sol (arc à charge : la flèche ne va loin que si l'on charge longtemps, épée lente mais puissante, + 3 ou 4 objets du même esprit) ; modes 1v1, chacun pour soi jusqu'à 4, 2v2 si simple ; netcode tolérant à la latence (prédiction, réconciliation, interpolation, rewind, snapshots delta binaires). Bots scriptés et observateur pour les playtests. | Tests de simulation et de netcode sous latence simulée ; parcours headless à 2 joueurs avec 150 ms de RTT (`pnpm e2e:thestick`). |
-| **0.5.0** | **Jour de paie** : plusieurs mois (réglable), salaire en fin de mois, courrier, affaires, bonus/malus, loterie, paris, prêt bancaire ; pack de cartes original intégré tel quel, actions « en vrai » (chanter, blague) remplacées par des votes ou des dés. | Partie complète en ligne + playtests. |
+| **0.5.0** (fait) | **Jour de paie** : plusieurs mois (réglable), salaire en fin de mois, courrier, affaires, bonus/malus, loterie, paris, prêt bancaire ; pack de cartes original intégré tel quel, actions « en vrai » (chanter, blague) remplacées par des votes ou des dés. | 28 tests de règles dont 40 parties complètes ; parcours headless à 3 joueurs jusqu'à la fin (`pnpm e2e:jdp`) ; client de playtest CLI. |
 | **1.0.0** | Plateforme et trois jeux stables. | — |
 
 Ordre décidé par Lucas : MonoFlop (0.3.0), puis TheStick (0.4.0), puis Jour de paie (0.5.0).
@@ -308,5 +339,6 @@ Ouvert :
 ## 11. Tests
 
 - `pnpm test` : protocole, codec, lag, lobby (dont parties et persistance), serveur WebSocket de bout en bout (salon par lien, redémarrage avec reprise), règles de MonoFlop (47 cas + 40 parties aléatoires complètes avec invariants : argent ≥ 0, réserve de bâtiments conservée, cartes conservées, pas de bâtiment hypothéqué, rien à un joueur en faillite).
+- `pnpm e2e:jdp` (après `pnpm build`) : Jour de paie à 3 joueurs (2 par lien de salon), un mois joué par l'interface (dé, choix, votes) jusqu'au classement.
 - `pnpm e2e:thestick` (après `pnpm build`) : 2 joueurs, latence serveur simulée (~150 ms de RTT + gigue), réactivité locale vs vue distante, coups qui portent, fin de manche.
 - `pnpm e2e` (après `pnpm build`) : Chromium headless, 3 joueurs (hôte + 2 invités par lien de salon), partie courte jusqu'à au moins une faillite ; captures dans `e2e-out/`. `CHROMIUM_PATH` pour choisir le navigateur.

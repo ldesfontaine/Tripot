@@ -51,6 +51,24 @@ Une `<case>` est un numéro (0-39) ou le début de son nom.
 
 Mode interactif (humain ou agent avec un terminal) : `pnpm playtest repl alice --invite "<lien>"`.
 
+### Jour de paie
+
+Mêmes commandes de salon (`salon creer jour-de-paie [nom]`, `regle months 1`…). En partie,
+`etat` montre argent, prêts, mois et jour de chacun, factures en attente et affaires ;
+`actions` liste ce qui est possible, y compris quand c'est à toi de **choisir** (achat d'une
+affaire, pari, cadeau empoisonné…), de **voter** (apéro, concours de mauvaise foi, tribunal)
+ou de jouer à **pierre-feuille-ciseaux** (choix secret) :
+
+```sh
+pnpm playtest do alice "jouer lancer"
+pnpm playtest do alice "jouer choisir 1"        # option 1 du choix en cours
+pnpm playtest do bob "dire Mon excuse : un pigeon a mangé mon réveil"
+pnpm playtest do bob "jouer voter Alice"
+pnpm playtest do alice "jouer pfc feuille"
+pnpm playtest do alice "jouer emprunter 500"    # ou : jouer rembourser 300
+pnpm playtest do alice "jouer fin"
+```
+
 ## Maître du jeu
 
 ```sh

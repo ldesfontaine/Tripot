@@ -1,8 +1,8 @@
 # Tripot
 
 Plateforme privée de jeux multijoueur temps réel, sur invitation, **PC uniquement**.
-Trois jeux : **MonoFlop** (le jeu immobilier entre potes, plateau 3D) et **TheStick** (baston de
-stickmen en 2D, temps réel) sont jouables ; **Jour de paie** (plateau-calendrier) arrive en v0.5.0.
+Trois jeux jouables : **MonoFlop** (le jeu immobilier entre potes, plateau 3D), **TheStick**
+(baston de stickmen en 2D, temps réel) et **Jour de paie** (le plateau-calendrier, en 3D).
 
 Architecture, protocole, sécurité et jalons : [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
@@ -23,6 +23,7 @@ pnpm e2e          # parcours headless à 3 joueurs jusqu'à une faillite (après
 pnpm playtest     # client de playtest en ligne de commande (agents), voir docs/PLAYTEST.md
 pnpm playtest:stick  # bots TheStick et observateur
 pnpm e2e:thestick    # parcours headless TheStick à 2 joueurs avec latence simulée
+pnpm e2e:jdp         # parcours headless Jour de paie à 3 joueurs
 scripts/try-tag.sh [v0.3.0]   # essayer une version taguée dans un dossier à part (port 8790)
 pnpm invite host         # nouveau lien d'hôte (l'ancien est révoqué)
 pnpm invite create Bob   # crée une invitation personnelle d'hôte (affichée une seule fois)
