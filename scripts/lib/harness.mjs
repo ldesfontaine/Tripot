@@ -38,10 +38,25 @@ const freePort = () =>
   });
 
 /**
+ * @typedef {object} Bench Ce que reçoit un parcours.
+ * @property {(...a: unknown[]) => void} log
+ * @property {string} base
+ * @property {string} hostLink Lien d'hôte affiché par le serveur.
+ * @property {(name: string, link: string, o?: { query?: string, viewport?: { width: number, height: number }, before?: (p: import("playwright-core").Page) => Promise<unknown> }) => Promise<import("playwright-core").Page>} join
+ * @property {import("playwright-core").Browser} browser
+ * @property {string[]} errors
+ * @property {(ms: number) => Promise<void>} restartServer
+ * @property {() => number} pid
+ */
+
+/**
  * Lance serveur et navigateur, exécute `run`, nettoie toujours. Retourne le code de sortie :
  * 0 si `run` va au bout sans exception ni erreur dans la console des navigateurs.
+ * @param {string} tag
+ * @param {(b: Bench) => Promise<void>} run
+ * @param {{ root?: string, env?: Record<string, string>, launch?: object, seed?: (dataDir: string) => unknown, needLink?: boolean }} [options]
  */
-export async function withTripot(tag, run, { root = ".", env = {}, launch = {}, seed } = {}) {
+export async function withTripot(tag, run, { root = ".", env = {}, launch = {}, seed, needLink = !seed } = {}) {
   const log = (...a) => console.log(`[${tag}]`, ...a);
   mkdirSync(OUT, { recursive: true });
   const dataDir = mkdtempSync(join(tmpdir(), "tripot-e2e-"));
@@ -75,7 +90,7 @@ export async function withTripot(tag, run, { root = ".", env = {}, launch = {}, 
         buf += d;
         const m = /(http:\/\/\S+#invite=[\w-]+)/.exec(buf);
         // Avec une mise en scène, l'invitation est déjà connue : pas de lien dans la console.
-        if ((m || seed) && buf.includes("écoute")) {
+        if ((m || !needLink) && buf.includes("écoute")) {
           clearTimeout(t);
           ok(m?.[1]);
         }
@@ -88,6 +103,8 @@ export async function withTripot(tag, run, { root = ".", env = {}, launch = {}, 
       const page = await (await browser.newContext({ viewport })).newPage();
       page.on("pageerror", (e) => errors.push(`[${name}] ${e.message}`));
       page.on("console", (m) => m.type() === "error" && errors.push(`[${name}] ${m.text()}`));
+      // tsx nomme les fonctions qu'on envoie dans la page avec cette aide : elle doit y exister.
+      await page.addInitScript("globalThis.__name ??= (f) => f");
       await before?.(page);
       await page.goto(link.replace(`${base}/`, `${base}/${query ? `?${query}` : ""}`));
       await page.fill("input", name);
@@ -127,7 +144,7 @@ export async function createRoom(host, game, roomName) {
   await click(host, ".poster", { hasText: game });
   if (roomName) await host.fill('input[placeholder^="Nom de la salle"]', roomName);
   await click(host, "button:has-text('Ouvrir une salle')");
-  await host.waitForSelector(".salon-link");
+  await host.locator(".salon-link").first().waitFor();
   return host.inputValue(".salon-link");
 }
 
@@ -141,11 +158,11 @@ export async function setToLimit(host, label, dir = "moins") {
 }
 
 export async function ready(guest) {
-  await guest.waitForSelector(".room");
+  await guest.locator(".room").first().waitFor();
   await click(guest, "text=Je suis prêt");
 }
 
 export async function start(host) {
-  await host.waitForSelector("button:has-text('Lancer la partie'):not([disabled])");
+  await host.locator("button:has-text('Lancer la partie'):not([disabled])").first().waitFor();
   await click(host, "button:has-text('Lancer la partie')");
 }

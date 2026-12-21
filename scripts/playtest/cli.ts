@@ -72,7 +72,7 @@ class PlaytestPlayer {
   room: RoomView | null = null;
   view: MView | null = null;
   jview: JView | null = null;
-  /** Journal complet vu depuis la connexion (événements de partie, chat, système). */
+  /** Journal daté depuis la connexion (événements de partie, chat, système). */
   journal: string[] = [];
   private unread = 0;
   private chatSeen = 0;
@@ -128,7 +128,8 @@ class PlaytestPlayer {
   }
 
   private log(line: string): void {
-    this.journal.push(line);
+    // L'heure de chaque événement : sans elle, impossible d'expliquer un blocage après coup.
+    this.journal.push(`${new Date().toLocaleTimeString("fr-FR")} ${line}`);
     this.unread++;
     this.changeWaiters.splice(0).forEach((w) => w());
   }

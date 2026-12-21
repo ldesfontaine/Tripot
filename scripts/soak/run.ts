@@ -1,0 +1,112 @@
+#!/usr/bin/env tsx
+/*
+ * Endurance : une même page enchaîne des parties complètes des trois jeux et les allers-retours par
+ * la salle, sans jamais être rechargée. Après chaque partie, de retour dans la salle, on force le
+ * ramasse-miettes et on relève la mémoire. (Attentes par `locator` : un `waitForSelector` garderait
+ * une poignée sur l'élément et l'empêcherait d'être libéré.) Le test échoue si une valeur monte sans se stabiliser.
+ *
+ *   pnpm soak              l'équivalent de 3 h de jeu (temps accéléré, une quinzaine de minutes)
+ *   pnpm soak --hours=0.5  version courte
+ *   pnpm soak --real       en durée réelle (à laisser tourner la nuit)
+ */
+import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { BotClient } from "../lib/bot-client.ts";
+import { JOUR_DE_PAIE, MONOFLOP, FIGHT_PILOT, autoplay } from "../lib/bots.mjs";
+import { click, createRoom, setToLimit, start, withTripot } from "../lib/harness.mjs";
+import { installTurbo } from "./turbo.mjs";
+import { verdict, type Sample } from "./verdict.ts";
+
+const arg = (k: string) => process.argv.find((a) => a.startsWith(`--${k}`))?.split("=")[1];
+const real = process.argv.includes("--real");
+const hours = Number(arg("hours") ?? 3);
+const out = arg("out") ?? (real ? "soak-reel" : "soak");
+/** Le ping (toutes les 2 s virtuelles) et les coups restent sous les limites de débit du serveur. */
+const FACTOR = real ? 1 : 24;
+/** TheStick est joué en temps réel par le serveur : sa page ne peut pas aller plus vite que lui. */
+const STICK_FACTOR = 1;
+
+const GAMES = ["MonoFlop", "Jour de paie", "TheStick"] as const;
+const PREFS = { MonoFlop: MONOFLOP, "Jour de paie": JOUR_DE_PAIE } as const;
+
+mkdirSync("e2e-out", { recursive: true });
+const samples: Sample[] = [];
+let dataDir = "";
+const rss = (pid: number) => Number(/VmRSS:\s+(\d+)/.exec(readFileSync(`/proc/${pid}/status`, "utf8"))![1]) / 1024;
+
+const code = await withTripot(
+  "soak",
+  async ({ join: enter, hostLink, log, errors, pid }) => {
+    const page = await enter("Ana", hostLink, { viewport: { width: 1440, height: 900 }, query: "debug", before: (p) => installTurbo(p, FACTOR) });
+    await page.evaluate(() => {
+      localStorage.setItem("tripot.qualite", "haute");
+      localStorage.setItem("tripot.anim", "lente");
+    });
+    const link = await createRoom(page, GAMES[0], "Endurance");
+    const bots = [await BotClient.join(link, "Bob", real ? 900 : 20), await BotClient.join(link, "Cleo", real ? 900 : 20)];
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Performance.enable");
+    const started = Date.now();
+    const virtualHours = () => page.evaluate(() => (window as any).__turbo.virtual() / 3_600_000) as Promise<number>;
+
+    if (process.env.SOAK_DEBUG) setInterval(() => void page.evaluate(() => [(window as any).__turbo.virtual() / 1000 | 0, (window as any).__turbo.frames(), document.querySelector("main")?.dataset.screen, document.querySelector(".turn")?.textContent?.slice(0, 80)]).then((x: unknown) => log("…", JSON.stringify(x))), 5000).unref();
+    for (let k = 0; ; k++) {
+      const game = GAMES[k % GAMES.length]!;
+      await click(page.locator(".room-rules > .segmented"), `button:has-text("${game}")`);
+      await page.waitForFunction((g: string) => document.querySelector(".room-art-text strong")?.textContent === g, game);
+      if (game === "MonoFlop") await setToLimit(page, "Limite de tours");
+      if (game === "MonoFlop") for (let i = 0; i < 2; i++) await click(page.locator(".field", { hasText: "Limite de tours" }), "button[aria-label=plus]");
+      if (game === "Jour de paie") await setToLimit(page, "Nombre de mois");
+      if (game === "TheStick") await setToLimit(page, "Durée de manche");
+      if (game === "TheStick") await page.evaluate((f: number) => (window as any).__turbo.setFactor(f), STICK_FACTOR);
+      await start(page);
+      if (game === "TheStick") {
+        await page.waitForFunction(() => !!(window as any).__thestick?.local?.(), null, { timeout: 60_000 });
+        await page.evaluate(FIGHT_PILOT);
+      } else {
+        await page.locator(".seat:nth-child(3)").first().waitFor({ timeout: 60_000 });
+        await page.evaluate(autoplay, PREFS[game].map((r: RegExp) => [r.source, r.flags]));
+      }
+      await page.locator(".podium:not([hidden])").first().waitFor({ timeout: real ? 3_600_000 : 300_000 });
+      const gpu = await page.evaluate(() => (window as any).tripotPerf());
+      await page.evaluate((f: number) => (window as any).__turbo.setFactor(f), FACTOR);
+      await click(page, ".podium button");
+      await page.locator(".room").first().waitFor();
+      await page.waitForTimeout(400);
+
+      for (let i = 0; i < 3; i++) await cdp.send("HeapProfiler.collectGarbage");
+      const { metrics } = await cdp.send("Performance.getMetrics");
+      const m = Object.fromEntries(metrics.map((x: { name: string; value: number }) => [x.name, x.value]));
+      const alive = await page.evaluate(() => (window as any).__turbo.alive());
+      const s: Sample = {
+        game,
+        round: k + 1,
+        realMin: (Date.now() - started) / 60_000,
+        virtualH: await virtualHours(),
+        heapMo: m.JSHeapUsedSize! / 1_048_576,
+        nodes: m.Nodes!,
+        listeners: m.JSEventListeners!,
+        ...alive,
+        geometries: gpu.geometries,
+        textures: gpu.textures,
+        calls: gpu.calls,
+        triangles: gpu.triangles,
+        cpuMs: gpu.cpu,
+        serverMo: rss(pid()),
+        stateKo: statSync(join(dataDir, "state.json")).size / 1024,
+      };
+      samples.push(s);
+      writeFileSync(`e2e-out/${out}.json`, JSON.stringify(samples, null, 1));
+      log(`${String(s.round).padStart(3)} ${game.padEnd(12)} ${s.virtualH.toFixed(2)} h jouées (${s.realMin.toFixed(1)} min), tas ${s.heapMo.toFixed(1)} Mo, DOM ${s.nodes}, écouteurs ${s.listeners}, minuteries ${s.timers}, WebGL ${s.contexts}, géométries ${s.geometries}, textures ${s.textures}, serveur ${s.serverMo.toFixed(0)} Mo`);
+      if (errors.length) throw new Error("erreur dans la page");
+      if (s.virtualH >= hours && k % GAMES.length === GAMES.length - 1) break;
+    }
+    for (const b of bots) b.close();
+    const v = verdict(samples);
+    log(v.text);
+    writeFileSync(`e2e-out/${out}.md`, v.text);
+    if (!v.ok) throw new Error("la mémoire monte sans se stabiliser");
+  },
+  { seed: (d: string) => (dataDir = d), needLink: true, root: process.env.SOAK_ROOT ?? "." },
+);
+process.exit(code);

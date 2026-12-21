@@ -447,6 +447,9 @@ export interface RenderState {
  * Client réseau d'un match : prédiction + réconciliation du bonhomme local, interpolation des
  * autres, horloge serveur estimée. Pur (aucun DOM) : testable sous Node.
  */
+/** Événements et corrections gardés en mémoire côté client. */
+const MAX_EVENTS = 64;
+
 export class BrClient {
   private readonly arena: ArenaDef;
   private readonly snaps = new Map<number, Snapshot>();
@@ -504,6 +507,8 @@ export class BrClient {
     this.buffer.push(s);
     while (this.buffer.length > 40) this.buffer.shift();
     this.events.push(...s.events);
+    // Onglet caché : personne ne consomme les événements, on ne garde que les derniers.
+    if (this.events.length > MAX_EVENTS) this.events.splice(0, this.events.length - MAX_EVENTS);
 
     // Horloge : on se cale sur le tick reçu, en douceur (gigue lissée).
     if (this.lastArrival) {

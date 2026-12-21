@@ -78,4 +78,4 @@ function report(title: string, horizon: number, overrides: Partial<MonoFlopSetti
 
 const only = process.argv[3];
 if (only !== "long") report("25 tours, réglages par défaut", 25);
-if (only !== "court") report("Sans limite de tours", 400);
+if (only !== "court") report("Sans limite de tours", 400, { maxRounds: 0 });

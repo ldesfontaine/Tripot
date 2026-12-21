@@ -1,0 +1,59 @@
+/* Lecture des relevés d'endurance : une valeur stable ne monte plus une fois le régime atteint. */
+
+export interface Sample {
+  game: string;
+  round: number;
+  realMin: number;
+  virtualH: number;
+  heapMo: number;
+  nodes: number;
+  listeners: number;
+  timers: number;
+  rafs: number;
+  contexts: number;
+  geometries: number;
+  textures: number;
+  calls: number;
+  triangles: number;
+  cpuMs: number;
+  serverMo: number;
+  stateKo: number;
+}
+
+type Key = Exclude<keyof Sample, "game">;
+
+/** Ce qu'on surveille : hausse tolérée entre le deuxième quart et le dernier (absolue, relative). */
+const WATCH: { key: Key; label: string; abs: number; rel: number; digits: number; perGame?: boolean }[] = [
+  { key: "heapMo", label: "Tas JavaScript après GC (Mo)", abs: 1.5, rel: 0.08, digits: 1 },
+  { key: "nodes", label: "Nœuds DOM", abs: 40, rel: 0.05, digits: 0 },
+  { key: "listeners", label: "Écouteurs d'événements", abs: 12, rel: 0.05, digits: 0 },
+  { key: "timers", label: "Minuteries actives dans la salle", abs: 1, rel: 0, digits: 0 },
+  { key: "contexts", label: "Contextes WebGL vivants dans la salle", abs: 0, rel: 0, digits: 0 },
+  { key: "geometries", label: "Géométries en jeu", abs: 0, rel: 0, digits: 0, perGame: true },
+  { key: "textures", label: "Textures en jeu", abs: 1, rel: 0, digits: 0, perGame: true },
+  { key: "serverMo", label: "Mémoire du serveur (Mo)", abs: 12, rel: 0.1, digits: 0 },
+  { key: "stateKo", label: "Sauvegarde (Ko)", abs: 8, rel: 0.1, digits: 1 },
+];
+
+const median = (a: number[]): number => [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)] ?? 0;
+
+export function verdict(samples: Sample[]): { ok: boolean; text: string } {
+  const quarter = (from: number, to: number, list: Sample[]) => list.slice(Math.floor(list.length * from), Math.max(Math.floor(list.length * from) + 1, Math.ceil(list.length * to)));
+  let ok = samples.length >= 6;
+  const rows: string[] = [];
+  for (const w of WATCH) {
+    const groups = w.perGame ? [...new Set(samples.map((s) => s.game))].map((g) => [`${w.label}, ${g}`, samples.filter((s) => s.game === g)] as const) : [[w.label, samples] as const];
+    for (const [label, list] of groups) {
+      const first = list[0]![w.key];
+      const mid = median(quarter(0.25, 0.5, list).map((s) => s[w.key]));
+      const end = median(quarter(0.75, 1, list).map((s) => s[w.key]));
+      const good = end - mid <= Math.max(w.abs, mid * w.rel);
+      ok &&= good;
+      const f = (v: number) => v.toLocaleString("fr-FR", { minimumFractionDigits: w.digits, maximumFractionDigits: w.digits });
+      rows.push(`| ${label} | ${f(first)} | ${f(mid)} | ${f(end)} | ${good ? "stable" : "MONTE"} |`);
+    }
+  }
+  const last = samples.at(-1)!;
+  const head = `${samples.length} parties, ${last.virtualH.toFixed(1)} h de jeu en ${last.realMin.toFixed(0)} min réelles, sans recharger la page.`;
+  return { ok, text: `${head}\n\n| Mesure | Au début | À mi-parcours | À la fin | Verdict |\n|---|---:|---:|---:|---|\n${rows.join("\n")}\n` };
+}

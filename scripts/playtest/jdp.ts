@@ -30,6 +30,11 @@ function stageText(v: JView): string {
   }
 }
 
+const sale = (pos: number): string => {
+  const d = JourDePaie.nextSaleDay(pos);
+  return d ? `le ${d}` : "le mois prochain";
+};
+
 export function jdpState(v: JView, me: string | null, head: string): string {
   const cur = v.players[v.turn]!;
   const lines = [head, `Jour de paie · ${v.settings.months} mois · cagnotte ${v.pot} · c'est à ${cur.name}${cur.id === me ? " (TOI)" : ""} · étape : ${stageText(v)}`];
@@ -38,7 +43,8 @@ export function jdpState(v: JView, me: string | null, head: string): string {
     lines.push(
       `- ${p.name}${p.id === me ? " (toi)" : ""} : ${p.left ? "A QUITTÉ" : `${p.cash} · mois ${p.month} · ${p.pos ? `le ${p.pos} (${DAYS[p.pos]!.name})` : "début du mois"}${p.finished ? " · FINI" : ""}${p.skip ? ` · passe ${p.skip} tour(s)` : ""}`}` +
         `${p.loan ? ` · prêt ${p.loan}` : ""}${p.freeLoan ? ` · prêt 0 % ${p.freeLoan}` : ""}${p.bills.length ? ` · ${p.bills.length} facture(s) en attente (${bills})` : ""}` +
-        `${p.deals.length ? ` · affaires : ${p.deals.map((d) => `${DEALS[d.card]!.titre} (revente ${DEALS[d.card]!.prix_revente})`).join(", ")}` : ""}`,
+        `${p.deals.length ? ` · affaires : ${p.deals.map((d) => `${DEALS[d.card]!.titre} (revente ${JourDePaie.resalePrice(p, d, v.settings.months)}, gardée ${JourDePaie.keptValue(d.card)})`).join(", ")}, prochaine vente ${sale(p.pos)}` : ""}` +
+        `${p.left ? "" : ` · score estimé ${JourDePaie.score(p)}`}${p.lastTurns !== null && !p.finished ? ` · plus que ${p.lastTurns} tour(s)` : ""}`,
     );
   }
   if (v.ended) lines.push(`PARTIE TERMINÉE · gagnant : ${name(v, v.ended.winner)} · scores : ${v.ended.ranking.map((id) => `${name(v, id)} ${v.ended!.scores[id]}`).join(", ")}`);

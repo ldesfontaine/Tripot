@@ -13,7 +13,7 @@
     "start": "node apps/server/dist/index.js",
     "test": "vitest run",
     "test:watch": "vitest",
-    "typecheck": "pnpm -r typecheck && tsc -p scripts/playtest/tsconfig.json",
+    "typecheck": "pnpm -r typecheck && tsc -p scripts/tsconfig.json",
     "invite": "pnpm --filter @tripot/server invite",
     "e2e": "node scripts/e2e-monoflop.mjs",
     "playtest": "tsx scripts/playtest/cli.ts",
@@ -22,11 +22,14 @@
     "balance": "tsx scripts/balance-monoflop.ts",
     "balance:jdp": "tsx scripts/balance-jour-de-paie.ts",
     "e2e:jdp": "node scripts/e2e-jour-de-paie.mjs",
-    "art": "tsx scripts/art/render.ts"
+    "art": "tsx scripts/art/render.ts",
+    "soak": "tsx scripts/soak/run.ts",
+    "showcase": "tsx scripts/showcase.ts"
   },
   "devDependencies": {
     "@types/node": "^20.19.0",
     "@types/ws": "^8.5.12",
+    "gifenc": "1.0.3",
     "playwright-core": "1.66.1",
     "tsx": "^4.19.0",
     "typescript": "^5.9.0",

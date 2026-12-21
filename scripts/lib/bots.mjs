@@ -52,6 +52,22 @@ export async function playMany(pages, prefs, n, { onAction } = {}) {
   return done;
 }
 
+/** Joue tout seul dans la page : un clic par demi-seconde sur le premier bouton utile. */
+export const autoplay = (prefs) => {
+  clearInterval(window.__auto);
+  const res = prefs.map(([src, flags]) => new RegExp(src, flags));
+  window.__auto = setInterval(() => {
+    if (document.querySelector(".podium:not([hidden])")) return clearInterval(window.__auto);
+    const card = document.querySelector(".drawn-card:not([hidden])");
+    if (card) return card.click();
+    const btns = [...document.querySelectorAll(".actions button:not([disabled])")];
+    for (const re of res) {
+      const b = btns.find((x) => re.test(x.textContent.trim()));
+      if (b) return b.click();
+    }
+  }, 500);
+};
+
 /** Pilote de TheStick, exécuté dans la page : fonce sur l'adversaire le plus proche et frappe. */
 export const FIGHT_PILOT = () => {
   const held = new Set();

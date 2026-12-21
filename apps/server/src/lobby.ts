@@ -26,6 +26,8 @@ const ASLEEP_MS = 10_000;
 const AUTO_GAP_MS = 800;
 /** Un salon dont tous les joueurs sont absents depuis ce délai est supprimé. */
 const ABANDONED_ROOM_MS = 12 * 3600_000;
+/** Même chose pour une partie finie : il n'y a plus rien à reprendre. */
+const FINISHED_ROOM_MS = 30 * 60_000;
 const RECENT_ACKS = 64;
 
 export type Rejection = { code: ErrorCode; msg?: string } | null;
@@ -647,7 +649,10 @@ export class Lobby {
     const limit = now - (this.opts.graceMs ?? RECONNECT_GRACE_MS);
     for (const room of [...this.rooms.values()]) {
       const members = room.players.map((id) => this.sessions.get(id));
-      if (members.every((m) => !m || (!m.connected && m.disconnectedAt < now - ABANDONED_ROOM_MS))) {
+      const { engine, realtime } = getGame(room.game);
+      const over = room.state !== null && ((engine ?? realtime)?.isOver(room.state as never) ?? false);
+      const keep = over ? FINISHED_ROOM_MS : ABANDONED_ROOM_MS;
+      if (members.every((m) => !m || (!m.connected && m.disconnectedAt < now - keep))) {
         this.deleteRoom(room);
       }
     }

@@ -462,7 +462,10 @@ export class TheStickScreen implements GameScreen {
     for (const u of this.unsub) u();
     this.art?.destroy();
     for (const t of this.words.values()) t.destroy(true);
+    // Pixi laisse le contexte WebGL au ramasse-miettes : on le rend tout de suite, il y en a peu par onglet.
+    const gl = this.app?.canvas.getContext("webgl2");
     this.app?.destroy({ removeView: true, releaseGlobalResources: true }, { children: true, texture: true, textureSource: true });
+    gl?.getExtension("WEBGL_lose_context")?.loseContext();
     this.app = null;
     stopReporting("arène");
   }

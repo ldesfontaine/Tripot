@@ -68,21 +68,33 @@ function findFfmpeg() {
   return "ffmpeg";
 }
 
-/** Caméra WebM : `frame()` à chaque image, `end()` pour fermer le fichier. */
+/**
+ * Caméra WebM.
+ * @param {import("playwright-core").Page} page
+ * @param {string} file
+ * @param {{ fps?: number, clip?: { x: number, y: number, width: number, height: number }, bitrate?: string }} [options]
+ */
+// `frame()` à chaque image, `end()` pour fermer le fichier.
 export function recorder(page, file, { fps = 25, clip, bitrate = "3M" } = {}) {
   const ff = spawn(findFfmpeg(), ["-loglevel", "error", "-f", "image2pipe", "-c:v", "mjpeg", "-r", String(fps), "-i", "-", "-an", "-c:v", "vp8", "-b:v", bitrate, "-qmin", "4", "-qmax", "34", "-deadline", "good", "-threads", "4", "-y", file], { stdio: ["pipe", "inherit", "inherit"] });
+  let count = 0;
   return {
-    async frame() {
-      const jpg = await page.screenshot({ type: "jpeg", quality: 93, ...(clip ? { clip } : {}) });
+    /** Chaque image filmée, pour en tirer aussi un GIF. @type {(jpg: Buffer, k: number) => void} */
+    onFrame: () => {},
+    /** @param {Buffer} jpg */
+    async push(jpg) {
+      this.onFrame(jpg, count++);
       if (!ff.stdin.write(jpg)) await new Promise((r) => ff.stdin.once("drain", r));
     },
-    /** Filme `ms` millisecondes de jeu ; `each` peut agir pendant la prise. */
-    async roll(ms, each) {
+    async frame() {
+      await this.push(await page.screenshot({ type: "jpeg", quality: 93, ...(clip ? { clip } : {}) }));
+    },
+    /** Filme `ms` millisecondes de jeu. */
+    async roll(ms) {
       const dt = 1000 / fps;
       for (let t = 0; t < ms; t += dt) {
         await step(page, dt);
         await this.frame();
-        await each?.(t);
       }
     },
     end: () => new Promise((ok, ko) => {
