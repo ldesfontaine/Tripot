@@ -50,6 +50,10 @@ export const ActionSchema = z.discriminatedUnion("t", [
   action("room.relink", {}),
   /** Nom du salon (hôte). */
   action("room.rename", { name: z.string().min(1).max(40) }),
+  /** Message dans le chat du salon. */
+  action("room.chat", { text: z.string().min(1).max(300) }),
+  /** Observer une partie sans jouer (administrateurs : maître du jeu des playtests). */
+  action("room.watch", { code: z.string().max(8) }),
   // Administration (invitation personnelle requise). Chaque action est journalisée.
   action("admin.list", {}),
   action("admin.pause", { code: z.string().max(8), paused: z.boolean() }),
@@ -111,6 +115,10 @@ export interface RoomView {
   name: string;
   /** Joueurs partis en cours de partie et joués automatiquement. */
   departed: string[];
+  /** Observateurs (sans pouvoir agir). */
+  spectators: { id: string; name: string }[];
+  /** Derniers messages du chat. */
+  chat: { at: number; from: string; name: string; text: string }[];
   /** Jeton du lien d'invitation du salon (#salon=…). */
   salon: string;
   game: GameId;
@@ -125,7 +133,7 @@ export interface RoomView {
 }
 
 export type ServerMessage =
-  | { t: "welcome"; playerId: string; name: string; resume: string; lastAck: number; serverTime: number }
+  | { t: "welcome"; playerId: string; name: string; resume: string; lastAck: number; serverTime: number; admin: boolean }
   | { t: "ack"; id: number; ok: true }
   | { t: "ack"; id: number; ok: false; code: ErrorCode; msg?: string }
   /** État de partie (vue propre au destinataire) + événements à animer, opaques pour le cœur. */

@@ -257,3 +257,20 @@ input:focus { border-color: var(--orange); }
 .cad-cash { background: #f1dcae; color: #2a1f33; border: 1.5px solid #2a1f33; border-radius: 4px; padding: 0 8px; box-shadow: 2px 2px 0 #0d0a12; font-weight: 600; }
 .cad-afk { margin: 6px 0 0; color: var(--amber); font-size: 0.85rem; font-weight: 600; }
 .row .salon-link { flex: 1; }
+
+/* MonoFlop 0.3 : barre d'outils, statut du tour toujours visible, infobulle, règles. */
+.cad-board canvas { display: block; }
+.cad-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.cad-toolbar .segmented { flex: 1; }
+.danger-text { color: var(--danger); border-color: rgb(224 96 126 / 0.4); }
+.cad-status { position: sticky; top: -18px; z-index: 2; background: var(--ink); padding: 8px 0 6px; border-bottom: 1px solid var(--line); }
+.cad-hint { margin: 4px 0 0; font-size: 1rem; font-weight: 600; color: var(--text); }
+.cad-tip { position: absolute; z-index: 7; pointer-events: none; display: flex; flex-direction: column; gap: 2px; min-width: 170px; max-width: 220px; padding: 10px 12px; border-radius: 10px; background: var(--ink-raised); border: 1px solid var(--line-strong); font-size: 0.85rem; animation: enter 0.15s var(--ease); }
+.cad-tip strong { font-family: var(--font-display); font-size: 1rem; }
+.cad-tip em { color: var(--muted); font-size: 0.75rem; font-style: normal; }
+.cad-rules { width: min(720px, 94vw); max-height: 88vh; overflow-y: auto; }
+.cad-rules dl { display: grid; grid-template-columns: 110px 1fr; gap: 8px 16px; margin: 16px 0; }
+.cad-rules dt { font-weight: 700; color: var(--mauve-light); }
+.cad-rules dd { margin: 0; color: var(--text-soft); }
+.cad-actions .btn { text-align: left; }
+.cad-actions .btn.primary { text-align: center; }

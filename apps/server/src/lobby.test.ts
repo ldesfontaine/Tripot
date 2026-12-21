@@ -415,3 +415,39 @@ describe("Lobby : administration", () => {
     expect(act(mk("Gus"), { t: "admin.list" })).toBe("not_admin");
   });
 });
+
+describe("Lobby : chat et observateurs", () => {
+  it("diffuse le chat du salon, nettoyé et borné", () => {
+    const { lobby, mk, act } = setup();
+    const a = mk("Ana");
+    act(a, { t: "room.create", game: "monoflop" });
+    expect(act(a, { t: "room.chat", text: "  salut\u0007 les   potes " })).toBeNull();
+    const room = lobby.rooms.get(a.roomCode!)!;
+    expect(lobby.view(room).chat.at(-1)).toMatchObject({ name: "Ana", text: "salut les potes" });
+    for (let k = 0; k < 60; k++) act(a, { t: "room.chat", text: `m${k}` });
+    expect(room.chat).toHaveLength(50);
+  });
+
+  it("laisse un administrateur observer sans jouer", () => {
+    const changed = vi.fn();
+    const lobby = new Lobby({ roomChanged: changed, leftRoom() {}, gameChanged() {} }, { maxRooms: 3, canWatch: (s) => s.name === "MJ" });
+    const a = lobby.createSession("i1", "Ana").session;
+    const b = lobby.createSession("i2", "Bob").session;
+    const mj = lobby.createSession("i3", "MJ").session;
+    const intrus = lobby.createSession("i4", "Gus").session;
+    lobby.apply(a, { t: "room.create", id: 1, game: "monoflop" });
+    const code = a.roomCode!;
+    lobby.apply(b, { t: "room.join", id: 1, code });
+    lobby.apply(b, { t: "room.ready", id: 2, ready: true });
+    lobby.apply(a, { t: "room.start", id: 2 });
+    expect(lobby.apply(intrus, { t: "room.watch", id: 1, code })?.code).toBe("not_admin");
+    expect(lobby.apply(mj, { t: "room.watch", id: 1, code })).toBeNull();
+    const room = lobby.rooms.get(code)!;
+    expect(lobby.view(room).spectators).toEqual([{ id: mj.id, name: "MJ" }]);
+    expect(room.players).not.toContain(mj.id);
+    expect(lobby.apply(mj, { t: "game.move", id: 2, move: { k: "roll" } })?.code).toBe("move_invalid");
+    expect(lobby.apply(mj, { t: "room.chat", id: 3, text: "je note" })).toBeNull();
+    expect(lobby.leave(mj)).toBeNull();
+    expect(room.spectators.size).toBe(0);
+  });
+});

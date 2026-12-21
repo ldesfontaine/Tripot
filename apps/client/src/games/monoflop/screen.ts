@@ -1,14 +1,16 @@
 import {
-  BOARD,
-  CABLE_RENTS,
   JAIL_FINE,
-  QUARTIERS,
-  UTILITY_MULT,
-  groupTiles,
-  mortgageValue,
+  buildingsValue,
+  groupTilesOf,
+  levelCost,
+  maxLevel,
+  mortgageOf,
   netWorth,
   ownsGroup,
-  unmortgageCost,
+  rentFor,
+  theme,
+  unmortgageOf,
+  type BoardTheme,
   type MonoFlopMove,
   type CEvent,
   type CPlayer,
@@ -19,7 +21,8 @@ import type { ClientState } from "../../net/client.js";
 import type { GameScreen, GameScreenDeps } from "../registry.js";
 import { sfx } from "../../sound.js";
 import { clear, h, hex } from "../../ui/dom.js";
-import { BoardView } from "./board.js";
+import type { Board3D } from "./board3d.js";
+import { animationSpeed, ANIM_SPEEDS, setAnimationSpeed, type AnimSpeed } from "./prefs.js";
 
 /*
  * Écran de partie MonoFlop. Le serveur envoie (état, événements) ; on rejoue les événements
@@ -27,11 +30,13 @@ import { BoardView } from "./board.js";
  * l'aller-retour réseau, les dés tournent déjà (lancer optimiste) : la latence ne se voit pas.
  */
 
-const fmt = (n: number) => `${n.toLocaleString("fr-FR")} ¤`;
+/** Monnaie du plateau en cours (¤ ou F). */
+let CURRENCY = "¤";
+const fmt = (n: number) => `${Math.round(n).toLocaleString("fr-FR")} ${CURRENCY}`;
 
 export class MonoFlopScreen implements GameScreen {
   readonly el: HTMLElement;
-  private board: BoardView | null = null;
+  private board: Board3D | null = null;
   private view: CView | null = null;
   private readonly queue: { view: CView; events: CEvent[] }[] = [];
   private busy = false;
@@ -54,16 +59,31 @@ export class MonoFlopScreen implements GameScreen {
   private readonly cardBox = h("div", { class: "cad-card", attrs: { hidden: true } });
   private readonly modal = h("div", { class: "cad-modal", attrs: { hidden: true } });
   private readonly endBox = h("div", { class: "cad-end", attrs: { hidden: true } });
+  private readonly tip = h("div", { class: "cad-tip", attrs: { hidden: true, role: "tooltip" } });
+  private readonly hint = h("p", { class: "cad-hint" });
+  private readonly speedBox = h("div", { class: "segmented small", attrs: { title: "Vitesse des animations" } });
+
+  /** Plateau (noms, cartes, monnaie) de la partie en cours. */
+  private get th(): BoardTheme {
+    return theme(this.view?.settings.board);
+  }
 
   constructor(private readonly deps: GameScreenDeps) {
     this.el = h(
       "section",
       { class: "cad" },
-      h("div", { class: "cad-left" }, this.boardHost, this.popup, this.cardBox),
+      h("div", { class: "cad-left" }, this.boardHost, this.popup, this.cardBox, this.tip),
       h(
         "aside",
         { class: "cad-side" },
-        this.turnBox,
+        h(
+          "div",
+          { class: "cad-toolbar" },
+          h("button", { class: "btn ghost small", on: { click: () => this.openRules() } }, "Règles"),
+          this.speedBox,
+          h("button", { class: "btn ghost small danger-text", on: { click: () => this.confirmQuit() } }, "Quitter la partie"),
+        ),
+        h("div", { class: "cad-status" }, this.turnBox, this.hint),
         this.actions,
         h("h3", {}, "Joueurs"),
         this.playersBox,
@@ -75,11 +95,16 @@ export class MonoFlopScreen implements GameScreen {
       this.endBox,
     );
     this.unsub.push(deps.client.onGame((view, events) => this.enqueue(view as CView, events as CEvent[])));
+    this.renderSpeed();
     void document.fonts.ready.then(async () => {
-      const b = await BoardView.create(this.boardHost);
+      // Three.js n'est chargé qu'à l'entrée en partie : le salon reste léger.
+      const { Board3D } = await import("./board3d.js");
+      const b = await Board3D.create(this.boardHost);
       if (this.destroyed) return b.destroy();
       this.board = b;
+      b.speed = this.baseSpeed();
       b.onTileClick = (i) => this.select(i);
+      b.onTileHover = (i, x, y) => this.showTip(i, x, y);
       const g = deps.client.state.game;
       if (g) this.reset(g.view as CView);
       this.pump();
@@ -133,6 +158,7 @@ export class MonoFlopScreen implements GameScreen {
 
   private reset(view: CView): void {
     this.view = view;
+    CURRENCY = theme(view.settings.board).currency;
     this.cashShown.clear();
     this.lines.length = 0;
     clear(this.logBox);
@@ -148,8 +174,9 @@ export class MonoFlopScreen implements GameScreen {
       const item = this.queue.shift()!;
       const b = this.board;
       // En retard (rafale ou reconnexion) : on accélère pour rattraper.
-      const base = location.search.includes("fast") ? 60 : matchMedia("(prefers-reduced-motion: reduce)").matches ? 8 : 1;
-      b.speed = this.queue.length > 1 ? Math.max(base, 6) : this.queue.length === 1 ? Math.max(base, 2.5) : base;
+      const base = this.baseSpeed();
+      // En retard (rafale, reconnexion) : on accélère pour rattraper, sans jamais sauter d'étape.
+      b.speed = this.queue.length > 1 ? Math.max(base, 4) : this.queue.length === 1 ? Math.max(base, 1.8) : base;
       const prev = this.view ?? item.view;
       for (const ev of item.events) {
         this.pushLine(ev, item.view);
@@ -212,7 +239,7 @@ export class MonoFlopScreen implements GameScreen {
         break;
       case "card":
         sfx.card();
-        await this.showCard(ev.deck === "rumeur" ? "Rumeur" : "Arrêté municipal", ev.text, this.name(next, ev.p));
+        await this.showCard(this.th.deckNames[ev.deck], ev.text, this.name(next, ev.p));
         break;
       case "build":
       case "sell":
@@ -261,7 +288,7 @@ export class MonoFlopScreen implements GameScreen {
 
   private pushLine(ev: CEvent, view: CView): void {
     const n = (id: string | null) => this.name(view, id);
-    const T = (i: number) => BOARD[i]!.name;
+    const T = (i: number) => this.th.tiles[i]!.name;
     let s: string | null = null;
     switch (ev.e) {
       case "turn":
@@ -280,13 +307,13 @@ export class MonoFlopScreen implements GameScreen {
         s = `${n(ev.p)} tire : « ${ev.text} »`;
         break;
       case "jail":
-        s = `${n(ev.p)} part à la Fourrière`;
+        s = `${n(ev.p)} part en prison (${this.jailName})`;
         break;
       case "free":
-        s = `${n(ev.p)} sort de la Fourrière`;
+        s = `${n(ev.p)} sort de prison`;
         break;
       case "build":
-        s = `${n(ev.p)} construit sur ${T(ev.tile)} (${ev.houses === 5 ? "tour" : `${ev.houses} cabane${ev.houses > 1 ? "s" : ""}`})`;
+        s = `${n(ev.p)} construit sur ${T(ev.tile)} (${this.levelName(ev.tile, ev.houses)})`;
         break;
       case "sell":
         s = `${n(ev.p)} démolit sur ${T(ev.tile)}`;
@@ -352,10 +379,10 @@ export class MonoFlopScreen implements GameScreen {
       const chips = h("div", { class: "cad-chips" });
       v.tiles.forEach((o, i) => {
         if (o.owner !== p.id) return;
-        const t = BOARD[i]!;
+        const t = this.th.tiles[i]!;
         const chip = h("button", {
           class: `chip${o.mortgaged ? " mortgaged" : ""}`,
-          attrs: { title: t.name, "data-color": hex(t.group !== undefined ? QUARTIERS[t.group]!.color : t.kind === "cable" ? 0xded6e0 : 0xaaa1ae) },
+          attrs: { title: t.name, "data-color": hex(t.group !== undefined ? this.th.quartiers[t.group]!.color : t.kind === "cable" ? 0xded6e0 : 0xaaa1ae) },
           on: { click: () => this.select(i) },
         });
         chips.append(chip);
@@ -369,8 +396,8 @@ export class MonoFlopScreen implements GameScreen {
           { class: "row" },
           swatch,
           h("span", { class: "pname" }, p.name),
-          p.inJail ? h("span", { class: "tag warn" }, "fourrière") : null,
-          p.jailCards.length ? h("span", { class: "tag", attrs: { title: "Bons de sortie de Fourrière" } }, `bon ×${p.jailCards.length}`) : null,
+          p.inJail ? h("span", { class: "tag warn" }, "en prison") : null,
+          p.jailCards.length ? h("span", { class: "tag", attrs: { title: "Bons de sortie de prison" } }, `bon ×${p.jailCards.length}`) : null,
           !connected && !p.bankrupt ? h("span", { class: "tag warn" }, "absent") : null,
           p.bankrupt ? h("span", { class: "tag" }, "faillite") : null,
           h("span", { class: "cad-cash" }, fmt(this.cashShown.get(p.id) ?? p.cash)),
@@ -396,6 +423,8 @@ export class MonoFlopScreen implements GameScreen {
     clear(this.actions);
     clear(this.turnBox);
     if (!v) return;
+    CURRENCY = this.th.currency;
+    this.hint.textContent = this.hintFor(v);
     const me = v.players.find((p) => p.id === this.me);
     const cur = v.players[v.turn]!;
     const mine = cur.id === this.me;
@@ -425,7 +454,7 @@ export class MonoFlopScreen implements GameScreen {
     }
 
     if (st.k === "auction") {
-      const t = BOARD[st.tile]!;
+      const t = this.th.tiles[st.tile]!;
       const left = Math.max(0, Math.ceil((st.deadline - this.deps.client.serverNow()) / 1000));
       const active = st.active.includes(me.id);
       const box = h(
@@ -456,7 +485,7 @@ export class MonoFlopScreen implements GameScreen {
     if (st.k === "roll") {
       if (me.inJail) {
         this.actions.append(
-          h("p", { class: "muted" }, `À la Fourrière (essai ${me.jailTurns + 1}/3).`),
+          h("p", { class: "muted" }, `En prison (${this.jailName}) · essai ${me.jailTurns + 1}/3.`),
           btn("Tenter un double", { k: "roll" }, true),
           btn(`Payer ${fmt(JAIL_FINE)}`, { k: "jailPay" }, false, me.cash < JAIL_FINE),
           me.jailCards.length ? btn("Utiliser un bon", { k: "jailCard" }) : "",
@@ -465,12 +494,19 @@ export class MonoFlopScreen implements GameScreen {
         this.actions.append(btn(v.doubles > 0 ? "Relancer (double !)" : "Lancer les dés", { k: "roll" }, true));
       }
     } else if (st.k === "buy") {
-      const t = BOARD[st.tile]!;
+      const t = this.th.tiles[st.tile]!;
       this.actions.append(
         h("p", {}, h("strong", {}, t.name), ` · ${fmt(t.price!)}`),
-        btn(`Acheter ${fmt(t.price!)}`, { k: "buy" }, true, me.cash < t.price!),
-        btn(v.settings.auctions ? "Mettre aux enchères" : "Laisser passer", { k: "decline" }),
+        btn(`Acheter le terrain · ${fmt(t.price!)}`, { k: "buy" }, true, me.cash < t.price!),
       );
+      // Règle du projet d'origine : achat direct avec 1 ou 2 maisons.
+      if (v.settings.buyWithHouses && t.kind === "street") {
+        for (const n of [1, 2] as const) {
+          const cost = t.price! + buildingsValue(t, n);
+          this.actions.append(btn(`Acheter + ${n} ${n > 1 ? this.th.houses : this.th.house} · ${fmt(cost)}`, { k: "buy", houses: n }, false, me.cash < cost || v.houses < n));
+        }
+      }
+      this.actions.append(btn(v.settings.auctions ? "Ne pas acheter (mise aux enchères)" : "Ne pas acheter", { k: "decline" }));
       if (me.cash < t.price!) this.actions.append(h("p", { class: "muted small" }, "Pas assez : hypothèque un bien (clic sur une case) ou laisse passer."));
     } else if (st.k === "debt") {
       const total = st.debts.reduce((a, d) => a + d.amount, 0);
@@ -510,7 +546,7 @@ export class MonoFlopScreen implements GameScreen {
     if (!mine.length) return;
     this.offersBox.append(h("h3", {}, "Échanges"));
     const desc = (o: Offer) =>
-      [o.cash ? fmt(o.cash) : "", ...o.tiles.map((i) => BOARD[i]!.name), o.jailCards ? `${o.jailCards} bon(s)` : ""].filter(Boolean).join(", ") || "rien";
+      [o.cash ? fmt(o.cash) : "", ...o.tiles.map((i) => this.th.tiles[i]!.name), o.jailCards ? `${o.jailCards} bon(s)` : ""].filter(Boolean).join(", ") || "rien";
     for (const t of mine) {
       const incoming = t.to === this.me;
       this.offersBox.append(
@@ -548,39 +584,41 @@ export class MonoFlopScreen implements GameScreen {
       this.popup.hidden = true;
       return;
     }
-    const t = BOARD[i]!;
+    const t = this.th.tiles[i]!;
     const o = v.tiles[i]!;
     const owner = v.players.find((p) => p.id === o.owner);
     const mine = !!owner && owner.id === this.me && !v.ended;
     const head = h("div", { class: "cad-popup-head" }, h("strong", {}, t.name));
-    if (t.group !== undefined) head.dataset.color = hex(QUARTIERS[t.group]!.color);
+    if (t.group !== undefined) head.dataset.color = hex(this.th.quartiers[t.group]!.color);
     const body = h("div", { class: "cad-popup-body" });
-    if (t.group !== undefined) body.append(h("p", { class: "eyebrow" }, QUARTIERS[t.group]!.name));
+    if (t.group !== undefined) body.append(h("p", { class: "eyebrow" }, this.th.quartiers[t.group]!.name));
     if (t.kind === "street") {
-      const labels = ["Terrain nu", "1 cabane", "2 cabanes", "3 cabanes", "4 cabanes", "Tour"];
+      const top = maxLevel(t);
       const table = h("table", {});
-      t.rents!.forEach((r, k) => table.append(h("tr", { class: o.houses === k && o.owner ? "on" : "" }, h("td", {}, labels[k]!), h("td", {}, fmt(r)))));
-      body.append(table, h("p", { class: "small muted" }, `Quartier complet : loyer nu doublé · Construction ${fmt(t.houseCost!)}`));
+      t.rents!.forEach((r, k) => table.append(h("tr", { class: o.houses === k && o.owner ? "on" : "" }, h("td", {}, this.levelName(i, k, true)), h("td", {}, fmt(r)))));
+      const costs = Array.from({ length: top }, (_, k) => fmt(levelCost(t, k + 1))).join(" / ");
+      body.append(table, h("p", { class: "small muted" }, `Construction, niveau par niveau : ${costs}`));
+      if (v.settings.groupDoubleRent) body.append(h("p", { class: "small muted" }, "Quartier complet : loyer du terrain nu doublé."));
     } else if (t.kind === "cable") {
-      body.append(h("p", { class: "small" }, `Loyer selon le nombre de téléphériques possédés : ${CABLE_RENTS.map(fmt).join(" / ")}`));
+      body.append(h("p", { class: "small" }, `Loyer selon le nombre de ${this.th.cableName}s possédées : ${this.th.cableRents.map(fmt).join(" / ")}`));
     } else if (t.kind === "utility") {
-      body.append(h("p", { class: "small" }, `Loyer : ${UTILITY_MULT[0]} × les dés (une usine), ${UTILITY_MULT[1]} × (les deux).`));
+      body.append(h("p", { class: "small" }, `Loyer : ${this.th.utilityMult[0]} × les dés (une usine), ${this.th.utilityMult[1]} × (les deux).`));
     } else if (t.tax) {
       body.append(h("p", {}, `Taxe : ${fmt(t.tax)}`));
     } else {
       const info: Record<string, string> = {
-        start: "Chaque passage rapporte la prime réglée dans le salon.",
-        jail: "Simple visite… ou séjour forcé. Sortie : double, amende, ou bon.",
+        start: `Chaque passage rapporte ${fmt(v.settings.laneSalary)}${v.settings.exactStartBonus ? " (le double en s'arrêtant pile dessus)" : ""}.`,
+        jail: `Simple visite… ou séjour forcé. Sortie : double, ${fmt(JAIL_FINE)} d'amende, ou bon de sortie.`,
         square: v.settings.squareJackpot ? `Cagnotte actuelle : ${fmt(v.pot)}` : "On s'y repose. Rien ne se passe.",
-        gotojail: "Direction la Fourrière, sans prime.",
-        rumeur: "Tirez une carte Rumeur.",
-        arrete: "Tirez une carte Arrêté municipal.",
+        gotojail: `Direction ${this.jailName}, sans prime.`,
+        rumeur: `Tirez une carte « ${this.th.deckNames.rumeur} ».`,
+        arrete: `Tirez une carte « ${this.th.deckNames.arrete} ».`,
       };
       body.append(h("p", {}, info[t.kind] ?? ""));
     }
     if (t.price) {
       body.append(
-        h("p", { class: "small" }, `Prix ${fmt(t.price)} · Hypothèque ${fmt(mortgageValue(i))}`),
+        h("p", { class: "small" }, `Prix ${fmt(t.price)} · Hypothèque ${fmt(mortgageOf(v.settings.board, i))}`),
         h("p", {}, owner ? `Propriétaire : ${owner.name}${o.mortgaged ? " (hypothéqué)" : ""}` : "À vendre"),
       );
     }
@@ -590,12 +628,20 @@ export class MonoFlopScreen implements GameScreen {
         row.append(h("button", { class: "btn small", attrs: { disabled: !ok || this.busy }, on: { click: () => this.move(m) } }, label));
       if (t.kind === "street") {
         const full = ownsGroup(v, owner.id, t.group!);
-        if (full && !o.mortgaged && o.houses < 5) act(`Construire (${fmt(t.houseCost!)})`, { k: "build", tile: i }, owner.cash >= t.houseCost!);
-        if (o.houses > 0) act(`Vendre (+${fmt(t.houseCost! / 2)})`, { k: "sell", tile: i });
+        const myTurn = v.players[v.turn]?.id === this.me;
+        const landed = v.settings.buildOnLanding && v.landedOwn === i && myTurn;
+        const canBuild = (landed || (full && v.settings.groupBuilding)) && !o.mortgaged && o.houses < maxLevel(t);
+        if (canBuild) {
+          const cost = levelCost(t, o.houses + 1);
+          act(`Construire ${this.levelName(i, o.houses + 1)} · ${fmt(cost)}`, { k: "build", tile: i }, owner.cash >= cost);
+        } else if (o.houses < maxLevel(t) && v.settings.buildOnLanding) {
+          body.append(h("p", { class: "small muted" }, "On construit ici en s'arrêtant sur la case."));
+        }
+        if (o.houses > 0) act(`Vendre (+${fmt(Math.floor(levelCost(t, o.houses) / 2))})`, { k: "sell", tile: i });
       }
-      const groupBuilt = t.group !== undefined && groupTiles(t.group).some((g) => v.tiles[g]!.houses > 0);
-      if (!o.mortgaged && !groupBuilt) act(`Hypothéquer (+${fmt(mortgageValue(i))})`, { k: "mortgage", tile: i });
-      if (o.mortgaged) act(`Lever (${fmt(unmortgageCost(i))})`, { k: "unmortgage", tile: i }, owner.cash >= unmortgageCost(i));
+      const groupBuilt = t.group !== undefined && groupTilesOf(v.settings.board, t.group).some((g) => v.tiles[g]!.houses > 0);
+      if (!o.mortgaged && !groupBuilt) act(`Hypothéquer (+${fmt(mortgageOf(v.settings.board, i))})`, { k: "mortgage", tile: i });
+      if (o.mortgaged) act(`Lever l'hypothèque (${fmt(unmortgageOf(v.settings.board, i))})`, { k: "unmortgage", tile: i }, owner.cash >= unmortgageOf(v.settings.board, i));
       body.append(row);
     }
     this.popup.append(head, body, h("button", { class: "cad-close", attrs: { "aria-label": "Fermer" }, on: { click: () => this.select(null) } }, "×"));
@@ -618,7 +664,7 @@ export class MonoFlopScreen implements GameScreen {
       const list = h("div", { class: "cad-trade-tiles" });
       v.tiles.forEach((o, i) => {
         if (o.owner !== p.id) return;
-        const t = BOARD[i]!;
+        const t = this.th.tiles[i]!;
         const b = h("button", { class: "chip-btn" }, t.name);
         b.addEventListener("click", () => {
           if (picked.has(i)) picked.delete(i);
@@ -708,10 +754,173 @@ export class MonoFlopScreen implements GameScreen {
     this.endBox.hidden = false;
   }
 
+  // --- Aides d'affichage ------------------------------------------------------------
+
+  private get jailName(): string {
+    return this.th.tiles[10]?.name ?? "prison";
+  }
+
+  /** « 2 maisons », « hôtel »… selon le plateau et le niveau max de la rue. */
+  private levelName(i: number, k: number, capital = false): string {
+    const t = this.th.tiles[i]!;
+    let s: string;
+    if (k === 0) s = "terrain nu";
+    else if (k === maxLevel(t)) s = this.th.hotel;
+    else s = `${k} ${k > 1 ? this.th.houses : this.th.house}`;
+    return capital ? s[0]!.toUpperCase() + s.slice(1) : s;
+  }
+
+  private baseSpeed(): number {
+    if (location.search.includes("fast")) return 60;
+    return ANIM_SPEEDS[animationSpeed()];
+  }
+
+  private renderSpeed(): void {
+    clear(this.speedBox);
+    const cur = animationSpeed();
+    for (const k of Object.keys(ANIM_SPEEDS) as AnimSpeed[]) {
+      this.speedBox.append(
+        h(
+          "button",
+          {
+            class: k === cur ? "seg active" : "seg",
+            attrs: { title: `Animations ${k}s` },
+            on: {
+              click: () => {
+                setAnimationSpeed(k);
+                if (this.board && !this.busy) this.board.speed = this.baseSpeed();
+                this.renderSpeed();
+              },
+            },
+          },
+          k[0]!.toUpperCase() + k.slice(1),
+        ),
+      );
+    }
+  }
+
+  /** Infobulle de survol d'une case : l'essentiel en un coup d'œil. */
+  private showTip(i: number | null, x: number, y: number): void {
+    const v = this.view;
+    if (i === null || !v) {
+      this.tip.hidden = true;
+      return;
+    }
+    const t = this.th.tiles[i]!;
+    const o = v.tiles[i]!;
+    const owner = v.players.find((p) => p.id === o.owner);
+    clear(this.tip);
+    const lines: string[] = [];
+    if (t.group !== undefined) lines.push(this.th.quartiers[t.group]!.name);
+    if (t.price !== undefined) {
+      lines.push(owner ? `À ${owner.name}${o.mortgaged ? " · hypothéqué" : ""}` : `À vendre · ${fmt(t.price)}`);
+      if (owner && !o.mortgaged) {
+        const dice = v.dice ? v.dice[0] + v.dice[1] : 7;
+        lines.push(`Loyer actuel : ${fmt(rentFor(v as never, i, dice))}${t.kind === "utility" ? " (selon les dés)" : ""}`);
+      }
+      if (o.houses > 0) lines.push(this.levelName(i, o.houses, true));
+    } else if (t.tax) lines.push(`Taxe : ${fmt(t.tax)}`);
+    this.tip.append(h("strong", {}, t.name), ...lines.map((l) => h("span", {}, l)), h("em", {}, "Clic pour le détail"));
+    const host = this.boardHost.getBoundingClientRect();
+    this.tip.style.left = `${Math.min(host.width - 230, x - host.left + 14)}px`;
+    this.tip.style.top = `${Math.max(8, y - host.top - 10)}px`;
+    this.tip.hidden = false;
+  }
+
+  /** Aide des règles en jeu, adaptée aux options de la partie. */
+  private openRules(): void {
+    const v = this.view;
+    if (!v) return;
+    const S = v.settings;
+    const yes = (b: boolean) => (b ? "oui" : "non");
+    const items: [string, string][] = [
+      ["But", "Être le dernier joueur à ne pas faire faillite (ou le plus riche si une limite de tours ou de temps est réglée)."],
+      ["Tour", "Lance les dés, avance, puis agis selon la case. Un double fait rejouer ; trois doubles d'affilée envoient en prison."],
+      ["Achat", `Sur un terrain libre : l'acheter, ou le laisser${S.auctions ? " (il part alors aux enchères)" : ""}.${S.buyWithHouses ? ` Tu peux l'acheter directement avec 1 ou 2 ${this.th.houses}.` : ""}`],
+      [
+        "Construire",
+        [S.buildOnLanding ? "En t'arrêtant sur ton terrain, tu peux l'améliorer d'un niveau ou plus." : "", S.groupBuilding ? "Avec un quartier complet, tu construis quand tu veux à ton tour." : ""].filter(Boolean).join(" ") +
+          ` Le dernier niveau est ${this.th.hotel === "hôtel" ? "l'hôtel" : `la ${this.th.hotel}`}.${S.evenBuilding ? " Construction équilibrée dans le quartier." : ""}`,
+      ],
+      ["Loyers", `Le visiteur paie selon le niveau de construction.${S.groupDoubleRent ? " Terrain nu : doublé si le quartier est complet." : ""} Pas de loyer sur un bien hypothéqué.${S.jailRent ? "" : " Pas de loyer pour un propriétaire en prison."}`],
+      ["Argent", `Départ : ${fmt(S.startingCash)}. Passage au départ : ${fmt(S.laneSalary)}${S.exactStartBonus ? " (doublé en s'arrêtant pile dessus)" : ""}.${S.squareJackpot ? " Taxes et amendes vont dans la cagnotte du parc." : ""}`],
+      ["Prison", `${this.jailName} : sortie avec un double, ${fmt(JAIL_FINE)} d'amende ou un bon. Au 3e essai raté, amende obligatoire.`],
+      ["Dettes", "Si tu ne peux pas payer : vends, hypothèque (moitié du prix, +10 % pour lever) ou échange. Sinon, faillite."],
+      ["Échanges", "À tout moment, propose argent, terrains et bons à un autre joueur (bouton sous son nom)."],
+      ["Options", `Enchères : ${yes(S.auctions)} · Cagnotte : ${yes(S.squareJackpot)} · Tour auto d'un absent : ${S.afkSec ? `${S.afkSec} s` : "jamais"} · Si quelqu'un quitte : ${S.leaveMode === "auto" ? "tour auto" : "faillite"}.`],
+    ];
+    clear(this.modal);
+    this.modal.append(
+      h(
+        "div",
+        { class: "card cad-rules" },
+        h("h2", { class: "display" }, `Règles · ${this.th.name}`),
+        h("dl", {}, ...items.flatMap(([k, d]) => [h("dt", {}, k), h("dd", {}, d)])),
+        h("p", { class: "muted small" }, "Raccourcis : Espace / Entrée = action principale · Échap = fermer · M = son."),
+        h("div", { class: "row end" }, h("button", { class: "btn primary", on: { click: () => this.closeModal() } }, "Compris")),
+      ),
+    );
+    this.modal.hidden = false;
+  }
+
+  /** Quitter à tout moment, sans casser la partie des autres. */
+  private confirmQuit(): void {
+    const v = this.view;
+    const effect =
+      !v || v.ended
+        ? "Tu retournes à l'accueil."
+        : v.settings.leaveMode === "auto"
+          ? "La partie continue sans toi : tes tours seront joués automatiquement et prudemment."
+          : "Tu fais faillite : tes biens retournent à la banque et la partie continue pour les autres.";
+    clear(this.modal);
+    this.modal.append(
+      h(
+        "div",
+        { class: "card center" },
+        h("h2", { class: "display" }, "Quitter la partie ?"),
+        h("p", {}, effect),
+        h(
+          "div",
+          { class: "row end" },
+          h("button", { class: "btn ghost", on: { click: () => this.closeModal() } }, "Rester"),
+          h(
+            "button",
+            {
+              class: "btn danger",
+              on: {
+                click: () => {
+                  this.closeModal();
+                  this.deps.client.act({ t: "room.leave" });
+                },
+              },
+            },
+            "Quitter",
+          ),
+        ),
+      ),
+    );
+    this.modal.hidden = false;
+  }
+
+  /** Ce qu'il faut faire maintenant, en une phrase. */
+  private hintFor(v: CView): string {
+    const cur = v.players[v.turn]!;
+    const mine = cur.id === this.me;
+    const st = v.stage;
+    if (v.ended) return "Partie terminée.";
+    if (st.k === "auction") return "Enchère en cours : surenchéris ou retire-toi.";
+    if (!mine) return `On attend ${cur.name}.`;
+    if (st.k === "roll") return v.players.find((p) => p.id === this.me)?.inJail ? "En prison : tente un double, paie ou utilise un bon." : "Lance les dés (Espace).";
+    if (st.k === "buy") return "Achète ce terrain ou laisse-le.";
+    if (st.k === "debt") return "Trouve l'argent pour payer, ou déclare faillite.";
+    return v.landedOwn != null && v.settings.buildOnLanding ? "Tu peux construire ici (clic sur la case), puis finir ton tour." : "Gère tes biens si tu veux, puis finis ton tour (Espace).";
+  }
+
   destroy(): void {
     this.destroyed = true;
     clearInterval(this.timer);
     window.removeEventListener("keydown", this.onKey);
+    this.tip.remove();
     for (const u of this.unsub) u();
     this.board?.destroy();
   }

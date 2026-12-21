@@ -162,14 +162,14 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, l
         }, 400);
       },
       gameChanged(room, events) {
-        for (const id of room.players) {
+        for (const id of [...room.players, ...room.spectators]) {
           const c = connBySession.get(id);
           if (c) sendGame(c, room, events);
         }
       },
       roomChanged(room) {
         const view = lobby.view(room);
-        for (const id of room.players) {
+        for (const id of [...room.players, ...room.spectators]) {
           const c = connBySession.get(id);
           if (c) send(c, { t: "room", room: view });
         }
@@ -179,7 +179,7 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, l
         if (c) send(c, { t: "room", room: null });
       },
     },
-    { maxRooms: config.limits.maxRooms, rng: (n) => randomInt(n), adminHandler: (s, a) => handleAdmin(s, a) },
+    { maxRooms: config.limits.maxRooms, rng: (n) => randomInt(n), adminHandler: (s, a) => handleAdmin(s, a), canWatch: (s) => isAdmin(s) },
   );
   const saved = stateFile.load();
   if (saved) {
@@ -272,6 +272,7 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, l
       resume,
       lastAck: session.lastActionId,
       serverTime: Date.now(),
+      admin: isAdmin(session),
     });
     let room = session.roomCode ? lobby.rooms.get(session.roomCode) : undefined;
     // Arrivée par un lien de salon : on y entre directement.

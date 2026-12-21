@@ -45,6 +45,8 @@ export interface Room {
   name: string;
   /** Joueurs partis en pleine partie, joués automatiquement (option « tour auto »). */
   departed: Set<string>;
+  spectators: Set<string>;
+  chat: { at: number; from: string; name: string; text: string }[];
   /** Jeton du lien d'invitation propre au salon. */
   salon: string;
   game: GameId;
@@ -77,6 +79,8 @@ export interface LobbyOptions {
   maxRooms: number;
   /** Actions admin.* (le serveur détient invitations et journal). */
   adminHandler?: (s: Session, a: Extract<Action, { t: `admin.${string}` }>) => Rejection;
+  /** Qui peut observer une partie (administrateurs). */
+  canWatch?: (s: Session) => boolean;
   now?: () => number;
   graceMs?: number;
   rng?: (n: number) => number;
@@ -87,6 +91,12 @@ export function hashToken(t: string): string {
 }
 
 export const salonInviteId = (code: string) => `salon:${code}`;
+
+/** Message de chat : une ligne, sans caractères de contrôle. */
+export function cleanChat(raw: string): string | null {
+  const t = raw.normalize("NFC").replace(/[\p{C}]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 300);
+  return t || null;
+}
 
 /** Nom de salon : texte court, sans caractères de contrôle. */
 export function cleanRoomName(raw: string): string | null {
@@ -249,6 +259,17 @@ export class Lobby {
       return this.opts.adminHandler?.(s, a as Extract<Action, { t: `admin.${string}` }>) ?? r("not_admin");
     }
     switch (a.t) {
+      case "room.watch": {
+        if (!this.opts.canWatch?.(s)) return r("not_admin");
+        const room = this.rooms.get(normalizeRoomCode(a.code) ?? "");
+        if (!room) return r("room_not_found");
+        if (s.roomCode) return r("already_in_room");
+        room.spectators.add(s.id);
+        s.roomCode = room.code;
+        this.bump(room);
+        if (room.state !== null) this.hooks.gameChanged(room, []);
+        return null;
+      }
       case "room.create":
         if (salonGuest) return r("salon_only");
         return this.create(s, a.game);
@@ -262,6 +283,16 @@ export class Lobby {
     }
     const room = s.roomCode ? this.rooms.get(s.roomCode) : undefined;
     if (!room) return r("not_in_room");
+    if (a.t === "room.chat") {
+      const text = cleanChat(a.text);
+      if (!text) return r("bad_message");
+      room.chat.push({ at: this.now(), from: s.id, name: s.name, text });
+      if (room.chat.length > 50) room.chat.shift();
+      this.bump(room);
+      return null;
+    }
+    // Un observateur regarde, il n'agit pas.
+    if (room.spectators.has(s.id)) return r("move_invalid", "Tu observes cette partie : aucune action possible.");
     switch (a.t) {
       case "game.move": {
         const engine = getGame(room.game).engine;
@@ -371,6 +402,8 @@ export class Lobby {
       code,
       name: `Salon de ${s.name}`,
       departed: new Set(),
+      spectators: new Set(),
+      chat: [],
       salon: token(24),
       game,
       settings: defaultSettings(game),
@@ -416,6 +449,12 @@ export class Lobby {
   leave(s: Session): Rejection {
     const room = s.roomCode ? this.rooms.get(s.roomCode) : undefined;
     if (!room) return { code: "not_in_room" };
+    if (room.spectators.delete(s.id)) {
+      s.roomCode = null;
+      this.hooks.leftRoom(s.id);
+      this.bump(room);
+      return null;
+    }
     // Quitter une partie en cours : selon l'option du salon, tour automatique ou faillite.
     const engine = getGame(room.game).engine;
     if (room.state !== null && engine && !engine.isOver(room.state)) {
@@ -577,6 +616,8 @@ export class Lobby {
       code: room.code,
       name: room.name,
       departed: [...room.departed],
+      spectators: [...room.spectators].map((id) => ({ id, name: this.sessions.get(id)?.name ?? "?" })),
+      chat: room.chat.slice(-30),
       salon: room.salon,
       game: room.game,
       settings: room.settings,
@@ -629,6 +670,7 @@ export class Lobby {
         pausedAt: r.pausedAt,
         name: r.name,
         departed: [...r.departed],
+        chat: r.chat,
       })),
     };
   }
@@ -659,6 +701,8 @@ export class Lobby {
       // Après un redémarrage, une partie reprend en pause : l'hôte relance quand tout le monde est là.
       const room: Room = {
         ...x,
+        spectators: new Set(),
+        chat: x.chat ?? [],
         name: x.name ?? `Salon ${x.code}`,
         departed: new Set(x.departed ?? []),
         ready: new Set(x.ready),
@@ -681,7 +725,8 @@ export class Lobby {
 export interface LobbySnapshot {
   v: 1;
   sessions: (Omit<Session, "recentAcks" | "connected" | "disconnectedAt"> & { recentAcks: [number, Rejection][] })[];
-  rooms: (Omit<Room, "ready" | "colors" | "awaitSince" | "lastAuto" | "departed" | "name"> & {
+  rooms: (Omit<Room, "ready" | "colors" | "awaitSince" | "lastAuto" | "departed" | "name" | "spectators" | "chat"> & {
+    chat?: Room["chat"];
     ready: string[];
     colors: [string, number][];
     departed?: string[];
