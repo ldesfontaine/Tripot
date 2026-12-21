@@ -19,6 +19,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { WebSocket } from "ws";
+import { jdpActions, jdpDescribe, jdpMyTurn, jdpParse, jdpState } from "./jdp.ts";
+import type { JEvent, JView } from "../../packages/shared/src/index.ts";
 import {
   PROTOCOL_VERSION,
   buildingsValue,
@@ -67,6 +69,7 @@ class PlaytestPlayer {
   admin = false;
   room: RoomView | null = null;
   view: CView | null = null;
+  jview: JView | null = null;
   /** Journal complet vu depuis la connexion (événements de partie, chat, système). */
   journal: string[] = [];
   private unread = 0;
@@ -119,7 +122,10 @@ class PlaytestPlayer {
         break;
       case "room":
         this.room = m.room;
-        if (!m.room) this.view = null;
+        if (!m.room || m.room.phase !== "playing") {
+          this.view = null;
+          this.jview = null;
+        }
         for (const c of m.room?.chat ?? []) {
           if (c.at > this.chatSeen) {
             this.chatSeen = c.at;
@@ -129,6 +135,14 @@ class PlaytestPlayer {
         this.changeWaiters.splice(0).forEach((w) => w());
         break;
       case "game": {
+        if (this.room?.game === "jour-de-paie") {
+          const first = !this.jview;
+          this.jview = m.state as JView;
+          const events = (first ? this.jview.log : (m.events as JEvent[])) ?? [];
+          for (const e of events) this.log(jdpDescribe(e, this.jview));
+          if (!events.length) this.changeWaiters.splice(0).forEach((w) => w());
+          break;
+        }
         const first = !this.view;
         this.view = m.state as CView;
         const events = (first ? this.view.log : (m.events as CEvent[])) ?? [];
@@ -178,6 +192,7 @@ class PlaytestPlayer {
   }
 
   myTurnToAct(): boolean {
+    if (this.jview && this.me) return jdpMyTurn(this.jview, this.me);
     const v = this.view;
     if (!v || v.ended || !this.me) return false;
     if (v.stage.k === "auction") return v.stage.active.includes(this.me) && v.stage.bidder !== this.me;
@@ -191,6 +206,7 @@ class PlaytestPlayer {
     const r = this.room;
     if (!r) return "Tu n'es dans aucun salon. Commandes : salon creer [nom] · salon rejoindre <CODE> · observer <CODE> (admin).";
     const head = `Salon « ${r.name} » (${r.code}) · ${r.game} · ${r.phase === "playing" ? (r.paused ? "partie en pause" : "partie en cours") : "en attente"} · joueurs : ${r.players.map((p) => `${p.name}${p.host ? "*" : ""}${p.ready ? "✓" : ""}${p.connected ? "" : "(absent)"}`).join(", ")}${r.spectators.length ? ` · observateurs : ${r.spectators.map((s) => s.name).join(", ")}` : ""}`;
+    if (this.jview && r.phase === "playing") return jdpState(this.jview, this.me, head);
     const v = this.view;
     if (!v) return `${head}\n(* = hôte, ✓ = prêt) · lien d'invitation du salon : ${new URL(this.url).origin}/#salon=${r.salon}`;
     const th = theme(v.settings.board);
@@ -216,6 +232,7 @@ class PlaytestPlayer {
     const r = this.room;
     if (!r) return "salon creer [nom] · salon rejoindre <CODE>" + (this.admin ? " · observer <CODE>" : "");
     if (r.spectators.some((s) => s.id === this.me)) return "Observateur : etat · journal [n] · attendre [s] · dire <texte> · salon quitter";
+    if (this.jview && r.phase === "playing" && this.me) return jdpActions(this.jview, this.me);
     if (!v) {
       const me = r.players.find((p) => p.id === this.me);
       return [me?.host ? "lancer-partie · regle <clé> <valeur> · regles" : "pret · non-pret", "dire <texte> · salon quitter"].join("\n");
@@ -304,6 +321,10 @@ class PlaytestPlayer {
         return "usage : salon creer [jeu] [nom] · salon rejoindre <CODE> · salon quitter";
       }
       case "jouer": {
+        if (this.jview && this.room?.phase === "playing") {
+          const jm = jdpParse(rest, this.jview);
+          return typeof jm === "string" ? jm : this.act({ t: "game.move", move: jm });
+        }
         const move = this.parseMove(rest);
         if (typeof move === "string") return move;
         const r = await this.act({ t: "game.move", move });

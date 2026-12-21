@@ -1,6 +1,6 @@
 {
   "name": "tripot",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@9.15.0",
@@ -18,7 +18,8 @@
     "e2e": "node scripts/e2e-monoflop.mjs",
     "playtest": "tsx scripts/playtest/cli.ts",
     "e2e:thestick": "node scripts/e2e-thestick.mjs",
-    "playtest:stick": "tsx scripts/playtest/stick.ts"
+    "playtest:stick": "tsx scripts/playtest/stick.ts",
+    "e2e:jdp": "node scripts/e2e-jour-de-paie.mjs"
   },
   "devDependencies": {
     "@types/node": "^20.19.0",
