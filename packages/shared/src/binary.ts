@@ -39,18 +39,6 @@ export class ByteWriter {
     this.pos += 2;
     return this;
   }
-  i16(v: number): this {
-    this.ensure(2);
-    this.view.setInt16(this.pos, v, true);
-    this.pos += 2;
-    return this;
-  }
-  u32(v: number): this {
-    this.ensure(4);
-    this.view.setUint32(this.pos, v, true);
-    this.pos += 4;
-    return this;
-  }
   /** Entier non signé à longueur variable (LEB128), 1 octet si < 128. */
   varuint(v: number): this {
     if (!Number.isInteger(v) || v < 0 || v > 0xffffffff) throw new RangeError("varuint hors bornes");
@@ -96,18 +84,6 @@ export class ByteReader {
     this.pos += 2;
     return v;
   }
-  i16(): number {
-    this.need(2);
-    const v = this.view.getInt16(this.pos, true);
-    this.pos += 2;
-    return v;
-  }
-  u32(): number {
-    this.need(4);
-    const v = this.view.getUint32(this.pos, true);
-    this.pos += 4;
-    return v;
-  }
   varuint(): number {
     let result = 0;
     let shift = 0;
@@ -130,15 +106,6 @@ export class ByteReader {
   }
 }
 
-/** Quantifie un angle (radians) sur 16 bits signés. Précision ≈ 0,0001 rad. */
-export function quantizeAngle(rad: number): number {
-  const wrapped = Math.atan2(Math.sin(rad), Math.cos(rad));
-  return Math.round((wrapped / Math.PI) * 32767);
-}
-export function dequantizeAngle(q: number): number {
-  return (q / 32767) * Math.PI;
-}
-
 /** Bits des boutons d'input (TheStick). */
 export const Btn = {
   Left: 1 << 0,
@@ -152,38 +119,3 @@ export const Btn = {
   /** Ramasser / lancer l'objet tenu. */
   Use: 1 << 6,
 } as const;
-
-export interface StickInput {
-  /** Numéro de séquence (u16, boucle). */
-  seq: number;
-  /** Tick client estimé côté serveur, pour la compensation de lag. */
-  tick: number;
-  buttons: number;
-  aim: number;
-}
-
-/** Paquet d'input : 1 + 2 + varuint + 1 + 2 ≈ 8-10 octets (vs ~70 en JSON). */
-export function encodeStickInput(input: StickInput): Uint8Array {
-  return new ByteWriter(12)
-    .u8(BinOp.Input)
-    .u16(input.seq & 0xffff)
-    .varuint(input.tick)
-    .u8(input.buttons & 0xff)
-    .i16(quantizeAngle(input.aim))
-    .finish();
-}
-
-export function decodeStickInput(data: Uint8Array): StickInput | null {
-  try {
-    const r = new ByteReader(data);
-    if (r.u8() !== BinOp.Input) return null;
-    const seq = r.u16();
-    const tick = r.varuint();
-    const buttons = r.u8();
-    const aim = dequantizeAngle(r.i16());
-    if (r.remaining !== 0) return null;
-    return { seq, tick, buttons, aim };
-  } catch {
-    return null;
-  }
-}

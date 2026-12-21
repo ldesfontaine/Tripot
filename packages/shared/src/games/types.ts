@@ -56,6 +56,8 @@ export interface GameEngine<S = unknown, M = unknown, E = unknown> {
   /** Coup prudent joué à la place d'un joueur absent. null = rien à faire. */
   autoPlay?(state: S, playerId: string, ctx: GameCtx): { state: S; events: E[] } | null;
   isOver(state: S): boolean;
+  /** Met à niveau une partie sauvegardée par une version précédente du jeu. */
+  upgrade?(state: S): S;
 }
 
 /**
@@ -76,18 +78,18 @@ export interface RealtimeEngine<H = unknown> {
   isOver(h: H): boolean;
 }
 
-export interface GameDefinition<Id extends string = string, Settings extends z.ZodType = z.ZodType> {
+interface GameBase<Id extends string, Settings extends z.ZodType> {
   meta: GameMeta<Id>;
   /** Schéma strict des paramètres de partie, avec valeurs par défaut. */
   settings: Settings;
   fields: SettingField[];
-  /** Absent tant que le jeu n'est pas jouable (le salon lance alors l'écran d'attente). */
-  engine?: GameEngine<any, any, any>;
-  /** Pour un jeu temps réel, à la place de `engine`. */
-  realtime?: RealtimeEngine<any>;
   /** Vérifie qu'on peut lancer avec ces paramètres et ce nombre de joueurs (message d'erreur sinon). */
   canStart?(settings: never, players: number): string | null;
 }
+
+/** Un jeu a exactement un moteur : tour par tour (`engine`) ou temps réel (`realtime`). */
+export type GameDefinition<Id extends string = string, Settings extends z.ZodType = z.ZodType> = GameBase<Id, Settings> &
+  ({ engine: GameEngine<any, any, any>; realtime?: undefined } | { realtime: RealtimeEngine<any>; engine?: undefined });
 
 /** Aide au typage : conserve l'id littéral du jeu. */
 export function defineGame<const Id extends string, S extends z.ZodType>(def: GameDefinition<Id, S>): GameDefinition<Id, S> {

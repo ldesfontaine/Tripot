@@ -1,4 +1,4 @@
-import { ADAPTATIONS, DAYS, DEALS, MAIL, type JEvent, type JourDePaieMove, type JPlayer, type JView } from "@tripot/shared";
+import { DAYS, DEALS, MAIL, type JEvent, type JourDePaieMove, type JPlayer, type JView } from "@tripot/shared";
 import type { ClientState } from "../../net/client.js";
 import { sfx } from "../../sound.js";
 import { clear, h, hex } from "../../ui/dom.js";
@@ -184,7 +184,7 @@ export class JourDePaieScreen implements GameScreen {
       case "card":
         if (ev.deck === "courrier") await b.letter(ev.p);
         sfx.card();
-        await this.showCard(`${DECK_LABEL[ev.deck] ?? ""} · ${this.name(ev.p)}`, ev.title, `${ev.text}${ev.rule ? `\n${ADAPTATIONS[ev.title] ?? ev.rule}` : ""}`);
+        await this.showCard(`${DECK_LABEL[ev.deck] ?? ""} · ${this.name(ev.p)}`, ev.title, `${ev.text}${ev.rule ? `\n${ev.rule}` : ""}`);
         break;
       case "payday":
         sfx.win();
@@ -467,7 +467,7 @@ export class JourDePaieScreen implements GameScreen {
     const day = DAYS[d]!;
     clear(this.tip);
     const here = this.view?.players.filter((p) => p.pos === d).map((p) => p.name) ?? [];
-    this.tip.append(h("strong", {}, d ? `Le ${d} · ${day.name}` : day.name), h("span", {}, ADAPTATIONS[day.name] ?? day.rule), here.length ? h("span", {}, `Ici : ${here.join(", ")}`) : "", h("em", {}, "Clic pour le détail"));
+    this.tip.append(h("strong", {}, d ? `Le ${d} · ${day.name}` : day.name), h("span", {}, day.rule), here.length ? h("span", {}, `Ici : ${here.join(", ")}`) : "", h("em", {}, "Clic pour le détail"));
     const host = this.boardHost.getBoundingClientRect();
     this.tip.style.left = `${Math.min(host.width - 230, x - host.left + 14)}px`;
     this.tip.style.top = `${Math.max(8, y - host.top - 10)}px`;
@@ -476,7 +476,7 @@ export class JourDePaieScreen implements GameScreen {
 
   private showDay(d: number): void {
     const day = DAYS[d]!;
-    void this.showCard(d ? `Le ${d} du mois` : "Case de départ", day.name, ADAPTATIONS[day.name] ?? day.rule, 4000);
+    void this.showCard(d ? `Le ${d} du mois` : "Case de départ", day.name, day.rule, 4000);
   }
 
   private openRules(): void {

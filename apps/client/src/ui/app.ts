@@ -52,7 +52,7 @@ export class App {
   private inviteError: string | null = null;
 
   constructor(
-    private readonly root: HTMLElement,
+    root: HTMLElement,
     private pendingRoom: string | null,
   ) {
     const mute = h("button", { class: "mute", attrs: { "aria-label": "Couper le son", title: "Son (M)" } });

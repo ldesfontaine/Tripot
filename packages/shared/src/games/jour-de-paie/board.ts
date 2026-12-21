@@ -80,9 +80,7 @@ export const DAYS: Day[] = [
     const special = SPECIAL_KIND[d];
     if (special) {
       const card = SPECIALS.find((s) => s.jour_suggere === d);
-      const name = special === "paie" ? "Jour de paie" : (card?.nom ?? special);
-      const rule = special === "paie" ? "Salaire du mois, factures en attente et intérêts des prêts. Puis mois suivant." : (card?.regle ?? "");
-      return { d, kind: special, name, rule };
+      return { d, kind: special, name: special === "paie" ? "Jour de paie" : (card?.nom ?? special), rule: card?.regle ?? "" };
     }
     const [kind, name, rule, letters] = BASIC[d]!;
     return { d, kind, name, rule, ...(letters ? { letters } : {}) };

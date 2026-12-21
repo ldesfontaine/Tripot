@@ -44,7 +44,6 @@ export class MonoFlopScreen implements GameScreen {
   private readonly cashShown = new Map<string, number>();
   private readonly lines: string[] = [];
   private selected: number | null = null;
-  private tradeWith: string | null = null;
   private confirmBankrupt = false;
   private unsub: (() => void)[] = [];
   private timer: number;
@@ -654,7 +653,6 @@ export class MonoFlopScreen implements GameScreen {
   private openTrade(to: string): void {
     const v = this.view;
     if (!v || !this.me) return;
-    this.tradeWith = to;
     const me = v.players.find((p) => p.id === this.me)!;
     const other = v.players.find((p) => p.id === to)!;
     const side = (p: CPlayer, label: string) => {
@@ -722,7 +720,6 @@ export class MonoFlopScreen implements GameScreen {
   }
 
   private closeModal(): void {
-    this.tradeWith = null;
     this.modal.hidden = true;
     clear(this.modal);
   }

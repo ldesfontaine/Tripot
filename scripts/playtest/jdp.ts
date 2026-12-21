@@ -1,5 +1,5 @@
 /* Jour de paie dans le client de playtest : affichage lisible, actions possibles, commandes. */
-import { DAYS, DEALS, MAIL, type JEvent, type JourDePaieMove, type JView } from "../../packages/shared/src/index.ts";
+import { DAYS, DEALS, MAIL, JourDePaie, type JEvent, type JourDePaieMove, type JView } from "../../packages/shared/src/index.ts";
 
 const name = (v: JView, id: string | null) => (id === null ? "la banque" : (v.players.find((p) => p.id === id)?.name ?? "?"));
 
@@ -14,6 +14,10 @@ export function jdpDescribe(e: JEvent, v: JView): string {
       return `${n(e.p)} va ${e.to === 0 ? "au début du mois" : `au ${e.to} (${DAYS[e.to]!.name})`}`;
     case "pay":
       return `${n(e.from)} → ${e.pot && !e.to ? "cagnotte" : n(e.to)} : ${e.amount} (${e.why})`;
+    case "pays":
+      return `${e.list.map((x) => `${n(x.from)} → ${e.pot && !x.to ? "cagnotte" : n(x.to)} : ${x.amount}`).join(", ")} (${e.why})`;
+    case "month":
+      return `NOUVEAU MOIS ${e.month} pour tout le monde${e.first ? ` · ${n(e.first)}, le plus endetté, joue en premier` : ""}`;
     case "card":
       return `${n(e.p)} tire « ${e.title} » : ${e.text}${e.rule ? ` [${e.rule}]` : ""}`;
     case "deal":
@@ -91,6 +95,11 @@ export function jdpActions(v: JView, me: string): string {
   if (v.players[v.turn]?.id === me) {
     if (st.k === "roll") out.push("jouer lancer");
     if (st.k === "done") out.push("jouer fin");
+    const mine = v.players[v.turn]!;
+    mine.deals.forEach((_, k) => {
+      const label = JourDePaie.dealAction(v, mine, k);
+      if (label) out.push(`jouer utiliser ${k + 1} (${label})`);
+    });
     if (st.k === "roll" || st.k === "done") out.push("banque : jouer emprunter <500|1000|…> · jouer rembourser <montant>");
   }
   if (!out.length) out.push("rien à faire pour l'instant : attendre [secondes]");
@@ -115,6 +124,8 @@ export function jdpParse(args: string[], v: JView): JourDePaieMove | string {
       const p = v.players.find((x) => x.name.toLowerCase() === (a1 ?? "").toLowerCase());
       return p ? { k: "vote", for: p.id } : `joueur inconnu : ${a1}`;
     }
+    case "utiliser":
+      return { k: "use", deal: Number(a1) - 1 };
     case "pfc":
       return a1 === "pierre" || a1 === "feuille" || a1 === "ciseaux" ? { k: "rps", pick: a1 } : "pfc pierre|feuille|ciseaux";
     case "emprunter":

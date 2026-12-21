@@ -65,6 +65,7 @@ pnpm playtest do alice "jouer choisir 1"        # option 1 du choix en cours
 pnpm playtest do bob "dire Mon excuse : un pigeon a mangé mon réveil"
 pnpm playtest do bob "jouer voter Alice"
 pnpm playtest do alice "jouer pfc feuille"
+pnpm playtest do alice "jouer utiliser 1"        # vélo, trottinette ou meuble : voir « actions »
 pnpm playtest do alice "jouer emprunter 500"    # ou : jouer rembourser 300
 pnpm playtest do alice "jouer fin"
 ```

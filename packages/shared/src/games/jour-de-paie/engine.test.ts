@@ -1,20 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { defaultSettings } from "../../games.js";
+import { seeded } from "../test-utils.js";
 import { DAYS } from "./board.js";
-import { BONUS, DEALS, MAIL, MALUS, MINI_GAMES, SPECIALS } from "./cards.js";
-import { applyMove, autoMove, createGame, forfeit, score, toView, waitingFor, type Ctx, type JState } from "./engine.js";
+import { BONUS, DEALS, MAIL, MALUS, MINI_GAMES, SPECIALS, luckRule, mailRule } from "./cards.js";
+import { applyMove, autoMove, dealAction, createGame, forfeit, score, toView, upgradeState, waitingFor, type Ctx, type JState } from "./engine.js";
 import type { JourDePaieMove } from "./moves.js";
-
-function seeded(seed: number): (n: number) => number {
-  let a = seed >>> 0;
-  return (n: number) => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return Math.floor((((t ^ (t >>> 14)) >>> 0) / 4294967296) * n);
-  };
-}
 
 const PLAYERS = ["a", "b", "c"].map((id, k) => ({ id, name: id.toUpperCase(), color: k }));
 
@@ -47,12 +37,12 @@ const topOf = <T extends { titre: string }>(cards: T[], titre: string) => cards.
 const at = (s: JState, id: string, pos: number) => (P(s, id).pos = pos);
 
 describe("pack de cartes et calendrier", () => {
-  it("intègre tout le pack tel quel", () => {
+  it("contient tout le pack", () => {
     expect(MAIL).toHaveLength(39);
     expect(DEALS).toHaveLength(20);
     expect(MALUS).toHaveLength(25);
     expect(BONUS).toHaveLength(15);
-    expect(SPECIALS).toHaveLength(12);
+    expect(SPECIALS).toHaveLength(11);
     expect(MINI_GAMES).toHaveLength(6);
   });
 
@@ -102,7 +92,7 @@ describe("tour et déplacement", () => {
     s = play(s, "b", { k: "roll" }, ctx(1));
     s = play(s, "b", { k: "end" });
     expect(s.ended?.winner).toBe("a");
-    expect(s.ended?.scores.b).toBe(score(s, P(s, "b")));
+    expect(s.ended?.scores.b).toBe(score(P(s, "b")));
   });
 
   it("prête automatiquement quand on ne peut pas payer (pas de faillite)", () => {
@@ -175,6 +165,197 @@ describe("affaires", () => {
     P(s, "b").deals = [{ card: topOf(DEALS, "Poule pondeuse"), boughtTurn: 0 }];
     s = play(play(s, "a", { k: "roll" }, ctx(1)), "a", { k: "end" });
     expect(P(s, "b").cash).toBe(3005);
+  });
+});
+
+describe("chaque carte a un vrai effet", () => {
+  const give = (s: JState, id: string, titre: string, extra = {}) => P(s, id).deals.push({ card: topOf(DEALS, titre), boughtTurn: 0, ...extra });
+  const mail = (titre: string, c?: Ctx) => {
+    const s = game();
+    s.decks.courrier = [topOf(MAIL, titre)];
+    return play(s, "a", { k: "roll" }, c ?? ctx(1));
+  };
+  const cash = (s: JState) => s.players.map((p) => p.cash);
+  const pass = (s: JState, ...ids: string[]) => ids.reduce((x, id) => play(play(x, id, { k: "roll" }, ctx(1)), id, { k: "end" }), s);
+
+  it("toute lettre, tout malus et tout bonus change la partie et annonce sa règle", () => {
+    for (const c of MAIL) {
+      expect(mailRule(c), c.titre).not.toBe("");
+      if (c.titre === "Catalogue de jardinage") continue; // la seule carte pour rire : elle le dit
+      const before = game();
+      before.decks.courrier = [MAIL.indexOf(c)];
+      const s = play(before, "a", { k: "roll" }, ctx(1));
+      const same = JSON.stringify(s.players.map((p) => ({ ...p, pos: 0 }))) === JSON.stringify(before.players.map((p) => ({ ...p, pos: 0 })));
+      expect(same && s.stage.k === "done" && P(s, "a").pos === 1, c.titre).toBe(false);
+    }
+    for (const c of [...MALUS, ...BONUS]) expect(luckRule(c.effet), c.titre).not.toBe("Aucun effet.");
+    for (const c of DEALS) expect(c.notes, c.titre).toBeTruthy();
+  });
+
+  it("tapage nocturne : l'amende est partagée entre les voisins", () => {
+    expect(cash(mail("Tapage nocturne"))).toEqual([2930, 3035, 3035]);
+  });
+
+  it("pizzeria : l'élu rembourse 15", () => {
+    const s = mail("Pizzeria en promo");
+    expect(cash(play(s, "a", { k: "choose", option: "c" }))).toEqual([2985, 3000, 2985]);
+  });
+
+  it("la poêle dorée se garde puis se revend 20", () => {
+    let s = mail("Vous avez gagné (peut-être) !");
+    expect(P(s, "a")).toMatchObject({ cash: 2920, pans: 1 });
+    s = pass(play(s, "a", { k: "end" }), "b", "c");
+    s = play(s, "a", { k: "roll" }, ctx(5)); // jour 6 : acheteur
+    s = play(s, "a", { k: "choose", option: "poele" });
+    expect(P(s, "a")).toMatchObject({ cash: 2940, pans: 0 });
+  });
+
+  it("beau-frère : 240 rendus au jour de paie, sauf trou de mémoire (dé 1 ou 2)", () => {
+    const lend = (die: number) => {
+      let s = play(mail("Beau-frère en difficulté"), "a", { k: "choose", option: "b" });
+      expect(cash(s)).toEqual([2800, 3200, 3000]);
+      at(s, "b", 30);
+      s = play(play(s, "a", { k: "end" }), "b", { k: "roll" }, ctx(1, die));
+      expect(P(s, "b").ious).toEqual([]);
+      return P(s, "a").cash;
+    };
+    expect(lend(3)).toBe(3040);
+    expect(lend(2)).toBe(2800);
+  });
+
+  it("ping-pong : chaque autre joueur paie 5 au début du tour du propriétaire", () => {
+    let s = game();
+    give(s, "b", "Table de ping-pong");
+    s = pass(s, "a");
+    expect(P(s, "b").cash).toBe(3010);
+    expect(P(s, "c").cash).toBe(2995);
+  });
+
+  it("mugs : trois autres joueurs au plus en prennent un à 10", () => {
+    let s = game();
+    s.decks.affaires = [topOf(DEALS, "Lot de 200 mugs de congrès")];
+    s = play(play(s, "a", { k: "roll" }, ctx(2)), "a", { k: "choose", option: "acheter" });
+    expect(cash(s)).toEqual([2900, 2990, 2990]);
+  });
+
+  it("vélo : se revend pendant son tour, pas le tour de l'achat", () => {
+    let s = game();
+    s.decks.affaires = [topOf(DEALS, "Vélo électrique d'occasion")];
+    s = play(play(s, "a", { k: "roll" }, ctx(2)), "a", { k: "choose", option: "acheter" });
+    expect(fail(s, "a", { k: "use", deal: 0 })).toMatch(/Rien à faire/);
+    s = pass(play(s, "a", { k: "end" }), "b", "c");
+    expect(fail(s, "b", { k: "use", deal: 0 })).toMatch(/ton tour/);
+    s = play(s, "a", { k: "use", deal: 0 });
+    expect(P(s, "a")).toMatchObject({ cash: 3150, deals: [] });
+  });
+
+  it("trottinette : 2 cases de plus, une fois par mois, avant le dé", () => {
+    let s = game();
+    give(s, "a", "Trottinette d'enfant (adulte)");
+    s = play(s, "a", { k: "use", deal: 0 });
+    expect(dealAction(s, P(s, "a"), 0)).toBeNull();
+    s = play(s, "a", { k: "roll" }, ctx(1));
+    expect(P(s, "a")).toMatchObject({ pos: 3, boost: 0 });
+    s = pass(play(s, "a", { k: "end" }), "b", "c");
+    expect(dealAction(s, P(s, "a"), 0)).toBeNull();
+    P(s, "a").month = 2;
+    expect(dealAction(s, P(s, "a"), 0)).toMatch(/trottinette/);
+  });
+
+  it("meuble : monté (un tour passé) il vaut 130, sinon 40", () => {
+    let s = game();
+    give(s, "a", "Meuble à monter soi-même");
+    at(s, "a", 5);
+    const raw = play(play(s, "a", { k: "roll" }, ctx(1)), "a", { k: "choose", option: "0" });
+    expect(P(raw, "a").cash).toBe(3040);
+    s = play(s, "a", { k: "use", deal: 0 });
+    expect(P(s, "a").skip).toBe(1);
+    s = play(play(s, "a", { k: "roll" }, ctx(1)), "a", { k: "choose", option: "0" });
+    expect(P(s, "a").cash).toBe(3130);
+  });
+
+  it("machine à pain : 45 après le vide-grenier ; raclette : 120 le dernier mois", () => {
+    const sell = (titre: string, from: number, die: number, month = 1) => {
+      let s = game();
+      give(s, "a", titre);
+      at(s, "a", from);
+      P(s, "a").month = month;
+      s = play(s, "a", { k: "roll" }, ctx(die));
+      return P(play(s, "a", { k: "choose", option: "0" }), "a").cash - 3000;
+    };
+    expect(sell("Machine à pain", 5, 1)).toBe(90);
+    expect(sell("Machine à pain", 22, 2)).toBe(45);
+    expect(sell("Appareil à raclette 12 personnes", 5, 1)).toBe(85);
+    expect(sell("Appareil à raclette 12 personnes", 5, 1, 3)).toBe(120);
+  });
+
+  it("dimanche : le canapé évite de passer son tour, le casque d'un autre se loue 20", () => {
+    let s = game();
+    give(s, "a", "Canapé en cuir");
+    give(s, "b", "Casque de réalité virtuelle");
+    at(s, "a", 5);
+    s = play(s, "a", { k: "roll" }, ctx(2));
+    expect(P(s, "a").skip).toBe(0);
+    expect(cash(s)).toEqual([3010, 3020, 3000]);
+  });
+
+  it("barbecue à l'apéro, pizzas au jour de paie", () => {
+    let s = game();
+    give(s, "c", "Barbecue géant");
+    at(s, "a", 18);
+    s = play(s, "a", { k: "roll" }, ctx(2));
+    expect(cash(s)).toEqual([2985, 2985, 3015]);
+    let t = game();
+    give(t, "a", "Four à pizza de jardin");
+    at(t, "a", 30);
+    t = play(t, "a", { k: "roll" }, ctx(1));
+    expect(cash(t)).toEqual([6540, 2980, 2980]);
+  });
+
+  it("vide-grenier : on vend autant d'affaires qu'on veut", () => {
+    let s = game();
+    give(s, "a", "Stock de papier toilette");
+    give(s, "a", "Lampe lava des années 70");
+    at(s, "a", 13);
+    s = play(s, "a", { k: "roll" }, ctx(2));
+    s = play(s, "a", { k: "choose", option: "0" });
+    expect(s.stage.k).toBe("choice");
+    s = play(s, "a", { k: "choose", option: "0" });
+    expect(s.stage.k).toBe("done");
+    expect(P(s, "a").cash).toBe(3000 + 75 + 65);
+  });
+});
+
+describe("nouveau mois : le plus endetté joue en premier", () => {
+  it("quand le dernier joueur touche sa paie, la main va au plus endetté", () => {
+    let s = game();
+    for (const id of ["b", "c"]) P(s, id).month = 2;
+    P(s, "b").loan = 500;
+    P(s, "c").loan = 2000;
+    at(s, "a", 30);
+    s = play(s, "a", { k: "roll" }, ctx(1));
+    const r = applyMove(s, "a", { k: "end" }, ctx());
+    if (!r.ok) throw new Error(r.error);
+    expect(r.events).toContainEqual({ e: "month", month: 2, first: "c" });
+    expect(r.state.players[r.state.turn]!.id).toBe("c");
+    // Une seule fois par mois : la suite reprend l'ordre normal.
+    s = play(play(r.state, "c", { k: "roll" }, ctx(1)), "c", { k: "end" });
+    expect(s.players[s.turn]!.id).toBe("a");
+  });
+
+  it("personne d'endetté, ou mois encore ouvert : l'ordre ne change pas", () => {
+    let s = game();
+    for (const id of ["b", "c"]) P(s, id).month = 2;
+    at(s, "a", 30);
+    s = play(play(s, "a", { k: "roll" }, ctx(1)), "a", { k: "end" });
+    expect(s.month).toBe(2);
+    expect(s.players[s.turn]!.id).toBe("b");
+    let t = game();
+    P(t, "c").loan = 900;
+    at(t, "a", 30);
+    t = play(play(t, "a", { k: "roll" }, ctx(1)), "a", { k: "end" });
+    expect(t.month).toBe(1);
+    expect(t.players[t.turn]!.id).toBe("b");
   });
 });
 
@@ -366,42 +547,49 @@ describe("absents, abandon et parties complètes", () => {
     expect(autoMove(s, "a", ctx())).toEqual({ k: "choose", option: "refuser" });
   });
 
-  it("un joueur qui abandonne passe la main et est classé dernier", () => {
-    const s = game({ months: 1 }, 2);
-    const r = forfeit(s, "a", ctx())!;
+  it("un joueur qui abandonne passe la main ; le dernier en jeu gagne", () => {
+    const r = forfeit(game(), "a", ctx())!;
     expect(r.state.players[r.state.turn]!.id).toBe("b");
     expect(P(r.state, "a").left).toBe(true);
+    const end = forfeit(r.state, "b", ctx())!.state;
+    expect(end.ended?.winner).toBe("c");
+    expect(end.ended?.ranking[0]).toBe("c");
   });
 
-  it("40 parties aléatoires jouées par le tour auto vont jusqu'au bout sans incohérence", () => {
-    for (let seed = 1; seed <= 40; seed++) {
-      const rng = seeded(seed);
-      const c: Ctx = { rng, now: 0 };
-      let s = createGame(PLAYERS, { ...defaultSettings("jour-de-paie"), months: 2 }, c);
-      for (let step = 0; step < 5000 && !s.ended; step++) {
-        const who = waitingFor(s)[0]!;
-        const m = autoMove(s, who, c);
-        // Un peu d'audace : on achète parfois, on vend parfois.
-        if (m?.k === "choose" && s.stage.k === "choice" && rng(2)) {
-          const alt = s.stage.options[rng(s.stage.options.length)]!;
-          const r = applyMove(s, who, { k: "choose", option: alt.id }, c);
-          if (r.ok) {
-            s = r.state;
-            continue;
-          }
-        }
-        const r = applyMove(s, who, m!, c);
-        expect(r.ok, `seed ${seed}: ${!r.ok && r.error}`).toBe(true);
-        if (r.ok) s = r.state;
-        for (const p of s.players) {
-          expect(Number.isFinite(p.cash)).toBe(true);
-          expect(p.cash).toBeGreaterThanOrEqual(0);
-          expect(p.pos).toBeGreaterThanOrEqual(0);
-          expect(p.pos).toBeLessThanOrEqual(31);
-        }
-      }
-      expect(s.ended, `seed ${seed}`).not.toBeNull();
-      expect(s.players.every((p) => p.finished)).toBe(true);
-    }
-  }, 30_000);
+  it("un abandon ne bloque ni un vote, ni un choix, ni un duel en cours", () => {
+    // Vote : la voix de celui qui part et les voix pour lui sont annulées.
+    let s = game();
+    at(s, "a", 18);
+    s = play(s, "a", { k: "roll" }, ctx(2));
+    s = play(s, "a", { k: "vote", for: "b" });
+    s = play(s, "c", { k: "vote", for: "b" });
+    s = forfeit(s, "b", ctx())!.state;
+    expect(waitingFor(s).sort()).toEqual(["a", "c"]);
+    expect(fail(s, "a", { k: "vote", for: "b" })).toMatch(/inconnu/);
+    s = play(play(s, "a", { k: "vote", for: "c" }), "c", { k: "vote", for: "a" });
+    expect(s.stage.k).toBe("done");
+    // Choix : le partant n'est plus une cible possible.
+    let t = game();
+    at(t, "a", 6);
+    t = play(t, "a", { k: "roll" }, ctx(3));
+    t = forfeit(t, "b", ctx())!.state;
+    expect(t.stage.k === "choice" && t.stage.options.map((o) => o.id)).toEqual(["c"]);
+    // Le joueur courant part en plein choix : la main passe, rien ne reste en file.
+    let u = game();
+    u.decks.courrier = [topOf(MAIL, "Offre exceptionnelle de matelas")];
+    u = play(u, "a", { k: "roll" }, ctx(3));
+    u = forfeit(u, "a", ctx())!.state;
+    expect(u.queue).toEqual([]);
+    expect(u.stage.k).toBe("roll");
+    expect(waitingFor(u)).toEqual(["b"]);
+  });
+
+  it("une sauvegarde 0.5.0 est mise à niveau et reste jouable", () => {
+    const s = game() as unknown as Record<string, unknown> & { players: Record<string, unknown>[] };
+    delete s.month;
+    for (const p of s.players) for (const k of ["pans", "boost", "ious"]) delete p[k];
+    const up = upgradeState(s as unknown as JState);
+    expect(P(up, "a")).toMatchObject({ pans: 0, boost: 0, ious: [] });
+    expect(P(play(up, "a", { k: "roll" }, ctx(3)), "a").pos).toBe(3);
+  });
 });

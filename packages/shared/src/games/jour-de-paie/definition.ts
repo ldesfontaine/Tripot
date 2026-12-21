@@ -1,5 +1,5 @@
 import { defineGame, type GameEngine } from "../types.js";
-import { applyMove, autoPlay, createGame, forfeit, toView, waitingFor, type JEvent, type JState } from "./engine.js";
+import { applyMove, autoPlay, createGame, forfeit, toView, upgradeState, waitingFor, type JEvent, type JState } from "./engine.js";
 import { JourDePaieMoveSchema, type JourDePaieMove } from "./moves.js";
 import { JOUR_DE_PAIE_FIELDS, JourDePaieSettingsSchema } from "./settings.js";
 
@@ -12,9 +12,10 @@ const engine: GameEngine<JState, JourDePaieMove, JEvent> = {
   waitingFor,
   autoPlay,
   isOver: (s) => s.ended !== null,
+  upgrade: upgradeState,
 };
 
-/** Jalon 0.5 : le plateau-calendrier, sur plusieurs mois. */
+/** Le plateau-calendrier, sur plusieurs mois. */
 export const jourDePaieGame = defineGame({
   meta: {
     id: "jour-de-paie",

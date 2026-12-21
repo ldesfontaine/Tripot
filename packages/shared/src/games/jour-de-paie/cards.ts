@@ -1,9 +1,8 @@
 import cartes from "./cartes.json";
 
 /*
- * Pack de cartes original fourni par Lucas (cartes.json), intégré tel quel. Les règles qui
- * demandaient une action « en vrai » (chanter, raconter une blague, négocier…) sont jouées
- * ici par des dés ou des votes : voir ADAPTATIONS et le moteur.
+ * Pack de cartes original de Lucas (cartes.json). `notes` et `regle` décrivent exactement ce que
+ * fait le moteur : ce qui se jouait « en vrai » (chanter, négocier…) passe par des dés ou des votes.
  */
 
 export interface MailCard {
@@ -28,7 +27,6 @@ export interface LuckEffect {
   prendre_aux_autres?: number;
   annuler_facture?: number;
   pret_banque?: number;
-  taux?: number;
   rejouer?: number;
 }
 export interface LuckCard {
@@ -53,20 +51,27 @@ export const BONUS: LuckCard[] = cartes.bonus as LuckCard[];
 export const SPECIALS: SpecialDay[] = cartes.cases_speciales as SpecialDay[];
 export const MINI_GAMES: MiniGame[] = cartes.mini_jeux as MiniGame[];
 
-/** Règles telles qu'elles s'appliquent en ligne quand le pack demandait une action en vrai. */
-export const ADAPTATIONS: Record<string, string> = {
-  "Tapage nocturne": "Payez 70 (la sérénade des autres joueurs est offerte).",
-  "Vieux vinyles de disco": "À la revente, lancez un dé : sur 5 ou 6, le refrain est repris en chœur et vous gagnez 50 de plus.",
-  "Guitare de collection": "À la revente, lancez un dé : sur 5 ou 6, votre air a plu, +30.",
-  "Costume de mascotte": "À la revente, lancez un dé : sur 6 vous l'avez porté avec panache, revente doublée.",
-  "Pause café": "Piochez un bonus, puis lancez un dé : sur 1 ou 2, votre blague tombe à plat, reculez de 2 cases.",
-  "Apéro chez les voisins": "Tous les joueurs paient 15 à la cagnotte. Vote : le plus drôle (racontez dans le chat) rafle toute la cagnotte.",
-  "Le marchandage express": "Duel de dés avec un joueur choisi : le gagnant repart avec une affaire gratuite.",
-  "Le concours de mauvaise foi": "Chacun raconte son excuse dans le chat, puis tout le monde vote : le gagnant reçoit 20 de chaque autre joueur.",
-  "Pierre-feuille-facture": "Pierre-feuille-ciseaux contre un joueur choisi (choix secrets) : le perdant paie 25 au gagnant.",
-  "La dictée du banquier": "Chaque joueur lance un dé : le plus haut reçoit 30 de la banque.",
-  "Le tribunal des voisins": "Vous accusez un joueur, les autres votent pour l'un de vous deux (dés s'il n'y a pas de jurés) : le perdant paie 40.",
-  "La tombola du frigo": "Chacun met 10 : un ticket gagnant est tiré au sort et rafle la cagnotte.",
-  "Vide-grenier": "Vous pouvez vendre une de vos affaires à la banque, au prix de revente.",
-  "Dernier jour du mois": "Jour de paie : salaire, factures en attente, intérêts des prêts. Puis on repart au début du mois suivant.",
-};
+/** Effet d'une lettre en une phrase. */
+export function mailRule(c: MailCard): string {
+  if (c.effet.notes) return c.effet.notes;
+  const m = c.effet.montant;
+  if (c.type === "facture") return `${-m} à payer le jour de paie.`;
+  return m > 0 ? `Recevez ${m}.` : `Payez ${-m}.`;
+}
+
+/** Effet d'une carte malus ou bonus en une phrase : ce que le joueur lit est ce que le moteur fait. */
+export function luckRule(f: LuckEffect): string {
+  const cases = (n: number) => `${n} case${n > 1 ? "s" : ""}`;
+  const out: string[] = [];
+  if (f.montant) out.push(f.montant > 0 ? `recevez ${f.montant}` : `payez ${-f.montant}`);
+  if (f.donner_aux_autres) out.push(`donnez ${f.donner_aux_autres} à chaque autre joueur`);
+  if (f.prendre_aux_autres) out.push(`recevez ${f.prendre_aux_autres} de chaque autre joueur`);
+  if (f.passer_tour) out.push(f.passer_tour > 1 ? `passez ${f.passer_tour} tours` : "passez votre prochain tour");
+  if (f.reculer) out.push(`reculez de ${cases(f.reculer)}`);
+  if (f.avancer) out.push(`avancez de ${cases(f.avancer)}`);
+  if (f.annuler_facture) out.push("votre plus grosse facture en attente est annulée (à défaut, la prochaine)");
+  if (f.pret_banque) out.push(`la banque vous prête ${f.pret_banque} à taux zéro, à déduire du score final`);
+  if (f.rejouer) out.push("rejouez juste après ce tour");
+  const s = out.join(", ");
+  return s ? `${s[0]!.toUpperCase()}${s.slice(1)}.` : "Aucun effet.";
+}
