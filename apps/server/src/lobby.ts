@@ -42,6 +42,9 @@ export interface Session {
 
 export interface Room {
   code: string;
+  name: string;
+  /** Joueurs partis en pleine partie, joués automatiquement (option « tour auto »). */
+  departed: Set<string>;
   /** Jeton du lien d'invitation propre au salon. */
   salon: string;
   game: GameId;
@@ -72,6 +75,8 @@ export interface LobbyHooks {
 
 export interface LobbyOptions {
   maxRooms: number;
+  /** Actions admin.* (le serveur détient invitations et journal). */
+  adminHandler?: (s: Session, a: Extract<Action, { t: `admin.${string}` }>) => Rejection;
   now?: () => number;
   graceMs?: number;
   rng?: (n: number) => number;
@@ -82,6 +87,12 @@ export function hashToken(t: string): string {
 }
 
 export const salonInviteId = (code: string) => `salon:${code}`;
+
+/** Nom de salon : texte court, sans caractères de contrôle. */
+export function cleanRoomName(raw: string): string | null {
+  const n = raw.normalize("NFC").replace(/[\p{C}]/gu, "").replace(/\s+/g, " ").trim().slice(0, 40);
+  return n.length >= 1 ? n : null;
+}
 
 /** Logique pure des sessions, salons et parties (aucune E/S réseau) : testable unitairement. */
 export class Lobby {
@@ -203,11 +214,16 @@ export class Lobby {
   /** Heure du tour automatique pour chaque joueur attendu et absent. */
   private afkDeadlines(room: Room): Record<string, number> {
     const out: Record<string, number> = {};
-    const delay = this.afkMs(room);
-    if (!delay || room.paused || room.state === null) return out;
+    const delay = this.afkMs(room) || Number.POSITIVE_INFINITY;
+    if (room.paused || room.state === null) return out;
     for (const [id, since] of room.awaitSince) {
+      // Parti en cours de partie : joué tout de suite.
+      if (room.departed.has(id)) {
+        out[id] = since;
+        continue;
+      }
       const s = this.sessions.get(id);
-      if (s && !s.connected) out[id] = Math.max(since, s.disconnectedAt) + delay;
+      if (s && !s.connected && Number.isFinite(delay)) out[id] = Math.max(since, s.disconnectedAt) + delay;
     }
     return out;
   }
@@ -229,6 +245,9 @@ export class Lobby {
   private exec(s: Session, a: Action): Rejection {
     const r = (code: ErrorCode, msg?: string): Rejection => ({ code, ...(msg ? { msg } : {}) });
     const salonGuest = s.inviteId.startsWith("salon:");
+    if (a.t.startsWith("admin.")) {
+      return this.opts.adminHandler?.(s, a as Extract<Action, { t: `admin.${string}` }>) ?? r("not_admin");
+    }
     switch (a.t) {
       case "room.create":
         if (salonGuest) return r("salon_only");
@@ -254,6 +273,11 @@ export class Lobby {
         if (!res.ok) return r("move_invalid", res.error);
         this.commitGame(room, res.state, res.events);
         return null;
+      }
+      case "room.rename": {
+        if (room.hostId !== s.id) return r("not_host");
+        room.name = cleanRoomName(a.name) ?? room.name;
+        break;
       }
       case "room.relink": {
         if (room.hostId !== s.id) return r("not_host");
@@ -311,6 +335,7 @@ export class Lobby {
         room.phase = "playing";
         room.state = null;
         room.paused = false;
+        room.departed.clear();
         const engine = getGame(room.game).engine;
         if (engine) {
           const players = room.players.map((id) => ({
@@ -329,6 +354,7 @@ export class Lobby {
         room.phase = "lobby";
         room.state = null;
         room.paused = false;
+        room.departed.clear();
         room.ready.clear();
         break;
     }
@@ -343,6 +369,8 @@ export class Lobby {
     while (this.rooms.has(code)) code = roomCode();
     const room: Room = {
       code,
+      name: `Salon de ${s.name}`,
+      departed: new Set(),
       salon: token(24),
       game,
       settings: defaultSettings(game),
@@ -388,11 +416,16 @@ export class Lobby {
   leave(s: Session): Rejection {
     const room = s.roomCode ? this.rooms.get(s.roomCode) : undefined;
     if (!room) return { code: "not_in_room" };
-    // Quitter une partie en cours = abandon (faillite envers la banque).
+    // Quitter une partie en cours : selon l'option du salon, tour automatique ou faillite.
     const engine = getGame(room.game).engine;
-    if (room.state !== null && engine?.forfeit) {
-      const f = engine.forfeit(room.state, s.id, this.ctx());
-      if (f) this.commitGame(room, f.state, f.events);
+    if (room.state !== null && engine && !engine.isOver(room.state)) {
+      const mode = (room.settings as { leaveMode?: string }).leaveMode;
+      if (mode !== "bankrupt" && engine.autoPlay && engine.waitingFor) {
+        room.departed.add(s.id);
+      } else if (engine.forfeit) {
+        const f = engine.forfeit(room.state, s.id, this.ctx());
+        if (f) this.commitGame(room, f.state, f.events);
+      }
     }
     room.players = room.players.filter((id) => id !== s.id);
     room.ready.delete(s.id);
@@ -403,6 +436,7 @@ export class Lobby {
       this.deleteRoom(room);
       return null;
     }
+
     if (room.hostId === s.id) {
       // L'hôte part : la main passe au premier joueur connecté (sinon au premier tout court).
       room.hostId = room.players.find((id) => this.sessions.get(id)?.connected) ?? room.players[0]!;
@@ -410,6 +444,73 @@ export class Lobby {
     }
     this.bump(room);
     return null;
+  }
+
+  // --- Administration ------------------------------------------------------------
+
+  /** Action d'administration sur un salon. Retourne une description pour le journal, ou une erreur. */
+  admin(action: "pause" | "end" | "delete" | "kick" | "relink", code: string, player?: string): { ok: boolean; target: string } {
+    const room = this.rooms.get(code);
+    if (!room) return { ok: false, target: code };
+    const target = `${room.code} (${room.name})`;
+    switch (action) {
+      case "pause": {
+        if (room.state === null) return { ok: false, target };
+        const engine = getGame(room.game).engine;
+        if (room.paused) {
+          room.paused = false;
+          if (engine?.shiftTime) this.commitGame(room, engine.shiftTime(room.state, this.now() - room.pausedAt), []);
+          for (const id of room.awaitSince.keys()) room.awaitSince.set(id, this.now());
+        } else {
+          room.paused = true;
+          room.pausedAt = this.now();
+        }
+        this.bump(room);
+        return { ok: true, target };
+      }
+      case "end":
+        room.phase = "lobby";
+        room.state = null;
+        room.paused = false;
+        room.departed.clear();
+        room.ready.clear();
+        this.bump(room);
+        return { ok: true, target };
+      case "delete":
+        for (const id of [...room.players]) {
+          const s = this.sessions.get(id);
+          if (s) s.roomCode = null;
+          this.hooks.leftRoom(id);
+        }
+        this.deleteRoom(room);
+        return { ok: true, target };
+      case "kick": {
+        const s = player ? this.sessions.get(player) : undefined;
+        if (!s || s.roomCode !== room.code) return { ok: false, target };
+        this.leave(s);
+        return { ok: true, target: `${s.name} de ${target}` };
+      }
+      case "relink":
+        this.bySalon.delete(room.salon);
+        room.salon = token(24);
+        this.bySalon.set(room.salon, room);
+        this.bump(room);
+        return { ok: true, target };
+    }
+  }
+
+  adminRooms() {
+    return [...this.rooms.values()].map((r) => ({
+      code: r.code,
+      name: r.name,
+      game: r.game,
+      phase: r.phase,
+      paused: r.paused,
+      players: r.players.map((id) => {
+        const p = this.sessions.get(id);
+        return { id, name: p?.name ?? "?", connected: p?.connected ?? false, host: r.hostId === id };
+      }),
+    }));
   }
 
   private deleteRoom(room: Room): void {
@@ -474,6 +575,8 @@ export class Lobby {
   view(room: Room): RoomView {
     return {
       code: room.code,
+      name: room.name,
+      departed: [...room.departed],
       salon: room.salon,
       game: room.game,
       settings: room.settings,
@@ -524,6 +627,8 @@ export class Lobby {
         seq: r.seq,
         paused: r.paused,
         pausedAt: r.pausedAt,
+        name: r.name,
+        departed: [...r.departed],
       })),
     };
   }
@@ -552,7 +657,15 @@ export class Lobby {
     }
     for (const x of snap.rooms) {
       // Après un redémarrage, une partie reprend en pause : l'hôte relance quand tout le monde est là.
-      const room: Room = { ...x, ready: new Set(x.ready), colors: new Map(x.colors), awaitSince: new Map(), lastAuto: 0 };
+      const room: Room = {
+        ...x,
+        name: x.name ?? `Salon ${x.code}`,
+        departed: new Set(x.departed ?? []),
+        ready: new Set(x.ready),
+        colors: new Map(x.colors),
+        awaitSince: new Map(),
+        lastAuto: 0,
+      };
       const engine = getGame(room.game).engine;
       if (room.state !== null) for (const id of engine?.waitingFor?.(room.state) ?? []) room.awaitSince.set(id, now);
       if (room.state !== null && !room.paused) {
@@ -568,5 +681,10 @@ export class Lobby {
 export interface LobbySnapshot {
   v: 1;
   sessions: (Omit<Session, "recentAcks" | "connected" | "disconnectedAt"> & { recentAcks: [number, Rejection][] })[];
-  rooms: (Omit<Room, "ready" | "colors" | "awaitSince" | "lastAuto"> & { ready: string[]; colors: [string, number][] })[];
+  rooms: (Omit<Room, "ready" | "colors" | "awaitSince" | "lastAuto" | "departed" | "name"> & {
+    ready: string[];
+    colors: [string, number][];
+    departed?: string[];
+    name?: string;
+  })[];
 }

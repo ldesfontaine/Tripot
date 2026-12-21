@@ -209,8 +209,9 @@ describe("Lobby : parties de MonoFlop", () => {
     expect(r?.msg).toMatch(/pas ton tour/);
   });
 
-  it("transforme un départ en cours de partie en abandon", () => {
+  it("transforme un départ en cours de partie en abandon (option faillite)", () => {
     const { lobby, room, b } = started();
+    room.settings = { ...room.settings, leaveMode: "bankrupt" } as typeof room.settings;
     lobby.leave(b);
     expect((room.state as CState).ended?.winner).toBe(room.players[0]);
   });
@@ -347,5 +348,70 @@ describe("Lobby : absents et lien de salon", () => {
     expect(lobby.roomBySalon(room.salon)).toBe(room);
     // L'invité déjà admis peut revenir avec son seul jeton de reprise.
     expect(lobby.salonInviteByResume(g.resume)).toBe(salonInviteId(room.code));
+  });
+});
+
+describe("Lobby : quitter une partie", () => {
+  const started = (leaveMode: "auto" | "bankrupt") => {
+    let t = 1000;
+    const ctx = setup(() => t);
+    const a = ctx.mk("Ana");
+    const b = ctx.mk("Bob");
+    const c = ctx.mk("Cy");
+    ctx.act(a, { t: "room.create", game: "monoflop" });
+    ctx.act(a, { t: "room.settings", settings: { leaveMode } });
+    for (const p of [b, c]) {
+      ctx.act(p, { t: "room.join", code: a.roomCode! });
+      ctx.act(p, { t: "room.ready", ready: true });
+    }
+    ctx.act(a, { t: "room.start" });
+    const room = ctx.lobby.rooms.get(a.roomCode!)!;
+    return { ...ctx, a, b, c, room, st: () => room.state as CState, tick: (ms: number) => ((t += ms), ctx.lobby.tickGames()) };
+  };
+
+  it("en mode tour auto, le joueur parti est joué automatiquement et la partie continue", () => {
+    const { lobby, room, st, tick } = started("auto");
+    const cur = lobby.sessions.get(st().players[st().turn]!.id)!;
+    lobby.leave(cur);
+    expect(room.departed.has(cur.id)).toBe(true);
+    expect(lobby.view(room).departed).toContain(cur.id);
+    expect(st().players.find((p) => p.id === cur.id)!.bankrupt).toBe(false);
+    for (let k = 0; k < 30 && st().players[st().turn]!.id === cur.id; k++) tick(1000);
+    expect(st().players[st().turn]!.id).not.toBe(cur.id);
+  });
+
+  it("en mode faillite, ses biens retournent à la banque", () => {
+    const { lobby, st, b } = started("bankrupt");
+    lobby.leave(b);
+    expect(st().players.find((p) => p.id === b.id)!.bankrupt).toBe(true);
+  });
+});
+
+describe("Lobby : administration", () => {
+  it("met en pause, arrête, expulse et supprime un salon", () => {
+    const ctx = setup();
+    const a = ctx.mk("Ana");
+    const b = ctx.mk("Bob");
+    ctx.act(a, { t: "room.create", game: "monoflop" });
+    ctx.act(b, { t: "room.join", code: a.roomCode! });
+    ctx.act(b, { t: "room.ready", ready: true });
+    ctx.act(a, { t: "room.start" });
+    const code = a.roomCode!;
+    expect(ctx.lobby.admin("pause", code).ok).toBe(true);
+    expect(ctx.lobby.rooms.get(code)!.paused).toBe(true);
+    expect(ctx.lobby.admin("end", code).ok).toBe(true);
+    expect(ctx.lobby.rooms.get(code)!.phase).toBe("lobby");
+    expect(ctx.lobby.admin("kick", code, b.id).ok).toBe(true);
+    expect(b.roomCode).toBeNull();
+    expect(ctx.lobby.adminRooms()[0]!.players.map((p) => p.name)).toEqual(["Ana"]);
+    expect(ctx.lobby.admin("delete", code).ok).toBe(true);
+    expect(ctx.lobby.rooms.size).toBe(0);
+    expect(a.roomCode).toBeNull();
+    expect(ctx.lobby.admin("pause", "ZZZZZ").ok).toBe(false);
+  });
+
+  it("refuse les actions admin sans gestionnaire (invité)", () => {
+    const { mk, act } = setup();
+    expect(act(mk("Gus"), { t: "admin.list" })).toBe("not_admin");
   });
 });

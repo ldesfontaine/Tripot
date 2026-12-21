@@ -48,6 +48,16 @@ export const ActionSchema = z.discriminatedUnion("t", [
   action("room.pause", { paused: z.boolean() }),
   /** Nouveau lien d'invitation du salon (hôte) : l'ancien est révoqué. */
   action("room.relink", {}),
+  /** Nom du salon (hôte). */
+  action("room.rename", { name: z.string().min(1).max(40) }),
+  // Administration (invitation personnelle requise). Chaque action est journalisée.
+  action("admin.list", {}),
+  action("admin.pause", { code: z.string().max(8), paused: z.boolean() }),
+  action("admin.end", { code: z.string().max(8) }),
+  action("admin.delete", { code: z.string().max(8) }),
+  action("admin.kick", { code: z.string().max(8), player: z.string().max(32) }),
+  action("admin.relink", { code: z.string().max(8) }),
+  action("admin.revoke", { invite: z.string().max(32) }),
   /** Coup de jeu : forme validée ensuite par le schéma du jeu (ex. MonoFlopMoveSchema). */
   action("game.move", { move: z.unknown() }),
 ]);
@@ -82,6 +92,8 @@ export const ERROR_CODES = [
   "server_full",
   "move_invalid",
   "salon_only",
+  "not_admin",
+  "kicked",
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 
@@ -96,6 +108,9 @@ export interface PlayerView {
 
 export interface RoomView {
   code: string;
+  name: string;
+  /** Joueurs partis en cours de partie et joués automatiquement. */
+  departed: string[];
   /** Jeton du lien d'invitation du salon (#salon=…). */
   salon: string;
   game: GameId;
@@ -118,7 +133,21 @@ export type ServerMessage =
   | { t: "room"; room: RoomView | null }
   | { t: "pong"; n: number; serverTime: number }
   | { t: "error"; code: ErrorCode }
+  | { t: "admin"; data: AdminView }
   | { t: "bye"; reason: "replaced" | "unauthorized" | "rate_limited" | "bad_version" | "timeout" | "server_full" };
+
+export interface AdminView {
+  rooms: {
+    code: string;
+    name: string;
+    game: GameId;
+    phase: "lobby" | "playing";
+    paused: boolean;
+    players: { id: string; name: string; connected: boolean; host: boolean }[];
+  }[];
+  invites: { id: string; label: string; createdAt: string; revoked: boolean }[];
+  audit: { at: string; admin: string; action: string; target: string; ok: boolean }[];
+}
 
 export type ParseResult = { ok: true; msg: ClientMessage } | { ok: false; code: ErrorCode };
 
@@ -161,4 +190,6 @@ export const ERROR_LABELS: Record<ErrorCode, string> = {
   server_full: "Serveur plein, réessaie plus tard.",
   move_invalid: "Coup impossible.",
   salon_only: "Ton lien ne donne accès qu'à son salon.",
+  not_admin: "Réservé aux administrateurs (invitation personnelle).",
+  kicked: "Un administrateur t'a retiré du salon.",
 };

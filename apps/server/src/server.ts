@@ -11,6 +11,8 @@ import {
   parseClientMessage,
   sanitizeName,
   getGame,
+  type Action,
+  type AdminView,
   type ErrorCode,
   type Hello,
   type ServerMessage,
@@ -19,8 +21,9 @@ import { WebSocket, WebSocketServer, type RawData } from "ws";
 import type { ServerConfig } from "./config.js";
 import { createHttpHandler } from "./http.js";
 import type { InviteStore } from "./invites.js";
-import { Lobby, salonInviteId, type Room, type Session } from "./lobby.js";
+import { Lobby, salonInviteId, type Rejection, type Room, type Session } from "./lobby.js";
 import { StateFile } from "./persist.js";
+import { AuditLog } from "./audit.js";
 import { clientIp, originAllowed } from "./net.js";
 import { TokenBucket, WindowCounter } from "./rateLimit.js";
 
@@ -52,6 +55,8 @@ interface Conn {
   outLag: LagQueue;
   authTimer: NodeJS.Timeout | null;
   closing: boolean;
+  /** Panneau d'administration ouvert : reçoit les mises à jour. */
+  adminOpen: boolean;
 }
 
 export type Logger = (msg: string) => void;
@@ -71,6 +76,72 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, l
   const authFailures = new WindowCounter(10 * 60_000);
 
   const stateFile = new StateFile(config.dataDir);
+  let adminTimer: NodeJS.Timeout | null = null;
+  const audit = new AuditLog(config.dataDir);
+
+  /** Administrateur = joueur entré avec une invitation personnelle encore valide. */
+  function isAdmin(s: Session): boolean {
+    return !s.inviteId.startsWith("salon:") && invites.isActive(s.inviteId);
+  }
+
+  function adminView(): AdminView {
+    return {
+      rooms: lobby.adminRooms(),
+      invites: invites.list().map((i) => ({ id: i.id, label: i.label, createdAt: i.createdAt, revoked: i.revoked })),
+      audit: audit.last(50),
+    };
+  }
+
+  /** Envoie le tableau de bord à tous les administrateurs connectés. */
+  function pushAdmin(): void {
+    const data = adminView();
+    for (const c of conns) if (c.session && c.adminOpen && isAdmin(c.session)) send(c, { t: "admin", data });
+  }
+
+  function handleAdmin(s: Session, a: Extract<Action, { t: `admin.${string}` }>): Rejection {
+    if (!isAdmin(s)) return { code: "not_admin" };
+    const c = connBySession.get(s.id);
+    if (a.t === "admin.list") {
+      if (c) {
+        c.adminOpen = true;
+        send(c, { t: "admin", data: adminView() });
+      }
+      return null;
+    }
+    let res: { ok: boolean; target: string };
+    if (a.t === "admin.revoke") {
+      const inv = invites.list().find((i) => i.id === a.invite);
+      // On ne révoque pas sa propre invitation par mégarde.
+      res = { ok: !!inv && inv.id !== s.inviteId && invites.revoke(a.invite), target: inv ? `invitation « ${inv.label} »` : a.invite };
+      if (res.ok) {
+        for (const other of conns) {
+          if (other.session?.inviteId === a.invite) {
+            const os = other.session;
+            other.session = null;
+            connBySession.delete(os.id);
+            lobby.drop(os);
+            bye(other, "unauthorized");
+          }
+        }
+      }
+    } else {
+      const kind = a.t.slice(6) as "pause" | "end" | "delete" | "kick" | "relink";
+      const kickedConn = a.t === "admin.kick" ? connBySession.get(a.player) : undefined;
+      const members = a.t === "admin.delete" ? (lobby.rooms.get(a.code)?.players ?? []) : [];
+      res = lobby.admin(kind, a.code, a.t === "admin.kick" ? a.player : undefined);
+      if (res.ok) {
+        if (kickedConn) send(kickedConn, { t: "error", code: "kicked" });
+        for (const id of members) {
+          const mc = connBySession.get(id);
+          if (mc && id !== s.id) send(mc, { t: "error", code: "kicked" });
+        }
+      }
+    }
+    audit.add({ admin: `${s.name} (${s.inviteId})`, action: a.t, target: res.target, ok: res.ok });
+    log(`admin ${s.name} : ${a.t} ${res.target} → ${res.ok ? "ok" : "refusé"}`);
+    pushAdmin();
+    return res.ok ? null : { code: "move_invalid", msg: "Action impossible (cible introuvable ou déjà faite)." };
+  }
   let dirty = false;
 
   /** Chaque joueur reçoit sa propre vue (le moteur y retire les informations cachées). */
@@ -84,6 +155,11 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, l
     {
       dirty() {
         dirty = true;
+        // Tableau de bord admin : mise à jour groupée.
+        if (!adminTimer) adminTimer = setTimeout(() => {
+          adminTimer = null;
+          pushAdmin();
+        }, 400);
       },
       gameChanged(room, events) {
         for (const id of room.players) {
@@ -103,7 +179,7 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, l
         if (c) send(c, { t: "room", room: null });
       },
     },
-    { maxRooms: config.limits.maxRooms, rng: (n) => randomInt(n) },
+    { maxRooms: config.limits.maxRooms, rng: (n) => randomInt(n), adminHandler: (s, a) => handleAdmin(s, a) },
   );
   const saved = stateFile.load();
   if (saved) {
@@ -263,6 +339,7 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, l
       outLag: new LagQueue({ ...config.lag }),
       authTimer: null,
       closing: false,
+      adminOpen: false,
     };
     conns.add(c);
     perIp.set(ip, (perIp.get(ip) ?? 0) + 1);
@@ -326,6 +403,7 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, l
       clearInterval(heartbeat);
       clearInterval(housekeeping);
       clearInterval(gameClock);
+      if (adminTimer) clearTimeout(adminTimer);
       clearInterval(saver);
       persist();
       for (const c of conns) c.ws.terminate();

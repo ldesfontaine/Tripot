@@ -253,4 +253,26 @@ describe("serveur WebSocket", () => {
     a.ws.close();
     back.ws.close();
   });
+
+  it("ouvre le panneau admin aux invitations personnelles seulement, et journalise", async () => {
+    const a = new Peer();
+    await a.hello("Ana");
+    a.send({ t: "room.create", id: 1, game: "monoflop" });
+    const { room } = await a.next("room", (m) => m.room !== null);
+    const g = new Peer();
+    const wg = await g.hello("Gus", undefined, { salon: room!.salon });
+    g.send({ t: "admin.list", id: 1 });
+    expect(await g.next("ack")).toMatchObject({ ok: false, code: "not_admin" });
+    a.send({ t: "admin.list", id: 2 });
+    const first = await a.next("admin");
+    expect(first.data.rooms.some((r) => r.code === room!.code)).toBe(true);
+    a.send({ t: "admin.kick", id: 3, code: room!.code, player: wg.playerId });
+    expect(await g.next("error")).toEqual({ t: "error", code: "kicked" });
+    const after = await a.next("admin", (m) => m.data.audit.some((e) => e.action === "admin.kick"));
+    expect(after.data.audit[0]).toMatchObject({ action: "admin.kick", ok: true });
+    const { readFileSync } = await import("node:fs");
+    expect(readFileSync(join(dir, "audit.log"), "utf8")).toContain("admin.kick");
+    a.ws.close();
+    g.ws.close();
+  });
 });
