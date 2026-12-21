@@ -104,9 +104,13 @@ palette prune, sans vert ni teal ; noms, textes et visuels 100 % originaux.
 
 ## 3. Temps réel
 
-Pour un jeu temps réel (`kind: "realtime"`), le canal JSON ci-dessus sert au lobby et aux
-événements rares ; la simulation passe par le canal binaire (`packages/shared/src/binary.ts`)
-décrit dans `ARCHITECTURE.md` §6. L'interface sera étendue au jalon de TheStick.
+Pour un jeu temps réel (`kind: "realtime"`), fournir `realtime` à la place de `engine` dans la
+définition (interface `RealtimeEngine` de `games/types.ts`) : `create`, `input(état, joueur,
+octets)`, `step(état)` (un tick ; l'état est mutable pour tenir 60 Hz), `snapshotFor(état,
+joueur)` (paquet binaire ou null), `view` (JSON : joueurs, fin), `forfeit`, `isOver`. La
+plateforme fait tourner la boucle, achemine les trames binaires et limite leur débit.
+`canStart(paramètres, nbJoueurs)` permet de refuser un lancement (ex. 1 contre 1 à 3 joueurs).
+Exemple complet : `games/thestick/` (simulation, codec delta, `BrHost`, `BrClient`).
 
 ## 4. Version
 

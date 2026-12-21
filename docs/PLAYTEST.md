@@ -69,9 +69,31 @@ explication, action peu claire, message incompréhensible, partie qui traîne) e
 Consigne type pour un agent joueur : jouer pour gagner, honnêtement, uniquement via ces commandes ;
 commenter brièvement ses décisions dans le chat ; signaler ce qui le gêne.
 
-## TheStick (temps réel, à venir en 0.4.0)
+## TheStick (temps réel)
 
-Un agent ne peut pas jouer à 60 Hz tour par tour. Prévu : des **bots scriptés** (déplacement,
-saut, frappe selon des règles simples) branchés sur le même canal binaire que les joueurs, et le
-même **mode observateur** pour le maître du jeu, qui recevra un journal d'événements (coups, KO,
-objets ramassés) et des statistiques de latence et de corrections de prédiction.
+Un agent ne peut pas jouer à 60 Hz tour par tour : on fait jouer des **bots scriptés** sur le
+vrai protocole (inputs clavier binaires, snapshots publics, prédiction comme un vrai client), et
+le maître du jeu **observe** le match.
+
+```sh
+# Un bot crée le salon (réglages au choix) et lance le match dès que 2 joueurs sont prêts.
+pnpm playtest:stick bot Robo --invite "<lien d'hôte>" --url http://127.0.0.1:8787 \
+  --creer --demarrer 2 --mode ffa --vies 2 --duree 60 --arene toits --style agressif
+# Il affiche le lien du salon : les autres bots (ou des humains) le rejoignent.
+pnpm playtest:stick bot Dodo --invite "<lien du salon>" --url http://127.0.0.1:8787 --style prudent
+# Le maître du jeu observe (invitation personnelle = admin) :
+pnpm playtest:stick observe MJ --invite "<invitation MJ>" --watch <CODE> --url http://127.0.0.1:8787
+```
+
+Styles de bot : `agressif` (fonce, frappe, saute vers la cible), `prudent` (ramasse d'abord un
+objet, garde ses distances, tire à l'arc chargé), `aleatoire` (n'importe quoi, pour stresser le
+netcode). Modes : `ffa` (2 à 4), `duel` (exactement 2), `teams` (exactement 4).
+
+L'observateur écrit un journal horodaté (coups avec éjection, KO, objets ramassés, flèches,
+explosions, glissades, réapparitions, classement final) et, toutes les 15 s, des statistiques :
+snapshots reçus, taille moyenne, coups, KO. Chaque bot termine par ses statistiques de netcode
+(correction de prédiction médiane et maximale). Pour simuler l'Internet mondial, lancer le
+serveur de test avec `TRIPOT_LAG_MS=75 TRIPOT_JITTER_MS=20`.
+
+Ce que le maître du jeu note : coups qui « ne passent pas » alors qu'ils semblaient toucher,
+téléportations, objets incompréhensibles ou déséquilibrés, morts injustes, temps morts.

@@ -209,18 +209,50 @@ ignore un état plus ancien que celui affiché. Pas de delta côté plateau : pl
 - **Playtests par agents** : client CLI `pnpm playtest` sur le vrai protocole, voir [`PLAYTEST.md`](PLAYTEST.md).
 - **Essayer une version taguée** sans toucher au dossier de développement : `scripts/try-tag.sh [v0.3.0]`.
 
-## 6. Netcode temps réel (TheStick, jalon 0.4.0)
+## 6. TheStick et netcode temps réel (0.4.0)
 
-Cible : jouable et juste à 300 ms de RTT avec 2 % de perte.
+**Jeu** (`packages/shared/src/games/thestick/sim.ts`) : brawler 2D de profil, stickmen
+uniquement. Simulation à pas fixe de 60 Hz, déterministe à graine égale. Gauche/droite, saut et
+double saut, frappe devant soi ou vers le haut (Haut + Frapper), plateformes fines traversables
+par-dessous et dont on descend avec Bas, chute hors de l'arène = perte d'une vie. Éjection
+proportionnelle aux dégâts accumulés (pourcentage), étourdissement qui fait tournoyer le
+bonhomme (pas de ragdoll physique, juste une pose « poupée de chiffon » dessinée). Trois arènes
+avec obstacles. Objets au sol (option) : **arc** (garder Frapper pour charger : sans charge la
+flèche pique du nez à quelques mètres, chargée à fond elle traverse l'arène), **épée** (16 ticks
+de préparation, très puissante), **poêle** (envoie en l'air), **gant à ressort** (très longue
+portée, éjection horizontale), **banane** (lancée, devient une pelure qui fait glisser),
+**pétard** (explose à l'impact ou au bout de 1,3 s). Tout objet tenu peut aussi être lancé.
+Modes : chacun pour soi (2 à 4), 1 contre 1, 2 contre 2 (équipes 1+3 contre 2+4, pas de coups
+entre coéquipiers) ; vérifiés au lancement (`canStart`).
 
-- **Simulation serveur à 60 Hz** (pas fixe, déterministe à graine près), **snapshots à 20-30 Hz**.
-- **Inputs** client à 60 Hz, ~9 octets (`encodeStickInput` : seq u16, tick varuint, boutons en bits, visée sur 16 bits). Chaque paquet répète les 3-4 derniers inputs non acquittés : une perte ne coûte pas d'input.
-- **Snapshots delta binaires** : delta par rapport au dernier snapshot acquitté par ce client, positions quantifiées (1/16 px sur i16/varint), états en bits. Objectif < 200 o/snapshot pour 8 joueurs.
-- **Prédiction client + réconciliation** : le joueur local est simulé immédiatement ; à chaque snapshot on repart de l'état serveur au dernier input acquitté et on rejoue les inputs en attente. Correction lissée (pas de téléportation sous 30 px).
-- **Interpolation des autres joueurs** : rendu dans le passé avec un tampon adaptatif (≈ 2 snapshots + 2 × gigue mesurée), extrapolation bornée à 100 ms en cas de trou.
-- **Lag compensation (rewind des hitboxes)** : le serveur garde 300 ms d'historique des hitboxes ; une frappe est validée contre les positions que l'attaquant *voyait* (tick d'input − délai d'interpolation), plafonnée à 250 ms pour ne pas punir les autres.
-- **Rollback (GGPO) évalué, non retenu** : il exige une simulation physique strictement déterministe sur tous les clients (flottants, ragdoll), coûte cher en CPU (re-simuler N frames à chaque input tardif) et devient visuellement chaotique au-delà de ~150 ms. Notre modèle serveur-autoritaire + rewind gère mieux 8 joueurs à 300 ms et garde l'anti-triche simple. À réévaluer seulement pour un mode 1v1 compétitif.
-- **Transport** : WebSocket (TCP) en 0.4.0. Une perte = blocage en tête de file (~1 RTO). Si les mesures le justifient : **WebTransport datagrams** (UDP, non ordonnés) pour les snapshots, sans changer le codec.
+**Plateforme** : interface `RealtimeEngine` (créer, input binaire, pas de simulation, snapshot
+par joueur, vue JSON, abandon). Le serveur fait tourner les matchs à pas fixe (boucle à
+accumulateur), reçoit les inputs binaires avec un seau dédié (240, +150/s) et envoie à chaque
+joueur et observateur son snapshot. Un match n'est pas persisté (redémarrage = retour au salon).
+
+**Netcode** (`net.ts`), conçu pour 150-300 ms de RTT :
+
+- **Inputs** : 60 paquets/s d'environ 12 octets, échantillonnés sur une minuterie dédiée
+  (indépendante de la fréquence d'affichage), chacun répétant les 4 derniers inputs.
+  Le serveur consomme un input par tick et par joueur (rattrapage si la file s'allonge).
+- **Snapshots** : 30 Hz, binaires, en **delta par rapport au dernier snapshot acquitté par ce
+  client** (groupes de champs masqués, positions au 1/8 px). Mesuré : ~50 octets par snapshot
+  à 2 joueurs en mouvement (moins de 2 ko/s).
+- **Prédiction** du bonhomme local avec la même fonction que le serveur (`stepFighter`) : il
+  réagit à l'image même de l'appui. **Réconciliation** à chaque snapshot (état serveur au
+  dernier input traité + rejeu des inputs en attente), petites corrections lissées.
+- **Interpolation** des autres dans le passé, tampon adaptatif à la gigue mesurée.
+- **Rewind des boîtes de coups** : le serveur teste la victime là où l'attaquant la voyait
+  (tick d'affichage envoyé avec les inputs), plafonné à 250 ms.
+- Mesures (headless, 150 ms de RTT + gigue) : réaction locale à l'image suivante, l'adversaire
+  voit le mouvement ~600 ms plus tard en rendu logiciel lent ; correction de prédiction médiane
+  0 à 0,1 px. Tests : `thestick/net.test.ts` (banc réseau virtuel), `pnpm e2e:thestick`.
+- **Rollback (GGPO) évalué, non retenu** : il exige une simulation strictement déterministe sur
+  tous les clients et rejoue N images à chaque input tardif ; à 300 ms de RTT il devient
+  visuellement chaotique à 4 joueurs. Le modèle serveur autoritaire + rewind garde aussi
+  l'anti-triche simple.
+- **Transport** : WebSocket (TCP). Si les mesures en conditions réelles le justifient :
+  WebTransport (datagrammes UDP) pour les snapshots, sans changer le codec.
 
 ## 7. Sécurité
 
@@ -258,7 +290,7 @@ trois jeux sont stables. Pas de saut de version.
 | **0.2.0** (fait) | **MonoFlop** : moteur de règles pur, plateau « carton » animé, règles classiques + règles maison, lien d'invitation par salon, persistance et reprise après redémarrage, pause, journal, sons ; jeux en modules isolés (registre). | 47 tests de règles + 40 parties aléatoires sous invariants ; parcours headless à 3 joueurs jusqu'à la faillite (`pnpm e2e`). |
 | **0.2.1** (fait) | Tour automatique d'un absent (délai réglable), régénération du lien de salon, lien d'hôte affiché à chaque `pnpm dev`. | Tests lobby/serveur. |
 | **0.3.0** (fait) | **MonoFlop, refonte** : renommage des jeux, règles et plateau du projet d'origine (Le Caillou), plateau 3D Three.js avec dés physiques, animations lentes et réglables, quitter à tout moment, panneau admin journalisé, chat, observateurs, accueil « Créer / Rejoindre une salle », guide de première visite, aide des règles, infobulles, client de playtest CLI. | Tests de règles (défaut et classique) ; parcours headless à 3 joueurs jusqu'à la faillite. |
-| **0.4.0** | **TheStick** (spec révisée) : 2D de profil, stickmen, frappe gauche/droite/haut, plateformes traversables vers le bas, chute hors arène, physique simple sans ragdoll complexe ; objets au sol (arc à charge : la flèche ne va loin que si l'on charge longtemps, épée lente mais puissante, + 3 ou 4 objets du même esprit) ; modes 1v1, chacun pour soi jusqu'à 4, 2v2 si simple ; netcode tolérant à la latence (prédiction, réconciliation, interpolation, rewind, snapshots delta binaires). Base sur la branche `batons-rompus-wip`. | Parcours headless à 2 joueurs avec lag simulé ; bots scriptés pour les playtests. |
+| **0.4.0** (fait) | **TheStick** (spec révisée) : 2D de profil, stickmen, frappe gauche/droite/haut, plateformes traversables vers le bas, chute hors arène, physique simple sans ragdoll complexe ; objets au sol (arc à charge : la flèche ne va loin que si l'on charge longtemps, épée lente mais puissante, + 3 ou 4 objets du même esprit) ; modes 1v1, chacun pour soi jusqu'à 4, 2v2 si simple ; netcode tolérant à la latence (prédiction, réconciliation, interpolation, rewind, snapshots delta binaires). Bots scriptés et observateur pour les playtests. | Tests de simulation et de netcode sous latence simulée ; parcours headless à 2 joueurs avec 150 ms de RTT (`pnpm e2e:thestick`). |
 | **0.5.0** | **Jour de paie** : plusieurs mois (réglable), salaire en fin de mois, courrier, affaires, bonus/malus, loterie, paris, prêt bancaire ; pack de cartes original intégré tel quel, actions « en vrai » (chanter, blague) remplacées par des votes ou des dés. | Partie complète en ligne + playtests. |
 | **1.0.0** | Plateforme et trois jeux stables. | — |
 
@@ -276,4 +308,5 @@ Ouvert :
 ## 11. Tests
 
 - `pnpm test` : protocole, codec, lag, lobby (dont parties et persistance), serveur WebSocket de bout en bout (salon par lien, redémarrage avec reprise), règles de MonoFlop (47 cas + 40 parties aléatoires complètes avec invariants : argent ≥ 0, réserve de bâtiments conservée, cartes conservées, pas de bâtiment hypothéqué, rien à un joueur en faillite).
+- `pnpm e2e:thestick` (après `pnpm build`) : 2 joueurs, latence serveur simulée (~150 ms de RTT + gigue), réactivité locale vs vue distante, coups qui portent, fin de manche.
 - `pnpm e2e` (après `pnpm build`) : Chromium headless, 3 joueurs (hôte + 2 invités par lien de salon), partie courte jusqu'à au moins une faillite ; captures dans `e2e-out/`. `CHROMIUM_PATH` pour choisir le navigateur.
