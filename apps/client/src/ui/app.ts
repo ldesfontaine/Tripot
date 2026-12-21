@@ -10,7 +10,9 @@ import {
   type RoomView,
   type SettingField,
 } from "@tripot/shared";
+import { GAME_SCREENS } from "../games/registry.js";
 import { DemoScene } from "../demo/scene.js";
+import { isMuted, setMuted, sfx } from "../sound.js";
 import { isUnsupportedDevice } from "../device.js";
 import { GameClient, wsUrl, type ClientState } from "../net/client.js";
 import { extractInvite, store } from "../storage.js";
@@ -31,6 +33,8 @@ export class App {
   private readonly ping = h("div", { class: "ping", attrs: { role: "status" } });
   private readonly banner = h("div", { class: "banner", attrs: { role: "status", "aria-live": "polite" } });
   private readonly toasts = h("div", { class: "toasts", attrs: { "aria-live": "assertive" } });
+  private readonly pauseBtn = h("button", { class: "mute", attrs: { hidden: true, title: "Mettre la partie en pause (hôte)" } });
+  private readonly pauseOverlay = h("div", { class: "pause-overlay", attrs: { hidden: true } });
   private demo = false;
   private editName = false;
   private inviteError: string | null = null;
@@ -39,31 +43,52 @@ export class App {
     private readonly root: HTMLElement,
     private pendingRoom: string | null,
   ) {
+    const mute = h("button", { class: "mute", attrs: { "aria-label": "Couper le son", title: "Son (M)" } });
+    const syncMute = () => {
+      mute.textContent = isMuted() ? "son coupé" : "son";
+      mute.classList.toggle("off", isMuted());
+    };
+    mute.addEventListener("click", () => {
+      setMuted(!isMuted());
+      syncMute();
+    });
+    window.addEventListener("keydown", (e) => {
+      if (e.key.toLowerCase() === "m" && !(e.target instanceof HTMLInputElement)) mute.click();
+    });
+    syncMute();
     root.append(
-      h("header", { class: "topbar" }, h("div", { class: "brand" }, h("span", { class: "brand-dot" }), "Tripot"), this.ping),
+      h("header", { class: "topbar" }, h("div", { class: "brand" }, h("span", { class: "brand-dot" }), "Tripot"), h("div", { class: "row" }, this.pauseBtn, mute, this.ping)),
+      this.pauseOverlay,
       this.banner,
       this.main,
       this.toasts,
     );
+    this.pauseBtn.addEventListener("click", () => {
+      const room = this.client?.state.room;
+      if (room) this.client?.act({ t: "room.pause", paused: !room.paused });
+    });
     if (import.meta.env.DEV) mountLagPanel(root, (lag) => this.client?.setLag(lag));
   }
 
   start(): void {
-    if (!isUnsupportedDevice() && store.invite() && sanitizeName(store.name())) this.connect();
+    if (!isUnsupportedDevice() && store.auth() && sanitizeName(store.name())) this.connect();
     this.render();
   }
 
   private connect(): void {
-    const invite = store.invite();
+    const auth = store.auth();
     const name = sanitizeName(store.name());
-    if (!invite || !name) return;
+    if (!auth || !name) return;
     if (this.client) {
-      this.client.restart({ invite, name });
+      this.client.restart({ auth, name });
       return;
     }
-    this.client = new GameClient(wsUrl(), invite, name, import.meta.env.DEV ? loadLag() : undefined);
+    this.client = new GameClient(wsUrl(), auth, name, import.meta.env.DEV ? loadLag() : undefined);
     this.client.subscribe(() => this.render());
-    this.client.onError((code) => this.toast(ERROR_LABELS[code]));
+    this.client.onError((code, msg) => {
+      sfx.error();
+      this.toast(msg ?? ERROR_LABELS[code]);
+    });
     this.client.connect();
   }
 
@@ -80,7 +105,8 @@ export class App {
 
     if (s?.fatal === "unauthorized") {
       store.clearInvite();
-      this.inviteError = "Cette invitation n'est plus valide. Demande un nouveau lien.";
+      store.clearSalon();
+      this.inviteError = "Ce lien n'est plus valide (invitation révoquée ou salon fermé). Demande un nouveau lien.";
       this.client = null;
     } else if (s?.fatal === "name_invalid") {
       this.editName = true;
@@ -88,7 +114,7 @@ export class App {
 
     let key: string;
     if (isUnsupportedDevice()) key = "mobile";
-    else if (!store.invite()) key = "invite";
+    else if (!store.auth()) key = "invite";
     else if (this.editName || !sanitizeName(store.name())) key = "name";
     else if (!s || (s.playerId === null && s.status !== "closed")) key = "connecting";
     else if (s.fatal === "replaced") key = "replaced";
@@ -96,7 +122,7 @@ export class App {
     else if (this.demo) key = "demo";
     else if (!s.room) key = "home";
     else if (s.room.phase === "lobby") key = `room`;
-    else key = `playing:${s.room.code}`;
+    else key = `${GAME_SCREENS[s.room.game] ? "game" : "playing"}:${s.room.code}`;
 
     if (key !== this.screenKey) {
       this.screen?.destroy?.();
@@ -107,6 +133,7 @@ export class App {
       this.main.dataset.screen = key.split(":")[0];
     }
     if (s) this.screen?.update?.(s);
+    this.renderPause(s);
 
     // Lien #room=CODE : on rejoint automatiquement une fois connecté.
     if (s?.status === "online" && !s.room && this.pendingRoom) {
@@ -114,6 +141,31 @@ export class App {
       this.pendingRoom = null;
       this.client?.act({ t: "room.join", code });
     }
+  }
+
+  /** Pause (commune à tous les jeux) : bouton pour l'hôte, voile pour tout le monde. */
+  private renderPause(s: ClientState | undefined): void {
+    const room = s?.room;
+    const playing = room?.phase === "playing" && !!GAME_SCREENS[room.game] && !this.demo;
+    const host = this.me()?.host ?? false;
+    this.pauseBtn.hidden = !(playing && host);
+    this.pauseBtn.textContent = room?.paused ? "reprendre" : "pause";
+    const show = playing && !!room?.paused;
+    if (show === !this.pauseOverlay.hidden) return;
+    this.pauseOverlay.hidden = !show;
+    clear(this.pauseOverlay);
+    if (!show) return;
+    this.pauseOverlay.append(
+      h(
+        "div",
+        { class: "card center" },
+        h("h1", { class: "display" }, "Partie en pause"),
+        h("p", { class: "muted" }, "Tout est sauvegardé. On reprend quand tout le monde est là."),
+        host
+          ? h("button", { class: "btn primary", on: { click: () => this.client?.act({ t: "room.pause", paused: false }) } }, "Reprendre la partie")
+          : h("p", { class: "muted" }, "L'hôte relancera la partie."),
+      ),
+    );
   }
 
   private renderHud(s: ClientState | undefined): void {
@@ -162,6 +214,11 @@ export class App {
         return this.roomScreen();
       case "demo":
         return this.sceneScreen(null);
+      case "game": {
+        const factory = GAME_SCREENS[this.client!.state.room!.game]!;
+        const scr = factory({ client: this.client!, isHost: () => this.me()?.host ?? false, toast: (t) => this.toast(t) });
+        return { el: scr.el, update: (st) => scr.update(st), destroy: () => scr.destroy() };
+      }
       default:
         return this.sceneScreen(this.client?.state.room ?? null);
     }
@@ -188,7 +245,8 @@ export class App {
         err.textContent = "Lien non reconnu.";
         return;
       }
-      store.setInvite(t);
+      if (t.kind === "salon") store.setSalon(t.token);
+      else store.setInvite(t.token);
       this.inviteError = null;
       this.connect();
       this.render();
@@ -301,16 +359,18 @@ export class App {
     const readyBtn = h("button", { class: "btn" });
     const startBtn = h("button", { class: "btn primary" }, "Lancer la partie");
     const leaveBtn = h("button", { class: "btn ghost" }, "Quitter");
+    const linkInput = h("input", { class: "salon-link", attrs: { readonly: true, "aria-label": "Lien d'invitation du salon" } });
+    linkInput.addEventListener("focus", () => linkInput.select());
     let room: RoomView | null = null;
     let fieldsFor = "";
     const controls = new Map<string, (v: unknown, enabled: boolean) => void>();
 
     codeBtn.addEventListener("click", () => {
       if (!room) return;
-      const link = `${location.origin}/#room=${room.code}`;
+      const link = `${location.origin}/#salon=${room.salon}`;
       navigator.clipboard?.writeText(link).then(
-        () => this.toast("Lien du salon copié. Tes potes doivent déjà avoir leur invitation."),
-        () => this.toast(`Code du salon : ${room?.code}`),
+        () => this.toast("Lien d'invitation du salon copié : envoie-le à tes potes."),
+        () => this.toast(`Lien du salon : ${link}`),
       );
     });
     readyBtn.addEventListener("click", () => {
@@ -352,6 +412,9 @@ export class App {
             { class: "card" },
             h("h2", {}, "Joueurs"),
             players,
+            h("h2", {}, "Inviter"),
+            h("p", { class: "muted small" }, "Envoie ce lien : il ouvre directement ce salon."),
+            linkInput,
             h("div", { class: "row end" }, leaveBtn, readyBtn, startBtn),
           ),
         ),
@@ -362,7 +425,8 @@ export class App {
         const me = this.me();
         const isHost = me?.host ?? false;
         title.textContent = GAMES[room.game].name;
-        codeBtn.replaceChildren(h("span", { class: "eyebrow" }, "Code"), room.code);
+        linkInput.value = `${location.origin}/#salon=${room.salon}`;
+        codeBtn.replaceChildren(h("span", { class: "eyebrow" }, "Code · clic = copier le lien d'invitation"), room.code);
 
         // Choix du jeu (hôte uniquement), avec affichage optimiste.
         const pendingGame = [...s.pending].reverse().find((p) => p.action.t === "room.game");

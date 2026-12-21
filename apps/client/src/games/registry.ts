@@ -1,0 +1,24 @@
+import type { GameId } from "@tripot/shared";
+import type { ClientState, GameClient } from "../net/client.js";
+import { CadastreScreen } from "./cadastre/screen.js";
+
+/*
+ * Registre des écrans de jeu côté client. Ajouter un jeu = créer games/<id>/ et l'ajouter ici.
+ * Un jeu sans écran affiche la scène d'attente.
+ */
+
+export interface GameScreenDeps {
+  client: GameClient;
+  isHost: () => boolean;
+  toast: (text: string) => void;
+}
+
+export interface GameScreen {
+  readonly el: HTMLElement;
+  update(s: ClientState): void;
+  destroy(): void;
+}
+
+export const GAME_SCREENS: Partial<Record<GameId, (deps: GameScreenDeps) => GameScreen>> = {
+  cadastre: (deps) => new CadastreScreen(deps),
+};

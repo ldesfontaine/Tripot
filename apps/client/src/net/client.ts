@@ -38,6 +38,13 @@ export interface ClientState {
   stalled: boolean;
   /** Actions envoyées pas encore confirmées (affichage optimiste). */
   pending: PendingAction[];
+  /** Partie en cours (vue serveur). */
+  game: { seq: number; view: unknown } | null;
+}
+
+export interface Auth {
+  invite?: string;
+  salon?: string;
 }
 
 const FATAL_CODES: Record<number, FatalReason> = {
@@ -74,6 +81,7 @@ export class GameClient {
     jitter: 0,
     stalled: false,
     pending: [],
+    game: null,
   };
 
   private ws: WebSocket | null = null;
@@ -87,13 +95,21 @@ export class GameClient {
   private pingSent = new Map<number, number>();
   private lastPong = 0;
   private readonly listeners = new Set<(s: ClientState) => void>();
-  private readonly errorListeners = new Set<(code: ErrorCode) => void>();
+  private readonly errorListeners = new Set<(code: ErrorCode, msg?: string) => void>();
+  private readonly gameListeners = new Set<(view: unknown, events: unknown[]) => void>();
   private sendLag: LagQueue;
+  /** Écart estimé horloge serveur − horloge locale (ms). */
+  private clockOffset = 0;
+
+  /** Heure serveur estimée (pour les comptes à rebours d'enchères). */
+  serverNow(): number {
+    return Date.now() + this.clockOffset;
+  }
   private recvLag: LagQueue;
 
   constructor(
     private readonly url: string,
-    private invite: string,
+    private auth: Auth,
     private name: string,
     lag: LagConfig = NO_LAG,
   ) {
@@ -118,9 +134,15 @@ export class GameClient {
     return () => this.listeners.delete(fn);
   }
 
-  onError(fn: (code: ErrorCode) => void): () => void {
+  onError(fn: (code: ErrorCode, msg?: string) => void): () => void {
     this.errorListeners.add(fn);
     return () => this.errorListeners.delete(fn);
+  }
+
+  /** Nouvel état de partie + événements à animer. */
+  onGame(fn: (view: unknown, events: unknown[]) => void): () => void {
+    this.gameListeners.add(fn);
+    return () => this.gameListeners.delete(fn);
   }
 
   private emit(patch: Partial<ClientState>): void {
@@ -138,7 +160,14 @@ export class GameClient {
     const ws = new WebSocket(this.url);
     this.ws = ws;
     ws.onopen = () => {
-      this.rawSend({ t: "hello", v: PROTOCOL_VERSION, invite: this.invite, name: this.name, ...(this.resume ? { resume: this.resume } : {}) });
+      this.rawSend({
+        t: "hello",
+        v: PROTOCOL_VERSION,
+        ...(this.auth.invite ? { invite: this.auth.invite } : {}),
+        ...(this.auth.salon ? { salon: this.auth.salon } : {}),
+        name: this.name,
+        ...(this.resume ? { resume: this.resume } : {}),
+      });
     };
     ws.onmessage = (ev) => {
       if (typeof ev.data !== "string") return;
@@ -170,9 +199,9 @@ export class GameClient {
   }
 
   /** Reprend la main après un « replaced » (session ouverte ailleurs) ou change d'identité. */
-  restart(opts: { name?: string; invite?: string } = {}): void {
+  restart(opts: { name?: string; auth?: Auth } = {}): void {
     if (opts.name) this.name = opts.name;
-    if (opts.invite) this.invite = opts.invite;
+    if (opts.auth) this.auth = opts.auth;
     this.ws?.close();
     this.ws = null;
     this.attempt = 0;
@@ -183,6 +212,7 @@ export class GameClient {
   private onMessage(msg: ServerMessage): void {
     switch (msg.t) {
       case "welcome": {
+        this.clockOffset = msg.serverTime - Date.now();
         const hadSession = this.resume !== null;
         const resumed = msg.resume === this.resume;
         this.resume = msg.resume;
@@ -207,12 +237,19 @@ export class GameClient {
       }
       case "room":
         if (msg.room && this.state.room && msg.room.code === this.state.room.code && msg.room.rev < this.state.room.rev) return;
-        this.emit({ room: msg.room });
+        this.emit({ room: msg.room, ...(msg.room?.phase === "playing" ? {} : { game: null }) });
         break;
+      case "game": {
+        const cur = this.state.game;
+        if (cur && msg.seq <= cur.seq && msg.events.length > 0) return;
+        this.emit({ game: { seq: msg.seq, view: msg.state } });
+        for (const fn of this.gameListeners) fn(msg.state, msg.events);
+        break;
+      }
       case "ack": {
         this.outbox = this.outbox.filter((p) => p.id !== msg.id);
         this.emit({});
-        if (!msg.ok) for (const fn of this.errorListeners) fn(msg.code);
+        if (!msg.ok) for (const fn of this.errorListeners) fn(msg.code, msg.msg);
         break;
       }
       case "pong": {
@@ -220,6 +257,7 @@ export class GameClient {
         this.pingSent.delete(msg.n);
         if (sent === undefined) return;
         const sample = performance.now() - sent;
+        this.clockOffset = msg.serverTime + sample / 2 - Date.now();
         this.lastPong = performance.now();
         const prev = this.state.rtt;
         const rtt = prev === null ? sample : prev * 0.8 + sample * 0.2;
