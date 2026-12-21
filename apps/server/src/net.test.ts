@@ -79,3 +79,19 @@ describe("configuration", () => {
     ]);
   });
 });
+
+describe("lien d'hôte", () => {
+  it("régénère le lien d'hôte en révoquant l'ancien", async () => {
+    const { mkdtempSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const { InviteStore } = await import("./invites.js");
+    const store = new InviteStore(mkdtempSync(join(tmpdir(), "tripot-inv-")));
+    const guest = store.create("Bob").token;
+    const first = store.renewHost("hôte");
+    const second = store.renewHost("hôte");
+    expect(store.verify(first)).toBeNull();
+    expect(store.verify(second)?.label).toBe("hôte");
+    expect(store.verify(guest)?.label).toBe("Bob");
+  });
+});

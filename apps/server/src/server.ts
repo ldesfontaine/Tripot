@@ -158,12 +158,14 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, l
     // Accès : invitation personnelle (hôte), ou lien d'un salon existant (invité de ce salon).
     const invite = msg.invite ? invites.verify(msg.invite) : null;
     const salonRoom = msg.salon ? lobby.roomBySalon(msg.salon) : undefined;
-    if (!invite && !salonRoom) {
+    // Lien de salon régénéré entre-temps : un invité déjà admis revient avec son jeton de reprise.
+    const resumedGuest = !invite && !salonRoom && msg.resume ? lobby.salonInviteByResume(msg.resume) : null;
+    if (!invite && !salonRoom && !resumedGuest) {
       authFailures.add(c.ip);
       log(`auth refusée depuis ${c.ip}`);
       return bye(c, "unauthorized");
     }
-    const inviteId = invite ? invite.id : salonInviteId(salonRoom!.code);
+    const inviteId = invite ? invite.id : salonRoom ? salonInviteId(salonRoom.code) : resumedGuest!;
     const name = sanitizeName(msg.name);
     if (!name) return bye(c, "name_invalid");
 

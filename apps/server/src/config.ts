@@ -5,6 +5,8 @@ import { NO_LAG, type LagConfig } from "@tripot/shared";
 import { isLoopback, isPrivateAddress } from "./net.js";
 
 export interface ServerConfig {
+  /** Mode développement (pnpm dev) : lien d'hôte régénéré et affiché à chaque démarrage. */
+  dev: boolean;
   host: string;
   port: number;
   /** URL publique (pour afficher les liens d'invitation). */
@@ -64,6 +66,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, cwd = REPO_ROOT
     env.TRIPOT_STATIC_DIR === "none" ? null : resolve(cwd, env.TRIPOT_STATIC_DIR ?? "apps/client/dist");
 
   return {
+    dev: bool(env.TRIPOT_DEV),
     host,
     port,
     publicUrl: (env.TRIPOT_PUBLIC_URL ?? `${scheme}://${shownHost}:${port}`).replace(/\/+$/, ""),

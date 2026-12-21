@@ -76,6 +76,23 @@ export class InviteStore {
     return { invite, token: t };
   }
 
+  /**
+   * Nouveau lien d'hôte : révoque les invitations portant ce libellé et en crée une neuve.
+   * Retourne le jeton en clair (affiché une seule fois).
+   */
+  renewHost(label: string): string {
+    this.reload();
+    let changed = false;
+    for (const inv of this.invites) {
+      if (inv.label === label && !inv.revoked) {
+        inv.revoked = true;
+        changed = true;
+      }
+    }
+    if (changed) this.save();
+    return this.create(label).token;
+  }
+
   revoke(id: string): boolean {
     this.reload();
     const inv = this.invites.find((i) => i.id === id);

@@ -13,6 +13,11 @@ switch (cmd) {
     console.log("Ce lien n'est affiché qu'une fois. Envoie-le par un canal privé.");
     break;
   }
+  case "host": {
+    const t = store.renewHost("hôte");
+    console.log(`Nouveau lien d'hôte (l'ancien est révoqué) :\n  ${inviteLink(config.publicUrl, t)}`);
+    break;
+  }
   case "list":
     for (const i of store.list()) console.log(`${i.id}  ${i.revoked ? "RÉVOQUÉE" : "active  "}  ${i.createdAt}  ${i.label}`);
     if (store.list().length === 0) console.log("Aucune invitation.");
@@ -27,5 +32,5 @@ switch (cmd) {
     break;
   }
   default:
-    console.log("Usage : pnpm invite <create [nom] | list | revoke <id>>");
+    console.log("Usage : pnpm invite <host | create [nom] | list | revoke <id>>");
 }

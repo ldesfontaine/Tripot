@@ -231,4 +231,26 @@ describe("serveur WebSocket", () => {
     a2.ws.close();
     b2.ws.close();
   });
+
+  it("refuse l'ancien lien après régénération, mais laisse revenir un invité déjà admis", async () => {
+    const a = new Peer();
+    await a.hello("Ana");
+    a.send({ t: "room.create", id: 1, game: "cadastre" });
+    const { room } = await a.next("room", (m) => m.room !== null);
+    const g = new Peer();
+    const wg = await g.hello("Gus", undefined, { salon: room!.salon });
+    a.send({ t: "room.relink", id: 2 });
+    const fresh = await a.next("room", (m) => m.room !== null && m.room.salon !== room!.salon);
+    g.ws.terminate();
+    const intrus = new Peer();
+    await intrus.open();
+    intrus.send({ t: "hello", v: PROTOCOL_VERSION, salon: room!.salon, name: "Intrus" });
+    expect(await intrus.closed).toBe(4001);
+    const back = new Peer();
+    const wb = await back.hello("Gus", wg.resume, { salon: room!.salon });
+    expect(wb.playerId).toBe(wg.playerId);
+    expect((await back.next("room")).room?.salon).toBe(fresh.room!.salon);
+    a.ws.close();
+    back.ws.close();
+  });
 });

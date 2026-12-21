@@ -8,11 +8,18 @@ const log = (msg: string) => console.log(`[${new Date().toISOString()}] ${msg}`)
 const config = loadConfig();
 const invites = new InviteStore(config.dataDir);
 
-if (invites.active().length === 0) {
-  const { token } = invites.create("hôte");
-  log("Aucune invitation active : création d'une invitation « hôte ».");
-  log(`Ouvre ce lien (affiché une seule fois) : ${inviteLink(config.publicUrl, token)}`);
-  log("Autres joueurs : pnpm invite create <nom>");
+function banner(title: string, link: string): void {
+  const line = "─".repeat(Math.min(100, link.length + 4));
+  console.log(`\n${line}\n  ${title}\n  ${link}\n${line}\n`);
+}
+
+if (config.dev) {
+  // Dev : un lien d'hôte neuf à chaque démarrage, qui pointe sur Vite.
+  banner("Tripot (dev) · ouvre ce lien pour jouer en hôte :", inviteLink(config.publicUrl, invites.renewHost("hôte (dev)")));
+} else if (invites.active().length === 0) {
+  banner("Tripot · lien d'hôte (affiché une seule fois) :", inviteLink(config.publicUrl, invites.renewHost("hôte")));
+} else {
+  log("Lien d'hôte perdu ? `pnpm invite host` en génère un nouveau (l'ancien est révoqué).");
 }
 
 const server = createTripotServer(config, invites, log);

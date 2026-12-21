@@ -18,6 +18,8 @@ import { roomCode, shortId, token } from "./ids.js";
 /** Couleurs joueurs : prune/orange/chauds + froids bleutés. Aucun vert ni teal. */
 export const PLAYER_COLORS = [0xd96542, 0xb999c7, 0xe8b04a, 0xe0607e, 0x8c9cff, 0xf2e6d8, 0xc2417a, 0x9a6bff] as const;
 
+/** Espace entre deux coups automatiques, pour laisser les animations se jouer. */
+const AUTO_GAP_MS = 800;
 /** Un salon dont tous les joueurs sont absents depuis ce délai est supprimé. */
 const ABANDONED_ROOM_MS = 12 * 3600_000;
 const RECENT_ACKS = 64;
@@ -55,6 +57,9 @@ export interface Room {
   seq: number;
   paused: boolean;
   pausedAt: number;
+  /** Depuis quand la partie attend chaque joueur (tour automatique des absents). */
+  awaitSince: Map<string, number>;
+  lastAuto: number;
 }
 
 export interface LobbyHooks {
@@ -122,6 +127,16 @@ export class Lobby {
     return { session: s, resume };
   }
 
+  /**
+   * Invité de salon revenant avec un lien périmé (lien régénéré) : son jeton de reprise suffit,
+   * tant que son salon existe. Retourne l'invitation à utiliser, ou null.
+   */
+  salonInviteByResume(resume: string): string | null {
+    const s = this.byResume.get(hashToken(resume));
+    if (!s || !s.inviteId.startsWith("salon:") || !this.rooms.has(s.inviteId.slice(6))) return null;
+    return s.inviteId;
+  }
+
   /** Reprend une session existante. Le jeton de reprise est lié à l'invitation qui l'a créée. */
   resumeSession(resume: string, inviteId: string): Session | null {
     const s = this.byResume.get(hashToken(resume));
@@ -161,6 +176,40 @@ export class Lobby {
     room.seq++;
     this.hooks.gameChanged(room, events);
     this.dirty();
+    // Qui la partie attend-elle maintenant ? (pour le tour automatique des absents)
+    const waiting = new Set(getGame(room.game).engine?.waitingFor?.(state) ?? []);
+    let changed = false;
+    for (const id of [...room.awaitSince.keys()]) {
+      if (!waiting.has(id)) {
+        room.awaitSince.delete(id);
+        changed = true;
+      }
+    }
+    for (const id of waiting) {
+      if (!room.awaitSince.has(id)) {
+        room.awaitSince.set(id, this.now());
+        changed = true;
+      }
+    }
+    if (changed) this.bump(room);
+  }
+
+  /** Délai du tour automatique (paramètre `afkSec` du jeu, s'il existe). 0 = jamais. */
+  private afkMs(room: Room): number {
+    const sec = (room.settings as { afkSec?: number }).afkSec;
+    return typeof sec === "number" && sec > 0 ? sec * 1000 : 0;
+  }
+
+  /** Heure du tour automatique pour chaque joueur attendu et absent. */
+  private afkDeadlines(room: Room): Record<string, number> {
+    const out: Record<string, number> = {};
+    const delay = this.afkMs(room);
+    if (!delay || room.paused || room.state === null) return out;
+    for (const [id, since] of room.awaitSince) {
+      const s = this.sessions.get(id);
+      if (s && !s.connected) out[id] = Math.max(since, s.disconnectedAt) + delay;
+    }
+    return out;
   }
 
   /**
@@ -206,6 +255,14 @@ export class Lobby {
         this.commitGame(room, res.state, res.events);
         return null;
       }
+      case "room.relink": {
+        if (room.hostId !== s.id) return r("not_host");
+        // Nouveau lien : l'ancien ne permet plus d'entrer. Les invités déjà là gardent leur place.
+        this.bySalon.delete(room.salon);
+        room.salon = token(24);
+        this.bySalon.set(room.salon, room);
+        break;
+      }
       case "room.pause": {
         if (room.hostId !== s.id) return r("not_host");
         if (room.phase !== "playing" || room.state === null) return r("move_invalid", "Aucune partie en cours.");
@@ -216,6 +273,7 @@ export class Lobby {
           // Les échéances (enchères, chrono) reprennent là où elles en étaient.
           const engine = getGame(room.game).engine;
           if (engine?.shiftTime) this.commitGame(room, engine.shiftTime(room.state, this.now() - room.pausedAt), []);
+          for (const id of room.awaitSince.keys()) room.awaitSince.set(id, this.now());
         }
         break;
       }
@@ -298,6 +356,8 @@ export class Lobby {
       seq: 0,
       paused: false,
       pausedAt: 0,
+      awaitSince: new Map(),
+      lastAuto: 0,
     };
     this.rooms.set(code, room);
     this.bySalon.set(room.salon, room);
@@ -362,9 +422,20 @@ export class Lobby {
   tickGames(): void {
     for (const room of this.rooms.values()) {
       const engine = getGame(room.game).engine;
-      if (room.state === null || room.paused || !engine?.tick) continue;
-      const t = engine.tick(room.state, this.ctx());
+      if (room.state === null || room.paused || !engine) continue;
+      const t = engine.tick?.(room.state, this.ctx());
       if (t) this.commitGame(room, t.state, t.events);
+      // Joueur absent trop longtemps : la partie joue prudemment à sa place.
+      if (!engine.autoPlay || this.now() - room.lastAuto < AUTO_GAP_MS) continue;
+      for (const [id, at] of Object.entries(this.afkDeadlines(room))) {
+        if (this.now() < at) continue;
+        const a = engine.autoPlay(room.state, id, this.ctx());
+        if (a) {
+          room.lastAuto = this.now();
+          this.commitGame(room, a.state, a.events);
+          break;
+        }
+      }
     }
   }
 
@@ -408,6 +479,7 @@ export class Lobby {
       settings: room.settings,
       phase: room.phase,
       paused: room.paused,
+      afk: this.afkDeadlines(room),
       rev: room.rev,
       players: room.players.map((id) => {
         const p = this.sessions.get(id);
@@ -466,7 +538,9 @@ export class Lobby {
     }
     for (const x of snap.rooms) {
       // Après un redémarrage, une partie reprend en pause : l'hôte relance quand tout le monde est là.
-      const room: Room = { ...x, ready: new Set(x.ready), colors: new Map(x.colors) };
+      const room: Room = { ...x, ready: new Set(x.ready), colors: new Map(x.colors), awaitSince: new Map(), lastAuto: 0 };
+      const engine = getGame(room.game).engine;
+      if (room.state !== null) for (const id of engine?.waitingFor?.(room.state) ?? []) room.awaitSince.set(id, now);
       if (room.state !== null && !room.paused) {
         room.paused = true;
         room.pausedAt = now;
@@ -480,5 +554,5 @@ export class Lobby {
 export interface LobbySnapshot {
   v: 1;
   sessions: (Omit<Session, "recentAcks" | "connected" | "disconnectedAt"> & { recentAcks: [number, Rejection][] })[];
-  rooms: (Omit<Room, "ready" | "colors"> & { ready: string[]; colors: [string, number][] })[];
+  rooms: (Omit<Room, "ready" | "colors" | "awaitSince" | "lastAuto"> & { ready: string[]; colors: [string, number][] })[];
 }

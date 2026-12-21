@@ -278,3 +278,74 @@ describe("Lobby : parties de Cadastre", () => {
     expect(act(guest, { t: "room.join", code: a.roomCode! })).toBeNull();
   });
 });
+
+describe("Lobby : absents et lien de salon", () => {
+  const twoPlayers = (now: () => number) => {
+    const ctx = setup(now);
+    const a = ctx.mk("Ana");
+    const b = ctx.mk("Bob");
+    ctx.act(a, { t: "room.create", game: "cadastre" });
+    ctx.act(a, { t: "room.settings", settings: { afkSec: 30 } });
+    ctx.act(b, { t: "room.join", code: a.roomCode! });
+    ctx.act(b, { t: "room.ready", ready: true });
+    ctx.act(a, { t: "room.start" });
+    const room = ctx.lobby.rooms.get(a.roomCode!)!;
+    const st = () => room.state as CState;
+    const cur = st().players[st().turn]!.id === a.id ? a : b;
+    return { ...ctx, a, b, room, st, cur };
+  };
+
+  it("joue prudemment le tour d'un absent après le délai, et s'arrête à son retour", () => {
+    let t = 1000;
+    const { lobby, room, st, cur } = twoPlayers(() => t);
+    lobby.setConnected(cur, false);
+    expect(lobby.view(room).afk[cur.id]).toBe(1000 + 30_000);
+    t = 20_000;
+    lobby.tickGames();
+    expect(st().dice).toBeNull();
+    t = 31_001;
+    lobby.tickGames();
+    expect(st().dice).not.toBeNull();
+    // Tant qu'il est absent, la partie continue pour lui, sans rien acheter.
+    for (let k = 0; k < 20 && st().players[st().turn]!.id === cur.id; k++) {
+      t += 1000;
+      lobby.tickGames();
+    }
+    expect(st().players[st().turn]!.id).not.toBe(cur.id);
+    expect(st().tiles.some((o) => o.owner === cur.id)).toBe(false);
+    // De retour : plus d'automatisme.
+    lobby.setConnected(cur, true);
+    expect(lobby.view(room).afk).toEqual({});
+  });
+
+  it("ne joue jamais à la place d'un absent si le délai est à 0", () => {
+    let t = 1000;
+    const { lobby, act, a, st, cur } = twoPlayers(() => t);
+    act(a, { t: "room.end" });
+    act(a, { t: "room.settings", settings: { afkSec: 0 } });
+    act(cur === a ? lobby.sessions.get([...lobby.sessions.keys()].find((k) => k !== a.id)!)! : cur, { t: "room.ready", ready: true });
+    act(a, { t: "room.start" });
+    const who = st().players[st().turn]!.id;
+    lobby.setConnected(lobby.sessions.get(who)!, false);
+    t = 10_000_000;
+    lobby.tickGames();
+    expect(st().dice).toBeNull();
+  });
+
+  it("régénère le lien du salon (hôte seulement) et révoque l'ancien", () => {
+    const { lobby, act, mk } = setup();
+    const a = mk("Ana");
+    act(a, { t: "room.create", game: "cadastre" });
+    const room = lobby.rooms.get(a.roomCode!)!;
+    const old = room.salon;
+    const g = lobby.createSession(salonInviteId(room.code), "Gus");
+    act(g.session, { t: "room.join", code: room.code });
+    expect(act(g.session, { t: "room.relink" })).toBe("not_host");
+    expect(act(a, { t: "room.relink" })).toBeNull();
+    expect(room.salon).not.toBe(old);
+    expect(lobby.roomBySalon(old)).toBeUndefined();
+    expect(lobby.roomBySalon(room.salon)).toBe(room);
+    // L'invité déjà admis peut revenir avec son seul jeton de reprise.
+    expect(lobby.salonInviteByResume(g.resume)).toBe(salonInviteId(room.code));
+  });
+});
