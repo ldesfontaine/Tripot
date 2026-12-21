@@ -1,0 +1,22 @@
+{
+  "name": "tripot",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@9.15.0",
+  "engines": { "node": ">=20.11" },
+  "scripts": {
+    "dev": "pnpm --parallel --filter @tripot/server --filter @tripot/client dev",
+    "build": "pnpm --filter @tripot/client build && pnpm --filter @tripot/server build",
+    "start": "node apps/server/dist/index.js",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "pnpm -r typecheck",
+    "invite": "pnpm --filter @tripot/server invite"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.0",
+    "typescript": "^5.9.0",
+    "vitest": "^3.2.0"
+  }
+}
