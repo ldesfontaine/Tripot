@@ -19,11 +19,13 @@ export const MonoFlopSettingsSchema = z.strictObject({
   jackpot: z.boolean().default(true),
   /** Joueur qui quitte une partie en cours : tour automatique (défaut) ou faillite immédiate. */
   leaveMode: z.enum(["auto", "bankrupt"]).default("auto"),
-  /** 0 = illimité. */
-  maxRounds: int(0, 500, 0),
+  /** 0 = illimité : la partie peut alors durer toute la nuit. */
+  maxRounds: int(0, 500, 30),
   timeLimitMin: int(0, 600, 0),
   /** Tour joué automatiquement (prudemment) pour un joueur absent après ce délai. 0 = jamais. */
   afkSec: int(0, 600, 90),
+  /** Même chose pour un joueur connecté mais inactif (prévenu 30 s avant). 0 = jamais. */
+  idleSec: int(0, 1800, 180),
 });
 
 export type MonoFlopSettings = z.infer<typeof MonoFlopSettingsSchema>;
@@ -50,4 +52,5 @@ export const MONOFLOP_FIELDS: SettingField[] = [
   { key: "maxRounds", label: "Limite de tours", type: "int", min: 0, max: 500, step: 5, zeroLabel: "aucune" },
   { key: "timeLimitMin", label: "Limite de temps", type: "int", min: 0, max: 600, step: 15, unit: "min", zeroLabel: "aucune" },
   { key: "afkSec", label: "Tour automatique d'un absent après", type: "int", min: 0, max: 600, step: 15, unit: "s", zeroLabel: "jamais" },
+  { key: "idleSec", label: "Tour automatique d'un joueur inactif après", type: "int", min: 0, max: 1800, step: 30, unit: "s", zeroLabel: "jamais", hint: "Il est prévenu 30 secondes avant." },
 ];

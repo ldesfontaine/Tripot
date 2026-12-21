@@ -16,6 +16,8 @@ export const JourDePaieSettingsSchema = z.strictObject({
   bets: z.boolean().default(true),
   miniGames: z.boolean().default(true),
   afkSec: int(0, 600, 90),
+  /** Même chose pour un joueur connecté mais inactif (prévenu 30 s avant). 0 = jamais. */
+  idleSec: int(0, 1800, 180),
   leaveMode: z.enum(["auto", "bankrupt"]).default("auto"),
 });
 export type JourDePaieSettings = z.infer<typeof JourDePaieSettingsSchema>;
@@ -31,6 +33,7 @@ export const JOUR_DE_PAIE_FIELDS: SettingField[] = [
   { key: "bets", label: "Pari sportif", type: "bool" },
   { key: "miniGames", label: "Mini-jeux entre joueurs", type: "bool" },
   { key: "afkSec", label: "Tour automatique d'un absent après", type: "int", min: 0, max: 600, step: 15, unit: "s", zeroLabel: "jamais" },
+  { key: "idleSec", label: "Tour automatique d'un joueur inactif après", type: "int", min: 0, max: 1800, step: 30, unit: "s", zeroLabel: "jamais", hint: "Il est prévenu 30 secondes avant." },
   {
     key: "leaveMode",
     label: "Si un joueur quitte la partie",

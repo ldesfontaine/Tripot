@@ -281,12 +281,12 @@ describe("Lobby : parties de MonoFlop", () => {
 });
 
 describe("Lobby : absents et lien de salon", () => {
-  const twoPlayers = (now: () => number) => {
+  const twoPlayers = (now: () => number, idleSec = 0) => {
     const ctx = setup(now);
     const a = ctx.mk("Ana");
     const b = ctx.mk("Bob");
     ctx.act(a, { t: "room.create", game: "monoflop" });
-    ctx.act(a, { t: "room.settings", settings: { afkSec: 30 } });
+    ctx.act(a, { t: "room.settings", settings: { afkSec: 30, idleSec } });
     ctx.act(b, { t: "room.join", code: a.roomCode! });
     ctx.act(b, { t: "room.ready", ready: true });
     ctx.act(a, { t: "room.start" });
@@ -317,6 +317,25 @@ describe("Lobby : absents et lien de salon", () => {
     // De retour : plus d'automatisme.
     lobby.setConnected(cur, true);
     expect(lobby.view(room).afk).toEqual({});
+  });
+
+  it("joue le tour d'un joueur connecté mais inactif, et repart de zéro dès qu'il agit", () => {
+    let t = 1000;
+    const { lobby, room, st, cur, act } = twoPlayers(() => t, 60);
+    expect(lobby.view(room).afk[cur.id]).toBe(61_000);
+    t = 50_000;
+    expect(act(cur, { t: "game.move", move: { k: "roll" } })).toBeNull();
+    t = 100_000;
+    lobby.tickGames();
+    if (st().players[st().turn]!.id === cur.id && st().stage.k !== "auction") expect(lobby.view(room).afk[cur.id]).toBe(110_000);
+    for (let k = 0; k < 60 && (st().players[st().turn]!.id === cur.id || st().stage.k === "auction"); k++) {
+      t += 1000;
+      lobby.tickGames();
+    }
+    expect(st().players[st().turn]!.id).not.toBe(cur.id);
+    // Le suivant, connecté lui aussi, a son délai entier.
+    const next = st().players[st().turn]!.id;
+    expect(lobby.view(room).afk[next]).toBeGreaterThanOrEqual(t + 55_000);
   });
 
   it("ne joue jamais à la place d'un absent si le délai est à 0", () => {

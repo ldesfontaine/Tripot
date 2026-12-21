@@ -53,6 +53,8 @@ interface Seat {
 const LOG_LINES = 120;
 /** Au-delà, on ne rejoue plus : on saute à l'état courant (retour d'un long sommeil). */
 const MAX_LAG = 12;
+/** Secondes avant le tour automatique d'un joueur inactif où l'avertissement apparaît. */
+const IDLE_WARNING = 30;
 const SIDE_WIDTH = 356;
 
 export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: string }, B extends BoardStage<V>> implements GameScreen {
@@ -325,9 +327,12 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
     let text = this.gameClock(v, now);
     if (!text) {
       const afk = this.deps.client.state.room?.afk ?? {};
-      const who = v.players.find((p) => afk[p.id] !== undefined);
+      const here = (id: string) => this.deps.client.state.room?.players.find((x) => x.id === id)?.connected ?? false;
+      const leftFor = (id: string) => Math.ceil(((afk[id] ?? Infinity) - now) / 1000);
+      // Un absent s'annonce tout de suite ; un joueur connecté n'est prévenu qu'à la fin de son délai.
+      const who = v.players.find((p) => leftFor(p.id) < (here(p.id) ? IDLE_WARNING : Infinity));
       if (who) {
-        const left = Math.ceil((afk[who.id]! - now) / 1000);
+        const left = leftFor(who.id);
         const mine = who.id === this.me;
         text = left > 0 ? `${mine ? "Toujours là ? Tour automatique" : `${who.name} ne joue pas : tour automatique`} dans ${left} s` : `Tour de ${who.name} joué automatiquement, prudemment`;
       }

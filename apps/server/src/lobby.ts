@@ -21,6 +21,8 @@ import { TokenBucket } from "./rateLimit.js";
 export const PLAYER_COLORS = [0xd96542, 0xb999c7, 0xe8b04a, 0xe0607e, 0x8c9cff, 0xf2e6d8, 0xc2417a, 0x9a6bff] as const;
 
 /** Espace entre deux coups automatiques, pour laisser les animations se jouer. */
+/** Délai d'un joueur connecté mais endormi : assez pour se réveiller, pas assez pour bloquer la table. */
+const ASLEEP_MS = 10_000;
 const AUTO_GAP_MS = 800;
 /** Un salon dont tous les joueurs sont absents depuis ce délai est supprimé. */
 const ABANDONED_ROOM_MS = 12 * 3600_000;
@@ -68,6 +70,8 @@ export interface Room {
   pausedAt: number;
   /** Depuis quand la partie attend chaque joueur (tour automatique des absents). */
   awaitSince: Map<string, number>;
+  /** Connectés mais endormis : leurs tours passent vite, jusqu'à leur prochaine action. */
+  asleep: Set<string>;
   lastAuto: number;
 }
 
@@ -189,7 +193,10 @@ export class Lobby {
 
   setConnected(s: Session, connected: boolean): void {
     s.connected = connected;
+    const room = s.roomCode ? this.rooms.get(s.roomCode) : undefined;
     if (!connected) s.disconnectedAt = this.now();
+    // De retour : il a tout son temps, son absence ne compte pas comme de l'inactivité.
+    else if (room?.awaitSince.has(s.id)) room.awaitSince.set(s.id, this.now());
     this.touch(s);
   }
 
@@ -227,16 +234,15 @@ export class Lobby {
     if (changed) this.bump(room);
   }
 
-  /** Délai du tour automatique (paramètre `afkSec` du jeu, s'il existe). 0 = jamais. */
-  private afkMs(room: Room): number {
-    const sec = (room.settings as { afkSec?: number }).afkSec;
-    return typeof sec === "number" && sec > 0 ? sec * 1000 : 0;
+  /** Délai d'un tour automatique (réglages `afkSec` et `idleSec` du jeu, s'ils existent). 0 = jamais. */
+  private autoDelay(room: Room, key: "afkSec" | "idleSec"): number {
+    const sec = (room.settings as Partial<Record<typeof key, number>>)[key];
+    return sec ? sec * 1000 : Number.POSITIVE_INFINITY;
   }
 
-  /** Heure du tour automatique pour chaque joueur attendu et absent. */
+  /** Heure du tour automatique pour chaque joueur attendu : parti, déconnecté, ou connecté mais inactif. */
   private afkDeadlines(room: Room): Record<string, number> {
     const out: Record<string, number> = {};
-    const delay = this.afkMs(room) || Number.POSITIVE_INFINITY;
     if (room.paused || room.state === null) return out;
     for (const [id, since] of room.awaitSince) {
       // Parti en cours de partie : joué tout de suite.
@@ -246,7 +252,8 @@ export class Lobby {
       }
       const s = this.sessions.get(id);
       // Le délai court depuis son départ : on n'attend pas de nouveau à chacun de ses tours.
-      if (s && !s.connected && Number.isFinite(delay)) out[id] = Math.max(since, s.disconnectedAt + delay);
+      const at = !s ? Number.POSITIVE_INFINITY : s.connected ? since + (room.asleep.has(id) ? ASLEEP_MS : this.autoDelay(room, "idleSec")) : Math.max(since, s.disconnectedAt + this.autoDelay(room, "afkSec"));
+      if (Number.isFinite(at)) out[id] = at;
     }
     return out;
   }
@@ -322,6 +329,9 @@ export class Lobby {
         if (!parsed.success) return r("bad_message");
         const res = engine.apply(room.state, s.id, parsed.data, this.ctx());
         if (!res.ok) return r("move_invalid", res.error);
+        // Il vient de jouer : son délai d'inactivité repart de zéro.
+        room.awaitSince.delete(s.id);
+        room.asleep.delete(s.id);
         this.commitGame(room, res.state, res.events);
         return null;
       }
@@ -426,6 +436,7 @@ export class Lobby {
     room.departed.clear();
     room.ready.clear();
     room.awaitSince.clear();
+    room.asleep.clear();
   }
 
   private create(s: Session, game: GameId): Rejection {
@@ -453,6 +464,7 @@ export class Lobby {
       paused: false,
       pausedAt: 0,
       awaitSince: new Map(),
+      asleep: new Set(),
       lastAuto: 0,
     };
     this.rooms.set(code, room);
@@ -606,6 +618,7 @@ export class Lobby {
       const a = engine.autoPlay(room.state, id, this.ctx());
       if (a) {
         room.lastAuto = this.now();
+        if (this.sessions.get(id)?.connected) room.asleep.add(id);
         this.commitGame(room, a.state, a.events);
         return;
       }
@@ -768,6 +781,7 @@ export class Lobby {
       ready: new Set(x.ready),
       colors: new Map(x.colors),
       awaitSince: new Map(),
+      asleep: new Set(),
       lastAuto: 0,
     };
     if (room.state === null) room.paused = false;
@@ -787,7 +801,7 @@ export class Lobby {
 export interface LobbySnapshot {
   v: 1;
   sessions: (Omit<Session, "recentAcks" | "connected" | "disconnectedAt" | "chatBucket"> & { recentAcks: [number, Rejection][] })[];
-  rooms: (Omit<Room, "ready" | "colors" | "awaitSince" | "lastAuto" | "departed" | "spectators"> & {
+  rooms: (Omit<Room, "ready" | "colors" | "awaitSince" | "asleep" | "lastAuto" | "departed" | "spectators"> & {
     ready: string[];
     colors: [string, number][];
     departed: string[];

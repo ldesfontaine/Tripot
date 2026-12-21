@@ -25,6 +25,8 @@ function findChromium() {
   return undefined;
 }
 
+export const launchBrowser = (launch = {}) => chromium.launch({ executablePath: findChromium(), ...launch });
+
 /** Port libre attribué par le système : aucun risque de collision entre parcours parallèles. */
 const freePort = () =>
   new Promise((ok) => {
@@ -68,7 +70,7 @@ export async function withTripot(tag, run, { root = ".", env = {}, launch = {}, 
         }
       });
     });
-    browser = await chromium.launch({ executablePath: findChromium(), ...launch });
+    browser = await launchBrowser(launch);
 
     /** Ouvre un navigateur neuf par un lien d'invitation et choisit un pseudo. */
     const join_ = async (name, link, { query = "", viewport = { width: 1280, height: 800 }, before } = {}) => {

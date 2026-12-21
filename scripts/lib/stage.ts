@@ -29,23 +29,30 @@ export interface Scene<S> {
 
 export const resumeToken = (k: number): string => `jeton-de-reprise-de-mise-en-scene-${k}`;
 
-export function writeScene<S>(dataDir: string, sc: Scene<S>): S {
+/** Joue la partie avec le vrai moteur jusqu'au moment voulu. */
+export function playScene<S>(sc: Scene<S>): { state: S; settings: unknown; ids: string[] } {
   const rng = seeded(sc.seed);
   const now = Date.now();
   const parsed = parseSettings(sc.game, { ...sc.settings });
   if (!parsed.ok) throw new Error("réglages de scène invalides");
   const ids = sc.names.map((_, k) => `joueur-${k}`);
   const players = sc.names.map((name, k) => ({ id: ids[k]!, name, color: COLORS[k]! }));
-  let s = getGame(sc.game).engine!.create(players, parsed.value as never, { rng, now }) as S;
-  for (let k = 0; !sc.until(s); k++) {
+  let state = getGame(sc.game).engine!.create(players, parsed.value as never, { rng, now }) as S;
+  for (let k = 0; !sc.until(state); k++) {
     if (k > 20_000) throw new Error("scène introuvable avec cette graine");
-    s = sc.step(s, { rng, now }).state;
+    state = sc.step(state, { rng, now }).state;
   }
-  sc.prep?.(s);
+  sc.prep?.(state);
+  return { state, settings: parsed.value, ids };
+}
+
+export function writeScene<S>(dataDir: string, sc: Scene<S>): S {
+  const { state: s, settings, ids } = playScene(sc);
+  const now = Date.now();
   mkdirSync(dataDir, { recursive: true });
   writeFileSync(join(dataDir, "invites.json"), JSON.stringify({ invites: [{ id: "scene", label: "Ana", hash: sha(INVITE), createdAt: new Date(now).toISOString(), revoked: false }] }));
   const sessions = sc.names.map((name, k) => ({ id: ids[k], resumeHash: sha(resumeToken(k)), inviteId: k ? "salon:SCENE" : "scene", name, roomCode: "SCENE", lastActionId: 0, recentAcks: [] }));
-  const room = { code: "SCENE", salon: SALON, game: sc.game, settings: parsed.value, phase: "playing", hostId: ids[0], players: ids, ready: ids.slice(1), colors: ids.map((id, k) => [id, COLORS[k]]), rev: 1, state: s, seq: 1, paused: true, pausedAt: now, name: sc.roomName ?? "Chez Ana", departed: [], chat: [] };
+  const room = { code: "SCENE", salon: SALON, game: sc.game, settings, phase: "playing", hostId: ids[0], players: ids, ready: ids.slice(1), colors: ids.map((id, k) => [id, COLORS[k]]), rev: 1, state: s, seq: 1, paused: true, pausedAt: now, name: sc.roomName ?? "Chez Ana", departed: [], chat: [] };
   writeFileSync(join(dataDir, "state.json"), JSON.stringify({ v: 1, sessions, rooms: [room] }));
   return s;
 }
