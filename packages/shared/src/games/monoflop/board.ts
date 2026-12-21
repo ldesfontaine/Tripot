@@ -127,6 +127,8 @@ export const AUCTION_MS = 20_000;
 export const AUCTION_EXTEND_MS = 8_000;
 /** Mise minimale d'une enchère, en proportion du prix catalogue. */
 export const AUCTION_FLOOR = 0.1;
+/** Surenchère minimale, en proportion du prix catalogue : une enchère se joue en quelques mises. */
+export const AUCTION_STEP = 0.05;
 
 export const regionTiles = (region: number): number[] => TILES.filter((t) => t.region === region).map((t) => t.i);
 export const isBuyable = (i: number): boolean => TILES[i]?.price !== undefined;
@@ -138,6 +140,7 @@ export const builtValue = (t: Tile, level: number): number => (t.costs ?? []).sl
 /** La banque reprend un niveau à 60 % de son coût. */
 export const resaleOf = (t: Tile, level: number): number => round(levelCost(t, level) * 0.6, 10);
 export const minBid = (i: number): number => round((TILES[i]?.price ?? 0) * AUCTION_FLOOR, 10);
+export const bidStep = (i: number): number => round((TILES[i]?.price ?? 0) * AUCTION_STEP, 10);
 /** Mise en gage : la banque avance 60 % du prix ; pour récupérer le bien, il faut en rendre 75 %. */
 export const pledgeOf = (i: number): number => round((TILES[i]?.price ?? 0) * 0.6, 10);
 export const redeemOf = (i: number): number => round((TILES[i]?.price ?? 0) * 0.75, 10);

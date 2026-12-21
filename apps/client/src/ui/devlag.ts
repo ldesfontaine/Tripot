@@ -2,7 +2,7 @@ import { NO_LAG, type LagConfig } from "@tripot/shared";
 import { h } from "./dom.js";
 
 /*
- * Panneau de simulation réseau (dev uniquement, F2). La latence est appliquée dans chaque
+ * Panneau de simulation réseau (dev uniquement, F8). La latence est appliquée dans chaque
  * sens côté client : RTT ajouté ≈ 2 × latence. Réglages mémorisés dans localStorage.
  */
 
@@ -53,7 +53,7 @@ export function mountLagPanel(root: HTMLElement, apply: (lag: LagConfig) => void
   };
 
   panel.append(
-    h("h3", {}, "Simulation réseau (dev) · F2"),
+    h("h3", {}, "Simulation réseau (dev) · F8"),
     h(
       "div",
       { class: "lag-presets" },
@@ -69,7 +69,7 @@ export function mountLagPanel(root: HTMLElement, apply: (lag: LagConfig) => void
   info.textContent = `RTT ajouté ≈ ${2 * lag.latencyMs} ms`;
 
   window.addEventListener("keydown", (e) => {
-    if (e.key === "F2") {
+    if (e.key === "F8") {
       e.preventDefault();
       panel.hidden = !panel.hidden;
     }

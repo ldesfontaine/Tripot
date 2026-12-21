@@ -6,7 +6,6 @@ import { TheStickScreen } from "./thestick/screen.js";
 
 /*
  * Registre des écrans de jeu côté client. Ajouter un jeu = créer games/<id>/ et l'ajouter ici.
- * Un jeu sans écran affiche la scène d'attente.
  */
 
 export interface GameScreenDeps {
@@ -21,7 +20,7 @@ export interface GameScreen {
   destroy(): void;
 }
 
-export const GAME_SCREENS: Partial<Record<GameId, (deps: GameScreenDeps) => GameScreen>> = {
+export const GAME_SCREENS: Record<GameId, (deps: GameScreenDeps) => GameScreen> = {
   monoflop: (deps) => new MonoFlopScreen(deps),
   "jour-de-paie": (deps) => new JourDePaieScreen(deps),
   thestick: (deps) => new TheStickScreen(deps),

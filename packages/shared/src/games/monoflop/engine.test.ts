@@ -390,7 +390,7 @@ describe("enchères", () => {
     expect(fail(s, "b", { k: "bid", amount: 420 })).toBe("Mise minimale : 430 F.");
     s = play(s, "b", { k: "bid", amount: 430 }, { rng: () => 0, now: 18_000 });
     expect(nextDeadline(s)).toBe(26_000);
-    expect(fail(s, "c", { k: "bid", amount: 435 })).toMatch(/440/);
+    expect(fail(s, "c", { k: "bid", amount: 435 })).toMatch(/Mise minimale : 650/);
     expect(fail(s, "b", { k: "pass" })).toMatch(/meilleure offre/);
     const over = tick(s, { rng: () => 0, now: 26_000 })!;
     expect(over.state.tiles[T("Anse Vata")]!.owner).toBe("b");

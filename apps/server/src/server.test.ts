@@ -265,9 +265,12 @@ describe("serveur WebSocket", () => {
     g.send({ t: "admin.list", id: 1 });
     expect(await g.next("ack")).toMatchObject({ ok: false, code: "not_admin" });
     a.send({ t: "admin.list", id: 2 });
+    expect(await a.next("ack", (m) => m.id === 2)).toEqual({ t: "ack", id: 2, ok: true });
     const first = await a.next("admin");
     expect(first.data.rooms.some((r) => r.code === room!.code)).toBe(true);
     a.send({ t: "admin.kick", id: 3, code: room!.code, player: wg.playerId });
+    // Une action réussie est acquittée comme telle (et pas « réservé aux administrateurs »).
+    expect(await a.next("ack", (m) => m.id === 3)).toEqual({ t: "ack", id: 3, ok: true });
     expect(await g.next("error")).toEqual({ t: "error", code: "kicked" });
     const after = await a.next("admin", (m) => m.data.audit.some((e) => e.action === "admin.kick"));
     expect(after.data.audit[0]).toMatchObject({ action: "admin.kick", ok: true });

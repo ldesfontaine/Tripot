@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { makeDie } from "../games/common/three/dice.js";
 import { coinGeometry } from "../games/common/three/decks.js";
 import { PostFx } from "../games/common/three/postfx.js";
-import { assemble, box, paint, rod, turned } from "../games/common/three/shapes.js";
+import { assemble, box, paint, rod } from "../games/common/three/shapes.js";
 import { fbm, noise, normalTexture, pixelTexture, woodTextures } from "../games/common/three/textures.js";
 import { pawnGeometry as islandPawn } from "../games/monoflop/scene/pawns.js";
 import { pawnGeometry as homePawn } from "../games/jour-de-paie/scene/pawns.js";
@@ -108,8 +108,6 @@ export async function renderDen(host: HTMLElement): Promise<void> {
     const m = add(coin, gold, 2.5 + pile * 0.27 + noise(k, 1, 5) * 0.04, TOP + Math.floor(k / 3) * 0.036, 4.4 - (pile === 1 ? 0.3 : 0));
     m.scale.setScalar(0.95);
   }
-  const glass = add(turned([[0, 0], [0.26, 0], [0.3, 0.05], [0.32, 0.6], [0.3, 0.6], [0.27, 0.08], [0, 0.07]], 40), new THREE.MeshPhysicalMaterial({ color: 0xffd9a8, transparent: true, opacity: 0.35, roughness: 0.05, clearcoat: 1, side: THREE.DoubleSide }), 3.55, TOP, 4.3);
-  glass.castShadow = false;
 
   // Éclairage : la salle est sombre, une suspension éclaire le comptoir.
   scene.add(new THREE.HemisphereLight(0x9a86c0, 0x4a2a30, 1.1));

@@ -456,8 +456,8 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
         h("ol", { class: "ranking" }, ...p.rows.map(([name, score]) => h("li", {}, h("span", { class: "pname" }, name), h("span", { class: "score" }, score)))),
         h("p", { class: "muted small" }, p.how),
         this.deps.isHost()
-          ? h("button", { class: "btn primary", on: { click: () => this.deps.client.act({ t: "room.end" }) } }, "Retour au salon")
-          : h("p", { class: "muted" }, "L'hôte peut relancer une partie depuis le salon."),
+          ? h("button", { class: "btn primary", on: { click: () => this.deps.client.act({ t: "room.end" }) } }, "Retour à la salle")
+          : h("p", { class: "muted" }, "L'hôte peut relancer une partie depuis la salle."),
       ),
     );
   }

@@ -148,6 +148,7 @@ export class TheStickScreen implements GameScreen {
     this.renderEnd();
     if (location.search.includes("debug")) {
       (window as unknown as { __thestick: unknown }).__thestick = {
+        slot: () => this.meSlot,
         local: () => (this.net?.local ? { x: this.net.local.x, y: this.net.local.y, dmg: this.net.local.dmg } : null),
         server: () => {
           const q = this.latest?.fighters.find((f) => !f.local && f.slot === this.meSlot);
@@ -442,8 +443,8 @@ export class TheStickScreen implements GameScreen {
         h("h1", {}, title),
         list,
         this.deps.isHost()
-          ? h("button", { class: "btn primary", on: { click: () => this.deps.client.act({ t: "room.end" }) } }, "Retour au salon")
-          : h("p", { class: "muted" }, "L'hôte peut relancer une partie depuis le salon."),
+          ? h("button", { class: "btn primary", on: { click: () => this.deps.client.act({ t: "room.end" }) } }, "Retour à la salle")
+          : h("p", { class: "muted" }, "L'hôte peut relancer une partie depuis la salle."),
       ),
     );
     this.endBox.hidden = false;

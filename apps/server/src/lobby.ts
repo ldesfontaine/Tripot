@@ -282,7 +282,8 @@ export class Lobby {
     const r = (code: ErrorCode, msg?: string): Rejection => ({ code, ...(msg ? { msg } : {}) });
     const salonGuest = s.inviteId.startsWith("salon:");
     if (a.t.startsWith("admin.")) {
-      return this.opts.adminHandler?.(s, a as Extract<Action, { t: `admin.${string}` }>) ?? r("not_admin");
+      const handle = this.opts.adminHandler;
+      return handle ? handle(s, a as Extract<Action, { t: `admin.${string}` }>) : r("not_admin");
     }
     switch (a.t) {
       case "room.watch": {

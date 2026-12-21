@@ -19,6 +19,7 @@ import {
   TILES,
   TRIBE_MIN,
   TRIBE_SHARE,
+  bidStep,
   builtValue,
   isBuyable,
   levelCost,
@@ -227,7 +228,7 @@ export const netWorth = (s: Holdings, p: Pick<MPlayer, "id" | "cash">): number =
   }, p.cash);
 
 /** Prochaine mise acceptée pour une enchère en cours. */
-export const nextBid = (st: Extract<Stage, { k: "auction" }>): number => (st.bidder ? st.bid + 10 : minBid(st.tile));
+export const nextBid = (st: Extract<Stage, { k: "auction" }>): number => (st.bidder ? st.bid + bidStep(st.tile) : minBid(st.tile));
 
 // ---------------------------------------------------------------------------
 // Moteur

@@ -71,6 +71,8 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, l
     : createHttp(handler);
   http.headersTimeout = 10_000;
   http.requestTimeout = 15_000;
+  // Une page tire une douzaine de fichiers : large pour les joueurs, borné pour les curieux.
+  http.maxConnections = config.limits.maxConnections * 4;
 
   const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_MESSAGE_BYTES, perMessageDeflate: false });
   const conns = new Set<Conn>();

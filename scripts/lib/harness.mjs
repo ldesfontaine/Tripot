@@ -48,11 +48,22 @@ export async function withTripot(tag, run, { root = ".", env = {}, launch = {}, 
   seed?.(dataDir);
   const port = await freePort();
   const base = `http://127.0.0.1:${port}`;
-  const server = spawn(process.execPath, ["apps/server/dist/index.js"], {
-    cwd: resolve(root),
-    env: { ...process.env, TRIPOT_PORT: String(port), TRIPOT_DATA_DIR: dataDir, TRIPOT_PUBLIC_URL: base, ...env },
-    stdio: ["ignore", "pipe", "inherit"],
-  });
+  let server;
+  const boot = () => {
+    server = spawn(process.execPath, ["apps/server/dist/index.js"], {
+      cwd: resolve(root),
+      env: { ...process.env, TRIPOT_PORT: String(port), TRIPOT_DATA_DIR: dataDir, TRIPOT_PUBLIC_URL: base, ...env },
+      stdio: ["ignore", "pipe", "inherit"],
+    });
+  };
+  /** Arrête le serveur (il sauvegarde en sortant) et attend sa fin. */
+  const halt = () =>
+    new Promise((r) => {
+      if (server.exitCode !== null) return r();
+      server.once("exit", r);
+      server.kill();
+    });
+  boot();
   const errors = [];
   let browser;
   let code = 1;
@@ -81,23 +92,28 @@ export async function withTripot(tag, run, { root = ".", env = {}, launch = {}, 
       await page.goto(link.replace(`${base}/`, `${base}/${query ? `?${query}` : ""}`));
       await page.fill("input", name);
       await page.keyboard.press("Enter");
-      await page.locator("text=C'est parti").dispatchEvent("click");
+      await page.locator("button:has-text(\"C'est parti\")").dispatchEvent("click");
       return page;
     };
 
-    await run({ log, base, hostLink, join: join_, browser, errors, server });
+    /** Coupure franche : le serveur s'arrête, reste absent `ms`, puis repart sur les mêmes données. */
+    const restartServer = async (ms) => {
+      const known = errors.length;
+      await halt();
+      await new Promise((r) => setTimeout(r, ms));
+      boot();
+      // Pendant la coupure, le navigateur signale ses tentatives de connexion : c'est attendu.
+      await new Promise((r) => setTimeout(r, 3000));
+      errors.splice(known, errors.length, ...errors.slice(known).filter((e) => !/WebSocket connection/.test(e)));
+    };
+    await run({ log, base, hostLink, join: join_, browser, errors, restartServer, pid: () => server.pid });
     code = errors.length ? 1 : 0;
   } catch (e) {
     log("échec :", e);
   } finally {
     if (errors.length) log("erreurs navigateur :\n" + errors.join("\n"));
     await browser?.close();
-    // Le serveur sauvegarde à l'arrêt : on attend sa sortie avant de nettoyer.
-    await new Promise((r) => {
-      if (server.exitCode !== null) return r();
-      server.once("exit", r);
-      server.kill();
-    });
+    await halt();
     rmSync(dataDir, { recursive: true, force: true, maxRetries: 3 });
   }
   return code;
@@ -108,9 +124,9 @@ export const click = (page, sel, opts) => page.locator(sel, opts).first().dispat
 
 /** L'hôte crée une salle pour ce jeu et retourne le lien d'invitation. */
 export async function createRoom(host, game, roomName) {
-  await click(host, ".pick", { hasText: game });
+  await click(host, ".poster", { hasText: game });
   if (roomName) await host.fill('input[placeholder^="Nom de la salle"]', roomName);
-  await click(host, "text=Créer la salle");
+  await click(host, "button:has-text('Ouvrir une salle')");
   await host.waitForSelector(".salon-link");
   return host.inputValue(".salon-link");
 }
