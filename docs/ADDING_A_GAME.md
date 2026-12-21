@@ -1,0 +1,107 @@
+# Ajouter un jeu à Tripot
+
+Tripot est la plateforme hôte : invitations, salons, paramètres, réseau fiable, reconnexion,
+persistance, pause. Un jeu est un **module isolé** qui se branche dessus par une interface
+commune. Le cœur (`apps/server/src/lobby.ts`, `server.ts`, `protocol.ts`) ne connaît aucun jeu :
+**rien à y modifier**.
+
+## 1. Côté règles : `packages/shared/src/games/<id>/`
+
+Créer le dossier avec au minimum `definition.ts` :
+
+```ts
+import { z } from "zod";
+import { defineGame, type GameEngine } from "../types.js";
+
+const settings = z.strictObject({
+  maxPlayers: z.number().int().min(2).max(6).default(4), // obligatoire (le salon s'en sert)
+  // … paramètres de partie, tous avec une valeur par défaut
+});
+
+const engine: GameEngine<MonEtat, MonCoup, MonEvenement> = {
+  moveSchema,                 // zod strict de la forme des coups
+  create(players, settings, ctx) { … },          // état initial
+  apply(state, playerId, move, ctx) { … },       // { ok, state, events } | { ok: false, error }
+  view(state, playerId) { … },                   // ce que CE joueur a le droit de voir
+  tick(state, ctx) { … },                        // optionnel : échéances (chronos, enchères)
+  forfeit(state, playerId, ctx) { … },           // optionnel : un joueur quitte la partie
+  shiftTime(state, ms) { … },                    // optionnel : décaler les échéances après une pause
+  isOver(state) { … },
+};
+
+export const monJeu = defineGame({
+  meta: { id: "mon-jeu", name: "Mon Jeu", tagline: "…", minPlayers: 2, kind: "board" },
+  settings,
+  fields: [ /* descripteurs d'UI des paramètres : int / bool / enum, libellés en français */ ],
+  engine, // à omettre tant que le jeu n'est pas jouable (le salon affiche l'écran d'attente)
+});
+```
+
+Puis l'ajouter au registre, `packages/shared/src/games/registry.ts` :
+
+```ts
+export const GAME_DEFS = [cadastreGame, boutDuMoisGame, batonsRompusGame, monJeu] as const;
+```
+
+C'est tout côté serveur : le jeu apparaît dans le catalogue, ses paramètres dans le salon
+(validés par son schéma), ses coups passent par `game.move` (validés par `moveSchema` puis
+`apply`), ses états sont sauvegardés sur disque et restaurés après redémarrage, la pause et
+l'abandon fonctionnent.
+
+### Règles du moteur (non négociables)
+
+- **Pur** : pas d'E/S, pas d'horloge (utiliser `ctx.now`), pas de `Math.random` (utiliser
+  `ctx.rng`, branché sur `crypto.randomInt` côté serveur).
+- **Immuable** : ne jamais modifier l'état reçu ; cloner (`structuredClone`) puis retourner le nouveau.
+- **Autoritaire** : `apply` vérifie tout (tour, phase, argent, propriété…) et renvoie une erreur
+  lisible en français sinon. Le client n'est jamais cru.
+- **Sérialisable** : l'état doit passer par `JSON.stringify` (persistance disque).
+- **Secret** : `view(state, playerId)` retire ce que ce joueur ne doit pas voir (main, pioche…).
+- **Événements** : décrire ce qui s'est passé (`dés`, `déplacement`, `paiement`…) pour que le
+  client l'anime. Ils doivent eux aussi ne rien révéler de secret.
+
+### Tests attendus
+
+À côté du moteur (`engine.test.ts`) : un test par règle, et une boucle de parties aléatoires
+complètes (graine fixe) qui vérifie les invariants du jeu à chaque coup. Voir
+`games/cadastre/engine.test.ts`.
+
+## 2. Côté écran : `apps/client/src/games/<id>/`
+
+Une classe qui implémente `GameScreen` (`apps/client/src/games/registry.ts`) :
+
+```ts
+export class MonJeuScreen implements GameScreen {
+  readonly el: HTMLElement;
+  constructor(deps: GameScreenDeps) {
+    // deps.client.onGame((view, events) => …) : nouvel état + événements à animer
+    // deps.client.act({ t: "game.move", move: { … } }) : jouer un coup (fiable, idempotent)
+    // deps.client.state.playerId / room : qui je suis, qui est là
+  }
+  update(state: ClientState): void { … } // appelé à chaque changement (ping, présence, actions en attente)
+  destroy(): void { … }
+}
+```
+
+Puis l'enregistrer :
+
+```ts
+export const GAME_SCREENS = { cadastre: …, "mon-jeu": (deps) => new MonJeuScreen(deps) };
+```
+
+Fournis gratuitement par la plateforme : lobby, paramètres, lien d'invitation, pause (bouton
+hôte + voile), ping, reconnexion, toasts d'erreur (`ack.msg` du moteur), bouton son.
+
+Conseils : rejouer les événements en animation puis se caler sur l'état reçu ; animer tout de
+suite l'action locale (optimiste) pour masquer la latence ; aucun `innerHTML` (CSP stricte) ;
+palette prune, sans vert ni teal ; noms, textes et visuels 100 % originaux.
+
+## 3. Temps réel
+
+Pour un jeu temps réel (`kind: "realtime"`), le canal JSON ci-dessus sert au lobby et aux
+événements rares ; la simulation passe par le canal binaire (`packages/shared/src/binary.ts`)
+décrit dans `ARCHITECTURE.md` §6. L'interface sera étendue au jalon de Bâtons Rompus.
+
+## 4. Version
+
+Nouveau jeu = version **MINOR** (0.x.0). Correctif = PATCH. Pas de saut de version.

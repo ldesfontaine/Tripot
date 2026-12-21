@@ -1,18 +1,18 @@
 # Tripot — Architecture
 
 Plateforme privée de jeux multijoueur temps réel, sur invitation, jouée sur PC par des joueurs
-répartis dans le monde (RTT 150-300 ms, gigue, pertes). Version 0.1.0 = socle (phase 1).
+répartis dans le monde (RTT 150-300 ms, gigue, pertes). Version 0.2.0 = socle + Cadastre jouable.
 
 ## 1. Les jeux (noms et contenus 100 % originaux)
 
 | Id | Nom | Genre (mécanique reprise) | Type |
 |---|---|---|---|
-| `cadastre` | **Cadastre** | Trading de propriétés sur plateau circulaire : achat de parcelles, loyers, quartiers (groupes), construction, hypothèques, enchères, échanges, « fourrière » (prison), cartes « Arrêté municipal » / « Rumeur ». | Plateau, tour par tour |
+| `cadastre` | **Cadastre** | Trading de propriétés sur plateau circulaire, dans la ville absurde de Bourg-les-Bizarres : achat de rues, loyers, quartiers, cabanes et tours, hypothèques, enchères, échanges, Fourrière, cartes « Rumeur » / « Arrêté municipal ». | Plateau, tour par tour |
 | `bout-du-mois` | **Bout du Mois** | Plateau calendrier d'un mois : paie en fin de mois, factures, courrier, événements, achats/revente, paris, tirage du dimanche. | Plateau, tour par tour |
 | `batons-rompus` | **Bâtons Rompus** | Brawler de bonshommes bâtons, ragdoll légère, coups, projections, bonus aléatoires. | Temps réel |
 
 Aucun nom, texte de carte, nom de case, logo ou charte d'un jeu commercial. Monnaie fictive : `¤`.
-Noms de cases/cartes à écrire dans les jalons concernés, avec une relecture IP dédiée.
+Les prix et loyers de Cadastre sont calculés par formule (`board.ts`), pas recopiés d'une table existante.
 
 ## 2. Stack
 
@@ -33,7 +33,8 @@ Pas de base de données en phase 1 : salons en mémoire, invitations dans `data/
 ```
 packages/shared/src/
   protocol.ts   schémas zod des messages client, types des messages serveur, codes d'erreur
-  games.ts      catalogue des jeux, schémas des paramètres de partie + descripteurs d'UI
+  games/        un dossier par jeu (definition.ts : méta, paramètres, moteur) + registry.ts + types.ts
+  games.ts      façade du registre (catalogue, paramètres par défaut, validation)
   binary.ts     codec binaire (ByteWriter/Reader, varuint, quantification) + paquet d'input
   lag.ts        simulateur de réseau dégradé (latence, gigue, perte → retransmission)
   names.ts      pseudo et code de salon
@@ -44,10 +45,68 @@ apps/server/src/
   http.ts       fichiers statiques sûrs + en-têtes de sécurité (CSP…)
   config.ts     configuration par variables d'environnement (voir .env.example)
 apps/client/src/
+  games/        un dossier par jeu (écran) + registry.ts
   net/client.ts reconnexion, outbox fiable, ping/gigue, lag simulé
   ui/app.ts     écrans (invitation, pseudo, accueil, salon, partie) ; ui/devlag.ts (F2)
   demo/scene.ts scène PixiJS de démonstration
 ```
+
+## 3 ter. Jeux = modules isolés
+
+Interface commune `GameEngine` (créer, appliquer un coup, vue par joueur, échéances, abandon,
+décalage après pause, fin) + `GameDefinition` (méta, schéma de paramètres, descripteurs d'UI).
+Registre serveur `packages/shared/src/games/registry.ts`, registre client
+`apps/client/src/games/registry.ts`. Le cœur manipule l'état de partie comme une boîte noire.
+Marche à suivre : [`ADDING_A_GAME.md`](ADDING_A_GAME.md).
+
+## 3 bis. Cadastre (0.2.0)
+
+**Thème** : Bourg-les-Bizarres, ville administrée par des pigeons. 22 rues en 8 quartiers
+(« Impasse des Chaussettes Orphelines », « Quai des Licornes Fiscales »…), 4 téléphériques,
+2 usines (« Usine à Brouillard », « Centrale à Ronronnement »), départ = Hôtel de Ville,
+prison = Fourrière, case libre = Square des Pigeons, « Rafle des Pigeons » envoie en Fourrière.
+Bâtiments : 1 à 4 **cabanes**, puis une **tour**. 15 cartes Rumeur + 15 Arrêtés municipaux, textes originaux.
+
+**Moteur** (`packages/shared/src/cadastre/engine.ts`) : fonctions pures `createGame`, `applyMove`,
+`tick` (échéances), `forfeit` (abandon). L'état est cloné, jamais modifié en place ; le hasard
+(dés, ordre de jeu, mélange des paquets) vient de `ctx.rng` = `crypto.randomInt` côté serveur.
+Les coups sont validés deux fois : forme (zod `CadastreMoveSchema`) puis légalité (moteur).
+
+**Règles couvertes** : ordre tiré au sort ; doubles (rejouer, 3 doubles = Fourrière) ; prime au
+passage du départ ; achat ou refus → enchère ouverte (10 s, +6 s à chaque offre, retrait possible
+sauf pour le meilleur enchérisseur) ; loyers (rue nue ×2 si quartier complet, cabanes/tour,
+téléphériques 1-4, usines × dés) ; construction sur quartier complet sans hypothèque, équilibrée
+(réglable), réserve limitée (32 cabanes, 12 tours) ; revente à moitié prix ; hypothèque (½ prix),
+levée à +10 % ; Fourrière (double, amende 60 ¤, bon de sortie, amende forcée au 3e essai, loyers
+toujours perçus) ; cartes (déplacements avec prime, recul, téléphérique le plus proche à loyer
+double, usine à 12 × un nouveau lancer, réparations, payer/recevoir de chaque joueur, bon de sortie
+gardé hors du paquet) ; taxes ; cagnotte du Square (option) ; dettes (vendre/hypothéquer/échanger
+pour payer, sinon faillite : tout au créancier, ou retour à la banque) ; échanges libres (argent,
+biens, bons ; 10 % d'intérêts sur les biens hypothéqués reçus ; refusés si bâtiments dans le
+quartier) ; fin par dernier survivant, limite de tours ou de temps (classement à la fortune).
+
+**Ambiance** : la partie du dimanche après-midi qui dure des heures. Plateau « carton » crème
+sur table prune, piles de cartes posées de travers, pions à l'ancienne, billets qui volent, dés
+qui roulent et rebondissent, cabanes en forme de maison. Partie longue confortable : sauvegarde
+continue, reprise après coupure ou redémarrage (la partie revient en pause), pause par l'hôte,
+journal des actions, échanges à tout moment.
+
+**Simplifications assumées** : « chaque joueur vous offre X » prend ce que le joueur a, sans
+le mettre en faillite hors de son tour ; une faillite envers plusieurs créanciers va à la banque ;
+quitter une partie en cours = faillite envers la banque.
+
+**Paramètres** (salon) : règles classiques par défaut — joueurs max (2-6), argent de départ,
+prime de l'Hôtel de Ville, enchères, construction équilibrée, loyers perçus en Fourrière,
+limite de tours, limite de temps. Règles maison en option : cagnotte du Square (taxes et
+amendes), prime doublée en s'arrêtant pile sur l'Hôtel de Ville, pas de loyer en Fourrière.
+
+**Client** : plateau PixiJS (`apps/client/src/cadastre/board.ts`) et panneaux DOM (`screen.ts`).
+Chaque message serveur = état + événements ; le client rejoue les événements en animation
+(dés qui roulent, pion qui saute case par case, pièces qui volent du payeur au receveur,
+cabanes qui poussent, carte qui se retourne, montants flottants) puis se cale sur l'état. Le
+lancer est optimiste (les dés tournent dès le clic). En retard (rafale, reconnexion), la file
+accélère pour rattraper. Sons courts synthétisés (WebAudio, aucun fichier), bouton « son » / touche M.
+Raccourcis : Espace/Entrée = action principale, Échap = fermer.
 
 ## 4. Protocole réseau
 
@@ -62,14 +121,18 @@ Client → serveur :
 
 | `t` | Champs | Rôle |
 |---|---|---|
-| `hello` | `v`, `invite`, `name`, `resume?` | Authentification (1er message obligatoire, < 5 s). |
+| `hello` | `v`, `invite?`, `salon?`, `name`, `resume?` | Authentification (1er message obligatoire, < 5 s) : invitation personnelle et/ou lien de salon. |
 | `ping` | `n` | Mesure du RTT. |
 | `room.create` | `id`, `game` | Créer un salon (le créateur est hôte). |
 | `room.join` | `id`, `code` | Rejoindre par code. |
 | `room.leave` / `room.ready` / `room.game` / `room.settings` / `room.start` / `room.end` | `id`, … | Gestion du salon (hôte pour jeu, réglages, lancement). |
+| `room.pause` | `id`, `paused` | Pause / reprise (hôte) : coups refusés et échéances gelées pendant la pause. |
+| `game.move` | `id`, `move` | Coup de jeu (Cadastre : `roll`, `buy`, `decline`, `bid`, `pass`, `end`, `jailPay`, `jailCard`, `build`, `sell`, `mortgage`, `unmortgage`, `pay`, `bankrupt`, `propose`, `accept`, `reject`, `cancel`). |
 
 Serveur → client : `welcome` (playerId, jeton de reprise, `lastAck`), `ack {id, ok, code?}`,
-`room` (état complet du salon, avec `rev` monotone), `pong`, `error`, `bye` + code de fermeture 4001-4007.
+`room` (état complet du salon, avec `rev` monotone et le jeton du lien de salon), `game {seq, state, events}`
+(état de partie sans l'ordre des paquets + événements à animer), `pong`, `error`, `bye` + code de fermeture 4001-4007.
+`ack` porte aussi un message lisible (`msg`) quand le moteur refuse un coup.
 
 ### Fiabilité « aucune action perdue »
 
@@ -84,6 +147,12 @@ ignore un état plus ancien que celui affiché. Pas de delta côté plateau : pl
 
 ## 5. Modèle d'état
 
+- **Persistance** : salons, sessions et parties en cours sont sauvegardés dans `data/state.json`
+  (0600, écriture atomique, au plus une fois par seconde et à l'arrêt). Au redémarrage, tout est
+  restauré (les parties reviennent en pause, l'hôte relance) ; chaque joueur reprend sa place
+  via son jeton de reprise (seul son haché est stocké).
+  En partie, la place d'un absent est gardée indéfiniment ; un salon dont tous les joueurs sont
+  absents depuis 12 h est supprimé.
 - **Serveur seul source de vérité.** Le client envoie des *intentions* (`room.ready`, plus tard `cadastre.buy`…), jamais des résultats.
 - Hasard (dés, cartes, bonus) tiré côté serveur avec `crypto` ; les tirages ne sont révélés qu'au moment où ils deviennent publics.
 - Chaque jeu = une **machine à états pure** `(state, action, rng) → state' + events` dans `packages/shared` ou `apps/server/games/<jeu>`, testable sans réseau. Le serveur ne diffuse que la vue autorisée par joueur (ex. cartes en main).
@@ -106,7 +175,7 @@ Cible : jouable et juste à 300 ms de RTT avec 2 % de perte.
 
 | Menace | Mesure (en place) |
 |---|---|
-| Accès non invité | Invitation = jeton 256 bits CSPRNG, transmis dans le fragment d'URL (`#invite=`, jamais envoyé au serveur HTTP ni dans un Referer), stocké en `localStorage`, envoyé dans `hello`. Serveur : SHA-256 seulement, comparaison à temps constant. Révocation à chaud (`pnpm invite revoke <id>`) qui coupe les sessions actives. |
+| Accès non invité | **Un lien d'invitation par salon** (`#salon=…`, jeton 192 bits) : il ouvre ce salon et rien d'autre (pas de création de salon), et meurt avec le salon. L'hôte a une invitation personnelle : jeton 256 bits CSPRNG, transmis dans le fragment d'URL (`#invite=`, jamais envoyé au serveur HTTP ni dans un Referer), stocké en `localStorage`, envoyé dans `hello`. Serveur : SHA-256 seulement, comparaison à temps constant. Révocation à chaud (`pnpm invite revoke <id>`) qui coupe les sessions actives. |
 | Brute-force | 10 échecs d'auth / 10 min / IP → refus dès l'upgrade (429). |
 | Vol de session | Jeton de reprise distinct, lié à l'invitation d'origine ; une reprise ailleurs ferme l'ancienne connexion. |
 | Cross-site WebSocket hijacking | Vérification stricte de l'en-tête `Origin` (même hôte, ou liste `TRIPOT_ALLOWED_ORIGINS`). |
@@ -128,20 +197,31 @@ Configuration complète : `.env.example`.
 
 ## 9. Jalons (1 jalon = 1 jeu jouable)
 
+SemVer strict, en 0.x tant que ce n'est pas stable : PATCH (0.2.1) pour un correctif, MINOR
+(0.3.0) pour un nouveau jeu ou une nouvelle fonctionnalité, 1.0.0 quand la plateforme et les
+trois jeux sont stables. Pas de saut de version.
+
 | Version | Contenu | Critère de sortie |
 |---|---|---|
 | **0.1.0** (fait) | Socle : invitations, lobby, paramètres, WebSocket autoritaire fiable, reconnexion, ping, lag simulé, scène PixiJS 60 fps, tests. | Deux PC créent/rejoignent un salon et lancent une partie à 300 ms simulés sans action perdue. |
-| **0.2.0** | **Cadastre** : moteur de règles pur (plateau 40 cases original, quartiers, loyers, construction équilibrée, hypothèques, enchères, échanges, fourrière, cartes), règles maison, fin de partie (faillite, limite tours/temps), UI plateau animée (dés, pion, transactions), spectateur/reprise. | Partie complète à 4 en ligne, tests du moteur ≥ 90 % des règles. |
+| **0.2.0** (fait) | **Cadastre** : moteur de règles pur, plateau « carton » animé, règles classiques + règles maison, lien d'invitation par salon, persistance et reprise après redémarrage, pause, journal, sons ; jeux en modules isolés (registre). | 47 tests de règles + 40 parties aléatoires sous invariants ; parcours headless à 3 joueurs jusqu'à la faillite (`pnpm e2e`). |
 | **0.3.0** | **Bâtons Rompus** : sim 60 Hz, ragdoll légère (verlet), coups/projections, bonus, 3 arènes, canal binaire, snapshots delta, prédiction/réconciliation/interpolation, rewind. | 8 joueurs à 300 ms ± 40 ms et 2 % de perte, sans téléportation visible. |
 | **0.4.0** | **Bout du Mois** : moteur (calendrier, courrier, factures, paris, tirage), réutilise l'UI plateau de Cadastre. | Partie de 3 mois complète en ligne. |
 | **0.5.0** | Polish : sons, écrans de fin, stats, reprise après redémarrage serveur (snapshot disque), tests de charge. | — |
 
 Bâtons Rompus passe avant Bout du Mois : c'est le plus risqué techniquement (netcode), on le dérisque tôt.
 
-## 10. Questions ouvertes
+## 10. Décisions prises et questions ouvertes
 
-1. Nombre max de joueurs simultanés attendus (dimensionne les limites et le tick) ?
-2. Persistance : faut-il survivre à un redémarrage serveur en pleine partie (sauvegarde disque) dès 0.2.0 ?
-3. Invitations : une par personne (révocable individuellement, choix actuel) ou un lien commun ?
-4. Thème visuel de Cadastre (ville rétro-futuriste ? village absurde ?) et de Bout du Mois, pour écrire cases et cartes originales.
-5. Sons/musique : générés/originaux à produire, ou on s'en passe au début ?
+Décidé (0.2.0, modifiable) : 2 à 6 joueurs ; persistance disque des parties ; un lien
+d'invitation par salon ; thème décalé « Bourg-les-Bizarres » ; sons courts optionnels.
+
+Ouvert :
+1. Joueur absent pendant son tour : la partie l'attend. Faut-il un délai (ex. 2 min) puis un tour automatique, ou un vote d'exclusion ?
+2. Régénérer le lien d'un salon (s'il a fuité) : utile ?
+3. Thème de Bout du Mois.
+
+## 11. Tests
+
+- `pnpm test` : protocole, codec, lag, lobby (dont parties et persistance), serveur WebSocket de bout en bout (salon par lien, redémarrage avec reprise), règles de Cadastre (47 cas + 40 parties aléatoires complètes avec invariants : argent ≥ 0, réserve de bâtiments conservée, cartes conservées, pas de bâtiment hypothéqué, rien à un joueur en faillite).
+- `pnpm e2e` (après `pnpm build`) : Chromium headless, 3 joueurs (hôte + 2 invités par lien de salon), partie courte jusqu'à au moins une faillite ; captures dans `e2e-out/`. `CHROMIUM_PATH` pour choisir le navigateur.

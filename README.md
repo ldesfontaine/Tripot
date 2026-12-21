@@ -1,7 +1,7 @@
 # Tripot
 
 Plateforme privée de jeux multijoueur temps réel, sur invitation, **PC uniquement**.
-Trois jeux originaux prévus : **Cadastre** (immobilier), **Bout du Mois** (calendrier), **Bâtons Rompus** (baston de bonshommes bâtons).
+Trois jeux originaux : **Cadastre** (immobilier, jouable depuis 0.2.0), **Bout du Mois** (calendrier) et **Bâtons Rompus** (baston de bonshommes bâtons) à venir.
 
 Architecture, protocole, sécurité et jalons : [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
@@ -18,13 +18,19 @@ pnpm test         # tests unitaires et d'intégration (Vitest)
 pnpm typecheck
 pnpm build        # client (apps/client/dist) + serveur (apps/server/dist)
 pnpm start        # serveur de prod : sert le client et le WebSocket sur 127.0.0.1:8787
-pnpm invite create Bob   # crée un lien d'invitation (affiché une seule fois)
+pnpm e2e          # parcours headless à 3 joueurs jusqu'à une faillite (après build)
+pnpm invite create Bob   # crée une invitation personnelle d'hôte (affichée une seule fois)
 pnpm invite list
 pnpm invite revoke <id>  # coupe immédiatement ses sessions
 ```
 
 Au premier démarrage, s'il n'existe aucune invitation, le serveur en crée une (« hôte ») et
-affiche son lien dans la console. Ouvre-le, choisis un pseudo, c'est parti.
+affiche son lien dans la console. Ouvre-le, choisis un pseudo, crée un salon : le salon fournit
+son propre **lien d'invitation** à envoyer aux autres joueurs (ils arrivent directement dedans).
+Les parties en cours survivent à un redémarrage du serveur (`data/state.json`) et reviennent en
+pause ; l'hôte peut aussi mettre en pause à tout moment.
+
+Ajouter un jeu : [`docs/ADDING_A_GAME.md`](docs/ADDING_A_GAME.md).
 
 En dev : **F2** ouvre le simulateur de réseau (latence, gigue, perte) ; le ping est affiché en haut à droite.
 
