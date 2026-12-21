@@ -24,9 +24,10 @@ float viewDepth(vec2 uv) {
 const AO_FRAG = /* glsl */ `
 varying vec2 vUv;
 uniform vec2 size;
-uniform vec2 tanFov;
+/** Projection : (échelle x, échelle y, décalage x, décalage y) ; le plateau peut être décentré. */
+uniform vec4 proj;
 ${DEPTH}
-vec3 viewPos(vec2 uv) { float d = viewDepth(uv); return vec3((uv * 2.0 - 1.0) * tanFov * d, -d); }
+vec3 viewPos(vec2 uv) { float d = viewDepth(uv); return vec3((uv * 2.0 - 1.0 + proj.zw) / proj.xy * d, -d); }
 float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
 void main() {
   vec3 p = viewPos(vUv);
@@ -39,7 +40,7 @@ void main() {
   vec3 d = p - viewPos(vUv - vec2(0.0, px.y));
   vec3 n = normalize(cross(abs(r.z) < abs(l.z) ? r : l, abs(u.z) < abs(d.z) ? u : d));
   float radius = 0.55;
-  float screenR = radius / (-p.z * tanFov.y) * 0.5;
+  float screenR = radius * proj.y / -p.z * 0.5;
   float spin = ign(gl_FragCoord.xy) * 6.2831853;
   float occ = 0.0;
   const int N = 14;
@@ -176,7 +177,7 @@ export class PostFx {
       new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader, uniforms, depthTest: false, depthWrite: false, toneMapped: false });
     const depthU = (): Uniforms => ({ tDepth: { value: depth }, near: { value: 0.1 }, far: { value: 100 } });
     this.mats = {
-      ao: mat(AO_FRAG, { ...depthU(), size: { value: new THREE.Vector2() }, tanFov: { value: new THREE.Vector2() } }),
+      ao: mat(AO_FRAG, { ...depthU(), size: { value: new THREE.Vector2() }, proj: { value: new THREE.Vector4() } }),
       aoBlur: mat(AO_BLUR_FRAG, { ...depthU(), tAo: { value: this.ao.texture }, size: { value: new THREE.Vector2() } }),
       bloom: mat(BLOOM_FRAG, { tColor: { value: null }, dir: { value: new THREE.Vector2() }, threshold: { value: 1 } }),
       final: mat(FINAL_FRAG, {
@@ -225,8 +226,8 @@ export class PostFx {
       m.uniforms.near!.value = camera.near;
       m.uniforms.far!.value = camera.far;
     }
-    const tan = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
-    this.mats.ao.uniforms.tanFov!.value.set(tan * camera.aspect, tan);
+    const e = camera.projectionMatrix.elements;
+    this.mats.ao.uniforms.proj!.value.set(e[0], e[5], e[8], e[9]);
     this.pass(this.mats.ao, this.ao);
     this.pass(this.mats.aoBlur, this.aoBlur);
     const b = this.mats.bloom.uniforms;

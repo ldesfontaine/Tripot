@@ -3,7 +3,7 @@ import { clamp01, lerp } from "./ease.js";
 
 /*
  * Textures procédurales : aucun fichier image. Un bruit de valeur (pavable) sert de base au bois,
- * à l'étoffe de la table et aux rides de l'eau ; tout est calculé une fois au chargement.
+ * aux planches de la table et aux rides de l'eau ; tout est calculé une fois au chargement.
  */
 
 function hash(x: number, y: number, seed: number): number {
@@ -119,14 +119,6 @@ export function woodTextures(dark: number, light: number): { map: THREE.CanvasTe
     out[0] = out[1] = out[2] = 150 + fbm(u * 6, v * 60, 3, 5, 6) * 105;
   });
   return { map, roughnessMap };
-}
-
-/** Étoffe épaisse de la table : trame croisée et bouloches. */
-export function clothNormal(): THREE.CanvasTexture {
-  return normalTexture(256, 2.2, (u, v) => {
-    const weave = Math.sin(u * Math.PI * 2 * 48) * Math.sin(v * Math.PI * 2 * 48);
-    return weave * 0.35 + fbm(u * 24, v * 24, 3, 3, 24) * 0.9;
-  });
 }
 
 /** Rides de l'eau, douces et pavables. */

@@ -123,8 +123,13 @@ export class CameraRig {
     cam.lookAt(t);
   }
 
-  /** Plus petite distance qui garde tous les points dans le cadre (marge comprise). */
-  fit(points: THREE.Vector3[], shot: Omit<Shot, "dist">, margin = 0.95): number {
+  /** La caméra est-elle (presque) arrivée ? Sert à ralentir le rendu d'une scène immobile. */
+  get settled(): boolean {
+    return Object.values(this.s).every((d) => Math.abs(d.v) < 0.02);
+  }
+
+  /** Plus petite distance qui garde tous les points dans le cadre, hors de la bande de droite `inset`. */
+  fit(points: THREE.Vector3[], shot: Omit<Shot, "dist">, inset = 0, margin = 0.965): number {
     const cam = this.camera.clone();
     let lo = 4;
     let hi = 80;
@@ -135,7 +140,7 @@ export class CameraRig {
       cam.updateMatrixWorld();
       const ok = points.every((p) => {
         v.copy(p).project(cam);
-        return Math.abs(v.x) < margin && Math.abs(v.y) < margin;
+        return v.x > -margin && v.x < margin - inset * 2 && Math.abs(v.y) < margin;
       });
       if (ok) hi = mid;
       else lo = mid;

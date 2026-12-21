@@ -6,7 +6,7 @@ export * from "./binary.js";
 export * from "./lag.js";
 export * as MonoFlop from "./games/monoflop/index.js";
 export {
-  BAIL, CAMP, CURRENCY, LEVEL_NAMES, MAX_LEVEL, PAROLE, REGIONS, SIZE, TILES,
+  BAIL, CAFAT_MIN, CAFAT_PER_TILE, CAMP, CURRENCY, DOUBLE_BONUS, FINE, LEVEL_NAMES, MAX_LEVEL, PAROLE, REGIONS, RUAMM, SIZE, SUGAR_TAX, TILES, TRIBE_MIN, TRIBE_SHARE,
   builtValue, levelCost, minBid, pledgeOf, redeemOf, regionTiles, resaleOf,
   CARDS, DECK_NAMES, VOUCHER_NAMES,
   buildRefusal, netWorth, nextBid, ownedBy, ownsRegion, rentFor,

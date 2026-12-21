@@ -1,15 +1,26 @@
-/** Préférences locales d'affichage des jeux de plateau (par navigateur). */
+/* Préférences locales d'affichage des jeux de plateau (par navigateur). */
 
-export type AnimSpeed = "lente" | "normale" | "rapide";
-export const ANIM_SPEEDS: Record<AnimSpeed, number> = { lente: 0.7, normale: 1, rapide: 1.8 };
-const KEY = "tripot.monoflop.anim";
+function choice<T extends string>(key: string, values: readonly T[], fallback: T): { get: () => T; set: (v: T) => void } {
+  return {
+    get: () => {
+      const v = localStorage.getItem(key) as T | null;
+      return v && values.includes(v) ? v : fallback;
+    },
+    set: (v) => localStorage.setItem(key, v),
+  };
+}
 
+export const SPEEDS = { lente: 0.7, normale: 1, rapide: 1.8 } as const;
+export type AnimSpeed = keyof typeof SPEEDS;
 /** Lente par défaut : on savoure les dés et les déplacements. */
-export function animationSpeed(): AnimSpeed {
-  const v = localStorage.getItem(KEY);
-  return v === "normale" || v === "rapide" ? v : "lente";
-}
+export const speedPref = choice<AnimSpeed>("tripot.anim", ["lente", "normale", "rapide"], "lente");
 
-export function setAnimationSpeed(v: AnimSpeed): void {
-  localStorage.setItem(KEY, v);
-}
+export type Quality = "auto" | "haute" | "moyenne" | "basse";
+/** Auto : on part du plus beau et on descend d'un cran si la machine ne suit pas. */
+export const qualityPref = choice<Quality>("tripot.qualite", ["auto", "haute", "moyenne", "basse"], "auto");
+
+export type CameraMode = "cinéma" | "fixe";
+export const cameraPref = choice<CameraMode>("tripot.camera", ["cinéma", "fixe"], "cinéma");
+
+/** Parcours de test (?fast) : animations instantanées, rendu minimal. */
+export const FAST = location.search.includes("fast");

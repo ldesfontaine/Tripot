@@ -1,6 +1,5 @@
 import type { GameId } from "@tripot/shared";
 import type { ClientState, GameClient } from "../net/client.js";
-import { JourDePaieScreen } from "./jour-de-paie/screen.js";
 import { MonoFlopScreen } from "./monoflop/screen.js";
 import { TheStickScreen } from "./thestick/screen.js";
 
@@ -23,6 +22,5 @@ export interface GameScreen {
 
 export const GAME_SCREENS: Partial<Record<GameId, (deps: GameScreenDeps) => GameScreen>> = {
   monoflop: (deps) => new MonoFlopScreen(deps),
-  "jour-de-paie": (deps) => new JourDePaieScreen(deps),
   thestick: (deps) => new TheStickScreen(deps),
 };

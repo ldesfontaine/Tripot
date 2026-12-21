@@ -1,0 +1,469 @@
+import type { ClientState } from "../../net/client.js";
+import { sfx } from "../../sound.js";
+import { clear, dot, h } from "../../ui/dom.js";
+import { modal, segmented } from "../../ui/kit.js";
+import type { GameScreen, GameScreenDeps } from "../registry.js";
+import { FAST, SPEEDS, cameraPref, qualityPref, speedPref } from "./prefs.js";
+import type { Stage3D } from "./three/stage3d.js";
+
+/*
+ * Écran commun aux jeux de plateau. Le serveur envoie (vue, événements) : on rejoue les événements
+ * en animation, dans l'ordre, puis on se cale sur la vue. Le plateau 3D occupe toute la surface, les
+ * panneaux flottent à droite. Un jeu n'apporte que son plateau, ses actions et ses textes.
+ */
+
+interface BasePlayer {
+  id: string;
+  name: string;
+  color: number;
+  cash: number;
+}
+
+export interface BoardView<E> {
+  players: BasePlayer[];
+  turn: number;
+  log: E[];
+  ended: { winner: string | null; ranking: string[] } | null;
+}
+
+/** Ce que l'écran attend d'un plateau 3D. */
+export interface BoardStage<V> extends Stage3D {
+  sync(view: V): void;
+  /** Portrait du pion d'un joueur, dessiné une fois. */
+  portrait(pid: string): HTMLCanvasElement | null;
+}
+
+export interface Tag {
+  text: string;
+  warn?: boolean;
+  title?: string;
+}
+
+interface Seat {
+  li: HTMLElement;
+  face: HTMLElement;
+  tags: HTMLElement;
+  cash: HTMLElement;
+  worth: HTMLElement;
+  body: HTMLElement;
+  key: string;
+}
+
+/** Lignes de journal gardées à l'écran. */
+const LOG_LINES = 120;
+/** Au-delà, on ne rejoue plus : on saute à l'état courant (retour d'un long sommeil). */
+const MAX_LAG = 12;
+const SIDE_WIDTH = 372;
+
+export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: string }, B extends BoardStage<V>> implements GameScreen {
+  readonly el: HTMLElement;
+  protected board: B | null = null;
+  protected view: V | null = null;
+  protected busy = false;
+  private destroyed = false;
+  private queue: { view: V; events: E[] }[] = [];
+  private readonly cashShown = new Map<string, number>();
+  private readonly seats = new Map<string, Seat>();
+  private readonly cleanups: (() => void)[] = [];
+  private roomKey = "";
+  private closeModal: (() => void) | null = null;
+  private endShown = false;
+
+  protected readonly stageBox = h("div", { class: "table-stage" });
+  private readonly turnBox = h("div", { class: "turn-title" });
+  private readonly hintBox = h("p", { class: "turn-hint" });
+  /** Compte à rebours (absence, enchère) : seul ce texte change à chaque seconde. */
+  private readonly clockBox = h("p", { class: "turn-clock", attrs: { hidden: true } });
+  protected readonly actions = h("div", { class: "actions" });
+  private readonly seatList = h("ul", { class: "seats" });
+  protected readonly extra = h("div", { class: "side-extra" });
+  private readonly logBox = h("ol", { class: "journal" });
+  private readonly cardBox = h("div", { class: "drawn-card", attrs: { hidden: true } });
+  private readonly tip = h("div", { class: "board-tip", attrs: { hidden: true, role: "tooltip" } });
+  protected readonly overlay = h("div", { class: "table-overlay" });
+  private readonly endBox = h("div", { class: "podium", attrs: { hidden: true } });
+
+  protected constructor(protected readonly deps: GameScreenDeps) {
+    const tool = (label: string, run: () => void, cls = "") => h("button", { class: `tool ${cls}`, on: { click: run } }, label);
+    this.el = h(
+      "section",
+      { class: "table" },
+      this.stageBox,
+      this.overlay,
+      this.cardBox,
+      this.tip,
+      h(
+        "aside",
+        { class: "side" },
+        h("div", { class: "toolbar" }, tool("Règles", () => this.showRules()), tool("Affichage", () => this.showDisplay()), tool("Quitter", () => this.confirmQuit(), "quit")),
+        h("div", { class: "panel turn" }, this.turnBox, this.hintBox, this.clockBox, this.actions),
+        this.extra,
+        h("div", { class: "panel" }, this.seatList),
+        h("div", { class: "panel journal-panel" }, h("h3", {}, "Journal"), this.logBox),
+      ),
+      this.endBox,
+    );
+    this.cleanups.push(deps.client.onGame((v, ev) => this.enqueue(v as V, ev as E[])));
+    const clock = window.setInterval(() => this.renderClock(), 250);
+    this.cleanups.push(() => clearInterval(clock));
+    window.addEventListener("keydown", this.onKey);
+    this.cleanups.push(() => window.removeEventListener("keydown", this.onKey));
+    void this.open();
+  }
+
+  // --- À fournir par chaque jeu --------------------------------------------------------------
+
+  /** Charge et crée le plateau (import dynamique : le salon reste léger). */
+  protected abstract createBoard(host: HTMLElement): Promise<B>;
+  protected abstract animate(ev: E, prev: V, next: V): Promise<void>;
+  protected abstract describe(ev: E, view: V): string | null;
+  /** Titre du tour : (surtitre, titre, consigne). */
+  protected abstract title(v: V): { over: string; title: string; mine: boolean; hint: string };
+  /** Remplit `this.actions` pour le joueur local. */
+  protected abstract renderActions(v: V): void;
+  protected abstract seat(p: V["players"][number], v: V): { tags: Tag[]; worth: string; out: boolean; body: (Node | null)[]; key: string };
+  protected abstract tooltip(zone: number, v: V): (Node | null)[];
+  protected abstract zoneClicked(zone: number | null): void;
+  protected abstract rules(v: V): { title: string; items: [string, string][] };
+  protected abstract quitEffect(v: V | null): string;
+  protected abstract podium(v: V): { over: string; title: string; how: string; rows: [name: string, score: string][] };
+  protected abstract money(n: number): string;
+  /** Échéance propre au jeu (enchère) : texte du compte à rebours, ou null. */
+  protected gameClock(_v: V, _now: number): string | null {
+    return null;
+  }
+  protected onView(_v: V): void {}
+
+  // --- Ouverture et file d'animation ------------------------------------------------------------
+
+  private async open(): Promise<void> {
+    await document.fonts.ready;
+    const b = await this.createBoard(this.stageBox);
+    performance.measure("plateau prêt");
+    if (this.destroyed) return b.destroy();
+    this.board = b;
+    b.setInset(SIDE_WIDTH);
+    b.onZoneClick = (i) => this.zoneClicked(i);
+    b.onZoneHover = (i, x, y) => this.showTip(i, x, y);
+    const g = this.deps.client.state.game;
+    if (g) this.reset(g.view as V);
+    void this.pump();
+  }
+
+  private readonly onKey = (e: KeyboardEvent): void => {
+    if (e.target instanceof HTMLInputElement) return;
+    if (e.key === "Escape") {
+      this.closeModal?.();
+      this.zoneClicked(null);
+    }
+    if ((e.key === " " || e.key === "Enter") && !this.closeModal) {
+      e.preventDefault();
+      if (!this.cardBox.hidden) this.cardBox.click();
+      else this.actions.querySelector<HTMLButtonElement>("button.primary:not(:disabled)")?.click();
+    }
+  };
+
+  protected get me(): string | null {
+    return this.deps.client.state.playerId;
+  }
+
+  protected get waiting(): boolean {
+    return this.busy || this.deps.client.state.pending.some((p) => p.action.t === "game.move");
+  }
+
+  protected name(id: string | null): string {
+    return id === null ? "la banque" : (this.view?.players.find((p) => p.id === id)?.name ?? "?");
+  }
+
+  protected move(m: M): void {
+    this.deps.client.act({ t: "game.move", move: m });
+    this.renderTurn();
+  }
+
+  /** Bouton d'action ; un seul « primary » à la fois (touche Espace). */
+  protected button(label: string, m: M, o: { primary?: boolean; disabled?: boolean; danger?: boolean; note?: string } = {}): HTMLElement {
+    return h(
+      "button",
+      { class: `btn${o.primary ? " primary" : ""}${o.danger ? " danger" : ""}`, attrs: { disabled: !!o.disabled || this.waiting }, on: { click: () => this.move(m) } },
+      h("span", {}, label),
+      o.note ? h("span", { class: "btn-note" }, o.note) : null,
+    );
+  }
+
+  private enqueue(view: V, events: E[]): void {
+    const idle = !this.busy && this.queue.length === 0;
+    if (idle && (!this.view || events.length === 0)) return this.reset(view);
+    if (this.queue.length >= MAX_LAG) {
+      this.queue = [{ view, events: [] }];
+      return;
+    }
+    this.queue.push({ view, events });
+    void this.pump();
+  }
+
+  private reset(view: V): void {
+    this.view = view;
+    this.cashShown.clear();
+    clear(this.logBox);
+    for (const e of view.log.slice(-LOG_LINES)) this.log(e, view);
+    this.board?.sync(view);
+    this.renderAll();
+  }
+
+  private async pump(): Promise<void> {
+    if (this.busy || !this.board) return;
+    this.busy = true;
+    const b = this.board;
+    for (let item = this.queue.shift(); item && !this.destroyed; item = this.queue.shift()) {
+      if (item.events.length === 0) this.reset(item.view);
+      const prev = this.view ?? item.view;
+      for (const ev of item.events) {
+        // En retard (rafale, reconnexion) : on accélère pour rattraper, sans sauter d'étape.
+        const base = SPEEDS[speedPref.get()];
+        b.speed = this.queue.length > 1 ? Math.max(base, 4) : this.queue.length ? Math.max(base, 1.8) : base;
+        this.log(ev, item.view);
+        await this.animate(ev, prev, item.view);
+        if (this.destroyed) return;
+      }
+      this.view = item.view;
+      this.cashShown.clear();
+      b.sync(item.view);
+      this.renderAll();
+    }
+    this.busy = false;
+    if (this.destroyed || !this.view) return;
+    this.renderTurn();
+    this.renderEnd(this.view);
+  }
+
+  // --- Effets d'écran ---------------------------------------------------------------------------
+
+  /** Mouvement d'argent affiché tout de suite sur le siège du joueur. */
+  protected cash(pid: string, delta: number, prev: V): void {
+    const now = (this.cashShown.get(pid) ?? prev.players.find((p) => p.id === pid)?.cash ?? 0) + delta;
+    this.cashShown.set(pid, now);
+    const seat = this.seats.get(pid);
+    if (!seat) return;
+    seat.cash.firstChild!.textContent = this.money(now);
+    const f = h("span", { class: `floater ${delta >= 0 ? "plus" : "minus"}` }, `${delta >= 0 ? "+" : "−"}${this.money(Math.abs(delta))}`);
+    f.addEventListener("animationend", () => f.remove());
+    seat.cash.append(f);
+  }
+
+  /** Carte lisible au centre ; un clic (ou Espace) la passe. */
+  protected showCard(o: { over: string; title: string; text?: string | undefined; rule?: string | undefined; tone?: string | undefined; ms?: number | undefined }): Promise<void> {
+    if (FAST || document.hidden) return Promise.resolve();
+    return new Promise((done) => {
+      const finish = () => {
+        clearTimeout(t);
+        this.cardBox.hidden = true;
+        clear(this.cardBox);
+        this.cardBox.onclick = null;
+        done();
+      };
+      const t = setTimeout(finish, (o.ms ?? 3600) / (this.board?.speed ?? 1));
+      this.cardBox.replaceChildren(
+        h(
+          "article",
+          { class: `card-face ${o.tone ?? ""}` },
+          h("p", { class: "card-over" }, o.over),
+          h("h2", {}, o.title),
+          o.text ? h("p", { class: "card-text" }, o.text) : null,
+          o.rule ? h("p", { class: "card-rule" }, o.rule) : null,
+        ),
+      );
+      this.cardBox.hidden = false;
+      this.cardBox.onclick = finish;
+    });
+  }
+
+  private log(ev: E, view: V): void {
+    const s = this.describe(ev, view);
+    if (!s) return;
+    this.logBox.prepend(h("li", {}, s));
+    while (this.logBox.childElementCount > LOG_LINES) this.logBox.lastElementChild!.remove();
+  }
+
+  // --- Panneaux -------------------------------------------------------------------------------------
+
+  /** Le client signale chaque ping : on ne redessine que si la salle ou mes actions ont changé. */
+  update(s: ClientState): void {
+    const key = JSON.stringify([s.pending.length, s.status, s.room?.afk, s.room?.players.map((p) => [p.id, p.connected, p.host])]);
+    if (key === this.roomKey) return;
+    this.roomKey = key;
+    this.renderTurn();
+    if (this.view) this.renderSeats(this.view);
+  }
+
+  protected renderAll(): void {
+    const v = this.view;
+    if (!v) return;
+    this.renderSeats(v);
+    this.renderTurn();
+    this.onView(v);
+    this.renderEnd(v);
+  }
+
+  protected renderTurn(): void {
+    const v = this.view;
+    if (!v) return;
+    const t = this.title(v);
+    this.turnBox.replaceChildren(h("p", { class: "eyebrow" }, t.over), h("h2", { class: t.mine ? "mine" : "" }, t.title));
+    this.hintBox.textContent = t.hint;
+    clear(this.actions);
+    if (!v.ended) this.renderActions(v);
+    this.renderClock();
+  }
+
+  private renderClock(): void {
+    const v = this.view;
+    if (!v || v.ended) {
+      this.clockBox.hidden = true;
+      return;
+    }
+    const now = this.deps.client.serverNow();
+    let text = this.gameClock(v, now);
+    if (!text) {
+      const afk = this.deps.client.state.room?.afk ?? {};
+      const who = v.players.find((p) => afk[p.id] !== undefined);
+      if (who) {
+        const left = Math.ceil((afk[who.id]! - now) / 1000);
+        const mine = who.id === this.me;
+        text = left > 0 ? `${mine ? "Toujours là ? Tour automatique" : `${who.name} ne joue pas : tour automatique`} dans ${left} s` : `Tour de ${who.name} joué automatiquement, prudemment`;
+      }
+    }
+    this.clockBox.hidden = !text;
+    if (text && this.clockBox.textContent !== text) this.clockBox.textContent = text;
+  }
+
+  private renderSeats(v: V): void {
+    const room = this.deps.client.state.room;
+    const cur = v.players[v.turn]?.id;
+    for (const p of v.players) {
+      let s = this.seats.get(p.id);
+      if (!s) {
+        const cash = h("span", { class: "cash" }, " ");
+        const made: Seat = { li: h("li", { class: "seat", attrs: { "data-pid": p.id } }), face: h("span", { class: "face" }, dot(p.color)), tags: h("span", { class: "tags" }), cash, worth: h("span", { class: "worth" }), body: h("div", { class: "seat-body" }), key: "" };
+        made.li.append(made.face, h("div", { class: "seat-main" }, h("div", { class: "seat-line" }, h("span", { class: "pname" }, p.name), made.tags), made.worth), cash, made.body);
+        this.seatList.append(made.li);
+        this.seats.set(p.id, made);
+        s = made;
+      }
+      if (this.board && !s.face.querySelector("canvas")) {
+        const c = this.board.portrait(p.id);
+        if (c) s.face.replaceChildren(c);
+      }
+      const connected = room?.players.find((x) => x.id === p.id)?.connected ?? false;
+      const x = this.seat(p, v);
+      s.li.className = `seat${p.id === cur && !v.ended ? " current" : ""}${x.out ? " out" : ""}${p.id === this.me ? " me" : ""}`;
+      s.cash.firstChild!.textContent = this.money(this.cashShown.get(p.id) ?? p.cash);
+      s.worth.textContent = x.worth;
+      const tags = [...x.tags, ...(!connected && !x.out ? [{ text: "absent", warn: true }] : [])];
+      const key = JSON.stringify([tags, x.key]);
+      if (key === s.key) continue;
+      s.key = key;
+      s.tags.replaceChildren(...tags.map((t) => h("span", { class: t.warn ? "tag warn" : "tag", attrs: { title: t.title ?? "" } }, t.text)));
+      s.body.replaceChildren(...x.body.filter((n): n is Node => n !== null));
+    }
+  }
+
+  private showTip(i: number | null, x: number, y: number): void {
+    const v = this.view;
+    if (i === null || !v) {
+      this.tip.hidden = true;
+      return;
+    }
+    if (this.tip.dataset.zone !== String(i) || this.tip.hidden) {
+      this.tip.replaceChildren(...this.tooltip(i, v).filter((n): n is Node => n !== null));
+      this.tip.dataset.zone = String(i);
+    }
+    const host = this.stageBox.getBoundingClientRect();
+    this.tip.hidden = false;
+    this.tip.style.left = `${Math.min(host.width - SIDE_WIDTH - 250, x - host.left + 16)}px`;
+    this.tip.style.top = `${Math.min(host.height - this.tip.offsetHeight - 12, Math.max(8, y - host.top + 14))}px`;
+  }
+
+  // --- Fenêtres -----------------------------------------------------------------------------------------
+
+  protected openModal(cls: string, ...content: (Node | null)[]): void {
+    this.closeModal?.();
+    this.closeModal = modal(this.el, cls, content, () => (this.closeModal = null));
+  }
+
+  protected dismissModal(): void {
+    this.closeModal?.();
+  }
+
+  private showRules(): void {
+    if (!this.view) return;
+    const r = this.rules(this.view);
+    this.openModal(
+      "wide",
+      h("h2", { class: "display" }, r.title),
+      h("dl", { class: "rules" }, ...r.items.flatMap(([k, d]) => [h("dt", {}, k), h("dd", {}, d)])),
+      h("p", { class: "muted small" }, "Espace ou Entrée : action principale. Échap : fermer. M : son. F2 : mesures de rendu."),
+      h("div", { class: "row end" }, h("button", { class: "btn primary", on: { click: () => this.dismissModal() } }, "Compris")),
+    );
+  }
+
+  private showDisplay(): void {
+    const row = (label: string, hint: string, control: HTMLElement) => h("div", { class: "field" }, h("div", {}, h("span", { class: "field-label" }, label), h("p", { class: "muted small" }, hint)), control);
+    this.openModal(
+      "",
+      h("h2", { class: "display" }, "Affichage"),
+      row("Animations", "Lente par défaut, pour savourer.", segmented(["lente", "normale", "rapide"], speedPref.get(), speedPref.set)),
+      row("Caméra", "Cinéma : elle suit les dés et les pions.", segmented(["cinéma", "fixe"], cameraPref.get(), cameraPref.set)),
+      row("Qualité 3D", "Auto : s'adapte à la machine.", segmented(["auto", "haute", "moyenne", "basse"], qualityPref.get(), (q) => (qualityPref.set(q), this.board?.applyQuality()))),
+      h("p", { class: "muted small" }, "Molette : zoom. Glisser : tourner autour de la table. Double clic : recentrer."),
+      h("div", { class: "row end" }, h("button", { class: "btn primary", on: { click: () => this.dismissModal() } }, "Fermer")),
+    );
+  }
+
+  /** Quitter à tout moment, sans casser la partie des autres. */
+  private confirmQuit(): void {
+    this.openModal(
+      "",
+      h("h2", { class: "display" }, "Quitter la partie ?"),
+      h("p", {}, this.quitEffect(this.view)),
+      h(
+        "div",
+        { class: "row end" },
+        h("button", { class: "btn ghost", on: { click: () => this.dismissModal() } }, "Rester"),
+        h("button", { class: "btn danger", on: { click: () => this.deps.client.act({ t: "room.leave" }) } }, "Quitter"),
+      ),
+    );
+  }
+
+  private renderEnd(v: V): void {
+    const show = !!v.ended && !this.busy;
+    if (show === this.endShown) return;
+    this.endShown = show;
+    this.endBox.hidden = !show;
+    if (!show) return clear(this.endBox);
+    sfx.win();
+    const p = this.podium(v);
+    this.endBox.append(
+      h(
+        "div",
+        { class: "panel podium-card" },
+        h("p", { class: "eyebrow" }, p.over),
+        h("h1", { class: "display" }, p.title),
+        h("ol", { class: "ranking" }, ...p.rows.map(([name, score]) => h("li", {}, h("span", { class: "pname" }, name), h("span", { class: "score" }, score)))),
+        h("p", { class: "muted small" }, p.how),
+        this.deps.isHost()
+          ? h("button", { class: "btn primary", on: { click: () => this.deps.client.act({ t: "room.end" }) } }, "Retour au salon")
+          : h("p", { class: "muted" }, "L'hôte peut relancer une partie depuis le salon."),
+      ),
+    );
+  }
+
+  destroy(): void {
+    this.destroyed = true;
+    this.queue = [];
+    this.closeModal?.();
+    for (const f of this.cleanups) f();
+    this.board?.destroy();
+    this.board = null;
+    this.seats.clear();
+  }
+}

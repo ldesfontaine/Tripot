@@ -3,17 +3,12 @@
  * enchérissent, construisent) jouent des parties complètes avec le vrai moteur, sans échange.
  * Usage : pnpm balance [parties] [court|long]
  */
-import {
-  MonoFlop,
-  MonoFlopSettingsSchema,
-  TILES,
-  levelCost,
-  type MonoFlopMove,
-  type MonoFlopSettings,
-} from "../packages/shared/src/index.ts";
+import { MonoFlop, MonoFlopSettingsSchema, type MonoFlopSettings } from "../packages/shared/src/index.ts";
 import { seeded } from "../packages/shared/src/games/test-utils.ts";
 
-const { applyMove, autoPlay, buildRefusal, createGame, nextBid, ownedBy, player, tick } = MonoFlop;
+import { monoflopStep } from "./lib/robots.ts";
+
+const { createGame, player } = MonoFlop;
 type MState = ReturnType<typeof createGame>;
 
 const GAMES = Number(process.argv[2] ?? 200);
@@ -39,14 +34,7 @@ function playGame(seed: number, overrides: Partial<MonoFlopSettings>, horizon: n
   let now = 0;
   const ctx = () => ({ rng, now });
   let s: MState = createGame(IDS.map((id, color) => ({ id, name: id, color })), settings, ctx());
-  const reserve = settings.startingCash * 0.12;
   const st: Stats = { rounds: 0, bankrupt: 0, rents: 0, fines: 0, cards: 0, builds: 0, earlyBuilds: 0, cash: 0, minCash: 1, maxRent: 0 };
-  const act = (pid: string, m: MonoFlopMove): boolean => {
-    const r = applyMove(s, pid, m, ctx());
-    if (!r.ok) return false;
-    take(r.state, r.events);
-    return true;
-  };
   const take = (next: MState, events: MState["log"]) => {
     s = { ...next, log: [] }; // le journal ne sert pas ici, et le cloner coûte cher
     for (const e of events) {
@@ -65,34 +53,8 @@ function playGame(seed: number, overrides: Partial<MonoFlopSettings>, horizon: n
   for (let step = 0; step < 60_000 && !s.ended && s.round <= horizon; step++) {
     now += 1000;
     const p = s.players[s.turn]!;
-    const stage = s.stage;
-    if (stage.k === "auction") {
-      const can = stage.active.filter((id) => id !== stage.bidder);
-      const pid = can[rng(can.length)];
-      const max = TILES[stage.tile]!.price! * 0.75;
-      if (pid && nextBid(stage) <= max && player(s, pid)!.cash - nextBid(stage) > reserve) act(pid, { k: "bid", amount: nextBid(stage) });
-      else if (pid) act(pid, { k: "pass" });
-      const t = tick(s, ctx());
-      if (t) take(t.state, t.events);
-      continue;
-    }
-    if (stage.k === "buy") {
-      const t = TILES[stage.tile]!;
-      const left = p.cash - t.price!;
-      const level = t.kind === "land" && left - levelCost(t, 1) > settings.startingCash * 0.4 ? 1 : 0;
-      if (left > reserve && act(p.id, { k: "buy", level })) continue;
-    }
-    if (stage.k === "bus") {
-      const best = stage.options.filter((i) => TILES[i]!.kind === "land" && s.tiles[i]!.level < 4 && !s.tiles[i]!.pledged).sort((x, y) => TILES[y]!.price! - TILES[x]!.price!)[0];
-      if (best !== undefined && act(p.id, { k: "bus", tile: best })) continue;
-    }
-    if (stage.k === "done") {
-      const site = ownedBy(s, p.id).find((i) => !buildRefusal(s, p.id, i) && p.cash - levelCost(TILES[i]!, s.tiles[i]!.level + 1) > reserve);
-      if (site !== undefined && act(p.id, { k: "build", tile: site })) continue;
-    }
-    const a = autoPlay(s, p.id, ctx());
-    if (!a) throw new Error(`bloqué : ${stage.k}`);
-    take(a.state, a.events);
+    const r = monoflopStep(s, ctx());
+    take(r.state, r.events);
     const q = player(s, p.id)!;
     if (!q.bankrupt) st.minCash = Math.min(st.minCash, q.cash / settings.startingCash);
   }

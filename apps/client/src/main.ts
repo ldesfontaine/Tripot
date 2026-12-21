@@ -1,6 +1,9 @@
 import "@fontsource-variable/bricolage-grotesque";
 import "@fontsource-variable/dm-sans";
-import "./styles.css";
+import "./styles/base.css";
+import "./styles/platform.css";
+import "./styles/table.css";
+import "./styles/stick.css";
 import { consumeHash } from "./storage.js";
 import { App } from "./ui/app.js";
 

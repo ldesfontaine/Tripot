@@ -39,6 +39,7 @@ export class App {
   private readonly toasts = h("div", { class: "toasts", attrs: { "aria-live": "assertive" } });
   private readonly pauseBtn = h("button", { class: "mute", attrs: { hidden: true, title: "Mettre la partie en pause (hôte)" } });
   private readonly pauseOverlay = h("div", { class: "pause-overlay", attrs: { hidden: true } });
+  private pauseKey = "";
   private demo = false;
   /** Nom choisi à la création, appliqué dès que le salon existe. */
   private pendingName: string | null = null;
@@ -325,7 +326,10 @@ export class App {
     this.pauseBtn.hidden = !(playing && host);
     this.pauseBtn.textContent = room?.paused ? "reprendre" : "pause";
     const show = playing && !!room?.paused;
-    if (show === !this.pauseOverlay.hidden) return;
+    // L'hôte peut être connu après la pause (reprise du serveur) : son bouton doit alors apparaître.
+    const key = show ? `pause:${host}` : "";
+    if (key === this.pauseKey) return;
+    this.pauseKey = key;
     this.pauseOverlay.hidden = !show;
     clear(this.pauseOverlay);
     if (!show) return;

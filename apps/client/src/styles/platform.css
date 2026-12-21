@@ -1,0 +1,44 @@
+/* Accueil 0.3 : « Créer une salle » / « Rejoindre une salle ». */
+.home-cards { display: grid; grid-template-columns: 1.4fr 1fr; gap: 18px; margin: 28px 0; }
+.home-card { display: flex; flex-direction: column; gap: 10px; }
+.home-card h2 { font-size: 1.4rem; text-transform: none; letter-spacing: 0; color: var(--text); margin: 0 0 4px; }
+.home-card .field-label { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+.pick-games { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.pick { text-align: left; display: flex; flex-direction: column; gap: 4px; padding: 12px; border-radius: 12px; background: var(--ink); border: 1px solid var(--line); cursor: pointer; transition: border-color 0.2s var(--ease), transform 0.2s var(--ease); }
+.pick .game-name { font-size: 1.15rem; }
+.pick .game-tag { font-size: 0.8rem; max-width: none; }
+.pick:hover { transform: translateY(-2px); }
+.pick.active { border-color: var(--orange); background: var(--ink-high); }
+.btn.big { padding: 14px 18px; font-size: 1.05rem; margin-top: auto; }
+.home-card .code-input { width: 100%; }
+.room-name-input { font-family: var(--font-display); font-size: 2rem; font-weight: 700; padding: 4px 10px; width: min(520px, 60vw); }
+.room-status { margin: 6px 0 0; }
+
+/* Guide, confirmations, chat, administration. */
+.overlay { position: fixed; inset: 0; z-index: 40; background: rgb(24 19 31 / 0.82); display: grid; place-items: center; animation: enter 0.2s var(--ease); }
+.onboarding { max-width: 560px; }
+.steps { padding-left: 1.3em; display: flex; flex-direction: column; gap: 10px; font-size: 1.05rem; margin: 18px 0; }
+.chat-dock { position: fixed; left: 16px; bottom: 16px; z-index: 22; width: 320px; display: flex; flex-direction: column; gap: 6px; }
+.chat-toggle { align-self: flex-start; background: var(--ink-high); border: 1px solid var(--line-strong); border-radius: 999px; padding: 6px 14px; cursor: pointer; font-weight: 600; }
+.chat-list { list-style: none; margin: 0; padding: 10px; max-height: 260px; overflow-y: auto; background: var(--ink-raised); border: 1px solid var(--line-strong); border-radius: 12px; font-size: 0.9rem; display: flex; flex-direction: column; gap: 4px; }
+.chat-dock input { width: 100%; }
+.admin-panel { position: fixed; top: 61px; right: 0; bottom: 0; width: min(560px, 100vw); z-index: 30; overflow-y: auto; padding: 20px; background: var(--ink-raised); border-left: 1px solid var(--line-strong); animation: enter 0.2s var(--ease); }
+.admin-panel h2 { margin: 0; flex: 1; }
+.admin-panel h3 { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); margin: 18px 0 8px; }
+.admin-room { padding: 12px; border: 1px solid var(--line); border-radius: 12px; margin-bottom: 10px; display: flex; flex-direction: column; gap: 8px; }
+.admin-players, .admin-invites { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.admin-players li, .admin-invites li { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.admin-audit { list-style: none; margin: 0; padding: 0; font-family: var(--font-mono); font-size: 0.75rem; color: var(--text-soft); display: flex; flex-direction: column; gap: 3px; }
+.admin-audit li.ko { color: var(--danger); }
+
+
+.mute { background: transparent; border: 1px solid var(--line); border-radius: 999px; padding: 3px 12px; font-size: 0.8rem; color: var(--text-soft); cursor: pointer; margin-right: 14px; }
+.mute.off { color: var(--muted); text-decoration: line-through; }
+.btn.danger { border-color: var(--danger); color: var(--danger); background: transparent; }
+.btn.danger:hover:not(:disabled) { background: var(--danger); color: var(--ink); }
+.small { font-size: 0.82rem; }
+.row.wrap { flex-wrap: wrap; }
+.salon-link { width: 100%; font-family: var(--font-mono); font-size: 0.75rem; color: var(--text-soft); }
+.row .salon-link { flex: 1; }
+.pause-overlay { position: fixed; inset: 61px 0 0 0; background: rgb(24 19 31 / 0.78); display: grid; place-items: center; z-index: 25; animation: enter 0.25s var(--ease); }
+.danger-text { color: var(--danger); }

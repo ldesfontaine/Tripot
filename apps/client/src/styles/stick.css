@@ -1,0 +1,17 @@
+/* TheStick */
+.stick { position: relative; flex: 1; width: 100%; height: calc(100vh - 61px); min-height: 520px; overflow: hidden; }
+.stick-stage { position: absolute; inset: 0; }
+.stick-stage canvas { display: block; }
+.stick-timer { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); font-family: var(--font-mono); font-size: 1.6rem; font-weight: 700; background: rgb(24 19 31 / 0.7); padding: 4px 14px; border-radius: 10px; }
+.stick-hud { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; gap: 10px; }
+.stick-card { min-width: 150px; display: flex; flex-direction: column; gap: 2px; padding: 8px 12px; border-radius: 12px; background: rgb(32 25 39 / 0.92); border: 1px solid var(--line); border-top: 5px solid var(--mauve-light); }
+.stick-card.me { border-color: var(--line-strong); }
+.stick-card.out { opacity: 0.4; }
+.stick-name { font-weight: 700; font-size: 0.9rem; }
+.stick-dmg { font-family: var(--font-display); font-size: 2rem; font-weight: 800; line-height: 1; }
+.stick-dmg.warm { color: var(--amber); }
+.stick-dmg.hot { color: var(--danger); }
+.stick-lives { color: var(--orange); letter-spacing: 2px; font-size: 0.85rem; }
+.stick-item { color: var(--muted); font-size: 0.8rem; }
+.stick-help { position: absolute; top: 14px; right: 14px; display: flex; flex-direction: column; gap: 3px; padding: 12px 14px; border-radius: 12px; background: rgb(32 25 39 / 0.9); border: 1px solid var(--line); font-size: 0.85rem; max-width: 330px; }
+.stick-help em { color: var(--muted); font-style: normal; font-size: 0.75rem; }

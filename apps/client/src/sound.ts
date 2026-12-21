@@ -58,7 +58,14 @@ function noise(dur: number, gain = 0.08, delay = 0): void {
 }
 
 export const sfx = {
-  dice: () => [0, 0.07, 0.15, 0.26].forEach((d) => noise(0.05, 0.1, d)),
+  /** Dés secoués dans la main. */
+  dice: () => [0, 0.07, 0.15, 0.26].forEach((d) => noise(0.05, 0.06, d)),
+  /** Un dé qui tape la table : plus le choc est fort, plus il est grave et sonore. */
+  knock: (force: number) => {
+    const k = Math.min(1, force / 7);
+    tone(330 - k * 120 + Math.random() * 30, 0.05, { type: "triangle", gain: 0.02 + k * 0.09, slide: 0.5 });
+    noise(0.025, 0.03 + k * 0.09);
+  },
   step: () => tone(520 + Math.random() * 60, 0.05, { type: "triangle", gain: 0.05 }),
   coin: () => {
     tone(988, 0.08, { type: "square", gain: 0.04 });

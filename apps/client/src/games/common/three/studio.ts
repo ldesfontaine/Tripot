@@ -9,10 +9,12 @@ export interface StudioOptions {
   /** Demi-largeur de la zone qui reçoit des ombres. */
   radius: number;
   shadowSize: number;
+  /** Carte d'environnement (coûteuse en rendu logiciel, inutile aux parcours de test). */
+  reflections: boolean;
 }
 
 /** Carte d'environnement filtrée, générée depuis une petite scène de panneaux lumineux. */
-function environment(renderer: THREE.WebGLRenderer): THREE.Texture {
+function environment(renderer: THREE.WebGLRenderer): THREE.WebGLRenderTarget {
   const room = new THREE.Scene();
   const box = new THREE.BoxGeometry(1, 1, 1);
   const walls = new THREE.Mesh(box, new THREE.MeshBasicMaterial({ color: 0x1c1422, side: THREE.BackSide }));
@@ -30,23 +32,29 @@ function environment(renderer: THREE.WebGLRenderer): THREE.Texture {
     room.add(m);
   };
   panel(0xffe2bd, 13, [-7, 8, 5], [6, 4, 0.1]); // boîte principale, chaude
-  panel(0xfff4e6, 7, [0, 8.8, -2], [9, 3, 0.1]); // plafonnier
+  panel(0xfff4e6, 6, [0, 8.6, 7], [10, 3, 0.1]); // plafonnier, derrière la caméra : pas de voile sur le plateau
   panel(0xb99ae0, 6, [11, 4, -8], [3, 6, 0.1]); // contre-jour mauve
   panel(0xff9a6a, 3.5, [-12, 1, -9], [2, 5, 0.1]); // rappel orange
   panel(0xfff0dc, 2.2, [4, 3, 13], [10, 1.2, 0.1]); // réglette face caméra
   const pmrem = new THREE.PMREMGenerator(renderer);
-  const tex = pmrem.fromScene(room, 0.035).texture;
+  const target = pmrem.fromScene(room, 0.035);
   pmrem.dispose();
   room.traverse((o) => ((o as THREE.Mesh).material as THREE.Material | undefined)?.dispose());
   box.dispose();
-  return tex;
+  return target;
 }
 
-export function lightStudio(renderer: THREE.WebGLRenderer, scene: THREE.Scene, o: StudioOptions): void {
+export interface Studio {
+  key: THREE.DirectionalLight;
+  dispose(): void;
+}
+
+export function lightStudio(renderer: THREE.WebGLRenderer, scene: THREE.Scene, o: StudioOptions): Studio {
   scene.background = new THREE.Color(0x120d17);
-  scene.environment = environment(renderer);
-  scene.environmentIntensity = 0.62;
-  const key = new THREE.DirectionalLight(0xffe0b8, 2.5);
+  const env = o.reflections ? environment(renderer) : null;
+  scene.environment = env?.texture ?? null;
+  scene.environmentIntensity = 0.85;
+  const key = new THREE.DirectionalLight(0xffe4c4, 2.35);
   key.position.set(-8, 15, 7);
   key.castShadow = true;
   key.shadow.mapSize.set(o.shadowSize, o.shadowSize);
@@ -58,4 +66,12 @@ export function lightStudio(renderer: THREE.WebGLRenderer, scene: THREE.Scene, o
   const rim = new THREE.DirectionalLight(0xb999e8, 0.75);
   rim.position.set(9, 6, -11);
   scene.add(rim);
+  return {
+    key,
+    dispose() {
+      env?.dispose();
+      key.dispose();
+      rim.dispose();
+    },
+  };
 }

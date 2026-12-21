@@ -1,0 +1,93 @@
+/*
+ * Prise de vue à horloge virtuelle : la page n'avance que lorsqu'on le demande, image par image. Le
+ * rendu logiciel de cette machine est lent, mais le film garde sa vraie cadence (canvas, minuteries
+ * et animations CSS avancent du même pas).
+ */
+import { spawn } from "node:child_process";
+import { existsSync, readdirSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+
+/** Coupe (ou rétablit) les appels de dessin : tout vit, rien n'est rendu. Allège les pages de figuration. */
+export const installBlinds = (page) =>
+  page.addInitScript(() => {
+    window.__blind = location.search.includes("fast");
+    for (const name of ["drawElements", "drawArrays", "drawElementsInstanced", "drawArraysInstanced"]) {
+      const real = WebGL2RenderingContext.prototype[name];
+      WebGL2RenderingContext.prototype[name] = function (...a) {
+        if (!window.__blind) real.apply(this, a);
+      };
+    }
+  });
+export const blind = (page, on) => page.evaluate((v) => (window.__blind = v), on);
+
+/** À appeler avant d'ouvrir la page (option `before` du banc). */
+export const installClock = (page) => page.clock.install({ time: Date.now() });
+
+/** Fige l'horloge : à partir d'ici, seul `step` fait avancer la page. */
+export async function freeze(page) {
+  await blind(page, true);
+  const now = await page.evaluate(() => Date.now());
+  await page.clock.pauseAt(new Date(now + 2500));
+  await blind(page, false);
+  await page.evaluate(() => {
+    window.__css = new Map();
+    window.__cssNow = 0;
+  });
+}
+
+export async function step(page, ms) {
+  await page.clock.fastForward(ms);
+  await page.evaluate((dt) => {
+    window.__cssNow += dt;
+    for (const a of document.getAnimations()) {
+      if (!window.__css.has(a)) {
+        a.pause();
+        window.__css.set(a, window.__cssNow - dt);
+      }
+      const t = window.__cssNow - window.__css.get(a);
+      const end = a.effect?.getComputedTiming().endTime ?? 0;
+      if (t >= end) {
+        a.finish();
+        window.__css.delete(a);
+      } else a.currentTime = t;
+    }
+  }, ms);
+}
+
+/** Avance de `ms` par grands pas, sans photographier. */
+export async function skip(page, ms, by = 100) {
+  await blind(page, true);
+  for (let t = 0; t < ms; t += by) await step(page, by);
+  await blind(page, false);
+}
+
+function findFfmpeg() {
+  const root = join(homedir(), ".cache", "ms-playwright");
+  for (const d of existsSync(root) ? readdirSync(root) : []) if (d.startsWith("ffmpeg")) return join(root, d, "ffmpeg-linux");
+  return "ffmpeg";
+}
+
+/** Caméra WebM : `frame()` à chaque image, `end()` pour fermer le fichier. */
+export function recorder(page, file, { fps = 25, clip, bitrate = "3M" } = {}) {
+  const ff = spawn(findFfmpeg(), ["-loglevel", "error", "-f", "image2pipe", "-c:v", "mjpeg", "-r", String(fps), "-i", "-", "-an", "-c:v", "vp8", "-b:v", bitrate, "-qmin", "4", "-qmax", "34", "-deadline", "good", "-threads", "4", "-y", file], { stdio: ["pipe", "inherit", "inherit"] });
+  return {
+    async frame() {
+      const jpg = await page.screenshot({ type: "jpeg", quality: 93, ...(clip ? { clip } : {}) });
+      if (!ff.stdin.write(jpg)) await new Promise((r) => ff.stdin.once("drain", r));
+    },
+    /** Filme `ms` millisecondes de jeu ; `each` peut agir pendant la prise. */
+    async roll(ms, each) {
+      const dt = 1000 / fps;
+      for (let t = 0; t < ms; t += dt) {
+        await step(page, dt);
+        await this.frame();
+        await each?.(t);
+      }
+    },
+    end: () => new Promise((ok, ko) => {
+      ff.once("exit", (c) => (c === 0 ? ok() : ko(new Error(`ffmpeg : ${c}`))));
+      ff.stdin.end();
+    }),
+  };
+}

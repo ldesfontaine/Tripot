@@ -40,3 +40,10 @@ export function clear(el: Element): void {
 export function hex(color: number): string {
   return `#${color.toString(16).padStart(6, "0")}`;
 }
+
+/** Pastille de couleur (via CSSOM : la CSP interdit les attributs style). */
+export function dot(color: number, cls = "swatch"): HTMLElement {
+  const el = h("span", { class: cls });
+  el.style.backgroundColor = hex(color);
+  return el;
+}

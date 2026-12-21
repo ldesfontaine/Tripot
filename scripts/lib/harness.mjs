@@ -39,10 +39,11 @@ const freePort = () =>
  * Lance serveur et navigateur, exécute `run`, nettoie toujours. Retourne le code de sortie :
  * 0 si `run` va au bout sans exception ni erreur dans la console des navigateurs.
  */
-export async function withTripot(tag, run, { root = ".", env = {}, launch = {} } = {}) {
+export async function withTripot(tag, run, { root = ".", env = {}, launch = {}, seed } = {}) {
   const log = (...a) => console.log(`[${tag}]`, ...a);
   mkdirSync(OUT, { recursive: true });
   const dataDir = mkdtempSync(join(tmpdir(), "tripot-e2e-"));
+  seed?.(dataDir);
   const port = await freePort();
   const base = `http://127.0.0.1:${port}`;
   const server = spawn(process.execPath, ["apps/server/dist/index.js"], {
@@ -60,9 +61,10 @@ export async function withTripot(tag, run, { root = ".", env = {}, launch = {} }
       server.stdout.on("data", (d) => {
         buf += d;
         const m = /(http:\/\/\S+#invite=[\w-]+)/.exec(buf);
-        if (m && buf.includes("écoute")) {
+        // Avec une mise en scène, l'invitation est déjà connue : pas de lien dans la console.
+        if ((m || seed) && buf.includes("écoute")) {
           clearTimeout(t);
-          ok(m[1]);
+          ok(m?.[1]);
         }
       });
     });
@@ -81,7 +83,7 @@ export async function withTripot(tag, run, { root = ".", env = {}, launch = {} }
       return page;
     };
 
-    await run({ log, base, hostLink, join: join_, browser, errors });
+    await run({ log, base, hostLink, join: join_, browser, errors, server });
     code = errors.length ? 1 : 0;
   } catch (e) {
     log("échec :", e);
