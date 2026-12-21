@@ -132,6 +132,8 @@ export class App {
       this.main.append(this.screen.el);
       this.main.dataset.screen = key.split(":")[0];
     }
+    // Lien de salon régénéré par l'hôte : on garde le nouveau pour les reconnexions.
+    if (s?.room && store.salon() && store.salon() !== s.room.salon && s.status === "online") store.setSalon(s.room.salon);
     if (s) this.screen?.update?.(s);
     this.renderPause(s);
 
@@ -260,6 +262,7 @@ export class App {
         { class: "card center" },
         h("h1", {}, "Sur invitation"),
         h("p", { class: "muted" }, "Tripot est privé. Ouvre le lien reçu, ou colle-le ici."),
+        h("p", { class: "muted small" }, "Tu héberges ? Le lien d'hôte s'affiche dans la console du serveur (`pnpm invite host` pour en générer un)."),
         input,
         err,
       ),
@@ -360,6 +363,11 @@ export class App {
     const startBtn = h("button", { class: "btn primary" }, "Lancer la partie");
     const leaveBtn = h("button", { class: "btn ghost" }, "Quitter");
     const linkInput = h("input", { class: "salon-link", attrs: { readonly: true, "aria-label": "Lien d'invitation du salon" } });
+    const relinkBtn = h("button", { class: "btn ghost small", attrs: { title: "Crée un nouveau lien ; l'ancien ne marche plus (les joueurs déjà là restent)." } }, "Nouveau lien");
+    relinkBtn.addEventListener("click", () => {
+      this.client?.act({ t: "room.relink" });
+      this.toast("Nouveau lien créé : l'ancien est révoqué.");
+    });
     linkInput.addEventListener("focus", () => linkInput.select());
     let room: RoomView | null = null;
     let fieldsFor = "";
@@ -414,7 +422,7 @@ export class App {
             players,
             h("h2", {}, "Inviter"),
             h("p", { class: "muted small" }, "Envoie ce lien : il ouvre directement ce salon."),
-            linkInput,
+            h("div", { class: "row" }, linkInput, relinkBtn),
             h("div", { class: "row end" }, leaveBtn, readyBtn, startBtn),
           ),
         ),
@@ -426,6 +434,7 @@ export class App {
         const isHost = me?.host ?? false;
         title.textContent = GAMES[room.game].name;
         linkInput.value = `${location.origin}/#salon=${room.salon}`;
+        relinkBtn.hidden = !isHost;
         codeBtn.replaceChildren(h("span", { class: "eyebrow" }, "Code · clic = copier le lien d'invitation"), room.code);
 
         // Choix du jeu (hôte uniquement), avec affichage optimiste.

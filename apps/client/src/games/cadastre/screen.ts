@@ -86,7 +86,8 @@ export class CadastreScreen implements GameScreen {
     });
     // Compte à rebours des enchères.
     this.timer = window.setInterval(() => {
-      if (this.view?.stage.k === "auction") this.renderActions();
+      const afk = this.deps.client.state.room?.afk ?? {};
+      if (this.view?.stage.k === "auction" || Object.keys(afk).length) this.renderActions();
     }, 250);
     window.addEventListener("keydown", this.onKey);
   }
@@ -411,6 +412,13 @@ export class CadastreScreen implements GameScreen {
       h("p", { class: "eyebrow" }, `Tour ${v.round}${v.settings.maxRounds ? ` / ${v.settings.maxRounds}` : ""}`),
       h("h2", { class: `display${mine ? " mine" : ""}` }, mine ? "À toi de jouer" : `Au tour de ${cur.name}`),
     );
+    const afkAt = this.deps.client.state.room?.afk[cur.id];
+    if (afkAt !== undefined) {
+      const left = Math.ceil((afkAt - this.deps.client.serverNow()) / 1000);
+      this.turnBox.append(
+        h("p", { class: "cad-afk" }, left > 0 ? `${cur.name} est absent · tour automatique dans ${left} s` : `${cur.name} est absent · tour joué automatiquement (prudemment)`),
+      );
+    }
     if (!me || me.bankrupt) {
       this.actions.append(h("p", { class: "muted" }, "Tu regardes la partie."));
       return;

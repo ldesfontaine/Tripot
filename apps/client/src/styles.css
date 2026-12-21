@@ -255,3 +255,5 @@ input:focus { border-color: var(--orange); }
 .pause-overlay { position: fixed; inset: 61px 0 0 0; background: rgb(24 19 31 / 0.78); display: grid; place-items: center; z-index: 25; animation: enter 0.25s var(--ease); }
 /* Soldes façon billets de banque. */
 .cad-cash { background: #f1dcae; color: #2a1f33; border: 1.5px solid #2a1f33; border-radius: 4px; padding: 0 8px; box-shadow: 2px 2px 0 #0d0a12; font-weight: 600; }
+.cad-afk { margin: 6px 0 0; color: var(--amber); font-size: 0.85rem; font-weight: 600; }
+.row .salon-link { flex: 1; }
