@@ -207,7 +207,7 @@ export class Board3D extends Stage3D {
 
   /** Le pion avance galet par galet, suivi par la caméra ; steps = 0 : trajet direct dans les airs. */
   async moveToken(pid: string, from: number, to: number, steps: number): Promise<void> {
-    const follow = (at: THREE.Vector3) => this.shoot({ target: new THREE.Vector3(at.x * 0.86, 0.1, at.z * 0.82), dist: 11.5, pitch: 0.8, yaw: at.x * 0.02, aperture: 0.75 }, 1.7);
+    const follow = (at: THREE.Vector3) => this.shoot({ target: new THREE.Vector3(at.x * 0.95, 0.1, at.z * 0.88), dist: 12.5, pitch: 0.82, yaw: at.x * 0.015, aperture: 0.7 }, 3);
     if (steps === 0) await this.pawns.fly(pid, to, this.play, { ms: 1700, height: 1.7, follow });
     else {
       const path = Array.from({ length: Math.abs(steps) }, (_, k) => (((from + Math.sign(steps) * (k + 1)) % SIZE) + SIZE) % SIZE);

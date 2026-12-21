@@ -41,6 +41,7 @@ export class BotClient {
       else bot.onMessage(JSON.parse(Buffer.from(data as ArrayBuffer).toString()) as ServerMessage);
     });
     bot.ws.on("error", () => bot.close());
+    bot.ws.on("close", () => bot.stopGame());
     await bot.until(() => bot.id !== null);
     return bot;
   }

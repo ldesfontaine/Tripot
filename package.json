@@ -24,7 +24,8 @@
     "e2e:jdp": "node scripts/e2e-jour-de-paie.mjs",
     "art": "tsx scripts/art/render.ts",
     "soak": "tsx scripts/soak/run.ts",
-    "showcase": "tsx scripts/showcase.ts"
+    "showcase": "tsx scripts/showcase.ts",
+    "soak:server": "tsx scripts/soak/server.ts"
   },
   "devDependencies": {
     "@types/node": "^20.19.0",

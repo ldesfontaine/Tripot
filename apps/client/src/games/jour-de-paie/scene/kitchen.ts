@@ -27,9 +27,9 @@ function oilcloth(): THREE.Mesh {
     out[1] = (40 + t * 34 + thin * 34) * k;
     out[2] = (70 + t * 50 - thin * 16) * k;
   });
-  map.repeat.set(9, 6);
+  map.repeat.set(13, 9);
   map.anisotropy = 8;
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(46, 31), new THREE.MeshPhysicalMaterial({ map, roughness: 0.52, clearcoat: 0.3, clearcoatRoughness: 0.35 }));
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(66.4, 46.5), new THREE.MeshPhysicalMaterial({ map, roughness: 0.52, clearcoat: 0.3, clearcoatRoughness: 0.35 }));
   m.rotation.x = -Math.PI / 2;
   return m;
 }

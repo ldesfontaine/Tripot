@@ -36,7 +36,7 @@ export class PerfPanel {
           ["images/s", n(p.fps)],
           ["CPU par image", `${n(p.cpu, 1)} ms, max ${n(p.cpuMax, 1)}`],
           ["appels de dessin", n(p.calls)],
-          ["triangles", p.triangles ? n(p.triangles) : "2D"],
+          ["triangles", n(p.triangles)],
           ["géométries, textures", `${n(p.geometries)}, ${n(p.textures)}`],
         ]
       : [["rendu", "aucun canvas"]];

@@ -88,9 +88,9 @@ async function shootBoard<S>(tag: "monoflop" | "jour-de-paie", scene: Scene<S>, 
   }, { seed });
   const film = withTripot(`${tag}:film`, async ({ browser, base, log }) => {
     const bots = await friends(base);
-    const page = await openScene(browser, base, { width: 1200, height: 750 });
-    const FPS = 25;
-    const rec = recorder(page, `${OUT}/${tag}.webm`, { fps: FPS, bitrate: "5M" });
+    const page = await openScene(browser, base, { width: 1120, height: 700 });
+    const FPS = 20;
+    const rec = recorder(page, `${OUT}/${tag}.webm`, { fps: FPS, bitrate: "4M" });
     const kept: Buffer[] = [];
     rec.onFrame = (jpg, k) => void (k % 2 === 0 && kept.push(jpg));
     await rec.roll(700);
@@ -111,7 +111,7 @@ async function shootBoard<S>(tag: "monoflop" | "jour-de-paie", scene: Scene<S>, 
       await rec.roll(700);
     }
     await rec.end();
-    await gif(browser, kept.slice(0, 150), `${OUT}/${tag}.gif`, 720, FPS / 2);
+    await gif(browser, kept.slice(0, 120), `${OUT}/${tag}.gif`, 720, FPS / 2);
     log("film");
     for (const b of bots) b.close();
   }, { seed });

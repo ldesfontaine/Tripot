@@ -79,6 +79,12 @@ export async function withTripot(tag, run, { root = ".", env = {}, launch = {}, 
       server.kill();
     });
   boot();
+  // Interrompu (Ctrl+C, délai dépassé) : ne laisse pas de serveur orphelin derrière soi.
+  const abort = () => {
+    server.kill();
+    process.exit(143);
+  };
+  for (const sig of ["SIGINT", "SIGTERM"]) process.once(sig, abort);
   const errors = [];
   let browser;
   let code = 1;
@@ -131,6 +137,7 @@ export async function withTripot(tag, run, { root = ".", env = {}, launch = {}, 
     if (errors.length) log("erreurs navigateur :\n" + errors.join("\n"));
     await browser?.close();
     await halt();
+    for (const sig of ["SIGINT", "SIGTERM"]) process.removeListener(sig, abort);
     rmSync(dataDir, { recursive: true, force: true, maxRetries: 3 });
   }
   return code;

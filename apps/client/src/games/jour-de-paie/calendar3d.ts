@@ -166,7 +166,7 @@ export class Calendar3D extends Stage3D {
 
   /** De jour en jour ; fin de mois : grand saut jusqu'au début. */
   async moveToken(pid: string, from: number, to: number): Promise<void> {
-    const follow = (at: THREE.Vector3) => this.shoot({ target: new THREE.Vector3(at.x * 0.8, 0.1, at.z * 0.8), dist: 11, pitch: 0.86, yaw: at.x * 0.02, aperture: 0.7 }, 1.7);
+    const follow = (at: THREE.Vector3) => this.shoot({ target: new THREE.Vector3(at.x * 0.88, 0.1, at.z * 0.85), dist: 12, pitch: 0.88, yaw: at.x * 0.015, aperture: 0.65 }, 3);
     if (to === 0) await this.pawns.fly(pid, 0, this.play, { ms: 1600, height: 2, follow });
     else {
       const dir = Math.sign(to - from);

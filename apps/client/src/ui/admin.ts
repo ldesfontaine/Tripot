@@ -1,5 +1,5 @@
 import { GAMES, type ActionInput, type AdminView } from "@tripot/shared";
-import { h } from "./dom.js";
+import { append, clear, h } from "./dom.js";
 import type { Shell } from "./screen.js";
 
 /* Panneau d'administration : salles, invitations, journal. Toute action demande confirmation. */
@@ -47,7 +47,8 @@ export class AdminPanel {
   render(data: AdminView): void {
     if (this.el.hidden) return;
     const date = (t: number | string) => new Date(t).toLocaleString("fr-FR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
-    this.el.replaceChildren(
+    clear(this.el);
+    append(this.el, [
       h("header", {}, h("h1", {}, "Administration"), h("button", { class: "link", on: { click: () => (this.el.hidden = true) } }, "Fermer")),
       h("h2", {}, "Salles"),
       data.rooms.length ? h("ul", { class: "admin-rooms" }, ...data.rooms.map((r) => this.room(r))) : h("p", { class: "muted" }, "Aucune salle ouverte."),
@@ -60,7 +61,8 @@ export class AdminPanel {
           .map((i) => h("li", {}, h("span", {}, i.label), h("span", { class: "muted" }, new Date(i.createdAt).toLocaleDateString("fr-FR")), this.ask("Révoquer", "Révoquer cette invitation ?", `« ${i.label} » ne pourra plus se connecter ; ses sessions sont coupées.`, "Révoquer", { t: "admin.revoke", invite: i.id }, true))),
       ),
       h("h2", {}, "Journal"),
+      data.audit.length ? null : h("p", { class: "muted" }, "Rien pour l'instant."),
       h("ol", { class: "admin-audit" }, ...data.audit.map((e) => h("li", { class: e.ok ? "" : "ko" }, h("time", {}, date(e.at)), h("span", {}, `${e.action} ${e.target}${e.ok ? "" : ", refusé"}`), h("span", { class: "muted" }, e.admin.split(" (")[0]!)))),
-    );
+    ]);
   }
 }

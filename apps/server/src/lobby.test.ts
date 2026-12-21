@@ -231,6 +231,27 @@ describe("Lobby : parties de MonoFlop", () => {
     expect(ctx.lobby.rooms.get(a.roomCode!)!.players).toContain(b.id);
   });
 
+  it("supprime une partie finie et désertée au bout d'une demi-heure, garde une partie en cours", () => {
+    const table = (finish: boolean) => {
+      let t = 0;
+      const ctx = setup(() => t);
+      const a = ctx.mk("Ana");
+      const b = ctx.mk("Bob");
+      ctx.act(a, { t: "room.create", game: "monoflop" });
+      ctx.act(b, { t: "room.join", code: a.roomCode! });
+      ctx.act(b, { t: "room.ready", ready: true });
+      ctx.act(a, { t: "room.start" });
+      const room = ctx.lobby.rooms.get(a.roomCode!)!;
+      if (finish) (room.state as MState).ended = { winner: a.id, ranking: [a.id, b.id], reason: "rounds" };
+      for (const s of [a, b]) ctx.lobby.setConnected(s, false);
+      t = 31 * 60_000;
+      ctx.lobby.sweep();
+      return ctx.lobby.rooms.size;
+    };
+    expect(table(true)).toBe(0);
+    expect(table(false)).toBe(1);
+  });
+
   it("restaure salons, sessions et partie depuis un instantané", () => {
     const { lobby, room } = started();
     const json = JSON.parse(JSON.stringify(lobby.snapshot()));

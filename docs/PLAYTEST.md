@@ -42,12 +42,14 @@ pnpm playtest stop alice
 ```
 
 Commandes : `aide`, `etat`, `actions`, `attendre [s]`, `journal [n]`, `dire <texte>`,
-`salon creer [jeu] [nom]`, `salon rejoindre <CODE>`, `salon quitter`, `pret`, `non-pret`,
-`lancer-partie`, `regle <clé> <valeur>`, `regles`, `observer <CODE>`, et `jouer <coup>` :
-`lancer`, `acheter [0|1|2]`, `passer`, `encherir <n>`, `retirer`, `fin`, `payer`, `faillite`,
-`prison-payer`, `prison-bon`, `construire|vendre|hypothequer|lever <case>`,
-`echanger <joueur> donne=argent:100,cases:3+5 recoit=cases:6`, `accepter|refuser|annuler <id>`.
-Une `<case>` est un numéro (0-39) ou le début de son nom.
+`salon creer [jeu] [nom]`, `salon rejoindre <CODE>`, `salon retour` (fin de partie), `salon quitter`,
+`pret`, `non-pret`, `lancer-partie`, `regle <clé> <valeur>`, `regles`, `observer <CODE>`,
+`case <nom>` (fiche d'un terrain) et `jouer <coup>` : `aide` donne la liste à jour des coups.
+Une `<case>` est un numéro ou un morceau de son nom.
+
+Le client se reconnecte seul après une coupure du serveur et retrouve sa place (jeton gardé dans le
+fichier de session). Les sessions sont rangées par serveur : deux playtests peuvent utiliser les mêmes
+noms. Chaque ligne du journal porte l'heure.
 
 Mode interactif (humain ou agent avec un terminal) : `pnpm playtest repl alice --invite "<lien>"`.
 

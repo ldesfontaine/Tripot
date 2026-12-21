@@ -35,7 +35,7 @@ export const monJeu = defineGame({
   meta: { id: "mon-jeu", name: "Mon Jeu", tagline: "…", minPlayers: 2, kind: "board" },
   settings,
   fields: [ /* descripteurs d'UI des paramètres : int / bool / enum, libellés en français */ ],
-  engine, // à omettre tant que le jeu n'est pas jouable (le salon affiche l'écran d'attente)
+  engine,
 });
 ```
 
@@ -47,7 +47,8 @@ export const GAME_DEFS = [monoflopGame, jourDePaieGame, theStickGame, monJeu] as
 
 Si les paramètres contiennent un entier `afkSec` (secondes, 0 = jamais) et que le moteur
 fournit `waitingFor` + `autoPlay`, la plateforme joue automatiquement pour un joueur attendu
-et déconnecté depuis ce délai (affiché aux autres avec un compte à rebours), jusqu'à son retour.
+et déconnecté depuis ce délai. Même chose avec `idleSec` pour un joueur connecté mais inactif,
+averti trente secondes avant.
 
 C'est tout côté serveur : le jeu apparaît dans le catalogue, ses paramètres dans le salon
 (validés par son schéma), ses coups passent par `game.move` (validés par `moveSchema` puis
@@ -98,9 +99,21 @@ export const GAME_SCREENS = { monoflop: …, "mon-jeu": (deps) => new MonJeuScre
 Fournis gratuitement par la plateforme : lobby, paramètres, lien d'invitation, pause (bouton
 hôte + voile), ping, reconnexion, toasts d'erreur (`ack.msg` du moteur), bouton son.
 
-Conseils : rejouer les événements en animation puis se caler sur l'état reçu ; animer tout de
-suite l'action locale (optimiste) pour masquer la latence ; aucun `innerHTML` (CSP stricte) ;
-palette prune, sans vert ni teal ; noms, textes et visuels 100 % originaux.
+### Jeu de plateau : partir du socle
+
+`games/common/board-screen.ts` fournit l'écran complet : scène plein cadre, panneau, file
+d'animation, sièges avec portrait du pion, journal, carte tirée, règles, réglages d'affichage,
+classement. Le jeu écrit les méthodes abstraites (`animate`, `renderActions`, `seat`, `rules`…).
+`games/common/three/stage3d.ts` fournit la scène (lumière, caméra, qualité, souris, libération) ;
+le plateau crée ses objets dans son constructeur et implémente `pick`, `highlight`, `tick`.
+Exemples : `monoflop/` et `jour-de-paie/`.
+
+- **Ne rien allouer en jeu** : créer à l'ouverture, puis montrer, cacher, déplacer. Un objet hors de
+  la scène se libère dans `destroy()`. `pnpm soak` le vérifie : y ajouter le jeu.
+- Rejouer les événements, puis se caler sur l'état ; animer l'action locale tout de suite.
+- Aucun `innerHTML`, couleurs dynamiques par CSSOM (`dot()`), tailles et espacements de `base.css`.
+- Lieu, objets, textes et sons inventés pour Tripot ; ajouter leur origine à `CREDITS.md`.
+- Une affiche 3:4 dans `apps/client/public/art/<id>.webp` (scène dans `src/art/`, `pnpm art`).
 
 ## 3. Temps réel
 

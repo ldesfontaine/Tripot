@@ -68,6 +68,7 @@ export class TheStickScreen implements GameScreen {
   private readonly words = new Map<string, Texture>();
   private readonly wordSprites: Sprite[] = [];
   private readonly cards = new Map<number, Card>();
+  private readonly drawn = { calls: 0, triangles: 0 };
   private net: BrClient | null = null;
   private view: StickView | null = null;
   private keys = 0;
@@ -113,6 +114,8 @@ export class TheStickScreen implements GameScreen {
     ]);
     if (this.destroyed) return app.destroy({ removeView: true, releaseGlobalResources: true });
     this.app = app;
+    const gl = app.canvas.getContext("webgl2");
+    if (gl) this.countDraws(gl);
     this.host.appendChild(app.canvas);
     this.world.addChild(this.itemLayer, this.figLayer, this.fxLayer);
     app.stage.addChild(this.world);
@@ -193,8 +196,9 @@ export class TheStickScreen implements GameScreen {
       for (const e of this.net!.events.splice(0)) this.onEvent(e, rs);
       this.draw(rs, now, dt);
       this.renderHud(rs);
+      this.drawn.calls = this.drawn.triangles = 0;
       this.app.render();
-      reportFrame("arène", started, this.cost());
+      reportFrame("arène", started, { ...this.drawn, geometries: this.figs.size + FX_POOL + 1, textures: 6 + this.words.size + this.figs.size });
     }
     this.raf = requestAnimationFrame(this.frame);
   };
@@ -208,10 +212,20 @@ export class TheStickScreen implements GameScreen {
     this.world.addChild(this.art.front);
   }
 
-  /** Coût de l'image : Pixi regroupe les objets par lots, on compte ce qui est affiché. */
-  private cost(): { calls: number; triangles: number; geometries: number; textures: number } {
-    const shown = 6 + this.figs.size * 2 + this.fx.length + 1;
-    return { calls: shown, triangles: 0, geometries: this.figs.size + FX_POOL + 1, textures: 6 + this.words.size + this.figs.size };
+  /** Pixi ne dit pas ce qu'il envoie à la carte graphique : on compte à la source. */
+  private countDraws(gl: WebGL2RenderingContext): void {
+    const elements = gl.drawElements.bind(gl);
+    const arrays = gl.drawArrays.bind(gl);
+    gl.drawElements = (mode, count, type, offset) => {
+      this.drawn.calls++;
+      this.drawn.triangles += count / 3;
+      elements(mode, count, type, offset);
+    };
+    gl.drawArrays = (mode, first, count) => {
+      this.drawn.calls++;
+      this.drawn.triangles += count / 3;
+      arrays(mode, first, count);
+    };
   }
 
   private draw(rs: RenderState, now: number, dt: number): void {

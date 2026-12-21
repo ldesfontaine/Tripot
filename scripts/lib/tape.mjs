@@ -76,7 +76,7 @@ function findFfmpeg() {
  */
 // `frame()` à chaque image, `end()` pour fermer le fichier.
 export function recorder(page, file, { fps = 25, clip, bitrate = "3M" } = {}) {
-  const ff = spawn(findFfmpeg(), ["-loglevel", "error", "-f", "image2pipe", "-c:v", "mjpeg", "-r", String(fps), "-i", "-", "-an", "-c:v", "vp8", "-b:v", bitrate, "-qmin", "4", "-qmax", "34", "-deadline", "good", "-threads", "4", "-y", file], { stdio: ["pipe", "inherit", "inherit"] });
+  const ff = spawn(findFfmpeg(), ["-loglevel", "error", "-f", "image2pipe", "-c:v", "mjpeg", "-r", String(fps), "-i", "pipe:0", "-an", "-c:v", "libvpx-vp9", "-b:v", bitrate, "-crf", "30", "-deadline", "good", "-cpu-used", "4", "-threads", "4", "-y", file], { stdio: ["pipe", "inherit", "inherit"] });
   let count = 0;
   return {
     /** Chaque image filmée, pour en tirer aussi un GIF. @type {(jpg: Buffer, k: number) => void} */

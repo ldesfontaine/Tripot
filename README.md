@@ -1,50 +1,54 @@
 # Tripot
 
-Plateforme privée de jeux multijoueur temps réel, sur invitation, **PC uniquement**.
-Trois jeux jouables : **MonoFlop** (le jeu immobilier entre potes, plateau 3D), **TheStick**
-(baston de stickmen en 2D, temps réel) et **Jour de paie** (le plateau-calendrier, en 3D).
+Plateforme privée de jeux multijoueur, sur invitation, **sur PC uniquement**. Trois jeux :
 
-Architecture, protocole, sécurité et jalons : [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
+- **MonoFlop** : le tour du Caillou, terrain par terrain. Plateau 3D, 2 à 6 joueurs.
+- **Jour de paie** : un mois de courrier, d'affaires et de tuiles sur la table de la cuisine. 2 à 6 joueurs.
+- **TheStick** : baston de bonshommes bâtons en temps réel. 2 à 4 joueurs.
 
-## Prérequis
+Images et films : [`docs/showcase/`](docs/showcase/README.md).
 
-Node ≥ 20.11, pnpm 9 (`corepack enable pnpm`).
+## Lancer
 
-## Commandes
+Node ≥ 20.11 et pnpm 9 (`corepack enable pnpm`).
 
 ```sh
-pnpm install
-pnpm dev          # serveur (8787, watch) + Vite (http://127.0.0.1:5173)
-pnpm test         # tests unitaires et d'intégration (Vitest)
-pnpm typecheck
-pnpm build        # client (apps/client/dist) + serveur (apps/server/dist)
-pnpm start        # serveur de prod : sert le client et le WebSocket sur 127.0.0.1:8787
-pnpm e2e          # parcours headless à 3 joueurs jusqu'à une faillite (après build)
-pnpm playtest     # client de playtest en ligne de commande (agents), voir docs/PLAYTEST.md
-pnpm playtest:stick  # bots TheStick et observateur
-pnpm e2e:thestick    # parcours headless TheStick à 2 joueurs avec latence simulée
-pnpm e2e:jdp         # parcours headless Jour de paie à 3 joueurs
-scripts/try-tag.sh [v0.3.0]   # essayer une version taguée dans un dossier à part (port 8790)
-pnpm invite host         # nouveau lien d'hôte (l'ancien est révoqué)
-pnpm invite create Bob   # crée une invitation personnelle d'hôte (affichée une seule fois)
-pnpm invite list
-pnpm invite revoke <id>  # coupe immédiatement ses sessions
+pnpm install && pnpm build
+pnpm start                    # http://127.0.0.1:8787, le lien d'hôte s'affiche dans la console
+scripts/docker-run.sh         # ou en conteneur, sur http://127.0.0.1:8790
+scripts/try-tag.sh v0.6.0     # ou une version précise, dans un dossier à part (port 8790)
 ```
 
-En dev (`pnpm dev`), chaque démarrage affiche dans la console un lien d'hôte neuf qui pointe
-sur Vite (port 5173). En prod, le premier démarrage affiche le lien d'hôte ; s'il est perdu,
-`pnpm invite host` en génère un nouveau. Ouvre-le, choisis un pseudo, crée un salon : le salon fournit
-son propre **lien d'invitation** à envoyer aux autres joueurs (ils arrivent directement dedans).
-Les parties en cours survivent à un redémarrage du serveur (`data/state.json`) et reviennent en
-pause ; l'hôte peut aussi mettre en pause à tout moment.
+Ouvre le lien d'hôte, choisis un pseudo, ouvre une salle, puis envoie son lien. Les parties
+survivent à un redémarrage du serveur et reviennent en pause.
 
-Ajouter un jeu : [`docs/ADDING_A_GAME.md`](docs/ADDING_A_GAME.md). Playtests : [`docs/PLAYTEST.md`](docs/PLAYTEST.md).
-Administration : bouton « admin » (invitations personnelles), actions journalisées dans `data/audit.log`.
+```sh
+pnpm invite host              # nouveau lien d'hôte (l'ancien est révoqué)
+pnpm invite create Bob        # invitation personnelle (droits d'administration)
+pnpm invite list
+pnpm invite revoke <id>       # coupe aussitôt ses sessions
+```
 
-En dev : **F2** ouvre le simulateur de réseau (latence, gigue, perte) ; le ping est affiché en haut à droite.
+## Développer
 
-## Configuration
+```sh
+pnpm dev                      # serveur et Vite (http://127.0.0.1:5173)
+pnpm typecheck && pnpm test
+pnpm e2e; pnpm e2e:jdp; pnpm e2e:thestick    # parties complètes dans Chromium, après pnpm build
+pnpm soak                     # endurance : trois heures de jeu accélérées
+pnpm soak:server              # endurance du serveur, dans Docker et sous limite mémoire
+pnpm balance; pnpm balance:jdp               # équilibrage mesuré
+pnpm art; pnpm showcase       # affiches du lobby, captures et films
+```
 
-Par variables d'environnement, toutes optionnelles : voir [`.env.example`](.env.example)
-(port, hôte, origines autorisées, TLS direct ou derrière un proxy, limites, lag simulé).
-Par défaut le serveur n'écoute que sur `127.0.0.1` et refuse d'écouter en clair sur une IP publique.
+En jeu, **F2** affiche les mesures de rendu ; en développement, **F8** simule un mauvais réseau.
+
+| Document | Sujet |
+|---|---|
+| [`ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Code, protocole, jeux, budgets de rendu |
+| [`SECURITY.md`](docs/SECURITY.md) | Ce qui est protégé, et comment c'est vérifié |
+| [`ADDING_A_GAME.md`](docs/ADDING_A_GAME.md) | Ajouter un jeu |
+| [`PLAYTEST.md`](docs/PLAYTEST.md) | Faire jouer des agents ; rapports dans `docs/playtests/` |
+| [`CREDITS.md`](docs/CREDITS.md) | Origine des contenus, licences |
+
+Configuration : variables d'environnement, toutes optionnelles, décrites dans [`.env.example`](.env.example).

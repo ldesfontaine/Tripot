@@ -10,8 +10,9 @@ import { WATER } from "./island.js";
  * L'ombre des palmes est peinte une fois (texture), pas calculée.
  */
 
-const W = 46;
-const H = 30;
+/** La table déborde largement : on n'en voit jamais le bord, même caméra basse. */
+const W = 69;
+const H = 45;
 
 /** Position de la caisse : c'est d'elle que partent les billets de la banque. */
 export const BANK = new THREE.Vector3(-WATER.a - 0.2, 0, -WATER.b - 0.55);
@@ -38,7 +39,8 @@ function planks(): THREE.Mesh {
     const row = (v * 4) % 1;
     return Math.min(1, Math.min(row, 1 - row) * 14) * 1.2 + fbm(u * 3, v * 30, 3, 6, 3) * 0.5;
   });
-  normal.repeat.set(2, rows / 4);
+  normal.repeat.set(3, (rows / 4) * 1.5);
+  map.repeat.set(1.5, 1.5);
   map.anisotropy = 8;
   const m = new THREE.Mesh(new THREE.PlaneGeometry(W, H), new THREE.MeshStandardMaterial({ map, normalMap: normal, normalScale: new THREE.Vector2(0.5, 0.5), roughness: 0.78 }));
   m.rotation.x = -Math.PI / 2;
@@ -112,7 +114,7 @@ function palmShade(): THREE.Mesh {
   frond(790, 60, 2.55, 400);
   frond(800, 0, 2.95, 380);
   frond(-40, 420, -0.35, 330);
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(W * 0.72, H * 0.78), new THREE.MeshBasicMaterial({ color: 0x1a0c18, alphaMap: canvasTexture(c, false), transparent: true, opacity: 0.5, depthWrite: false }));
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(33, 23.4), new THREE.MeshBasicMaterial({ color: 0x1a0c18, alphaMap: canvasTexture(c, false), transparent: true, opacity: 0.5, depthWrite: false }));
   m.rotation.x = -Math.PI / 2;
   return m;
 }
