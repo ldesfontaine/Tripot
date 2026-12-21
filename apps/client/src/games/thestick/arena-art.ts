@@ -121,6 +121,11 @@ const poly = (...pts: number[]) => (g: G) => {
   for (let i = 0; i < pts.length; i += 2) g.lineTo(pts[i]!, pts[i + 1]!);
   g.closePath();
 };
+/** Ovale détaché du tracé précédent (sinon le canvas les relie d'un trait). */
+const oval = (g: G, x: number, y: number, rx: number, ry: number): void => {
+  g.moveTo(x + rx, y);
+  g.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
+};
 const BOTTOM = FRAME.y + FRAME.h;
 
 /** Ligne d'horizon découpée : `top(x)` donne la hauteur, bords compris. */
@@ -137,9 +142,9 @@ function toits(l: Look, sheet: (scale: number) => Sheet, out: { sprite: Sprite; 
   const far = sheet(0.4);
   far.cut("#f0cf9a", (g) => g.arc(1180, 120, 120, 0, Math.PI * 2), { shadow: 40, rim: "rgba(255,250,235,0.7)" });
   far.cut("rgba(214, 150, 110, 0.55)", (g) => {
-    g.ellipse(1150, 92, 26, 20, 0.3, 0, Math.PI * 2);
+    oval(g, 1150, 92, 26, 20);
     g.closePath();
-    g.ellipse(1216, 160, 18, 13, 0.2, 0, Math.PI * 2);
+    oval(g, 1216, 160, 18, 13);
   }, { shadow: 0 });
   for (let k = 0; k < 17; k++) {
     const x = -640 + k * 190 + hash(k) * 60;
@@ -200,7 +205,7 @@ function usine(l: Look, sheet: (scale: number) => Sheet, out: { sprite: Sprite; 
     const h = 330 + hash(k + 2) * 210;
     far.cut(l.far, poly(x, BOTTOM, x + 14, h, x + 78, h, x + 92, BOTTOM));
     far.cut("rgba(238, 208, 160, 0.30)", (g) => {
-      for (let q = 0; q < 4; q++) g.ellipse(x + 60 + q * 46, h - 34 - q * 42, 44 + q * 12, 30 + q * 7, 0, 0, Math.PI * 2);
+      for (let q = 0; q < 4; q++) oval(g, x + 60 + q * 46, h - 34 - q * 42, 44 + q * 12, 30 + q * 7);
     }, { shadow: 0, rim: "rgba(0,0,0,0)" });
   }
   // Toits en dents de scie.
@@ -228,7 +233,7 @@ function volcan(l: Look, sheet: (scale: number) => Sheet, out: { sprite: Sprite;
   const far = sheet(0.4);
   const cone = (x: number) => 230 + Math.abs(x - 800) ** 1.13 * 0.32 - (Math.abs(x - 800) < 120 ? (120 - Math.abs(x - 800)) * -0.38 : 0) + Math.sin(x * 0.021) * 13;
   far.cut("rgba(232, 150, 96, 0.55)", (g) => {
-    for (let q = 0; q < 5; q++) g.ellipse(800 + Math.sin(q * 1.9) * 60, 150 - q * 78, 92 + q * 26, 54 + q * 8, 0, 0, Math.PI * 2);
+    for (let q = 0; q < 5; q++) oval(g, 800 + Math.sin(q * 1.9) * 60, 150 - q * 78, 92 + q * 26, 54 + q * 8);
   }, { shadow: 20, rim: "rgba(255,220,170,0.4)" });
   far.cut(l.far, skyline(cone, 10));
   for (const [s, w] of [[-1, 34], [0.35, 24], [1, 28]] as const)

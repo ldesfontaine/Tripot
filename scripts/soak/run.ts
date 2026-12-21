@@ -11,6 +11,7 @@
  */
 import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { CDPSession } from "playwright-core";
 import { BotClient } from "../lib/bot-client.ts";
 import { JOUR_DE_PAIE, MONOFLOP, FIGHT_PILOT, autoplay } from "../lib/bots.mjs";
 import { click, createRoom, setToLimit, start, withTripot } from "../lib/harness.mjs";
@@ -33,6 +34,16 @@ mkdirSync("e2e-out", { recursive: true });
 const samples: Sample[] = [];
 let dataDir = "";
 const rss = (pid: number) => Number(/VmRSS:\s+(\d+)/.exec(readFileSync(`/proc/${pid}/status`, "utf8"))![1]) / 1024;
+
+/** Photo du tas (SOAK_HEAP=3,12) : à comparer dans les outils de Chromium pour trouver ce qui reste. */
+async function heapSnapshot(cdp: CDPSession, file: string): Promise<void> {
+  const chunks: string[] = [];
+  const add = (e: { chunk: string }) => void chunks.push(e.chunk);
+  cdp.on("HeapProfiler.addHeapSnapshotChunk", add);
+  await cdp.send("HeapProfiler.takeHeapSnapshot", { reportProgress: false });
+  cdp.off("HeapProfiler.addHeapSnapshotChunk", add);
+  writeFileSync(file, chunks.join(""));
+}
 
 const code = await withTripot(
   "soak",
@@ -75,6 +86,7 @@ const code = await withTripot(
       await page.waitForTimeout(400);
 
       for (let i = 0; i < 3; i++) await cdp.send("HeapProfiler.collectGarbage");
+      if (process.env.SOAK_HEAP?.split(",").includes(String(k + 1))) await heapSnapshot(cdp, `e2e-out/tas-${k + 1}.heapsnapshot`);
       const { metrics } = await cdp.send("Performance.getMetrics");
       const m = Object.fromEntries(metrics.map((x: { name: string; value: number }) => [x.name, x.value]));
       const alive = await page.evaluate(() => (window as any).__turbo.alive());
