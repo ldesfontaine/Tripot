@@ -26,6 +26,7 @@ import { StateFile } from "./persist.js";
 import { AuditLog } from "./audit.js";
 import { clientIp, originAllowed } from "./net.js";
 import { TokenBucket, WindowCounter } from "./rateLimit.js";
+import { FixedStep } from "./realtime.js";
 
 type ByeReason = Extract<ServerMessage, { t: "bye" }>["reason"];
 
@@ -40,6 +41,7 @@ export const CLOSE_CODES: Record<ByeReason | "name_invalid", number> = {
   name_invalid: 4007,
 };
 
+/** Infractions tolérées d'affilée ; une est oubliée toutes les 30 s. */
 const MAX_STRIKES = 5;
 const HEARTBEAT_MS = 15_000;
 const MAX_BUFFERED = 512 * 1024;
@@ -50,7 +52,7 @@ interface Conn {
   session: Session | null;
   bucket: TokenBucket;
   binBucket: TokenBucket;
-  strikes: number;
+  strikes: TokenBucket;
   alive: boolean;
   inLag: LagQueue;
   outLag: LagQueue;
@@ -75,6 +77,7 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, l
   const connBySession = new Map<string, Conn>();
   const perIp = new Map<string, number>();
   const authFailures = new WindowCounter(10 * 60_000);
+  const connectRate = new WindowCounter(60_000);
 
   const stateFile = new StateFile(config.dataDir);
   let adminTimer: NodeJS.Timeout | null = null;
@@ -115,23 +118,20 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, l
       // On ne révoque pas sa propre invitation par mégarde.
       res = { ok: !!inv && inv.id !== s.inviteId && invites.revoke(a.invite), target: inv ? `invitation « ${inv.label} »` : a.invite };
       if (res.ok) {
-        for (const other of conns) {
-          if (other.session?.inviteId === a.invite) {
-            const os = other.session;
-            other.session = null;
-            connBySession.delete(os.id);
-            lobby.drop(os);
-            bye(other, "unauthorized");
-          }
-        }
+        disconnectInvite(a.invite);
       }
     } else {
-      const kind = a.t.slice(6) as "pause" | "end" | "delete" | "kick" | "relink";
+      const kind = a.t === "admin.pause" ? (a.paused ? "pause" : "resume") : (a.t.slice(6) as "end" | "delete" | "kick" | "relink");
       const kickedConn = a.t === "admin.kick" ? connBySession.get(a.player) : undefined;
-      const members = a.t === "admin.delete" ? (lobby.rooms.get(a.code)?.players ?? []) : [];
+      const target = a.t === "admin.delete" ? lobby.rooms.get(a.code) : undefined;
+      const members = target ? [...target.players, ...target.spectators] : [];
       res = lobby.admin(kind, a.code, a.t === "admin.kick" ? a.player : undefined);
       if (res.ok) {
-        if (kickedConn) send(kickedConn, { t: "error", code: "kicked" });
+        if (kickedConn) {
+          send(kickedConn, { t: "error", code: "kicked" });
+          // Invité de salon : sa session n'existe plus, son lien non plus.
+          if (kickedConn.session && !lobby.sessions.has(kickedConn.session.id)) detach(kickedConn);
+        }
         for (const id of members) {
           const mc = connBySession.get(id);
           if (mc && id !== s.id) send(mc, { t: "error", code: "kicked" });
@@ -143,14 +143,28 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, l
     pushAdmin();
     return res.ok ? null : { code: "move_invalid", msg: "Action impossible (cible introuvable ou déjà faite)." };
   }
+
+  /** La session de cette connexion n'existe plus : on la prévient et on coupe. */
+  function detach(c: Conn): void {
+    if (c.session) connBySession.delete(c.session.id);
+    c.session = null;
+    bye(c, "unauthorized");
+  }
+
+  /** Invitation révoquée ou salon disparu : sessions supprimées, connexions coupées. */
+  function disconnectInvite(inviteId: string): void {
+    const hit = [...conns].filter((c) => c.session?.inviteId === inviteId);
+    lobby.dropInvite(inviteId);
+    for (const c of hit) detach(c);
+  }
+
   let dirty = false;
 
   /** Chaque joueur reçoit sa propre vue (le moteur y retire les informations cachées). */
   function sendGame(c: Conn, room: Room, events: unknown[]): void {
     const def = getGame(room.game);
-    const engine = def.engine ?? def.realtime;
-    if (room.state === null || !engine || !c.session) return;
-    send(c, { t: "game", seq: room.seq, state: engine.view(room.state, c.session.id), events });
+    if (room.state === null || !c.session) return;
+    send(c, { t: "game", seq: room.seq, state: (def.engine ?? def.realtime).view(room.state, c.session.id), events });
   }
 
   function sendBinary(c: Conn, data: Uint8Array): void {
@@ -164,18 +178,13 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, l
     });
   }
 
-  /** Boucle temps réel : pas fixe de 60 Hz, snapshots binaires à chaque joueur et observateur. */
-  let rtLast = performance.now();
-  let rtAcc = 0;
-  function realtimeLoop(): void {
-    const now = performance.now();
-    rtAcc = Math.min(rtAcc + (now - rtLast), 100);
-    rtLast = now;
-    while (rtAcc >= 1000 / 60) {
-      rtAcc -= 1000 / 60;
-      for (const room of lobby.realtimeRooms()) {
+  /** Un tick de tous les matchs temps réel : snapshots binaires à chaque joueur et observateur. */
+  const rtLoop = new FixedStep(1000 / 60);
+  function realtimeTick(): void {
+    for (const room of lobby.realtimeRooms()) {
+      lobby.guard(room, () => {
         const rt = getGame(room.game).realtime!;
-        if (rt.isOver(room.state)) continue;
+        if (rt.isOver(room.state)) return;
         const { viewChanged } = rt.step(room.state);
         for (const id of [...room.players, ...room.spectators]) {
           const c = connBySession.get(id);
@@ -184,7 +193,7 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, l
           if (snap) sendBinary(c, snap);
           if (viewChanged) sendGame(c, room, []);
         }
-      }
+      });
     }
   }
 
@@ -215,10 +224,13 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, l
         const c = connBySession.get(sessionId);
         if (c) send(c, { t: "room", room: null });
       },
+      failed(where, error) {
+        log(`ERREUR ${where} : ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
+      },
     },
     { maxRooms: config.limits.maxRooms, rng: (n) => randomInt(n), adminHandler: (s, a) => handleAdmin(s, a), canWatch: (s) => isAdmin(s) },
   );
-  const saved = stateFile.load();
+  const saved = stateFile.load(log);
   if (saved) {
     lobby.restore(saved);
     log(`Reprise de ${lobby.rooms.size} salon(s) sauvegardé(s).`);
@@ -232,6 +244,10 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, l
     } catch (e) {
       log(`échec de sauvegarde : ${(e as Error).message}`);
     }
+  }
+
+  function reloadInvites(): void {
+    invites.tryReload((e) => log(`invites.json illisible, dernière liste valide conservée : ${e.message}`));
   }
 
   function inviteActive(inviteId: string): boolean {
@@ -260,14 +276,13 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, l
   }
 
   function strike(c: Conn, code: ErrorCode): void {
-    c.strikes++;
-    if (c.strikes >= MAX_STRIKES) bye(c, code === "rate_limited" ? "rate_limited" : "unauthorized");
+    if (!c.strikes.take()) bye(c, code === "rate_limited" ? "rate_limited" : "unauthorized");
     else send(c, { t: "error", code });
   }
 
   function onHello(c: Conn, msg: Hello): void {
     if (authFailures.count(c.ip) >= config.limits.authFailuresPerIp) return bye(c, "unauthorized");
-    invites.reload();
+    reloadInvites();
     // Accès : invitation personnelle (hôte), ou lien d'un salon existant (invité de ce salon).
     const invite = msg.invite ? invites.verify(msg.invite) : null;
     const salonRoom = msg.salon ? lobby.roomBySalon(msg.salon) : undefined;
@@ -357,6 +372,8 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, l
   }
 
   function reject(socket: Socket, status: number, text: string): void {
+    // Sans écouteur, une erreur sur cette socket (client déjà parti) ferait tomber le serveur.
+    socket.on("error", () => socket.destroy());
     socket.end(`HTTP/1.1 ${status} ${text}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
   }
 
@@ -371,7 +388,10 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, l
     if (conns.size >= config.limits.maxConnections || (perIp.get(ip) ?? 0) >= config.limits.maxConnectionsPerIp) {
       return reject(socket, 503, "Service Unavailable");
     }
-    if (authFailures.count(ip) >= config.limits.authFailuresPerIp) return reject(socket, 429, "Too Many Requests");
+    if (authFailures.count(ip) >= config.limits.authFailuresPerIp || connectRate.count(ip) >= config.limits.connectionsPerMinutePerIp) {
+      return reject(socket, 429, "Too Many Requests");
+    }
+    connectRate.add(ip);
     wss.handleUpgrade(req, socket, head, (ws) => onConnection(ws, ip));
   });
 
@@ -382,7 +402,7 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, l
       session: null,
       bucket: new TokenBucket(30, 15),
       binBucket: new TokenBucket(240, 150),
-      strikes: 0,
+      strikes: new TokenBucket(MAX_STRIKES - 1, 1 / 30),
       alive: true,
       inLag: new LagQueue({ ...config.lag }),
       outLag: new LagQueue({ ...config.lag }),
@@ -425,20 +445,14 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, l
   const housekeeping = setInterval(() => {
     lobby.sweep();
     authFailures.sweep();
-    invites.reload();
+    connectRate.sweep();
+    reloadInvites();
     // Révocation à chaud : invitation révoquée ou salon disparu → sessions coupées.
-    for (const c of conns) {
-      if (c.session && !inviteActive(c.session.inviteId)) {
-        const s = c.session;
-        c.session = null;
-        connBySession.delete(s.id);
-        lobby.drop(s);
-        bye(c, "unauthorized");
-      }
-    }
+    const dead = new Set([...lobby.sessions.values()].map((x) => x.inviteId).filter((id) => !inviteActive(id)));
+    for (const id of dead) disconnectInvite(id);
   }, 5_000);
   const gameClock = setInterval(() => lobby.tickGames(), 250);
-  const rtClock = setInterval(realtimeLoop, 4);
+  const rtClock = setInterval(() => rtLoop.run(realtimeTick), 4);
   const saver = setInterval(persist, 1_000);
 
   return {

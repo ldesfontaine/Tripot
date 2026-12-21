@@ -28,7 +28,8 @@ export function hashToken(t: string): string {
 export class InviteStore {
   private readonly file: string;
   private invites: Invite[] = [];
-  private mtime = -1;
+  /** Empreinte du fichier lu (date, taille, inode) : deux écritures dans la même milliseconde se distinguent. */
+  private stamp = "";
 
   constructor(dataDir: string) {
     this.file = join(dataDir, "invites.json");
@@ -36,18 +37,31 @@ export class InviteStore {
     this.reload();
   }
 
-  /** Relit le fichier s'il a changé. Retourne true si rechargé. */
-  reload(): boolean {
+  /** Relit le fichier s'il a changé. Un fichier illisible lève une erreur : rien n'est écrasé. */
+  reload(): void {
     if (!existsSync(this.file)) {
       this.invites = [];
-      this.mtime = -1;
-      return false;
+      this.stamp = "";
+      return;
     }
-    const m = statSync(this.file).mtimeMs;
-    if (m === this.mtime) return false;
+    const stamp = this.readStamp();
+    if (stamp === this.stamp) return;
     this.invites = FileSchema.parse(JSON.parse(readFileSync(this.file, "utf8"))).invites;
-    this.mtime = m;
-    return true;
+    this.stamp = stamp;
+  }
+
+  private readStamp(): string {
+    const st = statSync(this.file);
+    return `${st.mtimeMs}:${st.size}:${st.ino}`;
+  }
+
+  /** Relecture en service : si le fichier est abîmé, on garde la dernière liste valide. */
+  tryReload(onError: (e: Error) => void): void {
+    try {
+      this.reload();
+    } catch (e) {
+      onError(e as Error);
+    }
   }
 
   private save(): void {
@@ -55,7 +69,7 @@ export class InviteStore {
     writeFileSync(tmp, JSON.stringify({ invites: this.invites }, null, 2), { mode: 0o600 });
     renameSync(tmp, this.file);
     chmodSync(this.file, 0o600);
-    this.mtime = statSync(this.file).mtimeMs;
+    this.stamp = this.readStamp();
   }
 
   list(): readonly Invite[] {

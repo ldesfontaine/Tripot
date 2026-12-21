@@ -1,4 +1,4 @@
-import { appendFileSync, chmodSync, existsSync, readFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, readFileSync, renameSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 export interface AuditEntry {
@@ -8,6 +8,8 @@ export interface AuditEntry {
   target: string;
   ok: boolean;
 }
+
+const MAX_LOG_BYTES = 2 * 1024 * 1024;
 
 /** Journal des actions d'administration : data/audit.log (une ligne JSON par action, 0600). */
 export class AuditLog {
@@ -28,6 +30,8 @@ export class AuditLog {
             return [];
           }
         });
+      // Au-delà de 2 Mo, l'ancien journal est mis de côté (une génération).
+      if (statSync(this.file).size > MAX_LOG_BYTES) renameSync(this.file, `${this.file}.1`);
     }
   }
 

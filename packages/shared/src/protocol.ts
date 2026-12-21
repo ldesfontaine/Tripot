@@ -4,7 +4,7 @@ import { GameIdSchema, type AnySettings, type GameId } from "./games.js";
 
 /*
  * Protocole « contrôle » (lobby + jeux de plateau) : JSON validé par zod, schémas stricts
- * (toute clé inconnue est rejetée). Le temps réel (TheStick) utilisera un canal binaire
+ * (toute clé inconnue est rejetée). Le temps réel (TheStick) passe par un canal binaire
  * séparé (voir binary.ts) sur le même WebSocket.
  *
  * Fiabilité : chaque action client porte un `id` croissant. Le serveur traite dans l'ordre,
@@ -98,6 +98,7 @@ export const ERROR_CODES = [
   "salon_only",
   "not_admin",
   "kicked",
+  "internal",
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 
@@ -200,4 +201,5 @@ export const ERROR_LABELS: Record<ErrorCode, string> = {
   salon_only: "Ton lien ne donne accès qu'à son salon.",
   not_admin: "Réservé aux administrateurs (invitation personnelle).",
   kicked: "Un administrateur t'a retiré du salon.",
+  internal: "Erreur du serveur : cette action n'a pas été prise en compte.",
 };

@@ -1,8 +1,16 @@
-import { describe, expect, it } from "vitest";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it, vi } from "vitest";
 import { clientIp, isLoopback, isPrivateAddress, originAllowed } from "./net.js";
-import { safePath } from "./http.js";
+import { createHttpHandler, safePath } from "./http.js";
 import { TokenBucket, WindowCounter } from "./rateLimit.js";
 import { loadConfig } from "./config.js";
+import { InviteStore } from "./invites.js";
+import { StateFile } from "./persist.js";
+import { FixedStep } from "./realtime.js";
 
 describe("adresses", () => {
   it("reconnaît boucle locale et plages privées", () => {
@@ -36,6 +44,55 @@ describe("fichiers statiques", () => {
     expect(safePath("/srv/www", "/%2e%2e/%2e%2e/etc/passwd")).toBe("/srv/www/etc/passwd");
     expect(safePath("/srv/www", "/a%00.js")).toBeNull();
     expect(safePath("/srv/www", "/%E0%A4%A")).toBeNull();
+  });
+});
+
+describe("sauvegarde", () => {
+  it("met de côté un fichier illisible au lieu de l'écraser", () => {
+    const dir = mkdtempSync(join(tmpdir(), "tripot-state-"));
+    const f = new StateFile(dir);
+    const log = vi.fn();
+    expect(f.load(log)).toBeNull();
+    for (const bad of ["{ pas du json", '{"v":1,"sessions":"x","rooms":[]}', '{"v":2}']) {
+      writeFileSync(f.path, bad);
+      expect(f.load(log)).toBeNull();
+    }
+    expect(log).toHaveBeenCalledTimes(3);
+    expect(readdirSync(dir).some((n) => n.startsWith("state.illisible-"))).toBe(true);
+    f.save({ v: 1, sessions: [], rooms: [] });
+    expect(f.load(log)).toEqual({ v: 1, sessions: [], rooms: [] });
+    expect(statSync(f.path).mode & 0o777).toBe(0o600);
+    rmSync(dir, { recursive: true });
+  });
+
+  it("garde la dernière liste d'invitations valide si le fichier est abîmé en service", () => {
+    const dir = mkdtempSync(join(tmpdir(), "tripot-inv-"));
+    const store = new InviteStore(dir);
+    const { invite } = store.create("Ana");
+    writeFileSync(join(dir, "invites.json"), "{ cassé");
+    const onError = vi.fn();
+    store.tryReload(onError);
+    expect(onError).toHaveBeenCalledOnce();
+    expect(store.isActive(invite.id)).toBe(true);
+    rmSync(dir, { recursive: true });
+  });
+});
+
+describe("boucle temps réel", () => {
+  it("avance à pas fixe et plafonne le rattrapage", () => {
+    let t = 0;
+    const loop = new FixedStep(10, () => t);
+    let n = 0;
+    const step = () => n++;
+    t = 35;
+    loop.run(step);
+    expect(n).toBe(3);
+    t = 45;
+    loop.run(step);
+    expect(n).toBe(4);
+    t = 60_000;
+    loop.run(step);
+    expect(n).toBe(14);
   });
 });
 
@@ -82,10 +139,6 @@ describe("configuration", () => {
 
 describe("lien d'hôte", () => {
   it("régénère le lien d'hôte en révoquant l'ancien", async () => {
-    const { mkdtempSync } = await import("node:fs");
-    const { tmpdir } = await import("node:os");
-    const { join } = await import("node:path");
-    const { InviteStore } = await import("./invites.js");
     const store = new InviteStore(mkdtempSync(join(tmpdir(), "tripot-inv-")));
     const guest = store.create("Bob").token;
     const first = store.renewHost("hôte");
@@ -93,5 +146,30 @@ describe("lien d'hôte", () => {
     expect(store.verify(first)).toBeNull();
     expect(store.verify(second)?.label).toBe("hôte");
     expect(store.verify(guest)?.label).toBe("Bob");
+  });
+});
+
+describe("service des fichiers", () => {
+  it("compresse, met en cache les assets, refuse les autres méthodes et pose les en-têtes", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "tripot-static-"));
+    mkdirSync(join(dir, "assets"));
+    writeFileSync(join(dir, "index.html"), "<!doctype html>accueil");
+    writeFileSync(join(dir, "assets/a.js"), "x".repeat(5000));
+    const srv = createServer(createHttpHandler({ staticDir: dir, tls: false }));
+    await new Promise<void>((r) => srv.listen(0, "127.0.0.1", r));
+    const base = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+    const js = await fetch(`${base}/assets/a.js`, { headers: { "accept-encoding": "br" } });
+    expect(js.headers.get("content-encoding")).toBe("br");
+    expect(js.headers.get("cache-control")).toContain("immutable");
+    expect((await js.text()).length).toBe(5000);
+    const page = await fetch(`${base}/une/route`, { headers: { "accept-encoding": "identity" } });
+    expect(await page.text()).toContain("accueil");
+    expect(page.headers.get("content-security-policy")).toContain("default-src 'none'");
+    expect((await fetch(`${base}/assets/absent.js`)).status).toBe(404);
+    expect((await fetch(base, { method: "POST" })).status).toBe(405);
+    expect((await fetch(base, { method: "HEAD" })).status).toBe(200);
+    srv.closeAllConnections();
+    srv.close();
+    rmSync(dir, { recursive: true });
   });
 });

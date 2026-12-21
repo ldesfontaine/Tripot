@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import {
   GAMES,
+  GAME_IDS,
   RECONNECT_GRACE_MS,
   defaultSettings,
   getGame,
@@ -14,6 +15,7 @@ import {
   type RoomView,
 } from "@tripot/shared";
 import { roomCode, shortId, token } from "./ids.js";
+import { TokenBucket } from "./rateLimit.js";
 
 /** Couleurs joueurs : prune/orange/chauds + froids bleutés. Aucun vert ni teal. */
 export const PLAYER_COLORS = [0xd96542, 0xb999c7, 0xe8b04a, 0xe0607e, 0x8c9cff, 0xf2e6d8, 0xc2417a, 0x9a6bff] as const;
@@ -38,6 +40,8 @@ export interface Session {
   recentAcks: Map<number, Rejection>;
   connected: boolean;
   disconnectedAt: number;
+  /** Débit du chat : 6 messages d'affilée, puis un toutes les 1,5 s. */
+  chatBucket: TokenBucket;
 }
 
 export interface Room {
@@ -73,6 +77,8 @@ export interface LobbyHooks {
   gameChanged(room: Room, events: unknown[]): void;
   /** Quelque chose de persistant a changé. */
   dirty?(): void;
+  /** Une exception dans un moteur de jeu : elle reste confinée à son salon. */
+  failed?(where: string, error: unknown): void;
 }
 
 export interface LobbyOptions {
@@ -83,7 +89,8 @@ export interface LobbyOptions {
   canWatch?: (s: Session) => boolean;
   now?: () => number;
   graceMs?: number;
-  rng?: (n: number) => number;
+  /** Entier uniforme dans [0, n) : CSPRNG en production, déterministe en test. */
+  rng: (n: number) => number;
 }
 
 export function hashToken(t: string): string {
@@ -113,7 +120,7 @@ export class Lobby {
 
   constructor(
     private readonly hooks: LobbyHooks,
-    private readonly opts: LobbyOptions = { maxRooms: 50 },
+    private readonly opts: LobbyOptions,
   ) {}
 
   private now(): number {
@@ -121,11 +128,15 @@ export class Lobby {
   }
 
   private ctx(): GameCtx {
-    return { rng: this.opts.rng ?? ((n) => Math.floor(Math.random() * n)), now: this.now() };
+    return { rng: this.opts.rng, now: this.now() };
   }
 
   private dirty(): void {
     this.hooks.dirty?.();
+  }
+
+  private chatBucket(): TokenBucket {
+    return new TokenBucket(6, 1 / 1.5, () => this.now());
   }
 
   /** Crée une session et retourne le jeton de reprise en clair (à transmettre au client, jamais stocké). */
@@ -141,6 +152,7 @@ export class Lobby {
       recentAcks: new Map(),
       connected: true,
       disconnectedAt: 0,
+      chatBucket: this.chatBucket(),
     };
     this.sessions.set(s.id, s);
     this.byResume.set(s.resumeHash, s);
@@ -244,7 +256,13 @@ export class Lobby {
    */
   apply(s: Session, action: Action): Rejection {
     if (action.id <= s.lastActionId) return s.recentAcks.get(action.id) ?? null;
-    const result = this.exec(s, action);
+    let result: Rejection;
+    try {
+      result = this.exec(s, action);
+    } catch (e) {
+      this.hooks.failed?.(`${action.t} de ${s.name}`, e);
+      result = { code: "internal" };
+    }
     s.lastActionId = action.id;
     s.recentAcks.set(action.id, result);
     if (s.recentAcks.size > RECENT_ACKS) s.recentAcks.delete(s.recentAcks.keys().next().value as number);
@@ -286,6 +304,7 @@ export class Lobby {
     if (a.t === "room.chat") {
       const text = cleanChat(a.text);
       if (!text) return r("bad_message");
+      if (!s.chatBucket.take()) return r("rate_limited");
       room.chat.push({ at: this.now(), from: s.id, name: s.name, text });
       if (room.chat.length > 50) room.chat.shift();
       this.bump(room);
@@ -312,24 +331,13 @@ export class Lobby {
       }
       case "room.relink": {
         if (room.hostId !== s.id) return r("not_host");
-        // Nouveau lien : l'ancien ne permet plus d'entrer. Les invités déjà là gardent leur place.
-        this.bySalon.delete(room.salon);
-        room.salon = token(24);
-        this.bySalon.set(room.salon, room);
+        this.relink(room);
         break;
       }
       case "room.pause": {
         if (room.hostId !== s.id) return r("not_host");
         if (room.phase !== "playing" || room.state === null) return r("move_invalid", "Aucune partie en cours.");
-        if (room.paused === a.paused) return null;
-        room.paused = a.paused;
-        if (a.paused) room.pausedAt = this.now();
-        else {
-          // Les échéances (enchères, chrono) reprennent là où elles en étaient.
-          const engine = getGame(room.game).engine;
-          if (engine?.shiftTime) this.commitGame(room, engine.shiftTime(room.state, this.now() - room.pausedAt), []);
-          for (const id of room.awaitSince.keys()) room.awaitSince.set(id, this.now());
-        }
+        if (!this.setPaused(room, a.paused)) return null;
         break;
       }
       case "room.ready":
@@ -370,30 +378,53 @@ export class Lobby {
         room.state = null;
         room.paused = false;
         room.departed.clear();
-        const engine = def.engine ?? def.realtime;
-        if (engine) {
-          const players = room.players.map((id) => ({
-            id,
-            name: this.sessions.get(id)?.name ?? "?",
-            color: room.colors.get(id) ?? PLAYER_COLORS[0],
-          }));
-          this.bump(room);
-          this.commitGame(room, engine.create(players, room.settings as never, this.ctx()), []);
-          return null;
-        }
-        break;
+        const players = room.players.map((id) => ({
+          id,
+          name: this.sessions.get(id)?.name ?? "?",
+          color: room.colors.get(id) ?? PLAYER_COLORS[0],
+        }));
+        this.bump(room);
+        this.commitGame(room, (def.engine ?? def.realtime).create(players, room.settings as never, this.ctx()), []);
+        return null;
       }
       case "room.end":
         if (room.hostId !== s.id) return r("not_host");
-        room.phase = "lobby";
-        room.state = null;
-        room.paused = false;
-        room.departed.clear();
-        room.ready.clear();
+        this.stopGame(room);
         break;
     }
     this.bump(room);
     return null;
+  }
+
+  /** Nouveau lien : l'ancien ne permet plus d'entrer. Les invités déjà là gardent leur place. */
+  private relink(room: Room): void {
+    this.bySalon.delete(room.salon);
+    room.salon = token(24);
+    this.bySalon.set(room.salon, room);
+  }
+
+  /** Pause ou reprise ; les échéances (enchères, chrono) reprennent là où elles en étaient. */
+  private setPaused(room: Room, paused: boolean): boolean {
+    if (room.paused === paused) return false;
+    room.paused = paused;
+    if (paused) {
+      room.pausedAt = this.now();
+      return true;
+    }
+    const engine = getGame(room.game).engine;
+    if (engine?.shiftTime) this.commitGame(room, engine.shiftTime(room.state, this.now() - room.pausedAt), []);
+    for (const id of room.awaitSince.keys()) room.awaitSince.set(id, this.now());
+    return true;
+  }
+
+  /** La partie s'arrête, tout le monde revient au salon. */
+  private stopGame(room: Room): void {
+    room.phase = "lobby";
+    room.state = null;
+    room.paused = false;
+    room.departed.clear();
+    room.ready.clear();
+    room.awaitSince.clear();
   }
 
   private create(s: Session, game: GameId): Rejection {
@@ -493,51 +524,39 @@ export class Lobby {
   // --- Administration ------------------------------------------------------------
 
   /** Action d'administration sur un salon. Retourne une description pour le journal, ou une erreur. */
-  admin(action: "pause" | "end" | "delete" | "kick" | "relink", code: string, player?: string): { ok: boolean; target: string } {
+  admin(action: "pause" | "resume" | "end" | "delete" | "kick" | "relink", code: string, player?: string): { ok: boolean; target: string } {
     const room = this.rooms.get(code);
     if (!room) return { ok: false, target: code };
     const target = `${room.code} (${room.name})`;
     switch (action) {
-      case "pause": {
-        if (room.state === null) return { ok: false, target };
-        const engine = getGame(room.game).engine;
-        if (room.paused) {
-          room.paused = false;
-          if (engine?.shiftTime) this.commitGame(room, engine.shiftTime(room.state, this.now() - room.pausedAt), []);
-          for (const id of room.awaitSince.keys()) room.awaitSince.set(id, this.now());
-        } else {
-          room.paused = true;
-          room.pausedAt = this.now();
-        }
+      case "pause":
+      case "resume":
+        if (room.state === null || !this.setPaused(room, action === "pause")) return { ok: false, target };
         this.bump(room);
         return { ok: true, target };
-      }
       case "end":
-        room.phase = "lobby";
-        room.state = null;
-        room.paused = false;
-        room.departed.clear();
-        room.ready.clear();
+        if (room.phase !== "playing") return { ok: false, target };
+        this.stopGame(room);
         this.bump(room);
         return { ok: true, target };
       case "delete":
-        for (const id of [...room.players]) {
-          const s = this.sessions.get(id);
-          if (s) s.roomCode = null;
-          this.hooks.leftRoom(id);
-        }
         this.deleteRoom(room);
         return { ok: true, target };
       case "kick": {
         const s = player ? this.sessions.get(player) : undefined;
         if (!s || s.roomCode !== room.code) return { ok: false, target };
-        this.leave(s);
+        // Un invité expulsé ne revient pas : sa session tombe et le lien qu'il connaît est remplacé.
+        if (s.inviteId.startsWith("salon:")) {
+          this.drop(s);
+          if (this.rooms.has(room.code)) {
+            this.relink(room);
+            this.bump(room);
+          }
+        } else this.leave(s);
         return { ok: true, target: `${s.name} de ${target}` };
       }
       case "relink":
-        this.bySalon.delete(room.salon);
-        room.salon = token(24);
-        this.bySalon.set(room.salon, room);
+        this.relink(room);
         this.bump(room);
         return { ok: true, target };
     }
@@ -557,7 +576,13 @@ export class Lobby {
     }));
   }
 
+  /** Supprime un salon et libère tous ceux qui y étaient, observateurs compris. */
   private deleteRoom(room: Room): void {
+    for (const id of [...room.players, ...room.spectators]) {
+      const s = this.sessions.get(id);
+      if (s) s.roomCode = null;
+      this.hooks.leftRoom(id);
+    }
     this.rooms.delete(room.code);
     this.bySalon.delete(room.salon);
     this.dirty();
@@ -565,22 +590,36 @@ export class Lobby {
 
   /** Échéances des parties (enchères, limite de temps). */
   tickGames(): void {
-    for (const room of this.rooms.values()) {
-      const engine = getGame(room.game).engine;
-      if (room.state === null || room.paused || !engine) continue;
-      const t = engine.tick?.(room.state, this.ctx());
-      if (t) this.commitGame(room, t.state, t.events);
-      // Joueur absent trop longtemps : la partie joue prudemment à sa place.
-      if (!engine.autoPlay || this.now() - room.lastAuto < AUTO_GAP_MS) continue;
-      for (const [id, at] of Object.entries(this.afkDeadlines(room))) {
-        if (this.now() < at) continue;
-        const a = engine.autoPlay(room.state, id, this.ctx());
-        if (a) {
-          room.lastAuto = this.now();
-          this.commitGame(room, a.state, a.events);
-          break;
-        }
+    for (const room of this.rooms.values()) this.guard(room, () => this.tickGame(room));
+  }
+
+  private tickGame(room: Room): void {
+    const engine = getGame(room.game).engine;
+    if (room.state === null || room.paused || !engine) return;
+    const t = engine.tick?.(room.state, this.ctx());
+    if (t) this.commitGame(room, t.state, t.events);
+    // Joueur absent trop longtemps : la partie joue prudemment à sa place.
+    if (!engine.autoPlay || this.now() - room.lastAuto < AUTO_GAP_MS) return;
+    for (const [id, at] of Object.entries(this.afkDeadlines(room))) {
+      if (this.now() < at) continue;
+      const a = engine.autoPlay(room.state, id, this.ctx());
+      if (a) {
+        room.lastAuto = this.now();
+        this.commitGame(room, a.state, a.events);
+        return;
       }
+    }
+  }
+
+  /** Un moteur qui lève une exception met sa partie en pause : ni le serveur ni les autres salons ne tombent. */
+  guard(room: Room, run: () => void): void {
+    try {
+      run();
+    } catch (e) {
+      this.hooks.failed?.(`partie ${room.game} du salon ${room.code}, mise en pause`, e);
+      room.paused = true;
+      room.pausedAt = this.now();
+      this.bump(room);
     }
   }
 
@@ -588,14 +627,12 @@ export class Lobby {
    * Nettoyage : en salon d'attente, un déconnecté perd sa place après la période de grâce.
    * En partie, sa place est gardée (reprise possible, y compris après redémarrage du serveur).
    */
-  sweep(): Session[] {
+  sweep(): void {
     const now = this.now();
     const limit = now - (this.opts.graceMs ?? RECONNECT_GRACE_MS);
-    const dropped: Session[] = [];
     for (const room of [...this.rooms.values()]) {
       const members = room.players.map((id) => this.sessions.get(id));
       if (members.every((m) => !m || (!m.connected && m.disconnectedAt < now - ABANDONED_ROOM_MS))) {
-        for (const m of members) if (m) m.roomCode = null;
         this.deleteRoom(room);
       }
     }
@@ -604,9 +641,12 @@ export class Lobby {
       const room = s.roomCode ? this.rooms.get(s.roomCode) : undefined;
       if (room?.phase === "playing") continue;
       this.drop(s);
-      dropped.push(s);
     }
-    return dropped;
+  }
+
+  /** Révocation : toutes les sessions d'une invitation tombent, connectées ou non. */
+  dropInvite(inviteId: string): void {
+    for (const s of [...this.sessions.values()]) if (s.inviteId === inviteId) this.drop(s);
   }
 
   drop(s: Session): void {
@@ -694,58 +734,58 @@ export class Lobby {
   /** Restaure après redémarrage : tout le monde est « déconnecté » et peut reprendre sa place. */
   restore(snap: LobbySnapshot): void {
     const now = this.now();
-    // Migration 0.2.x → 0.3.0 : les jeux ont été renommés.
-    const RENAMED: Record<string, GameId> = { cadastre: "monoflop", "bout-du-mois": "jour-de-paie", "batons-rompus": "thestick" };
-    for (const r of snap.rooms) {
-      const old = r.game as string;
-      if (RENAMED[old]) {
-        r.game = RENAMED[old]!;
-        // Une partie commencée avant 0.3.0 garde le plateau et les règles classiques de l'époque.
-        const classic = { board: "bizarres", groupBuilding: true, groupDoubleRent: true, evenBuilding: true, buyWithHouses: false, buildOnLanding: false };
-        if (r.state && typeof r.state === "object" && "settings" in r.state) Object.assign((r.state as { settings: object }).settings, { ...classic, ...(r.state as { settings: object }).settings });
-        r.settings = { ...classic, ...(r.settings as object) } as AnySettings;
-      }
-      const parsed = parseSettings(r.game, r.settings);
-      if (parsed.ok) r.settings = parsed.value;
-    }
     for (const x of snap.sessions) {
-      const s: Session = { ...x, recentAcks: new Map(x.recentAcks), connected: false, disconnectedAt: now };
+      const s: Session = { ...x, recentAcks: new Map(x.recentAcks), connected: false, disconnectedAt: now, chatBucket: this.chatBucket() };
       this.sessions.set(s.id, s);
       this.byResume.set(s.resumeHash, s);
     }
     for (const x of snap.rooms) {
+      // Une partie illisible ne doit pas empêcher les autres de revenir.
+      try {
+        this.restoreRoom(x, now);
+      } catch (e) {
+        this.hooks.failed?.(`restauration du salon ${x.code}`, e);
+        this.rooms.delete(x.code);
+        this.bySalon.delete(x.salon);
+      }
+    }
+    for (const s of this.sessions.values()) if (s.roomCode && !this.rooms.has(s.roomCode)) s.roomCode = null;
+  }
+
+  private restoreRoom(x: LobbySnapshot["rooms"][number], now: number): void {
+    if (!GAME_IDS.includes(x.game)) throw new Error(`jeu inconnu : ${String(x.game)}`);
+    const { engine } = getGame(x.game);
+    const settings = parseSettings(x.game, x.settings);
+    const room: Room = {
+      ...x,
+      settings: settings.ok ? settings.value : defaultSettings(x.game),
+      state: x.state !== null && engine?.upgrade ? engine.upgrade(x.state) : x.state,
+      spectators: new Set(),
+      departed: new Set(x.departed),
+      ready: new Set(x.ready),
+      colors: new Map(x.colors),
+      awaitSince: new Map(),
+      lastAuto: 0,
+    };
+    if (room.state !== null) {
+      for (const id of engine?.waitingFor?.(room.state) ?? []) room.awaitSince.set(id, now);
       // Après un redémarrage, une partie reprend en pause : l'hôte relance quand tout le monde est là.
-      const room: Room = {
-        ...x,
-        spectators: new Set(),
-        chat: x.chat ?? [],
-        name: x.name ?? `Salon ${x.code}`,
-        departed: new Set(x.departed ?? []),
-        ready: new Set(x.ready),
-        colors: new Map(x.colors),
-        awaitSince: new Map(),
-        lastAuto: 0,
-      };
-      const engine = getGame(room.game).engine;
-      if (room.state !== null) for (const id of engine?.waitingFor?.(room.state) ?? []) room.awaitSince.set(id, now);
-      if (room.state !== null && !room.paused) {
+      if (!room.paused) {
         room.paused = true;
         room.pausedAt = now;
       }
-      this.rooms.set(room.code, room);
-      this.bySalon.set(room.salon, room);
     }
+    this.rooms.set(room.code, room);
+    this.bySalon.set(room.salon, room);
   }
 }
 
 export interface LobbySnapshot {
   v: 1;
-  sessions: (Omit<Session, "recentAcks" | "connected" | "disconnectedAt"> & { recentAcks: [number, Rejection][] })[];
-  rooms: (Omit<Room, "ready" | "colors" | "awaitSince" | "lastAuto" | "departed" | "name" | "spectators" | "chat"> & {
-    chat?: Room["chat"];
+  sessions: (Omit<Session, "recentAcks" | "connected" | "disconnectedAt" | "chatBucket"> & { recentAcks: [number, Rejection][] })[];
+  rooms: (Omit<Room, "ready" | "colors" | "awaitSince" | "lastAuto" | "departed" | "spectators"> & {
     ready: string[];
     colors: [string, number][];
-    departed?: string[];
-    name?: string;
+    departed: string[];
   })[];
 }

@@ -25,6 +25,7 @@ export interface ServerConfig {
     maxConnectionsPerIp: number;
     maxRooms: number;
     authFailuresPerIp: number;
+    connectionsPerMinutePerIp: number;
   };
 }
 
@@ -88,6 +89,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, cwd = REPO_ROOT
       maxConnectionsPerIp: num(env.TRIPOT_MAX_CONNECTIONS_PER_IP, 12, 1, 1000),
       maxRooms: num(env.TRIPOT_MAX_ROOMS, 50, 1, 10_000),
       authFailuresPerIp: num(env.TRIPOT_AUTH_FAILURES_PER_IP, 10, 1, 1000),
+      connectionsPerMinutePerIp: num(env.TRIPOT_CONNECTIONS_PER_MINUTE_PER_IP, 90, 1, 10_000),
     },
   };
 }

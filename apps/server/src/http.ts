@@ -1,6 +1,7 @@
-import { createReadStream, statSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { extname, join, normalize, resolve, sep } from "node:path";
+import { brotliCompressSync, constants, gzipSync } from "node:zlib";
 
 export const CSP = [
   "default-src 'none'",
@@ -45,6 +46,20 @@ const MIME: Record<string, string> = {
   ".txt": "text/plain; charset=utf-8",
 };
 
+const COMPRESSIBLE = new Set([".html", ".js", ".css", ".json", ".svg", ".txt"]);
+
+type Encoding = "br" | "gzip" | "identity";
+interface CachedFile {
+  mtime: number;
+  bodies: Partial<Record<Encoding, Buffer>>;
+}
+
+function pickEncoding(accept: string | string[] | undefined, ext: string): Encoding {
+  if (!COMPRESSIBLE.has(ext)) return "identity";
+  const a = String(accept ?? "");
+  return /\bbr\b/.test(a) ? "br" : /\bgzip\b/.test(a) ? "gzip" : "identity";
+}
+
 /** Résout un chemin d'URL dans `root` sans possibilité d'en sortir. null si invalide. */
 export function safePath(root: string, urlPath: string): string | null {
   let decoded: string;
@@ -61,6 +76,17 @@ export function safePath(root: string, urlPath: string): string | null {
 
 export function createHttpHandler(opts: { staticDir: string | null; tls: boolean }) {
   const headers = securityHeaders(opts.tls);
+  // Le client buildé tient en quelques Mo : chaque fichier est lu et compressé une seule fois.
+  const cache = new Map<string, CachedFile>();
+
+  function body(file: string, mtime: number, enc: Encoding): Buffer {
+    let c = cache.get(file);
+    if (!c || c.mtime !== mtime) cache.set(file, (c = { mtime, bodies: {} }));
+    const hit = c.bodies[enc];
+    if (hit) return hit;
+    const raw = (c.bodies.identity ??= readFileSync(file));
+    return (c.bodies[enc] = enc === "br" ? brotliCompressSync(raw, { params: { [constants.BROTLI_PARAM_QUALITY]: 6 } }) : enc === "gzip" ? gzipSync(raw) : raw);
+  }
 
   return (req: IncomingMessage, res: ServerResponse): void => {
     for (const [k, v] of Object.entries(headers)) res.setHeader(k, v);
@@ -99,17 +125,23 @@ export function createHttpHandler(opts: { staticDir: string | null; tls: boolean
       return;
     }
 
-    const immutable = url.startsWith("/assets/");
-    res.writeHead(200, {
-      "Content-Type": MIME[extname(file)] ?? "application/octet-stream",
-      "Content-Length": st.size,
-      "Cache-Control": immutable ? "public, max-age=31536000, immutable" : "no-cache",
-    });
-    if (req.method === "HEAD") {
-      res.end();
+    const ext = extname(file);
+    const enc = pickEncoding(req.headers["accept-encoding"], ext);
+    let data: Buffer;
+    try {
+      data = body(file, st.mtimeMs, enc);
+    } catch {
+      res.writeHead(500).end();
       return;
     }
-    createReadStream(file).pipe(res);
+    res.writeHead(200, {
+      "Content-Type": MIME[ext] ?? "application/octet-stream",
+      "Content-Length": data.length,
+      "Cache-Control": url.startsWith("/assets/") ? "public, max-age=31536000, immutable" : "no-cache",
+      ...(enc === "identity" ? {} : { "Content-Encoding": enc }),
+      ...(COMPRESSIBLE.has(ext) ? { Vary: "Accept-Encoding" } : {}),
+    });
+    res.end(req.method === "HEAD" ? undefined : data);
   };
 }
 

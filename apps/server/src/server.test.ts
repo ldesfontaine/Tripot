@@ -277,6 +277,50 @@ describe("serveur WebSocket", () => {
     g.ws.close();
   });
 
+  it("coupe un invité expulsé et lui refuse le retour, jeton de reprise compris", async () => {
+    const a = new Peer();
+    await a.hello("Ana");
+    a.send({ t: "room.create", id: 1, game: "monoflop" });
+    const { room } = await a.next("room", (m) => m.room !== null);
+    const g = new Peer();
+    const wg = await g.hello("Gus", undefined, { salon: room!.salon });
+    a.send({ t: "admin.kick", id: 2, code: room!.code, player: wg.playerId });
+    expect(await g.closed).toBe(4001);
+    const back = new Peer();
+    await back.open();
+    back.send({ t: "hello", v: PROTOCOL_VERSION, salon: room!.salon, name: "Gus", resume: wg.resume });
+    expect(await back.closed).toBe(4001);
+    a.ws.close();
+  });
+
+  it("survit aux trames hostiles : JSON cassé, clés inconnues, prototype, binaire bidon, message géant", async () => {
+    for (const raw of ["{", "null", "[]", '{"t":"hello"}', '{"t":"room.create","id":1,"game":"monoflop","x":1}', '{"__proto__":{"t":"hello"}}']) {
+      const p = new Peer();
+      await p.open();
+      p.ws.send(raw);
+      expect(await p.closed, raw).toBe(4001);
+    }
+    const big = new Peer();
+    await big.hello("Gros");
+    big.ws.send("x".repeat(5000));
+    expect(await big.closed).toBe(1009);
+    const ok = new Peer();
+    expect((await ok.hello("Encore")).t).toBe("welcome");
+    ok.ws.close();
+  });
+
+  it("limite les connexions par minute et par IP", async () => {
+    const other = createTripotServer({ ...config, port: 0, dataDir: mkdtempSync(join(tmpdir(), "tripot-rate-")), limits: { ...config.limits, connectionsPerMinutePerIp: 2 } }, invites);
+    const main = port;
+    port = (await other.listen()).port;
+    const [p1, p2, p3] = [new Peer(), new Peer(), new Peer()];
+    await p1.open();
+    await p2.open();
+    await expect(p3.open()).rejects.toThrow(/429/);
+    port = main;
+    await other.close();
+  });
+
   it("joue un match TheStick : inputs binaires en entrée, snapshots delta en sortie", async () => {
     const { encodeInputPacket, decodeSnapshot, Btn } = await import("@tripot/shared");
     const a = new Peer();
