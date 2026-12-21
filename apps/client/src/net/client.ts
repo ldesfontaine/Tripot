@@ -4,6 +4,7 @@ import {
   PING_INTERVAL_MS,
   PROTOCOL_VERSION,
   type ActionInput,
+  type AdminView,
   type ErrorCode,
   type LagConfig,
   type RoomView,
@@ -38,6 +39,8 @@ export interface ClientState {
   stalled: boolean;
   /** Actions envoyées pas encore confirmées (affichage optimiste). */
   pending: PendingAction[];
+  /** Invitation personnelle : accès au panneau d'administration. */
+  admin: boolean;
   /** Partie en cours (vue serveur). */
   game: { seq: number; view: unknown } | null;
 }
@@ -82,6 +85,7 @@ export class GameClient {
     stalled: false,
     pending: [],
     game: null,
+    admin: false,
   };
 
   private ws: WebSocket | null = null;
@@ -96,6 +100,7 @@ export class GameClient {
   private lastPong = 0;
   private readonly listeners = new Set<(s: ClientState) => void>();
   private readonly errorListeners = new Set<(code: ErrorCode, msg?: string) => void>();
+  private readonly adminListeners = new Set<(data: AdminView) => void>();
   private readonly gameListeners = new Set<(view: unknown, events: unknown[]) => void>();
   private sendLag: LagQueue;
   /** Écart estimé horloge serveur − horloge locale (ms). */
@@ -137,6 +142,11 @@ export class GameClient {
   onError(fn: (code: ErrorCode, msg?: string) => void): () => void {
     this.errorListeners.add(fn);
     return () => this.errorListeners.delete(fn);
+  }
+
+  onAdmin(fn: (data: AdminView) => void): () => void {
+    this.adminListeners.add(fn);
+    return () => this.adminListeners.delete(fn);
   }
 
   /** Nouvel état de partie + événements à animer. */
@@ -230,7 +240,7 @@ export class GameClient {
           this.outbox = this.outbox.map((p) => ({ ...p, id: this.nextId++ }));
         }
         this.persist();
-        this.emit({ status: "online", fatal: null, playerId: msg.playerId, name: msg.name });
+        this.emit({ status: "online", fatal: null, playerId: msg.playerId, name: msg.name, admin: msg.admin });
         for (const p of this.outbox) this.rawSend({ ...p.action, id: p.id });
         this.startPing();
         break;
@@ -267,6 +277,9 @@ export class GameClient {
       }
       case "error":
         for (const fn of this.errorListeners) fn(msg.code);
+        break;
+      case "admin":
+        for (const fn of this.adminListeners) fn(msg.data);
         break;
       case "bye":
         break;

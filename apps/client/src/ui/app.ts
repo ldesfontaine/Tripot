@@ -15,6 +15,10 @@ import { DemoScene } from "../demo/scene.js";
 import { isMuted, setMuted, sfx } from "../sound.js";
 import { isUnsupportedDevice } from "../device.js";
 import { GameClient, wsUrl, type ClientState } from "../net/client.js";
+import { GAME_DEFS, type AdminView } from "@tripot/shared";
+
+/** Jeux réellement jouables (les autres affichent « bientôt »). */
+const PLAYABLE = new Set(GAME_DEFS.filter((d) => "engine" in d && d.engine).map((d) => d.meta.id));
 import { extractInvite, store } from "../storage.js";
 import { loadLag, mountLagPanel } from "./devlag.js";
 import { clear, h, hex } from "./dom.js";
@@ -36,6 +40,14 @@ export class App {
   private readonly pauseBtn = h("button", { class: "mute", attrs: { hidden: true, title: "Mettre la partie en pause (hôte)" } });
   private readonly pauseOverlay = h("div", { class: "pause-overlay", attrs: { hidden: true } });
   private demo = false;
+  /** Nom choisi à la création, appliqué dès que le salon existe. */
+  private pendingName: string | null = null;
+  private readonly adminBtn = h("button", { class: "mute", attrs: { hidden: true, title: "Administration" } }, "admin");
+  private readonly adminPanel = h("div", { class: "admin-panel", attrs: { hidden: true } });
+  private readonly chatDock = h("aside", { class: "chat-dock", attrs: { hidden: true } });
+  private readonly overlay = h("div", { class: "overlay", attrs: { hidden: true } });
+  private chatOpen = false;
+  private chatSeen = 0;
   private editName = false;
   private inviteError: string | null = null;
 
@@ -57,12 +69,16 @@ export class App {
     });
     syncMute();
     root.append(
-      h("header", { class: "topbar" }, h("div", { class: "brand" }, h("span", { class: "brand-dot" }), "Tripot"), h("div", { class: "row" }, this.pauseBtn, mute, this.ping)),
+      h("header", { class: "topbar" }, h("div", { class: "brand" }, h("span", { class: "brand-dot" }), "Tripot"), h("div", { class: "row" }, this.adminBtn, this.pauseBtn, mute, this.ping)),
+      this.chatDock,
+      this.adminPanel,
+      this.overlay,
       this.pauseOverlay,
       this.banner,
       this.main,
       this.toasts,
     );
+    this.adminBtn.addEventListener("click", () => this.openAdmin());
     this.pauseBtn.addEventListener("click", () => {
       const room = this.client?.state.room;
       if (room) this.client?.act({ t: "room.pause", paused: !room.paused });
@@ -70,7 +86,153 @@ export class App {
     if (import.meta.env.DEV) mountLagPanel(root, (lag) => this.client?.setLag(lag));
   }
 
+  /** Petit guide de première visite (3 étapes), rejouable depuis l'accueil. */
+  private showOnboarding(): void {
+    localStorage.setItem("tripot.onboarded", "1");
+    clear(this.overlay);
+    this.overlay.append(
+      h(
+        "div",
+        { class: "card onboarding" },
+        h("h1", { class: "display" }, "Bienvenue sur Tripot"),
+        h(
+          "ol",
+          { class: "steps" },
+          h("li", {}, h("strong", {}, "Crée une salle"), " et choisis le jeu (MonoFlop est jouable)."),
+          h("li", {}, h("strong", {}, "Envoie le lien d'invitation"), " de la salle à tes potes : ils arrivent directement dedans."),
+          h("li", {}, h("strong", {}, "Règle la partie"), " puis lance quand tout le monde est prêt."),
+        ),
+        h("p", { class: "muted small" }, "En jeu : la consigne du moment est toujours affichée à droite, « Règles » ouvre l'aide, Espace fait l'action principale."),
+        h("button", { class: "btn primary big", on: { click: () => (this.overlay.hidden = true) } }, "C'est parti"),
+      ),
+    );
+    this.overlay.hidden = false;
+  }
+
+  /** Confirmation explicite avant toute action qui ne se rattrape pas. */
+  private confirm(title: string, body: string, ok: string, run: () => void): void {
+    clear(this.overlay);
+    this.overlay.append(
+      h(
+        "div",
+        { class: "card center" },
+        h("h2", { class: "display" }, title),
+        h("p", {}, body),
+        h(
+          "div",
+          { class: "row end" },
+          h("button", { class: "btn ghost", on: { click: () => (this.overlay.hidden = true) } }, "Annuler"),
+          h("button", { class: "btn danger", on: { click: () => ((this.overlay.hidden = true), run()) } }, ok),
+        ),
+      ),
+    );
+    this.overlay.hidden = false;
+  }
+
+  // --- Chat du salon ---------------------------------------------------------------
+
+  private renderChat(s: ClientState | undefined): void {
+    const room = s?.room;
+    this.chatDock.hidden = !room || this.demo;
+    if (!room) return;
+    const unread = room.chat.filter((m) => m.at > this.chatSeen && m.from !== s?.playerId).length;
+    clear(this.chatDock);
+    const toggle = h(
+      "button",
+      { class: "chat-toggle", on: { click: () => ((this.chatOpen = !this.chatOpen), this.render()) } },
+      this.chatOpen ? "Fermer le chat" : `Chat${unread ? ` · ${unread} nouveau${unread > 1 ? "x" : ""}` : ""}`,
+    );
+    this.chatDock.append(toggle);
+    if (!this.chatOpen) return;
+    this.chatSeen = Math.max(this.chatSeen, ...room.chat.map((m) => m.at));
+    const list = h("ol", { class: "chat-list" }, ...room.chat.map((m) => h("li", {}, h("strong", {}, `${m.name} `), m.text)));
+    const input = h("input", { attrs: { placeholder: "Écrire aux joueurs…", maxlength: 300 } });
+    input.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" || !input.value.trim()) return;
+      this.client?.act({ t: "room.chat", text: input.value });
+      input.value = "";
+    });
+    this.chatDock.append(list, input);
+    list.scrollTop = list.scrollHeight;
+    setTimeout(() => input.focus(), 0);
+  }
+
+  // --- Administration --------------------------------------------------------------
+
+  private openAdmin(): void {
+    this.adminPanel.hidden = !this.adminPanel.hidden;
+    if (!this.adminPanel.hidden) this.client?.act({ t: "admin.list" });
+  }
+
+  private renderAdmin(data: AdminView): void {
+    if (this.adminPanel.hidden) return;
+    clear(this.adminPanel);
+    const adminAct = (title: string, body: string, ok: string, action: Parameters<GameClient["act"]>[0]) =>
+      this.confirm(title, body, ok, () => this.client?.act(action));
+    const rooms = h("div", { class: "admin-rooms" });
+    if (!data.rooms.length) rooms.append(h("p", { class: "muted" }, "Aucun salon ouvert."));
+    for (const r of data.rooms) {
+      const btns = h("div", { class: "row wrap" });
+      const b = (label: string, fn: () => void, cls = "btn small") => btns.append(h("button", { class: cls, on: { click: fn } }, label));
+      if (r.phase === "playing") {
+        b(r.paused ? "Reprendre" : "Pause", () => adminAct(r.paused ? "Reprendre la partie ?" : "Mettre en pause ?", `Salon ${r.name} (${r.code}).`, r.paused ? "Reprendre" : "Mettre en pause", { t: "admin.pause", code: r.code, paused: !r.paused }));
+        b("Arrêter la partie", () => adminAct("Arrêter la partie ?", `La partie de ${r.name} est perdue ; les joueurs reviennent au salon.`, "Arrêter", { t: "admin.end", code: r.code }));
+        b("Observer", () => {
+          this.adminPanel.hidden = true;
+          this.client?.act({ t: "room.watch", code: r.code });
+        });
+      }
+      b("Nouveau lien", () => adminAct("Régénérer le lien ?", "L'ancien lien d'invitation de ce salon ne marchera plus.", "Régénérer", { t: "admin.relink", code: r.code }));
+      b("Supprimer", () => adminAct("Supprimer le salon ?", `${r.name} disparaît, ses joueurs reviennent à l'accueil.`, "Supprimer", { t: "admin.delete", code: r.code }), "btn small danger");
+      rooms.append(
+        h(
+          "div",
+          { class: "admin-room" },
+          h("div", { class: "row" }, h("strong", {}, r.name), h("span", { class: "tag" }, r.code), h("span", { class: "muted small" }, `${GAMES[r.game].name} · ${r.phase === "playing" ? (r.paused ? "en pause" : "en partie") : "en attente"}`)),
+          h(
+            "ul",
+            { class: "admin-players" },
+            ...r.players.map((p) =>
+              h(
+                "li",
+                {},
+                `${p.name}${p.host ? " (hôte)" : ""}${p.connected ? "" : " · absent"}`,
+                h("button", { class: "btn ghost small", on: { click: () => adminAct("Expulser ce joueur ?", `${p.name} sera retiré de ${r.name}.`, "Expulser", { t: "admin.kick", code: r.code, player: p.id }) } }, "Expulser"),
+              ),
+            ),
+          ),
+          btns,
+        ),
+      );
+    }
+    const invites = h(
+      "ul",
+      { class: "admin-invites" },
+      ...data.invites
+        .filter((i) => !i.revoked)
+        .map((i) =>
+          h(
+            "li",
+            {},
+            `${i.label} · ${new Date(i.createdAt).toLocaleDateString("fr-FR")}`,
+            h("button", { class: "btn ghost small danger-text", on: { click: () => adminAct("Révoquer cette invitation ?", `« ${i.label} » ne pourra plus se connecter, ses sessions sont coupées.`, "Révoquer", { t: "admin.revoke", invite: i.id }) } }, "Révoquer"),
+          ),
+        ),
+    );
+    const audit = h("ol", { class: "admin-audit" }, ...data.audit.map((e) => h("li", { class: e.ok ? "" : "ko" }, `${new Date(e.at).toLocaleString("fr-FR")} · ${e.admin.split(" (")[0]} · ${e.action} · ${e.target}${e.ok ? "" : " (refusé)"}`)));
+    this.adminPanel.append(
+      h("div", { class: "row" }, h("h2", { class: "display" }, "Administration"), h("button", { class: "btn ghost small", on: { click: () => (this.adminPanel.hidden = true) } }, "Fermer")),
+      h("h3", {}, "Salons et parties"),
+      rooms,
+      h("h3", {}, "Invitations personnelles"),
+      invites,
+      h("h3", {}, "Journal des actions"),
+      audit,
+    );
+  }
+
   start(): void {
+    if (!localStorage.getItem("tripot.onboarded") && !isUnsupportedDevice()) this.showOnboarding();
     if (!isUnsupportedDevice() && store.auth() && sanitizeName(store.name())) this.connect();
     this.render();
   }
@@ -85,6 +247,7 @@ export class App {
     }
     this.client = new GameClient(wsUrl(), auth, name, import.meta.env.DEV ? loadLag() : undefined);
     this.client.subscribe(() => this.render());
+    this.client.onAdmin((data) => this.renderAdmin(data));
     this.client.onError((code, msg) => {
       sfx.error();
       this.toast(msg ?? ERROR_LABELS[code]);
@@ -136,6 +299,15 @@ export class App {
     if (s?.room && store.salon() && store.salon() !== s.room.salon && s.status === "online") store.setSalon(s.room.salon);
     if (s) this.screen?.update?.(s);
     this.renderPause(s);
+    this.renderChat(s);
+    this.adminBtn.hidden = !s?.admin;
+    // Nom de salle choisi à la création.
+    if (s?.room && this.pendingName && this.me()?.host) {
+      // On efface avant d'envoyer : act() redéclenche render() immédiatement.
+      const name = this.pendingName;
+      this.pendingName = null;
+      this.client?.act({ t: "room.rename", name });
+    }
 
     // Lien #room=CODE : on rejoint automatiquement une fois connecté.
     if (s?.status === "online" && !s.room && this.pendingRoom) {
@@ -297,48 +469,86 @@ export class App {
     };
   }
 
+  /** Accueil, comme dans le projet d'origine : « Créer une salle » ou « Rejoindre une salle ». */
   private homeScreen(): Screen {
     const hello = h("h1", { class: "display" });
-    const games = h(
-      "div",
-      { class: "games" },
-      ...GAME_IDS.map((id, i) =>
-        h(
-          "button",
-          {
-            class: `game-card g${i}`,
-            on: { click: () => this.client?.act({ t: "room.create", game: id }) },
-          },
-          h("span", { class: "game-kind" }, GAMES[id].kind === "board" ? "Plateau" : "Temps réel"),
-          h("span", { class: "game-name" }, GAMES[id].name),
-          h("span", { class: "game-tag" }, GAMES[id].tagline),
-          h("span", { class: "game-cta" }, "Créer un salon →"),
-        ),
-      ),
-    );
+    let game: GameId = "monoflop";
+    const roomName = h("input", { attrs: { placeholder: "Nom de la salle (facultatif)", maxlength: 40, autocomplete: "off" } });
+    const picks = h("div", { class: "pick-games" });
+    const renderPicks = () => {
+      clear(picks);
+      GAME_IDS.forEach((id, i) => {
+        const playable = PLAYABLE.has(id);
+        picks.append(
+          h(
+            "button",
+            {
+              class: `pick g${i}${id === game ? " active" : ""}`,
+              attrs: { "aria-pressed": id === game, title: GAMES[id].tagline },
+              on: { click: () => ((game = id), renderPicks()) },
+            },
+            h("span", { class: "game-name" }, GAMES[id].name),
+            h("span", { class: "game-tag" }, playable ? GAMES[id].tagline : "Bientôt jouable"),
+          ),
+        );
+      });
+    };
+    renderPicks();
+    const create = () => {
+      this.pendingName = roomName.value.trim() || null;
+      this.client?.act({ t: "room.create", game });
+    };
+    roomName.addEventListener("keydown", (e) => e.key === "Enter" && create());
     const code = h("input", {
       class: "code-input",
-      attrs: { placeholder: "CODE", maxlength: 7, autocomplete: "off", spellcheck: "false", "aria-label": "Code du salon" },
+      attrs: { placeholder: "CODE", maxlength: 7, autocomplete: "off", spellcheck: "false", "aria-label": "Code de la salle" },
     });
+    const join = () => {
+      const c = normalizeRoomCode(code.value);
+      if (!c) {
+        this.toast("Le code fait 5 caractères (lettres et chiffres), par exemple K7QMD.");
+        return;
+      }
+      this.client?.act({ t: "room.join", code: c });
+      code.value = "";
+    };
     code.addEventListener("input", () => {
       code.value = code.value.toUpperCase();
-      const c = normalizeRoomCode(code.value);
-      if (c) {
-        this.client?.act({ t: "room.join", code: c });
-        code.value = "";
-      }
+      if (normalizeRoomCode(code.value)) join();
     });
+    code.addEventListener("keydown", (e) => e.key === "Enter" && join());
     return {
       el: h(
         "section",
         { class: "home" },
         hello,
-        h("p", { class: "muted" }, "Choisis un jeu pour ouvrir un salon, ou entre le code d'un pote."),
-        games,
+        h("p", { class: "muted" }, "Crée une salle pour tes potes, ou rejoins la leur avec son code ou son lien."),
+        h(
+          "div",
+          { class: "home-cards" },
+          h(
+            "div",
+            { class: "card home-card" },
+            h("h2", {}, "Créer une salle"),
+            h("label", { class: "field-label" }, "Jeu"),
+            picks,
+            h("label", { class: "field-label" }, "Nom de la salle"),
+            roomName,
+            h("button", { class: "btn primary big", on: { click: create } }, "Créer la salle"),
+          ),
+          h(
+            "div",
+            { class: "card home-card" },
+            h("h2", {}, "Rejoindre une salle"),
+            h("p", { class: "muted small" }, "Entre le code de 5 caractères donné par l'hôte (ou ouvre directement son lien d'invitation)."),
+            code,
+            h("button", { class: "btn big", on: { click: join } }, "Rejoindre"),
+          ),
+        ),
         h(
           "div",
           { class: "home-foot" },
-          h("label", { class: "join" }, "Rejoindre", code),
+          h("button", { class: "btn ghost", on: { click: () => this.showOnboarding() } }, "Comment ça marche ?"),
           h(
             "div",
             { class: "row" },
@@ -348,7 +558,7 @@ export class App {
         ),
       ),
       update: (s) => {
-        hello.textContent = `Salut ${s.name ?? ""}.`;
+        hello.textContent = `Salut ${s.name ?? ""} !`;
       },
     };
   }
@@ -361,7 +571,15 @@ export class App {
     const players = h("ul", { class: "players" });
     const readyBtn = h("button", { class: "btn" });
     const startBtn = h("button", { class: "btn primary" }, "Lancer la partie");
-    const leaveBtn = h("button", { class: "btn ghost" }, "Quitter");
+    const leaveBtn = h("button", { class: "btn ghost" }, "Quitter la salle");
+    const nameInput = h("input", { class: "room-name-input", attrs: { maxlength: 40, "aria-label": "Nom de la salle" } });
+    const status = h("p", { class: "muted room-status" });
+    const renameNow = () => {
+      const n = nameInput.value.trim();
+      if (n && n !== room?.name) this.client?.act({ t: "room.rename", name: n });
+    };
+    nameInput.addEventListener("blur", renameNow);
+    nameInput.addEventListener("keydown", (e) => e.key === "Enter" && nameInput.blur());
     const linkInput = h("input", { class: "salon-link", attrs: { readonly: true, "aria-label": "Lien d'invitation du salon" } });
     const relinkBtn = h("button", { class: "btn ghost small", attrs: { title: "Crée un nouveau lien ; l'ancien ne marche plus (les joueurs déjà là restent)." } }, "Nouveau lien");
     relinkBtn.addEventListener("click", () => {
@@ -386,7 +604,9 @@ export class App {
       if (me) this.client?.act({ t: "room.ready", ready: !this.optimisticReady(me.id, me.ready) });
     });
     startBtn.addEventListener("click", () => this.client?.act({ t: "room.start" }));
-    leaveBtn.addEventListener("click", () => this.client?.act({ t: "room.leave" }));
+    leaveBtn.addEventListener("click", () =>
+      this.confirm("Quitter la salle ?", "Tu retournes à l'accueil. Tu pourras revenir avec le code ou le lien.", "Quitter", () => this.client?.act({ t: "room.leave" })),
+    );
 
     const sendSetting = (key: string, value: number | boolean | string) =>
       this.client?.act({ t: "room.settings", settings: { [key]: value } });
@@ -408,7 +628,7 @@ export class App {
         h(
           "div",
           { class: "room-head" },
-          h("div", {}, h("p", { class: "eyebrow" }, "Salon"), title),
+          h("div", {}, h("p", { class: "eyebrow" }, "Salle"), title, nameInput, status),
           codeBtn,
         ),
         h(
@@ -432,7 +652,12 @@ export class App {
         if (!room) return;
         const me = this.me();
         const isHost = me?.host ?? false;
-        title.textContent = GAMES[room.game].name;
+        title.textContent = room.name;
+        title.hidden = isHost;
+        nameInput.hidden = !isHost;
+        if (document.activeElement !== nameInput) nameInput.value = room.name;
+        const max = (room.settings as { maxPlayers: number }).maxPlayers;
+        status.textContent = `${GAMES[room.game].name} · en attente des joueurs · ${room.players.length}/${max}${room.spectators.length ? ` · ${room.spectators.length} observateur(s)` : ""}`;
         linkInput.value = `${location.origin}/#salon=${room.salon}`;
         relinkBtn.hidden = !isHost;
         codeBtn.replaceChildren(h("span", { class: "eyebrow" }, "Code · clic = copier le lien d'invitation"), room.code);

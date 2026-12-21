@@ -744,7 +744,7 @@ export class MonoFlopScreen implements GameScreen {
         "div",
         { class: "card center" },
         h("p", { class: "eyebrow" }, reason),
-        h("h1", { class: "display" }, `${this.name(v, v.ended.winner)} rafle Bourg-les-Bizarres`),
+        h("h1", { class: "display" }, `${this.name(v, v.ended.winner)} rafle ${this.th.name}`),
         list,
         this.deps.isHost()
           ? h("button", { class: "btn primary", on: { click: () => this.deps.client.act({ t: "room.end" }) } }, "Retour au salon")

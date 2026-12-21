@@ -611,7 +611,7 @@ export class Board3D {
 
   private readonly frame = (): void => {
     const now = performance.now();
-    const dt = Math.min(50, now - this.last);
+    const dt = Math.min(100, now - this.last);
     // Mode test : on rend peu d'images pour ménager le rendu logiciel.
     if (this.speed >= 50 && dt < 500) return;
     this.last = now;
@@ -639,10 +639,12 @@ export class Board3D {
 
     // Caméra : amortie vers sa cible, légère respiration.
     this.camFocus.lerp(this.camTarget, 1 - Math.pow(0.04, dt / 1000));
-    const dist = 15.5 * this.zoom;
-    const breathe = Math.sin(now / 4000) * 0.15;
-    this.camera.position.set(this.camFocus.x + breathe, dist * 0.82, this.camFocus.z + dist * 0.62);
-    this.camera.lookAt(this.camFocus.x, 0, this.camFocus.z - 0.4);
+    // Distance qui fait tenir tout le plateau dans la fenêtre, quel que soit son format.
+    const fit = 19.5 / Math.min(1, this.camera.aspect / 1.15);
+    const dist = fit * this.zoom;
+    const breathe = Math.sin(now / 4000) * 0.12;
+    this.camera.position.set(this.camFocus.x * 0.6 + breathe, dist * 0.9, this.camFocus.z * 0.6 + dist * 0.46);
+    this.camera.lookAt(this.camFocus.x * 0.6, 0, this.camFocus.z * 0.6 - 0.2);
     this.renderer.render(this.scene, this.camera);
   };
 
