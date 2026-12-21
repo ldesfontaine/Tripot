@@ -21,7 +21,10 @@ const SettingsPatch = z
 export const HelloSchema = z.strictObject({
   t: z.literal("hello"),
   v: z.number().int(),
-  invite: Token,
+  /** Invitation personnelle (hôte) ... */
+  invite: Token.optional(),
+  /** ... ou lien d'un salon (invité). Au moins l'un des deux. */
+  salon: Token.optional(),
   name: z.string().min(1).max(NAME_MAX * 4),
   /** Jeton de reprise émis par le serveur (welcome), pour retrouver sa place. */
   resume: Token.optional(),
@@ -41,6 +44,10 @@ export const ActionSchema = z.discriminatedUnion("t", [
   action("room.ready", { ready: z.boolean() }),
   action("room.start", {}),
   action("room.end", {}),
+  /** Pause / reprise de la partie (hôte). */
+  action("room.pause", { paused: z.boolean() }),
+  /** Coup de jeu : forme validée ensuite par le schéma du jeu (ex. CadastreMoveSchema). */
+  action("game.move", { move: z.unknown() }),
 ]);
 
 export const ClientMessageSchema = z.discriminatedUnion("t", [
@@ -71,6 +78,8 @@ export const ERROR_CODES = [
   "not_ready",
   "settings_invalid",
   "server_full",
+  "move_invalid",
+  "salon_only",
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 
@@ -85,9 +94,12 @@ export interface PlayerView {
 
 export interface RoomView {
   code: string;
+  /** Jeton du lien d'invitation du salon (#salon=…). */
+  salon: string;
   game: GameId;
   settings: AnySettings;
   phase: "lobby" | "playing";
+  paused: boolean;
   players: PlayerView[];
   /** Révision monotone : le client ignore un état plus ancien que celui affiché. */
   rev: number;
@@ -96,7 +108,9 @@ export interface RoomView {
 export type ServerMessage =
   | { t: "welcome"; playerId: string; name: string; resume: string; lastAck: number; serverTime: number }
   | { t: "ack"; id: number; ok: true }
-  | { t: "ack"; id: number; ok: false; code: ErrorCode }
+  | { t: "ack"; id: number; ok: false; code: ErrorCode; msg?: string }
+  /** État de partie (vue propre au destinataire) + événements à animer, opaques pour le cœur. */
+  | { t: "game"; seq: number; state: unknown; events: unknown[] }
   | { t: "room"; room: RoomView | null }
   | { t: "pong"; n: number; serverTime: number }
   | { t: "error"; code: ErrorCode }
@@ -115,7 +129,10 @@ export function parseClientMessage(raw: string): ParseResult {
   }
   const res = ClientMessageSchema.safeParse(data);
   if (!res.success) return { ok: false, code: "bad_message" };
-  if (res.data.t === "hello" && res.data.v !== PROTOCOL_VERSION) return { ok: false, code: "bad_version" };
+  if (res.data.t === "hello") {
+    if (res.data.v !== PROTOCOL_VERSION) return { ok: false, code: "bad_version" };
+    if (!res.data.invite && !res.data.salon) return { ok: false, code: "bad_message" };
+  }
   return { ok: true, msg: res.data };
 }
 
@@ -138,4 +155,6 @@ export const ERROR_LABELS: Record<ErrorCode, string> = {
   not_ready: "Tout le monde doit être prêt (et assez nombreux).",
   settings_invalid: "Paramètre hors limites.",
   server_full: "Serveur plein, réessaie plus tard.",
+  move_invalid: "Coup impossible.",
+  salon_only: "Ton lien ne donne accès qu'à son salon.",
 };

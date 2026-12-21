@@ -15,6 +15,16 @@ describe("parseClientMessage", () => {
     expect(ok({ t: "hello", v: PROTOCOL_VERSION, invite: TOKEN, name: "Lulu", resume: "B".repeat(32) }).ok).toBe(true);
   });
 
+  it("accepte un lien de salon à la place d'une invitation, mais exige l'un des deux", () => {
+    expect(ok({ t: "hello", v: PROTOCOL_VERSION, salon: TOKEN, name: "Lulu" }).ok).toBe(true);
+    expect(ok({ t: "hello", v: PROTOCOL_VERSION, name: "Lulu" })).toEqual({ ok: false, code: "bad_message" });
+  });
+
+  it("transporte un coup de jeu opaque (validé ensuite par le jeu)", () => {
+    expect(ok({ t: "game.move", id: 4, move: { k: "roll" } }).ok).toBe(true);
+    expect(ok({ t: "game.move", id: 4 }).ok).toBe(false);
+  });
+
   it("refuse une mauvaise version avec bad_version", () => {
     expect(ok({ t: "hello", v: PROTOCOL_VERSION + 1, invite: TOKEN, name: "Lulu" })).toEqual({ ok: false, code: "bad_version" });
   });
