@@ -283,7 +283,7 @@ export class MonoFlopScreen extends BoardScreen<MView, MEvent, MonoFlopMove, Boa
       { class: "sheet" },
       band,
       h("button", { class: "close", attrs: { "aria-label": "Fermer" }, on: { click: () => this.zoneClicked(null) } }, "×"),
-      region ? h("p", { class: "eyebrow" }, region.name) : null,
+      region ? h("p", { class: "over" }, region.name) : null,
       h("h2", {}, t.name),
     );
     if (t.price === undefined) sheet.append(h("p", {}, specialText(t, v)));

@@ -1,5 +1,6 @@
 import "@fontsource-variable/bricolage-grotesque";
 import "@fontsource-variable/dm-sans";
+import "@fontsource-variable/jetbrains-mono";
 import "./styles/base.css";
 import "./styles/platform.css";
 import "./styles/table.css";

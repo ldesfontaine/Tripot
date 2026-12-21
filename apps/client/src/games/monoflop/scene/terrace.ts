@@ -3,7 +3,6 @@ import { lerp } from "../../common/three/ease.js";
 import { assemble, ball, box, paint, slab, superellipse, tube, turned } from "../../common/three/shapes.js";
 import { canvasTexture, fbm, makeCanvas, noise, normalTexture, pixelTexture } from "../../common/three/textures.js";
 import { WATER } from "./island.js";
-import { savateGeometry } from "./pawns.js";
 
 /*
  * Le lieu : une table de terrasse en bord de lagon, à la tombée du jour. Planches usées, natte
@@ -48,21 +47,21 @@ function planks(): THREE.Mesh {
 
 /** Natte de pandanus : tressage dessus-dessous, bordure à chevrons. */
 function mat(): THREE.Mesh {
-  const NX = 132;
-  const NY = 100;
-  const px = 9;
+  const NX = 208;
+  const NY = 158;
+  const px = 7;
   const [c, g] = makeCanvas(NX * px, NY * px);
-  const straw = ["#c79a5e", "#d3a96c", "#bb8c52"];
+  const straw = ["#8a6845", "#94724d", "#80603f"];
   for (let y = 0; y < NY; y++)
     for (let x = 0; x < NX; x++) {
       const edge = Math.min(x, y, NX - 1 - x, NY - 1 - y);
       const along = edge === y || edge === NY - 1 - y ? x : y;
       const zig = Math.abs(((along + 600) % 12) - 6);
       let color = straw[(x * 7 + y * 13 + ((x * y) % 5)) % 3]!;
-      if (edge >= 3 && edge <= 11) {
-        const d = Math.abs(edge - 7 - (zig - 3) * 0.8);
-        if (d < 0.9) color = "#7a2f3a";
-        else if (d < 1.9) color = "#5b2f78";
+      if (edge >= 4 && edge <= 14) {
+        const d = Math.abs(edge - 9 - (zig - 3) * 1.1);
+        if (d < 0.9) color = "#6e3b38";
+        else if (d < 2) color = "#54405a";
       }
       g.fillStyle = color;
       g.fillRect(x * px, y * px, px, px);
@@ -122,17 +121,17 @@ function lantern(): THREE.Group {
   const g = new THREE.Group();
   const metal = new THREE.Mesh(
     assemble([
-      paint(turned([[0, 0], [0.46, 0], [0.48, 0.05], [0.42, 0.22], [0.22, 0.3], [0, 0.3]], 36), 0xa4402c),
+      paint(turned([[0, 0], [0.46, 0], [0.48, 0.05], [0.42, 0.22], [0.22, 0.3], [0, 0.3]], 36), 0x5a3a2e),
       paint(turned([[0.2, 0], [0.25, 0.03], [0.2, 0.08]], 32), 0xd8a65a, [0, 0.3, 0]),
-      paint(turned([[0.24, 0], [0.27, 0.05], [0.16, 0.2], [0.12, 0.34], [0, 0.36]], 32), 0xa4402c, [0, 1.12, 0]),
-      ...[-1, 1].map((s) => paint(tube([[s * 0.34, 0.2, 0], [s * 0.44, 0.7, 0], [s * 0.3, 1.25, 0], [s * 0.12, 1.36, 0]], () => 0.028, 24, 8), 0x7b2d21)),
+      paint(turned([[0.24, 0], [0.27, 0.05], [0.16, 0.2], [0.12, 0.34], [0, 0.36]], 32), 0x5a3a2e, [0, 1.12, 0]),
+      ...[-1, 1].map((s) => paint(tube([[s * 0.34, 0.2, 0], [s * 0.44, 0.7, 0], [s * 0.3, 1.25, 0], [s * 0.12, 1.36, 0]], () => 0.028, 24, 8), 0x4a2f27)),
       paint(tube([[-0.36, 1.05, 0], [-0.3, 1.62, 0.1], [0.3, 1.62, 0.1], [0.36, 1.05, 0]], () => 0.014, 28, 6), 0xd8a65a),
     ]),
     new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.35 }),
   );
   const glass = new THREE.Mesh(turned([[0.18, 0], [0.27, 0.2], [0.29, 0.38], [0.2, 0.68], [0.18, 0.76]], 32), new THREE.MeshPhysicalMaterial({ color: 0xffe2b8, transparent: true, opacity: 0.28, roughness: 0.08, clearcoat: 1, side: THREE.DoubleSide, depthWrite: false }));
   glass.position.y = 0.37;
-  const flame = new THREE.Mesh(turned([[0, 0], [0.055, 0.08], [0.04, 0.2], [0, 0.34]], 16), new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffb45a).multiplyScalar(2.6) }));
+  const flame = new THREE.Mesh(turned([[0, 0], [0.055, 0.08], [0.04, 0.2], [0, 0.34]], 16), new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffcf86).multiplyScalar(2) }));
   flame.position.y = 0.42;
   metal.castShadow = true;
   g.add(metal, glass, flame);
@@ -177,6 +176,24 @@ function shells(): THREE.Mesh {
   return new THREE.Mesh(assemble([spiral(0, 0, 1.3, 0xf3cfae, 0.4), spiral(0.62, 0.3, 0.95, 0xe79a86, 2.2), paint(ball(0.16, 20), 0xc9a3cf, [-0.5, 0.06, 0.36], undefined, [1.2, 0.5, 0.9])]), new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.4, clearcoat: 0.6, side: THREE.DoubleSide }));
 }
 
+/** Une savate à plat, talon vers +z. */
+function savateGeometry(c: number, shade: number): THREE.BufferGeometry {
+  const s = new THREE.Shape();
+  s.moveTo(0, -0.245);
+  s.bezierCurveTo(0.1, -0.25, 0.092, -0.11, 0.08, -0.04);
+  s.bezierCurveTo(0.082, 0.06, 0.135, 0.12, 0.115, 0.2);
+  s.bezierCurveTo(0.09, 0.285, -0.07, 0.285, -0.1, 0.2);
+  s.bezierCurveTo(-0.125, 0.11, -0.075, 0.04, -0.082, -0.04);
+  s.bezierCurveTo(-0.1, -0.13, -0.095, -0.245, 0, -0.245);
+  return assemble([
+    paint(slab(s, 0.036, 0.012, 4), shade, [0, 0, 0]),
+    paint(slab(s, 0.034, 0.012, 4), c, [0, 0.034, 0]),
+    paint(tube([[0.01, 0.06, -0.15], [0.055, 0.125, -0.07], [0.09, 0.06, 0.045]], () => 0.017, 18, 10), 0xfff3dc),
+    paint(tube([[0.01, 0.06, -0.15], [-0.045, 0.125, -0.07], [-0.082, 0.06, 0.045]], () => 0.017, 18, 10), 0xfff3dc),
+    paint(ball(0.024, 14), 0xfff3dc, [0.01, 0.075, -0.15]),
+  ]);
+}
+
 export interface Terrace {
   group: THREE.Group;
   live(now: number): void;
@@ -192,8 +209,8 @@ export function makeTerrace(y: number): Terrace {
   const shade = palmShade();
   shade.position.set(0, y + 0.012, 0);
   const lamp = lantern();
-  lamp.position.set(WATER.a + 1.15, y, -WATER.b - 0.1);
-  const glow = new THREE.PointLight(0xffa04e, 26, 13, 1.7);
+  lamp.position.set(WATER.a + 0.95, y, -WATER.b - 0.75);
+  const glow = new THREE.PointLight(0xffb56b, 15, 13, 1.7);
   glow.position.set(lamp.position.x, y + 0.85, lamp.position.z);
   const bank = cashBox();
   bank.position.set(BANK.x, y, BANK.z);
@@ -202,7 +219,7 @@ export function makeTerrace(y: number): Terrace {
   cocos.position.set(-WATER.a - 1.4, y, WATER.b * 0.35);
   const shell = shells();
   shell.position.set(-WATER.a + 0.4, y, WATER.b + 0.9);
-  const slippers = new THREE.Mesh(assemble([savateGeometry(0xe0568a, 0x7a2347).rotateY(0.5).translate(0, 0, 0), savateGeometry(0xe0568a, 0x7a2347).scale(-1, 1, 1).rotateY(0.18).translate(0.33, 0, 0.12)]), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, side: THREE.DoubleSide }));
+  const slippers = new THREE.Mesh(assemble([savateGeometry(0xe0568a, 0x7a2347).rotateY(0.5).translate(0, 0, 0), savateGeometry(0xe0568a, 0x7a2347).rotateY(0.18).translate(0.33, 0, 0.12)]), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, side: THREE.DoubleSide }));
   slippers.scale.setScalar(4.6);
   slippers.position.set(WATER.a - 0.4, y, WATER.b + 1.5);
   const bench = new THREE.Mesh(slab(new THREE.Shape(superellipse(0.62, 0.62, 2, 40)), 0.03, 0.01), new THREE.MeshStandardMaterial({ color: 0x6b2f2a, roughness: 0.6 }));
@@ -218,7 +235,7 @@ export function makeTerrace(y: number): Terrace {
     live(now) {
       const t = now / 1000;
       // La flamme respire, les palmes bougent à peine.
-      glow.intensity = 26 + Math.sin(t * 7.3) * 1.2 + Math.sin(t * 13.7) * 0.8;
+      glow.intensity = 15 + Math.sin(t * 7.3) * 1.2 + Math.sin(t * 13.7) * 0.8;
       shade.position.x = Math.sin(t * 0.32) * 0.22;
       shade.rotation.z = Math.sin(t * 0.24) * 0.012;
     },

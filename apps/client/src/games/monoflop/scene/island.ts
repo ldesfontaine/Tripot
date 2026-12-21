@@ -68,8 +68,8 @@ function terrain(): THREE.Mesh {
 
 /** Fonds du lagon : sable clair près de l'île et sur le récif des galets, bleu nuit au large. */
 function lagoonTexture(): THREE.CanvasTexture {
-  const deep = [56, 66, 152];
-  const mid = [92, 118, 214];
+  const deep = [48, 60, 132];
+  const mid = [84, 110, 196];
   const shallow = [166, 184, 242];
   const sand = [246, 224, 186];
   const mix = (a: number[], b: number[], t: number) => a.map((v, k) => lerp(v, b[k]!, t));
@@ -83,6 +83,9 @@ function lagoonTexture(): THREE.CanvasTexture {
     let c = mix(deep, mid, smoothstep(0.05, 0.5, k + (n - 0.5) * 0.35));
     c = mix(c, shallow, smoothstep(0.42, 0.82, k));
     c = mix(c, sand, smoothstep(0.86, 1, shore) * 0.85);
+    // Lumière qui danse sur le fond : un filet clair, peint une fois.
+    const net = (1 - Math.abs(fbm(x * 2.6 + n, z * 2.6, 3, 91) * 2 - 1)) ** 9;
+    c = c.map((q) => q + net * (18 + 34 * k));
     // Patates de corail et reflets de fond.
     const coral = fbm(x * 5, z * 5, 3, 51);
     if (coral > 0.62 && reef > 0.2) c = mix(c, [214, 120, 128], (coral - 0.62) * 2.2 * reef);
@@ -121,7 +124,7 @@ function tray(): THREE.Group {
   for (const t of [wood.map, wood.roughnessMap]) t.repeat.set(0.16, 0.16);
   const rim = new THREE.Mesh(ring(RIM, -0.06, 0.62, 0.09), new THREE.MeshPhysicalMaterial({ ...wood, roughness: 0.55, clearcoat: 0.5, clearcoatRoughness: 0.25 }));
   rim.position.y = -0.36;
-  const brass = new THREE.MeshStandardMaterial({ color: 0xd8a65a, metalness: 1, roughness: 0.28 });
+  const brass = new THREE.MeshStandardMaterial({ color: 0xd8a65a, metalness: 0.55, roughness: 0.34 });
   const inlay = new THREE.Mesh(ring(RIM * 0.62, RIM * 0.4, 0.03, 0), brass);
   inlay.position.y = 0.24;
   const floor = new THREE.Mesh(slab(new THREE.Shape(superellipse(WATER.a + 0.1, WATER.b + 0.1, WATER.n, 96)), 0.2, 0.02), new THREE.MeshStandardMaterial({ color: 0x24141c, roughness: 0.9 }));
@@ -134,7 +137,7 @@ function tray(): THREE.Group {
   k.textBaseline = "middle";
   k.font = "800 74px 'Bricolage Grotesque Variable', sans-serif";
   k.fillText("MonoFlop, le Tour du Caillou", 512, 68);
-  const plaque = new THREE.Mesh(box(3.2, 0.04, 0.3, 0.015), [brass, brass, new THREE.MeshStandardMaterial({ map: canvasTexture(c), metalness: 0.75, roughness: 0.36 }), brass, brass, brass]);
+  const plaque = new THREE.Mesh(box(3.2, 0.04, 0.3, 0.015), [brass, brass, new THREE.MeshStandardMaterial({ map: canvasTexture(c), metalness: 0.35, roughness: 0.42 }), brass, brass, brass]);
   plaque.position.set(0, 0.265, WATER.b + RIM * 0.5);
   for (const m of [rim, inlay, floor, plaque]) {
     m.castShadow = m !== floor;

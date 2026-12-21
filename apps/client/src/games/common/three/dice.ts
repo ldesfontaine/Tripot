@@ -8,7 +8,7 @@ import { canvasTexture, makeCanvas } from "./textures.js";
 export const DIE = 0.5;
 
 /** Normales locales des faces (valeurs opposées qui font 7). */
-const FACE_NORMALS: Record<number, THREE.Vector3> = {
+export const FACE_NORMALS: Record<number, THREE.Vector3> = {
   1: new THREE.Vector3(0, 1, 0),
   6: new THREE.Vector3(0, -1, 0),
   2: new THREE.Vector3(1, 0, 0),
@@ -176,5 +176,5 @@ export function simulateDie(value: number, opt: DieThrow, others: DieRun[] = [])
     const t = ease.inOutSine(s / 24);
     frames.push({ p: from.p.clone().lerp(to, t), q: from.q.clone().slerp(flat, t) });
   }
-  return { frames, hits, fix: new THREE.Quaternion().setFromUnitVectors(FACE_NORMALS[value]!, FACE_NORMALS[best]!).invert().premultiply(new THREE.Quaternion()) };
+  return { frames, hits, fix: new THREE.Quaternion().setFromUnitVectors(FACE_NORMALS[value]!, FACE_NORMALS[best]!) };
 }

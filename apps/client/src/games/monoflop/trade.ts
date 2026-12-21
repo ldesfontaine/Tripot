@@ -39,7 +39,7 @@ export function tradeForm(v: MView, me: MPlayer, other: MPlayer, send: (give: Of
   const give = side(v, me, "Tu donnes");
   const get = side(v, other, "Tu reçois");
   return [
-    h("h2", { class: "display" }, `Échange avec ${other.name}`),
+    h("h2", {}, `Échange avec ${other.name}`),
     h("div", { class: "trade-grid" }, give.el, get.el),
     h("div", { class: "row end" }, h("button", { class: "btn ghost", on: { click: close } }, "Annuler"), h("button", { class: "btn primary", on: { click: () => send(give.read(), get.read()) } }, "Proposer")),
   ];
@@ -51,7 +51,7 @@ export function tradeCard(v: MView, t: Trade, me: string, act: (k: "accept" | "r
   const btn = (label: string, k: "accept" | "reject" | "cancel", cls = "") => h("button", { class: `btn small ${cls}`, on: { click: () => act(k) } }, label);
   return h(
     "div",
-    { class: `panel offer${incoming ? " incoming" : ""}` },
+    { class: "offer" },
     h("p", { class: "offer-who" }, incoming ? `${who} te propose un échange` : `Ton offre à ${who}`),
     h("p", {}, h("span", { class: "muted" }, "Tu donnes "), offerText(incoming ? t.get : t.give)),
     h("p", {}, h("span", { class: "muted" }, "Tu reçois "), offerText(incoming ? t.give : t.get)),

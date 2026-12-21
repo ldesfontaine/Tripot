@@ -53,7 +53,7 @@ interface Seat {
 const LOG_LINES = 120;
 /** Au-delà, on ne rejoue plus : on saute à l'état courant (retour d'un long sommeil). */
 const MAX_LAG = 12;
-const SIDE_WIDTH = 372;
+const SIDE_WIDTH = 356;
 
 export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: string }, B extends BoardStage<V>> implements GameScreen {
   readonly el: HTMLElement;
@@ -96,10 +96,10 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
         "aside",
         { class: "side" },
         h("div", { class: "toolbar" }, tool("Règles", () => this.showRules()), tool("Affichage", () => this.showDisplay()), tool("Quitter", () => this.confirmQuit(), "quit")),
-        h("div", { class: "panel turn" }, this.turnBox, this.hintBox, this.clockBox, this.actions),
+        h("div", { class: "turn" }, this.turnBox, this.hintBox, this.clockBox, this.actions),
         this.extra,
-        h("div", { class: "panel" }, this.seatList),
-        h("div", { class: "panel journal-panel" }, h("h3", {}, "Journal"), this.logBox),
+        this.seatList,
+        h("div", { class: "journal-panel" }, h("h3", {}, "Journal"), this.logBox),
       ),
       this.endBox,
     );
@@ -308,7 +308,7 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
     const v = this.view;
     if (!v) return;
     const t = this.title(v);
-    this.turnBox.replaceChildren(h("p", { class: "eyebrow" }, t.over), h("h2", { class: t.mine ? "mine" : "" }, t.title));
+    this.turnBox.replaceChildren(h("p", {}, t.over), h("h2", { class: t.mine ? "mine" : "" }, t.title));
     this.hintBox.textContent = t.hint;
     clear(this.actions);
     if (!v.ended) this.renderActions(v);
@@ -399,7 +399,7 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
     const r = this.rules(this.view);
     this.openModal(
       "wide",
-      h("h2", { class: "display" }, r.title),
+      h("h2", {}, r.title),
       h("dl", { class: "rules" }, ...r.items.flatMap(([k, d]) => [h("dt", {}, k), h("dd", {}, d)])),
       h("p", { class: "muted small" }, "Espace ou Entrée : action principale. Échap : fermer. M : son. F2 : mesures de rendu."),
       h("div", { class: "row end" }, h("button", { class: "btn primary", on: { click: () => this.dismissModal() } }, "Compris")),
@@ -410,7 +410,7 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
     const row = (label: string, hint: string, control: HTMLElement) => h("div", { class: "field" }, h("div", {}, h("span", { class: "field-label" }, label), h("p", { class: "muted small" }, hint)), control);
     this.openModal(
       "",
-      h("h2", { class: "display" }, "Affichage"),
+      h("h2", {}, "Affichage"),
       row("Animations", "Lente par défaut, pour savourer.", segmented(["lente", "normale", "rapide"], speedPref.get(), speedPref.set)),
       row("Caméra", "Cinéma : elle suit les dés et les pions.", segmented(["cinéma", "fixe"], cameraPref.get(), cameraPref.set)),
       row("Qualité 3D", "Auto : s'adapte à la machine.", segmented(["auto", "haute", "moyenne", "basse"], qualityPref.get(), (q) => (qualityPref.set(q), this.board?.applyQuality()))),
@@ -423,7 +423,7 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
   private confirmQuit(): void {
     this.openModal(
       "",
-      h("h2", { class: "display" }, "Quitter la partie ?"),
+      h("h2", {}, "Quitter la partie ?"),
       h("p", {}, this.quitEffect(this.view)),
       h(
         "div",
@@ -445,9 +445,9 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
     this.endBox.append(
       h(
         "div",
-        { class: "panel podium-card" },
-        h("p", { class: "eyebrow" }, p.over),
-        h("h1", { class: "display" }, p.title),
+        { class: "podium-card" },
+        h("p", { class: "muted" }, p.over),
+        h("h1", {}, p.title),
         h("ol", { class: "ranking" }, ...p.rows.map(([name, score]) => h("li", {}, h("span", { class: "pname" }, name), h("span", { class: "score" }, score)))),
         h("p", { class: "muted small" }, p.how),
         this.deps.isHost()
