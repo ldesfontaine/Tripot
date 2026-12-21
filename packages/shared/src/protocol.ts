@@ -1,0 +1,141 @@
+import { z } from "zod";
+import { MAX_MESSAGE_BYTES, NAME_MAX, PROTOCOL_VERSION, ROOM_CODE_LENGTH } from "./constants.js";
+import { GameIdSchema, type AnySettings, type GameId } from "./games.js";
+
+/*
+ * Protocole « contrôle » (lobby + jeux de plateau) : JSON validé par zod, schémas stricts
+ * (toute clé inconnue est rejetée). Le temps réel (Bâtons Rompus) utilisera un canal binaire
+ * séparé (voir binary.ts) sur le même WebSocket.
+ *
+ * Fiabilité : chaque action client porte un `id` croissant. Le serveur traite dans l'ordre,
+ * ignore (mais ré-acquitte) tout `id` déjà vu, et répond `ack`. Le client garde les actions
+ * non acquittées et les renvoie après reconnexion : aucune action perdue ni doublée.
+ */
+
+const ActionId = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
+const Token = z.string().min(16).max(128).regex(/^[A-Za-z0-9_-]+$/);
+const SettingsPatch = z
+  .record(z.string().max(32), z.union([z.number().finite(), z.boolean(), z.string().max(32)]))
+  .refine((r) => Object.keys(r).length <= 32, "trop de paramètres");
+
+export const HelloSchema = z.strictObject({
+  t: z.literal("hello"),
+  v: z.number().int(),
+  invite: Token,
+  name: z.string().min(1).max(NAME_MAX * 4),
+  /** Jeton de reprise émis par le serveur (welcome), pour retrouver sa place. */
+  resume: Token.optional(),
+});
+
+export const PingSchema = z.strictObject({ t: z.literal("ping"), n: z.number().int().min(0) });
+
+const action = <T extends string, S extends z.ZodRawShape>(t: T, shape: S) =>
+  z.strictObject({ t: z.literal(t), id: ActionId, ...shape });
+
+export const ActionSchema = z.discriminatedUnion("t", [
+  action("room.create", { game: GameIdSchema }),
+  action("room.join", { code: z.string().min(ROOM_CODE_LENGTH).max(ROOM_CODE_LENGTH + 4) }),
+  action("room.leave", {}),
+  action("room.game", { game: GameIdSchema }),
+  action("room.settings", { settings: SettingsPatch }),
+  action("room.ready", { ready: z.boolean() }),
+  action("room.start", {}),
+  action("room.end", {}),
+]);
+
+export const ClientMessageSchema = z.discriminatedUnion("t", [
+  HelloSchema,
+  PingSchema,
+  ...ActionSchema.options,
+]);
+
+export type Hello = z.infer<typeof HelloSchema>;
+export type Action = z.infer<typeof ActionSchema>;
+export type ActionType = Action["t"];
+export type ClientMessage = z.infer<typeof ClientMessageSchema>;
+/** Action sans son id (l'id est attribué par l'outbox du client). */
+export type ActionInput = Action extends infer A ? (A extends { id: number } ? Omit<A, "id"> : never) : never;
+
+export const ERROR_CODES = [
+  "bad_message",
+  "bad_version",
+  "unauthorized",
+  "rate_limited",
+  "name_invalid",
+  "room_not_found",
+  "room_full",
+  "room_started",
+  "not_in_room",
+  "already_in_room",
+  "not_host",
+  "not_ready",
+  "settings_invalid",
+  "server_full",
+] as const;
+export type ErrorCode = (typeof ERROR_CODES)[number];
+
+export interface PlayerView {
+  id: string;
+  name: string;
+  color: number;
+  ready: boolean;
+  connected: boolean;
+  host: boolean;
+}
+
+export interface RoomView {
+  code: string;
+  game: GameId;
+  settings: AnySettings;
+  phase: "lobby" | "playing";
+  players: PlayerView[];
+  /** Révision monotone : le client ignore un état plus ancien que celui affiché. */
+  rev: number;
+}
+
+export type ServerMessage =
+  | { t: "welcome"; playerId: string; name: string; resume: string; lastAck: number; serverTime: number }
+  | { t: "ack"; id: number; ok: true }
+  | { t: "ack"; id: number; ok: false; code: ErrorCode }
+  | { t: "room"; room: RoomView | null }
+  | { t: "pong"; n: number; serverTime: number }
+  | { t: "error"; code: ErrorCode }
+  | { t: "bye"; reason: "replaced" | "unauthorized" | "rate_limited" | "bad_version" | "timeout" | "server_full" };
+
+export type ParseResult = { ok: true; msg: ClientMessage } | { ok: false; code: ErrorCode };
+
+/** Décode et valide un message texte client. Ne lève jamais. */
+export function parseClientMessage(raw: string): ParseResult {
+  if (raw.length > MAX_MESSAGE_BYTES) return { ok: false, code: "bad_message" };
+  let data: unknown;
+  try {
+    data = JSON.parse(raw);
+  } catch {
+    return { ok: false, code: "bad_message" };
+  }
+  const res = ClientMessageSchema.safeParse(data);
+  if (!res.success) return { ok: false, code: "bad_message" };
+  if (res.data.t === "hello" && res.data.v !== PROTOCOL_VERSION) return { ok: false, code: "bad_version" };
+  return { ok: true, msg: res.data };
+}
+
+export function isAction(msg: ClientMessage): msg is Action {
+  return msg.t !== "hello" && msg.t !== "ping";
+}
+
+export const ERROR_LABELS: Record<ErrorCode, string> = {
+  bad_message: "Message refusé par le serveur.",
+  bad_version: "Version du client périmée : recharge la page.",
+  unauthorized: "Invitation invalide ou révoquée.",
+  rate_limited: "Doucement : trop d'actions d'un coup.",
+  name_invalid: "Pseudo invalide (2 à 16 lettres, chiffres, espaces, - _ ' .).",
+  room_not_found: "Aucun salon avec ce code.",
+  room_full: "Salon complet.",
+  room_started: "La partie a déjà commencé.",
+  not_in_room: "Tu n'es dans aucun salon.",
+  already_in_room: "Tu es déjà dans un salon.",
+  not_host: "Seul l'hôte peut faire ça.",
+  not_ready: "Tout le monde doit être prêt (et assez nombreux).",
+  settings_invalid: "Paramètre hors limites.",
+  server_full: "Serveur plein, réessaie plus tard.",
+};
