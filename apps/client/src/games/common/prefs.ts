@@ -1,4 +1,4 @@
-/** Préférences locales d'affichage de MonoFlop (par navigateur). */
+/** Préférences locales d'affichage des jeux de plateau (par navigateur). */
 
 export type AnimSpeed = "lente" | "normale" | "rapide";
 export const ANIM_SPEEDS: Record<AnimSpeed, number> = { lente: 0.7, normale: 1, rapide: 1.8 };

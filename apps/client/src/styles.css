@@ -325,3 +325,4 @@ input:focus { border-color: var(--orange); }
 .stick-item { color: var(--muted); font-size: 0.8rem; }
 .stick-help { position: absolute; top: 14px; right: 14px; display: flex; flex-direction: column; gap: 3px; padding: 12px 14px; border-radius: 12px; background: rgb(32 25 39 / 0.9); border: 1px solid var(--line); font-size: 0.85rem; max-width: 330px; }
 .stick-help em { color: var(--muted); font-style: normal; font-size: 0.75rem; }
+.jdp-line { margin: 0; line-height: 1.35; }

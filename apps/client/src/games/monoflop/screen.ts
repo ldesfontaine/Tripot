@@ -22,7 +22,7 @@ import type { GameScreen, GameScreenDeps } from "../registry.js";
 import { sfx } from "../../sound.js";
 import { clear, h, hex } from "../../ui/dom.js";
 import type { Board3D } from "./board3d.js";
-import { animationSpeed, ANIM_SPEEDS, setAnimationSpeed, type AnimSpeed } from "./prefs.js";
+import { animationSpeed, ANIM_SPEEDS, setAnimationSpeed, type AnimSpeed } from "../common/prefs.js";
 
 /*
  * Écran de partie MonoFlop. Le serveur envoie (état, événements) ; on rejoue les événements
