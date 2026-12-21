@@ -69,7 +69,8 @@ async function newPlayer(name, url) {
 try {
   // 2. L'hôte crée un salon MonoFlop et règle une partie courte (peu d'argent, pas de prime).
   const host = await newPlayer("Ana", inviteLink);
-  await host.click(".game-card.g0");
+  await host.locator("text=C'est parti").dispatchEvent("click").catch(() => {});
+  await host.locator("text=Créer la salle").dispatchEvent("click");
   await host.waitForSelector(".salon-link");
   const field = (label) => host.locator(".field", { hasText: label });
   const toMin = async (label) => {
@@ -91,20 +92,21 @@ try {
   const guests = [];
   for (const n of ["Bob", "Cy"]) {
     const g = await newPlayer(n, salon);
+    await g.locator("text=C'est parti").dispatchEvent("click").catch(() => {});
     await g.waitForSelector(".room");
-    await g.click("text=Je suis prêt");
+    await g.locator("text=Je suis prêt").dispatchEvent("click");
     guests.push(g);
   }
   await host.waitForSelector("button:has-text('Lancer la partie'):not([disabled])");
   await host.screenshot({ path: `${OUT}/1-salon.png` });
-  await host.click("text=Lancer la partie");
+  await host.locator("button:has-text('Lancer la partie')").dispatchEvent("click");
   const pages = [host, ...guests];
   for (const p of pages) await p.waitForSelector(".cad-actions");
   await host.waitForTimeout(1500);
   await host.screenshot({ path: `${OUT}/2-debut.png` });
 
   // 4. Chaque joueur fait l'action principale proposée, jusqu'à la fin.
-  const PRIORITY = [/^Acheter/, /^Payer \d/, /^Lancer|^Relancer|^Tenter/, /^Finir le tour/, /^Laisser passer/, /^Mettre aux enchères/];
+  const PRIORITY = [/^Acheter le terrain/, /^Payer \d/, /^Lancer|^Relancer|^Tenter/, /^Finir le tour/, /^Ne pas acheter/];
   let actions = 0;
   let shotMid = false;
   let bankrupt = false;
