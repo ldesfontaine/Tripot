@@ -1,6 +1,6 @@
 {
   "name": "tripot",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@9.15.0",
@@ -25,7 +25,8 @@
     "art": "tsx scripts/art/render.ts",
     "soak": "tsx scripts/soak/run.ts",
     "showcase": "tsx scripts/showcase.ts",
-    "soak:server": "tsx scripts/soak/server.ts"
+    "soak:server": "tsx scripts/soak/server.ts",
+    "budget": "tsx scripts/budget.ts"
   },
   "devDependencies": {
     "@types/node": "^20.19.0",

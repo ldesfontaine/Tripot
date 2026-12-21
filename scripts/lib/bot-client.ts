@@ -24,7 +24,7 @@ export class BotClient {
 
   private constructor(
     private readonly name: string,
-    /** Réflexion avant chaque coup (ms). */
+    /** Réflexion avant chaque coup (ms). Infinity : ne joue que sur demande, voir once(). */
     private readonly think: number,
   ) {}
 
@@ -54,12 +54,16 @@ export class BotClient {
     this.raw({ ...a, id: ++this.seq });
   }
 
-  /** Attend qu'une condition devienne vraie (réévaluée à chaque message). */
+  /** Attend qu'une condition devienne vraie (réévaluée à chaque message, et deux fois par seconde). */
   until(test: () => boolean, ms = 120_000): Promise<void> {
     if (test()) return Promise.resolve();
     return new Promise((done, ko) => {
-      const t = setTimeout(() => ko(new Error(`${this.name} attend toujours`)), ms);
-      this.waiters.push({ test, done: () => (clearTimeout(t), done()) });
+      const limit = Date.now() + ms;
+      const t = setInterval(() => {
+        if (test()) this.settle();
+        else if (Date.now() > limit) (clearInterval(t), ko(new Error(`${this.name} attend toujours`)));
+      }, 500);
+      this.waiters.push({ test, done: () => (clearInterval(t), done()) });
     });
   }
 
@@ -78,8 +82,12 @@ export class BotClient {
       if (!over && (m.state as { ended?: unknown }).ended) this.finished++;
       if (this.room?.game === "thestick") this.playStick(m.state as StickView);
     }
-    for (let i = this.waiters.length - 1; i >= 0; i--) if (this.waiters[i]!.test()) this.waiters.splice(i, 1)[0]!.done();
+    this.settle();
     this.consider();
+  }
+
+  private settle(): void {
+    for (let i = this.waiters.length - 1; i >= 0; i--) if (this.waiters[i]!.test()) this.waiters.splice(i, 1)[0]!.done();
   }
 
   get over(): boolean {
@@ -88,18 +96,21 @@ export class BotClient {
 
   /** Joue si la partie m'attend ; un seul coup en vol à la fois. */
   private consider(): void {
-    if (this.busy || !this.id || !this.game || this.room?.phase !== "playing" || this.room.paused || this.room.game === "thestick") return;
+    if (this.think === Infinity || this.busy || !this.id || !this.game || this.room?.phase !== "playing" || this.room.paused || this.room.game === "thestick") return;
     this.busy = true;
-    const run = () => {
+    setTimeout(() => {
       this.busy = false;
-      if (!this.game || this.room?.phase !== "playing") return;
-      const move = this.room.game === "monoflop" ? monoflopMove(this.game as MView, this.id!, rng) : jourDePaieMove(this.game as JView, this.id!, rng);
-      if (!move) return;
-      this.moves++;
-      this.act({ t: "game.move", move });
-    };
-    // Un coup refusé (état dépassé) serait suivi d'un silence : on repasse de temps en temps.
-    setTimeout(run, this.think).unref();
+      this.once();
+    }, this.think).unref();
+  }
+
+  /** Joue un coup si la partie attend ce robot. */
+  once(): void {
+    if (!this.game || this.room?.phase !== "playing" || this.room.paused) return;
+    const move = this.room.game === "monoflop" ? monoflopMove(this.game as MView, this.id!, rng) : jourDePaieMove(this.game as JView, this.id!, rng);
+    if (!move) return;
+    this.moves++;
+    this.act({ t: "game.move", move });
   }
 
   /** TheStick : 60 paquets par seconde, un pilote simple qui bouge, saute et frappe. */
@@ -135,11 +146,6 @@ export class BotClient {
     this.stickTimer = null;
     this.stick = null;
     if (this.room?.phase !== "playing") this.game = null;
-  }
-
-  /** Relance la réflexion (après une pause ou un refus). */
-  nudge(): void {
-    this.consider();
   }
 
   close(): void {

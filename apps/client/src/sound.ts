@@ -40,21 +40,28 @@ function tone(freq: number, dur: number, opts: { type?: OscillatorType; gain?: n
   o.stop(t0 + dur + 0.02);
 }
 
-function noise(dur: number, gain = 0.08, delay = 0): void {
+/** Un seul tampon de bruit pour toute la page, relu à une position au hasard. */
+let grain: AudioBuffer | null = null;
+
+function noise(dur: number, gain = 0.08, delay = 0, pitch = 1800): void {
   const a = ac();
   if (!a) return;
-  const buf = a.createBuffer(1, Math.floor(a.sampleRate * dur), a.sampleRate);
-  const d = buf.getChannelData(0);
-  for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length);
+  if (!grain) {
+    grain = a.createBuffer(1, a.sampleRate * 2, a.sampleRate);
+    const d = grain.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  }
+  const t0 = a.currentTime + delay;
   const src = a.createBufferSource();
   const g = a.createGain();
   const f = a.createBiquadFilter();
   f.type = "bandpass";
-  f.frequency.value = 1800;
-  src.buffer = buf;
-  g.gain.value = gain;
+  f.frequency.value = pitch;
+  src.buffer = grain;
+  g.gain.setValueAtTime(gain, t0);
+  g.gain.linearRampToValueAtTime(0, t0 + dur);
   src.connect(f).connect(g).connect(a.destination);
-  src.start(a.currentTime + delay);
+  src.start(t0, Math.random() * 1.2, dur);
 }
 
 export const sfx = {
@@ -67,9 +74,11 @@ export const sfx = {
     noise(0.025, 0.03 + k * 0.09);
   },
   step: () => tone(520 + Math.random() * 60, 0.05, { type: "triangle", gain: 0.05 }),
+  /** Des billets qu'on compte, puis une pièce qui se pose. */
   coin: () => {
-    tone(988, 0.08, { type: "square", gain: 0.04 });
-    tone(1319, 0.16, { type: "square", gain: 0.04, delay: 0.07 });
+    [0, 0.06, 0.12].forEach((d) => noise(0.045, 0.07, d, 3200));
+    tone(1510, 0.22, { gain: 0.035, delay: 0.17 });
+    tone(2264, 0.16, { gain: 0.018, delay: 0.17 });
   },
   pay: () => tone(330, 0.18, { type: "triangle", gain: 0.08, slide: 0.7 }),
   build: () => {
@@ -80,7 +89,9 @@ export const sfx = {
   jail: () => tone(440, 0.5, { type: "sawtooth", gain: 0.05, slide: 0.4 }),
   turn: () => tone(660, 0.12, { gain: 0.06 }),
   bankrupt: () => tone(300, 0.9, { type: "sawtooth", gain: 0.06, slide: 0.25 }),
-  win: () => [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.25, { type: "triangle", gain: 0.07, delay: i * 0.12 })),
+  /** Trois accords de guinguette, le dernier tenu. */
+  win: () =>
+    [[294, 440], [370, 494], [330, 554, 740]].forEach((chord, i) => chord.forEach((f) => tone(f, i === 2 ? 0.9 : 0.22, { type: "triangle", gain: 0.05, delay: [0, 0.2, 0.46][i]! }))),
   error: () => tone(180, 0.15, { type: "square", gain: 0.04 }),
   // TheStick
   punch: (kb: number) => {

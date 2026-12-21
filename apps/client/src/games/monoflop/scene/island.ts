@@ -155,7 +155,7 @@ function pineGeometry(): THREE.BufferGeometry {
   for (let k = 0; k < 7; k++) {
     const t = k / 6;
     const r = lerp(0.062, 0.022, t) * (k % 2 ? 0.9 : 1);
-    parts.push(paint(turned([[0, 0.055], [r * 0.7, 0.022], [r, 0], [r * 0.5, -0.004], [0, 0.004]], 9, false), k % 2 ? 0x46325c : 0x3a294e, [0, 0.09 + k * 0.052, 0]));
+    parts.push(paint(turned([[0, 0.055], [r, 0], [0, 0.004]], 8, false), k % 2 ? 0x46325c : 0x3a294e, [0, 0.09 + k * 0.052, 0]));
   }
   return assemble(parts);
 }

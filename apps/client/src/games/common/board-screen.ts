@@ -215,6 +215,7 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
   private async pump(): Promise<void> {
     if (this.busy || !this.board) return;
     this.busy = true;
+    this.el.setAttribute("aria-busy", "true");
     const b = this.board;
     for (let item = this.queue.shift(); item && !this.destroyed; item = this.queue.shift()) {
       if (item.events.length === 0) this.reset(item.view);
@@ -223,9 +224,10 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
         // En retard (rafale, reconnexion) : on accélère pour rattraper, sans sauter d'étape.
         const base = SPEEDS[speedPref.get()];
         b.speed = this.queue.length > 1 ? Math.max(base, 4) : this.queue.length ? Math.max(base, 1.8) : base;
-        this.log(ev, item.view);
         await this.animate(ev, prev, item.view);
         if (this.destroyed) return;
+        // Après l'animation : le journal n'annonce pas les dés avant qu'ils s'arrêtent.
+        this.log(ev, item.view);
       }
       this.view = item.view;
       this.cashShown.clear();
@@ -233,6 +235,7 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
       this.renderAll();
     }
     this.busy = false;
+    this.el.setAttribute("aria-busy", "false");
     if (this.destroyed || !this.view) return;
     this.renderTurn();
     this.renderEnd(this.view);

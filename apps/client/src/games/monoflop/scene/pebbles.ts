@@ -204,7 +204,7 @@ export function collarGeometry(i: number): THREE.BufferGeometry {
     const k = (l + 0.05) / l;
     return new THREE.Vector3(p.x * k, 0, p.z * k);
   });
-  return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), 96, 0.072, 12, true);
+  return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), 72, 0.072, 8, true);
 }
 
 /** Le point (x, z), relatif au centre, est-il sur le galet ? */

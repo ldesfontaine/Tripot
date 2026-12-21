@@ -37,7 +37,7 @@ async function gif(browser: Browser, frames: Buffer[], file: string, width: numb
       g.imageSmoothingQuality = "high";
       g.drawImage(bmp, 0, 0, w as number, h);
       const { data } = g.getImageData(0, 0, w as number, h);
-      const palette = G.quantize(data, 200, { format: "rgb565" });
+      const palette = G.quantize(data, 128, { format: "rgb565" });
       enc.writeFrame(G.applyPalette(data, palette, "rgb565"), w, h, { palette, delay });
     }, [f.toString("base64"), width, 1000 / fps] as const);
   const out = await page.evaluate(() => {
@@ -70,7 +70,7 @@ async function openScene(browser: Browser, base: string, viewport = VIEW, speed 
   return page;
 }
 
-const friends = (base: string) => Promise.all(NAMES.slice(1).map((n, k) => BotClient.join(`${base}/#salon=${SALON}`, n, 600, `jeton-de-reprise-de-mise-en-scene-${k + 1}`)));
+const friends = (base: string) => Promise.all(NAMES.slice(1).map((n, k) => BotClient.join(`${base}/#salon=${SALON}`, n, Infinity, `jeton-de-reprise-de-mise-en-scene-${k + 1}`)));
 
 async function shootBoard<S>(tag: "monoflop" | "jour-de-paie", scene: Scene<S>, extra: (p: Page, shot: (name: string) => Promise<void>) => Promise<void>): Promise<void> {
   // Deux passages en parallèle : les photos en grand, le film en plus petit.
@@ -89,29 +89,25 @@ async function shootBoard<S>(tag: "monoflop" | "jour-de-paie", scene: Scene<S>, 
   const film = withTripot(`${tag}:film`, async ({ browser, base, log }) => {
     const bots = await friends(base);
     const page = await openScene(browser, base, { width: 1120, height: 700 });
-    const FPS = 20;
+    const FPS = 16;
     const rec = recorder(page, `${OUT}/${tag}.webm`, { fps: FPS, bitrate: "4M" });
     const kept: Buffer[] = [];
     rec.onFrame = (jpg, k) => void (k % 2 === 0 && kept.push(jpg));
-    await rec.roll(700);
-    let idle = 0;
-    // Un tour complet : dés, déplacement, puis l'action proposée, jusqu'à passer la main.
-    for (let k = 0; k < 26 && idle < 2; k++) {
-      const label = await page.evaluate(() => {
-        const card = document.querySelector<HTMLElement>(".drawn-card:not([hidden])");
-        if (card) return "carte";
+    await rec.roll(500);
+    // La partie avance au pas de la caméra : un coup (d'Ana, sinon d'un autre) dès que l'écran a fini le précédent.
+    for (let k = 0; k < 34; k++) {
+      const played = await page.evaluate(() => {
+        if (document.querySelector(".table")!.getAttribute("aria-busy") === "true") return "occupé";
         const b = document.querySelector<HTMLButtonElement>(".actions button.primary:not([disabled])");
-        const t = b?.textContent ?? "";
-        if (/^Finir/.test(t)) return "fin";
         b?.click();
-        return t || null;
+        return b ? "Ana" : null;
       });
-      if (label === "fin") idle++;
-      if (label && label !== "carte") await page.waitForTimeout(150);
-      await rec.roll(700);
+      if (played === null) for (const b of bots) b.once();
+      if (played !== "occupé") await page.waitForTimeout(200);
+      await rec.roll(500);
     }
     await rec.end();
-    await gif(browser, kept.slice(0, 120), `${OUT}/${tag}.gif`, 720, FPS / 2);
+    await gif(browser, kept.slice(0, 104), `${OUT}/${tag}.gif`, 640, FPS / 2);
     log("film");
     for (const b of bots) b.close();
   }, { seed });
@@ -149,7 +145,7 @@ const PARTS: Record<string, () => Promise<void>> = {
   monoflop: () =>
     shootBoard<MonoFlop.MState>(
       "monoflop",
-      { game: "monoflop", names: NAMES, seed: 7, step: monoflopStep, until: (s) => s.round >= 16 && s.players[s.turn]!.name === "Ana" && s.stage.k === "roll" && !s.players[s.turn]!.held },
+      { game: "monoflop", names: NAMES, seed: 7, settings: { idleSec: 0 }, step: monoflopStep, until: (s) => s.round >= 16 && s.players[s.turn]!.name === "Ana" && s.stage.k === "roll" && !s.players[s.turn]!.held },
       async (page, shot) => {
         // Une fiche de terrain : on clique dans la scène, au centre d'un galet.
         await page.locator(".estate-chip.l4, .estate-chip.l2, .estate-chip").first().dispatchEvent("click");
@@ -172,7 +168,7 @@ const PARTS: Record<string, () => Promise<void>> = {
   "jour-de-paie": () =>
     shootBoard<JourDePaie.JState>(
       "jour-de-paie",
-      { game: "jour-de-paie", names: NAMES, seed: 7, step: jourDePaieStep, until: (s) => s.month >= 2 && s.players[s.turn]!.name === "Ana" && s.stage.k === "roll" && s.players[s.turn]!.pos >= 8, prep: (s) => void (s.pot = 180) },
+      { game: "jour-de-paie", names: NAMES, seed: 7, settings: { idleSec: 0 }, step: jourDePaieStep, until: (s) => s.month >= 2 && s.players[s.turn]!.name === "Ana" && s.stage.k === "roll" && s.players[s.turn]!.pos >= 8, prep: (s) => void (s.pot = 180) },
       async () => {},
     ),
 

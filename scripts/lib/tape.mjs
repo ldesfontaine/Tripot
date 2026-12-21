@@ -12,7 +12,7 @@ import { join } from "node:path";
 export const installBlinds = (page) =>
   page.addInitScript(() => {
     window.__blind = location.search.includes("fast");
-    for (const name of ["drawElements", "drawArrays", "drawElementsInstanced", "drawArraysInstanced"]) {
+    for (const name of ["drawElements", "drawArrays", "drawElementsInstanced", "drawArraysInstanced", "clear", "blitFramebuffer", "invalidateFramebuffer"]) {
       const real = WebGL2RenderingContext.prototype[name];
       WebGL2RenderingContext.prototype[name] = function (...a) {
         if (!window.__blind) real.apply(this, a);
