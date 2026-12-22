@@ -34,6 +34,8 @@
     "showcase": "tsx scripts/showcase.ts",
     "soak:server": "tsx scripts/soak/server.ts",
     "budget": "tsx scripts/budget.ts",
+    "modeles": "art/blender/atelier.sh",
+    "modeles:voir": "tsx scripts/art/modeles.ts",
     "e2e:bernards": "tsx scripts/e2e-bernards.ts"
   },
   "devDependencies": {
