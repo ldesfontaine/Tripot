@@ -1,0 +1,114 @@
+import { bc5, moitie, octetsBc5, type Canaux } from "./bc5.js";
+import { MATIERES, type Matiere } from "./matiere.glsl.js";
+import infos from "./feuilles/feuilles.json";
+
+/*
+ * Étude 3D : les feuilles de matières. Deux textures à étages, communes à tout le lieu : changer de matière ne change ni de
+ * texture ni d'appel de dessin. Ici, rien ne dépend d'un moteur : on rend des octets, chacun les envoie à sa façon.
+ */
+
+export type Couche = keyof typeof infos;
+export const COUCHES = Object.keys(infos) as Couche[];
+const URLS = import.meta.glob<string>("./feuilles/*.webp", { query: "?url", import: "default", eager: true });
+
+/** Réglage d'une matière : sa couche, la force de son relief, métal, rugosité ajoutée, duvet d'étoffe, peau. */
+interface Reglage {
+  c: Couche;
+  relief?: number;
+  metal?: number;
+  rug?: number;
+  duvet?: number;
+  peau?: number;
+  /** Répétitions en plus : une étoffe de personnage est plus fine qu'un rideau. */
+  serre?: number;
+  /** Teintes propres, quand la couche est partagée. */
+  uni?: number;
+}
+const R: Record<Matiere, Reglage> = {
+  peint: { c: "lisse", rug: -0.04 }, noyer: { c: "noyer" }, lambris: { c: "lambris" }, moquette: { c: "moquette", duvet: 0.25 }, marbre: { c: "marbre" }, papier: { c: "papier" },
+  feutre: { c: "feutre", duvet: 0.45 }, velours: { c: "velours", duvet: 0.9 }, cuir: { c: "cuir", serre: 1.5 }, tissu: { c: "tissu", duvet: 0.35, serre: 1.25 },
+  laiton: { c: "laiton", metal: 1 }, acier: { c: "laiton", metal: 1, rug: 0.12, uni: 0.5 }, porcelaine: { c: "lisse", rug: -0.40, relief: 0.5 }, peau: { c: "lisse", rug: -0.02, relief: 2.2, peau: 1 },
+  cheveux: { c: "noyer", rug: 0.10, relief: 2.5, serre: 3, uni: 0.2 }, lueur: { c: "lisse" },
+};
+
+export interface Tables {
+  m0: Float32Array;
+  m1: Float32Array;
+  bas: Float32Array;
+  haut: Float32Array;
+}
+export function tables(): Tables {
+  const n = MATIERES.length;
+  const t: Tables = { m0: new Float32Array(n * 4), m1: new Float32Array(n * 4), bas: new Float32Array(n * 3), haut: new Float32Array(n * 3) };
+  MATIERES.forEach((id, i) => {
+    const r = R[id];
+    const f = infos[r.c];
+    const k = r.serre ?? 1;
+    t.m0.set([COUCHES.indexOf(r.c), k / f.cote[0]!, k / f.cote[1]!, r.relief ?? 1], i * 4);
+    t.m1.set([r.metal ?? 0, r.rug ?? 0, r.duvet ?? 0, r.peau ?? 0], i * 4);
+    const mix = (v: number): number => 1 + (v - 1) * (1 - (r.uni ?? 0));
+    t.bas.set(f.bas.map(mix), i * 3);
+    t.haut.set(f.haut.map(mix), i * 3);
+  });
+  return t;
+}
+
+/** Une taille de mipmap des deux textures : toutes les couches à la suite. */
+export interface Etage {
+  cote: number;
+  relief: Uint8Array;
+  grain: Uint8Array;
+}
+export interface Feuilles {
+  cote: number;
+  couches: number;
+  compressees: boolean;
+  etages: Etage[];
+  /** Octets reçus du réseau, octets en mémoire vidéo, puis temps de décodage et de compression (ms). */
+  poids: number;
+  memoire: number;
+  decode: number;
+  compresse: number;
+}
+
+/** Les quatre tuiles d'une image grise. Le bas de la feuille est au bas de l'image. */
+async function decoupe(url: string, n: number): Promise<{ c: Canaux; octets: number }> {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(`${url} : ${r.status}`);
+  const b = await r.blob();
+  const im = await createImageBitmap(b, { colorSpaceConversion: "none", premultiplyAlpha: "none" });
+  const g = new OffscreenCanvas(n * 2, n * 2).getContext("2d", { willReadFrequently: true })!;
+  g.drawImage(im, 0, 0);
+  im.close();
+  const px = g.getImageData(0, 0, n * 2, n * 2).data;
+  const tuile = (x0: number, y0: number): Uint8Array => {
+    const out = new Uint8Array(n * n);
+    // L'image a son haut en premier, la texture son bas.
+    for (let y = 0, o = 0; y < n; y++) for (let x = 0, i = ((y0 + n - 1 - y) * n * 2 + x0) * 4; x < n; x++, i += 4) out[o++] = px[i]!;
+    return out;
+  };
+  return { c: [tuile(0, 0), tuile(n, 0), tuile(0, n), tuile(n, n)], octets: b.size };
+}
+
+export async function charge(cote: 512 | 1024, compressees: boolean): Promise<Feuilles> {
+  const L = COUCHES.length;
+  const t0 = performance.now();
+  const lues = await Promise.all(COUCHES.map((c) => decoupe(URLS[`./feuilles/${c}-${cote}.webp`]!, cote)));
+  const t1 = performance.now();
+  const etages: Etage[] = [];
+  let niveau = lues.map((l) => l.c);
+  for (let n: number = cote; ; n >>= 1) {
+    const pas = compressees ? octetsBc5(n) : n * n * 2;
+    const e: Etage = { cote: n, relief: new Uint8Array(pas * L), grain: new Uint8Array(pas * L) };
+    niveau.forEach(([x, y, r, g], k) => {
+      if (compressees) bc5(x, y, n, e.relief, pas * k), bc5(r, g, n, e.grain, pas * k);
+      else for (let i = 0, o = pas * k; i < n * n; i++, o += 2) (e.relief[o] = x[i]!), (e.relief[o + 1] = y[i]!), (e.grain[o] = r[i]!), (e.grain[o + 1] = g[i]!);
+    });
+    etages.push(e);
+    if (n === 1) break;
+    niveau = niveau.map((c) => moitie(c, n));
+    // Laisse respirer la page entre deux tailles.
+    await new Promise((ok) => setTimeout(ok));
+  }
+  return { cote, couches: L, compressees, etages, poids: lues.reduce((s, l) => s + l.octets, 0), memoire: etages.reduce((s, e) => s + e.relief.length + e.grain.length, 0), decode: t1 - t0, compresse: performance.now() - t1 };
+}
