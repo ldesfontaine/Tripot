@@ -253,10 +253,13 @@ describe("la manche", () => {
     expect(w.prize.st).toBe(Prize.Carried);
     expect(w.actors[1]!.bag).toBe(true);
     expect([0, 1]).toContain(w.exit);
-    // Porter la cible éclaire : on ne se cache plus.
+    // La cible brille : dans le noir, son porteur se voit à moins de huit mètres, pas de l'autre bout de la salle.
     lamps(w, false);
-    run(w, 6, {});
-    expect(w.actors[1]!.lit).toBeGreaterThan(LIT);
+    w.actors[0]!.body.lamp = 0;
+    put(w, 1, 24, 8.8);
+    const seenFrom = (d: number): boolean => (put(w, 0, 24 - d, 8.8), run(w, 4, {}), canSee(w, w.actors[0]!, w.actors[1]!));
+    expect(seenFrom(7)).toBe(true);
+    expect(seenFrom(10)).toBe(false);
     const shut = w.def.exits[1 - w.exit]!;
     put(w, 1, shut.x, shut.y);
     run(w, 5, {});

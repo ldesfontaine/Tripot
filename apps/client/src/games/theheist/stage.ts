@@ -506,10 +506,13 @@ export class Stage {
       const h = disguised ? PROPS[me.k]!.h : me.duck || me.st === St.Slide ? 0.95 : TALL;
       // Dos au mur, la caméra monte au lieu de coller à la nuque.
       this.crowd += (Math.max(0, Math.min(1, 1.7 - this.dist)) * 0.75 - this.crowd) * Math.min(1, sec * 6);
-      const wantLift = disguised ? Math.min(1.75, h + 0.35) : me.duck || me.st === St.Slide ? 1.05 : 1.62;
-      const wantDist = disguised ? 2.5 + propRadius(me.k) * 1.6 : me.team === Team.Guard ? 2.7 : 3.1;
+      // Dans un conduit ou sous la scène : la caméra descend avec le corps, juste derrière lui.
+      const roof = this.space!.ray(me.x, me.y, me.z + 0.4, me.x, me.y, me.z + 4.4, false) + 0.4;
+      const crawl = !disguised && roof < 1.35;
+      const wantLift = disguised ? Math.min(1.75, h + 0.35) : crawl ? 0.72 : me.duck || me.st === St.Slide ? 1.05 : 1.62;
+      const wantDist = disguised ? 2.5 + propRadius(me.k) * 1.6 : crawl ? 1.5 : me.team === Team.Guard ? 2.7 : 3.1;
       this.lift += (wantLift - this.lift) * Math.min(1, sec * 10);
-      this.side += ((disguised ? 0.25 : 0.52) - this.side) * Math.min(1, sec * 8);
+      this.side += ((disguised ? 0.25 : crawl ? 0.16 : 0.52) - this.side) * Math.min(1, sec * 8);
       const cy = Math.cos(look.yaw);
       const sy = Math.sin(look.yaw);
       const cp = Math.cos(look.pitch);
@@ -519,7 +522,7 @@ export class Stage {
       // Épaule d'abord, puis recul : la caméra ne traverse ni mur ni plafond.
       const ax = me.x;
       const ay = me.y;
-      const az = me.z + Math.min(this.lift + this.crowd, Math.max(this.lift, space.ray(ax, ay, me.z + 1, ax, ay, me.z + 4, false) + 1 - 0.3));
+      const az = me.z + Math.min(this.lift + (crawl ? 0 : this.crowd), Math.max(0.5, roof - 0.2));
       const side = Math.min(this.side + Math.max(0, 1.5 - this.dist) * 0.4, Math.max(0, space.ray(ax, ay, az, ax + sy * 1, ay - cy * 1, az, false) - 0.22));
       const bx = ax + sy * side;
       const by = ay - cy * side;
