@@ -4,7 +4,7 @@
  * scène est mise en place, puis jouée par des gestes de joueur ; vigiles et voleurs suivent les vraies règles.
  * Usage : tsx scripts/theheist/gif.ts [aeration|dos|torche|valise] [--essai=dossier] [--part=1/3 --images=dossier] [--assemble --images=dossier]
  */
-import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import type { Browser } from "playwright-core";
 import { launchBrowser } from "../lib/harness.mjs";
@@ -268,7 +268,7 @@ async function gif(browser: Browser, frames: Buffer[], file: string, width: numb
 
 const opt = (k: string): string | undefined => process.argv.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3);
 const trial = opt("essai");
-/** `--part=2/3 --images=dossier` : ne dessine qu'un morceau. La scène se rejoue à l'identique, les morceaux se raccordent. */
+/** `--part=2/3 --images=dossier` : ne dessine qu'un morceau, et saute les images déjà là. La scène se rejoue à l'identique, les morceaux se raccordent. */
 const [part, parts] = (opt("part") ?? "1/1").split("/").map(Number) as [number, number];
 const store = opt("images");
 const wanted = process.argv.slice(2).filter((a) => !a.startsWith("--"));
@@ -301,7 +301,11 @@ try {
     }, [TOOLS, act.toString()] as const);
     await s.run(400, 20);
     const all = Math.round(seconds * FPS);
-    const [from, to] = [Math.floor(((part - 1) * all) / parts), Math.floor((part * all) / parts)];
+    let from = Math.floor(((part - 1) * all) / parts);
+    const to = Math.floor((part * all) / parts);
+    // Une prise interrompue reprend à la première image qui manque.
+    while (store && from < to && existsSync(file(name, from))) from++;
+    if (from === to) return;
     const frames: Buffer[] = [];
     for (let i = 0; i < to; i++) {
       // Hors du morceau, on ne fait qu'avancer : à plus grands pas, sans rien dessiner.
