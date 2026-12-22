@@ -208,6 +208,31 @@ main qui rampe à 0,4 cm du sol, glisse 0,17 m/s.
 **Éteindre une lueur.** `dressMaterial(mat, { allume: true })` lit un attribut d'instance `allume` (0 à 1) qui multiplie les
 lueurs : un seul maillage pour des lampes allumées et éteintes. Éteint, il reste la couleur du verre, éclairée comme le reste.
 
+### Passages des voleurs
+
+Avant = +Z. Les pièces murales sont centrées dans l'épaisseur d'un mur de 0,30 m (sauf la grille, épaisse de 6 cm).
+
+| Fichier | Nœuds | Origine et taille |
+|---|---|---|
+| `grille_aeration` | `fermee`, `ouverte` | au sol, au milieu ; 1,00 × 1,02 ; ouverte, le volet est posé de biais à +X |
+| `conduit` | `droit`, `coude`, `bouche`, et leurs `_bas` | au sol, au milieu du module ; passage 1,00 × 1,02, sol intérieur au sol du jeu, enveloppe 1,12 × 1,08. `droit` : 2,00 m selon Z ; `coude` : entrée à -Z, sortie à +X ; `bouche` : 0,40 m, collerette à +Z |
+| `porte` | `fermee`, `ouverte`, `verrouillee`, `enfoncee` | au sol ; 1,60 × 2,40 ; les vantaux s'ouvrent vers -Z |
+| `fenetre` | `fermee`, `ouverte`, `cassee` | au sol sous l'ouverture ; 1,20 × 1,20, appui à 0,90 ; battants vers +Z |
+| `passe_plat` | `ferme`, `ouvert`, `casse` | au sol sous l'ouverture ; 1,40 de large, de 1,00 à 2,00 ; débris au sol à -Z |
+| `trappe` | `fermee`, `ouverte` | au sol, au milieu ; 1,20 × 1,20 ; charnière à -Z |
+| `echelle` | `h240`, `h360` | au pied, contre le mur ; 0,50 de large ; barreaux tous les 30 cm à partir de 30 cm, à 11,5 cm du mur |
+| `echafaudage` | `simple`, `double`, `rue` | au sol, au milieu ; 3,00 × 1,20, plateaux à 2,00 et 4,00, bâche à -Z. `rue` : 3,95 × 1,30, paliers à 1,84, 2,76 et 3,12 qui montent vers +X, bâche à +Z |
+| `paravent` | un seul | au sol ; 2,40 × 2,10 × 0,12 |
+| `rideau_velours` | un seul | au sol ; 3,00 × 2,80 × 0,20 |
+| `jeton` | un seul | posé à plat ; 6 cm |
+
+**Couleur du lieu.** `porte` (vantaux), `fenetre` (menuiserie), `passe_plat` (lames et coffre) et `paravent` (étoffe) sont
+teintés : posés en `InstancedMesh`, ils prennent la couleur d'instance, sans géométrie de plus. Sans couleur, ils restent
+blanc cassé, et la fenêtre en bois sombre. Les planches sont rendues avec `0x9A3441` (casino) et `0x41729A` (métro).
+
+Les battants ouverts, le vantail enfoncé et les débris dépassent du mur : à l'image seulement, les collisions sont celles
+du plan. Le verre de la fenêtre est opaque.
+
 ### Arrière-plans
 
 Fichiers `theheist/fond_*.glb`, posés par `games/theheist/fonds.ts` : hors du jeu, sans collision, un appel de

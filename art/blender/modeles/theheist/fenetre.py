@@ -3,17 +3,17 @@ Fenêtre à deux battants : ouverture de 1,20 × 1,20 m, appui à 0,90 m, mur de
 l'ouverture ; l'avant (+x) est le côté vers lequel les battants s'ouvrent. Nœuds `fermee`, `ouverte` (battants rabattus
 dehors), `cassee` (carreaux en éclats dans le cadre, un battant qui pend, verre au sol).
 
-La menuiserie est teintée : la couleur d'instance du jeu donne celle du lieu (sans elle, peinture blanc cassé).
+La menuiserie est teintée : bois sombre, que la couleur d'instance du jeu nuance selon le lieu. Le verre est uni : le
+reflet vient de l'éclairage du jeu.
 """
 
 from tripot.couleurs import ACIER, LAITON
 from tripot.forme import Modele, Peinture
 
 TRIANGLES = 1800
-BOIS = Peinture(0xD9D4CA, teinte=1.0, usure=0.25)
+BOIS = Peinture(0x7E5A41, teinte=1.0, usure=0.4)
 PIERRE = Peinture(0xB9AD99, usure=0.3)
-VITRE = Peinture(0x2B4254, brille=0.9, usure=0)
-REFLET = Peinture(0x6F93A8, brille=1.0, usure=0)
+VITRE = Peinture(0x1C2A36, brille=0.9, usure=0)
 ECLAT = Peinture(0x9CC4D4, brille=1.0, usure=0)
 
 Z0, Z1 = 0.90, 2.10  # ouverture
@@ -38,9 +38,6 @@ def dormant(m):
 
 def carreau(m, y0, y1, z0, z1):
     m.boite(0.010, y1 - y0, z1 - z0, VITRE, at=(0, (y0 + y1) / 2, z0), b=0, pied=True)
-    for dz, l in ((0.0, 0.20), (-0.07, 0.11)):
-        for x in (0.0062, -0.0062):
-            m.boite(0.002, 0.016, l, REFLET, at=(x, (y0 + y1) / 2 + 0.03, (z0 + z1) / 2 + dz + 0.03), rot=(-38, 0, 0), b=0)
 
 
 def battant(m, s, verre=True, traverse=True, poignee=True):
