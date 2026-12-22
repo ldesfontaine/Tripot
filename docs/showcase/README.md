@@ -75,8 +75,9 @@ Pixi garde pour ses tests.
 réelles : 34 Mo au début, 40 à mi-parcours, 41 à la fin.
 
 En durée réelle (`pnpm soak --real`), le premier essai s'est arrêté à 32 minutes sur les 3 h prévues,
-après 15 parties aux valeurs stables : il a été coupé avec la session qui l'avait lancé, sans panne du
-jeu. Il se lance maintenant dans un service à part, avec `scripts/soak/detached.sh <version>`, qui réécrit
+après 15 parties : il a été coupé avec la session qui l'avait lancé, sans panne du jeu. Le navigateur
+était stable (tas de 10,2 à 10,4 Mo) ; le serveur montait encore (87 à 102 Mo), trop tôt pour y voir le
+palier de 109 Mo atteint en temps accéléré. Il se lance maintenant dans un service à part, avec `scripts/soak/detached.sh <version>`, qui réécrit
 son résultat après chaque partie.
 
 Budget par image (code seul, 1920 × 1080, qualité haute) : MonoFlop 1,3 ms et 287 appels de dessin,
