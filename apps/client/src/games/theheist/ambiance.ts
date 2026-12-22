@@ -75,7 +75,7 @@ export const AMBIANCES: Record<MapId, Ambiance> = {
       facade: s(0xe4d8c4, Pat.Plaster, 0xd8b07c, 0x7d766d), boutique: s(0xd8b07c, Pat.Plaster, 0xc99b66, 0x5c6773), mur: s(0xb98a66, Pat.Brick, 0xa47555),
       dalle: s(0x8f8a82, Pat.Terrazzo, 0x7a756e), pilier: s(0xd9cdb8, Pat.Plaster), vitre: s(0xbfd8e2), comptoir: s(0x7a4f35, Pat.Wood, 0x633d28), rayon: s(0x6b5a48, Pat.Wood, 0x574838),
       auvent: s(0xb84336, Pat.Stripe, 0xefe6d5), escalier: s(0xa9a196, Pat.Terrazzo, 0x938b80), rail: s(0x363a40), edicule: s(0x8ba0a8, Pat.Plaster), conteneur: s(0x35627a, Pat.Metal, 0x2c5267), palette: s(0xb08a5a, Pat.Wood, 0x92704a),
-      voiture: s(0x4d7a5e), fourgon: s(0xefe6d5), kiosque: s(0x4d7a5e, Pat.Wood, 0x416a50), jardiniere: s(0xa8a093, Pat.Terrazzo, 0x958d81), rideau: s(0x8b949b, Pat.Metal, 0x727b82), lampadaire: s(0x363a40), front1: s(0xe4d8c4, Pat.Plaster, 0xd8b07c, 0x7d766d), front2: s(0xd8b07c, Pat.Plaster, 0xc99b66, 0xa85d44), front3: s(0x8ba0a8, Pat.Plaster, 0x7a9099, 0x35627a),
+      voiture: s(0x4d7a5e), fourgon: s(0xefe6d5), kiosque: s(0x4d7a5e, Pat.Wood, 0x416a50), jardiniere: s(0xa8a093, Pat.Terrazzo, 0x958d81), rideau: s(0x8b949b, Pat.Metal, 0x727b82), grille: s(0x7d6a3c), lampadaire: s(0x363a40), front1: s(0xe4d8c4, Pat.Plaster, 0xd8b07c, 0x7d766d), front2: s(0xd8b07c, Pat.Plaster, 0xc99b66, 0xa85d44), front3: s(0x8ba0a8, Pat.Plaster, 0x7a9099, 0x35627a),
     },
     torch: 0xfff0cc,
     night: { sky: [0x7f9fd0, 0.45], ground: [0x8a7f78, 0.26], fill: { color: 0x9db8e8, power: 0.3, from: [0.8, -0.45, 0.3] }, moon: { color: 0xa9c4ff, power: 0.5, from: [0.5, 0.42, 0.76] }, lamps: 3.2, torch: { color: 0xfff1d6, power: 4.2 }, sight: 1.4, haze: 0.03 },
@@ -94,6 +94,8 @@ export const AMBIANCES: Record<MapId, Ambiance> = {
       mur: s(0xcbbba0, Pat.Plaster, 0xbfae92, 0x3d261c), salon: s(0xcbbba0, Pat.Plaster, 0xbfae92, 0x3d261c), coulisse: s(0x8d8375, Pat.Plaster, 0x7f7567, 0x4a4038), dalle: s(0x3a1c20, Pat.Carpet, 0x523b28), escalier: s(0xddd3c0, Pat.Marble, 0xb9ab92),
       rail: s(0xc89b3c), podium: s(0xddd3c0, Pat.Marble, 0xb9ab92), colonne: s(0xd8ccb8, Pat.Marble, 0xb7a98f), roulette: s(0x1f6b4e, Pat.Plain, undefined, 0x3d261c), tapis: s(0x1f6b4e, Pat.Plain, undefined, 0x3d261c), rangee: s(0x3d261c, Pat.Wood, 0x2f1c14),
       comptoir: s(0x5a3324, Pat.Wood, 0x45251a), sofa: s(0x8c232a), bar: s(0x3d261c, Pat.Stripes), jardiniere: s(0xddd3c0, Pat.Marble, 0xb9ab92), grille: s(0x3a3d42), etagere: s(0x6b5338, Pat.Wood, 0x57432c), cloison: s(0x4a181d, Pat.Plain, undefined, 0x3d261c), rideau: s(0x4a4e54, Pat.Metal, 0x3a3d42),
+      // Couverts et passages de la grande salle.
+      paravent: s(0x5a1a22, Pat.Stripes, 0x471219), ilot: s(0x3d261c, Pat.Wood, 0x2f1c14), bac: s(0x6b4a30, Pat.Wood, 0x573a25), jupe: s(0x4a181d, Pat.Stripes, 0x3a1116), tenture: s(0x6e1f28, Pat.Stripes, 0x5a1a22),
     },
     torch: 0xfff0cc,
     night: { sky: [0x8c97bc, 0.5], ground: [0x766a72, 0.42], fill: { color: 0xa0a9cc, power: 0.44, from: [0.75, -0.5, 0.35] }, moon: null, lamps: 3.4, torch: { color: 0xfff1d6, power: 4.2 }, sight: 1.4, haze: 0.03 },

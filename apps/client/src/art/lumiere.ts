@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { LIT, Rng, cone, dress, fieldOf, gridsOf, loadMap, type Flash, type LightState, type MapDef, type MapId, type Space, type Torch } from "@tripot/shared/theheist";
+import { LIT, Rng, cone, dress, fieldOf, gridsOf, loadMap, type Flash, type LightState, type MapDef, type MapId, type Space, type Thing, type Torch } from "@tripot/shared/theheist";
 import { Animator, Figures } from "../games/common/models/figures.js";
 import { loadModel, loadRig } from "../games/common/models/glb.js";
 import { dressMaterial } from "../games/common/models/material.js";
@@ -58,6 +58,9 @@ export async function lightStudio(el: HTMLElement): Promise<void> {
   let space!: Space;
   let figs!: Figures;
   let low = false;
+  let props: Thing[] = [];
+  /** Les objets du lieu, à redonner à chaque image à la carte d'ombres. */
+  const casting = (): void => props.forEach((o) => light.cast(o.k, pose(m, o.x, o.y, o.z, o.dir)));
   let lieu!: THREE.Group;
   let things!: THREE.Group;
   const rig = await loadRig("theheist/animations");
@@ -92,7 +95,8 @@ export async function lightStudio(el: HTMLElement): Promise<void> {
       scene.fog = new THREE.Fog(amb.fog[0], amb.fog[1], amb.fog[2]);
       await objects.load();
       objects.begin();
-      for (const o of dress(id, small, new Rng(seed))) objects.add(o.k, pose(m, o.x, o.y, o.z, o.dir));
+      props = dress(id, small, new Rng(seed));
+      for (const o of props) objects.add(o.k, pose(m, o.x, o.y, o.z, o.dir));
       objects.end();
       const back = await loadBackdrop(id, objects.material);
       scene.add(back.group, back.roofs);
@@ -144,7 +148,8 @@ export async function lightStudio(el: HTMLElement): Promise<void> {
       figs.end();
       const t = performance.now();
       renderer.info.reset();
-      light.frame(renderer, scene, camera, state, { x: s.from[0], y: s.from[1], z: s.from[2] - 1, night: s.night ?? 0 }, sec);
+      casting();
+      light.frame(renderer, camera, state, { x: s.from[0], y: s.from[1], z: s.from[2] - 1, night: s.night ?? 0 }, sec);
       if (post) post.render(scene, camera);
       else renderer.render(scene, camera);
       return { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, cpu: performance.now() - t };
@@ -180,9 +185,15 @@ export async function lightStudio(el: HTMLElement): Promise<void> {
     }));
     const target = new THREE.WebGLRenderTarget(n, n, { type: THREE.FloatType, depthBuffer: false });
     const one = new THREE.Scene().add(quad);
+    // De très haut, tout le lieu à l'écran : une torche hors champ ne refait pas sa carte.
+    camera.position.set(def.w / 2, 90, -def.d / 2);
+    camera.fov = 60;
+    camera.updateProjectionMatrix();
+    camera.lookAt(def.w / 2, 0, -def.d / 2 + 0.01);
     camera.updateMatrixWorld();
     light.settle(state);
-    light.frame(renderer, scene, camera, state, { x: def.w / 2, y: def.d / 2, z: 0, night: 0 }, 1);
+    if (things.visible) casting();
+    light.frame(renderer, camera, state, { x: def.w / 2, y: def.d / 2, z: 0, night: 0 }, 1);
     renderer.setRenderTarget(target);
     renderer.render(one, new THREE.OrthographicCamera());
     renderer.setRenderTarget(null);
@@ -296,7 +307,7 @@ export async function lightStudio(el: HTMLElement): Promise<void> {
       const lamps = Uint8Array.from(def.lamps, (_, i) => (i + r) % 2);
       const t = performance.now();
       light.settle({ lamps, torches: [], flashes: [] });
-      light.frame(renderer, scene, camera, { lamps, torches: [], flashes: [] }, { x: 5, y: 5, z: 0, night: 0 }, 0.016);
+      light.frame(renderer, camera, { lamps, torches: [], flashes: [] }, { x: 5, y: 5, z: 0, night: 0 }, 0.016);
       renderer.getContext().finish();
       runs.push(performance.now() - t);
     }
@@ -334,7 +345,8 @@ export async function lightStudio(el: HTMLElement): Promise<void> {
       camera.updateMatrixWorld();
       renderer.info.reset();
       const a = performance.now();
-      light.frame(renderer, scene, camera, state, { x: g.x, y: g.y, z: g.z, night: 0 }, 1 / 60);
+      casting();
+      light.frame(renderer, camera, state, { x: g.x, y: g.y, z: g.z, night: 0 }, 1 / 60);
       const b = performance.now();
       if (post) post.render(scene, camera);
       else renderer.render(scene, camera);

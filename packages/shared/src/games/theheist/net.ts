@@ -2,11 +2,11 @@ import { ByteReader, ByteWriter } from "../../binary.js";
 import { KEYS_MAX, St, TICK_RATE, Team, aimOf, disguiseFrom, eyeOf, fromTurn, jobTicks, nearJob, newBody, stepBody, Job, type Body, type BodyEvent, type Env, type Input } from "./body.js";
 import { CLASSES, FLARE } from "./classes.js";
 import { LIT, type Flash, type Torch } from "./light.js";
-import { MAP_IDS, loadMap, train, type MapDef } from "./maps.js";
+import { MAP_IDS, loadMap, type MapDef } from "./maps.js";
 import { PROPS } from "./props.js";
 import { Rng } from "./rng.js";
 import type { Space, Thing } from "./space.js";
-import { FEEL, MAX_ACTORS, MAX_THINGS, Phase, Prize, To, Train, canSee, createWorld, leave, litOf, playInput, pointsOfView, stepWorld, type Actor, type GameEvent, type HeistSettings, type World } from "./sim.js";
+import { FEEL, MAX_ACTORS, MAX_THINGS, Phase, Prize, To, canSee, createWorld, eyed, leave, gateTasks, litOf, movingOf, playInput, pointsOfView, stepWorld, techie, type Actor, type GameEvent, type HeistSettings, type World } from "./sim.js";
 
 /*
  * Netcode de TheHeist, pour 300 ms d'aller-retour, de la gigue et des pertes (TCP : une perte retarde tout
@@ -28,7 +28,7 @@ const OP_SNAPSHOT = 2;
 
 export const EVENT_NAMES: readonly GameEvent["e"][] = [
   "jump", "land", "slide", "swap", "reveal", "nope", "fire", "empty", "reload", "work", "flare", "charge", "pulse", "torch", "drop",
-  "shot", "swing", "hit", "down", "back", "stolen", "taken", "dropped", "home", "out", "noise", "switch", "cut", "smash", "event", "train", "slip", "pick",
+  "vault", "climb", "push", "toss", "gate", "shot", "swing", "hit", "down", "back", "stolen", "taken", "dropped", "home", "out", "noise", "switch", "cut", "smash", "event", "train", "slip", "pick",
 ];
 
 export const seqNewer = (a: number, b: number): boolean => {
@@ -74,19 +74,24 @@ const AT_SELF = 1;
 /** Ce que je suis seul à savoir de moi : protection, retour, tâche, classes choisies, lumière reçue. */
 const AT_MORE = 2;
 const AT_LAMPS = 3;
-const AT_ACTORS = 4;
+/** Portes, grilles et volets, tels que je les ai vus la dernière fois : deux bits chacun. */
+const AT_GATES = 4;
+export const AT_ACTORS = 5;
 export const AT_THINGS = AT_ACTORS + MAX_ACTORS;
 const AT_GLOWS = AT_THINGS + SLOTS;
-const AT_TORCHES = AT_GLOWS + MAX_GLOWS;
+export const AT_TORCHES = AT_GLOWS + MAX_GLOWS;
 export const ROWS = AT_TORCHES + MAX_TORCHES;
 const GLOBAL_W = 20;
 const SELF_W = 31;
-const MORE_W = 6;
+const MORE_W = 9;
+const GATES_W = 3;
+const PER = 12;
 const LAMPS_W = 4;
 const ACTOR_W = 13;
 const THING_W = 5;
+const TORCH_W = 7;
 const widthOf = (row: number): number =>
-  row === 0 ? GLOBAL_W : row === AT_SELF ? SELF_W : row === AT_MORE ? MORE_W : row === AT_LAMPS ? LAMPS_W : row < AT_THINGS ? ACTOR_W : row < AT_GLOWS ? THING_W : row < AT_TORCHES ? 5 : 7;
+  row === 0 ? GLOBAL_W : row === AT_SELF ? SELF_W : row === AT_MORE ? MORE_W : row === AT_LAMPS ? LAMPS_W : row === AT_GATES ? GATES_W : row < AT_THINGS ? ACTOR_W : row < AT_GLOWS ? THING_W : row < AT_TORCHES ? 5 : TORCH_W;
 const POS = 256;
 const LOW = 64;
 const ANG = 128 / Math.PI;
@@ -101,17 +106,17 @@ const selfRow = (a: Actor): number[] => {
     b.slow, b.cdSlide, b.cdMain, b.cdAlt, b.ammo, b.reload, Math.min(255, b.rest), b.dis, b.lamp, b.cls, b.tapUse, b.tapMain, b.prev, b.loot + 1, a.bag ? 1 : 0, Math.ceil(a.hp),
   ];
 };
-function readSelf(r: Row): Body {
+function readSelf(r: Row, m: Row): Body {
   return {
     x: r[0]! / POS, y: r[1]! / POS, z: r[2]! / POS, vx: r[3]! / POS, vy: r[4]! / POS, vz: r[5]! / POS, face: r[6]! / 1000, st: r[7]!, t: r[8]!, k: r[9]! - 1, pdir: r[10]! / 1000, duck: r[11]!, ground: r[12]!, late: r[13]!, early: r[14]!,
-    slow: r[15]!, cdSlide: r[16]!, cdMain: r[17]!, cdAlt: r[18]!, ammo: r[19]!, reload: r[20]!, rest: r[21]!, dis: r[22]!, lamp: r[23]!, cls: r[24]!, tapUse: r[25]!, tapMain: r[26]!, prev: r[27]!, loot: r[28]! - 1,
+    slow: r[15]!, cdSlide: r[16]!, cdMain: r[17]!, cdAlt: r[18]!, ammo: r[19]!, reload: r[20]!, rest: r[21]!, dis: r[22]!, lamp: r[23]!, cls: r[24]!, tapUse: r[25]!, tapMain: r[26]!, prev: r[27]!, loot: r[28]! - 1, lift: m[6]! / POS, from: m[7]! / POS, cdToss: m[8]!,
   };
 }
 const moreRow = (a: Actor, w: World): number[] => {
   const b = a.body;
   const busy = b.st === St.Search && b.loot >= 0;
-  const done = !busy ? 0 : b.loot === Job.Target ? w.prize.work : a.hold / jobTicks(b.loot, b.cls);
-  return [a.safe, a.back, Math.round(Math.min(1, done) * 100), a.pick[0], a.pick[1], Math.min(100, Math.round(a.lit * 100))];
+  const done = !busy ? 0 : b.loot === Job.Target ? w.prize.work : a.hold / jobTicks(b.loot, b.cls, techie(w.jobs[a.team as 0 | 1][b.loot]?.ticks, b.cls));
+  return [a.safe, a.back, Math.round(Math.min(1, done) * 100), a.pick[0], a.pick[1], Math.min(100, Math.round(a.lit * 100)), q(b.lift, POS), q(b.from, POS), b.cdToss];
 };
 
 const Flag = { Guard: 1, Away: 2, Seen: 4, Bot: 8, Duck: 16, Air: 32, Safe: 64, Gone: 128, Lamp: 256 } as const;
@@ -211,9 +216,9 @@ export class Viewer {
   private round = -1;
   /** Souvenirs : objets vus là, et partis depuis sans qu'on le sache. */
   private ghosts: number[] = [];
-  /** Derniers ticks où chaque voleur démasqué était visible. */
-  private readonly lastSeen = new Float64Array(MAX_ACTORS).fill(-1e9);
   /** Les mêmes objets, pour les collisions d'un vigile : il bute sur ce qu'il voit. */
+  /** Dernier état vu de chaque passage : une grille ouverte dans mon dos, je ne le sais pas. */
+  gates = new Uint8Array(0);
   readonly known: Thing[] = Array.from({ length: SLOTS }, () => ({ k: -1, x: 0, y: 0, z: 0, dir: 0 }));
 
   constructor(private readonly rng: Rng) {}
@@ -240,7 +245,7 @@ export class Viewer {
     this.round = w.round;
     this.slots.fill(-1);
     this.ghosts = [];
-    this.lastSeen.fill(-1e9);
+    this.gates = new Uint8Array(w.def.gates.length);
     this.free = Array.from({ length: SLOTS }, (_, i) => i);
     for (let i = 0; i < SLOTS; i++) this.write(i, NOTHING);
     // Le décor ne bouge pas : tout le monde le connaît d'entrée.
@@ -250,6 +255,7 @@ export class Viewer {
   update(w: World, a: Actor): void {
     const guard = a.team === Team.Guard;
     if (this.round !== w.round) this.open(w, guard);
+    if (w.def.gates.length) this.passages(w, a);
     if (!guard) {
       w.things.forEach((t, i) => {
         const slot = this.slots[i]!;
@@ -299,6 +305,22 @@ export class Viewer {
     for (const f of fresh) this.write((this.slots[f.i] = this.take()), f.row);
   }
 
+  private passages(w: World, a: Actor): void {
+    const eyes = pointsOfView(w, a);
+    w.def.gates.forEach((g, i) => {
+      if (this.gates[i] === w.gates[i]) return;
+      const d = Math.hypot(g.x - a.body.x, g.y - a.body.y);
+      if (d > 18 || a.body.st === St.Down) return;
+      // Juste devant le passage, de chaque côté : le battant lui-même arrête le regard.
+      const z = Math.min(g.z1 - 0.15, g.z0 + 1);
+      const seen = [-0.4, 0.4].some((k) => {
+        const [x, y] = g.along === "x" ? [g.x, g.y + k] : [g.x + k, g.y];
+        return (d < 4 || CLASSES[a.body.cls]!.night > d || litOf(w, x, y, g.z0, 1) >= LIT * 0.6) && eyes.some((p) => eyed(w, p, x, y, z));
+      });
+      if (seen) this.gates[i] = w.gates[i]!;
+    });
+  }
+
   private drop(i: number): void {
     const slot = this.slots[i]!;
     this.write(slot, NOTHING);
@@ -308,13 +330,15 @@ export class Viewer {
 
   private eyes: ReturnType<typeof pointsOfView> = [];
   private eyesAt = -1;
-  /** Ce joueur voit-il cet adversaire, là, à visage découvert ? Une courte rémanence évite les clignotements. */
+  /**
+   * Ce joueur voit-il cet adversaire, là, à visage découvert ? Rien n'est gardé d'un instant à l'autre : tourner sur soi
+   * n'additionne pas les points de vue. Le fondu contre les clignotements se fait à l'écran.
+   */
   sees(w: World, a: Actor, o: Actor): boolean {
     if (a.team === o.team) return true;
     if (a.team === Team.Guard && (o.body.k >= 0 || w.phase === Phase.Brief)) return false;
     if (this.eyesAt !== w.tick) (this.eyes = pointsOfView(w, a)), (this.eyesAt = w.tick);
-    if (canSee(w, a, o, this.eyes)) this.lastSeen[o.slot] = w.tick;
-    return w.tick - this.lastSeen[o.slot]! < 12;
+    return canSee(w, a, o, this.eyes);
   }
 }
 const NOTHING: Row = zeros(THING_W);
@@ -324,20 +348,33 @@ type Eyes = ReturnType<typeof pointsOfView>;
 function inView(w: World, a: Actor, eyes: Eyes, t: Thing): boolean {
   const def = PROPS[t.k];
   if (!def) return false;
-  if (!eyes.some((p) => w.space.sees(p.x, p.y, p.z, t.x, t.y, t.z + def.h * 0.9) || w.space.sees(p.x, p.y, p.z, t.x, t.y, t.z + def.h * 0.35))) return false;
+  if (!eyes.some((p) => eyed(w, p, t.x, t.y, t.z + def.h * 0.9) || eyed(w, p, t.x, t.y, t.z + def.h * 0.35))) return false;
   return Math.hypot(t.x - a.body.x, t.y - a.body.y) < FEEL || litOf(w, t.x, t.y, t.z, def.h) >= LIT;
 }
-/** Le faisceau d'une torche se voit de loin, même quand son porteur est caché. */
-function seesBeam(w: World, eyes: Eyes, t: Torch): boolean {
+/**
+ * Le faisceau d'une torche se voit de loin, même quand son porteur est caché : distance de son premier point visible,
+ * -1 si rien n'en dépasse. C'est de là que part ce qu'on envoie.
+ */
+function beamFrom(w: World, eyes: Eyes, t: Torch): number {
   const cp = Math.cos(t.pitch);
-  for (const f of [0, 0.35, 0.7]) {
-    const d = t.range * f;
-    const [x, y, z] = [t.x + Math.cos(t.yaw) * cp * d, t.y + Math.sin(t.yaw) * cp * d, t.z + Math.sin(t.pitch) * d];
-    if (f && !w.space.sees(t.x, t.y, t.z, x, y, z)) return false;
-    if (eyes.some((p) => w.space.sees(p.x, p.y, p.z, x, y, z))) return true;
-  }
-  return false;
+  const [ux, uy, uz] = [Math.cos(t.yaw) * cp, Math.sin(t.yaw) * cp, Math.sin(t.pitch)];
+  const far = Math.min(t.range * 0.8, w.space.ray(t.x, t.y, t.z, t.x + ux * t.range, t.y + uy * t.range, t.z + uz * t.range, true) - 0.1);
+  for (let d = BEAM_STEP; d <= far; d += BEAM_STEP) if (eyes.some((p) => eyed(w, p, t.x + ux * d, t.y + uy * d, t.z + uz * d))) return d;
+  return -1;
 }
+const BEAM_STEP = 1.5;
+
+/** Un bruit dont on ne voit pas l'auteur : une direction au huitième de tour, une distance par palier, un étage. */
+const FAR = [3, 7, 13, 21] as const;
+export function heardAt(a: { x: number; y: number; z: number }, at: { x: number; y: number; z: number }): { x: number; y: number; z: number } {
+  const d = Math.hypot(at.x - a.x, at.y - a.y);
+  const r = d < 5 ? FAR[0] : d < 10 ? FAR[1] : d < 17 ? FAR[2] : FAR[3];
+  const step = Math.PI / 4;
+  const dir = Math.round(Math.atan2(at.y - a.y, at.x - a.x) / step) * step;
+  // Le résultat ne garde rien de la place exacte, pas même par différence avec la mienne.
+  return { x: a.x + Math.cos(dir) * r, y: a.y + Math.sin(dir) * r, z: a.z + Math.round((at.z - a.z) / 3.4) * 3.4 };
+}
+const HEARING = 26;
 
 interface Remote {
   slot: number;
@@ -354,6 +391,10 @@ interface Remote {
 }
 
 const MAX_CREDIT = 75;
+/** Événements dont la place ne trahit personne ; ceux qui s'entendent ; ceux qu'il faut voir. */
+const PUBLIC = new Set<GameEvent["e"]>(["stolen", "taken", "dropped", "home", "out", "cut", "switch", "smash", "flare"]);
+const LOUD = new Set<GameEvent["e"]>(["fire", "shot", "swing", "charge", "pulse", "hit", "down", "slip"]);
+const SIGHT = new Set<GameEvent["e"]>(["jump", "land", "slide", "reload", "vault", "climb", "toss"]);
 
 export class HeistHost {
   readonly world: World;
@@ -420,19 +461,34 @@ export class HeistHost {
     if (!a) return void r.events.push(e);
     if (e.to === To.Thieves && a.team !== Team.Thief) return;
     if (e.to === To.Guards && a.team !== Team.Guard) return;
+    // Un passage qui change : je le sais si je l'ai sous les yeux, ou si c'est un des miens.
+    if (e.e === "gate") {
+      const own = e.h >= 0 && w.actors[e.h]!.team === a.team;
+      r.viewer.update(w, a);
+      if (own || r.viewer.gates[e.n >> 3] === w.gates[e.n >> 3]) r.events.push(own || r.viewer.sees(w, a, w.actors[e.h]!) ? e : { ...e, h: -1 });
+      return;
+    }
+    if (e.e === "noise") return void r.events.push({ ...e, ...heardAt(a.body, e) });
     const o = e.h >= 0 ? w.actors[e.h] : undefined;
     if (o && o.team !== a.team) {
-      const seen = r.viewer.sees(w, a, o);
-      // Un coup donné ou reçu se sait toujours ; le reste, seulement si on le voit ou si on l'entend.
+      // Un coup donné se sait toujours.
       if ((e.e === "hit" || e.e === "down") && e.n === a.slot) return void r.events.push(e);
-      if (["stolen", "taken", "dropped", "home", "out", "cut", "switch", "slip"].includes(e.e)) return void r.events.push({ ...e, h: -1 });
-      if (["fire", "shot", "swing", "charge", "flare", "pulse", "smash", "hit", "down"].includes(e.e)) {
-        if (Math.hypot(e.x - a.body.x, e.y - a.body.y) < 26) r.events.push(seen ? e : { ...e, h: -1, n: e.e === "shot" || e.e === "fire" ? e.n : 0 });
-        return;
-      }
-      if (!seen || !["jump", "land", "slide", "reload"].includes(e.e)) return;
+      // Cible, sorties, lampes, interrupteurs : leur place est connue de tous, leur auteur non.
+      const seen = r.viewer.sees(w, a, o);
+      if (PUBLIC.has(e.e)) return void r.events.push(seen && e.e === "flare" ? e : { ...e, h: -1 });
+      if (seen) return void (LOUD.has(e.e) || SIGHT.has(e.e) ? r.events.push(e) : undefined);
+      if (Math.hypot(e.x - a.body.x, e.y - a.body.y) > HEARING) return;
+      // L'impact, s'il est sous mes yeux. Le coup de feu, lui, s'entend par "fire".
+      if (e.e === "shot") return void (this.spots(a, e) && r.events.push({ ...e, h: -1 }));
+      if (LOUD.has(e.e) && !(e.e === "swing" && !e.n) && e.e !== "charge") r.events.push({ ...e, h: -1, n: e.e === "fire" ? e.n : 0, ...heardAt(a.body, e) });
+      return;
     }
+    // Le tir d'un équipier ne dit pas où était celui qu'il a touché, si je ne vois pas l'impact.
+    if (e.e === "shot" && e.n && o !== a && !this.spots(a, e)) return;
     r.events.push(e);
+  }
+  private spots(a: Actor, at: GameEvent): boolean {
+    return pointsOfView(this.world, a).some((p) => eyed(this.world, p, at.x, at.y, at.z) || Math.hypot(at.x - p.x, at.y - p.y) < 0.6);
   }
 
   private capture(): void {
@@ -498,6 +554,9 @@ function rowsFor(w: World, slot: number, viewer: Viewer): Row[] {
   w.light.lamps.forEach((on, i) => on && (lamps[Math.floor(i / 24)]! |= 1 << i % 24));
   w.broken.forEach((yes, i) => yes && (lamps[2 + Math.floor(i / 24)]! |= 1 << i % 24));
   out[AT_LAMPS] = lamps;
+  const gates = zeros(GATES_W);
+  (slot < 0 ? w.gates : viewer.gates).forEach((st, i) => (gates[Math.floor(i / PER)]! |= st << ((i % PER) * 2)));
+  out[AT_GATES] = gates;
   for (let i = 0; i < MAX_ACTORS; i++) {
     const o = w.actors[i];
     out[AT_ACTORS + i] = o ? actorRow(o, slot < 0 || o === me || viewer.sees(w, me, o)) : zeros(ACTOR_W);
@@ -512,7 +571,14 @@ function rowsFor(w: World, slot: number, viewer: Viewer): Row[] {
   const eyes = me.team === Team.Thief ? look : null;
   for (let i = 0; i < MAX_TORCHES; i++) {
     const s = w.light.torches[i];
-    out[AT_TORCHES + i] = s && (!eyes || seesBeam(w, eyes, s)) ? [s.slot + 1, q(s.x, LOW), q(s.y, LOW), q(s.z, LOW), q(norm(s.yaw), ANG), q(s.pitch, ANG), w.actors[s.slot]!.body.cls] : zeros(7);
+    const from = !s ? -1 : !eyes || viewer.sees(w, me, w.actors[s.slot]!) ? 0 : beamFrom(w, eyes, s);
+    if (!s || from < 0) {
+      out[AT_TORCHES + i] = zeros(TORCH_W);
+      continue;
+    }
+    // Porteur caché : le faisceau commence à son premier point visible, et rien ne dit combien il en manque.
+    const cp = Math.cos(s.pitch) * from;
+    out[AT_TORCHES + i] = [s.slot + 1, q(s.x + Math.cos(s.yaw) * cp, LOW), q(s.y + Math.sin(s.yaw) * cp, LOW), q(s.z + Math.sin(s.pitch) * from, LOW), q(norm(s.yaw), ANG), q(s.pitch, ANG), w.actors[s.slot]!.body.cls];
   }
   return out;
 }
@@ -641,6 +707,8 @@ export class HeistClient {
     this.page = page;
   }
 
+  /** Passages, tels que je les connais. */
+  gates = new Uint8Array(0);
   private get latest(): Snapshot | undefined {
     return this.buffer[this.buffer.length - 1];
   }
@@ -684,9 +752,13 @@ export class HeistClient {
       this.vis.fill(0);
       this.extraFor = -1;
     }
-    if (this.extraFor !== g[6]) {
-      this.extraFor = g[6]!;
-      this.map!.space.extra = this.map!.def.event === "rame" && (g[6] === Train.Docked || g[6] === Train.Closing) ? train() : [];
+    const row = s.rows[AT_GATES]!;
+    const key = row.reduce((k, v) => k * 7919 + v, g[6]!);
+    if (this.extraFor !== key) {
+      this.extraFor = key;
+      const { def, space } = this.map!;
+      this.gates = Uint8Array.from(def.gates, (_, i) => (row[Math.floor(i / PER)]! >> ((i % PER) * 2)) & 3);
+      space.extra = movingOf(def, g[6]!, this.gates);
     }
     this.buffer.push(s);
     if (this.buffer.length > 40) this.buffer.shift();
@@ -744,7 +816,9 @@ export class HeistClient {
       things: this.things,
       team,
       bag: this.bag,
-      jobs: [{ ...def.target, full: thief && g[8] === Prize.Home }, { ...def.breaker, full: thief ? !cut && g[19] === 1 : cut }, ...def.switches.map((s) => ({ ...s, full: !cut }))],
+      jobs: [{ ...def.target, full: thief && g[8] === Prize.Home }, { ...def.breaker, full: thief ? !cut && g[19] === 1 : cut }, ...def.switches.map((s) => ({ ...s, full: !cut })), ...gateTasks(def, this.gates, thief)],
+      gates: def.gates,
+      gateSt: this.gates,
       frozen: g[0]! >= Phase.Score || (g[0] === Phase.Brief && !thief),
       peace: g[0] !== Phase.Play,
       emit,
@@ -771,7 +845,7 @@ export class HeistClient {
     (this.self.pick[0] = m[3]!), (this.self.pick[1] = m[4]!);
     if (this.slot < 0 || this.slot >= s.rows[0]![9]!) return;
     const old = this.local;
-    const b = readSelf(s.rows[AT_SELF]!);
+    const b = readSelf(s.rows[AT_SELF]!, m);
     this.pending = this.pending.filter((p) => seqNewer(p.seq, s.ackSeq));
     if (s.rows[0]![0] !== Phase.Over) {
       const env = this.env(() => {});
@@ -838,6 +912,8 @@ export class HeistClient {
   private readonly beams: Torch[] = [];
   private readonly spark: Flash = { x: 0, y: 0, z: 0, r: 2.6, power: 0.8 };
   private readonly vis = new Float32Array(MAX_ACTORS);
+  /** Dernière vitesse vue de chacun (m/s) : il s'efface en continuant sur sa lancée, sans rien savoir de sa vraie place. */
+  private readonly drift = new Float32Array(MAX_ACTORS * 2);
   private image: Scene | null = null;
 
   /** L'image à dessiner, valable jusqu'à l'appel suivant. `alpha` : avancement (0 à 1) entre mes deux derniers ticks. */
@@ -896,6 +972,8 @@ export class HeistClient {
         pose.x = (near ? mix(ra[1]!, rb[1]!, t) : r[1]!) / LOW;
         pose.y = (near ? mix(ra[2]!, rb[2]!, t) : r[2]!) / LOW;
         pose.z = (near ? mix(ra[3]!, rb[3]!, t) : r[3]!) / LOW;
+        const span = ((b.tick - a.tick) * TICK_MS) / 1000;
+        if (near && span > 0) (this.drift[i * 2] = (rb[1]! - ra[1]!) / LOW / span), (this.drift[i * 2 + 1] = (rb[2]! - ra[2]!) / LOW / span);
         pose.face = near ? wrapped(ra[4]! / ANG, rb[4]! / ANG, t) : r[4]! / ANG;
         pose.st = r[5]!;
         pose.k = r[6]! - 1;
@@ -909,6 +987,9 @@ export class HeistClient {
         pose.cls = r[11]!;
         pose.lamp = (flags & Flag.Lamp) !== 0;
         pose.pitch = (near ? mix(ra[12]!, rb[12]!, t) : r[12]!) / ANG;
+      } else if (pose.seen) {
+        pose.x += (this.drift[i * 2]! * dt) / 1000;
+        pose.y += (this.drift[i * 2 + 1]! * dt) / 1000;
       }
       const l = this.local;
       if (i === this.slot && l) {

@@ -293,23 +293,33 @@ Règles et choix : [`surprise/CONCEPT.md`](surprise/CONCEPT.md). Code commun : `
 | `bots.ts` | Adversaire quand on joue seul, ronde, et joueur vif pour les mesures. Ils voient par `canSee`, comme tout le monde. |
 | `net.ts` | Codec, hôte et client ; `bench.ts` : banc réseau à temps virtuel. |
 
-**Secret** : la table envoyée à un joueur est construite pour lui. Un adversaire qu'il ne voit pas n'y a ni place, ni classe, ni geste ; un
-voleur déguisé et éclairé y est une ligne d'objet ordinaire, à une place tirée au sort. L'éclair d'un tir ne part que vers qui l'a en vue,
-et la place de la cible portée n'est jamais dite. `net.test.ts` compare les octets reçus.
+**Secret** : la table envoyée à un joueur est construite pour lui, à chaque instantané, sans rien garder du précédent. Un adversaire qu'il ne
+voit pas n'y a ni place, ni classe, ni geste ; un voleur déguisé et éclairé y est une ligne d'objet ordinaire, à une place tirée au sort.
+`net.test.ts` compare les octets reçus.
+
+| Ce qui pourrait trahir | Ce qui part |
+|---|---|
+| Pas, tir, coup, impulsion d'un adversaire caché | Une direction au huitième de tour, une distance par palier, un étage |
+| Charge, coup dans le vide, impact hors de vue | Rien |
+| Faisceau dont le porteur est caché | Il commence à son premier point visible |
+| Éclair d'un tir, place de la cible portée | Seulement en vue directe |
+| Tourner sur soi pour additionner les points de vue | La caméra ne voit que devant elle, et rien ne se cumule |
+
+Reste une limite : deux directions d'un même faisceau, recoupées, situent son porteur.
 
 **Réseau** : gestes à 60 Hz rejoués à crédit après une perte, instantanés à 20 Hz en delta. Mon personnage est prédit, arme et rechargement
 compris. Un tir se juge au tick que montrait l'écran du tireur, 24 ticks en arrière au plus, et ne porte plus sur qui est à l'abri depuis
-14 ticks. Un adversaire est annoncé un peu avant de déboucher, et apparaît en fondu.
+14 ticks. Un adversaire est annoncé avec une avance égale au retard réel du joueur, 0,16 s au plus ; le fondu se fait à l'écran.
 
 | Aller-retour (gigue ± 20 ms, perte 2 %) | Réaction | Correction médiane | Écarts > 30 cm | Tirs droits qui touchent | Coups reçus à l'abri |
 |---|---:|---:|---:|---:|---:|
-| 0 ms | même tick | 0,2 cm | 0 % | 6 sur 6 | 0 sur 15 |
-| 150 ms | même tick | 0,1 cm | 0 % | 9 sur 10 | 0 sur 15 |
-| 300 ms | même tick | 0,1 cm | 0,5 % | 6 sur 9 | 0 sur 11 |
-| 400 ms | même tick | 0 cm | 0,5 % | 6 sur 28 | 2 sur 11 |
+| 0 ms | même tick | 0,2 cm | 0 % | 6 sur 6 | 0 sur 11 |
+| 150 ms | même tick | 0,1 cm | 0 % | 7 sur 8 | 0 sur 12 |
+| 300 ms | même tick | 0 cm | 0 % | 8 sur 11 | 1 sur 13 |
+| 400 ms | même tick | 0 cm | 0,3 % | 3 sur 16 | 1 sur 10 |
 
 Relevé par `scripts/theheist/latence.ts`. Au-delà de 300 ms, viser devient difficile : c'est le prix de la borne qui protège les autres. Un
-joueur reçoit au plus 1,2 ko/s et en envoie 0,9.
+joueur reçoit au plus 1,1 ko/s et en envoie 0,9.
 
 **Lumière** (`light.ts`, puis `apps/client/src/games/theheist/light/`) : on ne voit un adversaire que s'il est éclairé, donc
 l'écran et les règles lisent la même chose. Chaque lampe a sa grille d'octets, tous les 25 cm et sur une douzaine de hauteurs,
@@ -322,7 +332,7 @@ cette somme à lire. Torches et éclairs suivent les mêmes formules des deux c�
 |---|---|
 | `lighting.ts` | Les lampes additionnées, les trois torches affichées, le cran de qualité ; `Light.frame` à chaque image, avant le rendu. |
 | `shader.ts` | Ce que chaque surface fait de la lumière, et la pénombre. `RELIEF` et `GLOSS` : deux entrées pour enrichir une matière. |
-| `torches.ts` | Une carte d'ombres par torche : décor, objets et personnages. |
+| `torches.ts` | Une carte d'ombres par torche : les volumes des règles en un seul maillage, et ce qui est dans le cône. |
 | `shadows.ts` | L'ombre d'un personnage sous les lampes : sa silhouette projetée au sol et sur le mur. |
 | `air.ts` | Faisceaux, éblouissement, halos, en trois appels de dessin. |
 | `dyn.ts` | Éclairs, fusées, cible qui brille : des lampes de passage. |
@@ -335,9 +345,9 @@ mémoire vidéo ; les cartes d'ombres des torches, 15,7, 8,8 ou 3,9 Mo selon le 
 
 | Écran contre règles, 16 384 points au hasard | Écart moyen | Décisions différentes |
 |---|---:|---:|
-| Casino | 0,002 | 0,20 % |
-| Rue | 0,005 | 0,51 à 0,53 % |
-| Métro | 0,001 à 0,002 | 0,05 à 0,18 % |
+| Casino | 0,001 | 0,04 % |
+| Rue | 0,001 à 0,002 | 0,08 à 0,16 % |
+| Métro | 0,001 | 0,04 à 0,07 % |
 
 `pnpm exec tsx scripts/theheist/lumiere.ts --ecart` refait cette mesure ; `--cout`, `--options` et `--lisible` les autres.
 
@@ -388,15 +398,15 @@ Budgets par image, mesurés sur la build de production :
 | Jour de paie, moyenne | 1,0 ms (5) | 199 (260) | 113 289 (300 000) | 72 | 33 |
 | Jour de paie, basse | 0,9 ms (5) | 193 (220) | 113 044 (150 000) | 73 | 28 |
 | TheStick | 1,5 ms (4) | 14 (40) | 5 594 (20 000) | 25 | 36 |
-| TheHeist, rue, haute | 2,8 ms (6) | 88 (260) | 213 175 (600 000) | 63 | 11 |
-| TheHeist, rue, moyenne | 1,6 ms (6) | 69 (260) | 165 501 (600 000) | 64 | 11 |
-| TheHeist, rue, basse | 2,6 ms (6) | 62 (200) | 146 336 (260 000) | 66 | 5 |
-| TheHeist, casino, haute | 1,6 ms (6) | 84 (260) | 180 355 (600 000) | 72 | 11 |
-| TheHeist, casino, moyenne | 1,5 ms (6) | 81 (260) | 180 341 (600 000) | 72 | 11 |
-| TheHeist, casino, basse | 1,6 ms (6) | 60 (200) | 141 090 (260 000) | 74 | 5 |
-| TheHeist, métro, haute | 1,7 ms (6) | 80 (260) | 151 853 (600 000) | 59 | 11 |
-| TheHeist, métro, moyenne | 1,6 ms (6) | 72 (260) | 117 687 (600 000) | 60 | 11 |
-| TheHeist, métro, basse | 1,5 ms (6) | 52 (200) | 69 626 (260 000) | 65 | 5 |
+| TheHeist, rue, haute | 2,2 ms (6) | 80 (130) | 170 067 (280 000) | 87 | 17 |
+| TheHeist, rue, moyenne | 2,2 ms (6) | 90 (130) | 186 001 (280 000) | 96 | 17 |
+| TheHeist, rue, basse | 2,0 ms (6) | 78 (100) | 163 950 (200 000) | 107 | 11 |
+| TheHeist, casino, haute | 2,1 ms (6) | 83 (130) | 191 581 (280 000) | 93 | 18 |
+| TheHeist, casino, moyenne | 2,1 ms (6) | 77 (130) | 174 701 (280 000) | 98 | 18 |
+| TheHeist, casino, basse | 1,8 ms (6) | 65 (100) | 155 886 (200 000) | 111 | 12 |
+| TheHeist, métro, haute | 2,4 ms (6) | 78 (130) | 113 929 (280 000) | 88 | 16 |
+| TheHeist, métro, moyenne | 2,4 ms (6) | 76 (130) | 122 287 (280 000) | 89 | 16 |
+| TheHeist, métro, basse | 3,2 ms (6) | 68 (100) | 100 910 (200 000) | 102 | 10 |
 
 En 0.7.1, MonoFlop dessinait 667 000 à 670 000 triangles en 293 à 297 appels à tous les crans.
 

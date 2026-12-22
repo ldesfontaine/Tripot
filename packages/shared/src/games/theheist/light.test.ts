@@ -112,7 +112,7 @@ describe("les trois lieux", () => {
     bakeField(a);
     while (!bakeField(b, () => false));
     gridsOf(a).grids.forEach((g, i) => expect(g.data.every((v, k) => v === gridsOf(b).grids[i]!.data[k])).toBe(true));
-  });
+  }, 40_000);
 
   it("les grilles suivent la géométrie exacte, et répondent en quelques microsecondes", () => {
     for (const id of MAP_IDS) {

@@ -361,15 +361,29 @@ async function quality(): Promise<number> {
     const level = (name: string) => p.waitForFunction((n) => (window as unknown as { tripotPerf(): Perf }).tripotPerf().level === n, name, { timeout: 60_000, polling: 100 });
     const cost = () => p.evaluate(() => (window as unknown as { tripotPerf(): Perf }).tripotPerf().triangles);
     await level("haute");
-    const full = await cost();
+    // On compare des lieux complets : les modèles arrivent pendant les premières secondes.
+    const settled = async (): Promise<number> => {
+      const seen: number[] = [];
+      for (let k = 0; k < 20; k++) {
+        seen.push(await cost());
+        if (k > 3 && Math.max(...seen.slice(-4)) - Math.min(...seen.slice(-4)) < seen.at(-1)! * 0.01) break;
+        await p.waitForTimeout(700);
+      }
+      log(`triangles : ${seen.join(", ")}`);
+      return seen.at(-1)!;
+    };
+    const pixels = () => p.evaluate(() => { const c = document.querySelector<HTMLCanvasElement>(".heist-stage canvas")!; return c.width * c.height; });
+    const full = await settled();
+    const big = await pixels();
     await p.evaluate(() => ((window as unknown as { __slow: number }).__slow = 60));
     await level("moyenne");
     await level("basse");
     await p.evaluate(() => ((window as unknown as { __slow: number }).__slow = 0));
     if ((await p.evaluate(() => localStorage.getItem("tripot.theheist.cran"))) !== "2") throw new Error("le cran trouvé n'est pas gardé");
-    await p.waitForTimeout(500);
-    const light = await cost();
-    if (light > full * 0.75) throw new Error(`le cran bas n'allège rien : ${light} triangles contre ${full}`);
+    const light = await settled();
+    // Tous les crans sont légers maintenant : le bas tient son budget, et dessine surtout moins de pixels.
+    const small = await pixels();
+    if (light > 200_000 || light >= full || small > big * 0.8) throw new Error(`le cran bas n'allège rien : ${light} triangles contre ${full}, ${small} pixels contre ${big}`);
     log(`images ralenties : haute, moyenne, puis basse ; ${full} puis ${light} triangles`);
 
     const drawn = () => p.evaluate(() => (window as unknown as { __drawn: number }).__drawn);

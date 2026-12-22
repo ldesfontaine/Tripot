@@ -1,9 +1,10 @@
-import { Job, KEYS_MAX, Key, St, TICK_RATE, Team, aimOf, aimedThing, eyeOf, heightOf, jobTicks, newBody, reveal, stepBody, type Body, type BodyEvent, type Env, type Input } from "./body.js";
+import { Job, KEYS_MAX, Key, St, TICK_RATE, TOSS, Team, aimOf, aimedThing, eyeOf, heightOf, jobTicks, newBody, reveal, stepBody, type Body, type BodyEvent, type Env, type Input, type Task } from "./body.js";
 import { Brain } from "./bots.js";
-import { BACK, CHARGE, CLASSES, FLARE, PULSE, classesOf, damageAt } from "./classes.js";
+import { BACK, CHARGE, CLASSES, Cls, FLARE, PULSE, classesOf, damageAt } from "./classes.js";
 import { LIT, type Flash, type LightState, type Torch } from "./light.js";
 import { DECOR, MAP_IDS, PLATFORM, TRACK, dress, fieldOf, loadMap, train, type MapDef } from "./maps.js";
 import { PROPS, type MapId } from "./props.js";
+import { Gate, handle, leafOf, shutOf } from "./gates.js";
 import { Rng } from "./rng.js";
 import { rayThing, type Nav, type Space, type Thing } from "./space.js";
 
@@ -32,7 +33,7 @@ export interface HeistSettings {
 }
 
 export type GameEvent = {
-  e: BodyEvent | "shot" | "swing" | "hit" | "down" | "back" | "stolen" | "taken" | "dropped" | "home" | "out" | "noise" | "switch" | "cut" | "smash" | "event" | "train" | "slip" | "pick";
+  e: BodyEvent | "shot" | "swing" | "hit" | "down" | "back" | "stolen" | "taken" | "dropped" | "home" | "out" | "noise" | "switch" | "cut" | "smash" | "event" | "train" | "slip" | "pick" | "gate";
   /** Joueur concerné, -1 si cela n'a pas à se savoir. */
   h: number;
   n: number;
@@ -139,6 +140,8 @@ export interface World {
   cutAt: number;
   zoneOn: Uint8Array;
   broken: Uint8Array;
+  /** État de chaque porte, grille et volet du lieu. */
+  gates: Uint8Array;
   dead: Int32Array;
   light: { lamps: Uint8Array; torches: Torch[]; flashes: Flash[] };
   glows: Glow[];
@@ -218,7 +221,7 @@ export function createWorld(players: { id: string; name: string; color: number }
   const w: World = {
     seed, rng, settings, tick: 0, phase: Phase.Brief, phaseEnd: 0, round: 0, maps, small, def: first.def, space: first.space, nav: first.nav, things: [], heavy: new Float32Array(0),
     actors: players.map((p, i) => actor(i, p.id, p.name, p.color)), humans: players.length, prize: { st: 0, x: 0, y: 0, z: 0, by: -1, t: 0, work: 0 }, exit: -1, lives: 0, livesMax: 0,
-    cut: false, cutAt: 0, zoneOn: new Uint8Array(0), broken: new Uint8Array(0), dead: new Int32Array(0), light: { lamps: new Uint8Array(0), torches: [], flashes: [] }, glows: [], lampRev: 0, jobs: [[], []],
+    cut: false, cutAt: 0, zoneOn: new Uint8Array(0), broken: new Uint8Array(0), gates: new Uint8Array(0), dead: new Int32Array(0), light: { lamps: new Uint8Array(0), torches: [], flashes: [] }, glows: [], lampRev: 0, jobs: [[], []],
     eventOn: 0, eventEnd: 0, eventAt: 0, hist: new Float32Array(HIST * MAX_ACTORS * HW), events: [], results: [], dirty: true,
   };
   startRound(w, 0);
@@ -238,6 +241,8 @@ export function startRound(w: World, round: number): void {
   w.glows.length = 0;
   w.zoneOn = Uint8Array.from(def.zones, (z) => (z.off ? 0 : 1));
   w.broken = new Uint8Array(def.lamps.length);
+  w.gates = new Uint8Array(def.gates.length);
+  regate(w);
   w.dead = new Int32Array(def.lamps.length);
   w.light.lamps = new Uint8Array(def.lamps.length);
 
@@ -373,6 +378,7 @@ function glint(w: World): Flash {
 /** Lumière reçue par un corps : le mieux éclairé du buste et des jambes. */
 export function litOf(w: World, x: number, y: number, z: number, h: number): number {
   const f = fieldOf(w.def);
+  f.moving = w.space.extra;
   return Math.max(f.at(x, y, z + h * 0.8, w.light as LightState), f.at(x, y, z + h * 0.35, w.light as LightState));
 }
 
@@ -380,7 +386,18 @@ interface Eye {
   x: number;
   y: number;
   z: number;
+  /** Une caméra ne voit que devant elle : direction du regard. Sans direction : de tous côtés. */
+  yaw?: number;
 }
+/** Retard d'affichage normal, sans réseau : il ne donne droit à aucune avance. */
+const LOCAL_LAG = 5;
+const LEAD = 0.16;
+/**
+ * Avance (s) due au retard de ce joueur : ce qui débouche lui est annoncé juste assez tôt pour s'afficher à l'heure. Sans
+ * retard, aucune ; bornée, car c'est son client qui dit ce qu'il montre.
+ */
+export const leadOf = (w: World, a: Actor): number => (a.bot ? 0 : Math.max(0, Math.min(LEAD, (w.tick - a.view - LOCAL_LAG) / TICK_RATE)));
+
 /** D'où ce joueur peut voir : ses yeux, sa caméra, et là où il sera quand l'image lui arrivera. */
 export function pointsOfView(w: World, a: Actor): Eye[] {
   const b = a.body;
@@ -388,17 +405,35 @@ export function pointsOfView(w: World, a: Actor): Eye[] {
   const u = aimOf(a.aim);
   const out: Eye[] = [{ x: b.x, y: b.y, z }];
   if (a.bot) return out;
-  const add = (x: number, y: number, pz: number): void => {
+  const yaw = Math.atan2(u.y, u.x);
+  const add = (x: number, y: number, pz: number, to?: number): void => {
     const d = Math.hypot(x - b.x, y - b.y, pz - z);
     if (d < 0.2) return;
     const k = Math.min(1, Math.max(0, w.space.ray(b.x, b.y, z, x, y, pz, false) - 0.2) / d);
-    out.push({ x: b.x + (x - b.x) * k, y: b.y + (y - b.y) * k, z: z + (pz - z) * k });
+    out.push({ x: b.x + (x - b.x) * k, y: b.y + (y - b.y) * k, z: z + (pz - z) * k, yaw: to });
   };
-  add(b.x - u.x * 3.4, b.y - u.y * 3.4, z + 0.6);
-  add(b.x + b.vx * 0.4, b.y + b.vy * 0.4, z);
-  add(b.x - u.y * 1.1, b.y + u.x * 1.1, z);
-  add(b.x + u.y * 1.1, b.y - u.x * 1.1, z);
+  // La caméra : derrière, un peu au-dessus, à l'épaule droite.
+  add(b.x - u.x * 3.1 + Math.sin(yaw) * 0.52, b.y - u.y * 3.1 - Math.cos(yaw) * 0.52, z + 0.5, yaw);
+  add(b.x + Math.sin(yaw) * 0.52, b.y - Math.cos(yaw) * 0.52, z, yaw);
+  const late = leadOf(w, a);
+  if (late > 0.02) {
+    add(b.x + b.vx * late * 2.4, b.y + b.vy * late * 2.4, z);
+    // Un pas de côté parti pendant le trajet.
+    const side = late * 6.5;
+    add(b.x - Math.sin(yaw) * side, b.y + Math.cos(yaw) * side, z);
+    add(b.x + Math.sin(yaw) * side, b.y - Math.cos(yaw) * side, z);
+  }
   return out;
+}
+/** Ce que l'image montre de part et d'autre du regard, écran large et marge de rotation compris (cosinus). */
+const SCREEN = 0.25;
+/** Voit-on ce point d'ici ? */
+export function eyed(w: World, p: Eye, x: number, y: number, z: number): boolean {
+  if (p.yaw !== undefined) {
+    const d = Math.hypot(x - p.x, y - p.y);
+    if (d > 0.5 && ((x - p.x) * Math.cos(p.yaw) + (y - p.y) * Math.sin(p.yaw)) / d < SCREEN) return false;
+  }
+  return w.space.sees(p.x, p.y, p.z, x, y, z);
 }
 
 /**
@@ -408,14 +443,13 @@ export function pointsOfView(w: World, a: Actor): Eye[] {
 export function canSee(w: World, a: Actor, o: Actor, eyes: Eye[] = pointsOfView(w, a)): boolean {
   if (a === o || a.team === o.team) return true;
   if (o.gone) return false;
-  // Une marge : on l'annonce un peu avant qu'il ne débouche, pour qu'à distance il n'apparaisse pas sous le nez.
-  const v = a.bot ? 0 : 0.16;
+  const v = leadOf(w, a);
   for (let k = 0; k < (v ? 2 : 1); k++) {
     const x = o.body.x + o.body.vx * v * k;
     const y = o.body.y + o.body.vy * v * k;
     const h = heightOf(o.body);
     const d = Math.hypot(x - a.body.x, y - a.body.y, o.body.z - a.body.z);
-    const clear = eyes.some((p) => w.space.sees(p.x, p.y, p.z, x, y, o.body.z + h * 0.85) || w.space.sees(p.x, p.y, p.z, x, y, o.body.z + h * 0.3));
+    const clear = eyes.some((p) => eyed(w, p, x, y, o.body.z + h * 0.85) || eyed(w, p, x, y, o.body.z + h * 0.3));
     if (!clear) continue;
     if (d < FEEL) return true;
     const night = CLASSES[a.body.cls]!.night;
@@ -435,6 +469,7 @@ export function retask(w: World): void {
       { ...def.target, full: team === Team.Thief && prize.st === Prize.Home },
       { ...def.breaker, full: team === Team.Thief ? !cut && w.tick >= w.cutAt : cut },
       ...def.switches.map((s) => ({ ...s, full: !cut })),
+      ...gateTasks(def, w.gates, team === Team.Thief),
     ];
 }
 
@@ -445,6 +480,8 @@ export function envFor(w: World, a: Actor): Env {
     team: a.team,
     bag: a.bag,
     jobs: w.jobs[a.team as 0 | 1],
+    gates: w.def.gates,
+    gateSt: w.gates,
     frozen: w.phase >= Phase.Score || (w.phase === Phase.Brief && a.team === Team.Guard) || a.gone,
     peace: w.phase !== Phase.Play,
     pace: a.patrol ? 0.8 : 1,
@@ -502,6 +539,15 @@ function onBody(w: World, a: Actor, e: BodyEvent, n: number): void {
       return emit(w, "pulse", a.slot, 0, b);
     case "drop":
       return release(w, a, true);
+    case "toss":
+      return toss(w, a);
+    case "push": {
+      const g = w.def.gates[n >> 1]!;
+      if (!shutOf(w.gates[n >> 1]!)) return;
+      const loud = (n & 1) === 1 || g.kind === "volet";
+      setGate(w, a, n >> 1, g.kind === "volet" ? Gate.Broken : Gate.Open, loud);
+      return;
+    }
   }
   emit(w, e, a.slot, n, b);
 }
@@ -707,11 +753,19 @@ function handwork(w: World): void {
       emit(w, "stolen", a.slot, w.exit, w.def.target);
       continue;
     }
-    if (++a.hold < jobTicks(b.loot, b.cls)) continue;
+    const own = w.jobs[a.team as 0 | 1][b.loot]?.ticks;
+    if (own && own > 20 && a.hold % 40 === 10) sound(w, b, b.loot >= Job.Switch + w.def.switches.length && w.gates[b.loot - Job.Switch - w.def.switches.length] === Gate.Locked ? 10 : 5, 4, a.team);
+    if (++a.hold < jobTicks(b.loot, b.cls, techie(own, b.cls))) continue;
     const job = b.loot;
     a.hold = 0;
     b.st = St.Free;
     b.loot = -1;
+    const gate = job - Job.Switch - w.def.switches.length;
+    if (gate >= 0) {
+      const act = handle(w.def.gates[gate]!, w.gates[gate]!, a.team === Team.Thief);
+      if (act) setGate(w, a, gate, act.to, false);
+      continue;
+    }
     if (job === Job.Breaker) {
       w.cut = !w.cut;
       if (w.cut) a.tally.dark++;
@@ -780,6 +834,46 @@ function sound(w: World, at: { x: number; y: number; z: number }, reach: number,
     if (g.bot) g.bot.listen(at.x, at.y, at.z, w.tick);
     else emit(w, "noise", -1, kind, at, To.One + g.slot);
   }
+}
+
+// --- Portes, grilles, volets, jetons ---------------------------------------------------------------------------
+
+/** Ce qui se fait à la main sur chaque passage, pour un camp. Même règle chez les joueurs. */
+export const gateTasks = (def: MapDef, st: ArrayLike<number>, thief: boolean): Task[] =>
+  def.gates.map((g, i) => {
+    const act = handle(g, st[i]!, thief);
+    return { x: g.x, y: g.y, z: g.kind === "volet" ? 0 : g.z0, dir: g.along === "x" ? Math.PI / 2 : 0, two: true, full: !!act, ...(act ? { ticks: act.ticks } : {}) };
+  });
+/** Un Technicien force deux fois plus vite. */
+export const techie = (ticks: number | undefined, cls: number): number | undefined => (ticks && ticks >= 100 && cls === Cls.Technicien ? Math.round(ticks / 2) : ticks);
+
+/** Ce que les corps mobiles du lieu opposent au regard : la rame, les passages fermés. */
+export const movingOf = (def: MapDef, eventOn: number, gates: ArrayLike<number>) => [...solidsOfEvent(def, eventOn), ...def.gates.filter((_, i) => shutOf(gates[i]!)).map(leafOf)];
+function regate(w: World): void {
+  w.space.extra = movingOf(w.def, w.eventOn, w.gates);
+}
+function setGate(w: World, a: Actor, i: number, to: number, loud: boolean): void {
+  const g = w.def.gates[i]!;
+  // Un seul passage verrouillé à la fois : en fermer un autre libère le premier.
+  if (to === Gate.Locked) w.gates.forEach((s, k) => s === Gate.Locked && (w.gates[k] = Gate.Shut));
+  w.gates[i] = to;
+  regate(w);
+  retask(w);
+  const at = { x: g.x, y: g.y, z: g.z0 };
+  emit(w, "gate", a.slot, i * 8 + to * 2 + (loud ? 1 : 0), at);
+  if (loud) sound(w, at, to === Gate.Broken ? 18 : 14, 4, a.team);
+}
+
+/** Un jeton lancé : il tinte où il tombe, et les vigiles tendent l'oreille. */
+function toss(w: World, a: Actor): void {
+  const b = a.body;
+  const u = aimOf(a.aim);
+  const ez = eyeOf(b);
+  const d = Math.max(0.5, w.space.ray(b.x, b.y, ez, b.x + u.x * TOSS.reach, b.y + u.y * TOSS.reach, ez + u.z * TOSS.reach, false) - 0.3);
+  const at = { x: b.x + u.x * d, y: b.y + u.y * d, z: 0 };
+  at.z = w.space.groundAt(at.x, at.y, ez + u.z * d, 0.05);
+  emit(w, "toss", a.slot, 0, at);
+  sound(w, at, TOSS.noise, 5, a.team);
 }
 
 /** L'épaule du Costaud. */
@@ -908,9 +1002,9 @@ function mapEvent(w: World): void {
   const next = (w.eventOn + 1) % 6;
   w.eventOn = next;
   w.eventEnd = w.tick + [0, 3, 1.4, 11, 1.6, 1.6][next]! * TICK_RATE;
-  if (next === Train.Docked) w.space.extra = train();
+  if (next === Train.Docked) regate(w);
   if (next === Train.Out) {
-    w.space.extra = [];
+    regate(w);
     // Portes fermées : qui est resté dedans redescend sur le quai le plus proche.
     for (const a of w.actors) if (onTrack(a.body) && a.body.z > 0.8) putOnPlatform(a);
   }
