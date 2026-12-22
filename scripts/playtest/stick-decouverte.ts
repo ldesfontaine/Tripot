@@ -9,7 +9,7 @@
  * Une touche est nommée par la lettre gravée sur un clavier AZERTY ; « D+I 200 » en tient deux. La page
  * n'avance que pendant les commandes : réfléchir ne coûte rien, sauf qu'un combat, lui, ne s'arrête pas.
  */
-import { appendFileSync, mkdirSync, mkdtempSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -31,11 +31,14 @@ const AZERTY: Record<string, string> = { a: "KeyQ", q: "KeyA", z: "KeyW", w: "Ke
 const code = (k: string) => NAMES[k] ?? AZERTY[k] ?? (/^[a-z]$/.test(k) ? `Key${k.toUpperCase()}` : /^\d$/.test(k) ? `Digit${k}` : "");
 
 let page: Page;
+/** À effacer en partant : le dossier du serveur d'essai. */
+let tidy: () => unknown = () => {};
 let play: (ticks: number) => Promise<void>;
 /** Ce qu'il a réussi : coups, objets, lancers. */
 let done: () => Promise<{ coup: number; objet: number; lancer: number }>;
 if (mode === "salle") {
   const dir = mkdtempSync(join(tmpdir(), "tripot-decouverte-"));
+  tidy = () => rmSync(dir, { recursive: true, force: true });
   const invites = new InviteStore(dir);
   const srv = createTripotServer(loadConfig({ TRIPOT_PORT: "0", TRIPOT_DATA_DIR: dir, TRIPOT_STATIC_DIR: "apps/client/dist" }, process.cwd()), invites);
   const base = `http://127.0.0.1:${(await srv.listen()).port}`;
@@ -62,6 +65,7 @@ if (mode === "salle") {
 } else {
   const s = await stickStage(browser, "toits", ["Sacha", "Moi"], { width: 1366, height: 768, player: { rtt: 25, jitter: 3, loss: 0 }, settings: { events: false } });
   page = s.page;
+  tidy = () => s.close();
   play = (n) => s.play(n);
   const seen = { coup: 0, objet: 0, lancer: 0 };
   let last = 0;
@@ -136,7 +140,11 @@ createServer((req, res) => {
   const url = new URL(req.url ?? "/", "http://x");
   if (url.pathname === "/fin") {
     res.end("fini\n");
-    setTimeout(() => void browser.close().then(() => process.exit(0)), 200);
+    setTimeout(async () => {
+      await tidy();
+      await browser.close();
+      process.exit(0);
+    }, 200);
     return;
   }
   queue = queue.then(() => act(url.searchParams.get("suite") ?? "attends 100")).catch((e: Error) => `erreur : ${e.message}`);
