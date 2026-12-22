@@ -332,9 +332,8 @@ Reste une limite : deux directions d'un même faisceau, recoupées, situent son 
 compris. Un tir se juge au tick que montrait l'écran du tireur, 24 ticks en arrière au plus, et ne porte plus sur qui est à l'abri depuis
 14 ticks. Un adversaire est annoncé avec une avance égale au retard réel du joueur, 0,16 s au plus ; le fondu se fait à l'écran.
 
-**Trou de connexion** : le jeu passe par TCP, une perte retient tous les paquets suivants. Répéter les touches ne servirait à rien. Si celles
-de la victime manquent depuis plus de 4 ticks, le coup reste en suspens, 30 ticks au plus, puis se juge sur sa vraie posture. Retenir ses
-paquets exprès n'aide pas : un retard habituel (médiane) ne compte pas, et trois coups au plus s'annulent par manche.
+**Pertes** : le jeu passe par TCP, une perte retient tous les paquets suivants ; répéter les touches ne servirait à rien. Garder le coup en
+suspens jusqu'à leur arrivée a été essayé et retiré : les coups mérités tombaient alors une fois à l'abri (8 sur 108, contre 2 sur 111 sans).
 
 | Aller-retour (gigue ± 20 ms, perte 2 %) | Réaction | Correction médiane | Écarts > 30 cm | Tirs droits qui touchent | Coups reçus à l'abri |
 |---|---:|---:|---:|---:|---:|

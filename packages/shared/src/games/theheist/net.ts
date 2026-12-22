@@ -6,7 +6,7 @@ import { MAP_IDS, loadMap, type MapDef } from "./maps.js";
 import { PROPS } from "./props.js";
 import { Rng } from "./rng.js";
 import type { Space, Thing } from "./space.js";
-import { FEEL, MAX_ACTORS, MAX_THINGS, Phase, Prize, SPARK, To, canSee, createWorld, eyed, late, leave, gateTasks, litOf, movingOf, playInput, pointsOfView, stepWorld, techie, type Actor, type GameEvent, type HeistSettings, type World } from "./sim.js";
+import { FEEL, MAX_ACTORS, MAX_THINGS, Phase, Prize, SPARK, To, canSee, createWorld, eyed, leave, gateTasks, litOf, movingOf, playInput, pointsOfView, stepWorld, techie, type Actor, type GameEvent, type HeistSettings, type World } from "./sim.js";
 
 /*
  * Netcode de TheHeist, pour 300 ms d'aller-retour, de la gigue et des pertes (TCP : une perte retarde tout
@@ -434,9 +434,8 @@ export class HeistHost {
       if (r.slot < 0) continue;
       a.known = a.team === Team.Guard && w.phase !== Phase.Brief ? r.viewer.known : null;
       r.credit = Math.min(MAX_CREDIT, r.credit + 1);
-      const most = r.queue.length > 2 ? 4 : 1;
-      late(a, r.queue.length);
-      for (let k = 0; k < most && r.queue.length && r.credit > 0; k++) {
+      const late = r.queue.length > 2 ? 4 : 1;
+      for (let k = 0; k < late && r.queue.length && r.credit > 0; k++) {
         const p = r.queue.shift()!;
         r.credit--;
         a.seq = p.seq;
