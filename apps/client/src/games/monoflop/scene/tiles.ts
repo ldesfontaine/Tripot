@@ -1,10 +1,10 @@
 import * as THREE from "three";
-import { REGIONS, TILES } from "@tripot/shared";
+import { TILES } from "@tripot/shared";
 import { ease, lerp, span } from "../../common/three/ease.js";
 import { assemble, paint, rod } from "../../common/three/shapes.js";
 import { dressMaterial } from "../../common/models/material.js";
 import { canvasTexture, makeCanvas } from "../../common/three/textures.js";
-import { buildingGeometries, gardenGeometry, pontoonGeometry } from "./buildings.js";
+import { buildingGeometries, gardenGeometry } from "./buildings.js";
 import { EMBLEMS } from "./emblems.js";
 import { GROUND, PEBBLE, SPOTS, lotOffset } from "./layout.js";
 import { collarGeometry, pebbleAtlas, pebbleGeometry } from "./pebbles.js";
@@ -20,9 +20,8 @@ import { crate } from "./props.js";
 const SET = GROUND - 0.05;
 const SUNK = GROUND - 0.14;
 const BUILT = 1.28;
-const LAGOON = REGIONS.findIndex((r) => r.name === "Le Lagon");
 /** Sol des parcelles : le même ton que le quartier. */
-const GARDEN = [0xb5a062, 0xa9613c, 0xf0dcb0, 0x8f4230, 0xcbbba2, 0xb98552, 0xf0d6a2];
+const GARDEN = [0xb5a062, 0xa9613c, 0xf0dcb0, 0x8f4230, 0xcbbba2, 0xe2c28e, 0xf0d6a2];
 
 export interface Owner {
   color: number;
@@ -130,20 +129,18 @@ export class TileSet {
       }
     });
 
-    // Parcelles : jardin à terre, ponton sur le lagon. Achetées, elles prennent la couleur du propriétaire :
-    // ses maisons se repèrent d'un coup d'œil, sans se confondre avec le décor. Une tribu n'en a une qu'achetée.
+    // Parcelles. Achetées, elles prennent la couleur du propriétaire : ses maisons se repèrent d'un coup d'œil,
+    // sans se confondre avec le décor. Une tribu n'en a une qu'achetée.
     const lands = TILES.filter((t) => t.price !== undefined).map((t) => t.i);
-    for (const [geo, list] of [[gardenGeometry(), lands.filter((i) => TILES[i]!.region !== LAGOON)], [pontoonGeometry(), lands.filter((i) => TILES[i]!.region === LAGOON)]] as const) {
-      const m = this.instances(geo, painted.clone(), list.length);
-      list.forEach((i, k) => {
-        const { x, z } = this.lots[i]!;
-        const tribe = TILES[i]!.kind === "tribe";
-        const base = new THREE.Color(TILES[i]!.region === LAGOON ? 0xffffff : GARDEN[TILES[i]!.region ?? 0]!);
-        m.setMatrixAt(k, tribe ? HIDDEN : new THREE.Matrix4().makeTranslation(x, 0, z));
-        m.setColorAt(k, base);
-        this.plots.set(i, { mesh: m, k, base, tribe });
-      });
-    }
+    const gardens = this.instances(gardenGeometry(), painted.clone(), lands.length);
+    lands.forEach((i, k) => {
+      const { x, z } = this.lots[i]!;
+      const tribe = TILES[i]!.kind === "tribe";
+      const base = new THREE.Color(GARDEN[TILES[i]!.region ?? 0]!);
+      gardens.setMatrixAt(k, tribe ? HIDDEN : new THREE.Matrix4().makeTranslation(x, 0, z));
+      gardens.setColorAt(k, base);
+      this.plots.set(i, { mesh: gardens, k, base, tribe });
+    });
 
     const plain = (g: THREE.BufferGeometry, color: number) => paint(g, color);
     const emblems = EMBLEMS.map(({ points }) => plain(new THREE.ShapeGeometry(new THREE.Shape(points.map(([x, y]) => new THREE.Vector2(x * 0.105, -y * 0.105)))).rotateX(-Math.PI / 2).translate(0, 0.0185, 0), 0x2a1b2c));
@@ -259,8 +256,7 @@ export class TileSet {
     if (plot) {
       const taken = t.owner ? ease.inOutSine(span(c, 0.55, 1)) : 0;
       this.c.copy(plot.base);
-      // Les planches d'un ponton sont brunes : la couleur y est forcée pour rester franche.
-      if (t.owner) this.c.lerp(OWNER.set(t.owner.color).multiplyScalar(TILES[i]!.region === LAGOON ? 2.4 : 1), taken * 0.9);
+      if (t.owner) this.c.lerp(OWNER.set(t.owner.color), taken * 0.9);
       plot.mesh.setColorAt(plot.k, this.c);
       plot.mesh.instanceColor!.needsUpdate = true;
       // Un peu plus grande une fois prise : elle dépasse tout autour de la maison.
