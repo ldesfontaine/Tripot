@@ -120,6 +120,96 @@ describe("les maps", () => {
   });
 });
 
+/** Ce qu'une main très rapide ne doit pas obtenir, et ce qui ne doit jamais la freiner. */
+describe("les gestes en rafale", () => {
+  const lane = new Space(400, 12, []);
+  const env = (o: Partial<Env> = {}): Env => ({ space: lane, things: [], team: Team.Thief, carry: false, bag: false, loots: [], frozen: false, emit: () => {}, ...o });
+  /** Vitesse moyenne sur vingt secondes, en martelant ces touches à cette période. */
+  const pace = (team: number, keys: number[], every: number, o: Partial<Env> = {}): number => {
+    const b = Object.assign(newBody(), { x: 2, y: 6 });
+    for (let i = 0; i < 1200; i++) stepBody(b, go(0, keys.reduce((n, k, j) => n | ((i + j * 3) % every < every / 2 ? k : 0), 0)), env({ team, ...o }));
+    return (b.x - 2) / 20;
+  };
+  const periods = [2, 3, 5, 8, 14, 22, 43, 70, 90, 133, 140];
+
+  it("glisser et sauter sans arrêt ne bat jamais un vigile à la course", () => {
+    const guard = pace(Team.Guard, [], 2);
+    for (const keys of [[Key.Duck], [Key.Jump], [Key.Duck, Key.Jump], [Key.Jump, Key.Duck]]) for (const every of periods) expect(pace(Team.Thief, keys, every), `${keys} toutes les ${every}`).toBeLessThan(guard);
+  });
+
+  it("enchaîner les prises ne fait pas courir un vigile plus vite", () => {
+    const run = pace(Team.Guard, [], 2);
+    for (const keys of [[Key.Use], [Key.Main], [Key.Use, Key.Jump], [Key.Use, Key.Main]]) for (const every of periods) expect(pace(Team.Guard, keys, every, { prey: () => true }), `${keys} toutes les ${every}`).toBeLessThan(run + 0.03);
+  });
+
+  it("changer d'objet : le premier est immédiat, la rafale se paie", () => {
+    const seen: number[] = [];
+    let tick = 0;
+    const b = Object.assign(newBody(), { x: 20, y: 6 });
+    const things: Thing[] = [{ k: propIndex("cone"), x: 22, y: 6, z: 0, dir: 0 }];
+    const e = env({ things, emit: (k) => void (k === "swap" && seen.push(tick)) });
+    for (; tick < 1200; tick++) stepBody(b, { b: tick % 2 ? Key.Use : 0, dir: 0, yaw: 0, pitch: toTurn(-0.35) }, e);
+    expect(seen[0]).toBeLessThan(3);
+    expect(seen[1]! - seen[0]!).toBeLessThan(45);
+    // Vingt secondes de martèlement : pas plus d'un changement toutes les deux secondes environ.
+    expect(seen.length).toBeLessThan(11);
+  });
+
+  it("tirer et scanner en rafale : trois charges, puis une toutes les sept secondes", () => {
+    let shots = 0;
+    let scans = 0;
+    const b = Object.assign(newBody(), { x: 20, y: 6 });
+    // Dans le jeu, un tir manqué coûte sa charge : on la retire comme le serveur.
+    const e = env({ team: Team.Guard, emit: (k) => (k === "shot" ? (shots++, (b.charge -= SHOT_TICKS)) : k === "scan" ? scans++ : 0) });
+    for (let i = 0; i < 1800; i++) stepBody(b, { ...none, b: i % 2 ? Key.Main | Key.Alt : 0 }, e);
+    expect(shots).toBeLessThanOrEqual(7);
+    expect(scans).toBeLessThanOrEqual(3);
+  });
+
+  it("une touche pressée un peu trop tôt n'est pas perdue", () => {
+    let shots = 0;
+    const g = Object.assign(newBody(), { x: 20, y: 6 });
+    const e = env({ team: Team.Guard, emit: (k) => void (k === "shot" && shots++) });
+    for (let i = 0; i < 40; i++) stepBody(g, { ...none, b: i === 1 || i === 21 ? Key.Main : 0 }, e);
+    expect(shots).toBe(2);
+  });
+
+  it("on devient un objet en pleine glissade", () => {
+    const b = Object.assign(newBody(), { x: 14, y: 6 });
+    const e = env({ things: [{ k: propIndex("cone"), x: 22, y: 6, z: 0, dir: 0 }] });
+    for (let i = 0; i < 60; i++) stepBody(b, go(0, i > 40 ? Key.Duck : 0), e);
+    expect(b.st).toBe(St.Slide);
+    for (let i = 0; i < 40 && b.k < 0; i++) stepBody(b, { ...go(0, Key.Duck | (i % 2 ? Key.Use : 0)), pitch: toTurn(-0.3) }, e);
+    expect(b.k).toBe(propIndex("cone"));
+    expect(b.st).toBe(St.Free);
+  });
+
+  it("cribler un voleur ne le cloue pas sur place, et se redéguiser sous ses yeux ne redonne pas un sprint", () => {
+    const w = world();
+    const v = w.actors[1]!;
+    clear(w, 24, 6.4, 14);
+    put(w, 0, 20, 6.4);
+    put(w, 1, 25, 6.4);
+    let slowed = 0;
+    for (let i = 0; i < 600; i++) {
+      Object.assign(v.body, { x: 25, y: 6.4 });
+      run(w, 1, { 0: { b: i % 2 ? Key.Main : 0, dir: 0, yaw: 0, pitch: toTurn(-0.08) } });
+      if (v.body.slow > 0) slowed++;
+    }
+    expect(slowed).toBeGreaterThan(50);
+    expect(slowed / 600).toBeLessThan(0.36);
+    const boosts: boolean[] = [];
+    for (let n = 0; n < 2; n++) {
+      Object.assign(v.body, { k: propIndex("frigo"), boost: 0, x: 25, y: 6.4 });
+      run(w, 40, {});
+      run(w, 3, { 0: { b: Key.Main, dir: 0, yaw: 0, pitch: toTurn(-0.1) } });
+      expect(v.body.k).toBe(-1);
+      boosts.push(v.body.boost > 0);
+    }
+    expect(boosts).toEqual([true, false]);
+  });
+});
+
 describe("la Chasse", () => {
   it("compose toujours quatre voleurs et deux vigiles, et fait tourner les rôles", () => {
     for (let n = 1; n <= 6; n++) {

@@ -1,7 +1,7 @@
 #!/usr/bin/env tsx
 /*
  * Équilibre de TheHeist, mesuré par des robots des deux côtés, avec le vrai moteur et sans rendu.
- *   tsx scripts/theheist/equilibre.ts [--mode=chasse|casse] [--joueurs=2] [--parties=6] [--map=rue] [--vigiles=normale] [--hasard]
+ *   tsx scripts/theheist/equilibre.ts [--mode=chasse|casse] [--joueurs=2] [--parties=6] [--map=rue] [--vigiles=normale] [--hasard] [--vifs]
  * `--hasard` : les vigiles tirent sur tout ce qu'ils voient. Ils doivent y perdre.
  */
 import { Key, St, Team, eyeOf, toTurn } from "../../packages/shared/src/games/theheist/body.ts";
@@ -14,8 +14,10 @@ const arg = (k: string, d: string) => process.argv.find((a) => a.startsWith(`--$
 const mode = arg("mode", "chasse") as HeistSettings["mode"];
 const humans = Number(arg("joueurs", "2"));
 const games = Number(arg("parties", "6"));
-const guards = arg("vigiles", "normale") as HeistSettings["guards"];
+const guards = arg("vigiles", process.argv.includes("--vifs") ? "forte" : "normale") as HeistSettings["guards"];
 const spray = process.argv.includes("--hasard");
+/** `--vifs` : tout le monde joue comme un joueur rapide et précis. */
+const quick = process.argv.includes("--vifs");
 
 /** Un vigile qui accuse tout : il court d'objet en objet et tire dès qu'il peut. */
 class Spray extends Brain {
@@ -49,7 +51,7 @@ for (let g = 0; g < games; g++) {
   const w = createWorld(Array.from({ length: humans }, (_, i) => ({ id: `p${i}`, name: `P${i}`, color: 0 })), { maxPlayers: 6, mode, map: arg("map", "hasard") as "hasard", rounds: 3, roundSec: Number(arg("duree", mode === "chasse" ? "150" : "210")), guards }, 1000 + g * 77);
   const dress = () => {
     for (const a of w.actors) {
-      if (a.slot < w.humans) a.bot = new Brain(new Rng(g * 31 + a.slot + w.round * 7), 1);
+      if (a.slot < w.humans) a.bot = new Brain(new Rng(g * 31 + a.slot + w.round * 7), quick ? 2 : 1);
       if (spray && a.team === Team.Guard) a.bot = new Spray(new Rng(g * 13 + a.slot), 1);
     }
   };

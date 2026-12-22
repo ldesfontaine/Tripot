@@ -74,6 +74,9 @@ export interface Actor {
   safe: number;
   /** Démasqué il y a peu : par qui, pour compter les fuites. */
   hunted: number;
+  /** Ticks avant lesquels ni ralentissement ni sprint ne se répètent. */
+  numb: number;
+  spurt: number;
   aim: Input;
   points: number;
   tally: Tally;
@@ -163,6 +166,10 @@ export const WRONG_GIFT = 6 * TICK_RATE;
 const WRONG_STUN = 84;
 const SAFE_TICKS = 150;
 export const SHOT_RANGE = 10;
+const LAST_TRIP = 20 * TICK_RATE;
+const HIT_SLOW = 55;
+const HIT_REST = 150;
+const SPURT_REST = 10 * TICK_RATE;
 /** Sacs à sortir pendant une manche de Chasse : la rue et la station ont plus d'issues à couvert que le casino. */
 export const BAGS: Record<MapId, number> = { rue: 6, casino: 5, metro: 6 };
 /** Valeur d'un sac au Casse. */
@@ -176,7 +183,7 @@ const BOT_NAMES = ["Nox", "Ruz", "Kit", "Vic", "Zed", "Mara"];
 const tally = (): Tally => ({ loots: 0, value: 0, caught: 0, unmasked: 0, wrong: 0, taken: 0, metres: 0, escapes: 0 });
 
 function actor(slot: number, id: string, name: string, color: number): Actor {
-  return { slot, id, name, color, team: Team.Thief, bot: null, body: newBody(), seq: 0, view: 0, silent: 0, away: false, gone: false, known: null, safe: 0, hunted: 0, aim: { b: 0, dir: 0, yaw: 0, pitch: 0 }, points: 0, tally: tally(), bag: -1, noise: 0 };
+  return { slot, id, name, color, team: Team.Thief, bot: null, body: newBody(), seq: 0, view: 0, silent: 0, away: false, gone: false, known: null, safe: 0, hunted: 0, numb: 0, spurt: 0, aim: { b: 0, dir: 0, yaw: 0, pitch: 0 }, points: 0, tally: tally(), bag: -1, noise: 0 };
 }
 
 /** Combien de vigiles humains cette manche, et lesquels. */
@@ -482,7 +489,8 @@ function shoot(w: World, a: Actor): void {
     const o = w.actors[prey]!;
     if (o.body.k >= 0) unmask(w, o, a);
     else {
-      o.body.slow = Math.max(o.body.slow, 55);
+      // Une balle ralentit, la rafale n'ajoute rien : il reste le temps de repartir.
+      if (w.tick >= o.numb) (o.body.slow = Math.max(o.body.slow, HIT_SLOW)), (o.numb = w.tick + HIT_SLOW + HIT_REST);
       emit(w, "hit", o.slot, a.slot, o.body);
     }
     return;
@@ -509,7 +517,8 @@ export function unmask(w: World, o: Actor, by: Actor): void {
   if (w.settings.mode === "casse") dropThing(w, o, k);
   o.body.k = -1;
   o.body.cd = UNMASK_CD;
-  o.body.boost = BOOST_TICKS;
+  // Redevenir un objet sous les yeux du vigile ne redonne pas un sprint à chaque fois.
+  if (w.tick >= o.spurt) (o.body.boost = BOOST_TICKS), (o.spurt = w.tick + SPURT_REST);
   o.hunted = 6 * TICK_RATE;
   by.tally.unmasked++;
   by.points += 1;
@@ -690,7 +699,11 @@ function gain(w: World, a: Actor, n: number): void {
   const before = w.taken;
   w.taken += n;
   if (w.settings.mode === "casse") a.points += n;
-  if (before < w.goal && w.taken >= w.goal) emit(w, "goal", a.slot);
+  if (before < w.goal && w.taken >= w.goal) {
+    emit(w, "goal", a.slot);
+    // Au Casse, un dernier voyage pour ceux qui portent encore quelque chose, puis on conclut.
+    if (w.settings.mode === "casse") w.phaseEnd = Math.min(w.phaseEnd, w.tick + LAST_TRIP);
+  }
   w.dirty = true;
 }
 
@@ -788,7 +801,7 @@ export function titlesOf(actors: readonly Actor[]): string[] {
   };
   award((t) => t.caught, (n) => `${n} prise${n > 1 ? "s" : ""}`, 2);
   award((t) => t.loots, (n) => `${n} vitrine${n > 1 ? "s" : ""} vidée${n > 1 ? "s" : ""}`, 2);
-  award((t) => t.value, (n) => `${n} de butin au fourgon`, 4);
+  award((t) => t.value, (n) => `${n} de butin livré`, 4);
   award((t) => t.escapes, (n) => `${n} fuite${n > 1 ? "s" : ""} réussie${n > 1 ? "s" : ""}`, 2);
   award((t) => t.unmasked, (n) => `${n} voleur${n > 1 ? "s" : ""} démasqué${n > 1 ? "s" : ""}`, 2);
   award((t) => t.wrong, (n) => `${n} accusations à tort`, 3);

@@ -23,6 +23,9 @@ const MAP_NAMES = { rue: "Rue marchande", casino: "Casino", metro: "Station de m
 const EVENT_ON = { averse: "Averse : on voit moins loin, et les pas ne s'entendent plus.", jackpot: "Jackpot : tout vibre, on ne distingue plus ce qui bouge.", rame: "" } as const;
 /** Un point sur deux est un comptoir-caisse : même ordre que les modèles. */
 const lootName = (i: number): string => (i % 2 ? "caisse" : "vitrine");
+/** Au Casse, tout se livre au même endroit : le fourgon dans la rue, une porte de service ailleurs. */
+const place = (s: Scene): string => (s.map.id === "rue" ? "fourgon" : "sortie");
+const toPlace = (s: Scene): string => (s.map.id === "rue" ? "au fourgon" : "à la sortie");
 const norm = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
 
 const read = <T>(key: string, fallback: T): T => {
@@ -381,7 +384,7 @@ export class TheHeistScreen implements GameScreen {
         break;
       case "loot":
         if (!thief) mark(`${lootName(e.n)} vidée`, 9000, "hot");
-        else if (e.h === me.slot) this.learn("vitrine"), s.casse && this.tell("sac", "Sac plein : dix de butin à porter au fourgon.", 3200, "good");
+        else if (e.h === me.slot) this.learn("vitrine"), s.casse && this.tell("sac", `Sac plein : dix de butin à porter ${toPlace(s)}.`, 3200, "good");
         break;
       case "refill":
         if (thief) mark("butin repris", 3000, "warn");
@@ -410,7 +413,7 @@ export class TheHeistScreen implements GameScreen {
         if (e.n) this.tell("evenement", EVENT_ON[s.map.event], 4200);
         break;
       case "train":
-        if (e.n === 1) this.tell("rame", "Une rame arrive. Quitte la voie.", 2600, "warn");
+        if (e.n === 1) this.tell("rame", me.y > 13.4 && me.y < 17.6 ? "Une rame arrive. Quitte la voie !" : "Une rame arrive.", 2600, me.y > 13.4 && me.y < 17.6 ? "hot" : "");
         else if (e.n === 3) this.tell("rame2", "À quai : on peut la traverser.", 2600);
         else if (e.n === 4) this.tell("rame3", "Les portes se ferment.", 1500, "warn");
         break;
@@ -418,7 +421,7 @@ export class TheHeistScreen implements GameScreen {
         if (e.h === me.slot) this.tell("choc", "La rame t'a projeté sur le quai.", 2200, "hot");
         break;
       case "goal":
-        if (s.casse) this.tell("objectif", "Objectif atteint. Tout ce que vous rapportez encore compte en plus.", 3600, "good");
+        if (s.casse) this.tell("objectif", "Objectif atteint ! Vingt secondes pour un dernier voyage.", 4200, "good");
         break;
     }
   }
@@ -460,7 +463,7 @@ export class TheHeistScreen implements GameScreen {
       if (bar) bar.style.transform = `scaleX(${Math.min(1, s.taken / s.goal)})`;
       this.role.replaceChildren(
         h("strong", { class: thief ? "thief" : "guard" }, thief ? "Voleur" : "Vigile"),
-        h("span", {}, s.casse ? "Rapportez du butin au fourgon." : thief ? `Sortez ${s.goal} sacs avant la fin.` : `Empêchez-les de sortir ${s.goal} sacs.`),
+        h("span", {}, s.casse ? `Rapportez du butin ${toPlace(s)}.` : thief ? `Sortez ${s.goal} sacs avant la fin.` : `Empêchez-les de sortir ${s.goal} sacs.`),
         h("span", { class: "muted" }, `${MAP_NAMES[s.map.id]}, manche ${s.round + 1} sur ${s.rounds}`),
       );
     }
@@ -550,7 +553,7 @@ export class TheHeistScreen implements GameScreen {
       for (const a of this.alarms) list.push(a);
       if (me.team === Team.Thief && me.st !== St.Caught) {
         const exits = s.casse ? s.map.exits.slice(0, 1) : s.map.exits;
-        if (me.bag || (s.casse && me.k >= 0)) for (const e of exits) list.push({ ...e, z: e.z + 1.3, text: s.casse ? "fourgon" : "issue", cls: "exit" });
+        if (me.bag || (s.casse && me.k >= 0)) for (const e of exits) list.push({ ...e, z: e.z + 1.3, text: s.casse ? place(s) : "issue", cls: "exit" });
         else {
           const full = s.map.loots.map((l, i) => ({ l, i, d: Math.hypot(l.x - me.x, l.y - me.y) + Math.abs(l.z - me.z) * 3 })).filter((x) => s.loots[x.i]).sort((a, b) => a.d - b.d);
           for (const f of full) if (f.d > 2.4) list.push({ x: f.l.x, y: f.l.y, z: f.l.z + 1.4, text: lootName(f.i), cls: "loot" });
@@ -571,7 +574,7 @@ export class TheHeistScreen implements GameScreen {
       // Deux équipiers l'un sur l'autre : le plus proche garde son nom.
       if (x.cls === "mate" && taken.some((o) => Math.abs(o.x - p.x) < 62 && Math.abs(o.y - p.y) < 24)) return false;
       if (x.cls === "loot") {
-        if (loots && (loots > 2 || p.off || taken.some((o) => Math.abs(o.x - p.x) < 96 && Math.abs(o.y - p.y) < 34))) return false;
+        if (loots && (loots > 2 || p.off || taken.some((o) => Math.abs(o.x - p.x) < 124 && Math.abs(o.y - p.y) < 34))) return false;
         loots++;
       }
       taken.push(p);
@@ -718,15 +721,15 @@ export class TheHeistScreen implements GameScreen {
       return this.tell("", "", 0);
     }
     if (!L.has("objet") && me.k < 0) return once("objet", target.thing ? "[use] pour prendre son apparence." : "Approche-toi d'un objet et vise-le.");
+    if (me.k >= 0 && !L.has("immobile")) {
+      if (now - (this.shown.immobile?.at ?? now) > 5000) this.learn("immobile");
+      return once("immobile", `Tu es ${PROPS[me.k]!.the.replace(/^le /, "un ").replace(/^la /, "une ").replace(/^l'(?=ext)/, "un ").replace(/^l'/, "une ")}. Immobile, personne ne te distingue d'un vrai.`);
+    }
     if (s.casse) {
-      if (me.k >= 0 && !L.has("issue")) return once("issue", "Rapporte-le au fourgon. Immobile, tu passes pour un objet.");
+      if (me.k >= 0 && !L.has("issue")) return once("issue", `Suis les flèches et rapporte-le ${toPlace(s)}.`);
     } else {
       if (me.bag && !L.has("issue")) return once("issue", "Sac plein. Sors-le par une issue.");
       if (L.has("objet") && !L.has("vitrine") && !me.bag) return once("vitrine", me.k >= 0 ? "Va vers une vitrine, puis redeviens humain avec [drop] pour la vider." : "Vide une vitrine : reste devant et garde [use].");
-    }
-    if (me.k >= 0 && !s.casse && !L.has("immobile")) {
-      if (now - (this.shown.immobile?.at ?? now) > 5000) this.learn("immobile");
-      return once("immobile", "Immobile, personne ne te distingue d'un vrai. En marche, si.");
     }
     if (me.k >= 0 && !L.has("tourne")) {
       if (now - (this.shown.tourne?.at ?? now) > 6000) this.learn("tourne");

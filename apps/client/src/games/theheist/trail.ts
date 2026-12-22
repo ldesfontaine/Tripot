@@ -91,3 +91,53 @@ export class Trail {
   }
 }
 const UP = new THREE.Vector3(0, 1, 0);
+
+/** Les issues, posées au sol pour les voleurs : un disque et une lueur qui monte. Un seul maillage par issue. */
+export class Doors {
+  readonly group = new THREE.Group();
+  private readonly mat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    uniforms: { time: { value: 0 }, force: { value: 1 } },
+    vertexShader: "attribute float up; varying float vUp; varying vec2 vP; void main() { vUp = up; vP = position.xz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
+    fragmentShader: "uniform float time; uniform float force; varying float vUp; varying vec2 vP; void main() { float d = length(vP); float a = vUp < 0.0 ? smoothstep(0.55, 0.98, d) * 0.6 + 0.1 : (1.0 - vUp) * (1.0 - vUp) * (0.32 + 0.06 * sin(time * 2.4)); gl_FragColor = vec4(1.0, 0.82, 0.45, a * force); }",
+  });
+  private readonly geo: THREE.BufferGeometry;
+
+  constructor() {
+    // Disque unité (up = -1), puis un cylindre ouvert dont la lueur s'éteint vers le haut.
+    const pos: number[] = [];
+    const up: number[] = [];
+    const N = 40;
+    const at = (k: number): [number, number] => [Math.cos((k / N) * Math.PI * 2), Math.sin((k / N) * Math.PI * 2)];
+    for (let k = 0; k < N; k++) {
+      const [[x0, z0], [x1, z1]] = [at(k), at(k + 1)];
+      pos.push(0, 0, 0, x1, 0, z1, x0, 0, z0);
+      up.push(-1, -1, -1);
+      for (const [x, y, z] of [[x0, 0, z0], [x1, 0, z1], [x1, 1, z1], [x0, 0, z0], [x1, 1, z1], [x0, 1, z0]] as const) pos.push(x, y, z), up.push(y);
+    }
+    this.geo = new THREE.BufferGeometry();
+    this.geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(pos), 3));
+    this.geo.setAttribute("up", new THREE.BufferAttribute(new Float32Array(up), 1));
+  }
+  open(exits: readonly (Spot & { r: number })[]): void {
+    this.group.clear();
+    for (const e of exits) {
+      const m = new THREE.Mesh(this.geo, this.mat);
+      m.position.set(e.x, e.z + 0.02, -e.y);
+      m.scale.set(e.r, 1.5, e.r);
+      m.renderOrder = 4;
+      this.group.add(m);
+    }
+  }
+  /** `carry` : on porte du butin, les issues s'allument. */
+  frame(show: boolean, only: boolean, carry: boolean, time: number): void {
+    this.group.visible = show;
+    this.group.children.forEach((c, i) => (c.visible = !only || i === 0));
+    this.mat.uniforms.time!.value = time;
+    this.mat.uniforms.force!.value += ((carry ? 1.25 : 0.55) - (this.mat.uniforms.force!.value as number)) * 0.1;
+  }
+  dispose(): void {
+    this.geo.dispose();
+    this.mat.dispose();
+  }
+}

@@ -72,7 +72,7 @@ export const AT_THINGS = AT_ACTORS + MAX_ACTORS;
 const AT_CLOUDS = AT_THINGS + SLOTS;
 export const ROWS = AT_CLOUDS + MAX_CLOUDS;
 const GLOBAL_W = 13;
-const SELF_W = 27;
+const SELF_W = 30;
 const ACTOR_W = 12;
 const THING_W = 6;
 const widthOf = (row: number): number => (row === 0 ? GLOBAL_W : row === AT_SELF ? SELF_W : row < AT_THINGS ? ACTOR_W : row < AT_CLOUDS ? THING_W : 4);
@@ -85,10 +85,10 @@ const zeros = (n: number): number[] => new Array<number>(n).fill(0);
 
 const selfRow = (a: Actor, w: World): number[] => {
   const b = a.body;
-  return [q(b.x, POS), q(b.y, POS), q(b.z, POS), q(b.vx, POS), q(b.vy, POS), q(b.vz, POS), q(norm(b.face), 1000), b.st, b.t, b.k + 1, q(norm(b.pdir), 1000), b.duck, b.ground, b.late, b.early, b.boost, b.slow, b.cd, b.cdSlide, b.cdMain, b.cdAlt, b.charge, b.prev, b.loot + 1, a.bag + 1, a.safe, b.loot >= 0 ? w.loots[b.loot]!.work : 0];
+  return [q(b.x, POS), q(b.y, POS), q(b.z, POS), q(b.vx, POS), q(b.vy, POS), q(b.vz, POS), q(norm(b.face), 1000), b.st, b.t, b.k + 1, q(norm(b.pdir), 1000), b.duck, b.ground, b.late, b.early, b.boost, b.slow, b.cd, b.cdSlide, b.cdMain, b.cdAlt, b.charge, b.prev, b.loot + 1, a.bag + 1, a.safe, b.loot >= 0 ? w.loots[b.loot]!.work : 0, b.heat, b.tapUse, b.tapMain];
 };
 function readSelf(r: Row): Body {
-  return { x: r[0]! / POS, y: r[1]! / POS, z: r[2]! / POS, vx: r[3]! / POS, vy: r[4]! / POS, vz: r[5]! / POS, face: r[6]! / 1000, st: r[7]!, t: r[8]!, k: r[9]! - 1, pdir: r[10]! / 1000, duck: r[11]!, ground: r[12]!, late: r[13]!, early: r[14]!, boost: r[15]!, slow: r[16]!, cd: r[17]!, cdSlide: r[18]!, cdMain: r[19]!, cdAlt: r[20]!, charge: r[21]!, prev: r[22]!, loot: r[23]! - 1 };
+  return { x: r[0]! / POS, y: r[1]! / POS, z: r[2]! / POS, vx: r[3]! / POS, vy: r[4]! / POS, vz: r[5]! / POS, face: r[6]! / 1000, st: r[7]!, t: r[8]!, k: r[9]! - 1, pdir: r[10]! / 1000, duck: r[11]!, ground: r[12]!, late: r[13]!, early: r[14]!, boost: r[15]!, slow: r[16]!, cd: r[17]!, cdSlide: r[18]!, cdMain: r[19]!, cdAlt: r[20]!, charge: r[21]!, prev: r[22]!, loot: r[23]! - 1, heat: r[27]!, tapUse: r[28]!, tapMain: r[29]! };
 }
 
 const Flag = { Guard: 1, Away: 2, Seen: 4, Bot: 8, Duck: 16, Air: 32, Safe: 64 } as const;

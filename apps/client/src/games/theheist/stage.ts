@@ -9,7 +9,7 @@ import { disposeBackdrop, loadBackdrop } from "./fonds.js";
 import { Effects, Spots } from "./fx.js";
 import { Objects, model, pose } from "./objects.js";
 import { People } from "./people.js";
-import { Trail } from "./trail.js";
+import { Doors, Trail } from "./trail.js";
 import { bakeLight, bakeSome, buildPlace, soft, type Place } from "./place.js";
 
 /*
@@ -64,6 +64,7 @@ export class Stage {
   private space: Space | null = null;
   private readonly spots = new Spots();
   private readonly trail3d = new Trail();
+  private readonly doors = new Doors();
   /** Issues vers lesquelles guider, quand on porte du butin. */
   guide: readonly Spot[] | null = null;
   private building = 0;
@@ -112,7 +113,7 @@ export class Stage {
     this.mark = new THREE.Mesh(ring, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, depthWrite: false }));
     this.mark.visible = false;
     this.mark.renderOrder = 6;
-    this.scene.add(this.hemi, this.sun, this.sun.target, this.fx.group, this.spots.mesh, this.trail3d.mesh, this.mark);
+    this.scene.add(this.hemi, this.sun, this.sun.target, this.fx.group, this.spots.mesh, this.trail3d.mesh, this.doors.group, this.mark);
     this.scene.fog = new THREE.Fog(0, 10, 100);
     this.applyQuality();
     this.ro = new ResizeObserver(() => this.resize());
@@ -147,6 +148,7 @@ export class Stage {
     this.sun.intensity = amb.sun.power;
     this.setShade();
     this.buildLoots(def);
+    this.doors.open(def.exits);
     const id = this.building;
     void this.objects.load();
     const { place } = this;
@@ -374,6 +376,7 @@ export class Stage {
       if (l) (l.full.visible = full), (l.empty.visible = !full);
     });
     this.trail(s, sec);
+    this.doors.frame(me.team === Team.Thief && s.phase <= Phase.Play, s.casse, me.bag || (s.casse && me.k >= 0), CALM.matches ? 0 : this.time);
     this.trail3d.frame(s.map.id, me, me.local ? this.guide : null, now, CALM.matches ? 0 : this.time);
     if (target) {
       const r = Math.max(PROPS[target.k]!.hw, PROPS[target.k]!.hd) + 0.16;
@@ -624,6 +627,7 @@ export class Stage {
     this.fx.dispose();
     this.spots.dispose();
     this.trail3d.dispose();
+    this.doors.dispose();
     this.scene.traverse((o) => o instanceof THREE.Mesh && o.geometry.dispose());
     this.mark.material.dispose();
     this.sun.shadow.map?.dispose();

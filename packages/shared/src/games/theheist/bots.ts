@@ -82,9 +82,10 @@ const onRail = (n: P3): boolean => n.y > TRACK.y0 && n.y < TRACK.y1 && n.z < PLA
 
 /** Ce qui change avec le réglage « Vigilance » : 0 faible, 1 normale, 2 forte. */
 const SKILL = [
-  { react: 38, memory: 0.18, gauge: 0.6, wobble: 0.055, sight: 13, tempo: 0.82, lull: 1300 },
-  { react: 26, memory: 0.34, gauge: 0.95, wobble: 0.035, sight: 16, tempo: 0.92, lull: 960 },
-  { react: 16, memory: 0.52, gauge: 1.35, wobble: 0.02, sight: 20, tempo: 1, lull: 480 },
+  { react: 38, memory: 0.18, gauge: 0.6, wobble: 0.055, sight: 13, tempo: 0.82, lull: 1300, reflex: 0.2 },
+  { react: 26, memory: 0.34, gauge: 0.95, wobble: 0.035, sight: 16, tempo: 0.92, lull: 960, reflex: 0.5 },
+  // Un joueur vif : 180 ms de réaction, visée sûre, gestes enchaînés. Rien de plus que ce qu'il voit et entend.
+  { react: 11, memory: 0.62, gauge: 1.7, wobble: 0.008, sight: 22, tempo: 1, lull: 300, reflex: 1 },
 ] as const;
 
 const dirTo = (a: P3, b: P3): number => Math.atan2(b.y - a.y, b.x - a.x);
@@ -119,6 +120,8 @@ export class Brain {
   private calm = 0;
   private flee: P3 | null = null;
   private nextTool = 0;
+  /** Où j'ai vu chaque vigile pour la dernière fois. */
+  private readonly spotted = new Map<number, P3 & { tick: number }>();
 
   constructor(
     private readonly rng: Rng,
@@ -196,9 +199,9 @@ export class Brain {
         this.look(yaw, 0.2);
         if (fresh && o.body.k < 0 && d < GRAB_RANGE - 0.25 && Math.abs(o.body.z - b.z) < 1.2 && b.st === St.Free) return press(Key.Move | Key.Use, yaw);
         // Tirer pour ralentir : seulement de loin, et avec de la réserve.
-        if (fresh && o.body.k < 0 && d > 3.4 && d < SHOT_RANGE - 1 && b.charge >= SHOT_TICKS * 2 && b.cdMain === 0 && this.rng.chance(0.03)) return press(Key.Move | Key.Main, yaw, yaw + this.rng.range(-1, 1) * k.wobble, Math.atan2(o.body.z + 1 - ez, d));
+        if (fresh && o.body.k < 0 && d > 3.4 && d < SHOT_RANGE - 1 && b.charge >= SHOT_TICKS * (k.reflex > 0.9 ? 1 : 2) && b.cdMain === 0 && this.rng.chance(0.03 + 0.25 * k.reflex ** 3)) return press(Key.Move | Key.Main, yaw, yaw + this.rng.range(-1, 1) * k.wobble, Math.atan2(o.body.z + 1 - ez, d));
         // Redevenu objet sous nos yeux : on sait lequel.
-        if (fresh === false && o.body.k >= 0 && (this.gauge.get(o.slot) ?? 0) > 0.6 && d < 7) this.suspect = { slot: o.slot, thing: -1, x: o.body.x, y: o.body.y, z: o.body.z, since: w.tick }, (this.target = -1);
+        if (w.tick - this.seen.tick < 20 && o.body.k >= 0 && d < 9 && seesBody(w, b.x, b.y, ez, o.body.x, o.body.y, o.body.z, heightOf(o.body))) this.suspect = { slot: o.slot, thing: -1, x: o.body.x, y: o.body.y, z: o.body.z, since: w.tick }, (this.target = -1);
         const s = this.walker.go(w, a, this.seen);
         if (s) return press(Key.Move | (s.hop ? Key.Jump : 0), d < 3 && fresh && Math.abs(this.seen.z - b.z) < 0.4 ? yaw : s.dir, this.yaw);
         this.target = -1;
@@ -310,6 +313,7 @@ export class Brain {
       if (g.team !== Team.Guard) continue;
       const d = Math.hypot(g.body.x - b.x, g.body.y - b.y);
       if (d > 24 || Math.abs(g.body.z - b.z) > 5 || !seesBody(w, b.x, b.y, ez, g.body.x, g.body.y, g.body.z, 1.75)) continue;
+      this.spotted.set(g.slot, { x: g.body.x, y: g.body.y, z: g.body.z, tick: w.tick });
       if (d < near) (near = d), (guard = g);
       if (d < 19 && Math.abs(wrap(dirTo(g.body, b) - g.body.face)) < 1.05) watched = true;
     }
@@ -318,11 +322,13 @@ export class Brain {
     // 1. Découvert : courir, glisser, fumer, puis se refondre dans le décor.
     if (b.k < 0 && guard && near < 14 && (a.hunted > 0 || watched || near < 6) && w.phase === Phase.Play) {
       if (b.st === St.Search && near > 9 && w.loots[b.loot]!.work > 80) return press(Key.Use, b.face);
-      if (b.cd === 0 && (near > 7.5 || !watched)) {
+      const quick = this.skill.reflex ** 2;
+      // Au dernier moment aussi : devenir un objet oblige le vigile à tirer d'abord.
+      if (b.cd === 0 && (near > 7.5 || !watched || (near < 3.4 && this.rng.chance(quick * 0.25)))) {
         const s = this.disguise(w, a, 3.2);
         if (s) return s;
       }
-      if (b.cdMain === 0 && near < 6 && this.rng.chance(0.06)) return press(Key.Main | Key.Move, dirTo(guard.body, b));
+      if (b.cdMain === 0 && near < 6 && this.rng.chance(0.06 + 0.2 * quick)) return press(Key.Main | Key.Move, dirTo(guard.body, b));
       if (!this.flee || w.tick > this.until || Math.hypot(this.flee.x - b.x, this.flee.y - b.y) < 2) {
         this.flee = this.refuge(w, b, guard.body);
         this.until = w.tick + 150;
@@ -330,7 +336,7 @@ export class Brain {
       }
       const gx = guard.body;
       const s = this.walker.go(w, a, this.flee, (n) => (Math.hypot(w.nav.nodes[n]!.x - gx.x, w.nav.nodes[n]!.y - gx.y) < 5 ? 8 : 0));
-      const slide = near < 5 && b.cdSlide === 0 && this.rng.chance(0.05) ? Key.Duck : 0;
+      const slide = near < 5 && b.cdSlide === 0 && this.rng.chance(0.05 + 0.4 * quick) ? Key.Duck : 0;
       return s ? press(Key.Move | slide | (s.hop ? Key.Jump : 0), s.dir) : press(Key.Move, dirTo(guard.body, b));
     }
     this.flee = null;
@@ -353,7 +359,7 @@ export class Brain {
       // Au Casse, le fourgon est la seule issue, et l'objet qu'on porte se vend aussi.
       if (casse) this.exit = w.def.exits[0]!;
       else if (!this.exit || w.tick > this.until) {
-        const risk = (e: P3): number => Math.hypot(e.x - b.x, e.y - b.y) - Math.min(18, ...w.actors.filter((g) => g.team === Team.Guard).map((g) => Math.hypot(g.body.x - e.x, g.body.y - e.y))) * 1.2;
+        const risk = (e: P3): number => Math.hypot(e.x - b.x, e.y - b.y) - Math.min(18, ...this.recent(w.tick).map((g) => Math.hypot(g.x - e.x, g.y - e.y))) * 1.2;
         this.exit = [...w.def.exits].sort((p, q) => risk(p) - risk(q))[0]!;
         this.until = w.tick + 500;
       }
@@ -415,13 +421,17 @@ export class Brain {
       const s = this.disguise(w, a, 2.6);
       if (s) return s;
     }
-    const others = w.actors.filter((g) => g.team === Team.Guard && Math.hypot(g.body.x - b.x, g.body.y - b.y) < 16);
+    const others = this.recent(w.tick).filter((g) => Math.hypot(g.x - b.x, g.y - b.y) < 16);
     const s = this.walker.go(w, a, l, (n) => {
       const q = w.nav.nodes[n]!;
-      return others.some((g) => Math.hypot(q.x - g.body.x, q.y - g.body.y) < 5) ? 3 : 0;
+      return others.some((g) => Math.hypot(q.x - g.x, q.y - g.y) < 5) ? 3 : 0;
     });
     if (!s) return (this.until = 0), press(0, b.face);
     return press(Key.Move | (s.hop ? Key.Jump : 0), s.dir);
+  }
+
+  private recent(tick: number): (P3 & { tick: number })[] {
+    return [...this.spotted.values()].filter((g) => tick - g.tick < 420);
   }
 
   /** L'objet le plus proche, visé et copié ; null s'il n'y en a pas à portée. */

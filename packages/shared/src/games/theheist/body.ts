@@ -65,12 +65,16 @@ export interface Body {
   cdAlt: number;
   /** Vigile : charge du scanner, en ticks (trois tirs au plus). */
   charge: number;
+  /** Échauffement des changements d'objet, et appuis en attente (ticks). */
+  heat: number;
+  tapUse: number;
+  tapMain: number;
   prev: number;
   /** Vitrine fouillée (-1), et temps déjà passé dessus. */
   loot: number;
 }
 
-export const newBody = (): Body => ({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, face: 0, st: St.Free, t: 0, k: -1, pdir: 0, duck: 0, ground: 1, late: 0, early: 0, boost: 0, slow: 0, cd: 0, cdSlide: 0, cdMain: 0, cdAlt: 0, charge: SHOTS * SHOT_TICKS, prev: 0, loot: -1 });
+export const newBody = (): Body => ({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, face: 0, st: St.Free, t: 0, k: -1, pdir: 0, duck: 0, ground: 1, late: 0, early: 0, boost: 0, slow: 0, cd: 0, cdSlide: 0, cdMain: 0, cdAlt: 0, charge: SHOTS * SHOT_TICKS, heat: 0, tapUse: 0, tapMain: 0, prev: 0, loot: -1 });
 
 export const RADIUS = 0.32;
 export const TALL = 1.75;
@@ -84,8 +88,11 @@ const WALK = 2.3;
 const CROUCH = 1.8;
 const PROP_RUN = [0, 4.5, 3.9, 3.2] as const;
 const SLIDE_TICKS = 42;
-const SLIDE_CD = 70;
+/** Assez long pour que glisser sans arrêt ne batte jamais un vigile à la course. */
+const SLIDE_CD = 132;
 export const SWAP_CD = 40;
+/** Chaque changement d'objet échauffe : le premier est immédiat, les suivants se paient. Au mieux, un toutes les 2,5 s. */
+const SWAP_HEAT = 150;
 /** Démasqué : le temps avant de pouvoir redevenir un objet. */
 export const UNMASK_CD = 210;
 export const BOOST_TICKS = 150;
@@ -101,6 +108,10 @@ export const DECOY_CD = 1080;
 export const SCAN_CD = 840;
 export const GRAB_TICKS = 16;
 const GRAB_CD = 38;
+/** Bras tendu pour rien : on perd son élan. Sinon, enchaîner les prises ferait courir plus vite. */
+const GRAB_TIRED = 26;
+/** Une touche pressée un peu tôt compte encore : rien ne se perd entre deux gestes. */
+const GRACE = 8;
 
 export type BodyEvent = "jump" | "land" | "slide" | "swap" | "reveal" | "nope" | "shot" | "grab" | "scan" | "smoke" | "decoy" | "empty" | "search";
 
@@ -171,12 +182,17 @@ const clamp = (v: number, a: number, b: number): number => (v < a ? a : v > b ? 
 /** Peut-on se redresser ici ? */
 const standRoom = (b: Body, env: Env): boolean => env.space.ceilingAt(b.x, b.y, b.z, RADIUS) >= b.z + TALL - 0.02;
 
+const COUNTS = ["boost", "slow", "cd", "cdSlide", "cdMain", "cdAlt", "heat", "tapUse", "tapMain"] as const;
+
 export function stepBody(b: Body, i: Input, env: Env): void {
   const pressed = i.b & ~b.prev;
   b.prev = i.b;
-  for (const k of ["boost", "slow", "cd", "cdSlide", "cdMain", "cdAlt"] as const) if (b[k] > 0) b[k]--;
+  for (const k of COUNTS) if (b[k] > 0) b[k]--;
+  if (pressed & Key.Use) b.tapUse = GRACE;
+  if (pressed & Key.Main) b.tapMain = GRACE;
   if (env.team === Team.Guard && b.charge < SHOTS * SHOT_TICKS) b.charge++;
   if (b.t > 0 && --b.t === 0) {
+    if (b.st === St.Grab) b.slow = Math.max(b.slow, GRAB_TIRED);
     if (b.st === St.Slide || b.st === St.Stun || b.st === St.Grab) b.st = St.Free;
   }
   const busy = env.frozen || b.st === St.Stun || b.st === St.Caught;
@@ -234,8 +250,9 @@ export function stepBody(b: Body, i: Input, env: Env): void {
     b.st = St.Slide;
     b.t = SLIDE_TICKS;
     b.cdSlide = SLIDE_CD;
-    b.vx *= 7.6 / s;
-    b.vy *= 7.6 / s;
+    const push = env.bag ? 6.7 : 7.6;
+    b.vx *= push / s;
+    b.vy *= push / s;
     env.emit("slide", 0);
   }
 
@@ -333,10 +350,13 @@ function act(b: Body, i: Input, pressed: number, env: Env, thief: boolean): void
       if (!(i.b & Key.Use) || !l?.full || pressed & Key.Jump) (b.st = St.Free), (b.t = 0), (b.loot = -1);
       return;
     }
-    if (pressed & Key.Use && b.st === St.Free) {
-      const loot = b.k < 0 && b.ground ? nearLoot(b, env) : -1;
+    // Encore en recharge pour quelques ticks : l'appui reste en attente et partira dès que possible.
+    const loot = b.k < 0 && b.ground ? nearLoot(b, env) : -1;
+    const soon = loot < 0 && b.cd > 0 && b.cd < GRACE;
+    if (b.tapUse > 0 && !soon && (b.st === St.Free || b.st === St.Slide)) {
+      b.tapUse = 0;
       const n = aimedThing(b, i, env);
-      if (loot >= 0) {
+      if (loot >= 0 && b.st === St.Free) {
         b.st = St.Search;
         b.loot = loot;
         b.t = 0;
@@ -346,7 +366,10 @@ function act(b: Body, i: Input, pressed: number, env: Env, thief: boolean): void
         const t = env.things[n]!;
         b.k = t.k;
         b.pdir = t.dir;
-        b.cd = SWAP_CD;
+        // En pleine glissade aussi : on devient l'objet dans l'élan.
+        if (b.st === St.Slide) (b.st = St.Free), (b.t = 0);
+        b.cd = SWAP_CD + Math.round(b.heat * 0.7);
+        b.heat += SWAP_HEAT;
         b.duck = 0;
         if (env.carry) (b.x = t.x), (b.y = t.y), (b.z = t.z), (b.vx = b.vy = 0);
         env.emit("swap", n);
@@ -369,15 +392,15 @@ function act(b: Body, i: Input, pressed: number, env: Env, thief: boolean): void
     if (pressed & Key.Alt && b.cdAlt === 0) (b.cdAlt = DECOY_CD), env.emit("decoy", 0);
     return;
   }
-  if (b.st === St.Free && pressed & (Key.Main | Key.Use)) {
-    if (pressed & Key.Use || env.prey?.()) {
-      if (b.cdMain === 0) {
-        b.st = St.Grab;
-        b.t = GRAB_TICKS;
-        b.cdMain = GRAB_CD;
-        env.emit("grab", 0);
-      }
-    } else if (b.cdMain === 0) {
+  if (b.st === St.Free && b.cdMain === 0 && (b.tapUse > 0 || b.tapMain > 0)) {
+    const arm = b.tapUse > 0;
+    b.tapUse = b.tapMain = 0;
+    if (arm || env.prey?.()) {
+      b.st = St.Grab;
+      b.t = GRAB_TICKS;
+      b.cdMain = GRAB_CD;
+      env.emit("grab", 0);
+    } else {
       b.cdMain = SHOT_CD;
       env.emit(b.charge >= SHOT_TICKS ? "shot" : "empty", 0);
     }
