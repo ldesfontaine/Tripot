@@ -204,7 +204,7 @@ const ODDS: Record<string, Odds> = {
   "3:3": { lives: 12, thief: 4, guard: 12 },
 };
 /** Ce que le lieu coûte aux voleurs, en petite et en grande zone : distances, recoins, lampes. */
-const HARD: Record<MapId, [petite: number, grande: number]> = { rue: [-0.3, -0.5], casino: [0, 0.8], metro: [0.8, 0.6] };
+const HARD: Record<MapId, [petite: number, grande: number]> = { rue: [-0.3, -0.5], casino: [-0.2, 0.8], metro: [1, 0.1] };
 const odds = (w: World): Required<Odds> => {
   const n = [0, 0];
   for (const a of w.actors) if (!a.patrol && !a.gone) n[a.team]!++;
