@@ -330,7 +330,17 @@ export function train(): Solid[] {
 
 const made = new Map<MapId, { def: MapDef; nav: Nav | null }>();
 export const MAP_IDS: readonly MapId[] = ["rue", "casino", "metro"];
-export const mapDef = (id: MapId): MapDef => (id === "rue" ? rue() : id === "casino" ? casino() : metro());
+export function mapDef(id: MapId): MapDef {
+  const def = id === "rue" ? rue() : id === "casino" ? casino() : metro();
+  // Vitrines et comptoirs-caisses : 1,20 × 0,60 m, la largeur en travers de leur direction.
+  for (const l of def.loots) {
+    const along = Math.abs(Math.cos(l.dir)) > 0.5;
+    def.solids.push({ x: l.x, y: l.y, hw: along ? 0.3 : 0.6, hd: along ? 0.6 : 0.3, z0: l.z, z1: l.z + 1.1, look: "vitrine" });
+  }
+  return def;
+}
+/** Où se tenir pour vider une vitrine. */
+export const before = (l: Spot): Spot => ({ ...l, x: l.x + Math.cos(l.dir) * 0.85, y: l.y + Math.sin(l.dir) * 0.85 });
 
 /** La map et ses chemins, calculés une fois par processus. L'espace est propre à chaque partie (la rame y entre). */
 export function loadMap(id: MapId): { def: MapDef; space: Space; readonly nav: Nav } {

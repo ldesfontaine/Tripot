@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { MAP_IDS, MAX_ACTORS, PLATFORM, PROPS, Phase, St, TALL, TRACK, Team, Train, eyeOf, loadMap, propRadius, type ActorPose, type GameEvent, type MapDef, type Scene, type Space } from "@tripot/shared/theheist";
+import { MAP_IDS, MAX_ACTORS, PLATFORM, PROPS, Phase, St, TALL, TRACK, Team, Train, eyeOf, loadMap, propRadius, type ActorPose, type GameEvent, type MapDef, type Scene, type Space, type Spot } from "@tripot/shared/theheist";
 import { reportFrame, stopReporting } from "../../perf.js";
 import { FAST, qualityPref } from "../common/prefs.js";
 import { Pace, firstLevel, pixelRatio } from "../common/three/pace.js";
@@ -9,6 +9,7 @@ import { disposeBackdrop, loadBackdrop } from "./fonds.js";
 import { Effects, Spots } from "./fx.js";
 import { Objects, model, pose } from "./objects.js";
 import { People } from "./people.js";
+import { Trail } from "./trail.js";
 import { bakeLight, bakeSome, buildPlace, soft, type Place } from "./place.js";
 
 /*
@@ -62,6 +63,9 @@ export class Stage {
   private map: MapDef | null = null;
   private space: Space | null = null;
   private readonly spots = new Spots();
+  private readonly trail3d = new Trail();
+  /** Issues vers lesquelles guider, quand on porte du butin. */
+  guide: readonly Spot[] | null = null;
   private building = 0;
   private post: PostFx | null = null;
   private quality = 0;
@@ -107,7 +111,7 @@ export class Stage {
     this.mark = new THREE.Mesh(ring, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, depthWrite: false }));
     this.mark.visible = false;
     this.mark.renderOrder = 6;
-    this.scene.add(this.hemi, this.sun, this.sun.target, this.fx.group, this.spots.mesh, this.mark);
+    this.scene.add(this.hemi, this.sun, this.sun.target, this.fx.group, this.spots.mesh, this.trail3d.mesh, this.mark);
     this.scene.fog = new THREE.Fog(0, 10, 100);
     this.applyQuality();
     this.ro = new ResizeObserver(() => this.resize());
@@ -369,6 +373,7 @@ export class Stage {
       if (l) (l.full.visible = full), (l.empty.visible = !full);
     });
     this.trail(s, sec);
+    this.trail3d.frame(s.map.id, me, me.local ? this.guide : null, now, CALM.matches ? 0 : this.time);
     if (target) {
       const r = Math.max(PROPS[target.k]!.hw, PROPS[target.k]!.hd) + 0.16;
       this.mark.visible = true;
@@ -615,6 +620,7 @@ export class Stage {
     this.people?.dispose();
     this.fx.dispose();
     this.spots.dispose();
+    this.trail3d.dispose();
     this.scene.traverse((o) => o instanceof THREE.Mesh && o.geometry.dispose());
     this.mark.material.dispose();
     this.sun.shadow.map?.dispose();

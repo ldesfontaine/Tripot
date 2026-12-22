@@ -671,7 +671,7 @@ export class HeistClient {
       team,
       carry: g[10] === 1,
       bag,
-      loots: bag ? [] : def.loots.map((l, i) => ({ x: l.x, y: l.y, z: l.z, full: (g[8]! & (1 << i)) !== 0 })),
+      loots: bag ? [] : def.loots.map((l, i) => ({ x: l.x, y: l.y, z: l.z, dir: l.dir, full: (g[8]! & (1 << i)) !== 0 })),
       frozen: g[0]! >= Phase.Score || (g[0] === Phase.Brief && team === Team.Guard),
       prey: () => this.preyNear(),
       emit,

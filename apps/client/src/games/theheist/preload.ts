@@ -1,4 +1,4 @@
-import { MAP_IDS, PROPS, mapDef } from "@tripot/shared/theheist";
+import { MAP_IDS, PROPS, loadMap, mapDef } from "@tripot/shared/theheist";
 import { fetchModel } from "../common/models/glb.js";
 import { backdropModels } from "./fonds.js";
 import { lots } from "./furnish.js";
@@ -22,7 +22,11 @@ export async function preload(): Promise<void> {
   // Puis la lumière des lieux, dans les temps morts de la page.
   const idle = window.requestIdleCallback ?? ((f: () => void) => window.setTimeout(f, 60));
   const bake = (): void => {
-    if (!MAP_IDS.every((id) => bakeSome(id, 6))) idle(bake);
+    if (!MAP_IDS.every((id) => bakeSome(id, 6))) return void idle(bake);
+    // Les chemins au sol, un lieu à la fois.
+    const next = ways.shift();
+    if (next) (loadMap(next).nav, idle(bake));
   };
+  const ways = [...MAP_IDS];
   idle(bake);
 }

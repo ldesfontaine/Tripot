@@ -1,5 +1,5 @@
 import { GRAB_RANGE, Key, SHOT_TICKS, St, Team, eyeOf, heightOf, toTurn, type Input } from "./body.js";
-import { PLATFORM, TRACK } from "./maps.js";
+import { PLATFORM, TRACK, before } from "./maps.js";
 import { PROPS } from "./props.js";
 import type { Rng } from "./rng.js";
 import type { Thing } from "./space.js";
@@ -267,7 +267,7 @@ export class Brain {
 
   private patrol(w: World, a: Actor): void {
     // Surtout autour des vitrines encore pleines ; au Casse, partout où il y a des objets.
-    const full: P3[] = [...w.loots.filter((l) => l.full), ...(w.loots.some((l) => !l.full) ? w.def.exits : [])];
+    const full: P3[] = [...w.loots.filter((l) => l.full).map(before), ...(w.loots.some((l) => !l.full) ? w.def.exits : [])];
     const other = w.actors.find((o) => o !== a && o.team === Team.Guard);
     const list: P3[] = full.length && this.rng.chance(w.settings.mode === "casse" ? 0.45 : 0.72) ? full : w.things.filter((t) => t.k >= 0);
     let best: P3 | null = null;
@@ -397,14 +397,14 @@ export class Brain {
       this.until = w.tick + 1500;
     }
     if (this.loot < 0) return press(0, b.face);
-    const l = w.loots[this.loot]!;
+    const l = before(w.loots[this.loot]!);
     const d = Math.hypot(l.x - b.x, l.y - b.y);
     if (b.st === St.Search) return press(Key.Use, b.face);
     if (w.phase === Phase.Brief && w.phaseEnd - w.tick < BRIEF_TICKS * 0.4 && b.k < 0) {
       const s = this.disguise(w, a, 6);
       if (s) return s;
     }
-    if (d < 1.6 && Math.abs(l.z - b.z) < 1) {
+    if (d < 0.7 && Math.abs(l.z - b.z) < 1) {
       if (w.phase !== Phase.Play) return press(0, b.face);
       if (b.k >= 0) return this.calm > 25 ? press(Key.Drop, dirTo(b, l)) : press(0, b.face);
       return press(Key.Use, dirTo(b, l));

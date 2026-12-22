@@ -57,7 +57,8 @@ export function autopilot(): void {
     if (b.k >= 0) h.dressed = true;
     const l = by(s.map.loots.filter((_: any, n: number) => s.loots[n]))[0];
     if (!l) return idle;
-    if (l.d > 1.5) return to(`l${l.o.x}${l.o.y}`, l.o.x, l.o.y, l.o.z) ?? idle;
+    const f = { x: l.o.x + Math.cos(l.o.dir) * 0.85, y: l.o.y + Math.sin(l.o.dir) * 0.85 };
+    if (Math.hypot(f.x - b.x, f.y - b.y) > 0.6) return to(`l${f.x}${f.y}`, f.x, f.y, l.o.z) ?? idle;
     if (b.k >= 0) return out(t % 12 < 6 ? K.Drop : 0, b.face);
     return s.phase === 1 ? out(K.Use, Math.atan2(l.o.y - b.y, l.o.x - b.x)) : idle;
   });

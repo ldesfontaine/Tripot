@@ -164,12 +164,12 @@ const WRONG_STUN = 84;
 const SAFE_TICKS = 150;
 export const SHOT_RANGE = 10;
 /** Sacs à sortir pendant une manche de Chasse : la rue et la station ont plus d'issues à couvert que le casino. */
-export const BAGS: Record<MapId, number> = { rue: 7, casino: 5, metro: 7 };
+export const BAGS: Record<MapId, number> = { rue: 5, casino: 4, metro: 6 };
 /** Valeur d'un sac au Casse. */
 export const BAG = 10;
 /** Effectif d'une Chasse, robots compris. */
-/** Butin demandé au Casse selon le nombre de voleurs, pour 3 min 30 : ce que des robots rapportent deux fois sur trois. */
-const HAUL = [48, 50, 74, 94, 112, 130] as const;
+/** Butin demandé au Casse selon le nombre de voleurs, pour 3 min 30 : un peu moins que ce que rapportent des robots. */
+const HAUL = [38, 46, 68, 86, 104, 120] as const;
 export const SQUAD = { thieves: 4, guards: 2 } as const;
 const BOT_NAMES = ["Nox", "Ruz", "Kit", "Vic", "Zed", "Mara"];
 
@@ -656,7 +656,8 @@ function robbery(w: World): void {
         const n = b.loot;
         for (const o of w.actors) if (o.body.st === St.Search && o.body.loot === n) (o.body.st = St.Free), (o.body.loot = -1);
         a.bag = n;
-        a.points += 1;
+        // Au Casse, le score est le butin livré, rien d'autre.
+        if (w.settings.mode === "chasse") a.points += 1;
         w.alarms.push({ x: l.x, y: l.y, z: l.z, tick: w.tick });
         if (w.alarms.length > 6) w.alarms.shift();
         emit(w, "loot", a.slot, n, l);

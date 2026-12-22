@@ -114,7 +114,7 @@ export interface Env {
   /** Sac plein : on court moins vite. */
   bag: boolean;
   /** Vitrines encore pleines. */
-  loots: readonly { x: number; y: number; z: number; full: boolean }[];
+  loots: readonly { x: number; y: number; z: number; dir: number; full: boolean }[];
   /** Personne ne bouge (briefing d'un vigile, fin de manche). */
   frozen: boolean;
   /** Vigile : un voleur démasqué est-il à portée de bras ? Le clic attrape au lieu de tirer. */
@@ -154,13 +154,14 @@ export function aimedThing(b: Body, i: Input, env: Pick<Env, "space" | "things">
   return best;
 }
 
-/** Vitrine à portée de main. */
+/** Vitrine à portée de main, prise par devant ou de côté : jamais à travers le mur où elle s'adosse. */
 export function nearLoot(b: Body, env: Pick<Env, "loots">): number {
   let best = -1;
   let near = LOOT_REACH;
   env.loots.forEach((l, i) => {
     const d = Math.hypot(l.x - b.x, l.y - b.y);
-    if (l.full && Math.abs(l.z - b.z) < 1 && d < near) (near = d), (best = i);
+    const front = (b.x - l.x) * Math.cos(l.dir) + (b.y - l.y) * Math.sin(l.dir);
+    if (l.full && front > 0 && Math.abs(l.z - b.z) < 1 && d < near) (near = d), (best = i);
   });
   return best;
 }

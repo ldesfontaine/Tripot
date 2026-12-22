@@ -498,6 +498,7 @@ export function buildPlace(def: MapDef, space: Space, light: Light, furniture: T
       dress(spare, s, amb);
       continue;
     }
+    if (s.look === "vitrine") continue; // dessinée à part : pleine ou vide
     if (s.look === "vitre") {
       panes.box(s.x - s.hw, s.y - s.hd, s.x + s.hw, s.y + s.hd, s.z0, s.z1, { color: 0xffffff, pat: 0 });
       continue;
