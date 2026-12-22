@@ -39,6 +39,8 @@ const defaultDeps = (): LagDeps => ({
 /** File FIFO retardée : chaque élément sort au plus tôt à `now + délai`, jamais avant le précédent. */
 export class LagQueue {
   private lastRelease = 0;
+  /** Les minuteries arrondissent à la milliseconde et peuvent se doubler : chacune sort le plus ancien. */
+  private readonly waiting: (() => void)[] = [];
 
   constructor(
     public config: LagConfig,
@@ -61,6 +63,7 @@ export class LagQueue {
     const now = this.deps.now();
     const release = Math.max(this.lastRelease, now + this.nextDelay());
     this.lastRelease = release;
-    this.deps.setTimer(fn, release - now);
+    this.waiting.push(fn);
+    this.deps.setTimer(() => this.waiting.shift()!(), release - now);
   }
 }
