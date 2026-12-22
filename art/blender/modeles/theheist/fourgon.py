@@ -14,10 +14,10 @@ def construire(m):
     feu_ar = Peinture(0xE03B2E, lueur=1.6, usure=0)
     cligno = Peinture(0xF0A030, brille=0.5, usure=0.1)
 
-    # Quatre roues (rayon 0.34 -> posent à z = 0)
+    # Quatre roues (rayon 0.34 -> posent à z = 0 ; sorties à 0.807 pour dépasser franchement le flanc de caisse à 0.900)
     for y_roue in (-1.340, 1.320):
         for sx in (-1, 1):
-            with m.pose(at=(0.795 * sx, y_roue, 0.340), rot=(0, 90, 0)):
+            with m.pose(at=(0.807 * sx, y_roue, 0.340), rot=(0, 90, 0)):
                 m.cyl(0.340, 0.210, CAOUTCHOUC, at=(0, 0, -0.105), seg=14, b=0.032)
                 m.cyl(0.195, 0.224, ACIER, at=(0, 0, -0.112), seg=10, b=0)
                 m.cyl(0.080, 0.236, ACIER_SOMBRE, at=(0, 0, -0.118), seg=8, b=0)

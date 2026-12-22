@@ -15,13 +15,13 @@ def base(m, eclaire):
     bandeau = AMPOULE if eclaire else Peinture(0x6A6458, usure=0.15)
 
     m.boite(0.540, 1.140, 0.080, FONTE, at=(0, 0, 0.000), b=0, pied=True)
-    m.boite(0.580, 1.180, 0.565, noyer, at=(0, 0, 0.075), b=0.010, pied=True)
+    m.boite(0.560, 1.160, 0.565, noyer, at=(0, 0, 0.075), b=0.010, pied=True)
     for sx in (-1, 1):
         for y in (-0.285, 0.285):
-            m.boite(0.018, 0.480, 0.410, Peinture(0x573620, usure=0.35), at=(0.288 * sx, y, 0.355), b=0.005)
-            m.boite(0.012, 0.420, 0.350, noyer, at=(0.294 * sx, y, 0.355), b=0)
+            m.boite(0.022, 0.480, 0.410, Peinture(0x573620, usure=0.35), at=(0.280 * sx, y, 0.355), b=0.005)
+            m.boite(0.018, 0.410, 0.340, noyer, at=(0.292 * sx, y, 0.355), b=0)
             if sx < 0:
-                m.boite(0.016, 0.095, 0.018, laiton, at=(-0.298, y, 0.475), b=0)
+                m.boite(0.018, 0.095, 0.020, laiton, at=(-0.302, y, 0.475), b=0)
     m.boite(0.600, 1.200, 0.044, noyer, at=(0, 0, 0.638), b=0.010, pied=True)
     m.boite(0.540, 1.130, 0.022, velours, at=(0, 0, 0.680), b=0, pied=True)
 

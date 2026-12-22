@@ -1,4 +1,4 @@
-"""Grand vase décoratif de casino : socle noyer, panse en porcelaine bleu nuit et crème, anses laiton."""
+"""Grand vase décoratif de casino : socle noyer, panse lisse 20 segments en porcelaine bleu nuit et anses laiton."""
 
 from tripot.couleurs import BOIS_SOMBRE, CREME, LAITON
 from tripot.forme import Peinture
@@ -12,44 +12,42 @@ def construire(m):
     bandeau = CREME
     laiton = LAITON
 
-    # Socle bas en bois sombre (z = 0 à 0.085)
-    m.cyl(0.215, 0.045, BOIS_SOMBRE, at=(0, 0, 0.000), seg=12, b=0)
-    m.cyl(0.185, 0.042, BOIS_SOMBRE, at=(0, 0, 0.042), seg=12, b=0)
-    m.cyl(0.165, 0.018, laiton, at=(0, 0, 0.080), seg=12, b=0)
+    # Socle bas tourné en bois sombre (seg=20 multiple de 4 -> bien rond de près)
+    m.tour([(0, 0.000), (0.215, 0.000), (0.208, 0.052), (0.178, 0.090), (0, 0.095)], BOIS_SOMBRE, seg=20, lisse=60)
 
-    # Panse tournée balustre (rayon max 0.280 -> 0.56 × 0.56 exact ; seg=12 multiple de 4)
+    # Panse tournée balustre très lisse (seg=20, lisse=60 -> exact 0.56 × 0.56 × 0.90 avec le bandeau à 0.280)
     m.tour(
         [
-            (0, 0.095),
-            (0.155, 0.095),
-            (0.135, 0.160),
-            (0.210, 0.290),
-            (0.280, 0.470),
-            (0.260, 0.610),
-            (0.135, 0.720),
-            (0.145, 0.825),
-            (0.210, 0.885),
-            (0.182, 0.898),
-            (0.125, 0.835),
+            (0, 0.090),
+            (0.158, 0.092),
+            (0.136, 0.165),
+            (0.215, 0.305),
+            (0.270, 0.475),
+            (0.252, 0.615),
+            (0.136, 0.725),
+            (0.146, 0.825),
+            (0.212, 0.892),
+            (0.184, 0.900),
+            (0.128, 0.835),
             (0, 0.810),
         ],
         porcelaine,
-        seg=12,
+        seg=20,
+        lisse=60,
     )
 
-    # Bandeau décoratif crème cerclé de deux filets laiton autour de la panse
-    m.tour([(0.278, 0.435), (0.282, 0.495), (0.274, 0.550)], bandeau, seg=12)
-    m.cyl(0.278, 0.016, laiton, at=(0, 0, 0.422), seg=12, b=0)
-    m.cyl(0.274, 0.016, laiton, at=(0, 0, 0.548), seg=12, b=0)
-    m.cyl(0.148, 0.020, laiton, at=(0, 0, 0.715), seg=12, b=0)
-    m.tore(0.196, 0.014, laiton, at=(0, 0, 0.886), seg=12, rond=4)
+    # Bandeau crème en relief franc (+1.0 cm sur la panse, atteint 0.280 exact -> 0.56 × 0.56) et liserés laiton
+    m.tour([(0.276, 0.435), (0.280, 0.495), (0.272, 0.550)], bandeau, seg=20, lisse=60)
+    m.tour([(0.274, 0.422), (0.277, 0.436)], laiton, seg=20, lisse=60)
+    m.tour([(0.273, 0.549), (0.268, 0.564)], laiton, seg=20, lisse=60)
+    m.tour([(0.206, 0.880), (0.218, 0.894), (0.186, 0.900)], laiton, seg=20, lisse=60)
 
     # Deux anses galbées en laiton de part et d'autre du col
     for sy in (-1, 1):
         m.tube(
-            [(0, 0.145 * sy, 0.815), (0, 0.245 * sy, 0.775), (0, 0.262 * sy, 0.650), (0, 0.220 * sy, 0.560)],
+            [(0, 0.142 * sy, 0.815), (0, 0.242 * sy, 0.775), (0, 0.258 * sy, 0.650), (0, 0.215 * sy, 0.560)],
             0.015,
             laiton,
             pas=4,
-            rond=5,
+            rond=6,
         )

@@ -22,10 +22,10 @@ def construire(m):
             m.boite(0.038, 0.500, 0.054, cadre, at=(0, 0, -0.335), b=0.006)
             m.boite(0.020, 0.495, 0.735, ardoise, at=(0, 0, 0.056), b=0)
             m.boite(0.034, 0.470, 0.022, bord, at=(0.018 * s, 0, -0.305), b=0)
-            # Titre et 3 lignes de menu à la craie
-            m.boite(0.006, 0.340, 0.034, craie, at=(0.012 * s, 0, 0.300), b=0)
+            # Titre et 3 lignes de menu à la craie (nettement en relief devant l'ardoise)
+            m.boite(0.010, 0.340, 0.034, craie, at=(0.015 * s, 0, 0.300), b=0)
             for k, w in enumerate((0.36, 0.28, 0.32)):
-                m.boite(0.006, w, 0.016, CREME, at=(0.012 * s, -0.02 * (k % 2), 0.155 - k * 0.115), b=0)
+                m.boite(0.010, w, 0.016, CREME, at=(0.015 * s, -0.02 * (k % 2), 0.155 - k * 0.115), b=0)
 
     # Patins caoutchouc au sol (x = ±0.228 ± 0.022 = ±0.250 -> 0.50 exact ; y = ±0.271 ± 0.029 = ±0.300 -> 0.60 exact)
     for sx in (1, -1):

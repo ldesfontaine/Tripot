@@ -47,5 +47,10 @@ def construire(m):
         for z_col in (0.340, 0.780):
             m.boite(0.068, 0.052, 0.030, FONTE, at=(-0.060, 0.474 * sy, z_col), b=0)
 
-    # Nervure de rigidité à l'arrière (-X, atteint -0.300)
-    m.boite(0.014, 0.840, 0.060, tole_sombre, at=(-0.293, 0, 0.630), b=0)
+    # Dos technique habillé : plaque de maintenance boulonnée, ouïes d'aération et passe-câble (-X, atteint -0.305)
+    m.boite(0.016, 0.780, 0.880, tole_sombre, at=(-0.292, 0, 0.630), b=0)
+    for z_v in (0.910, 0.945, 0.980):
+        m.boite(0.014, 0.520, 0.016, FONTE, at=(-0.298, 0, z_v), b=0)
+    for sy in (-1, 1):
+        m.boite(0.014, 0.036, 0.880, ACIER_SOMBRE, at=(-0.298, 0.375 * sy, 0.630), b=0)
+    m.cyl(0.042, 0.022, FONTE, at=(-0.285, -0.220, 0.280), rot=(0, -90, 0), seg=8, b=0)
