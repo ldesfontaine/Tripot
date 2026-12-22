@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { REGIONS, TILES } from "@tripot/shared";
-import { ease } from "../../common/three/ease.js";
+import { ease, lerp, span } from "../../common/three/ease.js";
 import { assemble, paint, rod } from "../../common/three/shapes.js";
 import { canvasTexture, makeCanvas } from "../../common/three/textures.js";
 import { buildingGeometries, gardenGeometry, pontoonGeometry } from "./buildings.js";
@@ -37,15 +37,25 @@ interface TileState {
   bump: number;
   lift: number;
   glow: number;
-  ring: number;
+  /** Prise de possession, de 0 (rien n'est encore posé) à 1 (anneau, médaille et drapeau en place). */
+  claim: number;
+  /** Panneau de gage planté, de 0 à 1. */
+  board: number;
 }
+
+/** Rang de chaque marque dans le lot d'une case : médaille, signe, quatre points, drapeau. */
+const MEDAL = 0;
+const SIGN = 1;
+const PIP = 2;
+const FLAG = 6;
+const MARKS = 7;
 
 const HIDDEN = new THREE.Matrix4().makeScale(0, 0, 0);
 
 export class TileSet {
   readonly group = new THREE.Group();
   readonly lots = SPOTS.map((s, i) => ({ x: s.x + lotOffset(i).x, z: s.y + lotOffset(i).z }));
-  private readonly states: TileState[] = SPOTS.map(() => ({ owner: null, pledged: false, level: 0, bump: 0, lift: 0, glow: 0, ring: 1 }));
+  private readonly states: TileState[] = SPOTS.map(() => ({ owner: null, pledged: false, level: 0, bump: 0, lift: 0, glow: 0, claim: 1, board: 1 }));
   private readonly rest = new Float32Array(SPOTS.length).fill(SET);
   private readonly pebbles: THREE.BatchedMesh;
   private readonly collars: THREE.BatchedMesh;
@@ -53,12 +63,14 @@ export class TileSet {
   private readonly levels: number[];
   private readonly built = new Map<number, number>();
   private readonly places = new Map<number, { place: Place; part: number }>();
-  private readonly medals: THREE.InstancedMesh;
-  private readonly signs: THREE.InstancedMesh[];
-  private readonly pips: THREE.InstancedMesh;
-  private readonly flags: THREE.InstancedMesh;
+  /** Toutes les marques de propriété, en un seul lot. */
+  private readonly marks: THREE.BatchedMesh;
+  private readonly signs: number[];
   private readonly boards: THREE.InstancedMesh;
   private readonly o = new THREE.Object3D();
+  private readonly part = new THREE.Object3D();
+  /** Vrai quand un objet posé a changé de place : son ombre est à refaire. */
+  touched = false;
   private readonly c = new THREE.Color();
 
   constructor(anisotropy: number) {
@@ -69,6 +81,8 @@ export class TileSet {
       const ids = geos.map((g) => m.addGeometry(g));
       for (const g of geos) g.dispose();
       m.sortObjects = false;
+      // Le plateau est presque toujours entier à l'écran : trier case par case coûterait plus que ça ne rapporte.
+      m.perObjectFrustumCulled = false;
       m.frustumCulled = false;
       m.castShadow = m.receiveShadow = true;
       this.group.add(m);
@@ -108,7 +122,7 @@ export class TileSet {
     // Parcelles : jardin à terre, ponton sur le lagon.
     const lands = TILES.filter((t) => t.kind === "land").map((t) => t.i);
     for (const [geo, list] of [[gardenGeometry(), lands.filter((i) => TILES[i]!.region !== LAGOON)], [pontoonGeometry(), lands.filter((i) => TILES[i]!.region === LAGOON)]] as const) {
-      const m = this.instances(geo, list.length, painted);
+      const m = this.instances(geo, painted.clone(), list.length);
       list.forEach((i, k) => {
         const { x, z } = this.lots[i]!;
         m.setMatrixAt(k, new THREE.Matrix4().makeTranslation(x, 0, z));
@@ -116,17 +130,18 @@ export class TileSet {
       });
     }
 
-    const enamel = new THREE.MeshStandardMaterial({ roughness: 0.45 });
-    this.medals = this.instances(rod(0.165, 0.035, 20), n, enamel);
-    const ink = new THREE.MeshStandardMaterial({ color: 0x2a1b2c, roughness: 0.7 });
-    this.signs = EMBLEMS.map(({ points }) => {
-      const g = new THREE.ShapeGeometry(new THREE.Shape(points.map(([x, y]) => new THREE.Vector2(x * 0.105, -y * 0.105))));
-      return this.instances(g.rotateX(-Math.PI / 2).translate(0, 0.0185, 0), n, ink);
-    });
-    this.pips = this.instances(rod(0.05, 0.05, 9, 0.034), n * 4, new THREE.MeshStandardMaterial({ color: 0xfffaf0, roughness: 0.4 }));
-    this.flags = this.instances(assemble([paint(rod(0.011, 0.5, 6), 0x4a2f27, [0, 0.25, 0]), paint(crate(0.22, 0.14, 0.012), 0xffffff, [0.115, 0.42, 0])]), n, painted);
-    this.boards = this.instances(crate(0.66, 0.24, 0.03), n, boardMaterials());
-    for (const m of [this.medals, ...this.signs, this.pips, this.flags, this.boards]) for (let k = 0; k < m.count; k++) m.setMatrixAt(k, HIDDEN);
+    const plain = (g: THREE.BufferGeometry, color: number) => paint(g, color);
+    const emblems = EMBLEMS.map(({ points }) => plain(new THREE.ShapeGeometry(new THREE.Shape(points.map(([x, y]) => new THREE.Vector2(x * 0.105, -y * 0.105)))).rotateX(-Math.PI / 2).translate(0, 0.0185, 0), 0x2a1b2c));
+    const [marks, kinds] = batch(
+      [plain(rod(0.165, 0.035, 20), 0xffffff), plain(rod(0.05, 0.05, 9, 0.034), 0xfffaf0), assemble([paint(rod(0.011, 0.5, 6), 0x4a2f27, [0, 0.25, 0]), paint(crate(0.22, 0.14, 0.012), 0xffffff, [0.115, 0.42, 0])]), ...emblems],
+      n * MARKS,
+      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.48 }),
+    );
+    this.marks = marks;
+    this.signs = kinds.slice(3);
+    for (let i = 0; i < n; i++)
+      for (let k = 0; k < MARKS; k++) marks.setVisibleAt(marks.addInstance(kinds[k === MEDAL ? 0 : k === FLAG ? 2 : k === SIGN ? 3 : 1]!), false);
+    this.boards = this.instances(...board(), n);
     for (let i = 0; i < n; i++) this.refresh(i);
   }
 
@@ -135,7 +150,7 @@ export class TileSet {
     for (const m of this.group.children as THREE.Mesh[]) m.castShadow = !low || m === this.works;
   }
 
-  private instances(geo: THREE.BufferGeometry, count: number, material: THREE.Material | THREE.Material[]): THREE.InstancedMesh {
+  private instances(geo: THREE.BufferGeometry, material: THREE.Material, count: number): THREE.InstancedMesh {
     const m = new THREE.InstancedMesh(geo, material, count);
     m.frustumCulled = false;
     m.castShadow = m.receiveShadow = true;
@@ -157,8 +172,22 @@ export class TileSet {
     return this.rest[i]! + PEBBLE.top;
   }
 
+  /** Le lot des bâtiments et des petits lieux : ses ombres ne bougent que pendant un chantier. */
+  get buildings(): THREE.Object3D {
+    return this.works;
+  }
+
+  /** Centre de la parcelle, au sol. */
+  lotAt(i: number, to: THREE.Vector3): THREE.Vector3 {
+    return to.set(this.lots[i]!.x, GROUND + 0.012, this.lots[i]!.z);
+  }
+
   ownerOf(i: number): Owner | null {
     return this.states[i]!.owner;
+  }
+
+  pledged(i: number): boolean {
+    return this.states[i]!.pledged;
   }
 
   levelOf(i: number): number {
@@ -181,27 +210,39 @@ export class TileSet {
     this.pebbles.setMatrixAt(i, at(s.x, y, s.y));
     this.pebbles.setColorAt(i, this.c.set(t.pledged ? 0x9a8c9c : 0xffffff).multiplyScalar(1 + t.glow));
     this.collars.setVisibleAt(i, !!t.owner);
+    const c = t.claim;
     if (t.owner) {
-      // Même enfoncée, une dalle en gage garde l'anneau de son propriétaire.
-      at(s.x, Math.max(y + 0.075, GROUND + 0.02), s.y);
-      o.scale.set(t.ring, 1, t.ring);
+      // Même enfoncée, une dalle en gage garde l'anneau de son propriétaire. À la prise, il descend et se pose.
+      const drop = 1 - ease.drop(span(c, 0, 0.62));
+      at(s.x, Math.max(y + 0.075, GROUND + 0.02) + drop * 0.95, s.y);
+      const wide = 1 + drop * 0.16;
+      o.scale.set(wide, 1, wide);
       o.updateMatrix();
       this.collars.setMatrixAt(i, o.matrix);
       this.collars.setColorAt(i, this.c.set(t.owner.color));
     }
-    const medal = t.owner ? at(s.x - 0.42, y + PEBBLE.top + 0.045, s.y - 0.33, 1, 0.3) : HIDDEN;
-    this.medals.setMatrixAt(i, medal);
-    if (t.owner) this.medals.setColorAt(i, this.c.set(t.owner.color));
-    this.signs.forEach((m, k) => m.setMatrixAt(i, t.owner && t.owner.sign % this.signs.length === k ? medal : HIDDEN));
-    for (let k = 0; k < 4; k++) this.pips.setMatrixAt(i * 4 + k, k < t.level ? at(s.x - 0.17 + k * 0.115, y + PEBBLE.top + 0.012, s.y - 0.37) : HIDDEN);
+    const { marks } = this;
+    const show = (k: number, m: THREE.Matrix4 | null, color?: number) => {
+      const id = i * MARKS + k;
+      marks.setVisibleAt(id, !!m);
+      if (!m) return;
+      marks.setMatrixAt(id, m);
+      if (color !== undefined) marks.setColorAt(id, this.c.set(color));
+    };
+    // La médaille se pose en tournant une fois sur elle-même, juste après l'anneau.
+    const m = span(c, 0.4, 0.85);
+    const medal = t.owner && m > 0 ? at(s.x - 0.42, y + PEBBLE.top + 0.045 + Math.sin(m * Math.PI) * 0.3, s.y - 0.33, 0.4 + 0.6 * ease.outBack(m), 0.3 + (1 - ease.out(m)) * Math.PI * 2) : null;
+    show(MEDAL, medal, t.owner?.color);
+    if (t.owner) marks.setGeometryIdAt(i * MARKS + SIGN, this.signs[t.owner.sign % this.signs.length]!);
+    show(SIGN, medal);
+    for (let k = 0; k < 4; k++) show(PIP + k, k < t.level ? at(s.x - 0.17 + k * 0.115, y + PEBBLE.top + 0.012, s.y - 0.37) : null);
     const lot = this.lots[i]!;
-    this.flags.setMatrixAt(i, t.owner ? at(lot.x - 0.27, GROUND, lot.z - 0.2) : HIDDEN);
-    if (t.owner) this.flags.setColorAt(i, this.c.set(t.owner.color));
-    this.boards.setMatrixAt(i, t.pledged ? at(lot.x + 0.02, GROUND + 0.17, lot.z + 0.16, 1, -0.5) : HIDDEN);
-    for (const m of [this.medals, ...this.signs, this.pips, this.flags, this.boards]) {
-      m.instanceMatrix.needsUpdate = true;
-      if (m.instanceColor) m.instanceColor.needsUpdate = true;
-    }
+    // Le drapeau sort de terre et dépasse un peu avant de se caler.
+    const f = ease.outBack(span(c, 0.5, 1));
+    show(FLAG, t.owner && c > 0.5 ? at(lot.x - 0.27, GROUND - (1 - f) * 0.5, lot.z - 0.2) : null, t.owner?.color);
+    const b = t.pledged ? t.board : 0;
+    this.boards.setMatrixAt(i, b > 0 ? at(lot.x + 0.02, GROUND + 0.17 + (1 - ease.drop(b)) * 0.7, lot.z + 0.16, Math.min(1, b * 5), -0.5) : HIDDEN);
+    this.boards.instanceMatrix.needsUpdate = true;
   }
 
   /** Renvoie vrai si le gage a changé : la dalle doit alors descendre ou remonter. */
@@ -211,14 +252,25 @@ export class TileSet {
     if (!moved && t.owner?.color === owner?.color && t.owner?.sign === owner?.sign) return false;
     t.owner = owner;
     t.pledged = pledged;
+    t.claim = t.board = 1;
+    this.touched = true;
     this.refresh(i);
     return moved;
+  }
+
+  /** Avancée de la prise de possession (ou, à rebours, de la perte), k de 0 à 1. */
+  claim(i: number, k: number): void {
+    this.states[i]!.claim = k;
+    this.touched = true;
+    this.refresh(i);
   }
 
   /** Descente (ou remontée) d'un bien mis en gage, k de 0 à 1. */
   sink(i: number, k: number): void {
     const [from, to] = this.states[i]!.pledged ? [SET, SUNK] : [SUNK, SET];
-    this.rest[i] = from + (to - from) * ease.inOut(k);
+    this.rest[i] = lerp(from, to, ease.inOutSine(span(k, 0, 0.7)));
+    this.states[i]!.board = span(k, 0.3, 1);
+    this.touched = true;
     this.refresh(i);
   }
 
@@ -227,31 +279,36 @@ export class TileSet {
     const id = this.built.get(i);
     if (id === undefined || t.level === level) return;
     t.level = level;
+    this.touched = true;
     this.works.setVisibleAt(id, level > 0);
     if (level > 0) this.works.setGeometryIdAt(id, this.levels[level]!);
     this.shape(i, 1, 1, 0);
     this.refresh(i);
   }
 
-  /** Déforme le bâtiment pendant un chantier. */
-  shape(i: number, wide: number, tall: number, turn: number): void {
+  /** Déforme le bâtiment pendant un chantier ; `up` : hauteur au-dessus de sa parcelle. */
+  shape(i: number, wide: number, tall: number, turn: number, up = 0): void {
     const id = this.built.get(i);
-    if (id !== undefined) this.works.setMatrixAt(id, this.lotMatrix(i, BUILT * wide, BUILT * Math.max(0.02, tall), turn));
+    if (id === undefined) return;
+    const m = this.lotMatrix(i, BUILT * wide, BUILT * Math.max(0.02, tall), turn);
+    m.elements[13]! += up;
+    this.works.setMatrixAt(id, m);
   }
 
-  /** Soubresaut d'une dalle, et ouverture de l'anneau du propriétaire. */
-  bump(i: number, dy: number, ring = 1): void {
-    Object.assign(this.states[i]!, { bump: dy, ring });
+  /** Soubresaut d'une dalle. */
+  bump(i: number, dy: number): void {
+    this.states[i]!.bump = dy;
     this.refresh(i);
   }
 
-  /** Lueur du survol et de la sélection : glisse vers son but. */
-  warm(i: number, goal: number, f: number): void {
+  /** Lueur du survol et de la sélection : glisse vers son but. Rend vrai tant qu'elle n'y est pas. */
+  warm(i: number, goal: number, f: number): boolean {
     const t = this.states[i]!;
-    if (Math.abs(goal - t.glow) < 0.002) return;
+    if (Math.abs(goal - t.glow) < 0.002) return false;
     t.glow += (goal - t.glow) * f;
     t.lift = t.glow * 0.3;
     this.refresh(i);
+    return true;
   }
 
   hasPlace(i: number): boolean {
@@ -262,27 +319,32 @@ export class TileSet {
   pose(i: number, k: number): void {
     const p = this.places.get(i);
     if (!p) return;
-    const part = new THREE.Object3D();
+    const { part } = this;
+    part.position.setScalar(0);
+    part.rotation.set(0, 0, 0);
+    part.scale.setScalar(1);
     p.place.pose(part, k >= 1 ? 0 : k);
     part.updateMatrix();
     this.works.setMatrixAt(p.part, part.matrix.premultiply(this.lotMatrix(i)));
   }
 }
 
-/** Panneau « En gage » : planche claire, lettres rouges, planté sur la parcelle. */
-function boardMaterials(): THREE.Material[] {
+/** Panneau « En gage » : planche claire, lettres rouges, planté sur la parcelle. La tranche prend le rouge du bord. */
+function board(): [THREE.BufferGeometry, THREE.Material] {
   const [c, g] = makeCanvas(330, 120);
-  g.fillStyle = "#fbf1de";
+  g.fillStyle = "#9b2f3e";
   g.fillRect(0, 0, 330, 120);
-  g.strokeStyle = "#9b2f3e";
-  g.lineWidth = 9;
-  g.strokeRect(8, 8, 314, 104);
+  g.fillStyle = "#fbf1de";
+  g.fillRect(12, 12, 306, 96);
   g.fillStyle = "#9b2f3e";
   g.textAlign = "center";
   g.textBaseline = "middle";
   g.font = "800 70px 'Bricolage Grotesque Variable', sans-serif";
   g.fillText("En gage", 165, 64, 296);
-  const edge = new THREE.MeshStandardMaterial({ color: 0x9b2f3e, roughness: 0.7 });
-  const face = new THREE.MeshStandardMaterial({ map: canvasTexture(c), roughness: 0.7 });
-  return [edge, edge, edge, edge, face, edge];
+  const geo = crate(0.66, 0.24, 0.03);
+  const uv = geo.attributes.uv as THREE.BufferAttribute;
+  const normal = geo.attributes.normal as THREE.BufferAttribute;
+  for (let i = 0; i < uv.count; i++) if (normal.getZ(i) < 0.9) uv.setXY(i, 0.01, 0.03);
+  geo.clearGroups();
+  return [geo, new THREE.MeshStandardMaterial({ map: canvasTexture(c), roughness: 0.7 })];
 }

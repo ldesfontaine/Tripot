@@ -209,7 +209,6 @@ export function makeIsland(anisotropy: number): Island {
     ]),
     new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 }),
   );
-  boat.castShadow = true;
   boat.scale.setScalar(1.5);
   group.add(boat);
 

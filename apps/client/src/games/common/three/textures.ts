@@ -56,8 +56,18 @@ export function makeCanvas(w: number, h: number): [HTMLCanvasElement, CanvasRend
   return [c, c.getContext("2d")!];
 }
 
-export function canvasTexture(c: HTMLCanvasElement, color = true): THREE.CanvasTexture {
+/**
+ * Texture tirée d'un dessin. Une fois sur la carte graphique, la copie en mémoire est rendue (`keep` : la
+ * garder, si le dessin doit encore changer) : un plateau en portait une soixantaine de mégaoctets.
+ */
+export function canvasTexture(c: HTMLCanvasElement, color = true, keep = false): THREE.CanvasTexture {
   const t = new THREE.CanvasTexture(c);
+  t.userData.size = c.width * c.height;
+  if (!keep)
+    t.onUpdate = () => {
+      c.width = c.height = 0;
+      t.onUpdate = null;
+    };
   if (color) t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }

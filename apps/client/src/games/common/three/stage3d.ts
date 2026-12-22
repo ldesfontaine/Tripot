@@ -1,10 +1,14 @@
 import * as THREE from "three";
-import { reportFrame, stopReporting } from "../../../perf.js";
-import { FAST, cameraPref, qualityPref } from "../prefs.js";
+import { reportFrame, stopReporting, type FrameCost } from "../../../perf.js";
+import { FAST, cameraPref, gentle, qualityPref } from "../prefs.js";
 import { Pace, firstLevel, pixelRatio } from "./pace.js";
+import { CARD } from "./decks.js";
 import { CameraRig, type Insets, type Shot } from "./camera-rig.js";
+import { smoothstep } from "./ease.js";
 import { PostFx } from "./postfx.js";
+import { ShadowCache } from "./shadows.js";
 import { lightStudio, type Studio } from "./studio.js";
+import { Tweens } from "./tweens.js";
 
 /*
  * Scène 3D commune aux jeux de plateau : rendu, éclairage, caméra, animations, souris, qualité.
@@ -12,33 +16,30 @@ import { lightStudio, type Studio } from "./studio.js";
  * visuel : l'état vient du serveur.
  *
  * Tenue dans la durée : un plateau crée ses objets à l'ouverture et les réutilise ; destroy() libère
- * géométries, matériaux, textures, cibles de rendu et contexte WebGL. Scène immobile : le rendu
- * ralentit, puis s'arrête ; onglet caché : il s'arrête, et les animations se terminent d'un coup.
+ * géométries, matériaux, textures, cibles de rendu et contexte WebGL. Plus rien ne bouge : la vie du
+ * décor s'apaise, puis la boucle s'arrête ; onglet caché : pareil, et les animations se terminent d'un coup.
  */
-
-interface Tween {
-  t: number;
-  dur: number;
-  step: (k: number) => void;
-  done: () => void;
-}
 
 /**
  * Du plus beau au plus léger. Le dernier vise un laptop à puce graphique intégrée : pixels plafonnés,
  * pas de post-traitement, vernis éteints, et le plateau s'allège de lui-même (`detail`).
  */
 const LEVELS = [
-  { name: "haute", post: true, ratio: 1.75, pixels: 9_000_000, shadow: 2048, rest: 60_000 },
-  { name: "moyenne", post: true, ratio: 1, pixels: 2_100_000, shadow: 1024, rest: 60_000 },
-  { name: "basse", post: false, ratio: 1, pixels: 1_300_000, shadow: 1024, rest: 6_000 },
+  { name: "haute", post: true, ratio: 1.75, pixels: 9_000_000, shadow: 2048, rest: 20_000 },
+  { name: "moyenne", post: true, ratio: 1, pixels: 2_100_000, shadow: 1024, rest: 10_000 },
+  { name: "basse", post: false, ratio: 1, pixels: 1_300_000, shadow: 1024, rest: 3_000 },
 ] as const;
 const LOWEST = LEVELS.length - 1;
 const LEVEL_OF = { auto: 0, haute: 0, moyenne: 1, basse: 2 } as const;
 /** Cran trouvé en automatique, gardé d'une partie à l'autre sur cette machine. */
 const AUTO_KEY = "tripot.3d.cran";
-/** Scène immobile depuis CALM_AFTER ms : une image toutes les CALM_FRAME ms suffit ; après `rest`, plus aucune. */
-const CALM_AFTER = 1500;
-const CALM_FRAME = 1000 / 24;
+/** Plus d'action depuis CALM_AFTER ms : une image toutes les CALM_FRAME ms suffit au décor, qui s'éteint après `rest`. */
+const CALM_AFTER = 1200;
+const CALM_FRAME = 1000 / 30;
+/** Un plateau sans décor vivant s'arrête presque aussitôt. */
+const STILL_REST = 900;
+/** Temps que met le décor à s'apaiser avant l'arrêt. */
+const LULL = 2500;
 /** Plus long trou rattrapé d'un coup : les animations suivent l'horloge, même à quatre images par seconde. */
 const LONGEST_STEP = 250;
 /** Un changement de cran attend un moment calme, mais pas indéfiniment si l'image rame. */
@@ -46,6 +47,8 @@ const HOLD_MS = 4000;
 /** Le temps laissé à la compilation du cran suivant. */
 const COMPILE_MS = 800;
 const FADE_MS = 450;
+/** Largeur de la carte lisible (voir .card-face). */
+const CARD_PX = 370;
 const FAST_FRAME = 500;
 
 export interface StageView {
@@ -54,6 +57,8 @@ export interface StageView {
   corners: THREE.Vector3[];
   /** Demi-largeur de la zone ombrée. */
   radius: number;
+  /** Le décor vit de lui-même (eau, flamme) : il s'apaise lentement au lieu de s'arrêter net. */
+  alive: boolean;
 }
 
 export abstract class Stage3D {
@@ -68,7 +73,12 @@ export abstract class Stage3D {
   private readonly ro: ResizeObserver;
   private post: PostFx | null = null;
   private quality = 0;
-  private tweens: Tween[] = [];
+  private readonly tweens = new Tweens();
+  private readonly shadows: ShadowCache;
+  private looping = false;
+  /** Vie du décor, de 1 (il bouge) à 0 (figé), et son horloge, qui ralentit avec elle. */
+  private life = 1;
+  private clock = 0;
   private last = performance.now();
   private activeAt = performance.now();
   /** Régulateur du mode automatique ; null si le joueur a choisi un cran. */
@@ -78,9 +88,8 @@ export abstract class Stage3D {
   private drag: { x: number; y: number; moved: boolean } | null = null;
   private hovered = -1;
   private insets: Insets = { left: 0, right: 0, top: 0, bottom: 0 };
-  private frames = 0;
-  /** Vitesse des animations. */
-  speed = 1;
+  /** Mise au point imposée (une carte tenue devant l'objectif) ; null : le point visé. */
+  protected focus: number | null = null;
   onZoneClick: (zone: number) => void = () => {};
   onZoneHover: (zone: number | null, x: number, y: number) => void = () => {};
 
@@ -91,12 +100,13 @@ export abstract class Stage3D {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
     this.renderer.info.autoReset = false;
     this.renderer.shadowMap.enabled = !FAST;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.shadowMap.autoUpdate = false;
     this.renderer.toneMapping = THREE.NeutralToneMapping;
     host.appendChild(this.renderer.domElement);
     this.studio = lightStudio(this.renderer, this.scene, { radius: framing.radius, shadowSize: LEVELS[0].shadow, reflections: !FAST });
     this.scene.add(this.fx);
+    this.shadows = new ShadowCache(this.renderer, this.scene, this.studio.key);
     this.rig = new CameraRig(this.camera, { ...framing.shot, dist: 24 });
     this.applyQuality();
 
@@ -106,7 +116,7 @@ export abstract class Stage3D {
       el.setPointerCapture(e.pointerId);
     });
     el.addEventListener("pointermove", (e) => {
-      if (this.resting) this.wake();
+      if (framing.alive && !this.looping) this.wake();
       this.onMove(e);
     });
     el.addEventListener("pointerup", (e) => {
@@ -136,6 +146,13 @@ export abstract class Stage3D {
     this.lighten(this.quality);
     this.ro.observe(this.host);
     this.resize();
+    this.loop();
+  }
+
+  private loop(): void {
+    if (this.looping || !this.begun) return;
+    this.looping = true;
+    this.last = performance.now();
     this.renderer.setAnimationLoop(this.frame);
   }
 
@@ -143,10 +160,23 @@ export abstract class Stage3D {
   protected abstract pick(ray: THREE.Ray): number;
   /** Une zone est survolée (retour visuel dans la scène). */
   protected abstract highlight(zone: number): void;
-  /** Vie propre du plateau, à chaque image (dt en secondes). */
-  protected abstract tick(dt: number, now: number): void;
-  /** Le plateau bouge-t-il de lui-même (dés secoués…) ? */
-  protected abstract get animating(): boolean;
+  /**
+   * Vie propre du plateau, à chaque image : dt en secondes, horloge du décor en ms, ampleur de sa vie
+   * (0 à 1). Rend vrai tant qu'une pièce finit de bouger (dés secoués, pion qui se pose, lueur).
+   */
+  protected abstract tick(dt: number, clock: number, life: number): boolean;
+  /** Pièces dont l'ombre bouge en jeu ; tout le reste garde la sienne. */
+  protected abstract get movers(): readonly THREE.Object3D[];
+
+  /** Une pièce change de camp le temps d'une animation : bâtiment en chantier, par exemple. */
+  protected mover(o: THREE.Object3D, on: boolean): void {
+    this.shadows.mover(o, on);
+  }
+
+  /** Le décor posé a changé : ses ombres sont à refaire, une fois. */
+  protected reshade(): void {
+    this.shadows.redo();
+  }
 
   // --- Qualité et taille ---------------------------------------------------------------
 
@@ -199,6 +229,7 @@ export abstract class Stage3D {
     const low = level === LOWEST;
     this.varnish(!low);
     this.detail(low);
+    this.shadows.sort(this.movers);
   }
 
   private varnish(on: boolean): void {
@@ -240,7 +271,7 @@ export abstract class Stage3D {
   private switchLevel(now: number): void {
     const p = this.pending;
     if (!p || !this.pace || now - p.since < COMPILE_MS) return;
-    const quiet = !this.tweens.length && !this.animating && !this.drag && this.rig.settled;
+    const quiet = !this.tweens.busy && !this.drag && this.rig.settled;
     if (!quiet && !(p.level > this.quality && (p.urgent || now - p.since > HOLD_MS))) return;
     this.pending = null;
     this.draw();
@@ -255,7 +286,6 @@ export abstract class Stage3D {
     this.setQualityLevel(p.level);
     this.pace.moved(p.level);
     localStorage.setItem(AUTO_KEY, String(p.level));
-    this.renderer.shadowMap.needsUpdate = true;
   }
 
   /** Place prise par l'interface sur chaque bord : la vue d'ensemble glisse pour se centrer dans le reste. */
@@ -288,53 +318,78 @@ export abstract class Stage3D {
 
   // --- Animations ------------------------------------------------------------------------
 
-  protected tween(ms: number, step: (k: number) => void): Promise<void> {
-    this.wake();
+  /** `visible` : faux pour une simple attente. */
+  protected tween(ms: number, step: (k: number) => void, visible = true): Promise<void> {
     if (FAST || document.hidden) {
       step(1);
+      this.wake();
       return Promise.resolve();
     }
-    return new Promise((done) => this.tweens.push({ t: 0, dur: Math.max(1, ms / this.speed), step, done }));
+    this.wake();
+    return this.tweens.play(ms, step, visible);
   }
 
-  /** La même chose, à passer aux pièces du plateau (dés, pions). */
-  protected readonly play = (ms: number, step: (k: number) => void): Promise<void> => this.tween(ms, step);
+  /** La même chose, à passer aux pièces du plateau (dés, pions) et à l'interface. */
+  readonly play = (ms: number, step: (k: number) => void): Promise<void> => this.tween(ms, step);
+
+  /** Au rythme du plateau, mais pour l'interface : rien ne bouge dans la scène. */
+  count(ms: number, step: (k: number) => void): Promise<void> {
+    return this.tween(ms, step, false);
+  }
 
   wait(ms: number): Promise<void> {
-    return this.tween(ms, () => {});
+    return this.tween(ms, () => {}, false);
+  }
+
+  /** Vitesse des animations ; elle change en douceur. */
+  set speed(v: number) {
+    this.tweens.speed = v;
+  }
+
+  get speed(): number {
+    return this.tweens.speed;
+  }
+
+  /** Une animation est-elle en cours ? */
+  protected get acting(): boolean {
+    return this.tweens.busy;
+  }
+
+  /** Distance où une carte de paquet a, au milieu de l'écran, la largeur de la carte lisible. */
+  protected cardDistance(): number {
+    return (CARD.w * this.host.clientHeight) / (2 * Math.tan((this.camera.fov * Math.PI) / 360) * CARD_PX);
+  }
+
+  /** Vrai : tout ce qui bouge va droit au but, et la suite aussi, jusqu'à nouvel ordre. */
+  set hurry(on: boolean) {
+    this.tweens.instant = on;
+    if (on) this.tweens.finish();
+  }
+
+  get hurry(): boolean {
+    return this.tweens.instant;
   }
 
   /** Onglet caché : plus d'images, donc on termine les animations en cours sans attendre. */
   private readonly onVisibility = (): void => {
-    if (document.hidden) this.finishTweens();
+    if (document.hidden) this.tweens.finish();
     else {
+      // De retour : la caméra est déjà là où l'action l'a laissée.
+      this.rig.snap();
       this.last = performance.now();
       this.wake();
     }
   };
 
-  private finishTweens(): void {
-    const list = this.tweens;
-    this.tweens = [];
-    for (const tw of list) {
-      tw.step(1);
-      tw.done();
-    }
-  }
-
   /** Quelque chose a changé : retour à la cadence normale. */
   protected wake(): void {
     this.activeAt = performance.now();
-  }
-
-  /** Plus rien ne bouge depuis longtemps : la dernière image reste affichée, la carte graphique se repose. */
-  private get resting(): boolean {
-    return !FAST && performance.now() - this.activeAt > LEVELS[this.quality]!.rest;
+    this.loop();
   }
 
   /** Prise de vue sur l'action ; sans effet si le joueur préfère la vue d'ensemble. */
   protected shoot(shot: Partial<Shot> & { target: THREE.Vector3 }, stiffness?: number): void {
-    if (!FAST && cameraPref.get() === "cinéma") this.rig.shoot(shot, stiffness);
+    if (!FAST && !gentle() && cameraPref.get() === "cinéma") this.rig.shoot(shot, stiffness);
   }
 
   /** Petit portrait d'un objet (pion) sur fond transparent, éclairé comme le plateau. */
@@ -399,8 +454,8 @@ export abstract class Stage3D {
   }
 
   private hover(zone: number, x: number, y: number): void {
-    this.renderer.domElement.style.cursor = zone >= 0 ? "pointer" : "grab";
     if (zone !== this.hovered) {
+      this.renderer.domElement.style.cursor = zone >= 0 ? "pointer" : "grab";
       this.hovered = zone;
       this.highlight(zone);
       this.wake();
@@ -413,42 +468,48 @@ export abstract class Stage3D {
   private readonly frame = (): void => {
     const now = performance.now();
     const raw = now - this.last;
-    const moving = this.tweens.length > 0 || this.animating || this.drag !== null || !this.rig.settled;
-    if (moving) this.activeAt = now;
-    const calm = now - this.activeAt > CALM_AFTER;
-    if (this.resting) {
-      // On garde l'horloge à jour : au réveil, l'animation part de zéro et non d'un grand saut.
-      this.last = now;
-      return;
-    }
+    const idle = now - this.activeAt;
+    const calm = idle > CALM_AFTER;
     if (raw < (FAST ? FAST_FRAME : calm ? CALM_FRAME - 4 : 0)) return;
     this.last = now;
     if (!calm) this.watchSpeed(raw, now);
     if (this.pending) this.switchLevel(now);
-    const dt = Math.min(LONGEST_STEP, raw);
-    const list = this.tweens;
-    this.tweens = [];
-    for (const tw of list) {
-      tw.t += dt;
-      const k = Math.min(1, tw.t / tw.dur);
-      tw.step(k);
-      if (k >= 1) tw.done();
-      else this.tweens.push(tw);
-    }
-    this.tick(dt / 1000, now);
-    this.rig.update(dt / 1000, now);
-    // Ombres : à chaque image quand ça bouge, de temps en temps sinon.
-    this.renderer.shadowMap.needsUpdate = !calm || this.frames % 12 === 0;
-    this.frames++;
+    const ms = Math.min(LONGEST_STEP, raw);
+    const dt = ms / 1000;
+    if (this.tweens.moving) this.shadows.stir();
+    this.tweens.update(ms);
+    // Le décor s'apaise avant l'arrêt, et reprend vie en douceur.
+    const rest = this.framing.alive ? LEVELS[this.quality]!.rest : STILL_REST;
+    const wanted = gentle() ? 0 : 1 - smoothstep(rest - (this.framing.alive ? LULL : STILL_REST), rest, idle);
+    this.life += (wanted - this.life) * (1 - Math.exp(-dt * 4));
+    this.clock += ms * this.life;
+    const alive = this.tick(dt, this.clock, this.life);
+    if (alive) this.shadows.stir();
+    this.rig.update(dt, Math.sin(this.clock / 5200) * 0.012 * this.life);
+    if (alive || this.tweens.busy || this.drag || !this.rig.settled) this.activeAt = now;
     this.draw();
     const { render, memory } = this.renderer.info;
-    reportFrame("plateau 3D", now, { calls: render.calls, triangles: render.triangles, geometries: memory.geometries, textures: memory.textures, level: this.qualityName });
+    const c = this.cost;
+    c.calls = render.calls;
+    c.triangles = render.triangles;
+    c.geometries = memory.geometries;
+    c.textures = memory.textures;
+    c.level = this.qualityName;
+    reportFrame("plateau 3D", now, c);
+    // Plus rien ne bouge : la dernière image reste affichée, la boucle s'arrête jusqu'au prochain événement.
+    if (!FAST && idle > rest && this.life < 0.01 && !this.pending) {
+      this.looping = false;
+      this.renderer.setAnimationLoop(null);
+    }
   };
+
+  private readonly cost: FrameCost = { calls: 0, triangles: 0, geometries: 0, textures: 0 };
 
   private draw(): void {
     this.renderer.info.reset();
+    this.shadows.prepare();
     if (this.post) {
-      this.post.focus = this.rig.focusDistance;
+      this.post.focus = this.focus ?? this.rig.focusDistance;
       this.post.aperture = this.rig.aperture;
       this.post.render(this.scene, this.camera);
     } else this.renderer.render(this.scene, this.camera);
@@ -458,7 +519,8 @@ export abstract class Stage3D {
     this.renderer.setAnimationLoop(null);
     this.ro.disconnect();
     document.removeEventListener("visibilitychange", this.onVisibility);
-    this.finishTweens();
+    this.tweens.finish();
+    this.shadows.dispose();
     this.post?.dispose();
     this.studio.dispose();
     this.scene.traverse((o) => {

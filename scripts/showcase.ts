@@ -12,9 +12,10 @@ import { COASTS, REEFS } from "../apps/client/src/games/monoflop/scene/caledonie
 import { BotClient } from "./lib/bot-client.ts";
 import { click, createRoom, launchBrowser, ready, start, withTripot } from "./lib/harness.mjs";
 import { jourDePaieStep, monoflopStep } from "./lib/robots.ts";
+import { openPlateau } from "./lib/plateau.ts";
 import { stickStage } from "./lib/stick-stage.ts";
-import { beJoueur, joueur, writeScene, type Scene } from "./lib/stage.ts";
-import { blind, freeze, installBlinds, installClock, recorder, skip, step } from "./lib/tape.mjs";
+import { joueur, writeScene, type Scene } from "./lib/stage.ts";
+import { blind, installBlinds, recorder, skip, step } from "./lib/tape.mjs";
 
 const OUT = "docs/showcase";
 mkdirSync(OUT, { recursive: true });
@@ -58,24 +59,6 @@ async function gif(browser: Browser, frames: Buffer[], file: string, width: numb
   await page.close();
 }
 
-/** Ouvre une partie mise en scène, dans la peau d'Ana, et fige l'horloge. */
-async function openScene(browser: Browser, base: string, viewport = VIEW, speed = "normale"): Promise<Page> {
-  const page = await (await browser.newContext({ viewport })).newPage();
-  await installBlinds(page);
-  await installClock(page);
-  await beJoueur(page, base, 0, { "tripot.qualite": "haute", "tripot.anim": speed });
-  await page.goto(`${base}/`);
-  await page.waitForSelector(".face canvas", { timeout: 60_000 });
-  await blind(page, true);
-  // Les absents n'ont rien à faire là : les autres joueurs sont connectés.
-  await page.locator(".pause-veil button").first().dispatchEvent("click");
-  await freeze(page);
-  await skip(page, 5000, 90);
-  await step(page, 60);
-  await step(page, 60);
-  return page;
-}
-
 const friends = (base: string) => Promise.all(NAMES.slice(1).map((n, k) => BotClient.join(joueur(base, k + 1), n, Infinity)));
 
 async function shootBoard<S>(tag: "monoflop" | "jour-de-paie", scene: Scene<S>, extra: (p: Page, shot: (name: string) => Promise<void>) => Promise<void>): Promise<void> {
@@ -83,7 +66,7 @@ async function shootBoard<S>(tag: "monoflop" | "jour-de-paie", scene: Scene<S>, 
   const seed = (dir: string) => writeScene(dir, scene);
   const photos = withTripot(tag, async ({ browser, base, log }) => {
     const bots = await friends(base);
-    const page = await openScene(browser, base);
+    const page = await openPlateau(browser, base);
     const shot = async (name: string) => {
       await page.screenshot({ path: `${OUT}/${name}.png` });
       log(name);
@@ -94,7 +77,7 @@ async function shootBoard<S>(tag: "monoflop" | "jour-de-paie", scene: Scene<S>, 
   }, { seed });
   const film = withTripot(`${tag}:film`, async ({ browser, base, log }) => {
     const bots = await friends(base);
-    const page = await openScene(browser, base, { width: 1120, height: 700 });
+    const page = await openPlateau(browser, base, { viewport: { width: 1120, height: 700 } });
     const FPS = 16;
     const rec = recorder(page, `${OUT}/${tag}.webm`, { fps: FPS, bitrate: "4M" });
     const kept: Buffer[] = [];
@@ -136,7 +119,7 @@ async function crowded(): Promise<void> {
     }),
   };
   const code = await withTripot("monoflop:bâti", async ({ browser, base, log }) => {
-    const small = await openScene(browser, base, { width: 1366, height: 768 });
+    const small = await openPlateau(browser, base, { viewport: { width: 1366, height: 768 } });
     await small.screenshot({ path: `${OUT}/monoflop-construit.png` });
     await small.setViewportSize(VIEW);
     await skip(small, 1500, 90);

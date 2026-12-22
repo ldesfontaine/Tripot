@@ -24,3 +24,7 @@ export const cameraPref = choice<CameraMode>("tripot.camera", ["cinéma", "fixe"
 
 /** Parcours de test (?fast) : animations instantanées, rendu minimal. */
 export const FAST = location.search.includes("fast");
+
+/** « Réduire les animations » du système : pas de caméra qui bouge, pas de vol ni de rebond, on montre le résultat. */
+const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+export const gentle = (): boolean => reduced.matches;

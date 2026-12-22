@@ -1,0 +1,39 @@
+/*
+ * Un plateau mis en scène à horloge virtuelle, dans la peau du premier joueur : showcase, planches
+ * d'animation. La page n'avance que lorsqu'on le demande.
+ */
+import type { Browser, Page } from "playwright-core";
+import { beJoueur } from "./stage.ts";
+import { blind, freeze, installBlinds, installClock, skip, step } from "./tape.mjs";
+
+export interface PlateauOptions {
+  viewport?: { width: number; height: number };
+  /** Moins de pixels calculés pour une même mise en page (0,5 : quatre fois moins). */
+  scale?: number;
+  /** Préférences locales, par-dessus : qualité haute, animations normales. */
+  prefs?: Record<string, string>;
+  /** Ajout à l'adresse, par exemple « debug ». */
+  query?: string;
+  /** N'attend pas les portraits (rendu logiciel lent) : les visages restent vides. */
+  faceless?: boolean;
+}
+
+export async function openPlateau(browser: Browser, base: string, { viewport = { width: 1440, height: 900 }, scale = 1, prefs = {}, query = "", faceless = false }: PlateauOptions = {}): Promise<Page> {
+  const page = await (await browser.newContext({ viewport, deviceScaleFactor: scale })).newPage();
+  // tsx nomme les fonctions qu'on envoie dans la page avec cette aide.
+  await page.addInitScript("globalThis.__name ??= (f) => f");
+  await installBlinds(page);
+  if (faceless) await page.addInitScript(() => void Object.assign(window, { __blind: true }));
+  await installClock(page);
+  await beJoueur(page, base, 0, { "tripot.qualite": "haute", "tripot.anim": "normale", ...prefs });
+  await page.goto(`${base}/${query ? `?${query}` : ""}`);
+  await page.waitForSelector(".face canvas", { timeout: 60_000 });
+  await blind(page, true);
+  // Les absents n'ont rien à faire là : les autres joueurs sont connectés.
+  await page.locator(".pause-veil button").first().dispatchEvent("click");
+  await freeze(page);
+  await skip(page, 5000, 90);
+  await step(page, 60);
+  await step(page, 60);
+  return page;
+}

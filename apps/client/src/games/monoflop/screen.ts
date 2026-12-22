@@ -4,7 +4,7 @@ import {
   type Deck, type MEvent, type MonoFlopMove, type MPlayer, type MView,
 } from "@tripot/shared";
 import { sfx } from "../../sound.js";
-import { clear, h, hex } from "../../ui/dom.js";
+import { h, hex } from "../../ui/dom.js";
 import { BoardScreen, type SeatInfo, type Tag } from "../common/board-screen.js";
 import type { GameScreenDeps } from "../registry.js";
 import type { Board3D } from "./board3d.js";
@@ -46,6 +46,10 @@ export class MonoFlopScreen extends BoardScreen<MView, MEvent, MonoFlopMove, Boa
 
   // --- Animations --------------------------------------------------------------------------
 
+  protected suspense(ev: MEvent): boolean {
+    return ev.e === "dice" || ev.e === "move" || ev.e === "card" || ev.e === "camp";
+  }
+
   protected async animate(ev: MEvent, prev: MView, next: MView): Promise<void> {
     const b = this.board!;
     const color = (id: string | null) => this.player(next, id)?.color;
@@ -59,39 +63,49 @@ export class MonoFlopScreen extends BoardScreen<MView, MEvent, MonoFlopMove, Boa
       case "move":
         return b.moveToken(ev.p, ev.from, ev.to, ev.steps);
       case "pay":
+        // L'un paie tout de suite, l'autre touche quand les billets arrivent.
         if (ev.from) this.cash(ev.from, -ev.amount, prev);
-        if (ev.to) this.cash(ev.to, ev.amount, prev);
-        if (ev.to === this.me) sfx.coin();
-        else if (ev.from === this.me) sfx.pay();
-        await b.pay(ev.from, ev.to, ev.amount, !!ev.pot);
-        if (ev.pot) b.setPot(next.pot);
-        return;
+        if (ev.from === this.me) sfx.pay();
+        if (ev.pot && ev.to) b.setPot(next.pot);
+        return b.pay(ev.from, ev.to, ev.amount, !!ev.pot, () => {
+          if (ev.to) this.cash(ev.to, ev.amount, prev);
+          if (ev.to === this.me) sfx.coin();
+          if (ev.pot && !ev.to) b.setPot(next.pot);
+        });
       case "buy":
-        b.setOwner(ev.tile, ev.p, false);
-        return b.pulseTile(ev.tile, color(ev.p));
+        return b.claim(ev.tile, ev.p);
       case "sold":
         if (!ev.p) return;
-        b.setOwner(ev.tile, ev.p, false);
-        return b.pulseTile(ev.tile, color(ev.p));
+        return b.claim(ev.tile, ev.p);
       case "card": {
         sfx.card();
         await b.drawCard(ev.deck);
         const c = MonoFlop.CARDS[ev.deck][ev.card]!;
-        return this.showCard({ over: `${MonoFlop.DECK_NAMES[ev.deck]}, pour ${nameOf(next, ev.p)}`, title: c.title, text: c.text, rule: c.rule, tone: CARD_TONE[ev.deck], ms: 5200 });
+        return this.showCard({ over: `${MonoFlop.DECK_NAMES[ev.deck]}, pour ${nameOf(next, ev.p)}`, title: c.title, text: c.text, rule: c.rule, tone: CARD_TONE[ev.deck], ms: 5200, dealt: true });
       }
       case "camp":
         sfx.jail();
-        return b.showCamp();
+        return b.showCamp(ev.p);
+      case "free":
+        return b.release(ev.p);
       case "build":
       case "sell":
         sfx.build();
         return b.buildAnim(ev.tile, ev.level);
       case "pledge":
-        b.setOwner(ev.tile, ev.p, ev.on);
-        return;
+        return b.pledge(ev.tile, ev.p, ev.on);
       case "auction":
         sfx.turn();
-        return b.pulseTile(ev.tile);
+        return b.auction(ev.tile);
+      case "bid":
+        return b.bid(color(ev.p) ?? 0xffffff);
+      case "debt":
+      case "offer":
+        return b.nudge(ev.e === "debt" ? ev.p : ev.trade.from, ev.e === "debt" ? -4.5 : 3);
+      case "trade":
+        if (ev.how !== "accepted") return;
+        sfx.coin();
+        return b.swap(ev.trade.from, ev.trade.to, ev.trade.give.tiles, ev.trade.get.tiles);
       case "auto":
         this.deps.toast(describeEvent(ev, next) ?? "");
         return;
@@ -101,6 +115,9 @@ export class MonoFlopScreen extends BoardScreen<MView, MEvent, MonoFlopMove, Boa
       case "bankrupt":
         sfx.bankrupt();
         this.deps.toast(`${describeEvent(ev, next)}.`);
+        return b.bankrupt(ev.p, ev.to, ev.tiles ?? [], ev.freed ?? []);
+      case "end":
+        return this.fanfare(ev.winner);
     }
   }
 
@@ -146,9 +163,12 @@ export class MonoFlopScreen extends BoardScreen<MView, MEvent, MonoFlopMove, Boa
   }
 
   protected override move(m: MonoFlopMove): void {
-    if (m.k === "roll") this.board?.startShake();
     this.confirmBankrupt = false;
     super.move(m);
+  }
+
+  protected override anticipate(m: MonoFlopMove): void {
+    if (m.k === "roll") this.board?.startShake();
   }
 
   protected renderActions(v: MView): void {
@@ -236,9 +256,13 @@ export class MonoFlopScreen extends BoardScreen<MView, MEvent, MonoFlopMove, Boa
   }
 
   protected override onView(v: MView): void {
-    clear(this.extra);
     // Une offre reçue se montre d'elle-même ; celle que j'ai faite attend dans le dossier du joueur.
-    for (const t of v.trades) if (t.to === this.me) this.extra.append(tradeCard(v, t, this.me, (k) => this.move({ k, trade: t.id })));
+    const { me } = this;
+    this.fill(this.extra, v.trades.filter((t) => t.to === me).map((t) => {
+      const card = tradeCard(v, t, me!, (k) => this.move({ k, trade: t.id }));
+      card.dataset.k = String(t.id);
+      return card;
+    }));
     this.renderSheet();
   }
 
@@ -310,8 +334,10 @@ export class MonoFlopScreen extends BoardScreen<MView, MEvent, MonoFlopMove, Boa
     const v = this.view;
     const i = this.selected;
     this.board?.select(i);
-    clear(this.overlay);
-    if (!v || i === null) return this.reframe();
+    if (!v || i === null) {
+      this.fill(this.overlay, []);
+      return this.reframe();
+    }
     const t = TILES[i]!;
     const o = v.tiles[i]!;
     const me = this.player(v);
@@ -321,7 +347,7 @@ export class MonoFlopScreen extends BoardScreen<MView, MEvent, MonoFlopMove, Boa
     band.style.backgroundColor = region ? hex(region.color) : "";
     const sheet = h(
       "div",
-      { class: "sheet" },
+      { class: "sheet", attrs: { "data-k": i } },
       band,
       h("button", { class: "close", attrs: { "aria-label": "Fermer" }, on: { click: () => this.zoneClicked(null) } }, "×"),
       region ? h("p", { class: "over" }, region.name) : null,
@@ -332,7 +358,7 @@ export class MonoFlopScreen extends BoardScreen<MView, MEvent, MonoFlopMove, Boa
       sheet.append(h("p", { class: "small" }, owner ? emblemBadge(owner.color, v.players.indexOf(owner)) : null, owner ? `Propriétaire : ${owner.name}${o.pledged ? ", bien en gage" : ""}` : "Libre"), ...propertyDetails(v, i), o.pledged && owner === me ? "" : h("p", { class: "muted small" }, priceLine(i)));
       if (me && owner === me && !v.ended) sheet.append(this.manage(v, me, i));
     }
-    this.overlay.append(sheet);
+    this.fill(this.overlay, [sheet]);
     this.reframe();
   }
 
