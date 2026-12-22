@@ -6,7 +6,25 @@ Plateforme privée de jeux multijoueur, sur invitation, **sur PC uniquement**. T
 - **Jour de paie** : un mois de courrier, d'affaires et de tuiles sur la table de la cuisine. 2 à 6 joueurs.
 - **TheStick** : baston de bonshommes bâtons en temps réel. 2 à 4 joueurs.
 
-Images et films : [`docs/showcase/`](docs/showcase/README.md).
+## En images
+
+### MonoFlop
+
+![Un tour de MonoFlop](docs/showcase/monoflop.gif)
+
+### Jour de paie
+
+![Un tour de Jour de paie](docs/showcase/jour-de-paie.gif)
+
+### TheStick
+
+| La Grande Roue | La Cave |
+|---|---|
+| ![La Grande Roue](docs/showcase/thestick-roue.gif) | ![La Cave](docs/showcase/thestick-cave.gif) |
+| **Le Cirque** | **Les objets** |
+| ![Le Cirque](docs/showcase/thestick-cirque.gif) | ![Les objets](docs/showcase/thestick-objets.gif) |
+
+Toutes les captures : [`docs/showcase/`](docs/showcase/README.md).
 
 ## Lancer
 
