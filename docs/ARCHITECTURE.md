@@ -30,6 +30,7 @@ Règles, cartes, plateaux, personnages, textes, sons et visuels sont propres à 
 packages/shared/src/
   protocol.ts, binary.ts, lag.ts, names.ts   protocole, codec binaire, réseau dégradé simulé
   games/<jeu>/        règles pures : board, cards, settings, moves, engine, journal, definition
+  games/titles.ts     noms affichés des jeux, à un seul endroit
   games/registry.ts   catalogue ; games.ts en est la façade
 apps/server/src/
   server.ts           HTTP(S), WebSocket, authentification, débit, diffusion
@@ -112,7 +113,8 @@ ignore un état plus ancien que celui affiché. Pas de delta côté plateau : pl
   salon : **tour auto** (défaut, la partie joue prudemment pour lui) ou **faillite**.
 - **Absents et inactifs** : un joueur déconnecté est joué prudemment après `afkSec` (90 s), un joueur
   connecté qui ne fait rien après `idleSec` (180 s, averti 30 s avant). Une fois « endormi », ses
-  tours suivants passent en 10 s jusqu'à sa prochaine action. TheStick, en temps réel, n'attend personne.
+  tours suivants passent en 10 s jusqu'à sa prochaine action. Le journal et l'écran annoncent « Tour de X
+  joué automatiquement ». TheStick, en temps réel, n'attend personne.
 - **Chat** de salon (50 derniers messages), **observateurs** (maître du jeu).
 - **Playtests par agents** : client CLI `pnpm playtest` sur le vrai protocole, voir [`PLAYTEST.md`](PLAYTEST.md).
 - **Essayer une version taguée** sans toucher au dossier de développement : `scripts/try-tag.sh [v0.3.0]`.
@@ -141,10 +143,13 @@ Dés : lancer physique simulé, puis rotation fixe qui amène la valeur du serve
 disent exactement ce que fait le moteur. Ce qui se jouait « en vrai » passe par des votes, des dés ou
 un pierre-feuille-ciseaux à choix secrets. Pas de faillite : la banque prête d'office par 100.
 
-**Règles notables** : petites annonces utiles même sans rien à vendre (une affaire à 10 % de moins) ;
-cadeau empoisonné à vrai choix ; score estimé visible à tout moment ; une affaire gardée vaut la
-moitié du plus bas de ses deux prix ; quand un joueur a fini, les autres ont trois tours, puis leur
-fin de mois tombe d'un coup ; le plus endetté ouvre le mois suivant.
+**Règles notables** : on vend en s'arrêtant sur une case de vente, ou une seule affaire en passant
+devant ; petites annonces utiles même sans rien à vendre (une affaire à 10 % de moins) ; pari
+facultatif, mise au choix, égalité remboursée ; cadeau empoisonné à vrai choix ; 1000 d'emprunt
+volontaire au plus, prêt à taux zéro remboursable ; score estimé visible à tout moment, où une affaire
+gardée vaut la moitié du plus bas de ses deux prix ; quand un joueur a fini, les autres ont trois tours,
+puis chacun touche sa dernière paie ; un joueur qui a fini ne tire plus rien ; le plus endetté ouvre le
+mois suivant.
 
 **Écran** (`calendar3d.ts`, `scene/`) : trente-deux cartons dans un atlas, jours vécus barrés au
 crayon, quatre pioches, piste du dé dans les cases vides, bocal de la cagnotte, six objets pour pions.
@@ -236,6 +241,7 @@ les images par seconde se vérifient sur un vrai PC avec **F2**.
 - `pnpm e2e`, `pnpm e2e:jdp`, `pnpm e2e:thestick` : parties jouées par l'interface jusqu'au
   classement, avec coupure du serveur de cinq secondes, échange, et latence simulée.
 - `pnpm soak` : l'équivalent de trois heures sans recharger la page ; échoue si la mémoire monte.
+  En durée réelle et détaché de la session : `scripts/soak/detached.sh`.
   `pnpm soak:server` : le serveur seul, dans son image Docker, sous limite mémoire.
 - `pnpm balance`, `pnpm balance:jdp` : équilibrage mesuré sur des parties de robots.
 
@@ -248,3 +254,4 @@ Sécurité : [`SECURITY.md`](SECURITY.md). Versions : SemVer, en 0.x tant que ce
 | 0.4.0 | TheStick et son netcode. |
 | 0.5.0 | Jour de paie. |
 | 0.6.0 | Jeux entièrement originaux, refonte visuelle, lobby, endurance, image Docker. |
+| 0.6.1 | Retours des playtests de la 0.6.0. |

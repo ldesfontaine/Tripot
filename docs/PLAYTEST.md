@@ -36,7 +36,7 @@ pnpm playtest do bob pret
 pnpm playtest do alice lancer-partie
 pnpm playtest do alice actions               # ce qui est possible maintenant
 pnpm playtest do alice "jouer lancer"
-pnpm playtest do bob "attendre 300"          # bloque jusqu'à son tour (ou un changement)
+pnpm playtest do bob "attendre 300"          # bloque jusqu'à son tour ou la fin de partie
 pnpm playtest do bob "dire belle affaire !"  # chat du salon
 pnpm playtest stop alice
 ```
@@ -44,7 +44,7 @@ pnpm playtest stop alice
 Commandes : `aide`, `etat`, `actions`, `attendre [s]`, `journal [n]`, `dire <texte>`,
 `salon creer [jeu] [nom]`, `salon rejoindre <CODE>`, `salon retour` (fin de partie), `salon quitter`,
 `pret`, `non-pret`, `lancer-partie`, `regle <clé> <valeur>`, `regles`, `observer <CODE>`,
-`case <nom>` (fiche d'un terrain) et `jouer <coup>` : `aide` donne la liste à jour des coups.
+`case <nom ou jour>` (fiche d'un terrain, règle d'un jour) et `jouer <coup>` : `aide` donne la liste à jour des coups.
 Une `<case>` est un numéro ou un morceau de son nom.
 
 Le client se reconnecte seul après une coupure du serveur et retrouve sa place (jeton gardé dans le

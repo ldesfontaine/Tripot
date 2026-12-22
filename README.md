@@ -16,7 +16,7 @@ Node ≥ 20.11 et pnpm 9 (`corepack enable pnpm`).
 pnpm install && pnpm build
 pnpm start                    # http://127.0.0.1:8787, le lien d'hôte s'affiche dans la console
 scripts/docker-run.sh         # ou en conteneur, sur http://127.0.0.1:8790
-scripts/try-tag.sh v0.6.0     # ou une version précise, dans un dossier à part (port 8790)
+scripts/try-tag.sh v0.6.1     # ou une version précise, dans un dossier à part (port 8790)
 ```
 
 Ouvre le lien d'hôte, choisis un pseudo, ouvre une salle, puis envoie son lien. Les parties

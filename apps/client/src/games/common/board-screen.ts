@@ -1,6 +1,6 @@
 import type { ClientState } from "../../net/client.js";
 import { sfx } from "../../sound.js";
-import { clear, dot, h } from "../../ui/dom.js";
+import { clear, dot, h, typo } from "../../ui/dom.js";
 import { modal, segmented } from "../../ui/kit.js";
 import type { GameScreen, GameScreenDeps } from "../registry.js";
 import { FAST, SPEEDS, cameraPref, qualityPref, speedPref } from "./prefs.js";
@@ -314,7 +314,7 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
     if (!v) return;
     const t = this.title(v);
     this.turnBox.replaceChildren(h("p", {}, t.over), h("h2", { class: t.mine ? "mine" : "" }, t.title));
-    this.hintBox.textContent = t.hint;
+    this.hintBox.textContent = typo(t.hint);
     clear(this.actions);
     if (!v.ended) this.renderActions(v);
     this.renderClock();

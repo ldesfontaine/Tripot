@@ -11,7 +11,7 @@ Tout ce qu'on voit et entend dans Tripot est fait pour Tripot.
 | Affiches et mur du lobby (`apps/client/public/art/*.webp`) | Rendus de nos propres scènes, par `pnpm art`. |
 | Sons | Synthétisés à la volée (`sound.ts`), aucun fichier. |
 | Règles, cases et histoires de MonoFlop | Lucas et ses amis (projet d'origine), puis règles propres à Tripot. Les noms de lieux sont de vrais lieux de Nouvelle-Calédonie. |
-| Pack de cartes de Jour de paie | Fourni par Lucas, effets et prix ajustés pour la 0.6.0. |
+| Pack de cartes de Jour de paie | Fourni par Lucas, effets et prix ajustés pour les 0.6.0 et 0.6.1. |
 
 Aucune image générée par un modèle d'images, aucun asset téléchargé.
 

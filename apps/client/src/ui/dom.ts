@@ -26,10 +26,13 @@ export function h<K extends keyof HTMLElementTagNameMap>(
   return el;
 }
 
+/** Typographie française : ni « : » ni « ? » seul en début de ligne. */
+export const typo = (t: string): string => t.replace(/ (?=[:;!?»¤%])/g, "\u00a0").replace(/« /g, "«\u00a0");
+
 export function append(el: Element, children: Child[]): void {
   for (const c of children) {
     if (c === null || c === undefined || c === false) continue;
-    el.append(typeof c === "string" ? document.createTextNode(c) : c);
+    el.append(typeof c === "string" ? document.createTextNode(typo(c)) : c);
   }
 }
 
