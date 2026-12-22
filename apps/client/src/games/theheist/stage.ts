@@ -154,7 +154,7 @@ export class Stage {
     this.gear = new Gear(def, space, this.objects.material);
     this.lamps = new Lamps(def, space, this.objects.material);
     this.scene.add(this.place.group, this.objects.group, this.gear.group, this.lamps.group);
-    this.passages = new Passages(def.gates, this.objects.material);
+    this.passages = new Passages(def.gates, this.objects.material, this.place.glass);
     this.scene.add(this.passages.group);
     this.details = buildDetails(def.id, light);
     this.details.setLow(this.quality === LOWEST);
@@ -399,7 +399,7 @@ export class Stage {
     for (const l of this.loots) (l.full.visible = kept), (l.empty.visible = !kept);
     this.gear?.frame(s, this.dist < 0.6 && !this.above ? me.slot : -1, CALM.matches ? 0 : this.time);
     this.lamps?.frame(s);
-    this.passages?.frame(s.gates, sec);
+    this.passages?.frame(s.gates);
     this.details?.setLamps(s.light.lamps, !s.cut);
     this.trail(s, sec);
     this.doors.frame(s.phase <= Phase.Play ? s.exit : -1, CALM.matches ? 0 : this.time);

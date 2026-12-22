@@ -1,92 +1,121 @@
 import * as THREE from "three";
-import { Gate, shutOf, type GateDef, type GateKind } from "@tripot/shared/theheist";
+import { Gate, type GateDef, type GateKind } from "@tripot/shared/theheist";
 import { assemble, box } from "../common/three/shapes.js";
 import { Batch, model, part } from "./objects.js";
 
 /*
- * Portes, grilles et volets, dans l'état où le joueur les connaît. Des formes simples tant que les modèles de l'atelier
- * n'arrivent pas. Le battant tourne ou glisse en un dixième de seconde ; les règles, elles, ne l'attendent jamais.
+ * Portes, grilles, volets et fenêtres, dans l'état où le joueur les connaît : un modèle de l'atelier par état, et des formes
+ * simples de la même taille tant qu'il n'est pas là. Origine : au milieu du passage, au sol, l'avant vers +Z.
  */
 
-const FILES: Record<GateKind, string> = { porte: "porte", grille: "grille_aeration", volet: "passe_plat" };
+/** Fichier et nœud de chaque état : fermé, ouvert, cassé, verrouillé. */
+const FILES: Partial<Record<GateKind, { file: string; nodes: readonly (string | null)[] }>> = {
+  porte: { file: "porte", nodes: ["fermee", "ouverte", "enfoncee", "verrouillee"] },
+  grille: { file: "grille_aeration", nodes: ["fermee", "ouverte", null, null] },
+  volet: { file: "passe_plat", nodes: ["ferme", "ouvert", "ouvert", null] },
+};
 /** Fichiers à charger d'avance. */
-export const passageModels = (): string[] => Object.values(FILES);
+export const passageModels = (): string[] => Object.values(FILES).map((f) => f.file);
 
-const flat = (g: THREE.BufferGeometry): THREE.BufferGeometry => (g.index ? g.toNonIndexed() : g);
-const SWING = 1.75;
+type G = THREE.BufferGeometry;
+const flat = (g: G): G => (g.index ? g.toNonIndexed() : g);
+const slab = (w: number, h: number, d: number, color: number, at: [number, number, number], glow = 0): G => flat(part(box(w, h, d, 0.008), color, at, glow));
 
-function plain(kind: GateKind, locked: boolean): THREE.BufferGeometry {
-  if (kind === "porte") {
-    // Le gond est à l'origine : le battant part vers +X.
-    return assemble([
-      flat(part(box(1.6, 2.36, 0.06, 0.01), 0x4a2620, [0.8, 1.19, 0])),
-      ...[0.62, 1.72].flatMap((y) => [1, -1].map((s) => flat(part(box(1.2, 0.86, 0.02, 0.005), 0x613229, [0.8, y, s * 0.035])))),
-      ...[1, -1].map((s) => flat(part(box(0.05, 0.05, 0.1, 0.01), 0xc49a4a, [1.44, 1.05, s * 0.07]))),
-      ...(locked ? [1, -1].map((s) => flat(part(box(0.1, 0.1, 0.03, 0.01), 0xe0402e, [1.44, 1.3, s * 0.045], 0.9))) : []),
-    ]);
+/** Forme simple d'un passage dans cet état ; null : rien à montrer. */
+function plain(g: GateDef, st: number): G | null {
+  const [w, h] = [g.w, g.z1 - g.z0];
+  if (g.kind === "porte") {
+    const leaf = [slab(w, h - 0.04, 0.06, 0x4a2620, [w / 2, h / 2, 0]), ...[0.26, 0.72].map((k) => slab(w * 0.75, h * 0.36, 0.08, 0x613229, [w / 2, h * k, 0])), slab(0.05, 0.05, 0.16, 0xc49a4a, [w * 0.9, 1.05, 0]), ...(st === Gate.Locked ? [slab(0.1, 0.1, 0.1, 0xe0402e, [w * 0.9, 1.3, 0], 0.9)] : [])];
+    return assemble(leaf).rotateY(st === Gate.Open || st === Gate.Broken ? 1.75 : 0).translate(-w / 2, 0, 0);
   }
-  if (kind === "grille") return assemble([flat(part(box(1, 0.06, 0.05, 0.008), 0x7f868c, [0, 0.03, 0])), flat(part(box(1, 0.06, 0.05, 0.008), 0x7f868c, [0, 0.99, 0])), ...[-0.47, 0.47].map((x) => flat(part(box(0.06, 1.02, 0.05, 0.008), 0x7f868c, [x, 0.51, 0]))), ...Array.from({ length: 9 }, (_, i) => flat(part(box(0.9, 0.055, 0.02, 0.004), 0x656c72, [0, 0.13 + i * 0.095, 0])))]);
-  return assemble([...Array.from({ length: 8 }, (_, i) => flat(part(box(1.4, 0.115, 0.035, 0.008), 0x8a5a34, [0, 0.065 + i * 0.125, 0])))]);
+  if (g.kind === "grille") {
+    const bars = [0.03, h - 0.03].map((y) => slab(w, 0.06, 0.05, 0x7f868c, [0, y, 0]));
+    const slats = Array.from({ length: 9 }, (_, i) => slab(w * 0.9, 0.055, 0.02, 0x656c72, [0, 0.13 + i * 0.095, 0]));
+    const out = assemble([...bars, ...slats]);
+    return st === Gate.Shut ? out : out.rotateX(-0.22).translate(w * 0.92, 0, 0.24);
+  }
+  if (g.kind === "volet") {
+    const n = 8;
+    const k = st === Gate.Shut ? 1 : 0.14;
+    return assemble(Array.from({ length: n }, (_, i) => slab(w, (h / n) * 0.94 * k, 0.035, 0x8a5a34, [0, h - ((i + 0.5) * h * k) / n, 0])));
+  }
+  // Une vitrine : ses montants restent, la vitre est à part.
+  const posts = [-0.5, -0.167, 0.167, 0.5].map((k) => slab(0.07, h, 0.1, 0x5e3b22, [k * (w - 0.07), h / 2, 0]));
+  const rails = [0.035, h - 0.035].map((y) => slab(w, 0.07, 0.1, 0x5e3b22, [0, y, 0]));
+  const shards = st === Gate.Broken ? [0.1, 0.24, 0.41, 0.58, 0.77, 0.9].map((k, i) => slab(0.16, 0.1 + (i % 3) * 0.09, 0.012, 0xb9c4c8, [(k - 0.5) * w, 0.1 + (i % 2) * (h - 0.24), 0])) : [];
+  return assemble([...posts, ...rails, ...shards]);
 }
 
 export class Passages {
   readonly group = new THREE.Group();
-  /** Fermé, et verrouillé pour les portes : deux maillages par sorte. */
-  private readonly batches = new Map<GateKind, readonly [Batch, Batch]>();
-  /** Ouverture de chacun, de 0 à 1, et son état montré. */
-  private readonly open: Float32Array;
+  /** Par passage : un lot pour chacun des quatre états, et sa vitre. */
+  private readonly sets: { lots: readonly (Batch | null)[]; pane: THREE.Mesh | null; at: THREE.Matrix4 }[];
+  private readonly all: Batch[] = [];
   private readonly shown: Int8Array;
-  private readonly m = new THREE.Matrix4();
-  private readonly turn = new THREE.Matrix4();
   private gone = false;
 
-  constructor(private readonly gates: readonly GateDef[], material: THREE.Material) {
-    this.open = new Float32Array(gates.length).fill(-1);
+  constructor(gates: readonly GateDef[], material: THREE.Material, glass: THREE.Material) {
     this.shown = new Int8Array(gates.length).fill(-1);
-    for (const kind of new Set(gates.map((g) => g.kind))) {
-      const n = gates.filter((g) => g.kind === kind).length;
-      const pair = [new Batch(plain(kind, false), material, n), new Batch(plain(kind, true), material, n)] as const;
-      for (const b of pair) this.group.add(b.mesh);
-      this.batches.set(kind, pair);
-      if (kind !== "porte") void this.dress(kind, pair[0]);
-    }
+    // Les passages de même sorte et de même taille partagent leurs maillages.
+    const shared = new Map<string, readonly (Batch | null)[]>();
+    this.sets = gates.map((g) => {
+      const key = `${g.kind}|${g.w}|${(g.z1 - g.z0).toFixed(2)}`;
+      let lots = shared.get(key);
+      if (!lots) {
+        const many = gates.filter((o) => o.kind === g.kind).length;
+        lots = [0, 1, 2, 3].map((st) => {
+          const geo = plain(g, st);
+          if (!geo) return null;
+          const b = new Batch(geo, material, many);
+          this.all.push(b);
+          this.group.add(b.mesh);
+          return b;
+        });
+        shared.set(key, lots);
+        void this.dress(g.kind, lots);
+      }
+      const at = new THREE.Matrix4().makeRotationY(g.along === "x" ? 0 : Math.PI / 2).setPosition(g.x, g.z0, -g.y);
+      let pane: THREE.Mesh | null = null;
+      if (g.kind === "fenetre") {
+        pane = new THREE.Mesh(new THREE.PlaneGeometry(g.w, g.z1 - g.z0).translate(0, (g.z1 - g.z0) / 2, 0), glass);
+        pane.applyMatrix4(at);
+        this.group.add(pane);
+      }
+      return { lots, pane, at };
+    });
   }
-  private async dress(kind: GateKind, b: Batch): Promise<void> {
-    const geo = (await model(FILES[kind]))?.get(kind === "volet" ? "volet" : "battant");
-    if (!geo) return;
-    if (this.gone) geo.dispose();
-    else b.mesh.geometry.dispose(), (b.mesh.geometry = geo);
+  private async dress(kind: GateKind, lots: readonly (Batch | null)[]): Promise<void> {
+    const f = FILES[kind];
+    if (!f) return;
+    const parts = await model(f.file);
+    f.nodes.forEach((node, st) => {
+      const geo = node ? parts?.get(node) : null;
+      const b = lots[st];
+      if (!geo || !b) return;
+      // Un même nœud peut servir deux états : chacun libère le sien.
+      const own = f.nodes.indexOf(node) < st ? geo.clone() : geo;
+      if (this.gone) own.dispose();
+      else b.mesh.geometry.dispose(), (b.mesh.geometry = own);
+    });
   }
 
-  /** `st` : l'état que le joueur connaît. */
-  frame(st: ArrayLike<number>, sec: number): void {
-    let moving = false;
-    for (let i = 0; i < this.gates.length; i++) {
-      const to = shutOf(st[i]!) ? 0 : 1;
-      if (this.open[i]! < 0) (this.open[i] = to), (moving = true);
-      else if (this.open[i] !== to) (this.open[i] = to > this.open[i]! ? Math.min(1, this.open[i]! + sec * 8) : Math.max(0, this.open[i]! - sec * 8)), (moving = true);
-      if (this.shown[i] !== st[i]) (this.shown[i] = st[i]!), (moving = true);
-    }
-    if (!moving) return;
-    for (const pair of this.batches.values()) for (const b of pair) b.n = 0;
-    this.gates.forEach((g, i) => {
-      const t = this.open[i]!;
-      const pair = this.batches.get(g.kind)!;
-      if (g.kind === "volet" && this.shown[i] === Gate.Broken) return;
-      const m = this.m.makeRotationY(g.along === "x" ? 0 : Math.PI / 2);
-      if (g.kind === "porte") {
-        // Gond à une extrémité du passage, dans l'épaisseur du mur.
-        m.multiply(this.turn.makeTranslation(-g.w / 2, 0, 0)).multiply(this.turn.makeRotationY(t * SWING));
-      } else if (g.kind === "grille") m.multiply(this.turn.makeTranslation(t * 0.92, 0, t * 0.24)).multiply(this.turn.makeRotationX(-t * 0.22));
-      else m.multiply(this.turn.makeTranslation(0, t * 0.93, 0)).multiply(this.turn.makeScale(1, 1 - t * 0.86, 1));
-      m.premultiply(this.turn.makeTranslation(g.x, g.z0, -g.y));
-      pair[this.shown[i] === Gate.Locked ? 1 : 0].add(m);
+  /** `st` : l'état que le joueur connaît. Rien à refaire tant que rien ne change. */
+  frame(st: ArrayLike<number>): void {
+    let changed = false;
+    for (let i = 0; i < this.shown.length; i++) if (this.shown[i] !== st[i]) (this.shown[i] = st[i]!), (changed = true);
+    if (!changed) return;
+    for (const b of this.all) b.n = 0;
+    this.sets.forEach((s, i) => {
+      const now = this.shown[i]!;
+      s.lots[now]?.add(s.at);
+      if (s.pane) s.pane.visible = now === Gate.Shut || now === Gate.Locked;
     });
-    for (const pair of this.batches.values()) for (const b of pair) b.end();
+    for (const b of this.all) b.end();
   }
 
   dispose(): void {
     this.gone = true;
-    for (const pair of this.batches.values()) for (const b of pair) b.mesh.geometry.dispose(), b.mesh.dispose();
+    for (const b of this.all) b.mesh.geometry.dispose(), b.mesh.dispose();
+    for (const s of this.sets) s.pane?.geometry.dispose();
   }
 }

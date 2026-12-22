@@ -298,8 +298,8 @@ const placarde = ([y, dir]: readonly [number, number], ...list: [number, string]
   }
 };
 
-placarde(SUD, [15.0, "film"], [16.5, "cafe"], [38.6, "horloges"], [40.1, "cirque"]);
-placarde(HALL, [4.2, "trouves"], [17.0, "opera"], [22.6, "droite"], [31.6, "jardin"], [36.4, "film"], [50.6, "cafe"]);
+placarde(SUD, [13.6, "film"], [16.5, "cafe"], [38.6, "horloges"], [40.1, "cirque"]);
+placarde(HALL, [4.2, "trouves"], [17.0, "opera"], [22.6, "droite"], [30.2, "jardin"], [36.6, "film"], [50.6, "cafe"]);
 placarde(QUAI_A, [15.4, "cirque"], [16.9, "horloges"], [22.0, "jardin"], [24.6, "opera"], [31.2, "trouves"], [34.0, "cafe"], [38.4, "droite"], [48.0, "film"]);
 placarde(QUAI_B, [2.4, "opera"], [15.0, "droite"], [16.5, "film"], [26.2, "horloges"], [30.6, "cirque"], [32.1, "jardin"], [36.6, "trouves"], [43.6, "cafe"], [51.2, "horloges"]);
 

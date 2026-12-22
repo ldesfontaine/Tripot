@@ -427,15 +427,15 @@ function metro(b: Builder): Base {
   b.box("quai", 2.4, 17, w - 0.6, d - 0.6, 0, P).box("quai", 0.6, 20.4, 2.4, d - 0.6, 0, P).box("rampe", 0.6, 17, 2.4, 20.4, 0, P, { ramp: 2 });
   // Côté sud : la salle des billets, derrière ses portiques.
   const gates: GateDef[] = [
-    { ...grate(22.25, 13.9, "x"), z1: CRAWL }, ...[16.25, 38.75].map((x) => high(x, 6.15)), ...[12.25, 33.25, 51.75].map((x) => high(x, 25.15)), high(40.25, 28.65), high(10.25, 28.65),
+    { ...grate(22.25, 13.9, "x"), z1: CRAWL }, ...[20.25, 35.25].map((x) => high(x, 6.15)), ...[12.25, 33.25, 49.75].map((x) => high(x, 25.15)), high(40.25, 28.65), high(10.25, 28.65),
   ];
-  b.wallX("carrelage", 0.6, w - 0.6, 6.15, P, 4.6, [[9, 14], [15.75, 16.75, CRAWL], [27, 28.8], [38.25, 39.25, CRAWL], [41, 46]], 0.3, 2.8);
+  b.wallX("carrelage", 0.6, w - 0.6, 6.15, P, 4.6, [[9, 14], [19.75, 20.75, CRAWL], [27, 28.8], [34.75, 35.75, CRAWL], [41, 46]], 0.3, 2.8);
   for (const x of GATES) for (let k = 0; k < 3; k++) for (const e of [-1, 1]) b.box("portique", x + k * 1.6 + e * 0.66 - 0.14, 5.55, x + k * 1.6 + e * 0.66 + 0.14, 6.75, P, P + 1.04);
   b.box("kiosque", 18, 1.6, 21.4, 3.8, P, P + 2.5).box("kiosque", 33.6, 1.6, 37, 3.8, P, P + 2.5);
   for (const x of [6, 14.6, 41.4, 50]) b.box("pilier", x - 0.35, 9.4, x + 0.35, 10.1, P, T);
   for (const x of [8, 15, 41, 49]) b.box("pilier", x - 0.35, 20.6, x + 0.35, 21.3, P, T);
   // Côté nord : le quai, un couloir technique, quatre locaux.
-  b.wallX("carrelage", 0.6, w - 0.6, 25.15, P, 4.6, [[4.4, 6.4], [11.75, 12.75, CRAWL], [21.6, 23.4], [32.75, 33.75, CRAWL], [46.6, 48.6], [51.25, 52.25, CRAWL]]);
+  b.wallX("carrelage", 0.6, w - 0.6, 25.15, P, 4.6, [[4.4, 6.4], [11.75, 12.75, CRAWL], [21.6, 23.4], [32.75, 33.75, CRAWL], [46.6, 48.6], [49.25, 50.25, CRAWL]]);
   b.wallX("technique", 0.6, w - 0.6, 28.65, P, 4.6, [[6.8, 8.4], [9.75, 10.75, CRAWL], [19, 20.6], [34.4, 36], [39.75, 40.75, CRAWL], [50, 51.6]]);
   b.wallY("technique", 28.8, d - 0.6, 14, P, 4.6, [[30, 31.6]]).wallY("technique", 28.8, d - 0.6, 28, P, 4.6, [[30, 31.6]]).box("rideau", 27.9, 30, 28.1, 31.6, P + 1.02, P + 2.4).wallY("technique", 28.8, d - 0.6, 42, P, 4.6, [[30, 31.6]]);
   b.box("dalle", 0.6, 25, w - 0.6, d - 0.6, 4.6, 4.8);
