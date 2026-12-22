@@ -10,7 +10,7 @@ import { studio } from "./plateau.ts";
 export async function poster(): Promise<Buffer> {
   const st = await studio();
   try {
-    const s = await st.open({ map: "rue", quality: "haute", width: 900, height: 1200, calm: true, play: true, names: ["Ana"] });
+    const s = await st.open({ map: "rue", quality: "haute", width: 900, height: 1200, calm: true, play: true, names: ["Ana"], learned: ["issue"] });
     await s.world((w, B) => {
       const put = (a: any, x: number, y: number, face: number, more = {}): void => void Object.assign(a.body, { x, y, z: 0, vx: 0, vy: 0, face, st: 0, k: -1 }, more);
       const prop = (i: number, id: string, x: number, y: number, dir: number): void => void (w.things[i] = { k: B.propIndex(id), x, y, z: 0, dir, fake: 0 });
@@ -29,7 +29,7 @@ export async function poster(): Promise<Buffer> {
       h.hold(true);
       h.auto(() => act(B.Key.Duck, 0.75, 0.05));
       guards[0].bot = { heard() {}, listen() {}, think: () => act(0, 2.75, -0.12) };
-      h.stage().shot = { from: [7.15, 11.2, 1.45], to: [7.2, 5, 0.75], fov: 50 };
+      h.stage().shot = { from: [7.15, 11.2, 1.45], to: [7.3, 5, 0.42], fov: 52 };
       const css = new CSSStyleSheet();
       css.replaceSync(".heist-hud, .heist-veil, .heist-grab { display: none !important }");
       document.adoptedStyleSheets = [...document.adoptedStyleSheets, css];

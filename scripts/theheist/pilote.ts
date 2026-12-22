@@ -13,6 +13,9 @@ export function autopilot(): void {
   let stuck = 0;
   let last = { x: 0, y: 0 };
   let t = 0;
+  let wanted = -1;
+  let tries = 0;
+  const shunned = new Set<number>();
   h.auto((s: any, me: any, net: any) => {
     t++;
     const b = net.local;
@@ -47,7 +50,10 @@ export function autopilot(): void {
     }
     // D'abord un déguisement ; au Casse, l'objet lui-même est le butin.
     if (b.k < 0 && b.cd === 0 && (s.casse || !h.dressed)) {
-      const near = by(s.things)[0];
+      // Un objet derrière un mur ne se prend pas : après trois secondes d'essais, on en choisit un autre.
+      const near = by(s.things.filter((o: any) => !shunned.has(o.slot)))[0];
+      if (near) (tries = near.o.slot === wanted && near.d < 2.4 ? tries + 1 : 0), (wanted = near.o.slot);
+      if (tries > 180) shunned.add(wanted), (tries = 0);
       if (near && near.d < 2.4) {
         const yaw = Math.atan2(near.o.y - b.y, near.o.x - b.x);
         return out(t % 12 < 6 ? K.Use : 0, yaw, yaw, Math.atan2(near.o.z + 0.3 - b.z - 1.5, Math.max(0.4, near.d)));
