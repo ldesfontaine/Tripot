@@ -142,9 +142,21 @@ d'abord. Le créancier d'un failli est remboursé, sans plus ; ses autres biens 
 avec une ligne au journal ; l'acceptation revérifie tout. **Dettes** : `coverPlan` choisit le moins cher
 (gages hors région, puis bâtiments), le bouton « Couvrir ma dette » l'applique et paie en un coup.
 
-**Écran** (`board3d.ts`, `scene/`) : île sculptée par une fonction d'altitude, lagon peint d'après la
-même fonction, galets dans un atlas unique, pontons, six animaux pour pions, terrasse au crépuscule.
-Dés : lancer physique simulé, puis rotation fixe qui amène la valeur du serveur sur le dessus.
+**Écran** (`board3d.ts`, `scene/`) :
+
+- `caledonie.ts` place les vraies côtes et la barrière (`caledonie-data.ts`, tiré de Natural Earth par
+  `scripts/art/geography.ts`). L'île est tournée pour tenir en largeur, élargie en travers ; les petites
+  îles et la presqu'île de Nouméa sont un peu grossies, les Bélep rapprochées. Positions relatives gardées.
+- `relief.ts` calcule une fois, sur une grille, les hauteurs, les couleurs du sol et la clarté de l'eau :
+  chaîne centrale, est boisé, ouest sec, sud rouge, et la bande de pays qui porte le chemin (`road.ts`).
+- `layout.ts` cherche la place de chaque parcelle pour que son bâtiment ne cache aucun nom ni prix ;
+  `quarters.ts` sème le décor avec la même exigence (`clear`), vérifiée par `scene.test.ts`.
+- `tiles.ts` montre l'état, toujours visible : anneau et signe du propriétaire (`emblems.ts`, le même
+  signe qu'à côté de son nom), points et bâtiment pour le niveau, panneau « En gage ».
+- `places.ts` : les petits lieux des cases spéciales et leur courte scène à l'arrivée d'un pion.
+
+Une famille d'objets = un appel de rendu : `BatchedMesh` pour les dalles, les anneaux et les bâtiments,
+instances pour le décor. Dés : lancer physique simulé, puis rotation fixe qui amène la valeur du serveur sur le dessus.
 
 ## 8. Jour de paie
 
@@ -233,7 +245,7 @@ joueur et observateur son snapshot. Un match n'est pas persisté (redémarrage =
 
 ## 10. Tenir trois heures
 
-- **Rien ne s'alloue en jeu** : un plateau crée tous ses objets à l'ouverture (galets, bouées,
+- **Rien ne s'alloue en jeu** : un plateau crée tous ses objets à l'ouverture (dalles, anneaux,
   bâtiments, billets, pièces) et ne fait plus que les montrer, les cacher, les déplacer.
 - **Tout se rend à la fermeture** : géométries, matériaux, textures, cibles de rendu, contexte WebGL,
   minuteries, écouteurs, abonnements réseau.
@@ -246,9 +258,9 @@ Budgets par image, mesurés sur la build de production :
 
 | Jeu | CPU par image (budget) | Appels de dessin (budget) | Triangles (budget) | Géométries | Textures |
 |---|---:|---:|---:|---:|---:|
-| MonoFlop | 1,6 ms (6) | 296 (300) | 666 315 (850 000) | 107 | 47 |
-| Jour de paie | 1,0 ms (5) | 198 (260) | 113 049 (300 000) | 74 | 34 |
-| TheStick | 1,6 ms (4) | 14 (40) | 5 668 (20 000) | 25 | 36 |
+| MonoFlop | 2,0 ms (6) | 194 (300) | 656 807 (850 000) | 74 | 57 |
+| Jour de paie | 1,5 ms (5) | 199 (260) | 113 097 (300 000) | 73 | 33 |
+| TheStick | 2,0 ms (4) | 13 (40) | 5 186 (20 000) | 25 | 36 |
 
 Relevé par `pnpm budget` : 1920 × 1080, qualité haute, partie avancée, en pleine action. Le temps CPU
 est celui du code (la machine de mesure n'a pas de carte graphique, les pixels ne sont pas calculés) ;
@@ -289,3 +301,4 @@ Sécurité : [`SECURITY.md`](SECURITY.md). Versions : SemVer, en 0.x tant que ce
 | 0.6.2 | Observateur coupé entre deux parties, arrêt du serveur, relevé d'endurance qui dit « planté ». |
 | 0.7.0 | Le plateau d'abord : plus de panneau, l'essentiel posé sur le décor, le reste à la demande. |
 | 0.7.1 | TheStick : contrôles refaits, trois arènes, événements, sept objets, commandes modifiables, manette. |
+| 0.7.2 | MonoFlop, visuel seulement : le chemin traverse un pays, l'île est la vraie Nouvelle-Calédonie, propriétaires et niveaux se lisent sans survol. |

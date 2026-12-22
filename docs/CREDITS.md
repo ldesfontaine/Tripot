@@ -1,10 +1,12 @@
 # Origine des contenus
 
-Tout ce qu'on voit et entend dans Tripot est fait pour Tripot.
+Tout ce qu'on voit et entend dans Tripot est fait pour Tripot, sauf le tracé des côtes, qui vient d'une carte
+libre de droits.
 
 | Élément | Origine |
 |---|---|
 | Plateaux, île, bâtiments, pions, dés, billets, cartes, décors 3D | Modelés en code (`apps/client/src/games/**`), sans fichier 3D. |
+| Tracé des côtes de Nouvelle-Calédonie et de la barrière de corail | [Natural Earth](https://www.naturalearthdata.com/) 1:10m, domaine public. Simplifié et mis en place par `scripts/art/geography.ts` ; relief et couleurs inventés pour le jeu. |
 | Textures (bois, natte, eau, toile cirée, papier, enduit) | Calculées en code (`common/three/textures.ts` et scènes). |
 | Pictogrammes, logo, icône | Dessinés à la main en tracés vectoriels. |
 | Décors, événements et objets de TheStick | Inventés pour Tripot, dessinés en code (`arena-art.ts`, `hazard-art.ts`, `figures.ts`). |
@@ -13,7 +15,7 @@ Tout ce qu'on voit et entend dans Tripot est fait pour Tripot.
 | Règles, cases et histoires de MonoFlop | Lucas et ses amis (projet d'origine), puis règles propres à Tripot. Les noms de lieux sont de vrais lieux de Nouvelle-Calédonie. |
 | Pack de cartes de Jour de paie | Fourni par Lucas, effets et prix ajustés pour les 0.6.0 et 0.6.1. |
 
-Aucune image générée par un modèle d'images, aucun asset téléchargé.
+Aucune image générée par un modèle d'images, aucun asset téléchargé hors le tracé des côtes.
 
 ## Logiciels et polices
 

@@ -2,7 +2,7 @@
 /*
  * Captures et films du showcase, pris dans Chromium sur la build de production. Les plateaux sont
  * filmés à horloge virtuelle : la cadence du film est celle du jeu, même si le rendu logiciel de
- * cette machine est lent. Usage : pnpm build && pnpm showcase [lobby|monoflop|jour-de-paie|thestick|admin…]
+ * cette machine est lent. Usage : pnpm build && pnpm showcase [lobby|monoflop|planches|jour-de-paie|thestick]
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -166,7 +166,7 @@ async function compare(): Promise<void> {
   };
   const map = `<svg viewBox="-215 -205 520 405" width="620" height="482"><g fill="#d9c9a8" stroke="#5b4a3c" stroke-width=".8">${COASTS.map((c) => `<path d="${path(c.ring)}Z"/>`).join("")}</g><g fill="none" stroke="#8c9cff" stroke-width="1.1">${REEFS.map((r) => `<path d="${path(r)}"/>`).join("")}</g><g fill="#fbf1de" font-size="11">${COASTS.map((c) => label(c.name, c.ring)).join("")}</g></svg>`;
   const crop = (file: string, w: number, h: number, zoom: number, x: number, y: number) => `<div style="width:${w}px;height:${h}px;overflow:hidden;position:relative"><img style="position:absolute;width:${1440 * zoom}px;left:${-x * zoom}px;top:${-y * zoom}px" src="data:image/png;base64,${readFileSync(`${OUT}/${file}.png`).toString("base64")}"></div>`;
-  const sheet = (cells: [string, string][]) => `<body style="margin:0;padding:14px;width:max-content;background:#1b1420;color:#fbf1de;font:16px 'DM Sans',sans-serif;display:flex;gap:14px">${cells.map(([t, c]) => `<div><p style="margin:0 0 10px">${t}</p>${c}</div>`).join("")}`;
+  const sheet = (cells: [string, string][]) => `<body style="margin:0"><main style="padding:14px;width:max-content;background:#1b1420;color:#fbf1de;font:16px 'DM Sans',sans-serif;display:flex;gap:14px">${cells.map(([t, c]) => `<div><p style="margin:0 0 10px">${t}</p>${c}</div>`).join("")}`;
   const browser = await launchBrowser();
   const page = await browser.newPage({ viewport: { width: 1600, height: 900 } });
   for (const [name, html] of [
@@ -175,7 +175,7 @@ async function compare(): Promise<void> {
   ] as const) {
     await page.setContent(html);
     await page.waitForFunction(() => [...document.images].every((i) => i.complete));
-    await page.locator("body").screenshot({ path: `${OUT}/${name}.png` });
+    await page.locator("main").screenshot({ path: `${OUT}/${name}.png` });
   }
   await browser.close();
 }
@@ -238,8 +238,10 @@ const PARTS: Record<string, () => Promise<void>> = {
       },
     );
     await crowded();
-    await compare();
   },
+
+  /** Les deux planches comparées, à partir des captures déjà prises. */
+  planches: compare,
 
   "jour-de-paie": () =>
     shootBoard<JourDePaie.JState>(
