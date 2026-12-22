@@ -146,7 +146,7 @@ export function runBench(links: Link[], o: { seconds: number; seed?: number; set
   const deps = { now: () => now, random: () => rng.next(), setTimer: (fn: () => void, ms: number) => timers.push({ at: now + ms, k: order++, fn }) };
   const players = links.map((link, i) => {
     const lag = { latencyMs: link.rtt / 2, jitterMs: link.jitter, loss: link.loss };
-    return { i, link, net: new HeistClient(i, i + 1), play: o.players?.[i] ?? (w.actors[i]!.team === Team.Guard ? chaser() : runner(40 + i)), up: new LagQueue(lag, deps), down: new LagQueue(lag, deps), phase: rng.range(0, TICK_MS), bytesUp: 0, bytesDown: 0, pressed: -1, reaction: -1, x: 0, y: 0, aimed: 0, hits: 0, taken: 0, unfair: 0, open: -1e9, shots: 0 };
+    return { i, link, net: new HeistClient(i, i + 1), play: o.players?.[i] ?? (w.actors[i]!.team === Team.Guard ? chaser() : runner(40 + i)), up: new LagQueue(lag, deps), down: new LagQueue(lag, deps), phase: rng.range(0, TICK_MS), bytesUp: 0, bytesDown: 0, pressed: -1, reaction: -1, x: 0, y: 0, aimed: 0, hits: 0, taken: 0, unfair: 0, open: -1e9, shots: 0, direct: 0, waiting: 0 };
   });
   for (let t = 0; t < o.seconds * 60; t++) {
     now = t * TICK_MS;
@@ -179,7 +179,12 @@ export function runBench(links: Link[], o: { seconds: number; seed?: number; set
       p.up.push(() => void host.input(ids[p.i]!, data));
       p.net.mine.length = 0;
       for (const e of p.net.takeEvents(at)) {
-        if (e.e === "shot" && e.h === p.i && p.shots > 0) p.shots--, (p.hits += e.n ? 1 : 0);
+        if (e.e === "shot" && e.h === p.i) {
+          p.direct += e.n;
+          if (p.shots > 0) p.shots--, (p.hits += e.n), (p.waiting += e.n ? 0 : 1);
+        }
+        // Un coup resté en suspens se confirme après le tir.
+        if (e.e === "hit" && e.n === p.i) p.direct > 0 ? p.direct-- : p.waiting > 0 && (p.waiting--, p.hits++);
         if (e.e === "hit" && e.h === p.i) {
           p.taken++;
           if (now - p.open > SHELTER + p.link.rtt) p.unfair++;
