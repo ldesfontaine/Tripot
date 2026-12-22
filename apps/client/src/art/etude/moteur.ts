@@ -12,6 +12,8 @@ export interface Moteur {
   etat(e: Etat): void;
   /** Dessine une image. `t` : temps en secondes ; `dt` : depuis la précédente. */
   image(t: number, dt: number): void;
+  /** Change de point de vue : une clé de VUES. */
+  vue?(nom: string): void;
   dispose(): void;
 }
 export interface Choix {

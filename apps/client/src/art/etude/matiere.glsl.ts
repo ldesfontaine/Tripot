@@ -10,7 +10,7 @@ import { LIGHT_PARS, TORCHES } from "../../games/theheist/light/shader.js";
  *  - La couleur reste celle des sommets. La feuille ne porte que ses variations, de moyenne 1.
  */
 
-export const MATIERES = ["peint", "noyer", "lambris", "moquette", "marbre", "papier", "feutre", "velours", "cuir", "tissu", "laiton", "acier", "porcelaine", "peau", "cheveux", "lueur"] as const;
+export const MATIERES = ["peint", "noyer", "lambris", "moquette", "marbre", "papier", "feutre", "velours", "cuir", "tissu", "laiton", "acier", "porcelaine", "peau", "cheveux", "lueur", "platre"] as const;
 export type Matiere = (typeof MATIERES)[number];
 export const NB = MATIERES.length;
 
@@ -167,7 +167,7 @@ void main() {
   vec3 spec = vec3(0.0);
   // La grille sait d'où vient l'essentiel de la lumière : assez pour un reflet, élargi quand elle vient de partout.
   if (droit > 0.05) spec += lampe * droit * eclat(n, v, to / max(length(to), 1e-4), min(1.0, a2 + 0.004 + 0.25 * (1.0 - droit)), f0) * ao;
-  float felt = lum;
+  float felt = lum; vec3 faisceaux = vec3(0.0);
   for (int i = 0; i < ${TORCHES}; i++) {
     if (uTorchAt[i].w <= 0.0) continue;
     vec3 l = uTorchAt[i].xyz - p; float far = length(l); l /= max(far, 1e-3);
@@ -175,10 +175,13 @@ void main() {
     if (c <= 0.0) continue;
     float face = max(0.0, dot(n, l));
     if (dot(nG, l) > 0.0) c *= torchShade(i, vPlace, ng, far);
-    light += uTorchGlow[i].rgb * c * (0.12 + 0.88 * face) * mix(0.7, 1.0, ao);
+    faisceaux += uTorchGlow[i].rgb * c * smoothstep(0.0, 0.1, face) * (0.42 + 0.58 * face) * (0.75 + 0.5 * c) * mix(0.7, 1.0, ao);
     spec += uTorchGlow[i].rgb * c * eclat(n, v, l, min(1.0, a2 + 0.0015), f0);
     felt += c;
   }
+  light = light * mix(0.38, 1.0, smoothstep(${LIT.toFixed(3)} * 0.45, ${LIT.toFixed(3)} * 1.25, felt)) + faisceaux;
+  float most = 0.78 / max(0.08, dot(vTeinte.rgb, vec3(0.3, 0.55, 0.15))); float cime = max(light.r, max(light.g, light.b));
+  light *= most * (1.0 - exp(-cime / most)) / max(cime, 1e-4);
   float up = 0.5 + 0.5 * n.z;
   float foot = p.z >= uGains.w ? p.z - uGains.w : p.z;
   float open = mix(0.34, 1.0, e.a) * mix(1.0, mix(0.66, 1.0, smoothstep(0.0, 1.1, foot)), 1.0 - abs(n.z)) * ao;
@@ -202,7 +205,9 @@ void main() {
   vec4 q = rs * vec4(-1.0, -0.0275, -0.572, 0.022) + vec4(1.0, 0.0425, 1.04, -0.04);
   float a004 = min(q.x * q.x, exp2(-9.28 * nv)) * q.x + q.y;
   vec2 ab = vec2(-1.04, 1.04) * a004 + q.zw;
-  spec += min(sonde / moyen, vec3(4.0)) * dot(ici, vec3(0.3, 0.55, 0.15)) * 0.42 * (f0 * ab.x + ab.y) * mix(ao * ao, 1.0, 0.2);
+  // Un tapis rouge teinte ce qui l'entoure, il ne le repeint pas.
+  sonde = mix(vec3(dot(sonde, vec3(0.3, 0.55, 0.15))), sonde, 0.55);
+  spec += min(sonde / moyen, vec3(4.0)) * dot(ici, vec3(0.3, 0.55, 0.15)) * 0.32 * (f0 * ab.x + ab.y) * mix(ao * ao, 1.0, 0.2);
   o += spec * uReflets;
   // Duvet d'une étoffe : elle s'éclaircit de profil, là où une peinture noircirait.
   o += albedo * ici * m1.z * pow(1.0 - nv, 3.0) * ao;

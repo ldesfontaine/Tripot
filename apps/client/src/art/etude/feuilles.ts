@@ -28,7 +28,7 @@ const R: Record<Matiere, Reglage> = {
   peint: { c: "lisse", rug: -0.04 }, noyer: { c: "noyer" }, lambris: { c: "lambris" }, moquette: { c: "moquette", duvet: 0.25 }, marbre: { c: "marbre" }, papier: { c: "papier" },
   feutre: { c: "feutre", duvet: 0.45 }, velours: { c: "velours", duvet: 0.9 }, cuir: { c: "cuir", serre: 1.5 }, tissu: { c: "tissu", duvet: 0.35, serre: 1.25 },
   laiton: { c: "laiton", metal: 1 }, acier: { c: "laiton", metal: 1, rug: 0.12, uni: 0.5 }, porcelaine: { c: "lisse", rug: -0.40, relief: 0.5 }, peau: { c: "lisse", rug: -0.02, relief: 2.2, peau: 1 },
-  cheveux: { c: "noyer", rug: 0.10, relief: 2.5, serre: 3, uni: 0.2 }, lueur: { c: "lisse" },
+  cheveux: { c: "noyer", rug: 0.18, relief: 1, serre: 3, uni: 0.1 }, lueur: { c: "lisse" }, platre: { c: "lisse", rug: 0.40, relief: 0.6 },
 };
 
 export interface Tables {
@@ -71,20 +71,23 @@ export interface Feuilles {
   compresse: number;
 }
 
+/** Chaque tuile garde une marge de son propre motif : le filtre du WebP bave d'une tuile à l'autre. */
+const MARGE = 16;
 /** Les quatre tuiles d'une image grise. Le bas de la feuille est au bas de l'image. */
 async function decoupe(url: string, n: number): Promise<{ c: Canaux; octets: number }> {
   const r = await fetch(url);
   if (!r.ok) throw new Error(`${url} : ${r.status}`);
   const b = await r.blob();
   const im = await createImageBitmap(b, { colorSpaceConversion: "none", premultiplyAlpha: "none" });
-  const g = new OffscreenCanvas(n * 2, n * 2).getContext("2d", { willReadFrequently: true })!;
+  const w = (n + 2 * MARGE) * 2;
+  const g = new OffscreenCanvas(w, w).getContext("2d", { willReadFrequently: true })!;
   g.drawImage(im, 0, 0);
   im.close();
-  const px = g.getImageData(0, 0, n * 2, n * 2).data;
+  const px = g.getImageData(0, 0, w, w).data;
   const tuile = (x0: number, y0: number): Uint8Array => {
     const out = new Uint8Array(n * n);
     // L'image a son haut en premier, la texture son bas.
-    for (let y = 0, o = 0; y < n; y++) for (let x = 0, i = ((y0 + n - 1 - y) * n * 2 + x0) * 4; x < n; x++, i += 4) out[o++] = px[i]!;
+    for (let y = 0, o = 0; y < n; y++) for (let x = 0, i = (((y0 ? w / 2 : 0) + MARGE + n - 1 - y) * w + (x0 ? w / 2 : 0) + MARGE) * 4; x < n; x++, i += 4) out[o++] = px[i]!;
     return out;
   };
   return { c: [tuile(0, 0), tuile(n, 0), tuile(0, n), tuile(n, n)], octets: b.size };

@@ -17,7 +17,7 @@ export function coin(): MapDef {
   const spot = { x: 4, y: 2, z: 0, dir: 0 };
   return {
     id: "casino", name: "Le coin d'essai", w: 8, d: 8, small: true, ceiling: HAUT, event: "jackpot",
-    solids: [mur(A - 0.3, A - 0.3, B + 0.3, A), mur(A - 0.3, B, B + 0.3, B + 0.3), mur(A - 0.3, A, A, B), mur(B, A, B + 0.3, B), mur(A, A, B, B, HAUT, HAUT + 0.3, "dalle")],
+    solids: [mur(A - 0.3, A - 0.3, B + 0.3, A), mur(A - 0.3, B, B + 0.3, B + 0.3), mur(A - 0.3, A, A, B), mur(B, A, B + 0.3, B), mur(A, A, B, B, HAUT, HAUT + 0.3, "dalle"), mur(3.2, 3.95, 5.2, 5.05, 0.67, 0.80, "tapis"), mur(3.55, 4.2, 3.75, 4.8, 0, 0.67, "tapis"), mur(4.65, 4.2, 4.85, 4.8, 0, 0.67, "tapis")],
     lamps: LAMPES.map((l) => ({ ...l, mains: true, zone: 0, solid: true })),
     zones: [{ name: "coin", box: [0, 0, 8, 8, 0, 9] }], switches: [], signs: [], lanes: [], patrols: [], thieves: [spot], guards: [spot], target: spot, breaker: spot,
     exits: [{ ...spot, r: 1, name: "" }, { ...spot, r: 1, name: "" }],
@@ -28,12 +28,22 @@ export const cuit = (d: MapDef): boolean => bakeField(d);
 
 /** Meubles : place, avant du modèle, et ce qu'il faut pour leur ombre : demi-largeur, demi-profondeur, hauteur du plateau, plein. */
 export const MEUBLES = [
-  { id: "table_cartes", x: 4.2, y: 4.5, dir: Math.PI, sol: [1.0, 0.55, 0.80, 0] },
-  { id: "chaise", x: 3.45, y: 3.55, dir: Math.PI / 2 + 0.35, sol: [0.25, 0.25, 0.48, 0] },
-  { id: "chaise", x: 5.35, y: 5.45, dir: -Math.PI / 2 - 0.2, sol: [0.25, 0.25, 0.48, 0] },
-  { id: "vase", x: 6.4, y: 6.35, dir: 0.4, sol: [0.20, 0.20, 0.55, 1] },
-  { id: "vase", x: 1.75, y: 6.4, dir: 1.2, sol: [0.20, 0.20, 0.55, 1] },
+  { id: "table_cartes", x: 4.2, y: 4.5, z: 0, dir: -Math.PI / 2, sol: [1.0, 0.55, 0.80, 0] },
+  { id: "chaise", x: 3.75, y: 3.45, z: 0, dir: Math.PI / 2 + 0.35, sol: [0.25, 0.25, 0.48, 0] },
+  { id: "chaise", x: 5.0, y: 5.6, z: 0, dir: -Math.PI / 2 - 0.2, sol: [0.25, 0.25, 0.48, 0] },
+  { id: "vase", x: 6.4, y: 6.35, z: 0, dir: 0.4, sol: [0.20, 0.20, 0.55, 1] },
+  { id: "vase", x: 1.75, y: 6.4, z: 0, dir: 1.2, sol: [0.20, 0.20, 0.55, 1] },
+  // L'objet vedette : posé sur le tapis de jeu, la serrure vers la caméra.
+  { id: "coffret", x: 3.86, y: 4.44, z: 0.778, dir: -2.25, sol: [0.13, 0.20, 0.10, 1] },
 ] as const;
+/** Vues rapprochées, à la distance où l'œil juge une matière. */
+export const VUES: Record<string, { de: [number, number, number]; vers: [number, number, number]; fov: number }> = {
+  jeu: { de: [1.45, 1.35, 1.95], vers: [4.6, 4.9, 0.75], fov: 60 },
+  coffret: { de: [3.36, 3.80, 1.16], vers: [3.86, 4.44, 0.86], fov: 40 },
+  mur: { de: [5.1, 5.3, 1.35], vers: [6.6, 6.7, 0.70], fov: 50 },
+  perso: { de: [2.0, 3.55, 1.45], vers: [3.15, 2.75, 1.12], fov: 46 },
+  sol: { de: [2.9, 2.1, 0.75], vers: [2.1, 4.6, 0.05], fov: 50 },
+};
 export const JOUEUR = { x: 3.15, y: 2.75, dir: 0.98, couleur: 0x4f8fd6 };
 
 /** La même caméra pour toutes les photos : derrière l'épaule, à la distance du jeu. */
@@ -179,8 +189,8 @@ export function lieuRealiste(): { lieu: Piece; lampes: Piece[] } {
   // Plinthe, cimaise, corniche.
   a.moulure([[0.022, 0], [0.022, 0.075], [0.019, 0.082], [0.010, 0.088], [0.008, 0.096], [0, 0.098]], "noyer", NOYER);
   a.moulure([[0, 0.868], [0.010, 0.874], [0.014, 0.886], [0.024, 0.894], [0.034, 0.900], [0.036, 0.912], [0.032, 0.922], [0.020, 0.926], [0.016, 0.936], [0.008, 0.944], [0, 0.946]], "noyer", 0x533424);
-  a.moulure([[0, HAUT - 0.20], [0.012, HAUT - 0.195], [0.016, HAUT - 0.175], [0.030, HAUT - 0.150], [0.060, HAUT - 0.110], [0.095, HAUT - 0.065], [0.105, HAUT - 0.040], [0.125, HAUT - 0.030], [0.128, HAUT]], "peint", 0xd8ccb4);
-  a.face([[A, B, HAUT], [B, B, HAUT], [B, A, HAUT], [A, A, HAUT]], [0, 0, -1], "peint", 0, 0x5a4030);
+  a.moulure([[0, HAUT - 0.20], [0.012, HAUT - 0.195], [0.016, HAUT - 0.175], [0.030, HAUT - 0.150], [0.060, HAUT - 0.110], [0.095, HAUT - 0.065], [0.105, HAUT - 0.040], [0.125, HAUT - 0.030], [0.128, HAUT]], "platre", 0xd8ccb4);
+  a.face([[A, B, HAUT], [B, B, HAUT], [B, A, HAUT], [A, A, HAUT]], [0, 0, -1], "platre", 0, 0x5a4030);
   const [bx0, bx1, bz] = [3.84, 4.16, HAUT - 0.24];
   a.face([[bx0, B, bz], [bx1, B, bz], [bx1, A, bz], [bx0, A, bz]], [0, 0, -1], "noyer", 2, NOYER);
   a.face([[bx0, A, bz], [bx0, B, bz], [bx0, B, HAUT], [bx0, A, HAUT]], [-1, 0, 0], "noyer", 2, NOYER);

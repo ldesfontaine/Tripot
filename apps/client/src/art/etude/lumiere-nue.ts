@@ -27,6 +27,20 @@ export interface Nue {
   /** Uniformes à plat, sous leur nom dans LIGHT_PARS. */
   u: Record<string, number | Float32Array>;
 }
+/** Les torches seules : c'est tout ce qui change d'une image à l'autre. */
+export function torchesNues(def: MapDef, s: LightState): { at: Float32Array; to: Float32Array; glow: Float32Array } {
+  const { night } = AMBIANCES[def.id];
+  const at = new Float32Array(TORCHES * 4);
+  const to = new Float32Array(TORCHES * 4);
+  const glow = new Float32Array(TORCHES * 4);
+  s.torches.slice(0, TORCHES).forEach((t, i) => {
+    const cp = Math.cos(t.pitch);
+    at.set([t.x, t.y, t.z, t.range], i * 4);
+    to.set([Math.cos(t.yaw) * cp, Math.sin(t.yaw) * cp, Math.sin(t.pitch), t.cos], i * 4);
+    glow.set(even(night.torch.color, 0.2).map((v) => v * t.power * night.torch.power), i * 4);
+  });
+  return { at, to, glow };
+}
 export function lumiereNue(def: MapDef, s: LightState): Nue {
   const { cols, rows, layers, slices, grids } = gridsOf(def);
   const w = cols * ACROSS;
@@ -58,16 +72,8 @@ export function lumiereNue(def: MapDef, s: LightState): Nue {
     }
   });
   const { night, fog, rim } = AMBIANCES[def.id];
+  const { at, to, glow } = torchesNues(def, s);
   const teinte = ([hex, k]: readonly [number, number]): Float32Array => Float32Array.from(couleur(hex), (v) => v * k);
-  const at = new Float32Array(TORCHES * 4);
-  const to = new Float32Array(TORCHES * 4);
-  const glow = new Float32Array(TORCHES * 4);
-  s.torches.slice(0, TORCHES).forEach((t, i) => {
-    const cp = Math.cos(t.pitch);
-    at.set([t.x, t.y, t.z, t.range], i * 4);
-    to.set([Math.cos(t.yaw) * cp, Math.sin(t.yaw) * cp, Math.sin(t.pitch), t.cos], i * 4);
-    glow.set(even(night.torch.color, 0.2).map((v) => v * t.power * night.torch.power), i * 4);
-  });
   return {
     w, h, e, d,
     u: {

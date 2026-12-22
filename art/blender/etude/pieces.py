@@ -26,6 +26,7 @@ CARTE = {
     0x6E4629: "noyer", 0xB07C4A: "noyer", 0xC79A4B: "laiton", 0x1F6B4E: "feutre", 0x4E1B20: "cuir", 0x8C232A: "velours", 0x6D1A20: "velours",
     0x243B52: "porcelaine", 0xE8DCC2: "porcelaine", 0x3E4248: "acier", 0xB4B8BE: "acier", 0x6B7078: "acier",
     0x4E6A86: "tissu", 0x333F52: "tissu", 0x3B4252: "tissu", 0x2F2D35: "cuir", 0x17161A: "cuir", 0xF6F0DE: "tissu", 0xF2F0F0: "tissu", 0xF0C19C: "peau", 0xE09A72: "peau", 0xB56B50: "peau", 0x5A3524: "cheveux", 0xE0A64A: "laiton",
+    0x4A2E20: "noyer", 0x1F4B3E: "velours", 0xB3262A: "porcelaine", 0x2A6B4A: "porcelaine", 0x26211F: "porcelaine", 0xEFE4CC: "porcelaine",
 }
 CLE = {tuple(np.round(lineaire(c), 4)): MATIERES.index(n) for c, n in CARTE.items()}
 
@@ -92,6 +93,16 @@ for nom in ("table_cartes", "chaise", "vase"):
         mod.construire(m)
         noeuds[id] = (m, False)
     ecrit(nom, noeuds)
+
+sys.path.insert(0, str(Path(__file__).parent))
+from coffret import coffret  # noqa: E402
+
+noeuds = {}
+for id, cls in (("bas", Modele), ("haut", Modele)):
+    m = cls(q=1 if id == "bas" else 0, ombre=0.12)
+    coffret(m, id == "haut")
+    noeuds[id] = (m, False)
+ecrit("coffret", noeuds)
 
 mod = importlib.import_module("modeles.theheist.tireur")
 brut = forme.Modele

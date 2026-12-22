@@ -2,11 +2,12 @@
 import * as pc from "playcanvas";
 import { Animator, Figures } from "../../games/common/models/figures.js";
 import { loadRig } from "../../games/common/models/glb.js";
+import { fieldOf } from "@tripot/shared/theheist";
 import { bakeOpen } from "../../games/theheist/light/openness.js";
 import { BOITE, JOUEUR, LAMPES, MEUBLES, VUE, coin, cuit, lieuRealiste, lumiere } from "./coin.js";
 import { compte } from "./compteur.js";
 import { charge, tables } from "./feuilles.js";
-import { lumiereNue, couleur } from "./lumiere-nue.js";
+import { lumiereNue, torchesNues, couleur } from "./lumiere-nue.js";
 import { FRAG, POSE_FRAG, POSE_VERT, VERT } from "./matiere.glsl.js";
 import { pieces, proportions } from "./pieces.js";
 
@@ -19,8 +20,9 @@ const GLV = "#define attribute in\n#define varying out\n";
 const S = pc;
 
 export async function playcanvas(canvas, o) {
-  const gl = canvas.getContext("webgl2", { antialias: true, alpha: false, powerPreference: "high-performance", preserveDrawingBuffer: true });
+  const gl = canvas.getContext("webgl2", { antialias: false, alpha: false, powerPreference: "high-performance", preserveDrawingBuffer: true });
   const c = compte(gl);
+  // Le contexte reste sans anticrénelage : PlayCanvas fait le sien, dans sa propre cible, et la recopie.
   const ouverture = {};
   const chrono = (nom, f) => { const t = performance.now(); const r = f(); ouverture[nom] = (ouverture[nom] ?? 0) + performance.now() - t; return r; };
   const device = new pc.WebglGraphicsDevice(canvas, { gl, antialias: true, alpha: false });
@@ -148,9 +150,9 @@ export async function playcanvas(canvas, o) {
   };
   const rangee = (places) => {
     const a = new Float32Array(places.length * 20);
-    places.forEach(([x, y, dir, r = 1, g = 1, b = 1, w = 0], i) => {
+    places.forEach(([x, y, dir, r = 1, g = 1, b = 1, w = 0, z = 0], i) => {
       const [q, s] = [Math.cos(dir + Math.PI / 2), Math.sin(dir + Math.PI / 2)];
-      a.set([q, 0, -s, 0, 0, 1, 0, 0, s, 0, q, 0, x, 0, -y, 1, r, g, b, w], i * 20);
+      a.set([q, 0, -s, 0, 0, 1, 0, 0, s, 0, q, 0, x, z, -y, 1, r, g, b, w], i * 20);
     });
     return a;
   };
@@ -166,7 +168,7 @@ export async function playcanvas(canvas, o) {
   const meubles = [];
   ids.forEach((id, i) => {
     const avant = cible.size;
-    ajoute(maille(lus[i].parts.get(cran)), objets, tampon(MEUBLES.filter((x) => x.id === id).map((x) => [x.x, x.y, x.dir])), pleinI);
+    ajoute(maille(lus[i].parts.get(cran)), objets, tampon(MEUBLES.filter((x) => x.id === id).map((x) => [x.x, x.y, x.dir, 1, 1, 1, 0, x.z])), pleinI);
     meubles.push(...[...cible.values()].slice(avant));
   });
   const perso = lus.at(-1).parts;
@@ -179,7 +181,7 @@ export async function playcanvas(canvas, o) {
   ajoute(maille(perso.get("fusil")), chair, placeJ, pleinOs);
   meubles.push(...[...cible.values()].slice(avantJ));
   // L'ombre qui pose les meubles.
-  const poses = [...MEUBLES.map((x) => [x.x, x.y, 0, x.dir + Math.PI / 2, ...x.sol]), [JOUEUR.x, JOUEUR.y, 0, JOUEUR.dir, 0.16, 0.16, 0.3, 1]];
+  const poses = [...MEUBLES.map((x) => [x.x, x.y, x.z, x.dir + Math.PI / 2, ...x.sol]), [JOUEUR.x, JOUEUR.y, 0, JOUEUR.dir, 0.16, 0.16, 0.3, 1]];
   const fPose = new pc.VertexFormat(device, [8, 9].map((k) => ({ semantic: S[`SEMANTIC_ATTR${k}`], components: 4, type: pc.TYPE_FLOAT32 })));
   const sol = new pc.ShaderMaterial({ uniqueName: "etude-pose", attributes: { position: S.SEMANTIC_POSITION, aCentre: S.SEMANTIC_ATTR8, aTaille: S.SEMANTIC_ATTR9 },
     vertexGLSL: `${GLV}#define VUE matrix_viewProjection\nuniform mat4 matrix_viewProjection; attribute vec3 position; attribute vec4 aCentre; attribute vec4 aTaille;\n${POSE_VERT}`, fragmentGLSL: `${GL3}#define SORTIE gl_FragColor\n${POSE_FRAG}` });
@@ -208,6 +210,12 @@ export async function playcanvas(canvas, o) {
     lueurs.forEach((m, i) => m.setParameter("uAllume", s.lamps[i] ? 1 : 0));
     sol.setParameter("uForce[0]", Float32Array.from({ length: 4 }, (_, i) => (s.lamps[i] ? LAMPES[i].power : 0)));
   };
+  // L'œil du jeu (light/eye.ts), une fois habitué : même exposition que dans Three.js.
+  const champ = fieldOf(def);
+  const expo = (s) => {
+    const vu = [[0, 0], [2.5, 0], [-2.5, 0], [0, 2.5], [0, -2.5]].reduce((e, [x, y]) => e + Math.min(1, champ.at(JOUEUR.x + x, JOUEUR.y + y, 1.2, s)) / 5, 0);
+    return 1.22 - 0.3 * Math.min(1, vu * 1.4);
+  };
   const moteur = {
     nom: `PlayCanvas, réaliste, cran ${o.haut ? "haut" : "bas"}`, gl, compte: c, ouverture,
     taille(w, h) { app.setCanvasResolution(pc.RESOLUTION_FIXED, w, h); },
@@ -234,13 +242,13 @@ export async function playcanvas(canvas, o) {
         matsT.set(vise.data);
         pose("uTorchMat[0]", matsT);
       }
-      pose("uExpo", 1.0);
+      pose("uExpo", expo(s));
       app.update(dt);
       app.render();
     },
     dispose() { app.destroy(); gl.getExtension("WEBGL_lose_context")?.loseContext(); },
   };
-  const lumiereNueTorche = (s) => { const { u } = lumiereNue(def, s); return { "uTorchAt[0]": u["uTorchAt[0]"], "uTorchTo[0]": u["uTorchTo[0]"], "uTorchGlow[0]": u["uTorchGlow[0]"] }; };
+  const lumiereNueTorche = (s) => { const { at, to, glow } = torchesNues(def, s); return { "uTorchAt[0]": at, "uTorchTo[0]": to, "uTorchGlow[0]": glow }; };
 
   // La sonde : six vues du lieu vide, lampes allumées.
   chrono("sonde de reflets", () => {
@@ -275,4 +283,47 @@ export async function playcanvas(canvas, o) {
   moteur.etat("allumee");
   chrono("première image", () => (moteur.image(0, 0.016), gl.finish()));
   return moteur;
+}
+
+/** Le banc d'objets.ts, avec PlayCanvas. */
+export async function objetsPlaycanvas(canvas, n) {
+  const gl = canvas.getContext("webgl2", { antialias: false, alpha: false, powerPreference: "high-performance" });
+  const device = new pc.WebglGraphicsDevice(canvas, { gl, antialias: true, alpha: false });
+  const app = new pc.AppBase(canvas);
+  const opts = new pc.AppOptions();
+  opts.graphicsDevice = device;
+  opts.componentSystems = [pc.RenderComponentSystem, pc.CameraComponentSystem, pc.LightComponentSystem];
+  app.init(opts);
+  app.autoRender = false;
+  app.setCanvasFillMode(pc.FILLMODE_NONE);
+  app.setCanvasResolution(pc.RESOLUTION_FIXED, canvas.width, canvas.height);
+  app.scene.ambientLight = new pc.Color(0.4, 0.4, 0.4);
+  const camera = new pc.Entity();
+  camera.addComponent("camera", { fov: 60, nearClip: 0.1, farClip: 200, clearColor: new pc.Color(0, 0, 0) });
+  app.root.addChild(camera);
+  const sun = new pc.Entity();
+  sun.addComponent("light", { type: "directional", intensity: 2 });
+  sun.setEulerAngles(45, 30, 0);
+  app.root.addChild(sun);
+  const mats = [0xc79a4b, 0x1f6b4e, 0x8c232a, 0x243b52].map((c) => { const m = new pc.StandardMaterial(); m.diffuse = new pc.Color(((c >> 16) & 255) / 255, ((c >> 8) & 255) / 255, (c & 255) / 255); m.gloss = 0.5; m.useMetalness = true; m.metalness = 0; m.update(); return m; });
+  const mesh = pc.Mesh.fromGeometry(device, new pc.BoxGeometry({ halfExtents: new pc.Vec3(0.3, 0.3, 0.3) }));
+  const { place } = await import("./objets.js");
+  const tous = Array.from({ length: n }, (_, i) => {
+    const e = new pc.Entity();
+    e.addComponent("render", { meshInstances: [new pc.MeshInstance(mesh, mats[i % 4])] });
+    e.setPosition(...place(i, n));
+    app.root.addChild(e);
+    return e;
+  });
+  app.start();
+  return {
+    image(t) {
+      const k = 180 / Math.PI;
+      tous.forEach((e, i) => e.setLocalEulerAngles((t + i) * k, t * 0.7 * k, 0));
+      app.update(0.016);
+      app.render();
+    },
+    async fini() { gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); },
+    dispose() { app.destroy(); gl.getExtension("WEBGL_lose_context")?.loseContext(); },
+  };
 }

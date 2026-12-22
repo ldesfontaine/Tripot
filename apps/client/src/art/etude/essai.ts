@@ -1,5 +1,6 @@
 import type { Etat } from "./coin.js";
 import type { Choix, Moteur } from "./moteur.js";
+import type { Banc } from "./objets.js";
 
 /*
  * Étude 3D : la page d'essai (etude.html, absente du site). Sans paramètre, elle propose les versions et relève les images par
@@ -14,7 +15,7 @@ export const VERSIONS: Record<string, { nom: string; moteur: "trois" | "playcanv
   "playcanvas-bas": { nom: "Réaliste, cran bas, par PlayCanvas", moteur: "playcanvas", choix: { realiste: true, haut: false } },
 };
 /** Présent seulement quand scripts/etude fournit le moteur : ce n'est pas une dépendance du site. */
-const autre = import.meta.glob<{ playcanvas(c: HTMLCanvasElement, o: Choix): Promise<Moteur> }>("./playcanvas.js");
+export const autre = import.meta.glob<{ playcanvas(c: HTMLCanvasElement, o: Choix): Promise<Moteur>; objetsPlaycanvas(c: HTMLCanvasElement, n: number): Promise<Banc> }>("./playcanvas.js");
 
 export async function ouvre(canvas: HTMLCanvasElement, id: string, plus: Partial<Choix> = {}): Promise<Moteur> {
   const v = VERSIONS[id]!;
@@ -39,7 +40,8 @@ if (photo) {
       m = await ouvre(c, id, plus);
       return m.ouverture;
     },
-    photo(e: Etat, t = 0): Record<string, number> {
+    photo(e: Etat, t = 0, vue = "jeu"): Record<string, number> {
+      m!.vue?.(vue);
       m!.etat(e);
       m!.image(t, 0.016);
       const c = m!.compte;
@@ -58,6 +60,21 @@ if (photo) {
         r.push(performance.now() - t);
       }
       return r.sort((a, b) => a - b)[n >> 1]!;
+    },
+    /** Médiane du code par image pour `n` objets séparés, dans ce moteur. */
+    async objets(moteur: string, n: number): Promise<number> {
+      const c = document.createElement("canvas");
+      [c.width, c.height] = [640, 360];
+      const b = moteur === "playcanvas" ? await (await autre["./playcanvas.js"]!()).objetsPlaycanvas(c, n) : await (await import("./objets.js")).objetsTrois(c, n, moteur === "webgpu");
+      const r: number[] = [];
+      for (let i = 0; i < 90; i++) {
+        const t = performance.now();
+        b.image(i / 60);
+        r.push(performance.now() - t);
+        if (i % 10 === 9) await b.fini();
+      }
+      b.dispose();
+      return r.sort((x, y) => x - y)[45]!;
     },
     get moteur(): Moteur | null {
       return m;

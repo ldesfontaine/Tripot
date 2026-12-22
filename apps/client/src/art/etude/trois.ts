@@ -6,12 +6,12 @@ import { PostFx } from "../../games/common/three/postfx.js";
 import { AMBIANCES } from "../../games/theheist/ambiance.js";
 import { bakeOpen } from "../../games/theheist/light/openness.js";
 import { Shadows } from "../../games/theheist/light/shadows.js";
-import { TorchMaps } from "../../games/theheist/light/torches.js";
 import { pose } from "../../games/theheist/objects.js";
 import { Light, bakeSome, placeMaterial } from "../../games/theheist/place.js";
-import { fieldOf } from "@tripot/shared/theheist";
-import { BOITE, JOUEUR, LAMPES, MEUBLES, VUE, coin, cuit, espace, lieuActuel, lieuRealiste, lumiere, type Etat } from "./coin.js";
+import { PROPS, fieldOf } from "@tripot/shared/theheist";
+import { BOITE, JOUEUR, LAMPES, MEUBLES, VUE, VUES, coin, cuit, espace, lieuActuel, lieuRealiste, lumiere, type Etat } from "./coin.js";
 import { compte, type Compte } from "./compteur.js";
+import { decalques } from "./decalques.js";
 import { charge, tables, type Feuilles } from "./feuilles.js";
 import { FRAG, POSE_FRAG, POSE_VERT, VERT } from "./matiere.glsl.js";
 import type { Choix, Moteur } from "./moteur.js";
@@ -108,24 +108,28 @@ export async function trois(canvas: HTMLCanvasElement, o: Choix): Promise<Moteur
   let expo: { value: number } | null = null;
   let oeil: { value: THREE.Vector3 } | null = null;
 
+  // Ce qui arrête une torche, comme dans le jeu : la table est un volume du lieu, chaises et vases sont des objets.
+  const rien = new THREE.InstancedMesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial(), 1);
+  const formes: { mesh: THREE.InstancedMesh }[] = PROPS.map(() => ({ mesh: rien }));
+  const porte: [number, THREE.Matrix4][] = [];
   const meubles = new THREE.Group();
   scene.add(meubles);
   const instances = (g: THREE.BufferGeometry, mat: THREE.Material, id: string): void => {
     const places = MEUBLES.filter((x) => x.id === id);
     const mesh = new THREE.InstancedMesh(g, mat, places.length);
-    places.forEach((x, i) => mesh.setMatrixAt(i, pose(M, x.x, x.y, 0, x.dir)));
+    places.forEach((x, i) => mesh.setMatrixAt(i, pose(M, x.x, x.y, x.z, x.dir)));
     mesh.frustumCulled = false;
-    TorchMaps.solid(mesh);
     meubles.add(mesh);
+    const k = PROPS.findIndex((q) => q.id === id);
+    if (k >= 0) formes[k] = { mesh }, places.forEach((x) => porte.push([k, pose(new THREE.Matrix4(), x.x, x.y, 0, x.dir)]));
   };
-  const ids = [...new Set(MEUBLES.map((x) => x.id))];
+  const ids = [...new Set(MEUBLES.map((x) => x.id))].filter((id) => o.realiste || id !== "coffret");
 
   if (!o.realiste) {
     const g = new THREE.BufferGeometry();
     for (const [k, v] of Object.entries(lieuActuel())) g.setAttribute(k, new THREE.BufferAttribute(v.a, v.n));
     const fixe = new THREE.Mesh(g, placeMaterial(light, { still: true }));
     fixe.frustumCulled = false;
-    TorchMaps.solid(fixe);
     scene.add(fixe);
     const mat = dressMaterial(placeMaterial(light, { bulbs: true }));
     for (const id of ids) instances((await loadModel(`theheist/${id}`)).parts.values().next().value!, mat, id);
@@ -168,14 +172,13 @@ export async function trois(canvas: HTMLCanvasElement, o: Choix): Promise<Moteur
       return m;
     };
     const { lieu: murs, lampes } = chrono("géométrie", lieuRealiste);
-    const pleine = (p: Piece, mat: THREE.Material, solide = true): void => {
+    const pleine = (p: Piece, mat: THREE.Material): void => {
       const mesh = new THREE.Mesh(geometrie(p), mat);
       mesh.frustumCulled = false;
-      if (solide) TorchMaps.solid(mesh);
       scene.add(mesh);
     };
     pleine(murs, matiere({ ECART: "0.3" }));
-    lampes.forEach((p, i) => pleine(p, matiere({}, lueurs[i]!), false));
+    lampes.forEach((p, i) => pleine(p, matiere({}, lueurs[i]!)));
     const objets = matiere({ INSTANCES: "" });
     const cran = o.haut ? "haut" : "bas";
     ids.forEach((id, i) => instances(geometrie(lus[i]!.parts.get(cran)!), objets, id));
@@ -191,7 +194,7 @@ export async function trois(canvas: HTMLCanvasElement, o: Choix): Promise<Moteur
     const carre = new THREE.InstancedBufferGeometry();
     carre.setAttribute("position", new THREE.BufferAttribute(Float32Array.from([-1, -1, 0, 1, -1, 0, -1, 1, 0, 1, 1, 0]), 3));
     carre.setIndex([0, 1, 2, 2, 1, 3]);
-    const poses = [...MEUBLES.map((x) => ({ at: [x.x, x.y, 0, x.dir + Math.PI / 2], t: x.sol })), { at: [JOUEUR.x, JOUEUR.y, 0, JOUEUR.dir], t: [0.16, 0.16, 0.3, 1] }];
+    const poses = [...MEUBLES.map((x) => ({ at: [x.x, x.y, x.z, x.dir + Math.PI / 2], t: x.sol })), { at: [JOUEUR.x, JOUEUR.y, 0, JOUEUR.dir], t: [0.16, 0.16, 0.3, 1] }];
     carre.setAttribute("aCentre", new THREE.InstancedBufferAttribute(Float32Array.from(poses.flatMap((p) => p.at)), 4));
     carre.setAttribute("aTaille", new THREE.InstancedBufferAttribute(Float32Array.from(poses.flatMap((p) => [...p.t])), 4));
     carre.instanceCount = poses.length;
@@ -205,11 +208,14 @@ export async function trois(canvas: HTMLCanvasElement, o: Choix): Promise<Moteur
     sol.frustumCulled = false;
     sol.renderOrder = 1;
     scene.add(sol);
+    const salissures = decalques();
+    scene.add(salissures);
+    libere.push((salissures.material as THREE.ShaderMaterial).uniforms.t!.value as THREE.Texture);
     // La sonde : le lieu vu de son centre, lampes allumées, une fois pour toutes. Sa force ne compte pas, on la rapporte à la lumière reçue.
     sonde = () => {
       const s = lumiere("allumee");
       light.settle(s);
-      light.frame(renderer, scene, camera, s, { x: 4, y: 4, z: 0, night: 0 }, 1);
+      light.frame(renderer, camera, s, { x: 4, y: 4, z: 0, night: 0 }, 1);
       communs.uSonde.value = vide.texture;
       communs.uReflets.value = 0;
       // Les murs seuls : un meuble tout proche de la sonde se refléterait partout en géant.
@@ -218,14 +224,13 @@ export async function trois(canvas: HTMLCanvasElement, o: Choix): Promise<Moteur
       six.position.set(...BOITE.sonde);
       const tm = renderer.toneMapping;
       renderer.toneMapping = THREE.NoToneMapping;
-      const direct: THREE.ShaderMaterial[] = [];
-      scene.traverse((x) => { const m = (x as THREE.Mesh).material as THREE.ShaderMaterial | undefined; if (m?.isShaderMaterial && m.defines && "DIRECT" in m.defines) direct.push(m); });
-      for (const m of new Set(direct)) delete m.defines.DIRECT, (m.needsUpdate = true);
+      // Une exposition négative demande la lumière brute : aucun programme n'est compilé en plus.
+      expo!.value = -1;
       const yeux = oeil!.value.clone();
       oeil!.value.set(...BOITE.sonde);
       six.update(renderer, scene);
       oeil!.value.copy(yeux);
-      for (const m of new Set(direct)) (m.defines.DIRECT = ""), (m.needsUpdate = true);
+      expo!.value = 1;
       renderer.toneMapping = tm;
       communs.uSonde.value = cube.texture;
       communs.uReflets.value = 1;
@@ -236,6 +241,7 @@ export async function trois(canvas: HTMLCanvasElement, o: Choix): Promise<Moteur
     sol.onBeforeRender = suit;
   }
   scene.add(figs.group);
+  light.maps.props(formes);
   light.bodies(figs);
 
   let actuel: Etat = "allumee";
@@ -267,10 +273,19 @@ export async function trois(canvas: HTMLCanvasElement, o: Choix): Promise<Moteur
       figs.end();
       const bout = points.get("bout_lampe");
       if (bout && s.torches.length) figs.point(0, bout, at, vers), light.lens(0, at.applyMatrix4(M));
-      light.frame(renderer, scene, camera, s, { x: JOUEUR.x, y: JOUEUR.y, z: 0, night: 0 }, dt);
+      for (const [k, m] of porte) light.maps.cast(k, m);
+      light.frame(renderer, camera, s, { x: JOUEUR.x, y: JOUEUR.y, z: 0, night: 0 }, dt);
       if (expo) expo.value = light.eye.exposure;
       if (post) post.render(scene, camera);
       else renderer.render(scene, camera);
+    },
+    vue(nom) {
+      const v = VUES[nom]!;
+      camera.position.set(v.de[0], v.de[2], -v.de[1]);
+      camera.lookAt(v.vers[0], v.vers[2], -v.vers[1]);
+      camera.fov = v.fov;
+      camera.updateProjectionMatrix();
+      oeil?.value.copy(camera.position);
     },
     dispose() {
       for (const x of libere) x.dispose();

@@ -118,6 +118,9 @@ def rampe(rgb):
     reste = np.abs((p - m) - t[:, None] * axe).mean() * 255
     a = np.clip((t - lo) / (hi - lo), 0, 1).reshape(rgb.shape[:2])
     la, lb = lin(np.clip(m + axe * lo, 0, 1)), lin(np.clip(m + axe * hi, 0, 1))
+    # La nuance de la photo compte pour un tiers : la teinte vient des sommets, la photo donne surtout le clair et le sombre.
+    gris = lambda c: np.full(3, c @ (0.3, 0.55, 0.15)) / (lin(m) @ (0.3, 0.55, 0.15)) * lin(m)
+    la, lb = la * 0.35 + gris(la) * 0.65, lb * 0.35 + gris(lb) * 0.65
     moyen = (la[None] + (lb - la)[None] * a.reshape(-1, 1)).mean(0)
     return a, (la / moyen).round(4).tolist(), (lb / moyen).round(4).tolist(), float(reste)
 
@@ -328,6 +331,9 @@ def papier():
         tige = np.maximum(x - 0.006, np.maximum(y - 0.0, -0.34 - y))
         f = np.maximum(f, trace(tige))
         m = np.maximum(m, f)
+    # Le réseau d'ogives relie les fleurs entre elles.
+    og = np.minimum(np.abs((U - 0.25 + 0.115 * np.sin(TAU * V) + 0.5) % 1 - 0.5), np.abs((U - 0.75 - 0.115 * np.sin(TAU * V) + 0.5) % 1 - 0.5))
+    m = np.maximum(m, trace(np.abs(og - 0.012), 0.0035))
     fibre = bruit(90, 3, 31, (1, 0.35))
     rel = relief(0.00016 * flou(m, 1.6) + 0.000012 * fibre, cote)
     rug = 0.78 - 0.26 * m + 0.025 * fibre
@@ -388,10 +394,13 @@ def fil():
 COUCHES = [noyer, lambris, moquette, marbre, papier, feutre, velours, cuir, tissu, laiton, lisse]
 
 
+MARGE = 16
+
+
 def ecrit(nom, taille, tuiles, qualite):
-    a = np.concatenate([np.concatenate(tuiles[2:], 1), np.concatenate(tuiles[:2], 1)], 0)  # bas en premier
-    if taille != N:
-        a = redim(a, taille * 2)
+    # Le filtre de blocs du WebP bave de quelques pixels : chaque tuile garde autour d'elle une marge de son propre motif.
+    t = [np.pad(redim(x, taille), MARGE, mode="wrap") for x in tuiles]
+    a = np.concatenate([np.concatenate(t[2:], 1), np.concatenate(t[:2], 1)], 0)  # bas en premier
     im = bpy.data.images.new(nom, a.shape[1], a.shape[0])
     im.colorspace_settings.name = "Non-Color"
     im.pixels.foreach_set(np.repeat(a[..., None], 4, 2).astype(np.float32).ravel())
