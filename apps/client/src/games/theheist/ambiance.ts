@@ -40,7 +40,7 @@ export const AMBIANCES: Record<MapId, Ambiance> = {
     sky: { top: 0x26548f, mid: 0x6c9cc8, low: 0xf7a254 },
     back: 0xf2b97e,
     fog: [0xf2b97e, 28, 86],
-    hemi: [0x6caeff, 0x8c827c, 1.45],
+    hemi: [0x86bcff, 0xa0948c, 1.75],
     sun: { color: 0xffaa20, power: 6.2, from: [0.72, 0.54, 0.43] },
     lamps: [{ color: 0xffc870, power: 0.95 }],
     rim: 0x7a4e1c,
