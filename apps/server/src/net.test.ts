@@ -172,6 +172,8 @@ describe("service des fichiers", () => {
   it("compresse, met en cache les assets, refuse les autres méthodes et pose les en-têtes", async () => {
     const dir = mkdtempSync(join(tmpdir(), "tripot-static-"));
     mkdirSync(join(dir, "assets"));
+    mkdirSync(join(dir, "models"));
+    writeFileSync(join(dir, "models/a.glb"), "m".repeat(5000));
     writeFileSync(join(dir, "index.html"), "<!doctype html>accueil");
     writeFileSync(join(dir, "assets/a.js"), "x".repeat(5000));
     const srv = createServer(createHttpHandler({ staticDir: dir, tls: false }));
@@ -181,6 +183,10 @@ describe("service des fichiers", () => {
     expect(js.headers.get("content-encoding")).toBe("br");
     expect(js.headers.get("cache-control")).toContain("immutable");
     expect((await js.text()).length).toBe(5000);
+    const model = await fetch(`${base}/models/a.glb?v=0123456789`, { headers: { "accept-encoding": "br" } });
+    expect([model.headers.get("content-type"), model.headers.get("content-encoding")]).toEqual(["model/gltf-binary", "br"]);
+    expect(model.headers.get("cache-control")).toContain("immutable");
+    expect((await fetch(`${base}/models/a.glb`)).headers.get("cache-control")).toBe("no-cache");
     const page = await fetch(`${base}/une/route`, { headers: { "accept-encoding": "identity" } });
     expect(await page.text()).toContain("accueil");
     expect(page.headers.get("content-security-policy")).toContain("default-src 'none'");

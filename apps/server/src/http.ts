@@ -38,6 +38,7 @@ const MIME: Record<string, string> = {
   ".svg": "image/svg+xml",
   ".png": "image/png",
   ".webp": "image/webp",
+  ".glb": "model/gltf-binary",
   ".ico": "image/x-icon",
   ".woff2": "font/woff2",
   ".woff": "font/woff",
@@ -45,7 +46,7 @@ const MIME: Record<string, string> = {
   ".txt": "text/plain; charset=utf-8",
 };
 
-const COMPRESSIBLE = new Set([".html", ".js", ".css", ".json", ".svg", ".txt"]);
+const COMPRESSIBLE = new Set([".html", ".js", ".css", ".json", ".svg", ".txt", ".glb"]);
 
 type Encoding = "br" | "gzip" | "identity";
 interface CachedFile {
@@ -127,6 +128,8 @@ export function createHttpHandler(opts: { staticDir: string | null; tls: boolean
     }
 
     const ext = extname(file);
+    // Les modèles 3D portent leur empreinte dans l'adresse, posée à la construction du client.
+    const versioned = /^\/models\/[^?]+\?v=[0-9a-f]{10}$/.test(url);
     const enc = pickEncoding(req.headers["accept-encoding"], ext);
     let data: Buffer;
     try {
@@ -138,7 +141,7 @@ export function createHttpHandler(opts: { staticDir: string | null; tls: boolean
     res.writeHead(200, {
       "Content-Type": MIME[ext] ?? "application/octet-stream",
       "Content-Length": data.length,
-      "Cache-Control": url.startsWith("/assets/") ? "public, max-age=31536000, immutable" : "no-cache",
+      "Cache-Control": url.startsWith("/assets/") || versioned ? "public, max-age=31536000, immutable" : "no-cache",
       ...(enc === "identity" ? {} : { "Content-Encoding": enc }),
       ...(COMPRESSIBLE.has(ext) ? { Vary: "Accept-Encoding" } : {}),
     });
