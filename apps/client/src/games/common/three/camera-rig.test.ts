@@ -12,7 +12,7 @@ function framed(w: number, h: number, inset: Insets) {
   const rig = new CameraRig(cam, { ...SHOT, dist: 24 });
   rig.frame(BOARD, SHOT, w, h, inset, true);
   rig.snap();
-  rig.update(0, 0);
+  rig.update(0);
   cam.updateMatrixWorld();
   const box = new THREE.Box2();
   for (const p of BOARD) {
@@ -49,9 +49,28 @@ describe("cadence", () => {
       const rig = new CameraRig(cam, { ...SHOT, dist: 24 });
       rig.snap();
       rig.shoot({ target: new THREE.Vector3(4, 0, -2), dist: 9 }, 3);
-      for (let k = 1; k <= hz * 0.8; k++) rig.update(1 / hz, (k * 1000) / hz);
+      for (let k = 1; k <= hz * 0.8; k++) rig.update(1 / hz);
       return cam.position.clone();
     };
     for (const hz of [30, 144]) expect(at(hz).distanceTo(at(60))).toBeLessThan(0.08);
+  });
+
+  it("part doucement, ne dépasse pas son but, et finit immobile", () => {
+    const cam = new THREE.PerspectiveCamera(30, 1.6, 1, 90);
+    const rig = new CameraRig(cam, { ...SHOT, dist: 24 });
+    rig.snap();
+    rig.update(0);
+    const from = cam.position.x;
+    rig.shoot({ target: new THREE.Vector3(4, 0, 0.12) }, 3);
+    const path: number[] = [];
+    for (let k = 0; k < 360; k++) {
+      rig.update(1 / 60);
+      path.push(cam.position.x - from);
+    }
+    // Trois images après l'ordre, à peine un frémissement.
+    expect(path[2]!).toBeLessThan(0.03);
+    expect(Math.max(...path)).toBeLessThan(4.001);
+    expect(path.at(-1)!).toBeCloseTo(4, 1);
+    expect(rig.settled).toBe(true);
   });
 });

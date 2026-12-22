@@ -5,16 +5,17 @@ libre de droits.
 
 | Élément | Origine |
 |---|---|
-| Plateaux, île, bâtiments, pions, dés, billets, cartes, décors 3D | Modelés en code (`apps/client/src/games/**`), sans fichier 3D. |
+| Plateaux, île, billets, cartes, décors 3D | Modelés en code (`apps/client/src/games/**`). |
+| Pions, bâtiments et dés de MonoFlop et Jour de paie | Modelés pour Tripot par des scripts Blender (`art/blender/`), voir [`MODELES.md`](MODELES.md). |
 | Tracé des côtes de Nouvelle-Calédonie et de la barrière de corail | [Natural Earth](https://www.naturalearthdata.com/) 1:10m, domaine public. Simplifié et mis en place par `scripts/art/geography.ts` ; relief et couleurs inventés pour le jeu. |
 | Textures (bois, natte, eau, toile cirée, papier, enduit) | Calculées en code (`common/three/textures.ts` et scènes). |
 | Pictogrammes, logo, icône | Dessinés à la main en tracés vectoriels. |
 | Décors, événements et objets de TheStick | Inventés pour Tripot, dessinés en code (`lieux.ts`, `scenes.ts`, `arena-art.ts`, `hazard-art.ts`, `figures.ts`). |
-| Ville, foule, crabes et objets de Shell Heist | Modelés et peints en code (`apps/client/src/games/bernards/`). L'univers (la Basse-Ville, ses métiers, ses enseignes) est inventé pour Tripot. |
+| Personnages, animations, objets et décors de TheHeist (`apps/client/public/models/theheist/*.glb`) | Modelés pour Tripot par nos scripts Blender (`art/blender/`), voir [`MODELES.md`](MODELES.md). Lieux, enseignes et motifs dessinés en code (`apps/client/src/games/theheist/`). |
 | Porte, affiches et mur du lobby (`apps/client/public/art/*.webp`) | Rendus de nos propres scènes, par `pnpm art`. |
-| Sons et musique | Synthétisés à la volée (`sound.ts`, `bernards/sounds.ts`), aucun fichier. |
+| Sons et musique | Synthétisés à la volée (`sound.ts`, `theheist/sounds.ts`), aucun fichier. |
 | Règles, cases et histoires de MonoFlop | Lucas et ses amis (projet d'origine), puis règles propres à Tripot. Les noms de lieux sont de vrais lieux de Nouvelle-Calédonie. |
-| Pack de cartes de Jour de paie | Fourni par Lucas, effets et prix ajustés pour les 0.6.0 et 0.6.1. |
+| Pack de cartes de Jour de paie | Fourni par Lucas, effets et prix ajustés pour les 0.6.0 et 0.6.1. Noms des cases et des types de cartes : ceux du jeu d'époque, sources dans [`JOUR-DE-PAIE.md`](JOUR-DE-PAIE.md). |
 
 Aucune image générée par un modèle d'images, aucun asset téléchargé hors le tracé des côtes.
 

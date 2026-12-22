@@ -23,7 +23,7 @@
 .poster.monoflop { left: 14%; }
 .poster.jour-de-paie { left: 38%; }
 .poster.thestick { left: 62%; }
-.poster.bernards { left: 86%; }
+.poster.theheist { left: 86%; }
 .poster:hover { filter: brightness(0.88); }
 .poster[aria-pressed="true"] { filter: none; transform: scale(1.045); }
 .poster img { display: block; width: 100%; height: 100%; object-fit: cover; }

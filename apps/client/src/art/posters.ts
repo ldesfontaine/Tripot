@@ -3,6 +3,7 @@ import { Application, Container } from "pixi.js";
 import "pixi.js/unsafe-eval";
 import { ARENAS, Act, Item, envAt, type JView, type MView, type RenderFighter } from "@tripot/shared";
 import type { CameraRig } from "../games/common/three/camera-rig.js";
+import { JDP_PAWNS, MONOFLOP_BUILDINGS, MONOFLOP_PAWNS, loadPieces } from "../games/common/three/pieces.js";
 import type { Stage3D } from "../games/common/three/stage3d.js";
 import { Body } from "../games/thestick/body.js";
 import { BrushMesh } from "../games/thestick/brush-mesh.js";
@@ -21,14 +22,14 @@ function frame(board: Stage3D, shot: { target: THREE.Vector3; dist: number; pitc
 
 export async function posterMonoflop(host: HTMLElement, view: MView): Promise<void> {
   const { Board3D } = await import("../games/monoflop/board3d.js");
-  const b = new Board3D(host);
+  const b = new Board3D(host, await loadPieces("monoflop", MONOFLOP_PAWNS, MONOFLOP_BUILDINGS));
   b.sync(view);
   frame(b, { target: new THREE.Vector3(3.9, 0.1, 0.9), dist: 11, pitch: 0.62, yaw: -0.36, aperture: 0.9 });
 }
 
 export async function posterJourDePaie(host: HTMLElement, view: JView): Promise<void> {
   const { Calendar3D } = await import("../games/jour-de-paie/calendar3d.js");
-  const b = new Calendar3D(host, view.players[0]!.id);
+  const b = new Calendar3D(host, view.players[0]!.id, await loadPieces("jourdepaie", JDP_PAWNS));
   b.sync(view);
   frame(b, { target: new THREE.Vector3(-1.6, 0.2, 0.7), dist: 10.5, pitch: 0.62, yaw: -0.5, aperture: 0.9 });
 }

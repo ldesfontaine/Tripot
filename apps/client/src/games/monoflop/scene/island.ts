@@ -50,11 +50,11 @@ function terrain(): { group: THREE.Group; detail(low: boolean): void } {
   return { group, detail };
 }
 
-/** Fonds marins : clairs dans le lagon et sur les plages, bleu nuit passé la barrière ; l'écume est tracée par-dessus. */
+/** Fonds marins : clairs dans le lagon et sur les plages, bleu profond passé la barrière ; l'écume est tracée par-dessus. */
 function lagoonTexture(): THREE.CanvasTexture {
-  const deep: Rgb = [36, 50, 122];
-  const mid: Rgb = [66, 100, 186];
-  const clear: Rgb = [134, 176, 232];
+  const deep: Rgb = [26, 72, 146];
+  const mid: Rgb = [52, 122, 200];
+  const clear: Rgb = [126, 194, 234];
   const beach: Rgb = [232, 222, 206];
   const W = 1280;
   const H = Math.round((W * WATER.b) / WATER.a);
@@ -82,6 +82,8 @@ function lagoonTexture(): THREE.CanvasTexture {
     g.stroke();
   };
   g.lineCap = g.lineJoin = "round";
+  // L'écume se dessine à part, puis se floute d'un seul coup : un flou par goutte prenait des secondes à l'ouverture.
+  const [foam, f] = makeCanvas(W, H);
   // La barrière : un ruban de corail pâle sous l'eau, l'écume où la houle casse.
   for (const reef of BARRIER) {
     // Sous le pays du chemin, pas de récif.
@@ -97,13 +99,15 @@ function lagoonTexture(): THREE.CanvasTexture {
         const z = lerp(p.z, q.z, k / steps);
         const n = fbm(x * 9, z * 9, 2, 77);
         const off = (fbm(x * 14, z * 14, 1, 31) - 0.5) * 0.09;
-        g.beginPath();
-        g.arc(((x + off) / WATER.a / 2 + 0.5) * W, ((z - off) / WATER.b / 2 + 0.5) * H, 0.5 + n * 2.3, 0, Math.PI * 2);
-        g.fillStyle = `rgba(255, 253, 246, ${(0.25 + n * 0.8).toFixed(2)})`;
-        g.fill();
+        f.beginPath();
+        f.arc(((x + off) / WATER.a / 2 + 0.5) * W, ((z - off) / WATER.b / 2 + 0.5) * H, 0.5 + n * 2.3, 0, Math.PI * 2);
+        f.fillStyle = `rgba(255, 253, 246, ${(0.25 + n * 0.8).toFixed(2)})`;
+        f.fill();
       }
     });
   }
+  g.filter = "blur(1.4px)";
+  g.drawImage(foam, 0, 0);
   g.filter = "none";
   return tex;
 }
@@ -209,7 +213,6 @@ export function makeIsland(anisotropy: number): Island {
     ]),
     new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 }),
   );
-  boat.castShadow = true;
   boat.scale.setScalar(1.5);
   group.add(boat);
 

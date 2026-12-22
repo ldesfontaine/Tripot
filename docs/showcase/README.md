@@ -1,5 +1,24 @@
 # Tripot en images
 
+## 0.8.0-beta.3 : MonoFlop et Jour de paie bougent mieux
+
+Toutes les animations refaites, les pièces modelées à l'atelier, une lumière propre à chaque lieu : fin d'après-midi au
+bord du lagon, matin dans la cuisine. Chaque animation notée, avant et après :
+[`2026-12-22-animations-plateaux.md`](../playtests/2026-12-22-animations-plateaux.md).
+
+| MonoFlop : on achète | On bâtit | On gagne |
+|---|---|---|
+| ![Achat](monoflop-achat.gif) | ![Construction](monoflop-hotel.gif) | ![Victoire](monoflop-victoire.gif) |
+
+| Jour de paie : nouveau mois | Du courrier | On gagne |
+|---|---|---|
+| ![Nouveau mois](jour-de-paie-mois.gif) | ![Courrier](jour-de-paie-courrier.gif) | ![Victoire](jour-de-paie-victoire.gif) |
+
+MonoFlop suit les règles de construction classiques : toute la région, sans gage, et on monte les terrains ensemble. La
+fiche dit ce qui manque et propose de le demander à son propriétaire.
+
+![La fiche d'un terrain](monoflop-fiche.png)
+
 ## 0.7.3 : la porte
 
 Chacun a son compte. On entre par la porte du Tripot : le judas s'ouvre à l'arrivée et se referme pendant

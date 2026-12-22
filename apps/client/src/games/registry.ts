@@ -1,8 +1,8 @@
 import type { GameId } from "@tripot/shared";
 import type { ClientState, GameClient } from "../net/client.js";
-import { BernardsScreen } from "./bernards/screen.js";
 import { JourDePaieScreen } from "./jour-de-paie/screen.js";
 import { MonoFlopScreen } from "./monoflop/screen.js";
+import { TheHeistScreen } from "./theheist/screen.js";
 import { knowsHow } from "./thestick/guide.js";
 import { practice } from "./thestick/practice.js";
 import { TheStickScreen } from "./thestick/screen.js";
@@ -29,7 +29,7 @@ export const GAME_SCREENS: Record<GameId, (deps: GameScreenDeps) => GameScreen> 
   monoflop: (deps) => new MonoFlopScreen(deps),
   "jour-de-paie": (deps) => new JourDePaieScreen(deps),
   thestick: (deps) => new TheStickScreen(deps),
-  bernards: (deps) => new BernardsScreen(deps),
+  theheist: (deps) => new TheHeistScreen(deps),
 };
 
 /** Entraînement jouable dans la salle d'attente ; `ready` : le joueur connaît déjà les commandes. */

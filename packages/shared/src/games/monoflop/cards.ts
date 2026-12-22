@@ -36,7 +36,7 @@ export type CardEffect =
   | { k: "toTribes"; amount: number }
   | { k: "all"; amount: number }
   | { k: "pity"; poorest: number; other: number }
-  /** Un niveau de construction offert tout de suite sur son terrain le moins cher. */
+  /** Un niveau offert tout de suite sur le moins cher des terrains où l'on peut construire. */
   | { k: "familyHouse"; amount: number };
 
 export interface Card {
@@ -79,7 +79,7 @@ export const CARDS: Record<Deck, readonly Card[]> = {
     card("Bonne bouteille", "Vous offrez la bouteille à votre futur propriétaire. Il s'en souviendra.", "Gardez ce bon : votre prochain loyer est offert.", { k: "voucher", v: "rent" }),
     card("Diplôme en poche", "Vos parents sont si fiers qu'ils paient les travaux.", "Gardez ce bon : votre prochaine construction est offerte.", { k: "voucher", v: "build" }),
     card("Vide-grenier", "Tout doit disparaître, y compris le canapé de tatie.", "Recevez 150 par bien possédé (300 au minimum).", { k: "perTile", amount: 150, min: 300 }),
-    card("La maison de famille", "Les cousins débarquent un dimanche avec des outils et de la bière.", "Un niveau offert sur votre terrain le moins cher (ou 600 si c'est impossible).", { k: "familyHouse", amount: 600 }),
+    card("La maison de famille", "Les cousins débarquent un dimanche avec des outils et de la bière.", "Un niveau offert là où vous pouvez construire, sur le terrain le moins cher. Sinon, recevez 600.", { k: "familyHouse", amount: 600 }),
     card("Tonton est passé", "Il a laissé une enveloppe et un conseil. Gardez surtout l'enveloppe.", "Recevez 550.", { k: "cash", amount: 550 }),
     card("Miss Nouvelle-Calédonie", "L'écharpe est à vous. Le défilé commence dans dix minutes.", "Allez à l'Anse Vata.", { k: "goto", to: 30 }),
   ],

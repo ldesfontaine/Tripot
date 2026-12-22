@@ -43,7 +43,7 @@ function run(rtt: number, jitter: number, hz: number): { falls: Fall[]; run: num
     q.list.push({ at: q.last, run: fn });
   };
   const falls: Fall[] = [];
-  let open: { id: number; from: number; fall: Fall } | null = null;
+  let open = null as { id: number; from: number; fall: Fall } | null;
   let frame = 0;
   let lastX = NaN;
   let [still, moving] = [0, 0];

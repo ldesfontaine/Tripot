@@ -23,7 +23,7 @@ describe("relevé d'endurance", () => {
     expect(first(steady.map((s, k) => ({ ...s, heapMo: 10 + k })), { at })).toMatchObject({ ok: false, head: expect.stringMatching(/^Terminé .*une valeur monte/) });
     expect(first(steady.slice(0, 3), { at })).toMatchObject({ ok: false, head: expect.stringMatching(/^Terminé .*trop court/) });
     // Quatre jeux : douze parties ne mettent plus chaque jeu dans chaque quart.
-    const four = Array.from({ length: 12 }, (_, k) => sample(k, k % 4 === 3 ? { game: "Shell Heist" } : {}));
+    const four = Array.from({ length: 12 }, (_, k) => sample(k, k % 4 === 3 ? { game: "TheHeist" } : {}));
     expect(first(four, { at }).head).toMatch(/trop court.*16 parties/);
     const crash = report(steady, { ...run, end: { at, error: new TypeError("reading 'k'") } });
     expect(crash.ok).toBe(false);

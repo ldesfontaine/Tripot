@@ -141,9 +141,20 @@ export class App implements Shell {
         h("li", {}, "Copie son lien et envoie-le : tes potes arrivent directement à table."),
         h("li", {}, "Règle la partie, puis lance quand tout le monde est prêt."),
       ),
-      h("p", { class: "muted" }, "En jeu, Espace fait l'action principale et « Règles » explique tout."),
+      h("p", { class: "muted" }, "En jeu, « Règles » explique tout."),
       h("div", { class: "row end" }, h("button", { class: "btn primary", on: { click: () => close() } }, "C'est parti")),
     ]);
+  }
+
+  /**
+   * Le mot de bienvenue, à l'accueil seulement. La salle où l'on entre et la partie qu'on reprend arrivent dans un
+   * second message, juste après la connexion : on attend de voir si l'on reste à l'accueil.
+   */
+  private greet(): void {
+    if (localStorage.getItem(ONBOARDED)) return;
+    setTimeout(() => {
+      if (this.screenKey === "home" && !document.querySelector(".veil") && !localStorage.getItem(ONBOARDED)) this.guide();
+    }, store.room() ? 3000 : 1200);
   }
 
   // --- Entrer, sortir -----------------------------------------------------------------------------
@@ -204,7 +215,6 @@ export class App implements Shell {
     store.dropOld();
     void this.loadGames();
     this.connect();
-    if (!localStorage.getItem(ONBOARDED)) this.guide();
   }
 
   private async loadGames(): Promise<void> {
@@ -378,6 +388,7 @@ export class App implements Shell {
       case "version":
         return this.message("Tripot a été mis à jour", "", { label: "Recharger la page", run: () => location.reload() });
       case "home":
+        this.greet();
         return homeScreen(this, {
           create: (game: GameId, name) => {
             this.pendingName = name;

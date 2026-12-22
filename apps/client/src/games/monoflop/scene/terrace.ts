@@ -5,7 +5,7 @@ import { canvasTexture, fbm, makeCanvas, noise, normalTexture, pixelTexture } fr
 import { WATER } from "./layout.js";
 
 /*
- * Le lieu : une table de terrasse en bord de lagon, à la tombée du jour. Planches usées, natte
+ * Le lieu : une table de terrasse en bord de lagon, en fin d'après-midi. Planches usées, natte
  * tressée sous le plateau, lanterne, cocos, savates, et la caisse en fer qui sert de banque.
  * L'ombre des palmes est peinte une fois (texture), pas calculée.
  */
@@ -31,9 +31,9 @@ function planks(): THREE.Mesh {
     const gap = Math.min(inRow, 1 - inRow) < 0.022 || Math.abs(u - joint) < 0.0012 ? 0.25 : 1;
     const t = grain * 0.7 + fibre * 0.3;
     const tone = (0.78 + noise(seed, 3.1, 9) * 0.34) * gap * (0.82 + wear * 0.34);
-    out[0] = lerp(74, 142, t) * tone;
-    out[1] = lerp(48, 97, t) * tone;
-    out[2] = lerp(47, 78, t) * tone;
+    out[0] = lerp(104, 186, t) * tone;
+    out[1] = lerp(70, 137, t) * tone;
+    out[2] = lerp(50, 96, t) * tone;
   });
   const normal = normalTexture(256, 1.6, (u, v) => {
     const row = (v * 4) % 1;
@@ -52,32 +52,40 @@ function mat(): THREE.Mesh {
   const NX = 208;
   const NY = 158;
   const px = 7;
-  const [c, g] = makeCanvas(NX * px, NY * px);
-  const straw = ["#8a6845", "#94724d", "#80603f"];
-  for (let y = 0; y < NY; y++)
-    for (let x = 0; x < NX; x++) {
-      const edge = Math.min(x, y, NX - 1 - x, NY - 1 - y);
-      const along = edge === y || edge === NY - 1 - y ? x : y;
-      const zig = Math.abs(((along + 600) % 12) - 6);
-      let color = straw[(x * 7 + y * 13 + ((x * y) % 5)) % 3]!;
-      if (edge >= 4 && edge <= 14) {
-        const d = Math.abs(edge - 9 - (zig - 3) * 1.1);
-        if (d < 0.9) color = "#6e3b38";
-        else if (d < 2) color = "#54405a";
-      }
-      g.fillStyle = color;
-      g.fillRect(x * px, y * px, px, px);
-      // Chaque brin passe dessus puis dessous : une ombre d'un côté ou de l'autre.
-      const over = (x + y) % 2 === 0;
-      const s = g.createLinearGradient(x * px, y * px, over ? (x + 1) * px : x * px, over ? y * px : (y + 1) * px);
-      s.addColorStop(0, "rgba(40, 18, 24, 0.42)");
-      s.addColorStop(0.3, "rgba(255, 236, 200, 0.10)");
-      s.addColorStop(0.75, "rgba(255, 236, 200, 0.06)");
-      s.addColorStop(1, "rgba(40, 18, 24, 0.36)");
-      g.fillStyle = s;
-      g.fillRect(x * px, y * px, px, px);
+  const rgb = (h: string) => [1, 3, 5].map((k) => parseInt(h.slice(k, k + 2), 16));
+  const straw = ["#a98457", "#b48f60", "#9c7850"].map(rgb);
+  const red = rgb("#6e3b38");
+  const plum = rgb("#54405a");
+  // Chaque brin passe dessus puis dessous : une ombre d'un côté ou de l'autre. Une couleur par brin, sept nuances en travers.
+  const shade = Array.from({ length: px }, (_, k) => {
+    const t = (k + 0.5) / px;
+    const dark = Math.max(0.42 * (1 - t / 0.3), 0.36 * ((t - 0.75) / 0.25), 0);
+    return { dark, light: dark > 0 ? 0 : 0.08 };
+  });
+  const tone = (x: number, y: number) => {
+    const edge = Math.min(x, y, NX - 1 - x, NY - 1 - y);
+    const along = edge === y || edge === NY - 1 - y ? x : y;
+    const zig = Math.abs(((along + 600) % 12) - 6);
+    if (edge >= 4 && edge <= 14) {
+      const d = Math.abs(edge - 9 - (zig - 3) * 1.1);
+      if (d < 0.9) return red;
+      if (d < 2) return plum;
     }
-  const map = canvasTexture(c);
+    return straw[(x * 7 + y * 13 + ((x * y) % 5)) % 3]!;
+  };
+  const tones = Array.from({ length: NX * NY }, (_, k) => tone(k % NX, Math.floor(k / NX)));
+  const map = pixelTexture(NX * px, NY * px, true, (u, v, out) => {
+    const i = Math.floor(u * NX * px + 0.5);
+    const j = Math.floor(v * NY * px + 0.5);
+    const x = Math.floor(i / px);
+    const y = Math.floor(j / px);
+    const c = tones[y * NX + x]!;
+    const { dark, light } = shade[(x + y) % 2 ? j % px : i % px]!;
+    out[0] = lerp(lerp(c[0]!, 40, dark), 255, light);
+    out[1] = lerp(lerp(c[1]!, 18, dark), 236, light);
+    out[2] = lerp(lerp(c[2]!, 24, dark), 200, light);
+  });
+  map.wrapS = map.wrapT = THREE.ClampToEdgeWrapping;
   map.anisotropy = 8;
   const w = (WATER.a + 1.5) * 2;
   const h = (WATER.b + 1.35) * 2;
@@ -88,8 +96,7 @@ function mat(): THREE.Mesh {
 
 /** Ombre portée des palmes au-dessus de la terrasse. */
 function palmShade(): THREE.Mesh {
-  const [c, g] = makeCanvas(768, 512);
-  g.filter = "blur(7px)";
+  const [sharp, g] = makeCanvas(768, 512);
   g.fillStyle = "#fff";
   const frond = (x: number, y: number, a: number, len: number) => {
     g.save();
@@ -114,34 +121,35 @@ function palmShade(): THREE.Mesh {
   frond(790, 60, 2.55, 400);
   frond(800, 0, 2.95, 380);
   frond(-40, 420, -0.35, 330);
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(33, 23.4), new THREE.MeshBasicMaterial({ color: 0x1a0c18, alphaMap: canvasTexture(c, false), transparent: true, opacity: 0.5, depthWrite: false }));
+  // Un seul flou, sur le dessin fini.
+  const [c, soft] = makeCanvas(768, 512);
+  soft.filter = "blur(7px)";
+  soft.drawImage(sharp, 0, 0);
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(33, 23.4), new THREE.MeshBasicMaterial({ color: 0x1a0c18, alphaMap: canvasTexture(c, false), transparent: true, opacity: 0.4, depthWrite: false }));
   m.rotation.x = -Math.PI / 2;
   return m;
 }
 
-function lantern(): THREE.Group {
+/** Lanterne : le métal rejoint les objets de la table, le verre et la flamme restent à part. */
+function lantern(): { metal: THREE.BufferGeometry; light: THREE.Group } {
   const g = new THREE.Group();
-  const metal = new THREE.Mesh(
-    assemble([
+  const metal = assemble([
       paint(turned([[0, 0], [0.46, 0], [0.48, 0.05], [0.42, 0.22], [0.22, 0.3], [0, 0.3]], 36), 0x5a3a2e),
       paint(turned([[0.2, 0], [0.25, 0.03], [0.2, 0.08]], 32), 0xd8a65a, [0, 0.3, 0]),
       paint(turned([[0.24, 0], [0.27, 0.05], [0.16, 0.2], [0.12, 0.34], [0, 0.36]], 32), 0x5a3a2e, [0, 1.12, 0]),
       ...[-1, 1].map((s) => paint(tube([[s * 0.34, 0.2, 0], [s * 0.44, 0.7, 0], [s * 0.3, 1.25, 0], [s * 0.12, 1.36, 0]], () => 0.028, 24, 8), 0x4a2f27)),
       paint(tube([[-0.36, 1.05, 0], [-0.3, 1.62, 0.1], [0.3, 1.62, 0.1], [0.36, 1.05, 0]], () => 0.014, 28, 6), 0xd8a65a),
-    ]),
-    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.35 }),
-  );
+    ]);
   const glass = new THREE.Mesh(turned([[0.18, 0], [0.27, 0.2], [0.29, 0.38], [0.2, 0.68], [0.18, 0.76]], 32), new THREE.MeshPhysicalMaterial({ color: 0xffe2b8, transparent: true, opacity: 0.28, roughness: 0.08, clearcoat: 1, side: THREE.DoubleSide, depthWrite: false }));
   glass.position.y = 0.37;
   const flame = new THREE.Mesh(turned([[0, 0], [0.055, 0.08], [0.04, 0.2], [0, 0.34]], 16), new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffcf86).multiplyScalar(2) }));
   flame.position.y = 0.42;
-  metal.castShadow = true;
-  g.add(metal, glass, flame);
-  return g;
+  g.add(glass, flame);
+  return { metal, light: g };
 }
 
 /** La banque : une boîte à biscuits en fer, ouverte, pleine de liasses. */
-function cashBox(): THREE.Mesh {
+function cashBox(): THREE.BufferGeometry {
   const parts = [
     paint(box(1.5, 0.05, 0.95, 0.02), 0x5b2f78, [0, 0.025, 0]),
     ...[-1, 1].map((s) => paint(box(1.5, 0.42, 0.04, 0.015), 0x69407b, [0, 0.21, s * 0.46])),
@@ -154,19 +162,19 @@ function cashBox(): THREE.Mesh {
     parts.push(paint(box(0.3, 0.28 + (k % 2) * 0.05, 0.66, 0.012), 0xf2ddb2, [x, 0.2, 0], [0, 0.03 * (k - 1.5), 0]));
     parts.push(paint(box(0.31, 0.3 + (k % 2) * 0.05, 0.12, 0.012), 0xd96542, [x, 0.2, 0], [0, 0.03 * (k - 1.5), 0]));
   }
-  return new THREE.Mesh(assemble(parts), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5 }));
+  return assemble(parts);
 }
 
-function coconuts(): THREE.Mesh {
+function coconuts(): THREE.BufferGeometry {
   const shell = (x: number, z: number, a: number) => [
     paint(turned([[0, 0], [0.24, 0.03], [0.42, 0.2], [0.46, 0.4], [0.44, 0.41]], 32), 0x5c3726, [x, 0, z], [a, 0, 0]),
     paint(turned([[0.44, 0.4], [0.4, 0.41], [0.36, 0.3], [0.2, 0.12], [0, 0.09]], 32), 0xfbf1de, [x, 0, z], [a, 0, 0]),
   ];
   const whole = turned([[0, 0], [0.3, 0.04], [0.5, 0.32], [0.44, 0.66], [0.16, 0.92], [0, 0.95]], 32);
-  return new THREE.Mesh(assemble([...shell(0, 0, 0.32), ...shell(0.95, 0.35, 0), paint(whole, 0x8a5a34, [-0.75, 0.02, -0.5], [0.4, 0.3, 1.1])]), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, side: THREE.DoubleSide }));
+  return assemble([...shell(0, 0, 0.32), ...shell(0.95, 0.35, 0), paint(whole, 0x8a5a34, [-0.75, 0.02, -0.5], [0.4, 0.3, 1.1])]);
 }
 
-function shells(): THREE.Mesh {
+function shells(): THREE.BufferGeometry {
   const spiral = (x: number, z: number, s: number, c: number, r: number) => {
     const pts: [number, number, number][] = Array.from({ length: 16 }, (_, k) => {
       const a = (k / 15) * Math.PI * 5;
@@ -175,7 +183,7 @@ function shells(): THREE.Mesh {
     });
     return paint(tube(pts, (t) => 0.1 * (1 - t) + 0.006, 80, 12), c, [x, 0.1 * s, z], [1.25, r, 0], s);
   };
-  return new THREE.Mesh(assemble([spiral(0, 0, 1.3, 0xf3cfae, 0.4), spiral(0.62, 0.3, 0.95, 0xe79a86, 2.2), paint(ball(0.16, 20), 0xc9a3cf, [-0.5, 0.06, 0.36], undefined, [1.2, 0.5, 0.9])]), new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.4, clearcoat: 0.6, side: THREE.DoubleSide }));
+  return assemble([spiral(0, 0, 1.3, 0xf3cfae, 0.4), spiral(0.62, 0.3, 0.95, 0xe79a86, 2.2), paint(ball(0.16, 20), 0xc9a3cf, [-0.5, 0.06, 0.36], undefined, [1.2, 0.5, 0.9])]);
 }
 
 /** Une savate à plat, talon vers +z. */
@@ -211,28 +219,28 @@ export function makeTerrace(y: number): Terrace {
   rug.position.y = y - 0.018;
   const shade = palmShade();
   shade.position.set(0, y + 0.012, 0);
-  const lamp = lantern();
-  lamp.position.set(WATER.a + 0.95, y, -WATER.b - 0.75);
-  const glow = new THREE.PointLight(0xffb56b, 15, 13, 1.7);
-  glow.position.set(lamp.position.x, y + 0.85, lamp.position.z);
-  const bank = cashBox();
-  bank.position.set(BANK.x, y, BANK.z);
-  bank.rotation.y = 0.28;
-  const cocos = coconuts();
-  cocos.position.set(-WATER.a - 1.4, y, WATER.b * 0.35);
-  const shell = shells();
-  shell.position.set(-WATER.a + 0.4, y, WATER.b + 0.9);
-  const slippers = new THREE.Mesh(assemble([savateGeometry(0xe0568a, 0x7a2347).rotateY(0.5).translate(0, 0, 0), savateGeometry(0xe0568a, 0x7a2347).rotateY(0.18).translate(0.33, 0, 0.12)]), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, side: THREE.DoubleSide }));
-  slippers.scale.setScalar(4.6);
-  slippers.position.set(WATER.a - 0.4, y, WATER.b + 1.5);
-  const bench = new THREE.Mesh(slab(new THREE.Shape(superellipse(0.62, 0.62, 2, 40)), 0.03, 0.01), new THREE.MeshStandardMaterial({ color: 0x6b2f2a, roughness: 0.6 }));
-  bench.position.set(lamp.position.x, y, lamp.position.z);
-  for (const m of [table, rug, bench]) m.receiveShadow = true;
-  for (const m of [bank, cocos, shell, slippers, bench]) {
-    m.castShadow = true;
-    m.receiveShadow = true;
-  }
-  group.add(table, rug, shade, lamp, glow, bank, cocos, shell, slippers, bench, stem(y));
+  const { metal, light } = lantern();
+  const spot = new THREE.Vector3(WATER.a + 0.95, y, -WATER.b - 0.75);
+  light.position.copy(spot);
+  const glow = new THREE.PointLight(0xffb56b, 9, 11, 1.7);
+  glow.position.set(spot.x, y + 0.85, spot.z);
+  // Tout ce qui est posé sur la table ne bouge jamais : un seul maillage, un seul appel de dessin.
+  const slippers = assemble([savateGeometry(0xe0568a, 0x7a2347).rotateY(0.5), savateGeometry(0xe0568a, 0x7a2347).rotateY(0.18).translate(0.33, 0, 0.12)]);
+  const things = new THREE.Mesh(
+    assemble([
+      metal.translate(spot.x, y, spot.z),
+      cashBox().rotateY(0.28).translate(BANK.x, y, BANK.z),
+      coconuts().translate(-WATER.a - 1.4, y, WATER.b * 0.35),
+      shells().translate(-WATER.a + 0.4, y, WATER.b + 0.9),
+      slippers.scale(4.6, 4.6, 4.6).translate(WATER.a - 0.4, y, WATER.b + 1.5),
+      paint(slab(new THREE.Shape(superellipse(0.62, 0.62, 2, 40)), 0.03, 0.01), 0x6b2f2a, [spot.x, y, spot.z]),
+      stem().translate(-2.4, y + 0.06, -WATER.b - 1.5),
+    ]),
+    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.58, side: THREE.DoubleSide }),
+  );
+  things.castShadow = things.receiveShadow = true;
+  for (const m of [table, rug]) m.receiveShadow = true;
+  group.add(table, rug, shade, light, glow, things);
   return {
     group,
     detail(low) {
@@ -244,7 +252,7 @@ export function makeTerrace(y: number): Terrace {
     live(now) {
       const t = now / 1000;
       // La flamme respire, les palmes bougent à peine.
-      glow.intensity = 15 + Math.sin(t * 7.3) * 1.2 + Math.sin(t * 13.7) * 0.8;
+      glow.intensity = 9 + Math.sin(t * 7.3) * 0.8 + Math.sin(t * 13.7) * 0.5;
       shade.position.x = Math.sin(t * 0.32) * 0.22;
       shade.rotation.z = Math.sin(t * 0.24) * 0.012;
     },
@@ -252,9 +260,6 @@ export function makeTerrace(y: number): Terrace {
 }
 
 /** Une brindille de bois flotté, pour casser la symétrie. */
-function stem(y: number): THREE.Mesh {
-  const m = new THREE.Mesh(paint(tube([[0, 0, 0], [0.7, 0.06, 0.12], [1.3, 0.02, -0.05], [1.9, 0.1, 0.1]], (t) => 0.075 - t * 0.045, 24, 8), 0xa88a78), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }));
-  m.position.set(-2.4, y + 0.06, -WATER.b - 1.5);
-  m.castShadow = true;
-  return m;
+function stem(): THREE.BufferGeometry {
+  return paint(tube([[0, 0, 0], [0.7, 0.06, 0.12], [1.3, 0.02, -0.05], [1.9, 0.1, 0.1]], (t) => 0.075 - t * 0.045, 24, 8), 0xa88a78);
 }

@@ -38,8 +38,9 @@ const seen = (page: Page) =>
     if (document.querySelector(".seats")) return { screen: "plateau", seats: document.querySelectorAll(".seat").length, log: document.querySelectorAll(".journal li").length };
     const where = () => JSON.stringify((window as unknown as { __thestick?: { fighters: () => { x: number; y: number }[] } }).__thestick?.fighters().map((f) => [f.x, f.y]) ?? []);
     const from = where();
-    await new Promise((r) => setTimeout(r, 1000));
-    return { screen: "arène", fighters: (JSON.parse(from) as unknown[]).length, moving: where() !== from };
+    // Deux robots peuvent s'observer sans bouger une seconde ou deux ; une arène figée, elle, l'est pour de bon.
+    for (let k = 0; k < 40 && where() === from; k++) await new Promise((r) => setTimeout(r, 250));
+    return { screen: "arène", fighters: (JSON.parse(where()) as unknown[]).length, moving: where() !== from };
   });
 
 const CASES: [GameId, GameId, Settings?][] = [

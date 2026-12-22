@@ -1,0 +1,103 @@
+/* TheHeist : le lieu occupe tout. L'interface est du texte posé dessus, sans cadres. */
+.heist { position: relative; width: 100%; height: calc(100vh - var(--bar)); min-height: 520px; overflow: hidden; color: #fdf7ee; user-select: none; }
+.heist-stage { position: absolute; inset: 0; }
+.heist-stage canvas { display: block; }
+.heist-hud { position: absolute; inset: 0; pointer-events: none; text-shadow: 0 1px 2px rgb(20 12 24 / 0.9), 0 0 14px rgb(20 12 24 / 0.75); }
+.heist-hud.quiet > :not(.heist-top) { visibility: hidden; }
+.heist-veil { position: absolute; inset: 0; pointer-events: none; opacity: 0; box-shadow: inset 0 0 150px 20px #e5473c; transition: opacity 0.2s var(--ease); }
+
+/* Un voile sombre sous chaque texte : un mur clair peut passer derrière. */
+.heist-top::before, .heist-role::before, .heist-crew::before, .heist-tip::before { content: ""; position: absolute; z-index: -1; inset: -26px -54px; background: radial-gradient(closest-side, rgb(24 16 30 / 0.82), rgb(24 16 30 / 0.62) 58%, rgb(24 16 30 / 0)); }
+.heist-top, .heist-role, .heist-crew, .heist-tip { isolation: isolate; }
+
+.heist-top { position: absolute; left: 50%; top: var(--s3); translate: -50% 0; display: flex; flex-direction: column; align-items: center; gap: var(--s2); }
+.heist-top strong { font-family: var(--font-display); font-weight: 800; font-size: 2.4rem; line-height: 1; font-variant-numeric: tabular-nums; }
+.heist-top strong.late { color: #ffb27a; animation: heist-beat 1s infinite var(--ease); }
+@keyframes heist-beat { 0% { transform: scale(1.14); } 60% { transform: scale(1); } }
+.heist-pips { display: flex; gap: 7px; align-items: center; font-weight: 700; }
+.heist-pips > i { width: 15px; height: 15px; border-radius: 4px; border: 2px solid rgb(253 247 238 / 0.65); box-shadow: 0 0 6px rgb(20 12 24 / 0.7); }
+.heist-pips > i.on { background: var(--amber); border-color: var(--amber); }
+.heist-pips span { font-size: var(--t-xs); font-weight: 600; }
+.heist-pips b { width: 140px; height: 7px; border-radius: 4px; background: rgb(253 247 238 / 0.24); overflow: hidden; }
+.heist-pips b i { display: block; height: 100%; background: var(--amber); transform-origin: left; transition: transform 0.4s var(--ease); }
+
+.heist-role { position: absolute; left: var(--s5); top: var(--s4); display: flex; flex-direction: column; font-size: var(--t-s); }
+.heist-role strong { font-family: var(--font-display); font-weight: 800; font-size: 1.7rem; line-height: 1.1; }
+.heist-role strong.thief { color: #ffb58f; }
+.heist-role strong.guard { color: #a9cdf5; }
+.heist-role .muted { color: #d9cfdc; font-size: var(--t-xs); }
+
+.heist-crew { position: absolute; right: var(--s5); top: var(--s4); margin: 0; padding: 0; list-style: none; font-size: var(--t-xs); display: flex; flex-direction: column; gap: 1px; }
+.heist-crew li { display: grid; grid-template-columns: 14px 1fr 24px; gap: var(--s2); align-items: center; }
+.heist-crew li.guard { color: #a9cdf5; }
+.heist-crew b { text-align: right; font-variant-numeric: tabular-nums; }
+.heist-crew em { grid-column: 2; color: #d9cfdc; font-style: normal; }
+
+.heist-cross { position: absolute; left: 50%; top: 50%; translate: -50% -50%; }
+.heist-cross i { display: block; width: 7px; height: 7px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1.5px rgb(20 12 24 / 0.65); transition: scale 0.12s var(--ease), background 0.12s; }
+.heist-cross.on i { background: var(--amber); scale: 1.7; }
+.heist-cross.hot i { background: #ff6a55; scale: 2; }
+.heist-prompt { position: absolute; left: 50%; top: calc(50% + 34px); translate: -50% 0; font-weight: 700; white-space: nowrap; }
+
+.heist-tip { position: absolute; left: 50%; bottom: 128px; translate: -50% 0; width: max-content; max-width: min(620px, calc(100% - 80px)); text-align: center; text-wrap: balance; font-family: var(--font-display); font-weight: 700; font-size: 1.35rem; line-height: 1.25; animation: rise 0.3s var(--ease); }
+.heist-tip.warn { color: #ffd071; }
+.heist-tip.hot { color: #ff9b8a; }
+.heist-tip.good { color: #ffd9a0; }
+.heist .keys { white-space: nowrap; }
+.heist kbd { display: inline-block; min-width: 1.7em; padding: 0 0.42em; margin: 0 0.12em; border-radius: 6px; background: #fdf7ee; color: #22142a; font: 700 0.86em / 1.55 var(--font-sans); text-align: center; text-shadow: none; box-shadow: 0 3px 0 #b7a58f; }
+
+.heist-acts { position: absolute; left: 124px; right: 124px; bottom: var(--s5); display: flex; justify-content: center; gap: clamp(14px, 2.6vw, 38px); font-size: var(--t-s); white-space: nowrap; }
+.heist-act { display: flex; align-items: center; gap: var(--s2); }
+.heist-act .cool { width: 44px; height: 5px; border-radius: 3px; background: rgb(253 247 238 / 0.24); overflow: hidden; }
+.heist-act .cool i { display: block; height: 100%; background: #cfc4d3; transform-origin: left; }
+.heist-act.ready .cool i { background: var(--amber); }
+.heist-shots { display: flex; gap: 4px; align-items: center; }
+.heist-shots i { width: 7px; height: 16px; border-radius: 3px; background: linear-gradient(0deg, var(--amber) calc(var(--k, 0) * 100%), rgb(253 247 238 / 0.22) 0); }
+
+.heist-big { position: absolute; left: 50%; top: 24%; translate: -50% 0; text-align: center; }
+.heist-big.low { top: auto; bottom: 190px; }
+.heist-big h2 { font-size: 2.3rem; font-weight: 800; }
+.heist-big p { font-size: var(--t-m); }
+.heist-work { width: 240px; height: 10px; border-radius: 5px; background: rgb(24 16 30 / 0.6); overflow: hidden; }
+.heist-work i { display: block; height: 100%; background: var(--amber); transform-origin: left; }
+
+.heist-mark { position: absolute; left: 0; top: 0; width: 0; height: 0; font-size: var(--t-xs); font-weight: 700; white-space: nowrap; will-change: transform; }
+.heist-mark span { position: absolute; translate: -50% 8px; }
+.heist-mark i { position: absolute; left: -5px; top: -5px; width: 10px; height: 10px; border-radius: 3px; rotate: 45deg; background: var(--amber); box-shadow: 0 0 0 2px rgb(20 12 24 / 0.55); }
+.heist-mark.noise i { width: 16px; height: 16px; left: -8px; top: -8px; border-radius: 50%; background: none; border: 3px solid #fdf7ee; animation: heist-noise 0.9s var(--ease) both; }
+@keyframes heist-noise { from { scale: 0.4; opacity: 1; } to { scale: 2.2; opacity: 0; } }
+.heist-mark.mate { color: #ffd9c4; font-weight: 600; opacity: 0.85; }
+.heist-mark.mate i { width: 7px; height: 7px; left: -3.5px; top: -3.5px; border-radius: 50%; rotate: none; }
+.heist-mark.mate span { translate: -50% 5px; }
+
+.heist-grab { position: absolute; left: 50%; top: 58%; translate: -50% 0; }
+
+/* Santé et lumière, au-dessus des commandes. */
+.heist-body { position: absolute; left: 50%; bottom: 66px; translate: -50% 0; display: grid; justify-items: center; gap: 5px; font-size: var(--t-xs); font-weight: 700; }
+.heist-body b { width: 190px; height: 7px; border-radius: 4px; background: rgb(253 247 238 / 0.22); overflow: hidden; box-shadow: 0 0 6px rgb(20 12 24 / 0.6); }
+.heist-body b i { display: block; height: 100%; background: #fdf7ee; transform-origin: left; transition: transform 0.15s var(--ease); }
+.heist-body.low b i { background: #ff7a66; }
+.heist-body span.lit { color: #ffd071; }
+.heist-body span.dark { color: #a9c0e8; }
+.heist-hit { position: absolute; left: 50%; top: 50%; width: 26px; height: 26px; translate: -50% -50%; rotate: 45deg; opacity: 0; background: linear-gradient(#fff 0 0) 50% 0 / 2.5px 8px, linear-gradient(#fff 0 0) 50% 100% / 2.5px 8px, linear-gradient(#fff 0 0) 0 50% / 8px 2.5px, linear-gradient(#fff 0 0) 100% 50% / 8px 2.5px; background-repeat: no-repeat; }
+.heist-hit.ko { filter: sepia(1) saturate(9) hue-rotate(-18deg); scale: 1.35; }
+.heist-classes { display: flex; gap: var(--s4); justify-content: center; margin: var(--s4) 0; }
+.heist-classes > div { width: 208px; padding: var(--s3) var(--s4); border-radius: var(--r-float); background: rgb(24 16 30 / 0.72); display: flex; flex-direction: column; gap: 2px; font-size: var(--t-s); text-align: left; opacity: 0.72; }
+.heist-classes > div.on { opacity: 1; box-shadow: 0 0 0 2px var(--amber); }
+.heist-classes strong { font-family: var(--font-display); font-size: var(--t-l); display: flex; align-items: center; gap: var(--s2); }
+.heist-acts.reload .heist-shots { opacity: 0.6; }
+
+.heist-board { position: absolute; inset: 0; display: grid; place-items: center; background: linear-gradient(rgb(24 16 30 / 0.28), rgb(24 16 30 / 0.62)); animation: fade 0.4s var(--ease); }
+.heist-card { width: min(460px, 92%); padding: var(--s6); background: rgb(24 19 31 / 0.95); border-radius: var(--r-float); display: flex; flex-direction: column; gap: var(--s4); }
+.heist-card h1 { font-size: 2.4rem; font-weight: 800; }
+.heist-rank { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s2); }
+.heist-rank li { display: grid; grid-template-columns: 14px 1fr auto; gap: 0 var(--s3); align-items: center; }
+.heist-rank b { font-family: var(--font-display); font-size: var(--t-l); font-variant-numeric: tabular-nums; }
+.heist-rank span:last-child { grid-column: 2; color: var(--muted); font-size: var(--t-s); }
+.heist-rank .me strong { color: var(--orange-hover); }
+.heist-how { margin: 0; padding-left: 1.1em; display: flex; flex-direction: column; gap: var(--s1); font-size: var(--t-s); color: var(--text-soft); }
+.heist-speed { display: flex; align-items: center; gap: var(--s3); font-size: var(--t-s); }
+.heist-speed input { flex: 1; max-width: 260px; accent-color: var(--orange); }
+
+@media (max-height: 700px) { .heist-tip { font-size: 1.15rem; bottom: 120px; } .heist-big h2 { font-size: 1.8rem; } }
+@media (prefers-reduced-motion: reduce) { .heist-top strong.late, .heist-tip, .heist-mark.noise i { animation: none; } }

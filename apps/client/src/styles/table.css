@@ -40,15 +40,15 @@
 .tags { display: flex; gap: var(--s2); min-width: 0; overflow: hidden; }
 .tag { font-size: var(--t-xs); color: var(--mauve-light); white-space: nowrap; }
 .tag.warn { color: var(--amber); }
-.floater { position: absolute; left: 0; top: -2px; pointer-events: none; animation: float-up 1.9s var(--ease) forwards; }
+.floater { position: absolute; left: 0; top: -2px; pointer-events: none; animation: float-up 1.9s linear forwards; }
 .floater.plus { color: var(--amber); }
 .floater.minus { color: var(--crit); }
-@keyframes float-up { from { opacity: 0; transform: translateY(4px); } 20% { opacity: 1; } to { opacity: 0; transform: translateY(-26px); } }
+@keyframes float-up { from { opacity: 0; transform: translateY(8px) scale(0.8); } 12% { opacity: 1; transform: translateY(-9px) scale(1.12); } 20% { transform: translateY(-8px) scale(1); } 65% { opacity: 1; } to { opacity: 0; transform: translateY(-28px); } }
 
 /* Dossier d'un joueur : au survol, au clic ou au clavier. La marge transparente fait le pont. */
-.dossier { position: absolute; left: 100%; top: 0; z-index: 6; padding-left: var(--s2); visibility: hidden; opacity: 0; transition: opacity 0.14s var(--ease), visibility 0s 0.14s; }
+.dossier { position: absolute; left: 100%; top: 0; z-index: 6; padding-left: var(--s2); visibility: hidden; opacity: 0; transform: translateX(-10px); transition: opacity 0.16s ease-out, transform 0.24s var(--ease), visibility 0s 0.24s; }
 .seat:nth-child(n + 4) .dossier { top: auto; bottom: 0; }
-.seat:is(:hover, .pinned) .dossier, .seat:has(:focus-visible) .dossier { visibility: visible; opacity: 1; transition-delay: 0.08s, 0.08s; }
+.seat:is(:hover, .pinned) .dossier, .seat:has(:focus-visible) .dossier { visibility: visible; opacity: 1; transform: none; transition-delay: 0.08s, 0.08s, 0.08s; }
 .seats:has(.seat:hover) .seat.pinned:not(:hover) .dossier { visibility: hidden; opacity: 0; }
 .dossier-card { width: 268px; max-height: calc(100vh - 130px); overflow-y: auto; padding: var(--s3) var(--s4); border-radius: var(--r-float); background: rgb(24 19 31 / 0.96); box-shadow: 0 14px 36px rgb(10 6 14 / 0.55); scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
 .dossier-card h3 { font-size: var(--t-m); }
@@ -75,9 +75,11 @@
 .actions .btn.primary { justify-content: center; text-align: center; padding: var(--s3); font-size: var(--t-m); }
 .play:not(.sheeted) .btn:not(.primary) { background: rgb(24 19 31 / 0.9); }
 .play:not(.sheeted) .btn.primary { box-shadow: 0 8px 22px rgb(10 6 14 / 0.5); }
+/* Passer l'animation : présent, sans réclamer l'attention. */
+.actions .btn.pass { align-self: flex-end; padding: var(--s1) var(--s4); color: var(--text-soft); }
 /* L'action principale reste au même endroit, sous la main, quoi qu'il y ait au-dessus. */
 .play:not(.sheeted) .actions { flex-direction: column-reverse; }
-.play.sheeted { width: 312px; flex: 0 1 auto; min-height: 0; overflow-y: auto; padding: var(--s4); border-radius: var(--r-float); background: rgb(24 19 31 / 0.95); box-shadow: 0 16px 40px rgb(10 6 14 / 0.55); scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; animation: rise 0.25s var(--ease); }
+.play.sheeted { width: 312px; flex: 0 1 auto; min-height: 0; overflow-y: auto; padding: var(--s4); border-radius: var(--r-float); background: rgb(24 19 31 / 0.95); box-shadow: 0 16px 40px rgb(10 6 14 / 0.55); scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
 .play.sheeted .turn-hint { font-size: var(--t-m); font-weight: 600; color: var(--text); }
 .play.sheeted .turn-clock { max-width: none; }
 .play.sheeted .actions { margin-top: var(--s2); font-size: var(--t-s); }
@@ -89,13 +91,13 @@
 .offers { width: 312px; display: flex; flex-direction: column; gap: var(--s2); }
 .offers:empty { display: none; }
 .offer { font-size: var(--t-s); line-height: 1.4; }
-.offers .offer { padding: var(--s3) var(--s4); border-radius: var(--r-float); background: rgb(24 19 31 / 0.96); box-shadow: 0 14px 36px rgb(10 6 14 / 0.55); animation: rise 0.3s var(--ease); }
+.offers .offer { padding: var(--s3) var(--s4); border-radius: var(--r-float); background: rgb(24 19 31 / 0.96); box-shadow: 0 14px 36px rgb(10 6 14 / 0.55); }
 .offer-who { font-weight: 700; margin-bottom: var(--s1); }
 .offer .row { margin-top: var(--s2); }
 .offer .accept { background: var(--mauve); border-color: var(--mauve); }
 
 /* Le dernier événement marquant, en sous-titre ; le journal complet à la demande. */
-.caption { position: absolute; z-index: 3; left: 50%; bottom: var(--s2); translate: -50% 0; max-width: min(720px, calc(100% - 560px)); padding: 2px var(--s3); border: 0; border-radius: var(--r-ctl); background: rgb(16 9 18 / 0.72); font-size: var(--t-s); line-height: 1.5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; animation: fade 0.3s var(--ease); }
+.caption { position: absolute; z-index: 3; left: 50%; bottom: var(--s2); translate: -50% 0; max-width: min(720px, calc(100% - 560px)); padding: 2px var(--s3); border: 0; border-radius: var(--r-ctl); background: rgb(16 9 18 / 0.72); font-size: var(--t-s); line-height: 1.5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
 .journal-panel { width: 312px; flex: 0 1 420px; min-height: 0; display: flex; flex-direction: column; gap: var(--s2); padding: var(--s3) var(--s4); border-radius: var(--r-float); background: rgb(24 19 31 / 0.95); box-shadow: 0 14px 36px rgb(10 6 14 / 0.55); }
 .journal-panel header { display: flex; align-items: baseline; justify-content: space-between; }
 .journal { list-style: none; margin: 0; padding: 0; overflow-y: auto; font-size: var(--t-s); line-height: 1.4; color: var(--muted); display: flex; flex-direction: column; gap: var(--s1); scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
@@ -104,7 +106,7 @@
 /* Fiche de case, infobulle et cartes : du papier, posé sur la table. */
 .table-overlay { position: absolute; z-index: 5; right: var(--s4); top: var(--s4); }
 .table-overlay.aside { right: auto; left: 196px; }
-.sheet { position: relative; width: 320px; max-height: calc(100vh - 160px); overflow-y: auto; background: var(--paper); color: var(--paper-ink); border-radius: var(--r-float); padding: var(--s5) var(--s4) var(--s4); display: flex; flex-direction: column; gap: var(--s2); box-shadow: 0 16px 40px rgb(10 6 14 / 0.55); animation: rise 0.35s var(--ease); }
+.sheet { position: relative; width: 320px; max-height: calc(100vh - 160px); overflow-y: auto; background: var(--paper); color: var(--paper-ink); border-radius: var(--r-float); padding: var(--s5) var(--s4) var(--s4); display: flex; flex-direction: column; gap: var(--s2); box-shadow: 0 16px 40px rgb(10 6 14 / 0.55); }
 .sheet-band { position: absolute; inset: 0 0 auto; height: 10px; background: #5a3226; }
 .sheet .muted, .sheet .over { color: var(--paper-soft); }
 .sheet .over { font-size: var(--t-s); margin-bottom: calc(var(--s2) * -1); }
@@ -132,8 +134,12 @@
 .board-tip .muted { color: var(--paper-soft); }
 .tip-region { display: flex; align-items: center; gap: var(--s2); }
 
-.drawn-card { position: absolute; inset: 0; display: grid; place-items: center; z-index: 8; cursor: pointer; perspective: 1200px; }
-.card-face { width: 370px; min-height: 260px; background: var(--paper); color: var(--paper-ink); border: 8px solid var(--card-edge, var(--orange)); border-radius: 20px; padding: var(--s5); display: flex; flex-direction: column; gap: var(--s2); box-shadow: 0 26px 60px rgb(10 6 14 / 0.6); animation: card-turn 0.7s var(--ease); }
+.drawn-card { position: absolute; inset: 0; display: grid; place-items: center; z-index: 8; pointer-events: none; }
+.drawn-card.open { pointer-events: auto; cursor: pointer; }
+.card-face { width: 370px; min-height: 260px; background: var(--paper); color: var(--paper-ink); border: 8px solid var(--card-edge, var(--orange)); border-radius: 20px; padding: var(--s5); display: flex; flex-direction: column; gap: var(--s2); box-shadow: 0 26px 60px rgb(10 6 14 / 0.6); }
+/* Tirée d'un paquet : les proportions de la vraie carte, dont elle prend la place. */
+.card-face.dealt { width: 330px; min-height: 445px; }
+.card-face.dealt .card-text { font-size: var(--t-l); line-height: 1.35; margin-top: var(--s3); }
 .card-face.amber { --card-edge: #edb84f; }
 .card-face.mauve { --card-edge: #8a5a9c; }
 .card-face.rose { --card-edge: #d95f7b; }
@@ -141,7 +147,6 @@
 .card-face h2 { font-size: var(--t-xl); }
 .card-over { font-size: var(--t-s); color: var(--paper-soft); }
 .card-rule { margin-top: auto; padding-top: var(--s4); font-weight: 700; color: #a5401f; white-space: pre-line; }
-@keyframes card-turn { from { opacity: 0; transform: rotateY(-70deg) rotateX(14deg) scale(0.82); } }
 
 /* Règles, échanges, classement */
 .rules { display: grid; grid-template-columns: 130px 1fr; gap: var(--s2) var(--s4); margin: 0; }
@@ -152,6 +157,9 @@
 .trade-side input { width: 120px; padding: var(--s2); }
 .trade-tiles { display: flex; flex-wrap: wrap; gap: var(--s2); }
 .chip-btn { border: 1px solid var(--line-strong); background: none; border-radius: var(--r-ctl); padding: var(--s1) var(--s2); font-size: var(--t-s); cursor: pointer; }
+.chip-btn .swatch { display: inline-block; width: 9px; height: 9px; margin-right: 6px; }
+.chip-btn.last { border-color: var(--amber); }
+.chip-note { margin-left: 6px; color: var(--amber); font-size: var(--t-xs); }
 .chip-btn.on { background: var(--mauve); border-color: var(--mauve-light); }
 .chip-btn:disabled { opacity: 0.4; cursor: not-allowed; }
 
@@ -161,6 +169,11 @@
 .podium-card .btn { align-self: flex-start; padding: var(--s3) var(--s5); }
 .ranking { list-style: none; counter-reset: rank; margin: 0; padding: 0; }
 .ranking li { counter-increment: rank; display: flex; align-items: baseline; gap: var(--s3); padding: var(--s1) 0; font-size: var(--t-m); }
+.ranking li { animation: rise 0.5s var(--ease) backwards; }
+.ranking li:nth-child(1) { animation-delay: 0.35s; }
+.ranking li:nth-child(2) { animation-delay: 0.47s; }
+.ranking li:nth-child(3) { animation-delay: 0.59s; }
+.ranking li:nth-child(n + 4) { animation-delay: 0.71s; }
 .ranking li::before { content: counter(rank); font-family: var(--font-display); font-weight: 700; color: var(--muted); width: 1.2em; }
 .ranking .score { margin-left: auto; font-family: var(--font-display); font-weight: 700; font-variant-numeric: tabular-nums; }
 .ranking li:first-child { font-size: var(--t-l); color: var(--orange-hover); }

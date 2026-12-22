@@ -48,6 +48,7 @@ export const store = {
   /** Salle où entrer dès la connexion. */
   salon: () => sessionStorage.getItem(SALON),
   dropSalon: () => sessionStorage.removeItem(SALON),
+  room: () => sessionStorage.getItem(ROOM),
   takeRoom: (): string | null => {
     const code = sessionStorage.getItem(ROOM);
     sessionStorage.removeItem(ROOM);

@@ -66,6 +66,8 @@ export interface GameEngine<S = unknown, M = unknown, E = unknown> {
  */
 export interface RealtimeEngine<H = unknown> {
   tickRate: number;
+  /** Calculs longs à faire au démarrage du serveur plutôt que pendant une partie. */
+  prepare?(): void;
   create(players: GamePlayer[], settings: never, ctx: GameCtx): H;
   /** Paquet binaire d'un joueur. false = invalide (sanction côté serveur). */
   input(h: H, playerId: string, data: Uint8Array): boolean;

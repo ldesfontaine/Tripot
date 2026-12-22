@@ -1,0 +1,141 @@
+import * as THREE from "three";
+import { GATES, PLATFORM, POSTS, TRACK, type MapDef, type Solid } from "@tripot/shared/theheist";
+import { assemble, box, rod } from "../common/three/shapes.js";
+import { model, part } from "./objects.js";
+
+/*
+ * Mobilier fixe : les pièces de l'atelier posées aux places que fixe la map. Chaque modèle est instancié,
+ * un appel de dessin par modèle. Le volume simple qu'il remplace reste affiché tant qu'il n'est pas arrivé.
+ */
+
+export interface Piece {
+  x: number;
+  y: number;
+  z: number;
+  /** Rotation autour de la verticale : 0 = largeur d'ouest en est, avant vers le sud. */
+  rot: number;
+  scale?: [number, number, number];
+  color?: number;
+}
+export interface Lot {
+  /** Modèle de l'atelier, ou `voiture`, dessinée ici. */
+  model: string;
+  /** Volumes de la map que ce lot remplace. */
+  look?: string;
+  pieces: Piece[];
+}
+
+const N = Math.PI;
+const E = Math.PI / 2;
+const W = -Math.PI / 2;
+const long = (s: Solid): boolean => s.hw >= s.hd;
+
+/** Une file de modules de `size` mètres, étirés pour tomber juste. */
+function run(s: Solid, size: number, height: number, tall: number): Piece[] {
+  const len = Math.max(s.hw, s.hd) * 2;
+  const n = Math.max(1, Math.round(len / size));
+  return Array.from({ length: n }, (_, i) => {
+    const at = -len / 2 + (len * (i + 0.5)) / n;
+    return { x: s.x + (long(s) ? at : 0), y: s.y + (long(s) ? 0 : at), z: s.z0, rot: long(s) ? 0 : E, scale: [len / n / size, tall / height, 1] };
+  });
+}
+
+/** Façades de la rue : numéro du modèle, position le long du mur, mur. */
+export const FRONTS: { kind: 1 | 2 | 3; x: number; y: number; rot: number }[] = [
+  ...([[1, 3], [2, 7], [3, 11], [2, 37], [1, 41], [3, 45]] as const).map(([kind, x]) => ({ kind, x, y: 3.72, rot: N })),
+  ...([[3, 7], [1, 11]] as const).map(([kind, y]) => ({ kind, x: 0.32, y, rot: E })),
+  ...([[2, 7], [3, 11]] as const).map(([kind, y]) => ({ kind, x: 47.68, y, rot: W })),
+];
+
+const CARS = [0x4d7a5e, 0xa8483c, 0xcfa042, 0x5c7f96];
+
+export function lots(def: MapDef): Lot[] {
+  const of = (look: string): Solid[] => def.solids.filter((s) => s.look === look);
+  if (def.id === "rue")
+    return [
+      { model: "fourgon", look: "fourgon", pieces: of("fourgon").map((s) => ({ x: s.x, y: s.y, z: 0, rot: 0 })) },
+      { model: "voiture", look: "voiture", pieces: of("voiture").map((s, i) => ({ x: s.x, y: s.y, z: 0, rot: i % 2 ? N : 0, color: CARS[i % CARS.length]! })) },
+      { model: "auvent", look: "auvent", pieces: of("auvent").flatMap((s) => run({ ...s, z0: 2.5 }, 3, 1, 1).map((p) => ({ ...p, y: 12.42 }))) },
+      { model: "lampadaire", look: "lampadaire", pieces: POSTS.map(([x, y]) => ({ x, y, z: 0, rot: 0 })) },
+      ...([1, 2, 3] as const).map((k) => ({ model: `facade_${k}`, look: `front${k}`, pieces: FRONTS.filter((f) => f.kind === k).map((f) => ({ ...f, z: 0 })) })),
+    ];
+  if (def.id === "casino")
+    return [
+      { model: "table_roulette", look: "roulette", pieces: of("roulette").map((s, i) => ({ x: s.x, y: s.y, z: 0, rot: i * 2.1 })) },
+      { model: "table_cartes", look: "tapis", pieces: of("tapis").map((s, i) => ({ x: s.x, y: s.y, z: 0, rot: long(s) ? (i % 2 ? N : 0) : E })) },
+      { model: "rampe", look: "rail", pieces: of("rail").flatMap((s) => run(s, 2.4, 1, 0.9)) },
+      // Deux ordres superposés : une colonne par étage, comme la salle.
+      { model: "colonne", look: "colonne", pieces: of("colonne").flatMap((s): Piece[] => (s.z0 > 0 ? [{ x: s.x, y: s.y, z: s.z0, rot: 0, scale: [1.4, (s.z1 - s.z0) / 3.2, 1.4] }] : [0, 3.6].map((z) => ({ x: s.x, y: s.y, z, rot: 0, scale: [0.9, 3.6 / 3.2, 0.9] })))) },
+      { model: "lustre", pieces: LUSTRES.map(([x, y, z, k]) => ({ x, y, z, rot: x, scale: [k, k, k] })) },
+    ];
+  return [{ model: "portique", look: "portique", pieces: GATES.flatMap((x) => [0, 1, 2].map((k) => ({ x: x + k * 1.6, y: 6.15, z: PLATFORM, rot: 0, scale: [1.46, 1, 1] as [number, number, number] }))) }];
+}
+/** Lustres du casino : x, y, bas, taille. */
+export const LUSTRES: readonly [number, number, number, number][] = [[23, 14.4, 4.6, 1.5], [23, 21.6, 4.6, 1.5], [17.2, 14.2, 4.4, 1], [29.2, 20.8, 4.4, 1], [17.2, 21, 4.4, 1], [29.2, 14.8, 4.4, 1]];
+
+/** Les trois voitures de la rame, dans le repère de la station. */
+export const WAGONS: Piece[] = [0, 1, 2].map((k) => ({ x: TRACK.x0 + 9 + k * 16, y: 15.5, z: PLATFORM - 0.42, rot: k === 2 ? 0 : N }));
+
+/** Berline compacte : 4,20 × 1,80 × 1,40 m, avant vers +X. La carrosserie prend la couleur de l'instance. */
+function car(): THREE.BufferGeometry {
+  const body = new THREE.Shape();
+  body.moveTo(-2.06, 0.34).lineTo(-2.08, 0.74).quadraticCurveTo(-2.06, 0.86, -1.9, 0.88).lineTo(0.96, 0.88).quadraticCurveTo(1.9, 0.82, 2.04, 0.66).lineTo(2.07, 0.34);
+  // Passages de roues.
+  body.lineTo(1.72, 0.3).absarc(1.32, 0.32, 0.4, 0, Math.PI, false).lineTo(-0.9, 0.3).absarc(-1.3, 0.32, 0.4, 0, Math.PI, false).lineTo(-2.06, 0.34);
+  const cabin = new THREE.Shape();
+  cabin.moveTo(-1.72, 0.84).lineTo(-1.36, 1.28).quadraticCurveTo(-1.28, 1.36, -1.1, 1.37).lineTo(0.1, 1.37).quadraticCurveTo(0.28, 1.36, 0.4, 1.26).lineTo(1.02, 0.84).lineTo(-1.72, 0.84);
+  const pull = (s: THREE.Shape, w: number, bevel: number): THREE.BufferGeometry => new THREE.ExtrudeGeometry(s, { depth: w - bevel * 2, bevelEnabled: true, bevelSize: bevel * 0.6, bevelOffset: -bevel * 0.6, bevelThickness: bevel, bevelSegments: 2, curveSegments: 7 }).translate(0, 0, -w / 2 + bevel);
+  const own = (g: THREE.BufferGeometry): THREE.BufferGeometry => {
+    (g.attributes.tint!.array as Float32Array).fill(1);
+    return g;
+  };
+  const glassSide = new THREE.Shape();
+  glassSide.moveTo(-1.42, 0.9).lineTo(-1.16, 1.24).lineTo(0.12, 1.24).lineTo(0.26, 1.18).lineTo(0.72, 0.9).lineTo(-1.42, 0.9);
+  const wheel = (x: number, z: number): THREE.BufferGeometry[] => [part(rod(0.31, 0.2, 18).rotateX(Math.PI / 2), 0x222428, [x, 0.31, z]), part(rod(0.18, 0.22, 12).rotateX(Math.PI / 2), 0xb9bec2, [x, 0.31, z])];
+  const tilt = (g: THREE.BufferGeometry, a: number): THREE.BufferGeometry => g.rotateZ(a);
+  return assemble(
+    [
+      own(part(pull(body, 1.78, 0.08), 0xffffff)),
+      own(part(pull(cabin, 1.5, 0.07), 0xf4f4f4)),
+      part(pull(glassSide, 1.53, 0.01), 0x25323c),
+      own(part(box(0.07, 0.42, 1.55, 0.01), 0xf4f4f4, [-0.42, 1.06, 0])),
+      part(tilt(box(0.72, 0.02, 1.3, 0.008), -0.6), 0x25323c, [0.735, 1.075, 0]),
+      part(tilt(box(0.5, 0.02, 1.26, 0.008), 0.885), 0x25323c, [-1.57, 1.075, 0]),
+      part(box(0.1, 0.13, 1.7, 0.03), 0x34383d, [2.05, 0.4, 0]),
+      part(box(0.1, 0.13, 1.7, 0.03), 0x34383d, [-2.05, 0.42, 0]),
+      ...[-0.62, 0.62].flatMap((z) => [part(box(0.06, 0.12, 0.3, 0.02), 0xfff0cc, [2.02, 0.62, z], 0.55), part(box(0.05, 0.14, 0.24, 0.02), 0xa8241c, [-2.07, 0.68, z], 0.35), part(box(0.16, 0.1, 0.09, 0.02), 0x34383d, [0.72, 0.96, z * 1.5])]),
+      ...[1.32, -1.3].flatMap((x) => [-0.78, 0.78].flatMap((z) => wheel(x, z))),
+    ].map((g) => (g.index ? g.toNonIndexed() : g)),
+  );
+}
+
+const p3 = new THREE.Vector3();
+const q = new THREE.Quaternion();
+const UP = new THREE.Vector3(0, 1, 0);
+const k3 = new THREE.Vector3();
+const m = new THREE.Matrix4();
+const tone = new THREE.Color();
+
+export function place(geo: THREE.BufferGeometry, mat: THREE.Material, pieces: Piece[]): THREE.InstancedMesh {
+  const mesh = new THREE.InstancedMesh(geo, mat, pieces.length);
+  pieces.forEach((p, i) => {
+    mesh.setMatrixAt(i, m.compose(p3.set(p.x, p.z, -p.y), q.setFromAxisAngle(UP, p.rot), k3.set(...(p.scale ?? [1, 1, 1]))));
+    if (p.color !== undefined) mesh.setColorAt(i, tone.setHex(p.color));
+  });
+  mesh.computeBoundingSphere();
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
+/** Pose tout le mobilier. `ready(look)` : ce volume simple peut disparaître. */
+export async function furnish(def: MapDef, mat: THREE.Material, add: (o: THREE.Object3D) => void, ready: (look: string) => void): Promise<void> {
+  await Promise.all(
+    lots(def).map(async (l) => {
+      if (!l.pieces.length) return;
+      const geo = l.model === "voiture" ? car() : (await model(l.model))?.values().next().value;
+      if (!geo) return;
+      add(place(geo, mat, l.pieces));
+      if (l.look) ready(l.look);
+    }),
+  );
+}

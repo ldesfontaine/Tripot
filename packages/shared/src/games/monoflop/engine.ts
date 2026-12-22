@@ -10,7 +10,6 @@ import {
   CURRENCY,
   DOUBLE_BONUS,
   FINE,
-  LEVEL_NAMES,
   MAX_LEVEL,
   PAROLE,
   REGION_BONUS,
@@ -33,7 +32,7 @@ import {
 } from "./board.js";
 import { CARDS, type CardEffect, type Deck, type Voucher } from "./cards.js";
 import type { MonoFlopMove, Offer } from "./moves.js";
-import type { MonoFlopSettings } from "./settings.js";
+import { dropGone, type MonoFlopSettings } from "./settings.js";
 
 /*
  * Moteur de règles de MonoFlop. Fonctions pures : (état, coup, contexte) → nouvel état + événements.
@@ -59,8 +58,6 @@ export interface Owned {
   level: number;
   /** Mis en gage : ne rapporte rien. */
   pledged: boolean;
-  /** Tour du dernier chantier : un seul niveau par terrain et par tour. */
-  builtAt?: number;
 }
 
 export interface Debt {
@@ -137,8 +134,6 @@ export interface MState {
   startedAt: number;
   bankruptOrder: string[];
   ended: { winner: string | null; ranking: string[]; reason: EndReason } | null;
-  /** Terrain à soi sur lequel on s'est arrêté ce tour (on peut y construire). */
-  landedOwn: number | null;
   /** Derniers événements (journal visible après reconnexion). */
   log: MEvent[];
 }
@@ -179,8 +174,22 @@ export function createGame(players: GamePlayer[], settings: MonoFlopSettings, ct
     startedAt: ctx.now,
     bankruptOrder: [],
     ended: null,
-    landedOwn: null,
     log: [{ e: "turn", p: order[0]!.id, round: 1 }],
+  };
+}
+
+/**
+ * Partie sauvegardée par une version précédente : elle reprend avec les règles d'aujourd'hui. Ce qui est déjà
+ * bâti le reste, même hors d'une région complète ; il se revend, et monte de nouveau une fois la région réunie.
+ */
+export function upgradeState(s: MState): MState | null {
+  // L'ancien plateau (avant 0.6) n'a pas d'équivalent : sa partie ne peut pas reprendre.
+  if (s.v !== 2) return null;
+  const { landedOwn: _old, ...rest } = s as MState & { landedOwn?: number | null };
+  return {
+    ...rest,
+    settings: dropGone(s.settings) as MonoFlopSettings,
+    tiles: s.tiles.map(({ owner, level, pledged }) => ({ owner, level, pledged })),
   };
 }
 
@@ -198,41 +207,60 @@ export const player = (s: Pick<MState, "players">, id: string | null): MPlayer |
 export const current = (s: Pick<MState, "players" | "turn">): MPlayer => s.players[s.turn]!;
 export const ownedBy = (s: Holdings, pid: string): number[] => s.tiles.flatMap((o, i) => (o.owner === pid ? [i] : []));
 
-/** Toute la région est-elle à ce joueur, sans bien en gage ? */
-export const ownsRegion = (s: Holdings, pid: string, region: number): boolean => regionTiles(region).every((i) => s.tiles[i]!.owner === pid && !s.tiles[i]!.pledged);
+/** Toute la région est-elle à ce joueur ? */
+export const ownsRegion = (s: Holdings, pid: string, region: number): boolean => regionTiles(region).every((i) => s.tiles[i]!.owner === pid);
+
+/** Les terrains de la même région au même propriétaire, lui compris. */
+const siblings = (s: Holdings, i: number): number[] => (TILES[i]!.region === undefined ? [i] : regionTiles(TILES[i]!.region!).filter((r) => s.tiles[r]!.owner === s.tiles[i]!.owner));
+/** Quelque chose est-il bâti dans la région de ce terrain, chez ce propriétaire ? Il ne peut alors ni se gager, ni s'échanger. */
+export const regionBuilt = (s: Holdings, i: number): boolean => siblings(s, i).some((r) => s.tiles[r]!.level > 0);
+
+const names = (list: number[]): string => {
+  const n = list.map((i) => TILES[i]!.name);
+  return n.length > 1 ? `${n.slice(0, -1).join(", ")} et ${n.at(-1)}` : (n[0] ?? "");
+};
 
 const countTribes = (s: Holdings, pid: string): number => ownedBy(s, pid).filter((i) => TILES[i]!.kind === "tribe" && !s.tiles[i]!.pledged).length;
 
 /** Ce que doit un visiteur sur cette case (0 si elle est libre ou en gage). */
-export function rentFor(s: Pick<MState, "tiles" | "settings">, i: number, visitorCash: number): number {
+export function rentFor(s: Holdings, i: number, visitorCash: number): number {
   const t = TILES[i]!;
   const o = s.tiles[i]!;
   if (!o.owner || o.pledged) return 0;
   if (t.kind === "tribe") return Math.max(TRIBE_MIN, Math.round((visitorCash * TRIBE_SHARE * countTribes(s, o.owner)) / 10) * 10);
   const base = t.rents?.[o.level] ?? 0;
-  return s.settings.regionBonus && ownsRegion(s, o.owner, t.region!) ? Math.round((base * REGION_BONUS) / 10) * 10 : base;
+  return o.level === 0 && ownsRegion(s, o.owner, t.region!) ? base * REGION_BONUS : base;
 }
 
-/** Pourquoi on ne peut pas construire ici maintenant (null = on peut). */
-export function buildRefusal(s: Pick<MState, "tiles" | "settings" | "players" | "turn" | "landedOwn" | "round">, pid: string, i: number): string | null {
+/**
+ * Pourquoi on ne peut pas construire ici maintenant (null = on peut). Il faut toute la région, sans gage,
+ * et monter tous ses terrains ensemble : jamais plus d'un niveau d'écart.
+ */
+export function buildRefusal(s: Pick<MState, "tiles" | "players" | "turn">, pid: string, i: number): string | null {
   const t = TILES[i]!;
   const o = s.tiles[i]!;
   const p = player(s, pid);
   if (t.kind !== "land") return "On ne construit que sur les terrains.";
   if (!p || o.owner !== pid) return "Ce terrain n'est pas à toi.";
-  if (o.pledged) return "Ce terrain est en gage.";
   if (o.level >= MAX_LEVEL) return "Il y a déjà un hôtel ici.";
-  const here = s.settings.buildOnLanding && s.landedOwn === i && current(s).id === pid;
-  const S = s.settings;
-  if (!here && !(S.regionBonus && ownsRegion(s, pid, t.region!))) {
-    const region = regionTiles(t.region!);
-    if (S.regionBonus && region.every((r) => s.tiles[r]!.owner === pid)) return `Récupère d'abord ${region.filter((r) => s.tiles[r]!.pledged).map((r) => TILES[r]!.name).join(" et ")} : un gage bloque les chantiers de la région.`;
-    if (S.buildOnLanding) return S.regionBonus ? "Arrête-toi sur ce terrain, ou possède toute la région." : "Arrête-toi sur ce terrain pour y construire.";
-    return S.regionBonus ? "Il te faut d'abord toute la région." : "Les règles de cette salle ne permettent pas de construire.";
-  }
-  if (o.builtAt === s.round) return "Un seul niveau par terrain et par tour : la suite au prochain tour.";
-  if (!p.vouchers.build && p.cash < levelCost(t, o.level + 1)) return `Il te manque ${levelCost(t, o.level + 1) - p.cash} ${CURRENCY}.`;
-  return null;
+  const region = regionTiles(t.region!);
+  const missing = region.filter((r) => s.tiles[r]!.owner !== pid);
+  if (missing.length) return `Il te manque ${names(missing)}.`;
+  const pledged = region.filter((r) => s.tiles[r]!.pledged);
+  if (pledged.length) return `Récupère d'abord ${names(pledged)} : un gage bloque les chantiers de la région.`;
+  const lower = region.filter((r) => s.tiles[r]!.level < o.level);
+  if (lower.length) return `Monte d'abord ${names(lower)} : la région se construit ensemble.`;
+  if (current(s).id !== pid) return "Tu construiras à ton tour.";
+  const cost = levelCost(t, o.level + 1);
+  return p.vouchers.build || p.cash >= cost ? null : `Il te manque ${cost - p.cash} ${CURRENCY}.`;
+}
+
+/** Pourquoi ce bâtiment ne se revend pas maintenant (null = il se revend) : la région redescend ensemble, elle aussi. */
+export function sellRefusal(s: Holdings, i: number): string | null {
+  const o = s.tiles[i]!;
+  if (!o.level) return "Rien à vendre ici.";
+  const higher = siblings(s, i).filter((r) => s.tiles[r]!.level > o.level);
+  return higher.length ? `Vends d'abord à ${names(higher)} : la région redescend ensemble.` : null;
 }
 
 /** Pourquoi on ne peut ni construire ni récupérer un gage pour l'instant (null = on peut). */
@@ -260,15 +288,13 @@ export function coverPlan(s: Pick<MState, "tiles" | "stage" | "players" | "turn"
   const steps: CoverStep[] = [];
   let missing = Math.max(0, s.stage.debts.reduce((a, d) => a + d.amount, 0) - p.cash);
   while (missing > 0) {
-    const bare = mine.filter((i) => !tiles[i]!.level && !tiles[i]!.pledged);
-    const kept = (i: number) => TILES[i]!.region !== undefined && regionTiles(TILES[i]!.region!).every((r) => tiles[r]!.owner === p.id);
-    const built = (i: number) => regionTiles(TILES[i]!.region!).some((r) => tiles[r]!.level > 0);
+    const bare = mine.filter((i) => !tiles[i]!.pledged && !regionBuilt({ tiles }, i));
+    const kept = (i: number) => TILES[i]!.region !== undefined && ownsRegion({ tiles }, p.id, TILES[i]!.region!);
     const pledge = (list: number[]) => list.map((tile): CoverStep => ({ tile, how: "pledge", gain: pledgeOf(tile) }));
     const options = [
       pledge(bare.filter((i) => !kept(i))),
-      pledge(bare.filter((i) => kept(i) && !built(i))),
-      mine.filter((i) => tiles[i]!.level > 0).map((tile): CoverStep => ({ tile, how: "sell", gain: resaleOf(TILES[tile]!, tiles[tile]!.level) })),
-      pledge(bare),
+      pledge(bare.filter(kept)),
+      mine.filter((i) => !sellRefusal({ tiles }, i)).map((tile): CoverStep => ({ tile, how: "sell", gain: resaleOf(TILES[tile]!, tiles[tile]!.level) })),
     ].find((l) => l.length);
     if (!options) break;
     // Le plus petit qui suffit, sinon le plus gros.
@@ -298,7 +324,7 @@ function lapseReason(s: Pick<MState, "tiles" | "players">, t: Trade): string | n
       const o = s.tiles[i]!;
       const name = TILES[i]!.name;
       if (o.owner !== id) return `${name} n'est plus à ${p.name}`;
-      if (o.level > 0) return `${p.name} a bâti ${name}`;
+      if (regionBuilt(s, i)) return `${p.name} a bâti ${o.level > 0 ? name : `la région de ${name}`}`;
       if (o.pledged !== (t.pledged ?? []).includes(i)) return o.pledged ? `${name} vient d'être mis en gage` : `${name} n'est plus en gage`;
     }
   }
@@ -440,8 +466,7 @@ class Engine {
       case "tribe": {
         const o = this.s.tiles[t.i]!;
         if (!o.owner) this.s.stage = { k: "buy", tile: t.i };
-        else if (o.owner === p.id) this.s.landedOwn = t.kind === "land" ? t.i : null;
-        else this.rent(p, t, o.owner);
+        else if (o.owner !== p.id) this.rent(p, t, o.owner);
         return;
       }
       case "tax":
@@ -573,7 +598,9 @@ class Engine {
       case "pity":
         return this.bank(p, others.every((q) => q.cash >= p.cash) ? fx.poorest : fx.other, why);
       case "familyHouse": {
-        const lands = mine.filter((i) => TILES[i]!.kind === "land" && !this.s.tiles[i]!.pledged && this.s.tiles[i]!.level < MAX_LEVEL);
+        // Un chantier offert suit les mêmes règles qu'un chantier payé.
+        const free = { ...this.s, players: this.s.players.map((q) => ({ ...q, vouchers: { ...q.vouchers, build: 1 } })) };
+        const lands = mine.filter((i) => !buildRefusal(free, p.id, i));
         if (!lands.length) return this.bank(p, fx.amount, why);
         const i = lands.reduce((a, b) => (TILES[b]!.price! < TILES[a]!.price! ? b : a));
         this.s.tiles[i]!.level++;
@@ -610,7 +637,6 @@ class Engine {
     } while (s.players[i]!.bankrupt);
     s.turn = i;
     s.dice = null;
-    s.landedOwn = null;
     s.stage = { k: "roll" };
     if (s.settings.maxRounds > 0 && s.round > s.settings.maxRounds) {
       s.round = s.settings.maxRounds;
@@ -707,16 +733,13 @@ class Engine {
 
   // --- Gestion des biens ---------------------------------------------------------------
 
-  buy(p: MPlayer, i: number, level: number): string | null {
-    const t = TILES[i]!;
-    if (level > 0 && (!this.s.settings.buyBuilt || t.kind !== "land")) return "Ce bien s'achète nu.";
-    const price = t.price! + builtValue(t, level);
+  buy(p: MPlayer, i: number): string | null {
+    const price = TILES[i]!.price!;
     if (p.cash < price) return `Il te manque ${price - p.cash} ${CURRENCY} : mets un bien en gage, ou laisse passer.`;
     this.s.stage = { k: "done" };
-    this.transfer(p, null, price, level ? `achat avec une ${LEVEL_NAMES[level]}` : "achat");
-    Object.assign(this.s.tiles[i]!, { owner: p.id, level, ...(level ? { builtAt: this.s.round } : {}) });
+    this.transfer(p, null, price, "achat");
+    this.s.tiles[i]!.owner = p.id;
     this.emit({ e: "buy", p: p.id, tile: i, price });
-    if (level) this.emit({ e: "build", p: p.id, tile: i, level });
     return null;
   }
 
@@ -729,7 +752,6 @@ class Engine {
       this.emit({ e: "voucher", p: p.id, v: "build", used: true });
     } else this.transfer(p, null, levelCost(TILES[i]!, o.level + 1), "construction");
     o.level++;
-    o.builtAt = this.s.round;
     this.emit({ e: "build", p: p.id, tile: i, level: o.level });
     return null;
   }
@@ -737,7 +759,8 @@ class Engine {
   sell(p: MPlayer, i: number): string | null {
     const o = this.s.tiles[i]!;
     if (o.owner !== p.id) return "Ce terrain n'est pas à toi.";
-    if (o.level === 0) return "Rien à vendre ici.";
+    const refusal = sellRefusal(this.s, i);
+    if (refusal) return refusal;
     this.transfer(null, p, resaleOf(TILES[i]!, o.level), "vente de bâtiment");
     o.level--;
     this.emit({ e: "sell", p: p.id, tile: i, level: o.level });
@@ -748,7 +771,7 @@ class Engine {
     const o = this.s.tiles[i]!;
     if (!isBuyable(i) || o.owner !== p.id) return "Ce bien n'est pas à toi.";
     if (o.pledged) return "Ce bien est déjà en gage.";
-    if (o.level > 0) return "Vends d'abord le bâtiment.";
+    if (regionBuilt(this.s, i)) return "Vends d'abord les bâtiments de la région.";
     o.pledged = true;
     this.transfer(null, p, pledgeOf(i), "mise en gage");
     this.emit({ e: "pledge", p: p.id, tile: i, on: true });
@@ -809,7 +832,7 @@ class Engine {
     for (const i of offer.tiles) {
       const o = this.s.tiles[i]!;
       if (!isBuyable(i) || o.owner !== owner.id) return `${TILES[i]!.name} n'appartient pas à ${owner.name}.`;
-      if (o.level > 0) return `Il faut d'abord vendre le bâtiment de ${TILES[i]!.name}.`;
+      if (regionBuilt(this.s, i)) return `Il faut d'abord vendre les bâtiments de la région de ${TILES[i]!.name}.`;
     }
     return null;
   }
@@ -915,7 +938,7 @@ function play(g: Engine, p: MPlayer, move: MonoFlopMove): string | null {
       g.release(p, "exit");
       return null;
     case "buy":
-      return st.k === "buy" ? g.buy(p, st.tile, move.level ?? 0) : "Rien à acheter.";
+      return st.k === "buy" ? g.buy(p, st.tile) : "Rien à acheter.";
     case "decline":
       if (st.k !== "buy") return "Rien à refuser.";
       if (s.settings.auctions) g.startAuction(st.tile);

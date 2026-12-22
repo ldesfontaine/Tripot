@@ -2,51 +2,35 @@
 /*
  * Captures et films du showcase, pris dans Chromium sur la build de production. Les plateaux sont
  * filmés à horloge virtuelle : la cadence du film est celle du jeu, même si le rendu logiciel de
- * cette machine est lent. Usage : pnpm build && pnpm showcase [lobby|monoflop|planches|jour-de-paie|thestick]
+ * cette machine est lent. Usage : pnpm build && pnpm showcase [partie…] (voir PARTS, en bas)
  */
-import { mkdirSync, writeFileSync } from "node:fs";
-import type { Browser, Page } from "playwright-core";
+import { mkdirSync, readFileSync } from "node:fs";
+import type { Page } from "playwright-core";
 import { Act, Hz, ITEMS, Item, TILES, type JourDePaie, type MonoFlop } from "../packages/shared/src/index.ts";
 import { COASTS, REEFS } from "../apps/client/src/games/monoflop/scene/caledonie-data.ts";
 import { BotClient } from "./lib/bot-client.ts";
 import { gif } from "./lib/gif.ts";
 import { click, createRoom, launchBrowser, ready, start, withTripot } from "./lib/harness.mjs";
 import { jourDePaieStep, monoflopStep } from "./lib/robots.ts";
+import { openPlateau } from "./lib/plateau.ts";
+import { JDP, MONOFLOP, seedTakes, type Hook } from "./lib/takes.ts";
 import { stickStage } from "./lib/stick-stage.ts";
-import { beJoueur, joueur, writeScene, type Scene } from "./lib/stage.ts";
-import { blind, freeze, installBlinds, installClock, recorder, skip, step } from "./lib/tape.mjs";
+import { joueur, writeScene, type Scene } from "./lib/stage.ts";
+import { blind, installBlinds, recorder, skip, step } from "./lib/tape.mjs";
 
 const OUT = "docs/showcase";
 mkdirSync(OUT, { recursive: true });
 const VIEW = { width: 1440, height: 900 };
 const NAMES = ["Ana", "Bob", "Cleo", "Dan"];
 
-/** Ouvre une partie mise en scène, dans la peau d'Ana, et fige l'horloge. */
-async function openScene(browser: Browser, base: string, viewport = VIEW, speed = "normale"): Promise<Page> {
-  const page = await (await browser.newContext({ viewport })).newPage();
-  await installBlinds(page);
-  await installClock(page);
-  await beJoueur(page, base, 0, { "tripot.qualite": "haute", "tripot.anim": speed });
-  await page.goto(`${base}/`);
-  await page.waitForSelector(".face canvas", { timeout: 60_000 });
-  await blind(page, true);
-  // Les absents n'ont rien à faire là : les autres joueurs sont connectés.
-  await page.locator(".pause-veil button").first().dispatchEvent("click");
-  await freeze(page);
-  await skip(page, 5000, 90);
-  await step(page, 60);
-  await step(page, 60);
-  return page;
-}
-
 const friends = (base: string) => Promise.all(NAMES.slice(1).map((n, k) => BotClient.join(joueur(base, k + 1), n, Infinity)));
 
-async function shootBoard<S>(tag: "monoflop" | "jour-de-paie", scene: Scene<S>, extra: (p: Page, shot: (name: string) => Promise<void>) => Promise<void>): Promise<void> {
-  // Deux passages en parallèle : les photos en grand, le film en plus petit.
+async function shootBoard<S>(tag: "monoflop" | "jour-de-paie", scene: Scene<S>, extra: (p: Page, shot: (name: string) => Promise<void>) => Promise<void>, only: "photos" | "film"): Promise<void> {
+  // Deux passages, l'un après l'autre si on les demande à part : les photos en grand, le film en plus petit.
   const seed = (dir: string) => writeScene(dir, scene);
-  const photos = withTripot(tag, async ({ browser, base, log }) => {
+  const photos = () => withTripot(tag, async ({ browser, base, log }) => {
     const bots = await friends(base);
-    const page = await openScene(browser, base);
+    const page = await openPlateau(browser, base);
     const shot = async (name: string) => {
       await page.screenshot({ path: `${OUT}/${name}.png` });
       log(name);
@@ -55,16 +39,16 @@ async function shootBoard<S>(tag: "monoflop" | "jour-de-paie", scene: Scene<S>, 
     await extra(page, shot);
     for (const b of bots) b.close();
   }, { seed });
-  const film = withTripot(`${tag}:film`, async ({ browser, base, log }) => {
+  const film = () => withTripot(`${tag}:film`, async ({ browser, base, log }) => {
     const bots = await friends(base);
-    const page = await openScene(browser, base, { width: 1120, height: 700 });
-    const FPS = 16;
+    const page = await openPlateau(browser, base, { viewport: { width: 1120, height: 700 }, scale: 0.6 });
+    const FPS = 10;
     const rec = recorder(page, `${OUT}/${tag}.webm`, { fps: FPS, bitrate: "4M" });
     const kept: Buffer[] = [];
-    rec.onFrame = (jpg, k) => void (k % 2 === 0 && kept.push(jpg));
+    rec.onFrame = (jpg) => void kept.push(jpg);
     await rec.roll(500);
     // La partie avance au pas de la caméra : un coup (d'Ana, sinon d'un autre) dès que l'écran a fini le précédent.
-    for (let k = 0; k < 34; k++) {
+    for (let k = 0; k < 20; k++) {
       const played = await page.evaluate(() => {
         if (document.querySelector(".table")!.getAttribute("aria-busy") === "true") return "occupé";
         // Le bouton principal, sinon le premier choix proposé (un vote, un adversaire).
@@ -77,11 +61,38 @@ async function shootBoard<S>(tag: "monoflop" | "jour-de-paie", scene: Scene<S>, 
       await rec.roll(500);
     }
     await rec.end();
-    await gif(browser, kept.slice(0, 80), `${OUT}/${tag}.gif`, 560, FPS / 2);
+    await gif(browser, kept.slice(0, 100), `${OUT}/${tag}.gif`, 520, FPS);
     log("film");
     for (const b of bots) b.close();
   }, { seed });
-  if ((await photos) || (await film)) throw new Error(`échec : ${tag}`);
+  if (await (only === "film" ? film() : photos())) throw new Error(`échec : ${tag}`);
+}
+
+/** Une animation choisie, filmée à sa vraie cadence, dans son GIF. */
+async function clips(game: "monoflop" | "jour-de-paie", list: [take: string, ms: number][]): Promise<void> {
+  const FPS = 10;
+  const code = await withTripot(`${game}:animations`, async ({ browser, base, log }) => {
+    const page = await openPlateau(browser, base, { viewport: { width: 1120, height: 700 }, scale: 0.5 });
+    const play = (v: unknown, e: unknown[]) => page.evaluate(([v, e]) => (window as unknown as Hook).__plateau.play(v, e as unknown[]), [v, e] as const);
+    const first = await page.evaluate(() => (window as unknown as Hook).__plateau.view());
+    for (const [name, ms] of list) {
+      const view = structuredClone(first);
+      const events = (game === "monoflop" ? MONOFLOP : JDP)[name]!.act(view as never);
+      await play(view, events);
+      const frames: Buffer[] = [];
+      for (let t = 0; t < ms; t += 1000 / FPS) {
+        await step(page, 500 / FPS);
+        await step(page, 500 / FPS);
+        frames.push(await page.screenshot({ type: "jpeg", quality: 90 }));
+      }
+      await gif(browser, frames, `${OUT}/${game}-${name}.gif`, 520, FPS);
+      log(name);
+      await skip(page, 9000, 90);
+      await play(first, []);
+      await skip(page, 4000, 90);
+    }
+  }, { seed: (d) => seedTakes(game, d) });
+  if (code) throw new Error(`échec : animations de ${game}`);
 }
 
 const isLand = (i: number) => TILES[i]!.kind === "land";
@@ -99,7 +110,7 @@ async function crowded(): Promise<void> {
     }),
   };
   const code = await withTripot("monoflop:bâti", async ({ browser, base, log }) => {
-    const small = await openScene(browser, base, { width: 1366, height: 768 });
+    const small = await openPlateau(browser, base, { viewport: { width: 1366, height: 768 } });
     await small.screenshot({ path: `${OUT}/monoflop-construit.png` });
     await small.setViewportSize(VIEW);
     await skip(small, 1500, 90);
@@ -142,6 +153,51 @@ async function compare(): Promise<void> {
   }
   await browser.close();
 }
+
+const monoflop = (only: "photos" | "film") =>
+  shootBoard<MonoFlop.MState>(
+      "monoflop",
+      { game: "monoflop", names: NAMES, seed: 7, settings: { idleSec: 0 }, step: monoflopStep, until: (s) => s.round >= 16 && s.players[s.turn]!.name === "Ana" && s.stage.k === "roll" && !s.players[s.turn]!.held },
+      async (page, shot) => {
+        await page.locator(".seat .chip").nth(1).dispatchEvent("click");
+        await skip(page, 400, 90);
+        await step(page, 60);
+        await shot("monoflop-dossier");
+        // La fiche d'un terrain, ouverte depuis ce dossier.
+        await page.locator(".seat.pinned .estate").first().dispatchEvent("click");
+        await skip(page, 900, 90);
+        await step(page, 60);
+        await step(page, 60);
+        await shot("monoflop-fiche");
+        await page.keyboard.press("Escape");
+        await page.locator(".actions .primary").dispatchEvent("click");
+        await page.waitForTimeout(250);
+        await skip(page, 2300, 50);
+        await step(page, 45);
+        await shot("monoflop-des");
+        await skip(page, 1900, 50);
+        await step(page, 45);
+        await shot("monoflop-pion");
+      },
+      only,
+    );
+
+const jourDePaie = (only: "photos" | "film") =>
+  shootBoard<JourDePaie.JState>(
+      "jour-de-paie",
+      { game: "jour-de-paie", names: NAMES, seed: 7, settings: { idleSec: 0 }, step: jourDePaieStep, until: (s) => s.month >= 2 && s.players[s.turn]!.name === "Ana" && s.stage.k === "roll" && s.players[s.turn]!.pos >= 8, prep: (s) => void (s.pot = 180) },
+      async (page, shot) => {
+        await page.locator(".seat.me .chip").dispatchEvent("click");
+        await skip(page, 400, 90);
+        await step(page, 60);
+        await shot("jour-de-paie-dossier");
+      },
+      only,
+    );
+
+/** Un GIF par lancement : chacun tient en quelques minutes, même sans carte graphique. */
+const clipParts = (game: "monoflop" | "jour-de-paie", takes: Record<string, number>): Record<string, () => Promise<void>> =>
+  Object.fromEntries(Object.entries(takes).map(([name, ms]) => [`${game}-${name}`, () => clips(game, [[name, ms]])]));
 
 const PARTS: Record<string, () => Promise<void>> = {
   /** La porte (connexion, invitation), « mon compte » et l'administration des comptes. */
@@ -213,103 +269,62 @@ const PARTS: Record<string, () => Promise<void>> = {
     if (code) throw new Error("échec : lobby");
   },
 
-  async monoflop() {
-    await shootBoard<MonoFlop.MState>(
-      "monoflop",
-      { game: "monoflop", names: NAMES, seed: 7, settings: { idleSec: 0 }, step: monoflopStep, until: (s) => s.round >= 16 && s.players[s.turn]!.name === "Ana" && s.stage.k === "roll" && !s.players[s.turn]!.held },
-      async (page, shot) => {
-        await page.locator(".seat .chip").nth(1).dispatchEvent("click");
-        await skip(page, 400, 90);
-        await step(page, 60);
-        await shot("monoflop-dossier");
-        // La fiche d'un terrain, ouverte depuis ce dossier.
-        await page.locator(".seat.pinned .estate").first().dispatchEvent("click");
-        await skip(page, 900, 90);
-        await step(page, 60);
-        await step(page, 60);
-        await shot("monoflop-fiche");
-        await page.keyboard.press("Escape");
-        await page.locator(".actions .primary").dispatchEvent("click");
-        await page.waitForTimeout(250);
-        await skip(page, 2300, 50);
-        await step(page, 45);
-        await shot("monoflop-des");
-        await skip(page, 1900, 50);
-        await step(page, 45);
-        await shot("monoflop-pion");
-      },
-    );
-    await crowded();
-  },
+  monoflop: () => monoflop("photos"),
+  "monoflop-film": () => monoflop("film"),
+  "monoflop-bati": crowded,
+
+  /** Les animations refaites, une par une. */
+  ...clipParts("monoflop", { achat: 4600, hotel: 3400, victoire: 5200 }),
+  ...clipParts("jour-de-paie", { mois: 2200, courrier: 2600, victoire: 5200 }),
 
   /** Les deux planches comparées, à partir des captures déjà prises. */
   planches: compare,
 
-  "jour-de-paie": () =>
-    shootBoard<JourDePaie.JState>(
-      "jour-de-paie",
-      { game: "jour-de-paie", names: NAMES, seed: 7, settings: { idleSec: 0 }, step: jourDePaieStep, until: (s) => s.month >= 2 && s.players[s.turn]!.name === "Ana" && s.stage.k === "roll" && s.players[s.turn]!.pos >= 8, prep: (s) => void (s.pot = 180) },
-      async (page, shot) => {
-        await page.locator(".seat.me .chip").dispatchEvent("click");
-        await skip(page, 400, 90);
-        await step(page, 60);
-        await shot("jour-de-paie-dossier");
-      },
-    ),
+  "jour-de-paie": () => jourDePaie("photos"),
+  "jour-de-paie-film": () => jourDePaie("film"),
 
   /** Une scène par arène : la vraie simulation, filmée à horloge virtuelle, avec un événement choisi. `thestick:train` n'en fait qu'une. */
   async thestick() {
-    /** Événements déclenchés (à quel tick) et objets distribués au fil de la scène ; `close` : la caméra suit la mêlée de près. */
-    const all: { name: string; arena: string; hazards: [number, number][]; items?: number[]; film: boolean; close?: boolean }[] = [
-      { name: "train", arena: "train", hazards: [[20, Hz.Pont]], film: true },
-      { name: "pistes", arena: "pistes", hazards: [[20, Hz.Neige]], film: true },
-      { name: "chantier", arena: "chantier", hazards: [[10, Hz.Demolition]], film: true },
-      { name: "hotel", arena: "hotel", hazards: [[10, Hz.Chariot]], film: true },
-      { name: "nuages", arena: "nuages", hazards: [[10, Hz.Orage]], film: true },
-      { name: "melee", arena: "toits", hazards: [], film: true, close: true },
-      { name: "objets", arena: "usine", hazards: [], items: [Item.Epee, Item.Poele, Item.Gant, Item.Arc, Item.Parapluie, Item.Pogo, Item.Extincteur, Item.Poulet, Item.Enclume, Item.Ventouse], film: true, close: true },
-      { name: "roue", arena: "roue", hazards: [[40, Hz.Emballe]], film: true },
-      { name: "cave", arena: "cave", hazards: [[20, Hz.Tonneau], [240, Hz.Noir]], film: true },
-      { name: "cirque", arena: "cirque", hazards: [[20, Hz.Elephant]], film: true },
-      { name: "toits", arena: "toits", hazards: [[30, Hz.Vent]], film: false },
-      { name: "usine", arena: "usine", hazards: [[30, Hz.Engrenage]], film: false },
-      { name: "volcan", arena: "volcan", hazards: [[30, Hz.Cailloux]], film: false },
+    // Une scène par lieu, une pour les objets, une pour les événements : des robots, des manches qui s'enchaînent.
+    // `seed` retrouve toujours le même combat ; `cues` : à quel tick, quel événement.
+    const all: { name: string; arena: string; seed: number; seats?: number; ticks?: number; cues?: [number, number][]; gifts?: number[] }[] = [
+      { name: "chantier", arena: "chantier", seed: 1 },
+      { name: "toits", arena: "toits", seed: 2 },
+      { name: "usine", arena: "usine", seed: 3 },
+      { name: "volcan", arena: "volcan", seed: 4 },
+      { name: "roue", arena: "roue", seed: 5 },
+      { name: "cave", arena: "cave", seed: 6 },
+      { name: "cirque", arena: "cirque", seed: 7 },
+      { name: "train", arena: "train", seed: 8 },
+      { name: "pistes", arena: "pistes", seed: 9 },
+      { name: "hotel", arena: "hotel", seed: 10 },
+      { name: "nuages", arena: "nuages", seed: 11 },
+      { name: "objets", arena: "usine", seed: 12, ticks: 560, gifts: [Item.Canon, Item.Grappin, Item.Boomerang, Item.Poisson, Item.Bombe, Item.Gant, Item.Pogo, Item.Epee, Item.Arc, Item.Parapluie, Item.Poele, Item.Chapeau] },
+      { name: "evenements", arena: "chantier", seed: 13, ticks: 900, cues: [[10, Hz.Traverse], [230, Hz.Noir], [460, Hz.Ralenti], [680, Hz.Averse]] },
     ];
     const chosen = process.argv.slice(2).filter((x) => x.startsWith("thestick:")).map((x) => x.slice(9));
     const scenes = chosen.length ? all.filter((x) => chosen.includes(x.name)) : all;
     const browser = await launchBrowser();
     const shoot = async (sc: (typeof scenes)[number]) => {
-      const s = await stickStage(browser, sc.arena, NAMES, { width: 1120, height: 700, settings: { events: "aucun", items: !sc.items } });
+      const long = !!(sc.cues || sc.gifts);
+      const s = await stickStage(browser, sc.arena, NAMES.slice(0, sc.seats ?? 4), { width: 1280, height: 720, seed: sc.seed, rounds: 9, settings: { events: "aucun", items: !sc.gifts, lives: long ? 9 : 1 } });
       s.page.setDefaultTimeout(120_000);
       await s.page.evaluate(() => document.querySelectorAll<HTMLElement>(".stick-keys, .stick-hint").forEach((e) => (e.style.display = "none")));
-      await s.play(sc.close ? 60 : 100);
+      await s.play(30);
       const frames: Buffer[] = [];
       let given = 0;
-      const eye = { x: 560, y: 380 };
-      const last = sc.film ? 400 : 170;
-      for (let t = 0; t < last; t += 4) {
-        for (const [at, kind] of sc.hazards) if (t === at) s.hazard(kind, 12_345);
-        if (sc.items && t % 40 === 0) {
-          const f = s.world.fighters.find((x) => !x.item && x.lives > 0);
-          const item = sc.items[given % sc.items.length]!;
+      for (let t = 0; t < (sc.ticks ?? 300); t += 4) {
+        for (const [at, kind] of sc.cues ?? []) if (Math.abs(t - at) < 2) s.hazard(kind, 4321);
+        if (sc.gifts && t % 44 === 0) {
+          const f = s.world.fighters.find((x) => !x.item && x.act !== Act.Dead);
+          const item = sc.gifts[given % sc.gifts.length]!;
           if (f) (given++, Object.assign(f, { item, uses: ITEMS[item]!.uses }));
         }
         await s.play(4);
-        if (!sc.film) continue;
-        let clip: { x: number; y: number; width: number; height: number } | undefined;
-        if (sc.close) {
-          // Le cadre suit le milieu de la mêlée, en douceur.
-          const cam = await s.page.evaluate(() => (window as unknown as { __thestick: { camera(): { x: number; y: number; z: number; w: number; h: number } } }).__thestick.camera());
-          const alive = s.world.fighters.filter((f) => f.act !== Act.Dead);
-          const mid = (k: "x" | "y") => alive.map((f) => f[k]).sort((a, b) => a - b)[Math.floor(alive.length / 2)] ?? 500;
-          eye.x += (cam.w / 2 + (mid("x") - cam.x) * cam.z - eye.x) * 0.16;
-          eye.y += (52 + cam.h / 2 + (mid("y") - 50 - cam.y) * cam.z - eye.y) * 0.16;
-          clip = { x: Math.round(Math.max(0, Math.min(1120 - 520, eye.x - 260))), y: Math.round(Math.max(150, Math.min(700 - 325, eye.y - 190))), width: 520, height: 325 };
-        }
-        frames.push(await s.page.screenshot({ type: "jpeg", quality: 90, ...(clip ? { clip } : {}) }));
+        frames.push(await s.page.screenshot({ type: "jpeg", quality: 90, clip: { x: 0, y: 53, width: 1280, height: 667 } }));
       }
-      await s.page.screenshot({ path: `${OUT}/thestick-${sc.name}.png` });
-      if (sc.film) await gif(browser, frames, `${OUT}/thestick-${sc.name}.gif`, sc.close ? 520 : 560, 15);
+      await s.page.screenshot({ path: `${OUT}/thestick-${sc.name}.png`, clip: { x: 0, y: 53, width: 1280, height: 667 } });
+      await gif(browser, frames, `${OUT}/thestick-${sc.name}.gif`, 540, 15);
       await s.close();
       console.log(`[thestick] ${sc.name}`);
     };

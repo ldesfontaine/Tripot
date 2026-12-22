@@ -1,6 +1,6 @@
 {
   "name": "tripot",
-  "version": "0.8.0-beta.2",
+  "version": "0.8.0-beta.3",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@9.15.0",
@@ -27,6 +27,9 @@
     "balance:jdp": "tsx scripts/balance-jour-de-paie.ts",
     "e2e:comptes": "node scripts/e2e-comptes.mjs",
     "e2e:proxy": "tsx scripts/e2e-proxy.ts",
+    "e2e:animations": "tsx scripts/e2e-animations.ts",
+    "planches": "tsx scripts/planches.ts",
+    "mesures:plateaux": "tsx scripts/mesures-plateaux.ts",
     "e2e:relance": "tsx scripts/e2e-relance.ts",
     "e2e:interface": "tsx scripts/e2e-interface.ts",
     "e2e:qualite": "tsx scripts/e2e-qualite.ts",
@@ -36,7 +39,9 @@
     "showcase": "tsx scripts/showcase.ts",
     "soak:server": "tsx scripts/soak/server.ts",
     "budget": "tsx scripts/budget.ts",
-    "e2e:bernards": "tsx scripts/e2e-bernards.ts"
+    "modeles": "art/blender/atelier.sh",
+    "modeles:voir": "tsx scripts/art/modeles.ts",
+    "e2e:theheist": "tsx scripts/e2e-theheist.ts"
   },
   "devDependencies": {
     "@types/node": "^20.19.0",

@@ -14,8 +14,7 @@ const TradeId = z.number().int().min(1).max(1_000_000);
 /** Coups possibles. Le serveur valide la forme ici, puis la légalité dans le moteur. */
 export const MonoFlopMoveSchema = z.discriminatedUnion("k", [
   z.strictObject({ k: z.literal("roll") }),
-  /** level : acheter avec une case (1) ou une maison (2) déjà bâtie. */
-  z.strictObject({ k: z.literal("buy"), level: z.number().int().min(0).max(2).optional() }),
+  z.strictObject({ k: z.literal("buy") }),
   z.strictObject({ k: z.literal("decline") }),
   z.strictObject({ k: z.literal("bid"), amount: z.number().int().min(1).max(1_000_000) }),
   z.strictObject({ k: z.literal("pass") }),

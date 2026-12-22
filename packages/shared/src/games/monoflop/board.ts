@@ -121,8 +121,8 @@ export const DOUBLE_BONUS = 50;
 /** Part de l'argent liquide donnée en coutume, par tribu du propriétaire. */
 export const TRIBE_SHARE = 0.04;
 export const TRIBE_MIN = 100;
-/** Région complète : loyers majorés de moitié. */
-export const REGION_BONUS = 1.5;
+/** Région complète, terrain encore nu : loyer doublé. */
+export const REGION_BONUS = 2;
 
 export const AUCTION_MS = 20_000;
 export const AUCTION_EXTEND_MS = 8_000;
