@@ -7,7 +7,7 @@ import { LIT } from "./light.js";
 import { DECOR, MAP_IDS, ROOMS, before, dress, loadMap, roomKinds } from "./maps.js";
 import { PROPS, propIndex } from "./props.js";
 import { Rng } from "./rng.js";
-import { FADE, How, Phase, Prize, Train, canSee, createWorld, guardsOf, hurt, leave, playInput, record, startRound, stepWorld, titlesOf, type HeistSettings, type World } from "./sim.js";
+import { FADE, SPARED, How, Phase, Prize, Train, late, canSee, createWorld, guardsOf, hurt, leave, playInput, record, startRound, stepWorld, titlesOf, type HeistSettings, type World } from "./sim.js";
 import { Space, thingGap, type Thing } from "./space.js";
 
 const SET: HeistSettings = { maxPlayers: 6, map: "casino", rounds: 4, roundSec: 180, robots: "aucun" };
@@ -711,6 +711,48 @@ describe("une connexion qui a un trou", () => {
       for (let i = 0; i < 31; i++) stepWorld(w);
     });
     expect(w.actors[1]!.hp).toBeLessThan(hp);
+  });
+});
+
+describe("retenir ses touches exprès", () => {
+  /** Dix balles ; à chacune, le voleur retient ses touches, puis prétend qu'il était baissé. */
+  const cheat = (between: (w: World) => void): World => {
+    bareStreet();
+    return behind("muret", () => {
+      const w = world(2, { map: "rue" });
+      clear(w, 18, 11.5, 10);
+      lamps(w, true);
+      put(w, 0, 14, 11.5);
+      put(w, 1, 22.85, 11.5, Math.PI);
+      const v = w.actors[1]!;
+      v.hp = 1e6;
+      for (let k = 0; k < 10; k++) {
+        run(w, 60, { 0: aim(0), 1: aim(Math.PI) });
+        between(w);
+        w.actors[0]!.body.ammo = 5;
+        for (let i = 0; i < 20; i++) late(v, 0);
+        playInput(w, 0, aim(0, Key.Main, -0.02), w.tick);
+        for (let i = 0; i < 20; i++) playInput(w, 1, { ...aim(Math.PI), b: Key.Duck }, w.tick);
+        stepWorld(w);
+        late(v, 1);
+      }
+      return w;
+    });
+  };
+  const hits = (w: World): number => w.events.filter((e) => e.e === "hit").length;
+
+  it("au troisième coup annulé, c'est fini pour la manche : tous les autres portent", () => {
+    const w = cheat(() => {});
+    expect(w.actors[1]!.spared).toBe(SPARED);
+    expect(hits(w)).toBe(10 - SPARED);
+  });
+  it("s'il les retient tout le temps, ce n'est plus un trou : aucun coup ne s'annule", () => {
+    const w = cheat((w) => {
+      for (let i = 0; i < 1500; i++) late(w.actors[1]!, i % 20 ? 0 : 20);
+      late(w.actors[1]!, 1);
+    });
+    expect(w.actors[1]!.spared).toBe(0);
+    expect(hits(w)).toBe(10);
   });
 });
 

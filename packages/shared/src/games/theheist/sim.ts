@@ -70,6 +70,9 @@ export interface Actor {
   view: number;
   /** Ticks de touches pas encore arrivées : sa connexion a un trou. Le serveur le tient à jour. */
   owed: number;
+  /** Retard habituel de ses touches, en ticks, et coups déjà annulés cette manche à cause d'un trou. */
+  usual: number;
+  spared: number;
   silent: number;
   away: boolean;
   /** Hors jeu jusqu'à la fin de la manche : parti, sans robot à sa place. */
@@ -236,7 +239,7 @@ const BOT_NAMES = ["Nox", "Ruz", "Kit", "Vic"];
 const tally = (): Tally => ({ stolen: 0, out: 0, downs: 0, fell: 0, home: 0, dark: 0, metres: 0 });
 
 function actor(slot: number, id: string, name: string, color: number): Actor {
-  return { slot, id, name, color, team: Team.Thief, bot: null, patrol: false, body: newBody(2), seq: 0, view: 0, owed: 0, silent: 0, away: false, gone: false, left: false, known: null, safe: 0, hp: 100, hurt: -1e9, numb: 0, back: 0, pick: [2 + (slot % 2), slot % 2], aim: { b: 0, dir: 0, yaw: 0, pitch: 0 }, points: 0, tally: tally(), bag: false, noise: 0, lit: 0, hold: 0 };
+  return { slot, id, name, color, team: Team.Thief, bot: null, patrol: false, body: newBody(2), seq: 0, view: 0, owed: 0, usual: 0, spared: 0, silent: 0, away: false, gone: false, left: false, known: null, safe: 0, hp: 100, hurt: -1e9, numb: 0, back: 0, pick: [2 + (slot % 2), slot % 2], aim: { b: 0, dir: 0, yaw: 0, pitch: 0 }, points: 0, tally: tally(), bag: false, noise: 0, lit: 0, hold: 0 };
 }
 
 /** Quels joueurs sont vigiles cette manche : chacun son tour, sans repasser avant les autres. */
@@ -284,7 +287,7 @@ export function startRound(w: World, round: number): void {
   w.actors.length = w.humans;
   const here = w.actors.filter((a) => !a.left);
   const chosen = guardsOf(here.length, round).map((i) => here[i]?.slot);
-  for (const a of w.actors) (a.team = chosen.includes(a.slot) ? Team.Guard : Team.Thief), (a.gone = a.left), (a.bot = null);
+  for (const a of w.actors) (a.team = chosen.includes(a.slot) ? Team.Guard : Team.Thief), (a.gone = a.left), (a.bot = null), (a.spared = 0);
   const plus = w.settings.robots === "plus";
   if (here.length === 1) for (let i = 0; i < (chosen.length ? (w.settings.robots === "aucun" ? 1 : 2) : 1); i++) join(w, chosen.length ? Team.Thief : Team.Guard, chosen.length ? BOT_NAMES[i]! : "Vigile", false, i);
   const rounds = w.settings.robots === "aucun" ? 0 : Math.min(def.patrols.length, (w.small ? 0 : 1) + (plus ? 1 : 0));
@@ -649,13 +652,22 @@ function sheltered(w: World, a: Actor, o: Actor): boolean {
   return true;
 }
 
-/** Un trou plus court est de la gigue ; un plus long que `PATIENCE` ne retient plus le coup. */
+/**
+ * Un trou plus court est de la gigue ; un plus long que `PATIENCE` ne retient plus le coup. Qui retiendrait ses touches exprès
+ * n'y gagne rien : un retard habituel ne compte pas comme un trou, et `SPARED` coups au plus s'annulent par manche.
+ */
 const HOLE = 4;
 const PATIENCE = 30;
+export const SPARED = 3;
+/** À chaque tick, `queued` touches étaient arrivées. Le retard habituel est une médiane : elle ignore les trous rares. */
+export function late(a: Actor, queued: number): void {
+  a.owed = queued ? queued - 1 : a.owed + 1;
+  a.usual = Math.max(0, a.usual + Math.sign(a.owed - a.usual) * 0.03);
+}
 const postureOf = (b: Body): Held["trail"][0] => ({ x: b.x, y: b.y, z: b.z, h: heightOf(b) });
 /** Les touches de la victime manquent : le coup attend de savoir où elle était vraiment. */
 function hold(w: World, a: Actor, o: Actor, damage: number): boolean {
-  if (o.bot || o.owed < HOLE || o.owed > PATIENCE) return false;
+  if (o.bot || o.owed < Math.max(HOLE, 2 * o.usual + 2) || o.owed > PATIENCE || o.spared + w.held.filter((h) => h.on === o).length >= SPARED) return false;
   const trail: Held["trail"] = [];
   for (let t = COVER; t > 0; t--) trail.push(past(w, o.slot, w.tick - t));
   trail.push(postureOf(o.body));
@@ -673,7 +685,8 @@ function settle(w: World): void {
       const p = h.trail[k]!;
       return !w.space.sees(e.x, e.y, e.z, p.x, p.y, p.z + p.h * 0.85) && !w.space.sees(e.x, e.y, e.z, p.x, p.y, p.z + p.h * 0.3);
     });
-    if (!safe) hurt(w, h.on, h.by, h.damage);
+    if (safe) h.on.spared++;
+    else hurt(w, h.on, h.by, h.damage);
   }
 }
 
