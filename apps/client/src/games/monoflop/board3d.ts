@@ -191,7 +191,7 @@ export class Board3D extends Stage3D {
   /** Mise en gage, ou rachat : la dalle descend, le panneau se plante. */
   async pledge(i: number, pid: string, on: boolean): Promise<void> {
     if (!this.tiles.setOwner(i, this.ownerOf(pid), on)) return;
-    this.lookAt(i, 9);
+    this.lookAt(i, 7.4);
     await this.wait(APPROACH);
     await this.sink(i);
     await this.wait(260);
@@ -223,7 +223,7 @@ export class Board3D extends Stage3D {
   };
 
   /** Gros plan sur une case et sa parcelle. */
-  private lookAt(i: number, dist: number, stiffness = 2): void {
+  private lookAt(i: number, dist: number, stiffness = 2.6): void {
     const { x, y } = SPOTS[i]!;
     const lot = this.tiles.lots[i]!;
     this.shoot({ target: this.at.set((x + lot.x) / 2, 0.12, (y + lot.z) / 2), dist, pitch: 0.8, yaw: x * 0.02, aperture: 0.7 }, stiffness);
@@ -235,6 +235,10 @@ export class Board3D extends Stage3D {
       this.dip(i, last ? 1.5 : 1);
       if (last) this.dust.puff(this.at.set(SPOTS[i]!.x + 0.38, this.tiles.topOf(i), SPOTS[i]!.y - 0.27), 7, 0.6);
     };
+    // La caméra le trouve d'abord : le premier bond ne se joue pas de loin.
+    const pawn = this.pawns.get(pid);
+    if (pawn) this.follow(pawn.mesh.position, true);
+    await this.wait(300);
     if (steps === 0) await this.pawns.fly(pid, to, this.play, { ms: 1800, height: 1.55, follow: this.follow, landed });
     else {
       const path = Array.from({ length: Math.abs(steps) }, (_, k) => (((from + Math.sign(steps) * (k + 1)) % SIZE) + SIZE) % SIZE);
@@ -315,14 +319,16 @@ export class Board3D extends Stage3D {
     if (gentle()) return;
     this.shoot({ target: this.at.copy(d.group.position).setY(0.5), dist: 10.5, pitch: 0.9, aperture: 0.7 }, 2);
     const near = this.cardDistance();
+    let up = 0;
+    this.held = () => d.lift(up, this.camera, near);
     await this.tween(1250, (k) => {
-      d.lift(k, this.camera, near);
+      up = k;
       this.focus = THREE.MathUtils.lerp(this.rig.focusDistance, near, ease.inOutSine(k));
     });
     // Elle reste derrière la carte lisible le temps que celle-ci apparaisse.
     void this.tween(200, (k) => {
-      d.lift(1, this.camera, near);
       if (k < 1) return;
+      this.held = null;
       d.put();
       this.focus = null;
     });
@@ -346,7 +352,7 @@ export class Board3D extends Stage3D {
   /** Mise aux enchères : la dalle se soulève et y reste. */
   async auction(i: number): Promise<void> {
     this.onSale = i;
-    this.lookAt(i, 10, 1.9);
+    this.lookAt(i, 8.8);
     await this.wait(APPROACH);
     await this.pulseTile(i);
     this.rig.rest();
@@ -360,7 +366,7 @@ export class Board3D extends Stage3D {
   /** Un terrain change de mains : l'anneau descend et se pose, la médaille tourne, le drapeau sort de terre. */
   async claim(i: number, pid: string): Promise<void> {
     this.onSale = -1;
-    this.lookAt(i, 9);
+    this.lookAt(i, 7.4);
     await this.wait(APPROACH);
     void this.pulseTile(i, this.colorOf(pid), 0.7);
     await this.take(i, pid);
@@ -386,7 +392,7 @@ export class Board3D extends Stage3D {
 
   /** Le bâtiment change de niveau : l'ancien se soulève et s'en va, le nouveau est posé, de tout son poids. */
   async buildAnim(i: number, level: number): Promise<void> {
-    this.lookAt(i, 7.6, 2.1);
+    this.lookAt(i, 7);
     await this.wait(APPROACH);
     await this.working(async () => {
       if (this.tiles.levelOf(i) > 0) await this.raze(i);
@@ -424,7 +430,7 @@ export class Board3D extends Stage3D {
 
   /** Le fourgon : la grille du Camp Est retombe derrière le pion. */
   async showCamp(pid: string): Promise<void> {
-    this.lookAt(CAMP, 8.4);
+    this.lookAt(CAMP, 7.4);
     this.pawns.nudge(pid, -4);
     void this.visit(CAMP);
     await this.wait(1250);
@@ -442,7 +448,8 @@ export class Board3D extends Stage3D {
   /** Faillite : le pion tombe, ses bâtiments s'en vont, ses terrains passent au créancier ou se libèrent, un à un. */
   async bankrupt(pid: string, to: string | null, given: number[], freed: number[]): Promise<void> {
     const p = this.pawns.get(pid);
-    if (p) this.shoot({ target: this.at.copy(p.mesh.position).multiplyScalar(0.94), dist: 9, pitch: 0.78, aperture: 0.7 }, 2);
+    if (p) this.shoot({ target: this.at.copy(p.mesh.position).multiplyScalar(0.96), dist: 7, pitch: 0.7, aperture: 0.7 }, 2.6);
+    await this.wait(650);
     await this.pawns.topple(pid, this.play);
     this.rig.rest();
     const all = [...given, ...freed].sort((a, b) => a - b);

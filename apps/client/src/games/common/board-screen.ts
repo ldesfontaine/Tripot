@@ -487,7 +487,10 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
     if (key === this.roomKey) return;
     this.roomKey = key;
     this.renderTurn();
-    if (this.view) this.renderSeats(this.view);
+    if (!this.view) return;
+    this.renderSeats(this.view);
+    // La fiche ouverte aussi : ses boutons se rallument quand le serveur a répondu.
+    this.onView(this.view);
   }
 
   protected renderAll(): void {

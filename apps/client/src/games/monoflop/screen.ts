@@ -27,7 +27,7 @@ export class MonoFlopScreen extends BoardScreen<MView, MEvent, MonoFlopMove, Boa
   }
 
   protected async createBoard(host: HTMLElement): Promise<Board3D> {
-    const [{ Board3D }, pieces] = await Promise.all([import("./board3d.js"), FAST ? null : import("../common/three/pieces.js").then((m) => m.loadPieces("monoflop", ["cagou", "crabe", "roussette", "tortue", "dugong", "nautile"], ["case", "maison", "villa", "hotel"]))]);
+    const [{ Board3D }, pieces] = await Promise.all([import("./board3d.js"), FAST ? null : import("../common/three/pieces.js").then((m) => m.loadPieces("monoflop", m.MONOFLOP_PAWNS, m.MONOFLOP_BUILDINGS))]);
     return new Board3D(host, pieces);
   }
 

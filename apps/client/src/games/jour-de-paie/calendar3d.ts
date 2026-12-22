@@ -278,6 +278,10 @@ export class Calendar3D extends Stage3D {
       if (forward) this.strike(d - 1);
       if (last) this.dust.puff(this.pawns.get(pid)!.mesh.position, 6, 0.55, 0xf3e3c6);
     };
+    // La caméra le trouve d'abord : le premier bond ne se joue pas de loin.
+    const pawn = this.pawns.get(pid);
+    if (pawn) this.follow(pawn.mesh.position, true);
+    await this.wait(300);
     if (to === 0) {
       await this.pawns.fly(pid, 0, this.play, { ms: 1750, height: 1.8, follow: this.follow, landed });
       if (pid === this.me) void this.rubOut();
@@ -393,13 +397,15 @@ export class Calendar3D extends Stage3D {
     if (gentle()) return;
     this.shoot({ target: this.at.copy(d.group.position).setY(0.5), dist: 10.5, pitch: 0.95, aperture: 0.7 }, 2);
     const near = this.cardDistance();
+    let up = 0;
+    this.held = () => d.lift(up, this.camera, near);
     await this.tween(1200, (k) => {
-      d.lift(k, this.camera, near);
+      up = k;
       this.focus = THREE.MathUtils.lerp(this.rig.focusDistance, near, ease.inOutSine(k));
     });
     void this.tween(200, (k) => {
-      d.lift(1, this.camera, near);
       if (k < 1) return;
+      this.held = null;
       d.put();
       this.focus = null;
     });

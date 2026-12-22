@@ -22,7 +22,7 @@ export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove,
   }
 
   protected async createBoard(host: HTMLElement): Promise<Calendar3D> {
-    const [{ Calendar3D }, pieces] = await Promise.all([import("./calendar3d.js"), FAST ? null : import("../common/three/pieces.js").then((m) => m.loadPieces("jourdepaie", ["tasse", "reveil", "cactus", "grille-pain", "arrosoir", "lampe"]))]);
+    const [{ Calendar3D }, pieces] = await Promise.all([import("./calendar3d.js"), FAST ? null : import("../common/three/pieces.js").then((m) => m.loadPieces("jourdepaie", m.JDP_PAWNS))]);
     return new Calendar3D(host, this.me, pieces);
   }
 

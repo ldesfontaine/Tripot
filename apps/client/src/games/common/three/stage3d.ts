@@ -92,6 +92,8 @@ export abstract class Stage3D {
   private insets: Insets = { left: 0, right: 0, top: 0, bottom: 0 };
   /** Mise au point imposée (une carte tenue devant l'objectif) ; null : le point visé. */
   protected focus: number | null = null;
+  /** Pose ce qui est tenu devant l'objectif : après la caméra, sinon il traîne d'une image. */
+  protected held: (() => void) | null = null;
   onZoneClick: (zone: number) => void = () => {};
   onZoneHover: (zone: number | null, x: number, y: number) => void = () => {};
 
@@ -494,6 +496,10 @@ export abstract class Stage3D {
     const alive = this.tick(dt, this.clock, this.life);
     if (alive) this.shadows.stir();
     this.rig.update(dt, Math.sin(this.clock / 5200) * 0.012 * this.life);
+    if (this.held) {
+      this.camera.updateMatrixWorld();
+      this.held();
+    }
     if (alive || this.tweens.busy || this.drag || !this.rig.settled) this.activeAt = now;
     this.draw();
     const { render, memory } = this.renderer.info;

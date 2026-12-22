@@ -19,6 +19,11 @@ export interface Pieces {
   buildings: THREE.BufferGeometry[];
 }
 
+/** Dans l'ordre des places à table ; les bâtiments, du plus petit au plus grand. */
+export const MONOFLOP_PAWNS = ["cagou", "crabe", "roussette", "tortue", "dugong", "nautile"];
+export const MONOFLOP_BUILDINGS = ["case", "maison", "villa", "hotel"];
+export const JDP_PAWNS = ["tasse", "reveil", "cactus", "grille-pain", "arrosoir", "lampe"];
+
 /** Au-delà, on joue avec les pièces de secours plutôt que d'attendre. */
 const PATIENCE = 8000;
 
