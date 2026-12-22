@@ -1,6 +1,6 @@
 import {
   BAIL, LEVEL_NAMES, MAX_LEVEL, MonoFlop, PAROLE, REGIONS, TILES,
-  buildRefusal, builtValue, levelCost, netWorth, nextBid, ownedBy, pledgeOf, redeemOf, resaleOf,
+  buildRefusal, builtValue, coverPlan, levelCost, manageRefusal, netWorth, nextBid, ownedBy, pledgeOf, redeemOf, resaleOf,
   type Deck, type MEvent, type MonoFlopMove, type MPlayer, type MView,
 } from "@tripot/shared";
 import { sfx } from "../../sound.js";
@@ -8,12 +8,12 @@ import { clear, h, hex } from "../../ui/dom.js";
 import { BoardScreen, type Tag } from "../common/board-screen.js";
 import type { GameScreenDeps } from "../registry.js";
 import type { Board3D } from "./board3d.js";
-import { capital, priceLine, propertyDetails, rules, specialText, tooltip } from "./sheet.js";
+import { capital, priceLine, propertyDetails, rules, tooltip } from "./sheet.js";
 import { tradeCard, tradeForm } from "./trade.js";
 
 /* Écran de MonoFlop : actions du tour, enchères, fiches de cases et échanges. */
 
-const { money, describeEvent, nameOf } = MonoFlop;
+const { money, coverText, describeEvent, nameOf, pledgeText, specialText } = MonoFlop;
 const CARD_TONE: Record<Deck, string> = { event: "amber", custom: "mauve" };
 
 export class MonoFlopScreen extends BoardScreen<MView, MEvent, MonoFlopMove, Board3D> {
@@ -88,9 +88,12 @@ export class MonoFlopScreen extends BoardScreen<MView, MEvent, MonoFlopMove, Boa
       case "auto":
         this.deps.toast(describeEvent(ev, next) ?? "");
         return;
+      case "lapse":
+        if (ev.trade.from === this.me || ev.trade.to === this.me) this.deps.toast(`${describeEvent(ev, next)}.`);
+        return;
       case "bankrupt":
         sfx.bankrupt();
-        this.deps.toast(`${nameOf(next, ev.p)} fait faillite.`);
+        this.deps.toast(`${describeEvent(ev, next)}.`);
     }
   }
 
@@ -125,6 +128,14 @@ export class MonoFlopScreen extends BoardScreen<MView, MEvent, MonoFlopMove, Boa
   protected override gameClock(v: MView, now: number): string | null {
     if (v.stage.k !== "auction") return null;
     return `Fin de l'enchère dans ${Math.max(0, Math.ceil((v.stage.deadline - now) / 1000))} s`;
+  }
+
+  protected override limitClock(v: MView, now: number): string | null {
+    const limit = v.settings.timeLimitMin;
+    if (!limit) return null;
+    // Dernière minute à la seconde ; avant, à la minute.
+    const left = Math.max(0, Math.ceil((v.startedAt + limit * 60_000 - now) / 1000));
+    return left > 60 ? `Fin de la partie dans ${Math.ceil(left / 60)} min` : `Fin de la partie dans ${left} s`;
   }
 
   protected override move(m: MonoFlopMove): void {
@@ -169,11 +180,16 @@ export class MonoFlopScreen extends BoardScreen<MView, MEvent, MonoFlopMove, Boa
       case "debt": {
         const total = st.debts.reduce((a, d) => a + d.amount, 0);
         const short = Math.max(0, total - me.cash);
+        const plan = coverPlan(v)!;
         box.append(
           h("p", { class: "debt" }, `Tu dois ${money(total)} (${st.reason}).${short ? ` Il manque ${money(short)}.` : ""}`),
-          h("p", { class: "muted small" }, "Clique un de tes biens pour vendre ou mettre en gage, ou propose un échange."),
-          this.button(`Payer ${money(total)}`, { k: "pay" }, { primary: true, disabled: short > 0 }),
+          !short
+            ? this.button(`Payer ${money(total)}`, { k: "pay" }, { primary: true })
+            : plan.missing
+              ? h("p", {}, `Même en gageant et en vendant tout, il manquera ${money(plan.missing)}. Reste à négocier un échange.`)
+              : this.button("Couvrir ma dette", { k: "cover" }, { primary: true, note: capital(coverText(plan.steps)) }),
         );
+        if (short) box.append(h("p", { class: "muted small" }, "Pour choisir toi-même : clique un de tes biens, ou propose un échange. Un bien en gage reste à toi mais ne rapporte plus rien."));
         if (this.confirmBankrupt) box.append(this.button("Confirmer la faillite", { k: "bankrupt" }, { danger: true }));
         else box.append(h("button", { class: "btn danger", on: { click: () => ((this.confirmBankrupt = true), this.renderTurn()) } }, "Déclarer faillite"));
         return;
@@ -302,12 +318,12 @@ export class MonoFlopScreen extends BoardScreen<MView, MEvent, MonoFlopMove, Boa
     const o = v.tiles[i]!;
     const row = h("div", { class: "row wrap" });
     if (t.kind === "land" && o.level < MAX_LEVEL) {
-      const no = buildRefusal(v, me.id, i);
+      const no = buildRefusal(v, me.id, i) ?? manageRefusal(v, me.id);
       row.append(no ? h("p", { class: "muted small" }, no) : this.buildButton(v, me, i));
     }
     if (o.level > 0) row.append(this.button(`Vendre : ${capital(LEVEL_NAMES[o.level]!)}, +${money(resaleOf(t, o.level))}`, { k: "sell", tile: i }));
-    if (!o.pledged && o.level === 0) row.append(this.button(`Mettre en gage, +${money(pledgeOf(i))}`, { k: "pledge", tile: i }));
-    if (o.pledged) row.append(this.button(`Récupérer, ${money(redeemOf(i))}`, { k: "redeem", tile: i }, { disabled: me.cash < redeemOf(i) }));
+    if (!o.pledged && o.level === 0) row.append(this.button(`Mettre en gage, +${money(pledgeOf(i))}`, { k: "pledge", tile: i }, { title: pledgeText(i) }));
+    if (o.pledged) row.append(h("p", { class: "muted small" }, pledgeText(i)), this.button(`Récupérer, ${money(redeemOf(i))}`, { k: "redeem", tile: i }, { disabled: me.cash < redeemOf(i) || !!manageRefusal(v, me.id) }));
     return row;
   }
 

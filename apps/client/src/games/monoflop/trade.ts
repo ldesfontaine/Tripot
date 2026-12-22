@@ -1,4 +1,4 @@
-import { MonoFlop, TILES, type MPlayer, type MView, type Offer, type Trade } from "@tripot/shared";
+import { MonoFlop, TILES, tradeRefusal, type MPlayer, type MView, type Offer, type Trade } from "@tripot/shared";
 import { h } from "../../ui/dom.js";
 
 /* Échanges : fenêtre de composition et offres reçues, toujours lues du côté du joueur. */
@@ -50,13 +50,16 @@ export function tradeForm(v: MView, me: MPlayer, other: MPlayer, send: (give: Of
 export function tradeCard(v: MView, t: Trade, me: string, act: (k: "accept" | "reject" | "cancel") => void): HTMLElement {
   const incoming = t.to === me;
   const who = MonoFlop.nameOf(v, incoming ? t.from : t.to);
-  const btn = (label: string, k: "accept" | "reject" | "cancel", cls = "") => h("button", { class: `btn small ${cls}`, on: { click: () => act(k) } }, label);
+  const btn = (label: string, k: "accept" | "reject" | "cancel", cls = "", off = false) => h("button", { class: `btn small ${cls}`, attrs: { disabled: off }, on: { click: () => act(k) } }, label);
+  const blocked = tradeRefusal(v, t);
   return h(
     "div",
     { class: "offer" },
     h("p", { class: "offer-who" }, incoming ? `${who} te propose un échange` : `Ton offre à ${who}`),
-    h("p", {}, h("span", { class: "muted" }, "Tu donnes "), offerText(incoming ? t.get : t.give)),
-    h("p", {}, h("span", { class: "muted" }, "Tu reçois "), offerText(incoming ? t.give : t.get)),
-    h("div", { class: "row" }, ...(incoming ? [btn("Accepter", "accept", "primary"), btn("Refuser", "reject")] : [btn("Annuler l'offre", "cancel")])),
+    h("p", {}, h("span", { class: "muted" }, "Tu donnes "), offerText(incoming ? t.get : t.give, t.pledged)),
+    h("p", {}, h("span", { class: "muted" }, "Tu reçois "), offerText(incoming ? t.give : t.get, t.pledged)),
+    blocked ? h("p", { class: "muted small" }, blocked) : null,
+    t.pledged?.length ? h("p", { class: "muted small" }, "Un bien en gage ne rapporte rien tant que son nouveau propriétaire ne l'a pas récupéré à la banque (75 % du prix).") : null,
+    h("div", { class: "row" }, ...(incoming ? [btn("Accepter", "accept", "primary", !!blocked), btn("Refuser", "reject")] : [btn("Annuler l'offre", "cancel")])),
   );
 }

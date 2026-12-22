@@ -27,6 +27,7 @@ function tries(s: MState, rng: Ctx["rng"]): [string, MonoFlopMove][] {
   if (st.k === "auction") out.push([st.active[rng(st.active.length)]!, rng(2) ? { k: "bid", amount: nextBid(st) } : { k: "pass" }]);
   if (st.k === "debt") {
     const mine = ownedBy(s, cur.id);
+    if (rng(2)) out.push([cur.id, { k: "cover" }]);
     out.push([cur.id, { k: "pay" }], ...mine.map((tile): [string, MonoFlopMove] => [cur.id, { k: s.tiles[tile]!.level ? "sell" : "pledge", tile }]), [cur.id, { k: "bankrupt" }]);
   }
   if (st.k === "done") out.push([cur.id, { k: "build", tile: cur.pos }], [cur.id, { k: "end" }]);

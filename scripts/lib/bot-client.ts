@@ -114,7 +114,7 @@ export class BotClient {
   /** Joue un coup si la partie attend ce robot. */
   once(): void {
     if (!this.game || this.room?.phase !== "playing" || this.room.paused) return;
-    const move = this.room.game === "monoflop" ? monoflopMove(this.game as MView, this.id!, rng) : jourDePaieMove(this.game as JView, this.id!, rng);
+    const move = this.room.game === "monoflop" ? monoflopMove(this.game as MView, this.id!) : jourDePaieMove(this.game as JView, this.id!, rng);
     if (!move) return;
     this.moves++;
     void this.act({ t: "game.move", move });

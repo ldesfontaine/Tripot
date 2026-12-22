@@ -33,7 +33,7 @@ export const JOUR_DE_PAIE_FIELDS: SettingField[] = [
   { key: "bets", label: "Pari sportif", type: "bool" },
   { key: "miniGames", label: "Mini-jeux entre joueurs", type: "bool" },
   { key: "afkSec", label: "Tour automatique d'un absent après", type: "int", min: 0, max: 600, step: 15, unit: "s", zeroLabel: "jamais" },
-  { key: "idleSec", label: "Tour automatique d'un joueur inactif après", type: "int", min: 0, max: 1800, step: 30, unit: "s", zeroLabel: "jamais", hint: "Il est prévenu 30 secondes avant." },
+  { key: "idleSec", label: "Tour automatique d'un joueur inactif après", type: "int", min: 0, max: 1800, step: 30, unit: "s", zeroLabel: "jamais", hint: "Il est prévenu 30 secondes avant. Ses tours suivants passent en 10 s, jusqu'à ce qu'il rejoue." },
   {
     key: "leaveMode",
     label: "Si un joueur quitte la partie",

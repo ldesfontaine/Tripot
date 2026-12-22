@@ -1,39 +1,13 @@
 import {
-  CAFAT_MIN, CAFAT_PER_TILE, DECK_NAMES, DOUBLE_BONUS, FINE, LEVEL_NAMES, MonoFlop, REGIONS, RUAMM, SUGAR_TAX, TILES, TRIBE_MIN, TRIBE_SHARE,
-  levelCost, ownsRegion, pledgeOf, redeemOf, regionTiles, rentFor, type MView, type Tile,
+  DOUBLE_BONUS, LEVEL_NAMES, MonoFlop, REGIONS, TILES, TRIBE_MIN, TRIBE_SHARE,
+  levelCost, ownsRegion, pledgeOf, redeemOf, regionTiles, rentFor, type MView,
 } from "@tripot/shared";
 import { dot, h } from "../../ui/dom.js";
 
 /* Fiches de cases : tout ce qu'il faut pour décider (région, propriétaires, loyers, coûts). */
 
-const { money } = MonoFlop;
+const { money, specialText } = MonoFlop;
 export const capital = (s: string): string => s[0]!.toUpperCase() + s.slice(1);
-
-/** Ce que fait une case sans propriétaire. */
-export function specialText(t: Tile, v: MView): string {
-  switch (t.kind) {
-    case "airport":
-      return `Départ. Chaque retour à Tontouta rapporte ${money(v.settings.lapBonus)}.`;
-    case "event":
-    case "custom":
-      return `Tire une carte « ${DECK_NAMES[t.kind]} ».`;
-    case "police":
-      return `Contrôle au dé. 1 ou 2 : Camp Est. 3 ou 4 : ${money(FINE)} d'amende. 5 ou 6 : bonne route.`;
-    case "camp":
-      return "Simple visite, sauf si la gendarmerie t'y a déposé.";
-    case "plaza":
-      return `${v.settings.jackpot ? `Rafle la cagnotte (${money(v.pot)}), puis` : "Tu peux"} prendre le bus vers un de tes biens.`;
-    case "tax":
-      return {
-        cafat: `Paie ${money(CAFAT_PER_TILE)} par bien possédé (${money(CAFAT_MIN)} au minimum).`,
-        tgc: "Paie 22 % du prix de ton bien le plus cher.",
-        sugar: `Paie ${money(SUGAR_TAX)}.`,
-        ruamm: `Chaque joueur donne ${money(RUAMM)} au plus pauvre.`,
-      }[t.tax!];
-    default:
-      return "";
-  }
-}
 
 /** Les cases de la région, avec leur propriétaire. */
 function regionRow(v: MView, region: number, here: number): HTMLElement {
@@ -92,16 +66,18 @@ export function rules(v: MView): { title: string; items: [string, string][] } {
   return {
     title: "Le Tour du Caillou",
     items: [
-      ["Gagner", limit ? `Avoir le plus gros patrimoine au bout de ${limit}, ou rester seul debout. Patrimoine : argent, prix des biens et bâtiments.` : "Être le dernier debout. Patrimoine : argent, prix des biens et bâtiments."],
+      ["Gagner", limit ? `Avoir le plus gros patrimoine au bout de ${limit}, ou rester seul debout. Patrimoine : argent, prix des biens et bâtiments ; un bien en gage n'y compte que pour le quart de son prix.` : "Être le dernier debout. Patrimoine : argent, prix des biens et bâtiments."],
       ["Ton tour", `Deux dés, tu avances et tu joues la case. Un double est une bonne pêche : ${money(DOUBLE_BONUS)} par point, sans rejouer.`],
       ["Terrains", `Achète le terrain libre où tu t'arrêtes${S.buyBuilt ? ", nu ou déjà bâti d'une case ou d'une maison" : ""}.${S.auctions ? " Si tu le laisses, il part aux enchères." : ""}`],
-      ["Construire", [S.buildOnLanding ? "En t'arrêtant chez toi, tu améliores ce terrain." : "", S.regionBonus ? "Avec une région complète, tu construis partout chez toi, à tout moment, et les loyers prennent moitié en plus." : ""].filter(Boolean).join(" ") || "Désactivé."],
+      ["Construire", [S.buildOnLanding ? "En t'arrêtant chez toi, tu améliores ce terrain." : "", S.regionBonus ? "Avec une région complète, tu construis partout chez toi, à tout moment, et les loyers prennent moitié en plus." : "", S.buildOnLanding || S.regionBonus ? "Un seul niveau par terrain et par tour." : ""].filter(Boolean).join(" ") || "Désactivé."],
       ["Niveaux", "Case, maison, villa, hôtel : le bâtiment se transforme à chaque fois."],
       ["Tribus", "On y fait la coutume : une part de ton argent, selon le nombre de tribus du propriétaire. Les riches donnent plus."],
       ["Camp Est", "Sortie à la bonne conduite (9 aux dés, puis 7, puis libre), en payant une caution qui baisse chaque nuit, ou avec un bon."],
       ["Cocotiers", `${S.jackpot ? "Taxes et amendes, et rien d'autre, remplissent la cagnotte. S'y arrêter la rafle. " : ""}Le bus emmène ensuite vers un de tes biens.`],
-      ["Dettes", "Vends des bâtiments (60 % du coût), mets en gage (60 % du prix, rachat à 75 %) ou négocie. Sinon, faillite."],
-      ["Échanges", "À tout moment : argent, biens nus et bons de sortie, par le bouton sous le nom d'un joueur."],
+      ["Gages", "La banque avance 60 % du prix d'un bien nu, qui reste à toi mais ne rapporte plus rien. Tant qu'il est en gage, sa région perd ses loyers majorés et ses chantiers. Le récupérer coûte 75 % du prix."],
+      ["Dettes", "Un bouton gage et vend le strict nécessaire pour payer (un bâtiment se revend 60 % de son coût). Tu peux aussi choisir toi-même, ou négocier."],
+      ["Faillite", "Le créancier prend l'argent, puis des biens à leur prix jusqu'à être remboursé. Le reste redevient libre."],
+      ["Échanges", "À tout moment : argent, biens nus et bons de sortie, par le bouton sous le nom d'un joueur. Si un bien proposé change d'état, l'offre tombe."],
       ["Règles actives", `${list({ enchères: S.auctions, "achat déjà bâti": S.buyBuilt, "construire chez soi": S.buildOnLanding, "région complète": S.regionBonus, cagnotte: S.jackpot })}.`],
     ],
   };

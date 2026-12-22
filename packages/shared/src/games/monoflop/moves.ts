@@ -30,6 +30,8 @@ export const MonoFlopMoveSchema = z.discriminatedUnion("k", [
   z.strictObject({ k: z.literal("pledge"), tile: TileIdx }),
   z.strictObject({ k: z.literal("redeem"), tile: TileIdx }),
   z.strictObject({ k: z.literal("pay") }),
+  /** Vend et met en gage ce qu'il faut (voir coverPlan), puis paie. */
+  z.strictObject({ k: z.literal("cover") }),
   z.strictObject({ k: z.literal("bankrupt") }),
   z.strictObject({ k: z.literal("propose"), to: PlayerId, give: OfferSchema, get: OfferSchema }),
   z.strictObject({ k: z.literal("accept"), trade: TradeId }),

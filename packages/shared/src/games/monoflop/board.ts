@@ -30,14 +30,15 @@ export interface Region {
 }
 
 export const REGIONS: readonly Region[] = [
-  // La Brousse rapporte tôt et plafonne vite ; les Baies ne paient vraiment qu'avec un hôtel.
-  { name: "La Brousse", color: 0x9c6b3f, profile: [0.16, 0.5, 1.0, 1.55, 2.1] },
-  { name: "VKP", color: 0xb5382a, profile: [0.14, 0.46, 1.0, 1.7, 2.4] },
-  { name: "Les Îles", color: 0xeab83f, profile: [0.13, 0.42, 0.95, 1.7, 2.6] },
-  { name: "Le Grand Sud", color: 0x5b2f78, profile: [0.13, 0.4, 0.92, 1.75, 2.6] },
-  { name: "Grand Nouméa", color: 0xe0568a, profile: [0.12, 0.38, 0.9, 1.65, 2.5] },
-  { name: "Le Lagon", color: 0x3f5bd0, profile: [0.11, 0.34, 0.85, 1.75, 2.7] },
-  { name: "Les Baies", color: 0xf07a3c, profile: [0.1, 0.3, 0.8, 1.8, 3.0] },
+  // La Brousse rapporte tôt et plafonne vite ; les Baies ne paient vraiment qu'une fois bâties.
+  // Un hôtel vaut au plus 2,2 fois le prix : un gros loyer fait mal, il ne finit pas la partie seul.
+  { name: "La Brousse", color: 0x9c6b3f, profile: [0.16, 0.5, 0.95, 1.45, 2.0] },
+  { name: "VKP", color: 0xb5382a, profile: [0.14, 0.46, 0.95, 1.55, 2.2] },
+  { name: "Les Îles", color: 0xeab83f, profile: [0.13, 0.42, 0.9, 1.55, 2.2] },
+  { name: "Le Grand Sud", color: 0x5b2f78, profile: [0.13, 0.4, 0.88, 1.55, 2.2] },
+  { name: "Grand Nouméa", color: 0xe0568a, profile: [0.12, 0.38, 0.85, 1.5, 2.2] },
+  { name: "Le Lagon", color: 0x3f5bd0, profile: [0.11, 0.34, 0.8, 1.5, 2.2] },
+  { name: "Les Baies", color: 0xf07a3c, profile: [0.1, 0.3, 0.75, 1.5, 2.2] },
 ];
 
 /** Niveaux de construction : le bâtiment se transforme, on n'aligne pas des maisonnettes. */

@@ -34,7 +34,7 @@ export const MONOFLOP_FIELDS: SettingField[] = [
   { key: "maxPlayers", label: "Joueurs max", type: "int", min: 2, max: 6, step: 1 },
   { key: "startingCash", label: "Argent de départ", type: "int", min: 2000, max: 50_000, step: 1000, unit: "F" },
   { key: "lapBonus", label: "Prime de retour à Tontouta", type: "int", min: 0, max: 5000, step: 250, unit: "F" },
-  { key: "auctions", label: "Enchères si personne n'achète", type: "bool" },
+  { key: "auctions", label: "Enchères si personne n'achète", type: "bool", hint: "Sans enchères, un terrain refusé reste libre et peut bloquer une région." },
   { key: "buyBuilt", label: "Acheter un terrain déjà bâti", type: "bool", hint: "À l'achat, on peut payer d'un coup la case ou la maison." },
   { key: "buildOnLanding", label: "Construire en s'arrêtant chez soi", type: "bool", hint: "On améliore le terrain où l'on s'arrête, sans avoir toute la région." },
   { key: "regionBonus", label: "Région complète : loyers +50 %", type: "bool", hint: "Et l'on peut y construire à tout moment, depuis n'importe où." },
@@ -52,5 +52,5 @@ export const MONOFLOP_FIELDS: SettingField[] = [
   { key: "maxRounds", label: "Limite de tours", type: "int", min: 0, max: 500, step: 5, zeroLabel: "aucune" },
   { key: "timeLimitMin", label: "Limite de temps", type: "int", min: 0, max: 600, step: 15, unit: "min", zeroLabel: "aucune" },
   { key: "afkSec", label: "Tour automatique d'un absent après", type: "int", min: 0, max: 600, step: 15, unit: "s", zeroLabel: "jamais" },
-  { key: "idleSec", label: "Tour automatique d'un joueur inactif après", type: "int", min: 0, max: 1800, step: 30, unit: "s", zeroLabel: "jamais", hint: "Il est prévenu 30 secondes avant." },
+  { key: "idleSec", label: "Tour automatique d'un joueur inactif après", type: "int", min: 0, max: 1800, step: 30, unit: "s", zeroLabel: "jamais", hint: "Il est prévenu 30 secondes avant. Ses tours suivants passent en 10 s, jusqu'à ce qu'il rejoue." },
 ];

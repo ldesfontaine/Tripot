@@ -134,6 +134,10 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
   protected gameClock(_v: V, _now: number): string | null {
     return null;
   }
+  /** Limite de temps de la partie, affichée quand rien de plus pressant ne l'est. */
+  protected limitClock(_v: V, _now: number): string | null {
+    return null;
+  }
   protected onView(_v: V): void {}
 
   // --- Ouverture et file d'animation ------------------------------------------------------------
@@ -183,10 +187,10 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
   }
 
   /** Bouton d'action ; un seul « primary » à la fois (touche Espace). */
-  protected button(label: string, m: M, o: { primary?: boolean; disabled?: boolean; danger?: boolean; note?: string } = {}): HTMLElement {
+  protected button(label: string, m: M, o: { primary?: boolean; disabled?: boolean; danger?: boolean; note?: string; title?: string } = {}): HTMLElement {
     return h(
       "button",
-      { class: `btn${o.primary ? " primary" : ""}${o.danger ? " danger" : ""}`, attrs: { disabled: !!o.disabled || this.waiting }, on: { click: () => this.move(m) } },
+      { class: `btn${o.primary ? " primary" : ""}${o.danger ? " danger" : ""}`, attrs: { disabled: !!o.disabled || this.waiting, ...(o.title ? { title: o.title } : {}) }, on: { click: () => this.move(m) } },
       h("span", {}, label),
       o.note ? h("span", { class: "btn-note" }, o.note) : null,
     );
@@ -340,6 +344,7 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
         text = left > 0 ? `${mine ? "Toujours là ? Tour automatique" : `${who.name} ne joue pas : tour automatique`} dans ${left} s` : `Tour de ${who.name} joué automatiquement, prudemment`;
       }
     }
+    text ??= this.limitClock(v, now);
     this.clockBox.hidden = !text;
     if (text && this.clockBox.textContent !== text) this.clockBox.textContent = text;
   }
