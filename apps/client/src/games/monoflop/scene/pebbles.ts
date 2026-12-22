@@ -5,7 +5,7 @@ import { drawIcon, type IconName } from "./icons.js";
 import { PEBBLE } from "./layout.js";
 
 /*
- * Les 38 galets : une pierre polie au contour légèrement irrégulier, cerclée de la couleur de sa
+ * Les 38 dalles : une pierre polie au contour légèrement irrégulier, coiffée de la couleur de sa
  * région. Tous les dessus tiennent dans un seul atlas, peint une fois ; l'état (propriétaire, gage,
  * survol) passe par des objets et des matériaux, jamais par un nouvel envoi de texture.
  */
@@ -13,14 +13,19 @@ import { PEBBLE } from "./layout.js";
 const COLS = 8;
 const CELL_W = 512;
 const CELL_H = 416;
-/** L'atlas déborde un peu du galet : le cerclage descend sur les flancs. */
+/** L'atlas déborde un peu de la dalle : le cerclage descend sur les flancs. */
 const SPAN = 1.12;
+
+/** Hauteur du bandeau de région : dessous, le nom et le prix ; dessus, le signe du propriétaire et les pions. */
+const BAND = 0.32;
 
 const INK = "#2a1b2c";
 const CREAM = "#fbf1de";
 
 interface Look {
   base: string;
+  /** Bandeau du haut, à la couleur de la région. */
+  band?: string;
   ring: string;
   ink: string;
   icon?: IconName;
@@ -31,7 +36,7 @@ const css = (n: number) => `#${n.toString(16).padStart(6, "0")}`;
 function lookOf(t: Tile): Look {
   switch (t.kind) {
     case "land":
-      return { base: "#f3e6cf", ring: css(REGIONS[t.region!]!.color), ink: INK };
+      return { base: "#f6ead4", band: css(REGIONS[t.region!]!.color), ring: "#d9c4a2", ink: INK };
     case "tribe":
       return { base: "#5a3226", ring: "#d9a95b", ink: CREAM, icon: "hut" };
     case "airport":
@@ -70,7 +75,7 @@ function lines(g: CanvasRenderingContext2D, text: string, max: number): string[]
   return [...out, cur];
 }
 
-/** Contour d'un galet en coordonnées locales, irrégulier mais toujours lisible. */
+/** Contour d'une dalle en coordonnées locales, irrégulier mais toujours lisible. */
 function contour(i: number, theta: number): { x: number; z: number } {
   const n = 2.75;
   const c = Math.cos(theta);
@@ -103,6 +108,15 @@ function paintTop(g: CanvasRenderingContext2D, t: Tile, x0: number, y0: number):
   trace(0.89);
   g.fillStyle = look.base;
   g.fill();
+  if (look.band) {
+    g.save();
+    g.clip();
+    g.fillStyle = look.band;
+    g.fillRect(x0, y0, CELL_W, CELL_H * BAND);
+    g.fillStyle = "rgba(42, 20, 30, 0.28)";
+    g.fillRect(x0, y0 + CELL_H * BAND, CELL_W, 5);
+    g.restore();
+  }
   // Grain de la pierre : mouchetis discret, plus dense vers les bords.
   g.save();
   trace(0.89);
@@ -121,7 +135,7 @@ function paintTop(g: CanvasRenderingContext2D, t: Tile, x0: number, y0: number):
   g.textAlign = "center";
   g.textBaseline = "alphabetic";
   g.fillStyle = look.ink;
-  if (look.icon) drawIcon(g, look.icon, x0 + CELL_W * 0.32, y0 + CELL_H * 0.245, 60, look.ink, look.base);
+  if (look.icon) drawIcon(g, look.icon, x0 + CELL_W * (t.kind === "tribe" ? 0.5 : 0.32), y0 + CELL_H * 0.245, 60, look.ink, look.base);
   let size = look.icon ? 66 : 78;
   let text: string[] = [];
   for (; size > 40; size -= 2) {
@@ -150,7 +164,7 @@ export function pebbleAtlas(anisotropy: number): THREE.CanvasTexture {
   return tex;
 }
 
-/** Profil d'un galet : (rayon relatif, hauteur relative), du centre du dessus vers le dessous. */
+/** Profil d'une dalle : (rayon relatif, hauteur relative), du centre du dessus vers le dessous. */
 const PROFILE: [number, number][] = [
   [0, 1],
   [0.5, 1],
@@ -159,14 +173,12 @@ const PROFILE: [number, number][] = [
   [0.945, 0.91],
   [0.98, 0.8],
   [1, 0.62],
-  [0.995, 0.4],
-  [0.95, 0.12],
-  [0.88, -0.1],
+  [0.99, 0.2],
 ];
 
 /** Galet complet, avec ses coordonnées dans l'atlas. */
 export function pebbleGeometry(i: number): THREE.BufferGeometry {
-  const seg = 64;
+  const seg = 48;
   const rows = Math.ceil(TILES.length / COLS);
   const pos: number[] = [];
   const uv: number[] = [];
@@ -196,7 +208,7 @@ export function pebbleGeometry(i: number): THREE.BufferGeometry {
   return g;
 }
 
-/** Bouée du propriétaire : un boudin posé sur l'eau, qui épouse le contour du galet. */
+/** Anneau du propriétaire : un boudin émaillé qui épouse le contour de la dalle. */
 export function collarGeometry(i: number): THREE.BufferGeometry {
   const pts = Array.from({ length: 48 }, (_, j) => {
     const p = contour(i, (j / 48) * Math.PI * 2);
@@ -204,10 +216,10 @@ export function collarGeometry(i: number): THREE.BufferGeometry {
     const k = (l + 0.05) / l;
     return new THREE.Vector3(p.x * k, 0, p.z * k);
   });
-  return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), 72, 0.072, 8, true);
+  return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), 44, 0.075, 6, true);
 }
 
-/** Le point (x, z), relatif au centre, est-il sur le galet ? */
+/** Le point (x, z), relatif au centre, est-il sur la dalle ? */
 export function inPebble(x: number, z: number): boolean {
   return Math.abs(x / PEBBLE.a) ** 2.75 + Math.abs(z / PEBBLE.b) ** 2.75 <= 1;
 }

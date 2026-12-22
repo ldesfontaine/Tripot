@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { lerp } from "../../common/three/ease.js";
 import { assemble, ball, box, paint, slab, superellipse, tube, turned } from "../../common/three/shapes.js";
 import { canvasTexture, fbm, makeCanvas, noise, normalTexture, pixelTexture } from "../../common/three/textures.js";
-import { WATER } from "./island.js";
+import { WATER } from "./layout.js";
 
 /*
  * Le lieu : une table de terrasse en bord de lagon, à la tombée du jour. Planches usées, natte
@@ -199,6 +199,7 @@ function savateGeometry(c: number, shade: number): THREE.BufferGeometry {
 export interface Terrace {
   group: THREE.Group;
   live(now: number): void;
+  detail(low: boolean): void;
 }
 
 /** `y` : hauteur du dessus de la table. */
@@ -234,6 +235,12 @@ export function makeTerrace(y: number): Terrace {
   group.add(table, rug, shade, lamp, glow, bank, cocos, shell, slippers, bench, stem(y));
   return {
     group,
+    detail(low) {
+      group.traverse((o) => {
+        o.userData.casts ??= o.castShadow;
+        o.castShadow = !low && (o.userData.casts as boolean);
+      });
+    },
     live(now) {
       const t = now / 1000;
       // La flamme respire, les palmes bougent à peine.

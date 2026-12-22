@@ -34,6 +34,7 @@ export class PerfPanel {
     const rows: [string, string][] = p.source
       ? [
           ["images/s", n(p.fps)],
+          ...(p.level ? [["qualité", p.level] as [string, string]] : []),
           ["CPU par image", `${n(p.cpu, 1)} ms, max ${n(p.cpuMax, 1)}`],
           ["appels de dessin", n(p.calls)],
           ["triangles", n(p.triangles)],
@@ -42,6 +43,6 @@ export class PerfPanel {
       : [["rendu", "aucun canvas"]];
     if (heap) rows.push(["tas JavaScript", `${n(heap / 1048576)} Mo`]);
     rows.push(["nœuds DOM", n(document.getElementsByTagName("*").length)]);
-    this.el.replaceChildren(h("dl", {}, ...rows.flatMap(([k, v]) => [h("dt", {}, k), h("dd", {}, v)])), h("p", { class: "muted" }, "Immobile, le plateau passe exprès à 24 images/s."));
+    this.el.replaceChildren(h("dl", {}, ...rows.flatMap(([k, v]) => [h("dt", {}, k), h("dd", {}, v)])), h("p", { class: "muted" }, "Immobile, le plateau ralentit exprès à 24 images/s, puis s'arrête."));
   }
 }

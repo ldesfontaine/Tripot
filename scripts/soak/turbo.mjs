@@ -53,6 +53,13 @@ export const installTurbo = (page, factor) =>
       return g;
     };
     for (const name of ["drawElements", "drawArrays", "drawElementsInstanced", "drawArraysInstanced", "clear", "blitFramebuffer", "generateMipmap"]) WebGL2RenderingContext.prototype[name] = () => {};
+    // Les objets regroupés (BatchedMesh) dessinent par une extension : à couper aussi.
+    const getExtension = WebGL2RenderingContext.prototype.getExtension;
+    WebGL2RenderingContext.prototype.getExtension = function (name) {
+      const ext = getExtension.call(this, name);
+      if (name === "WEBGL_multi_draw" && ext) for (const k of ["multiDrawArraysWEBGL", "multiDrawElementsWEBGL"]) ext[k] = () => {};
+      return ext;
+    };
 
     window.__turbo = {
       setFactor: (f) => (state.factor = f),

@@ -2,12 +2,13 @@
 /*
  * Captures et films du showcase, pris dans Chromium sur la build de production. Les plateaux sont
  * filmés à horloge virtuelle : la cadence du film est celle du jeu, même si le rendu logiciel de
- * cette machine est lent. Usage : pnpm build && pnpm showcase [lobby|monoflop|jour-de-paie|thestick|admin…]
+ * cette machine est lent. Usage : pnpm build && pnpm showcase [lobby|monoflop|planches|jour-de-paie|thestick]
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import type { Browser, Page } from "playwright-core";
-import { Hz, ITEMS, Item, type JourDePaie, type MonoFlop } from "../packages/shared/src/index.ts";
+import { Hz, ITEMS, Item, TILES, type JourDePaie, type MonoFlop } from "../packages/shared/src/index.ts";
+import { COASTS, REEFS } from "../apps/client/src/games/monoflop/scene/caledonie-data.ts";
 import { BotClient } from "./lib/bot-client.ts";
 import { click, createRoom, launchBrowser, ready, start, withTripot } from "./lib/harness.mjs";
 import { jourDePaieStep, monoflopStep } from "./lib/robots.ts";
@@ -120,6 +121,65 @@ async function shootBoard<S>(tag: "monoflop" | "jour-de-paie", scene: Scene<S>, 
   if ((await photos) || (await film)) throw new Error(`échec : ${tag}`);
 }
 
+const isLand = (i: number) => TILES[i]!.kind === "land";
+
+/** Le pire cas de lecture : six joueurs, presque tout construit, des biens en gage, petit écran ; puis l'île vue de dessus. */
+async function crowded(): Promise<void> {
+  const scene: Scene<MonoFlop.MState> = {
+    game: "monoflop", names: [...NAMES, "Eva", "Fred"], seed: 7, settings: { idleSec: 0 }, step: monoflopStep,
+    until: (s) => s.round >= 20 && s.players[s.turn]!.name === "Ana" && s.stage.k === "roll",
+    prep: (s) => s.tiles.forEach((t, i) => {
+      if (TILES[i]!.price === undefined) return;
+      t.pledged = i % 11 === 0 || i === 13;
+      t.owner = s.players[(i * 7) % s.players.length]!.id;
+      t.level = isLand(i) && !t.pledged ? 1 + (i % 4) : 0;
+    }),
+  };
+  const code = await withTripot("monoflop:bâti", async ({ browser, base, log }) => {
+    const small = await openScene(browser, base, { width: 1366, height: 768 });
+    await small.screenshot({ path: `${OUT}/monoflop-construit.png` });
+    await small.setViewportSize(VIEW);
+    await skip(small, 1500, 90);
+    // Un glisser vers le bas redresse la caméra jusqu'à la vue de dessus.
+    await small.mouse.move(700, 430);
+    await small.mouse.down();
+    await small.mouse.move(700, 450);
+    await small.mouse.move(700, 580);
+    await small.mouse.up();
+    await skip(small, 5000, 90);
+    await step(small, 60);
+    await step(small, 60);
+    await small.screenshot({ path: `${OUT}/monoflop-dessus.png` });
+    log("plateau construit, vue de dessus");
+  }, { seed: (dir) => writeScene(dir, scene) });
+  if (code) throw new Error("échec : plateau construit");
+}
+
+/** Deux planches : l'île à côté de la vraie carte, et La Brousse avant et après. */
+async function compare(): Promise<void> {
+  const path = (r: readonly number[]) => Array.from({ length: r.length / 2 }, (_, i) => `${i ? "L" : "M"}${(r[i * 2]! / 10).toFixed(1)} ${(-r[i * 2 + 1]! / 10).toFixed(1)}`).join("");
+  const offset: Record<string, [number, number]> = { "Grande Terre": [-62, 48], "Île des Pins": [8, 16], Bélep: [10, 4] };
+  const label = (name: string, r: readonly number[]) => {
+    const mean = (k: number, sign: number) => r.reduce((a, v, i) => (i % 2 === k ? a + (sign * v) / 10 : a), 0) / (r.length / 2);
+    const [dx, dy] = offset[name] ?? [16, -14];
+    return name === "Île Ouen" ? "" : `<text x="${mean(0, 1) + dx}" y="${mean(1, -1) + dy}">${name}</text>`;
+  };
+  const map = `<svg viewBox="-215 -205 520 405" width="620" height="482"><g fill="#d9c9a8" stroke="#5b4a3c" stroke-width=".8">${COASTS.map((c) => `<path d="${path(c.ring)}Z"/>`).join("")}</g><g fill="none" stroke="#8c9cff" stroke-width="1.1">${REEFS.map((r) => `<path d="${path(r)}"/>`).join("")}</g><g fill="#fbf1de" font-size="11">${COASTS.map((c) => label(c.name, c.ring)).join("")}</g></svg>`;
+  const crop = (file: string, w: number, h: number, zoom: number, x: number, y: number) => `<div style="width:${w}px;height:${h}px;overflow:hidden;position:relative"><img style="position:absolute;width:${1440 * zoom}px;left:${-x * zoom}px;top:${-y * zoom}px" src="data:image/png;base64,${readFileSync(`${OUT}/${file}.png`).toString("base64")}"></div>`;
+  const sheet = (cells: [string, string][]) => `<body style="margin:0"><main style="padding:14px;width:max-content;background:#1b1420;color:#fbf1de;font:16px 'DM Sans',sans-serif;display:flex;gap:14px">${cells.map(([t, c]) => `<div><p style="margin:0 0 10px">${t}</p>${c}</div>`).join("")}`;
+  const browser = await launchBrowser();
+  const page = await browser.newPage({ viewport: { width: 1600, height: 900 } });
+  for (const [name, html] of [
+    ["monoflop-carte", sheet([["Carte réelle : côtes et récifs de Natural Earth", map], ["Le plateau vu de dessus", crop("monoflop-dessus", 860, 482, 1.05, 330, 170)]])],
+    ["monoflop-quartier", sheet([["La Brousse avant (0.7.1)", crop("monoflop-plateau-avant", 640, 800, 2, 215, 330)], ["La Brousse après (0.7.2)", crop("monoflop", 640, 800, 2, 215, 330)]])],
+  ] as const) {
+    await page.setContent(html);
+    await page.waitForFunction(() => [...document.images].every((i) => i.complete));
+    await page.locator("main").screenshot({ path: `${OUT}/${name}.png` });
+  }
+  await browser.close();
+}
+
 const PARTS: Record<string, () => Promise<void>> = {
   /** La porte (connexion, invitation), « mon compte » et l'administration des comptes. */
   async porte() {
@@ -154,7 +214,7 @@ const PARTS: Record<string, () => Promise<void>> = {
 
   async lobby() {
     const code = await withTripot("lobby", async ({ join, hostLink, log }) => {
-      const a = await join("Ana", hostLink, { viewport: VIEW });
+      const a = await join("Ana", hostLink, { viewport: VIEW, before: installBlinds });
       await a.waitForFunction(() => [...document.images].every((i) => i.complete));
       await a.waitForTimeout(900);
       await a.screenshot({ path: `${OUT}/lobby.png` });
@@ -173,14 +233,17 @@ const PARTS: Record<string, () => Promise<void>> = {
       await click(a, ".bar-btn:has-text('Administration')");
       await a.waitForSelector(".admin-rooms li");
       await a.waitForTimeout(3500);
+      // Le plateau vit derrière : on garde sa dernière image le temps de la photo.
+      await blind(a, true);
+      await a.waitForTimeout(500);
       await a.screenshot({ path: `${OUT}/admin.png` });
       log("lobby, salle, administration");
     });
     if (code) throw new Error("échec : lobby");
   },
 
-  monoflop: () =>
-    shootBoard<MonoFlop.MState>(
+  async monoflop() {
+    await shootBoard<MonoFlop.MState>(
       "monoflop",
       { game: "monoflop", names: NAMES, seed: 7, settings: { idleSec: 0 }, step: monoflopStep, until: (s) => s.round >= 16 && s.players[s.turn]!.name === "Ana" && s.stage.k === "roll" && !s.players[s.turn]!.held },
       async (page, shot) => {
@@ -204,7 +267,12 @@ const PARTS: Record<string, () => Promise<void>> = {
         await step(page, 45);
         await shot("monoflop-pion");
       },
-    ),
+    );
+    await crowded();
+  },
+
+  /** Les deux planches comparées, à partir des captures déjà prises. */
+  planches: compare,
 
   "jour-de-paie": () =>
     shootBoard<JourDePaie.JState>(
