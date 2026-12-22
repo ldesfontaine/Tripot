@@ -1,6 +1,6 @@
 import { Btn } from "../../binary.js";
 import type { Solid } from "./arenas.js";
-import { Hz, WARN, geysers, hazardPhase, rocksAt, rollerAt, type Hazard } from "./hazards.js";
+import { BRIDGE, Hz, LUSTRE, WARN, bridges, geysers, hazardPhase, rocksAt, rollerAt, strikes, type Hazard } from "./hazards.js";
 import { Item, THROWN, WEAPONS } from "./items.js";
 import { arenaOf } from "./arenas.js";
 import { Act, BOW_MAX, type Fighter } from "./sim.js";
@@ -32,6 +32,8 @@ export interface RobotMind {
   caution: number;
 }
 
+/** Un sol qui file n'en est pas un. */
+const firm = (s: Solid): boolean => !s.drag;
 const top = (s: Solid, x: number): boolean => x > s.x - 12 && x < s.x + s.w + 12;
 
 /** Touches à tenir à ce tick. `prev` : celles du tick d'avant (une touche ne se represse qu'après l'avoir lâchée). */
@@ -44,12 +46,13 @@ export function robotKeys(v: RobotView, slot: number, prev: number, mind: RobotM
   const climb = () => (me.vy < -120 && prev & Btn.Jump ? Btn.Jump : tap(Btn.Jump));
 
   // 1. Au-dessus du vide : revenir, en gardant le saut en l'air pour la fin.
-  const below = v.solids.filter((s) => top(s, me.x) && s.y >= me.y - 4);
+  const solids = v.solids.filter(firm);
+  const below = solids.filter((s) => top(s, me.x) && s.y >= me.y - 4);
   if (!me.ground && !below.length) {
     // Ce qu'on peut encore atteindre : l'élan actuel, plus un saut en l'air s'il en reste un.
     const rise = (me.vy < 0 ? me.vy ** 2 / 5200 : 0) + (me.jumps > 0 ? 145 : 0);
-    const reach = v.solids.filter((s) => s.y > me.y - rise);
-    const near = [...(reach.length ? reach : v.solids)].sort((a, b) => gap(a, me) - gap(b, me))[0]!;
+    const reach = solids.filter((s) => s.y > me.y - rise);
+    const near = [...(reach.length ? reach : solids)].sort((a, b) => gap(a, me) - gap(b, me))[0]!;
     const x = Math.max(near.x + 26, Math.min(near.x + near.w - 26, me.x));
     const far = Math.max(0, near.x - me.x, me.x - near.x - near.w);
     // Le saut en l'air au dernier moment utile : plus haut, on le gâche.
@@ -79,7 +82,7 @@ export function robotKeys(v: RobotView, slot: number, prev: number, mind: RobotM
   const face = dx > 0 ? Btn.Right : Btn.Left;
   const level = Math.abs(dy) < 62;
   /** Y a-t-il de quoi se poser plus bas ? Sinon, on ne descend pas. */
-  const floor = v.solids.some((s) => top(s, me.x) && s.y > me.y + 20);
+  const floor = solids.some((s) => top(s, me.x) && s.y > me.y + 20);
 
   // 4. Le bon usage de chaque objet.
   if (me.item === Item.Arc) {
@@ -96,17 +99,18 @@ export function robotKeys(v: RobotView, slot: number, prev: number, mind: RobotM
 
   // 5. Aller au contact et frapper.
   const reach = me.item === Item.Gant ? 125 : (WEAPONS[me.item]?.box.w ?? 52) + 14;
-  const ledge = me.ground && Math.abs(me.vx) > 200 && !v.solids.some((s) => top(s, me.x + Math.sign(me.vx) * 130) && s.y >= me.y - 90);
+  const ledge = me.ground && Math.abs(me.vx) > 200 && !solids.some((s) => top(s, me.x + Math.sign(me.vx) * 130) && s.y >= me.y - 90);
   if (dist < reach && level && foe.inv === 0 && !ledge && mind.random() < 0.55) return face | tap(Btn.Attack);
-  if (dist < 46 && dy < -50 && dy > -150 && mind.random() < 0.5) return Btn.Up | tap(Btn.Attack);
+  if (dist < 46 && dy < -50 && dy > -150 && foe.inv === 0 && mind.random() < 0.5) return Btn.Up | tap(Btn.Attack);
   let keys = dist > reach * 0.7 ? face : 0;
-  if (dy < -70 && (me.ground || me.vy > 0) && dist < 320) keys |= climb();
+  // Le saut reste tenu tant qu'il monte : relâché, il serait écourté.
+  if (dy < -70 && (me.ground || me.vy > 0 || prev & Btn.Jump) && dist < 320) keys |= climb();
   else if (me.ground && mind.random() < 0.012) keys |= tap(Btn.Jump);
   if (dy > 70 && me.ground && dist < 240 && floor) keys |= tap(Btn.Down);
   // Ne pas courir dans le vide en poursuivant quelqu'un.
   const ahead = me.x + Math.sign(dx) * 70;
-  if (me.ground && keys & (Btn.Left | Btn.Right) && !v.solids.some((s) => top(s, ahead) && s.y >= me.y - 90)) {
-    const there = v.solids.some((s) => top(s, me.x + Math.sign(dx) * 260) && s.y > me.y - 190);
+  if (me.ground && keys & (Btn.Left | Btn.Right) && !solids.some((s) => top(s, ahead) && s.y >= me.y - 90)) {
+    const there = solids.some((s) => top(s, me.x + Math.sign(dx) * 260) && s.y > me.y - 190);
     keys = there ? keys | climb() : 0;
   }
   return keys;
@@ -136,6 +140,16 @@ function avoid(v: RobotView, me: Seen, mind: RobotMind, climb: () => number, tow
     const r = rocksAt(arena, hz, v.tick).find((q) => q.left > 0 && q.left < 50 && Math.abs(q.x - me.x) < 62);
     if (r) return me.x > r.x ? Btn.Right : Btn.Left;
   }
+  if (hz.kind === Hz.Pont && me.y > BRIDGE.y && me.y - 78 < BRIDGE.y + BRIDGE.h) {
+    const x = bridges(hz, v.tick).find((b) => b > me.x + 40 && b < me.x + 290);
+    if (x !== undefined) return climb();
+  }
+  if (hz.kind === Hz.Lustre && t < WARN + 45 && Math.abs(me.x - 800) < LUSTRE.w / 2 + 40) return me.x > 800 ? Btn.Right : Btn.Left;
+  if (hz.kind === Hz.Orage)
+    for (const { cloud, at } of strikes(arena, hz)) {
+      const c = arena.clouds![cloud]!;
+      if (t > at - 60 && t < at + 10 && me.x > c.x - 10 && me.x < c.x + c.w + 10 && Math.abs(me.y - c.y) < 60) return toward(800, 20) | (me.ground ? 0 : climb());
+    }
   if (hz.kind === Hz.Vent && on && !me.ground) return toward(800, 200);
   return null;
 }
