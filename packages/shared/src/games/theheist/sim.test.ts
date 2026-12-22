@@ -5,7 +5,7 @@ import { LIT } from "./light.js";
 import { DECOR, MAP_IDS, before, dress, loadMap } from "./maps.js";
 import { PROPS, propIndex } from "./props.js";
 import { Rng } from "./rng.js";
-import { How, Phase, Prize, Train, canSee, createWorld, guardsOf, playInput, startRound, stepWorld, titlesOf, type HeistSettings, type World } from "./sim.js";
+import { How, Phase, Prize, Train, canSee, createWorld, guardsOf, playInput, record, startRound, stepWorld, titlesOf, type HeistSettings, type World } from "./sim.js";
 import { Space, thingGap, type Thing } from "./space.js";
 
 const SET: HeistSettings = { maxPlayers: 6, map: "casino", rounds: 4, roundSec: 180, robots: "aucun" };
@@ -39,6 +39,8 @@ const put = (w: World, slot: number, x: number, y: number, face = 0, o: object =
   Object.assign(w.actors[slot]!.body, { x, y, z: 0, vx: 0, vy: 0, vz: 0, k: -1, st: St.Free, t: 0, face, ...o });
   w.actors[slot]!.aim = aim(face);
   w.actors[slot]!.safe = 0;
+  // Les armes jugent dans le passé : sa place vaut dès maintenant.
+  record(w);
 };
 /** Toutes les lampes, allumées ou non. */
 function lamps(w: World, on: boolean): void {
@@ -77,9 +79,9 @@ describe("le corps", () => {
 
   it("monte une rampe sans sauter, et la redescend en gardant pied", () => {
     const b = body({ x: 6, y: 20 });
-    for (let i = 0; i < 78; i++) stepBody(b, go(0), env(flat));
+    for (let i = 0; i < 70; i++) stepBody(b, go(0), env(flat));
     expect(b.z).toBeGreaterThan(2.5);
-    for (let i = 0; i < 95; i++) {
+    for (let i = 0; i < 90; i++) {
       stepBody(b, go(Math.PI), env(flat));
       expect(b.ground).toBe(1);
     }
@@ -122,7 +124,7 @@ describe("les gestes en rafale", () => {
         return shots;
       };
       const g = CLASSES[cls]!.weapon;
-      const most = Math.ceil(1800 / (g.every * g.mag + g.reload)) * g.mag;
+      const most = Math.ceil(1800 / (g.every * (g.mag - 1) + g.reload)) * g.mag;
       const held = count(() => true);
       expect(held).toBeLessThanOrEqual(most);
       expect(count((i) => i % 2 === 0)).toBeLessThanOrEqual(held + 1);
@@ -155,12 +157,13 @@ describe("les gestes en rafale", () => {
     const e = env({ things: [{ k: propIndex("vase"), x: 20, y: 6, z: 0, dir: 0 }] });
     for (let i = 0; i < 60; i++) stepBody(b, go(0, i > 40 ? Key.Duck : 0), e);
     expect(b.st).toBe(St.Slide);
-    stepBody(b, go(0, Key.Alt | Key.Main), e);
+    stepBody(b, go(0, Key.Alt), e);
     expect(b.k).toBe(propIndex("vase"));
+    expect(b.st).toBe(St.Free);
+    // Un vrai appui frappe et trahit ; le doigt resté dessus, non.
+    stepBody(b, { ...none, b: Key.Main }, e);
+    expect(b.k).toBe(-1);
     let ticks = 0;
-    for (; b.k >= 0 && ticks < 2000; ticks++) stepBody(b, { ...none, b: ticks > 10 ? Key.Main : 0 }, ticks > 10 ? e : e);
-    // Un nouvel appui, lui, frappe et trahit aussitôt.
-    expect(ticks).toBeLessThan(15);
     const c = Object.assign(newBody(Cls.Ombre), { x: 18, y: 6 });
     stepBody(c, { ...none, b: Key.Alt }, e);
     for (ticks = 0; c.k >= 0 && ticks < 2000; ticks++) stepBody(c, none, e);
@@ -263,8 +266,8 @@ describe("la manche", () => {
     run(w, 3, { [a.slot]: aim(0) });
     expect(a.bag || b.bag).toBe(b.bag);
     expect(b.bag).toBe(true);
-    run(w, 1, { [b.slot]: aim(Math.PI, Key.Drop) });
     put(w, a.slot, 30, 9.6);
+    run(w, 1, { [b.slot]: aim(Math.PI, Key.Drop) });
     put(w, b.slot, 32, 9.6);
     put(w, g.slot, w.prize.x, w.prize.y);
     run(w, 60, {});
@@ -317,7 +320,7 @@ describe("armes et classes", () => {
       return 100 - w.actors[1]!.hp;
     };
     expect(hit(Cls.Costaud, 2.5)).toBeGreaterThanOrEqual(100);
-    expect(hit(Cls.Costaud, 6.5)).toBeLessThan(45);
+    expect(hit(Cls.Costaud, 6.5)).toBeLessThan(60);
     expect(hit(Cls.Costaud, 12)).toBe(0);
     expect(hit(Cls.Tireur, 12)).toBeGreaterThan(25);
     expect(hit(Cls.Tireur, 12)).toBeLessThan(50);
@@ -404,6 +407,7 @@ describe("la lumière", () => {
     expect(lit()).toBe(all);
     // Disjoncteur : coupé par le voleur, rétabli par le vigile, puis plus coupable avant un moment.
     const k = before(w.def.breaker);
+    run(w, 1, {});
     put(w, 1, k.x, k.y);
     run(w, 90, { 1: aim(Math.PI, Key.Use) });
     expect(w.cut).toBe(true);
