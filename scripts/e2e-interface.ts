@@ -15,12 +15,17 @@ const ME = NAMES[0]!;
 const SIZES = [[1366, 768], [1440, 900], [1920, 1080]] as const;
 type State = MonoFlop.MState | JourDePaie.JState;
 
+/** Une enchère dure vingt secondes, moins que l'ouverture d'un plateau sur une machine chargée : elle attend. */
+const patient = (s: State): void => {
+  if (s.stage.k === "auction") s.stage.deadline += 600_000;
+};
+
 /** Première graine où la partie passe par cet état. */
 function scene<S extends State>(game: GameId, n: number, step: Scene<S>["step"], until: (s: S, me: string) => boolean): (dir: string) => unknown {
   return (dir) => {
     for (let seed = 1; seed < 80; seed++) {
       const mine = (s: S) => s.players.find((p) => p.name === ME)!.id;
-      const sc: Scene<S> = { game, names: NAMES.slice(0, n), seed, settings: { idleSec: 0 }, step, until: (s) => !!s.ended || until(s, mine(s)) };
+      const sc: Scene<S> = { game, names: NAMES.slice(0, n), seed, settings: { idleSec: 0 }, step, until: (s) => !!s.ended || until(s, mine(s)), prep: patient };
       if (!playScene(sc).state.ended) return writeScene(dir, sc);
     }
     throw new Error("aucune graine ne mène à cet état");
@@ -103,6 +108,7 @@ const CASES: Record<string, [(dir: string) => unknown, (page: Page) => Promise<v
 const run = (w: number, h: number) => ([tag, [seed, check]]: [string, (typeof CASES)[string]]) =>
   withTripot(`e2e:interface ${w} ${tag}`, async ({ browser, base, errors }) => {
     const page = await (await browser.newContext({ viewport: { width: w, height: h } })).newPage();
+    page.setDefaultTimeout(90_000);
     page.on("pageerror", (e) => errors.push(e.message));
     await page.addInitScript("globalThis.__name ??= (f) => f");
     await installBlinds(page);
@@ -118,10 +124,10 @@ const run = (w: number, h: number) => ([tag, [seed, check]]: [string, (typeof CA
   }, { seed });
 
 let failed = 0;
-// Quatre pages à la fois : au-delà, une machine chargée met trop longtemps à ouvrir les plateaux.
+// Deux pages à la fois : au-delà, une machine partagée et sans carte graphique met trop longtemps à ouvrir les plateaux.
 for (const [w, h] of SIZES) {
   const cases = Object.entries(CASES);
-  for (let k = 0; k < cases.length; k += 4) failed += (await Promise.all(cases.slice(k, k + 4).map(run(w, h)))).filter(Boolean).length;
+  for (let k = 0; k < cases.length; k += 2) failed += (await Promise.all(cases.slice(k, k + 2).map(run(w, h)))).filter(Boolean).length;
 }
 console.log(failed ? `${failed} cas en échec` : `${SIZES.length * Object.keys(CASES).length} cas passés`);
 process.exit(failed ? 1 : 0);

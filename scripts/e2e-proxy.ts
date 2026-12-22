@@ -74,17 +74,30 @@ const setups: Setup[] = [
   },
 ];
 
-async function check(s: Setup, k: number): Promise<void> {
-  const log = (...a: unknown[]) => console.log(`[${s.tag}]`, ...a);
-  const [tripot, caddy] = [`tripot-e2e-proxy-${process.pid}-${k}`, `tripot-e2e-caddy-${process.pid}-${k}`];
-  const dir = mkdtempSync(join(tmpdir(), "tripot-proxy-"));
-  const config = join(dir, "Caddyfile");
+const dir = mkdtempSync(join(tmpdir(), "tripot-proxy-"));
+const names = (k: number) => [`tripot-e2e-proxy-${process.pid}-${k}`, `tripot-e2e-caddy-${process.pid}-${k}`] as const;
+
+function start(s: Setup, k: number): void {
+  const [tripot, caddy] = names(k);
+  const config = join(dir, `Caddyfile-${k}`);
   const target = k ? `${tripot}:8787` : `127.0.0.1:${s.http}`;
   writeFileSync(config, `{\n  admin off\n  auto_https disable_redirects\n  https_port ${s.https}\n  http_port ${s.https + 100}\n}\n${HOST} {\n  tls internal\n  reverse_proxy ${target}\n}\n`);
   const run = ["run", "-d", "--rm", "--name", tripot, "--init", "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--memory", "160m", "--pids-limit", "64", "--tmpfs", "/data:uid=65532,gid=65532", "-e", `TRIPOT_PUBLIC_URL=https://${HOST}`, "-e", `TRIPOT_TRUSTED_PROXIES=${s.trusted}`];
+  s.start({ tripot, caddy, config, run });
+}
+
+function stop(k: number): void {
+  const [tripot, caddy] = names(k);
+  quiet("rm", "-f", caddy);
+  quiet("rm", "-f", tripot);
+  if (k) quiet("network", "rm", `${tripot}-net`);
+}
+
+async function check(s: Setup, k: number): Promise<void> {
+  const log = (...a: unknown[]) => console.log(`[${s.tag}]`, ...a);
+  const [tripot, caddy] = names(k);
   let browser: Awaited<ReturnType<typeof launchBrowser>> | undefined;
   try {
-    s.start({ tripot, caddy, config, run });
     const logs = () => docker("logs", tripot);
     const link = await until("lien d'hôte", () => /https:\S+#invite=[\w-]+/.exec(logs())?.[0]);
     log(/Proxys déclarés.*/.exec(logs())?.[0]);
@@ -172,14 +185,20 @@ async function check(s: Setup, k: number): Promise<void> {
     throw e;
   } finally {
     await browser?.close();
-    quiet("rm", "-f", caddy);
-    quiet("rm", "-f", tripot);
-    if (k) quiet("network", "rm", `${tripot}-net`);
-    rmSync(dir, { recursive: true, force: true });
   }
 }
 
-const results = await Promise.allSettled(setups.map(check));
+// Tous les conteneurs d'abord, retirés à la fin : créer ou défaire un réseau Docker pendant que Chromium charge une
+// page lui fait couper ses demandes (ERR_NETWORK_CHANGED).
+let results: PromiseSettledResult<void>[] = [];
+try {
+  setups.forEach(start);
+  await nap(3000);
+  results = await Promise.allSettled(setups.map(check));
+} finally {
+  setups.forEach((_, k) => stop(k));
+  rmSync(dir, { recursive: true, force: true });
+}
 for (const [k, r] of results.entries()) if (r.status === "rejected") console.error(`[${setups[k]!.tag}] échec :`, r.reason);
 quiet("rmi", "tripot:e2e-proxy");
 process.exit(results.some((r) => r.status === "rejected") ? 1 : 0);
