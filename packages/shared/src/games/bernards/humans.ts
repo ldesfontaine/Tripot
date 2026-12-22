@@ -1,4 +1,4 @@
-import { ZONES, findPath, lineOfSight, resolve, zoneAt, type Point, type Poi } from "./city.js";
+import { ZONES, findPath, lightAt, lineOfSight, resolve, zoneAt, type Point, type Poi } from "./city.js";
 import { CrabSt, DT, PropSt } from "./crab.js";
 import { hasMue } from "./mues.js";
 import { PROPS } from "./props.js";
@@ -138,6 +138,7 @@ export function perceive(w: World, every: number): void {
     const hidden = c.st === CrabSt.Flung || c.away || (c.y < 5 && !def);
     // À quel point ce que je fais est voyant.
     let shown = 0;
+    let lit = 0;
     if (!hidden) {
       if (!def) shown = c.duck && speed < 0.35 ? 0 : speed < 0.4 ? 0.55 : speed < 2.8 ? 0.6 : 0.95;
       else if (c.st === CrabSt.Carried) shown = 0;
@@ -147,6 +148,8 @@ export function perceive(w: World, every: number): void {
       // Une grosse prise se remarque davantage ; un crabe tout juste repêché, moins.
       if (def && speed >= 0.35) shown *= 0.85 + def.size * 0.08;
       if (c.mercy > 0) shown *= 0.45;
+      // L'ombre cache, la lumière dénonce. Un éclair ne laisse aucune ombre ; une coupure en met partout.
+      lit = w.event === "orage" && w.sight > 1 ? 1 : lightAt(w.city, c.x, c.y, w.broken) * (w.event === "panne" ? 0.2 : 1);
       // Première nuit : la ville se réveille doucement.
       if (w.night === 0) shown *= Math.min(1, 0.5 + (w.tick / (150 * 60)) * 0.5);
       if (shown > 0 && w.crabs.some((o) => o.shell >= 0 && PROPS[w.props[o.shell]!.k]!.shade && Math.hypot(o.x - c.x, o.y - c.y) < 2.4)) shown *= 0.3;
@@ -172,7 +175,9 @@ export function perceive(w: World, every: number): void {
       if (seen) {
         const near = 1 - Math.min(1, d / Math.max(1, range));
         const full = 1.9 - near * 1.2;
-        g = Math.min(1, g + (dt * shown * w.vigilance * (h.st === Hs.Doubt || h.st === Hs.Inspect ? 1.25 : 1)) / full);
+        // Dans le faisceau d'une lampe torche, il n'y a plus d'ombre.
+        const light = h.k === Hk.Vigile ? 1 : lit;
+        g = Math.min(1, g + (dt * shown * (0.45 + light * 0.75) * (1 + w.alarm / 250) * w.vigilance * (h.st === Hs.Doubt || h.st === Hs.Inspect ? 1.25 : 1)) / full);
         if (h.st === Hs.Chase && h.target === c.slot) h.last = { x: c.x, y: c.y };
       } else g = Math.max(0, g - dt * 0.4);
       h.gauge[c.slot] = g;

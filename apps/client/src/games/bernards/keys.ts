@@ -14,11 +14,11 @@ const ACTIONS: { id: Action; label: string; pad: string }[] = [
   { id: "left", label: "Gauche", pad: "Stick gauche" },
   { id: "down", label: "Reculer", pad: "Stick gauche" },
   { id: "right", label: "Droite", pad: "Stick gauche" },
-  { id: "use", label: "S'installer (garder appuyé), sortir", pad: "Bouton du bas" },
-  { id: "duck", label: "Rentrer dans sa coquille", pad: "Bouton de droite" },
+  { id: "use", label: "Voler (garder appuyé), lâcher", pad: "Bouton du bas" },
+  { id: "duck", label: "Se cacher", pad: "Bouton de droite" },
   { id: "power", label: "Pouvoir de l'objet, pincer", pad: "Bouton de gauche" },
-  { id: "signal", label: "Flairer les bonnes prises, appeler", pad: "Bouton du haut" },
-  { id: "soft", label: "Marcher doucement", pad: "Stick à moitié" },
+  { id: "signal", label: "Repérer les objets, appeler", pad: "Bouton du haut" },
+  { id: "soft", label: "Marcher sans bruit", pad: "Stick à moitié" },
 ];
 const DEFAULTS: Map_ = {
   up: ["KeyW", "ArrowUp"],

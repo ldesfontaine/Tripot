@@ -81,12 +81,11 @@ export class Crabs {
   constructor(mat: THREE.Material, colors: number[]) {
     const n = Math.max(1, colors.length);
     this.colors = colors.map((c) => new THREE.Color(c));
-    // Les petits du village empruntent les mêmes pièces.
-    this.leg = new Batch(legGeo(), mat, n * 6 + 90);
-    this.claw = new Batch(clawGeo(), mat, n * 2 + 30);
-    this.eye = new Batch(eyeGeo(), mat, n * 2 + 60);
-    this.carapace = new Batch(carapaceGeo(), mat, n + 15);
-    this.belly = new Batch(bellyGeo(), mat, n + 15);
+    this.leg = new Batch(legGeo(), mat, n * 6);
+    this.claw = new Batch(clawGeo(), mat, n * 2);
+    this.eye = new Batch(eyeGeo(), mat, n * 2);
+    this.carapace = new Batch(carapaceGeo(), mat, n);
+    this.belly = new Batch(bellyGeo(), mat, n);
     this.all = [this.leg, this.claw, this.eye, this.carapace, this.belly];
     this.group.add(...this.all.map((b) => b.mesh));
   }

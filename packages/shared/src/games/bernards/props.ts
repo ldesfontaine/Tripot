@@ -82,11 +82,11 @@ export const PROPS: readonly PropDef[] = [
   { id: "cabine", name: "Cabine de WC", the: "la cabine", size: 4, r: 0.8, h: 2.3, power: "clang", cabin: true },
   { id: "jukebox", name: "Jukebox", the: "le jukebox", size: 4, r: 0.8, h: 1.7, power: "danse" },
   { id: "arcade", name: "Borne d'arcade", the: "la borne d'arcade", size: 4, r: 0.72, h: 1.9, power: "charme" },
-  { id: "canape", name: "Canapé occupé", the: "le canapé", size: 4, r: 1.05, h: 0.95, power: "clang", sleeper: true },
+  { id: "canape", name: "Canapé", the: "le canapé", size: 4, r: 1.05, h: 0.95, power: "clang", sleeper: true },
   { id: "piano", name: "Piano", the: "le piano", size: 5, r: 1.15, h: 1.4, power: "danse" },
   { id: "hotdogs", name: "Stand de hot-dogs", the: "le stand de hot-dogs", size: 5, r: 1.15, h: 2.2, power: "charme", wheels: true },
   { id: "dab", name: "Distributeur de billets", the: "le distributeur de billets", size: 5, r: 0.95, h: 2.0, power: "charme" },
-  { id: "statue", name: "Statue du maire", the: "la statue du maire", size: 5, r: 0.95, h: 2.8, power: "clang", trust: true },
+  { id: "statue", name: "Statue", the: "la statue", size: 5, r: 0.95, h: 2.8, power: "clang", trust: true },
   { id: "taxi", name: "Taxi", the: "le taxi", size: 6, r: 1.6, h: 1.7, power: "clang", sleeper: true, wheels: true },
   { id: "patrouille", name: "Voiture de patrouille", the: "la voiture de patrouille", size: 6, r: 1.6, h: 1.8, power: "flash", wheels: true },
 ];
@@ -96,12 +96,12 @@ export const propIndex = (id: string): number => PROPS.findIndex((p) => p.id ===
 /** Temps de recharge (ticks) et portée (m) de chaque pouvoir. */
 /** `verb` : ce que ça fait à un poursuivant, dit au moment où il court ; vide : rien d'utile. */
 export const POWERS: Record<Power, { name: string; verb: string; cooldown: number; range: number; lasts: number }> = {
-  clang: { name: "faire du bruit", verb: "", cooldown: 300, range: 14, lasts: 0 },
+  clang: { name: "les attirer avec du bruit", verb: "", cooldown: 300, range: 14, lasts: 0 },
   danse: { name: "les faire danser", verb: "fais-les danser", cooldown: 900, range: 8, lasts: 330 },
   charme: { name: "les hypnotiser", verb: "hypnotise-les", cooldown: 840, range: 9, lasts: 420 },
-  jet: { name: "filer", verb: "file d'un trait", cooldown: 360, range: 0, lasts: 48 },
+  jet: { name: "filer", verb: "file", cooldown: 360, range: 0, lasts: 48 },
   flash: { name: "éblouir", verb: "éblouis-les", cooldown: 720, range: 7.5, lasts: 210 },
-  fumee: { name: "se cacher dans la fumée", verb: "disparais dans la fumée", cooldown: 720, range: 3.4, lasts: 420 },
-  flaque: { name: "les faire glisser", verb: "laisse une flaque derrière toi", cooldown: 420, range: 1.1, lasts: 900 },
-  essorage: { name: "foncer dans le tas", verb: "fonce dans le tas", cooldown: 600, range: 1.5, lasts: 170 },
+  fumee: { name: "se cacher dans la fumée", verb: "cache-toi dans la fumée", cooldown: 720, range: 3.4, lasts: 420 },
+  flaque: { name: "les faire glisser", verb: "laisse une flaque", cooldown: 420, range: 1.1, lasts: 900 },
+  essorage: { name: "foncer", verb: "fonce sur eux", cooldown: 600, range: 1.5, lasts: 170 },
 };

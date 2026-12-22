@@ -4,7 +4,7 @@
  * temps ne coule que pendant les gestes ; entre deux, la nuit est en pause et l'agent regarde la capture.
  * Il ne voit que l'écran : ni l'état du serveur, ni le code, ni les réponses.
  *
- *   tsx scripts/bernards/playtest.ts serve <nom> [--nuits=3] [--duree=90] [--gens=Normaux]
+ *   tsx scripts/bernards/playtest.ts serve <nom> [--nuits=3] [--duree=90] [--vigilance=Normale]
  *   tsx scripts/bernards/playtest.ts do <nom> "Z 800 ; Z+D 400 ; E ; Espace 1500 ; clic 600 300 ; attends 500"
  *   tsx scripts/bernards/playtest.ts stop <nom>
  *
@@ -59,7 +59,7 @@ async function serve(): Promise<void> {
         await host.waitForTimeout(40);
       }
     }
-    await click(host, ".seg", { hasText: opt("gens", "Normaux") } as never);
+    await click(host, ".seg", { hasText: opt("vigilance", "Normale") } as never);
     const seats: Seat[] = [{ name, page: host, shots: 0, waiting: null }];
     let relay: { close: () => void } | null = null;
     if (mate) {

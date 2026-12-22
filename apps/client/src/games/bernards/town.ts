@@ -18,7 +18,7 @@ const NEON = [0xff4f8a, 0x46d2ff, 0xffb23e, 0xa87bff];
 const WINDOW = 0xffc56e;
 
 /** Enseignes : un atlas dessiné une fois. Les mots sont ceux de la Basse-Ville. */
-const SIGNS = ["NOUILLES", "LAVOMATIC", "CLÉS 24 H", "BAR", "PRESSING", "MACHINES", "FRITES", "HÔTEL", "CASINO", "PARI", "TABAC", "VIDÉO"] as const;
+const SIGNS = ["BIJOUTERIE", "LAVOMATIC", "CLÉS 24 H", "BAR", "PRESSING", "MACHINES", "FRITES", "HÔTEL", "CASINO", "PARI", "TABAC", "VIDÉO"] as const;
 const COLS = 3;
 const SIGN_W = 512;
 const SIGN_H = 160;

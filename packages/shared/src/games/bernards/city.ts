@@ -20,7 +20,7 @@ export const ZONES = [
 /** Limite nord selon la nuit (0, 1, 2) : les barrages se lèvent un par un. */
 export const LIMITS = [33.2, 61.2, 89] as const;
 export const NORTH = 89;
-export const ZONE_NAMES = ["Le marché de nuit", "La place des Machines", "Le parvis du casino"] as const;
+export const ZONE_NAMES = ["le marché de nuit", "la place", "le casino"] as const;
 export const zoneAt = (y: number): number => (y < 35.5 ? 0 : y < 63.5 ? 1 : 2);
 
 export type ObstacleKind = "boutique" | "etal" | "table" | "bac" | "lampadaire" | "fontaine" | "laverie" | "salle" | "kiosque" | "banc" | "casino" | "caisses";
@@ -52,6 +52,8 @@ export interface Poi {
 }
 
 export interface Lamp {
+  /** Réverbère qui la porte : écrasé, il s'éteint. */
+  post?: number;
   x: number;
   y: number;
   r: number;
@@ -181,6 +183,7 @@ export function makeCity(seed: number): City {
       place(zone, 0.3, 1.6, (x, y) => {
         circle("lampadaire", x, y, 0.2, false, true);
         lamp(x, y, 6.2, zone === 1 ? 0xbfd4ff : 0xffd49a);
+        lamps.at(-1)!.post = obstacles.length - 1;
         if (rng.chance(0.6)) poi("telephone", x + 0.9, y - 0.5, rng.range(0, 6.28), zone);
       });
     for (let i = 0; i < crates; i++) place(zone, 0.9, 1.7, (x, y) => block("caisses", x, y, 0.8, 0.7, true, true));
@@ -221,6 +224,14 @@ export function makeCity(seed: number): City {
   for (const x of [-7, 7]) {
     circle("lampadaire", x, 5.5, 0.2, false, true);
     lamp(x, 5.5, 6, 0xffb23e);
+    lamps.at(-1)!.post = obstacles.length - 1;
+  }
+  // La planque, et les façades des côtés qui débordent sur la rue.
+  lamp(0, 1.5, 6, 0xff8a4a);
+  for (const e of exits) lamp(e.x, e.y, 3, 0xff8a4a);
+  for (let y = 4; y < NORTH; y += 9) {
+    lamp(-HALF_W - 1, y + ((y * 7) % 5), 5.4, [0xff4f7b, 0x36c8ff, 0xffb23e][(y * 3) % 3]!);
+    lamp(HALF_W + 1, y + ((y * 11) % 5), 5.4, [0x5b8cff, 0xffb23e, 0xa46bff][(y * 5) % 3]!);
   }
 
   const grid = new Map<number, Obstacle[]>();
@@ -290,6 +301,19 @@ export function resolve(city: City, p: { x: number; y: number }, r: number, limi
   p.y = y;
   return hit;
 }
+
+/** Éclairage au sol, de 0 (ombre) à 1 (sous une lampe) : ce que l'écran montre est ce que les gardes voient. */
+export function lightAt(city: City, x: number, y: number, broken: Uint8Array): number {
+  let sum = 0;
+  for (const l of city.lamps) {
+    if (l.post !== undefined && broken[l.post]) continue;
+    const d = Math.hypot(x - l.x, y - l.y) / l.r;
+    if (d < 1) sum += (1 - d) * 1.25;
+  }
+  return Math.min(1, sum);
+}
+/** En dessous, on est dans l'ombre. */
+export const SHADE = 0.3;
 
 /** Un segment croise-t-il ce décor ? */
 function crosses(o: Obstacle, ax: number, ay: number, dx: number, dy: number): boolean {

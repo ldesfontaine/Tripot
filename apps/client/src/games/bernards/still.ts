@@ -66,9 +66,9 @@ export function openStill(el: HTMLElement, o: { seed: number; night: number; pla
   return { step, host, stage, net: nets[0]!, still };
 }
 
-/** L'affiche : une rue déserte, un vigile qui doute, et un frigo qui n'a rien à faire là. */
+/** L'affiche : une ruelle la nuit, un vigile qui balaie la rue de sa lampe, et un butin qui file au bord du faisceau. */
 export function posterBernards(el: HTMLElement): void {
-  const st = openStill(el, { seed: 12, night: 1, players: 2, level: 4 });
+  const st = openStill(el, { seed: 12, night: 1, players: 1, level: 5 });
   const w = st.host.world;
   st.step(400, false);
   st.still.on = true;
@@ -76,15 +76,12 @@ export function posterBernards(el: HTMLElement): void {
   w.props.forEach((p) => (p.st = PropSt.Home));
   const o = w.city.obstacles.find((x) => x.k === "boutique" && Math.abs(x.x) < 9)!;
   const [x, y] = [o.x + 0.2, o.y - 6.4];
-  const wear = (slot: number, id: string, px: number, py: number, dir: number): void => {
-    Object.assign(w.props[slot]!, { k: propIndex(id), x: px, y: py, st: PropSt.Worn, dir, guest: -1, on: 0 });
-    Object.assign(w.crabs[slot]!, { x: px, y: py, shell: slot, face: dir, vx: 0, vy: 0, duck: 0, st: 0, boost: 0 });
-  };
-  wear(0, "frigo", x + 0.6, y, -Math.PI / 2 + 0.22);
-  wear(1, "cone", x + 2.75, y + 2.2, -Math.PI / 2 - 0.2);
-  Object.assign(w.humans[0]!, { k: Hk.Vigile, x: x - 1.3, y: y + 2.0, dir: -Math.PI / 2 + 0.75, st: Hs.Doubt, prop: -1, target: 0, t: 0, until: 9e9, gauge: w.crabs.map(() => 0.5) });
-  // Le second n'est qu'un cône, à deux yeux près.
-  w.crabs[1]!.duck = 1;
+  const face = -Math.PI / 2 + 0.78;
+  const loot = { x: x + 0.95, y: y - 0.9 };
+  Object.assign(w.props[0]!, { k: propIndex("dab"), ...loot, st: PropSt.Worn, dir: face, guest: -1, on: 0 });
+  Object.assign(w.crabs[0]!, { ...loot, shell: 0, face, vx: 0, vy: 0, duck: 0, st: 0, boost: 0 });
+  const guard = { x: x - 2.05, y: y + 3.5, dir: -Math.PI / 2 - 0.02 };
+  Object.assign(w.humans[0]!, { k: Hk.Vigile, ...guard, st: Hs.Walk, prop: -1, target: -1, t: 0, until: 9e9, gauge: w.crabs.map(() => 0) });
   for (const x2 of w.city.obstacles) if (x2.soft && x2.k !== "lampadaire" && Math.abs(x2.x - x) < 7 && x2.y < y + 4.5) w.broken[x2.id] = 1;
   // Les règles s'arrêtent là : tout le monde tient la pose.
   const frozen = st.host as unknown as { step: () => boolean; capture: () => void };
@@ -92,7 +89,7 @@ export function posterBernards(el: HTMLElement): void {
     if (++w.tick % 3 === 0) frozen.capture();
     return false;
   };
-  st.stage.cinema = { x: x + 0.35, y: y - 0.2, h: 0.55, dist: 10.4, pitch: 0.3, yaw: -0.08 };
+  st.stage.cinema = { x: x - 0.25, y: y + 0.5, h: 0.95, dist: 11.4, pitch: 0.25, yaw: 0.12, dim: 0.26 };
   for (let i = 0; i < 22; i++) st.step(40);
 }
 

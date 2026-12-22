@@ -21,6 +21,8 @@ function empty(players = 1): World {
   w.broken.fill(1);
   w.grid = walkable(w.city, w.broken);
   w.crabs.forEach((c, i) => Object.assign(c, { x: i * 2, y: 20 }));
+  // En pleine lumière, sauf mention contraire.
+  w.city.lamps = [{ x: 0, y: 20, r: 300, color: 0xffffff }];
   return w;
 }
 function put(w: World, id: string, x: number, y: number): number {
@@ -229,7 +231,7 @@ describe("la coquille", () => {
     expect(heard(w, "crush")).toBe(true);
   });
 
-  it("compte double une fois pour le caprice de Mamie, et cinq familles de plus avec un voisin", () => {
+  it("compte double une fois pour la cible prioritaire, et cinq de plus avec un passager", () => {
     const w = empty();
     const a = put(w, "chaise", 0.8, 4.4);
     w.whim = propIndex("chaise");
@@ -425,6 +427,109 @@ describe("les gens", () => {
     const h = someone(w, Hk.Passant, 0.9, 20, 0);
     playInput(w, 0, press(Key.Power), w.tick - 18);
     expect(h.st).toBe(Hs.Hop);
+  });
+});
+
+describe("un même vol, plusieurs façons", () => {
+  /** Une télé sous un réverbère, un vigile planté devant. Réussi : la sortir de la rue sans être poursuivi. */
+  const heist = (plan: (w: World, tv: number) => void): "réussi" | "repéré" | "raté" => {
+    const w = empty();
+    w.night = 1;
+    w.level = 4;
+    w.city.lamps = [{ x: 0, y: 24, r: 5, color: 0xffffff, post: 0 }];
+    w.broken[0] = 0;
+    const guard = someone(w, Hk.Vigile, 0, 29.5, -Math.PI / 2);
+    guard.look = -Math.PI / 2;
+    const tv = put(w, "tele", 0, 24);
+    Object.assign(w.crabs[0]!, { x: 0.4, y: 22.6 });
+    let spotted = false;
+    const step = w.events.push.bind(w.events);
+    w.events.push = (...e) => ((spotted ||= e.some((x) => x.e === "spotted")), step(...e));
+    plan(w, tv);
+    const c = w.crabs[0]!;
+    return spotted ? "repéré" : c.shell === tv && c.y < 14 ? "réussi" : "raté";
+  };
+  const flee = (w: World, extra = 0, ticks = 900) => {
+    for (let t = 0; t < ticks && w.crabs[0]!.y > 13.5; t++) run(w, 1, go(-Math.PI / 2, extra));
+  };
+  const from = (w: World, id: string, x: number, y: number) => {
+    const n = put(w, id, x, y);
+    Object.assign(w.crabs[0]!, { x: x + 0.2, y, shell: -1 });
+    settle(w);
+    return n;
+  };
+  const back = (w: World) => {
+    run(w, 1, press(Key.Use));
+    run(w, 3);
+    Object.assign(w.crabs[0]!, { x: 0.4, y: 22.6, vx: 0, vy: 0 });
+    settle(w);
+  };
+
+  it("en fonçant sous le nez du vigile, on se fait repérer", () => {
+    expect(heist((w) => (settle(w), flee(w)))).toBe("repéré");
+  });
+
+  it.each<[string, (w: World, tv: number) => void]>([
+    ["en avançant dès qu'il se détourne, immobile sinon", (w) => {
+      settle(w);
+      for (let t = 0; t < 4000 && w.crabs[0]!.y > 13.5; t++) run(w, 1, w.humans.some((h) => h.st !== Hs.Gone && h.gauge[0]! > 0.25) ? press(Key.Duck) : go(-Math.PI / 2, Key.Soft));
+    }],
+    ["en l'attirant ailleurs avec du bruit", (w) => {
+      from(w, "casserole", 10, 25);
+      run(w, 1, press(Key.Power));
+      run(w, 150, press(Key.Duck));
+      back(w);
+      flee(w);
+    }],
+    ["en l'éblouissant", (w) => {
+      from(w, "gyrophare", 0, 24.6);
+      run(w, 1, press(Key.Power));
+      back(w);
+      flee(w);
+    }],
+    ["en le faisant danser", (w) => {
+      from(w, "enceinte", 3.4, 25.5);
+      run(w, 1, press(Key.Power));
+      back(w);
+      flee(w);
+    }],
+    ["avec la télé elle-même, qui l'hypnotise", (w) => {
+      settle(w);
+      run(w, 1, press(Key.Power));
+      flee(w);
+    }],
+    ["derrière un écran de fumée", (w) => {
+      from(w, "grille-pain", 0, 26);
+      run(w, 1, press(Key.Power));
+      back(w);
+      flee(w);
+    }],
+    ["en le pinçant avant de filer", (w) => {
+      Object.assign(w.crabs[0]!, { x: 0, y: 28.6 });
+      run(w, 1, press(Key.Power, Math.PI / 2));
+      Object.assign(w.crabs[0]!, { x: 0.4, y: 22.6, vx: 0, vy: 0 });
+      settle(w);
+      for (let t = 0; t < 130; t++) run(w, 1, go(-Math.PI / 2));
+      flee(w, 0, 200);
+    }],
+  ])("%s", (_name, plan) => {
+    expect(heist(plan)).toBe("réussi");
+  });
+
+  it("l'ombre aide : un passant doute moitié moins vite, et un réverbère écrasé en fait", () => {
+    const doubt = (dark: boolean) => {
+      const w = empty();
+      w.night = 1;
+      w.city.lamps = [{ x: 0, y: 20, r: 8, color: 0, post: 0 }];
+      w.broken[0] = dark ? 1 : 0;
+      put(w, "seau", 0.4, 20);
+      settle(w);
+      const h = someone(w, Hk.Passant, 0, 24, -Math.PI / 2);
+      h.look = -Math.PI / 2;
+      run(w, 24, go(0));
+      return h.gauge[0]!;
+    };
+    expect(doubt(true)).toBeLessThan(doubt(false) * 0.6);
   });
 });
 

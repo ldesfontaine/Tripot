@@ -1,4 +1,4 @@
-/* Les mues : entre deux nuits, chaque crabe en choisit une parmi trois et la garde jusqu'à la fin. */
+/* Les améliorations : entre deux nuits, chaque joueur en choisit une parmi trois et la garde jusqu'à la fin. */
 
 export interface MueDef {
   id: string;
@@ -7,18 +7,18 @@ export interface MueDef {
 }
 
 export const MUES: readonly MueDef[] = [
-  { id: "velours", name: "Pattes de velours", text: "Les regards se remplissent deux fois moins vite." },
-  { id: "haltere", name: "Haltérophile", text: "Tu portes une taille de plus." },
-  { id: "sprint", name: "Mollets d'acier", text: "Tout nu, tu cours un tiers plus vite." },
-  { id: "pince", name: "Grosse pince", text: "Ton pincement porte plus loin et fait sauter deux fois plus longtemps." },
-  { id: "savon", name: "Carapace savonnée", text: "Une fois par nuit, quand on t'attrape, tu leur glisses des mains." },
-  { id: "guide", name: "Guide touristique", text: "Un humain assis ou endormi sur ton objet, ramené avec, compte triple." },
-  { id: "melomane", name: "Doigts de fée", text: "Les pouvoirs des objets se rechargent deux fois plus vite." },
-  { id: "ricochet", name: "Ricochet", text: "Lancé dans le canal, tu ricoches : te voilà de retour deux fois plus vite, et plus près." },
-  { id: "deco", name: "Décoratrice", text: "Chaque objet que tu rapportes loge un tiers de familles en plus." },
-  { id: "ninja", name: "Sang-froid", text: "À l'abri dans ta coquille et hors de vue, on t'oublie aussitôt." },
+  { id: "velours", name: "Pas feutrés", text: "On te repère deux fois moins vite." },
+  { id: "haltere", name: "Force", text: "Tu portes un niveau plus lourd." },
+  { id: "sprint", name: "Vitesse", text: "Sans objet, tu cours un tiers plus vite." },
+  { id: "pince", name: "Pince longue", text: "Tu pinces de plus loin, et l'effet dure deux fois plus longtemps." },
+  { id: "savon", name: "Insaisissable", text: "Une fois par nuit, tu échappes à celui qui t'attrape." },
+  { id: "guide", name: "Ravisseur", text: "Une personne ramenée avec l'objet rapporte trois fois plus." },
+  { id: "melomane", name: "Recharge", text: "Les pouvoirs se rechargent deux fois plus vite." },
+  { id: "ricochet", name: "Retour rapide", text: "Attrapé, tu reviens deux fois plus vite, et plus près." },
+  { id: "deco", name: "Receleur", text: "Chaque objet rapporté vaut un tiers de plus." },
+  { id: "ninja", name: "Fantôme", text: "Caché et hors de vue, on t'oublie aussitôt." },
 ];
 
 export const mueIndex = (id: string): number => MUES.findIndex((m) => m.id === id);
-/** Un crabe porte ses mues dans un masque de bits. */
+/** Un joueur porte ses améliorations dans un masque de bits. */
 export const hasMue = (mask: number, id: string): boolean => (mask & (1 << mueIndex(id))) !== 0;

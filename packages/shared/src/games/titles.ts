@@ -8,5 +8,5 @@ export const GAME_TITLES = {
   monoflop: "MonoFlop",
   "jour-de-paie": "Jour de paie",
   thestick: "TheStick",
-  bernards: "Les Bernards",
+  bernards: "Shell Heist",
 } as const;

@@ -84,6 +84,8 @@ export interface Loot {
   by: number;
   night: number;
   guest: boolean;
+  /** Butin rapporté, tout compris. */
+  gain: number;
 }
 
 interface Grab {
@@ -111,6 +113,7 @@ const MOULT_ALONE = 90 * TICK_RATE;
 const NAP_TICKS = 100;
 /** Après une prise, les regards se calment un moment. */
 export const MERCY_TICKS = 20 * TICK_RATE;
+export const SURFACE_TICKS = 8 * TICK_RATE;
 export const DAWN_TICKS = 25 * TICK_RATE;
 export const MAX_LEVEL = 5;
 /** Familles à loger pour passer au niveau suivant (seul ; plus à plusieurs). */
@@ -136,7 +139,7 @@ export interface World {
   gained: number;
   goal: number;
   results: { gained: number; goal: number }[];
-  /** Le caprice de Mamie : cet objet compte double. */
+  /** La cible prioritaire de la nuit : cet objet compte double. */
   whim: number;
   whimDone: boolean;
   alarm: number;
@@ -273,7 +276,7 @@ export function startNight(w: World, night: number): void {
   w.patrolAt = 0;
   w.patches = [];
   w.grabs = [];
-  w.sight = w.event === "panne" ? 0.68 : w.event === "orage" ? 0.85 : 1;
+  w.sight = w.event === "panne" ? 0.8 : w.event === "orage" ? 0.85 : 1;
   w.vigilance = { distraits: 0.7, normaux: 1, mefiants: 1.35 }[w.settings.crowd] * [0.85, 1.2, 1.35][zone]!;
   w.nextShow = w.tick + 20 * TICK_RATE;
   w.broken.fill(0);
@@ -313,9 +316,9 @@ export function startNight(w: World, night: number): void {
   w.hist.fill(0);
   for (let t = 0; t < HIST; t++) record(w, t);
 
-  // Un objet que l'équipe pourra porter cette nuit, pas le plus évident.
+  // Un objet que l'équipe pourra porter cette nuit. La dernière, un gros : sinon, le doubler n'intéresse personne.
   const reach = [2, 4, 5][zone]!;
-  const wanted = w.props.map((p) => p.k).filter((k) => PROPS[k]!.size === reach || PROPS[k]!.size === reach - 1);
+  const wanted = w.props.map((p) => p.k).filter((k) => PROPS[k]!.size === reach || (zone < 2 && PROPS[k]!.size === reach - 1));
   w.whim = wanted.length ? w.rng.pick(wanted) : w.props[0]!.k;
   w.whimDone = false;
 
@@ -408,6 +411,10 @@ function onCrab(w: World, c: CrabFull, e: CrabEvent): void {
       c.x = p.x;
       c.y = p.y;
       break;
+    case "dive":
+      // On sort d'un égout sans avoir pu regarder autour de soi : quelques secondes pour se repérer.
+      c.mercy = Math.max(c.mercy, SURFACE_TICKS);
+      break;
     case "leave":
       if (!p) return;
       if (p.st === PropSt.Taken) {
@@ -476,7 +483,7 @@ function deliver(w: World, c: CrabFull, n: number): void {
     o.tally.families += Math.floor(gain / crew.length) + (o === c ? gain % crew.length : 0);
     if (o.tally.biggest < 0 || PROPS[p.k]!.size > PROPS[o.tally.biggest]!.size) o.tally.biggest = p.k;
   }
-  w.loot.push({ k: p.k, by: c.slot, night: w.night, guest: guest >= 0 });
+  w.loot.push({ k: p.k, by: c.slot, night: w.night, guest: guest >= 0, gain });
   w.total += gain;
   w.gained += gain;
   while (w.level < MAX_LEVEL && w.total >= levelAt(w.level + 1, w.crabs.length)) {
@@ -852,14 +859,14 @@ export function titlesOf(crabs: readonly { slot: number; tally: Tally }[]): stri
     const best = crabs.filter((c) => !out[c.slot] && score(c.tally) >= min).sort((a, b) => score(b.tally) - score(a.tally))[0];
     if (best && crabs.every((c) => score(c.tally) <= score(best.tally))) out[best.slot] = text(best.tally);
   };
-  award((t) => t.guests, (t) => `${t.guests} humain${t.guests > 1 ? "s" : ""} ramené${t.guests > 1 ? "s" : ""} sans le faire exprès`, 2);
-  award((t) => t.flung, (t) => `${t.flung} vols planés au-dessus du canal`, 4);
-  award((t) => t.tripped, (t) => `${t.tripped} humains par terre`, 3);
-  award((t) => t.pinched, (t) => `${t.pinched} chevilles pincées`, 3);
-  award((t) => t.carried, (t) => `Rangé ${t.carried} fois à sa place`, 2);
-  award((t) => t.families, (t) => `${t.families} familles relogées`);
-  award((t) => t.metres, (t) => `${Math.round(t.metres)} mètres parcourus en crabe`, 300);
-  crabs.forEach((c) => (out[c.slot] ||= `${c.tally.objects} objet${c.tally.objects > 1 ? "s" : ""} rapporté${c.tally.objects > 1 ? "s" : ""}`));
+  award((t) => t.guests, (t) => `${t.guests} passagers ramenés`, 2);
+  award((t) => t.flung, (t) => `Attrapé ${t.flung} fois`, 4);
+  award((t) => t.tripped, (t) => `${t.tripped} personnes mises à terre`, 3);
+  award((t) => t.pinched, (t) => `${t.pinched} personnes pincées`, 3);
+  award((t) => t.carried, (t) => `Déplacé ${t.carried} fois avec son objet`, 2);
+  award((t) => t.families, (t) => `Plus gros butin : ${t.families}`);
+  award((t) => t.metres, (t) => `${Math.round(t.metres)} mètres parcourus`, 300);
+  crabs.forEach((c) => (out[c.slot] ||= `${c.tally.objects} objet${c.tally.objects > 1 ? "s" : ""} volé${c.tally.objects > 1 ? "s" : ""}`));
   return out;
 }
 

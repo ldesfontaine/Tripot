@@ -305,7 +305,7 @@ export class Effects {
       const mine = h.who === mySlot || h.who < 0;
       const g = hot ? 1 : h.gauge;
       tint.setHex(hot ? 0xff3b3b : g > 0.02 ? 0xffab2e : h.k === Hk.Vigile ? 0xfff0b0 : 0xcfd6ff);
-      const alpha = (hot ? 0.34 : g > 0.02 ? 0.16 + g * 0.22 : h.k === Hk.Vigile ? 0.2 : 0.085) * (mine ? 1 : 0.7);
+      const alpha = (hot ? 0.36 : g > 0.02 ? 0.2 + g * 0.22 : h.k === Hk.Vigile ? 0.26 : 0.13) * (mine ? 1 : 0.7);
       const half = Math.min(Math.PI, k.half);
       let px = 0;
       let py = 0;
@@ -318,9 +318,9 @@ export class Effects {
           this.conePos.setXYZ(v, h.x, 0.05, -h.y);
           this.conePos.setXYZ(v + 1, px, 0.05, -py);
           this.conePos.setXYZ(v + 2, x, 0.05, -y);
-          this.coneColor.setXYZW(v, tint.r, tint.g, tint.b, alpha * 1.5);
-          this.coneColor.setXYZW(v + 1, tint.r, tint.g, tint.b, alpha * 0.35);
-          this.coneColor.setXYZW(v + 2, tint.r, tint.g, tint.b, alpha * 0.35);
+          this.coneColor.setXYZW(v, tint.r, tint.g, tint.b, alpha * 1.25);
+          this.coneColor.setXYZW(v + 1, tint.r, tint.g, tint.b, alpha * 0.62);
+          this.coneColor.setXYZW(v + 2, tint.r, tint.g, tint.b, alpha * 0.62);
           v += 3;
         }
         px = x;

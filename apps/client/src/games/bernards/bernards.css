@@ -1,4 +1,4 @@
-/* Les Bernards : la rue occupe tout. L'interface est du texte posé sur la nuit, sans cadres. */
+/* Shell Heist : la rue occupe tout. L'interface est du texte posé sur la nuit, sans cadres. */
 .bern { position: relative; width: 100%; height: calc(100vh - var(--bar)); min-height: 560px; overflow: hidden; color: #fff6e6; user-select: none; cursor: crosshair; }
 .bern-stage { position: absolute; inset: 0; }
 .bern-stage canvas { display: block; }
@@ -26,6 +26,16 @@
 .bern-clock strong { font-family: var(--font-display); font-weight: 800; font-size: var(--t-xl); line-height: 1; font-variant-numeric: tabular-nums; }
 .bern-clock strong.late { color: #ffb27a; animation: bern-beat 1s infinite var(--ease); }
 .bern-clock p { font-size: var(--t-xs); color: #d8cbe0; }
+.bern-clock .watch { display: flex; justify-content: center; gap: var(--s4); margin-top: var(--s1); font-size: var(--t-s); font-weight: 700; white-space: nowrap; }
+.bern-clock .watch[hidden] { display: none; }
+.bern-clock .shade { min-width: 6.6em; text-align: right; color: #ffd98a; }
+.bern-clock .shade.dark { color: #9db4ff; }
+.bern-clock .alert { display: flex; align-items: center; gap: 4px; min-width: 6.6em; }
+.bern-clock .alert i { width: 7px; height: 13px; border-radius: 2px; background: rgb(255 246 230 / 0.24); }
+.bern-clock .alert i:first-of-type { margin-left: 4px; }
+.bern-clock .alert:is([data-level="1"], [data-level="2"], [data-level="3"]) i:nth-of-type(1), .bern-clock .alert:is([data-level="2"], [data-level="3"]) i:nth-of-type(2) { background: #ffab2e; }
+.bern-clock .alert[data-level="3"] i { background: #ff4a3d; }
+.bern-clock .alert[data-level="3"] { color: #ff8a7a; }
 @keyframes bern-beat { 0% { transform: scale(1.16); } 60% { transform: scale(1); } }
 
 .bern-whim { position: absolute; right: var(--s5); top: var(--s3); display: flex; align-items: center; gap: var(--s2); text-align: right; font-size: var(--t-xs); pointer-events: none; }
@@ -40,7 +50,7 @@
 .bern-crew li { display: flex; align-items: center; gap: var(--s2); }
 .bern-crew .what { color: #d8cbe0; font-size: var(--t-xs); }
 
-.bern-tip { position: absolute; left: 50%; top: 122px; translate: -50% 0; width: max-content; max-width: min(640px, calc(100% - 720px)); text-align: center; font-family: var(--font-display); font-weight: 700; font-size: 1.55rem; line-height: 1.2; text-shadow: 0 2px 0 #1b1026, 0 0 18px rgb(20 8 30 / 0.9); pointer-events: none; animation: rise 0.35s var(--ease); }
+.bern-tip { position: absolute; left: 50%; top: 132px; translate: -50% 0; width: max-content; max-width: min(640px, calc(100% - 720px)); text-align: center; font-family: var(--font-display); font-weight: 700; font-size: 1.55rem; line-height: 1.2; text-shadow: 0 2px 0 #1b1026, 0 0 18px rgb(20 8 30 / 0.9); pointer-events: none; animation: rise 0.35s var(--ease); }
 .bern-tip.warn { color: #ffcf6b; }
 .bern-tip.hot { color: #ff8a7a; }
 .bern .keys { white-space: nowrap; }
@@ -66,14 +76,12 @@
 .bern-gain.go { animation: bern-gain 1.9s var(--ease); }
 @keyframes bern-gain { 0% { opacity: 0; margin-top: 12px; } 12% { opacity: 1; } 70% { opacity: 1; } 100% { opacity: 0; margin-top: -74px; } }
 
-/* Entre deux nuits : la mue. Trois cartes, un choix. */
+/* Entre deux nuits : une amélioration. Trois cartes, un choix. */
 .bern-moult { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--s4); background: radial-gradient(ellipse at center, rgb(24 10 32 / 0.35), rgb(24 10 32 / 0.86)); text-align: center; animation: fade 0.5s var(--ease); cursor: default; }
 .bern-moult h1 { font-size: 3rem; font-weight: 800; }
 .bern-moult > p { font-size: var(--t-m); color: #ecdfee; }
 .bern-cards { display: flex; gap: var(--s5); margin: var(--s4) 0; }
 .bern-card { width: 236px; min-height: 176px; padding: var(--s5); border: 0; border-radius: var(--r-float); background: var(--paper); color: var(--paper-ink); text-align: left; cursor: pointer; display: flex; flex-direction: column; gap: var(--s2); transition: transform 0.25s var(--ease), opacity 0.25s var(--ease); box-shadow: 0 18px 40px rgb(10 4 12 / 0.55); }
-.bern-card:nth-child(1) { rotate: -2deg; }
-.bern-card:nth-child(3) { rotate: 2deg; }
 .bern-card:hover:not(:disabled) { transform: translateY(-10px); }
 .bern-card strong { font-family: var(--font-display); font-weight: 800; font-size: var(--t-l); line-height: 1.05; }
 .bern-card span { font-size: var(--t-s); color: var(--paper-soft); }
@@ -81,7 +89,7 @@
 .bern-card:disabled { cursor: default; opacity: 0.35; }
 .bern-card.picked { opacity: 1; transform: translateY(-10px); outline: 4px solid var(--orange); }
 
-/* Fin : le bilan à gauche, le village reste visible derrière. */
+/* Fin : le bilan à gauche, la planque reste visible derrière. */
 .bern .podium { position: absolute; inset: 0; display: flex; align-items: stretch; background: linear-gradient(90deg, rgb(24 12 32 / 0.95) 0, rgb(24 12 32 / 0.86) 470px, rgb(24 12 32 / 0) 760px); animation: fade 0.8s var(--ease); cursor: default; }
 .bern-end { width: 500px; padding: var(--s6) var(--s6) 76px; display: flex; flex-direction: column; gap: var(--s4); overflow-y: auto; scrollbar-width: thin; }
 .bern-end h1 { font-size: 2.75rem; font-weight: 800; }
@@ -93,8 +101,8 @@
 .bern-end .album canvas { width: 100%; }
 .bern-end .album li { position: relative; opacity: 0.2; filter: brightness(0) invert(0.75); }
 .bern-end .album li.got { opacity: 1; filter: none; }
-.bern-end .album li.new::after { content: "neuf"; position: absolute; right: 0; bottom: 0; font-size: 0.66rem; font-weight: 700; color: #22142a; background: #ffd23e; border-radius: 4px; padding: 0 4px; }
+.bern-end .album li.new::after { content: "nouveau"; position: absolute; right: 0; bottom: 0; font-size: 0.66rem; font-weight: 700; color: #22142a; background: #ffd23e; border-radius: 4px; padding: 0 4px; }
 
 .bern-how { margin: 0; padding-left: 1.1em; display: flex; flex-direction: column; gap: var(--s1); font-size: var(--t-s); color: var(--text-soft); }
-@media (max-width: 1240px) { .bern-score { width: 250px; } .bern-tip { max-width: calc(100% - 580px); } }
-@media (max-height: 760px) { .bern-end h1 { font-size: 2.1rem; } .bern-end .big { font-size: 4rem; } .bern-tip { top: 108px; font-size: 1.3rem; } .bern-end { padding: var(--s5) var(--s6) 76px; } }
+@media (max-width: 1240px) { .bern-score { width: 250px; } .bern-tip { max-width: calc(100% - 600px); font-size: 1.35rem; } }
+@media (max-height: 760px) { .bern-end h1 { font-size: 2.1rem; } .bern-end .big { font-size: 4rem; } .bern-tip { top: 122px; font-size: 1.3rem; } .bern-end { padding: var(--s5) var(--s6) 76px; } }

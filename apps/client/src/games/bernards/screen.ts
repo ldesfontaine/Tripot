@@ -16,9 +16,11 @@ import {
   Robot,
   Rng,
   TICK_MS,
+  SHADE,
   ZONE_NAMES,
   capacity,
   carrySpeed,
+  GUEST_FAMILIES,
   familiesFor,
   cooldownOf,
   crowdFactor,
@@ -41,7 +43,7 @@ import { Sneak, hear, say } from "./sounds.js";
 import type { Stage } from "./stage.js";
 
 /*
- * L'écran des Bernards : touches, boucle de gestes à pas fixe, interface. Les règles se découvrent en
+ * L'écran du casse : touches, boucle de gestes à pas fixe, interface. Les règles se découvrent en
  * jouant : une phrase à la fois, au moment où elle sert, et plus jamais ensuite.
  */
 
@@ -51,15 +53,18 @@ const BEST = "tripot.bernards.record";
 const WHO = ["Un passant", "Une personne chic", "L'agent d'entretien", "Un fêtard", "Un livreur", "Un vigile", "Le chien", "Un passant"] as const;
 const EVENT_TEXT: Record<Scene["event"], string> = {
   calme: "",
-  orage: "Orage : quand ça gronde, l'éclair arrive et tout se voit.",
-  panne: "Panne de courant : on y voit moins, eux aussi.",
-  braderie: "Grande braderie : il y a des objets partout.",
-  fete: "Fête de quartier : quand la musique part, tout le monde danse.",
+  orage: "Orage : pendant un éclair, on te voit de loin.",
+  panne: "Coupure de courant : plus d'ombre, moins de lampes.",
+  braderie: "Jour de livraison : plus d'objets à voler.",
+  fete: "Concert : pendant la musique, personne ne surveille.",
 };
 
-/** Au-delà de l'objectif : de quoi viser quand on maîtrise. */
-const MEDALS = [["bronze", 1], ["argent", 1.8], ["or", 2.8]] as const;
-const medalOf = (r: { gained: number; goal: number }): string | null => [...MEDALS].reverse().find(([, k]) => r.gained >= Math.round(r.goal * k))?.[0] ?? null;
+/** Une étoile à l'objectif, puis deux paliers à viser quand on maîtrise. */
+const STARS = [1, 1.8, 2.8] as const;
+const starsOf = (r: { gained: number; goal: number }): number => STARS.filter((k) => r.gained >= Math.round(r.goal * k)).length;
+const stars = (n: number): string => `${n} étoile${n > 1 ? "s" : ""}`;
+/** Alerte générale : trois crans. Au troisième, un vigile de plus arrive. */
+const ALERT = [12, 34, 55] as const;
 
 const read = <T>(key: string, fallback: T): T => {
   try {
@@ -101,6 +106,9 @@ export class BernardsScreen implements GameScreen {
   private readonly nightText = h("p");
   private readonly clock = h("strong");
   private readonly clockText = h("p");
+  /** Suis-je dans l'ombre, et la ville est-elle en alerte : les deux jauges du métier. */
+  private readonly shade = h("span", { class: "shade" });
+  private readonly alert = h("span", { class: "alert" }, "Alerte", h("i"), h("i"), h("i"));
   private readonly whim = h("div", { class: "bern-whim" });
   private readonly whimWay = h("span", { class: "bern-whim-way" }, h("i"), h("span"));
   private readonly crew = h("ul", { class: "bern-crew" });
@@ -112,7 +120,7 @@ export class BernardsScreen implements GameScreen {
   private readonly gains = Array.from({ length: 5 }, () => h("div", { class: "bern-gain" }));
   /** Ceux qui me regardent sans que je les voie : signalés au bord de l'écran. */
   private readonly eyes = Array.from({ length: 4 }, () => h("div", { class: "bern-eye", attrs: { hidden: true } }));
-  /** Le flair : les meilleures prises du moment, quelques secondes. */
+  /** Le repérage : les meilleures prises du moment, quelques secondes. */
   private readonly sniffs = Array.from({ length: 3 }, () => h("div", { class: "bern-way sniff", attrs: { hidden: true } }, h("i"), h("span")));
   private sniffUntil = 0;
   private sniffed = false;
@@ -148,6 +156,7 @@ export class BernardsScreen implements GameScreen {
   private stepAt = 0;
   private wasDuck = 0;
   private lastDoubt = 0;
+  private dark = false;
   private hudKey = "";
   private shownTotal = -1;
   private album: Set<string> | null = null;
@@ -162,7 +171,7 @@ export class BernardsScreen implements GameScreen {
       "div",
       {},
       h("div", { class: "bern-score" }, h("div", { class: "now" }, this.total, this.ofGoal), this.nightText, h("div", { class: "grow" }, this.growBar), this.growText),
-      h("div", { class: "bern-clock" }, this.clock, this.clockText),
+      h("div", { class: "bern-clock" }, this.clock, this.clockText, h("p", { class: "watch" }, this.shade, this.alert)),
       this.whim,
       this.crew,
       this.tip,
@@ -177,7 +186,7 @@ export class BernardsScreen implements GameScreen {
       deps.client.onGame((v) => this.onView(v as BernardsView)),
       deps.client.onBinary((data) => this.net?.onSnapshot(data, performance.now())),
     );
-    this.keys.onPad = (name) => deps.toast(`Manette reconnue : ${name}. Bouton du bas pour s'installer, celui de droite pour se cacher.`);
+    this.keys.onPad = (name) => deps.toast(`Manette reconnue : ${name}. Bouton du bas pour voler, celui de droite pour se cacher.`);
     this.keys.onMenu = () => (this.closeMenu ? this.closeMenu() : this.openMenu());
     window.addEventListener("keydown", this.onKey);
     window.addEventListener("keyup", this.onKey);
@@ -210,7 +219,7 @@ export class BernardsScreen implements GameScreen {
     this.stage?.setLoot(v.loot, performance.now());
     if (before && v.loot.length > before.loot.length) {
       const l = v.loot.at(-1)!;
-      if (l.by !== this.slot) this.gain(v, l.k, l.guest);
+      if (l.by !== this.slot) this.gain(l.k, l.gain, l.guest);
     }
     this.renderMoult();
     this.renderEnd();
@@ -336,6 +345,12 @@ export class BernardsScreen implements GameScreen {
     if (FAST && now - this.last < 200) return;
     const dt = Math.min(250, now - this.last);
     this.last = now;
+    // En pause, les messages ne vieillissent pas : on les retrouve en reprenant.
+    if (this.deps.client.state.room?.paused) {
+      if (this.tipUntil) this.tipUntil += dt;
+      this.lostUntil += dt;
+      this.sniffUntil += dt;
+    }
     const pad = this.keys.pad();
     // Manette, entre deux nuits : les trois boutons du bas choisissent les trois cartes.
     if (!this.moult.hidden && !this.choice) for (const [a, n] of [["power", 1], ["use", 2], ["duck", 3]] as const) if (pad.held.has(a)) this.pick(n);
@@ -367,15 +382,15 @@ export class BernardsScreen implements GameScreen {
         break;
       case "toobig":
         say.tooBig();
-        this.tell("gros", s.crabs.length > 1 && PROPS[k]!.size <= capacity(s.crabs[this.slot]!, s.level, 1) + 1 ? `Trop lourd seul : à deux, ça passe. Appelle avec [signal], puis gardez [use] tous les deux.` : `Trop lourd : ${PROPS[k]!.the}. ${this.growth(s)}`, 3200);
+        this.tell("gros", s.crabs.length > 1 && PROPS[k]!.size <= capacity(s.crabs[this.slot]!, s.level, 1) + 1 ? `Trop lourd seul, possible à deux. Appelle avec [signal], puis gardez [use] tous les deux.` : `Trop lourd : ${PROPS[k]!.the}. ${this.growth(s)}`, 3200);
         break;
       case "home": {
         const guest = (s.props[e.n]?.guest ?? -1) >= 0;
         say.home(FAMILIES[PROPS[k]!.size]!);
-        if (this.view) this.gain(this.view, k, guest);
         this.learn("retour");
         const n = familiesFor(s, k, guest, this.net?.local?.mues ?? 0);
-        this.tell(`livre${this.view?.loot.length ?? 0}`, `${PROPS[k]!.name} : ${n} famille${n > 1 ? "s" : ""} au sec${guest ? ", et un voisin de plus" : ""}.`, 2600);
+        this.gain(k, n, guest);
+        this.tell(`livre${this.view?.loot.length ?? 0}`, `${PROPS[k]!.name} : +${n}${guest ? `, dont ${this.rider()} pour le passager` : ""}.`, 2600);
         break;
       }
       case "power":
@@ -416,32 +431,37 @@ export class BernardsScreen implements GameScreen {
     }
     if (e.e !== "splash") hear(e, near);
     const mine = e.n === this.slot;
-    if (e.e === "caught" && mine) this.tell("pris", `${WHO[s.humans[e.h]?.k ?? 0]} t'a attrapé${this.lost ? ` : ${this.lost[0]!.toLowerCase()}${this.lost.slice(1)} t'échappe` : ""} !`, 9000, "hot");
+    if (e.e === "caught" && mine) this.tell("pris", `${WHO[s.humans[e.h]?.k ?? 0]} t'a attrapé${this.lost ? ` : ${this.lost[0]!.toLowerCase()}${this.lost.slice(1)} est perdu${this.lostFem ? "e" : ""}` : ""}.`, 9000, "hot");
     else if (e.e === "splash" && e.h === this.slot) {
       if (this.lost) this.lostUntil = now + 12_000;
-      this.tell("retour-eau", this.lost ? `Plouf. ${this.lost} est resté${this.lostFem ? "e" : ""} en ville.` : "Plouf. Et on repart.", 5000);
+      this.tell("retour-eau", this.lost ? `Retour au canal. ${this.lost} est resté${this.lostFem ? "e" : ""} sur place.` : "Retour au canal.", 5000);
     }
-    else if (e.e === "miss" && mine) this.tell("rate", "Raté.", 1100);
-    else if (e.e === "slippery" && mine) this.tell("savon", "Ça glisse !", 1500);
+    else if (e.e === "miss" && mine) this.tell("rate", "Esquivé.", 1100);
+    else if (e.e === "slippery" && mine) this.tell("savon", "Échappé.", 1500);
     else if (e.e === "grow") {
       say.grow();
       const can = [...new Set(s.props.filter((p) => p.st === PropSt.Rest && PROPS[p.k]!.size === s.level + 1).map((p) => PROPS[p.k]!.the))].slice(0, 2);
       const solo = s.crabs.length === 1;
-      this.tell("grandir", `${solo ? "Tu grandis" : "Vous grandissez"} ! ${solo ? "Tu peux" : "Vous pouvez"} porter ${can.length ? can.join(" ou ") : ["", "", "une télé", "un frigo", "un piano", "une voiture"][s.level]}.`, 5000);
-    } else if (e.e === "patrol") this.tell("patrouille", "Trop de bruit : un vigile de plus.", 2600);
+      this.tell("grandir", `Niveau ${s.level}. ${solo ? "Tu peux" : "Vous pouvez"} voler ${can.length ? can.join(" ou ") : ["", "", "une télé", "un frigo", "un piano", "une voiture"][s.level]}.`, 5000);
+    } else if (e.e === "patrol") this.tell("patrouille", "Alerte : un vigile de plus arrive.", 2600);
     else if (e.e === "dawn") {
       say.dawn();
-      this.dawnLost = this.lost ? `${this.lost} est resté${this.lostFem ? "e" : ""} dehors. ` : "";
+      this.dawnLost = this.lost ? `${this.lost} est perdu${this.lostFem ? "e" : ""}. ` : "";
       this.renderMoult();
     }
   }
 
   // --- Interface ----------------------------------------------------------------------------------------------
 
-  /** Ce que rapporte cet objet, tout compris : caprice, voisin, mue. */
+  /** Ce que rapporte cet objet, tout compris : cible prioritaire, améliorations. */
   private worth(s: Scene, i: number): number {
     const p = s.props[i]!;
     return familiesFor(s, p.k, false, this.net?.local?.mues ?? 0);
+  }
+
+  /** Ce qu'une personne ramenée avec l'objet ajoute. */
+  private rider(): number {
+    return GUEST_FAMILIES * (hasMue(this.net?.local?.mues ?? 0, "guide") ? 3 : 1);
   }
 
   /** Secondes pour rentrer d'ici avec un objet, à vue de nez. */
@@ -451,10 +471,10 @@ export class BernardsScreen implements GameScreen {
 
   private growth(s: Scene): string {
     const n = levelAt(s.level + 1, s.crabs.length);
-    return Number.isFinite(n) ? ((k) => `Encore ${k} famille${k > 1 ? "s" : ""}, et ${s.crabs.length > 1 ? "vous portez" : "tu portes"} plus gros.`)(Math.max(1, n - s.total)) : "";
+    return Number.isFinite(n) ? `Niveau ${s.level}, suivant dans ${Math.max(1, n - s.total)}` : "";
   }
 
-  /** Dernière coquille portée, pour dire ce qu'on a perdu. */
+  /** Dernier objet porté, pour dire ce qu'on a perdu. */
   private lost = "";
   private dawnLost = "";
   private lostFem = false;
@@ -479,10 +499,10 @@ export class BernardsScreen implements GameScreen {
 
   private tellNight(): void {
     const v = this.view!;
-    const place = v.night < 3 ? ZONE_NAMES[v.night]! : "Toute la ville";
+    const place = v.night < 3 ? `Nouveau quartier : ${ZONE_NAMES[v.night]!}` : "Dernière nuit : toute la ville est ouverte";
     window.setTimeout(() => {
       const event = this.latest ? EVENT_TEXT[this.latest.event] : "";
-      if (!this.destroyed) this.tell(`nuit${v.night}`, `${place} s'ouvre. ${event}`, 5200);
+      if (!this.destroyed) this.tell(`nuit${v.night}`, `${place}. ${event}`, 5200);
     }, 700);
   }
 
@@ -500,7 +520,7 @@ export class BernardsScreen implements GameScreen {
       const from = levelAt(s.level, s.crabs.length);
       const to = levelAt(s.level + 1, s.crabs.length);
       this.growBar.style.transform = `scaleX(${Number.isFinite(to) ? Math.min(1, (s.total - from) / (to - from)) : 1})`;
-      this.growText.textContent = this.growth(s) || (s.crabs.length === 1 ? "Tu portes tout, voitures comprises." : "Vous portez tout, voitures comprises.");
+      this.growText.textContent = this.growth(s) || `Niveau ${s.level}, le maximum`;
     }
     // En pause, l'horloge du serveur ne bouge plus : la nôtre non plus.
     const clock = this.deps.client.state.room?.paused ? net.lastTick : net.serverTick(performance.now());
@@ -509,17 +529,31 @@ export class BernardsScreen implements GameScreen {
     if (key !== this.hudKey) {
       this.hudKey = key;
       const done = s.gained >= s.goal;
-      const next = MEDALS.find(([, k]) => s.gained < Math.round(s.goal * k));
+      const got = starsOf(s);
       this.total.textContent = s.gained.toLocaleString("fr-FR");
-      this.ofGoal.textContent = next ? `sur ${Math.round(s.goal * next[1])}${done ? ` pour la médaille d'${next[0]}` : ""}` : "médaille d'or !";
+      this.ofGoal.textContent = got < 3 ? `sur ${Math.round(s.goal * STARS[got]!)}${got ? ` pour ${stars(got + 1)}` : ""}` : stars(3);
       this.ofGoal.classList.toggle("done", done);
-      this.nightText.textContent = `familles relogées, nuit ${s.night + 1} sur ${this.view!.nights}${done ? " : réussie" : ""}`;
+      this.nightText.textContent = `${done ? "objectif atteint" : "butin"}, nuit ${s.night + 1} sur ${this.view!.nights}`;
       this.clock.textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
       this.clock.classList.toggle("late", night && left * 60 <= DAWN_TICKS);
-      this.clockText.textContent = night ? (left * 60 <= DAWN_TICKS ? "le jour se lève, rentrez !" : "avant l'aube") : "avant la nuit";
+      this.clockText.textContent = night ? (left * 60 <= DAWN_TICKS ? "dernière minute, rentre à la planque" : "avant l'aube") : "avant la nuit";
       this.renderWhim(s);
       const n = this.moult.querySelector(".count");
-      if (n) n.textContent = `La nuit tombe dans ${left} s.`;
+      if (n) n.textContent = `Nuit suivante dans ${left} s.`;
+    }
+
+    // L'ombre a deux seuils : sans cela, le mot clignoterait au bord d'une flaque de lumière.
+    const light = night ? net.light() : 0;
+    this.dark = this.dark ? light < SHADE + 0.06 : light < SHADE;
+    this.stage!.lit = light;
+    const level = night ? ALERT.filter((k) => s.alarm >= k).length : 0;
+    const watch = `${night && !!me}|${this.dark}|${level}`;
+    if (this.shade.dataset.key !== watch) {
+      this.shade.dataset.key = watch;
+      this.shade.parentElement!.hidden = !night || !me;
+      this.shade.textContent = this.dark ? "Dans l'ombre" : "Éclairé";
+      this.shade.classList.toggle("dark", this.dark);
+      this.alert.dataset.level = String(level);
     }
 
     // Danger : ce que les autres pensent de moi.
@@ -577,38 +611,40 @@ export class BernardsScreen implements GameScreen {
     if (this.hidFor > 50) this.learn("cacher");
     if (me.st === CrabSt.Carried) {
       const by = s.humans.find((x) => x.st === Hs.Carry && x.prop === me.shell);
-      return say_("emporte", `${WHO[by?.k ?? 0]} t'emporte ! [use] pour sauter.`, "warn");
+      return say_("emporte", `${WHO[by?.k ?? 0]} t'emporte. Sors avec [use].`, "warn");
     }
     if (chased && me.shell >= 0 && !this.learned.has("fuir")) {
       if (chaser > 13) this.learn("fuir");
       const verb = POWERS[PROPS[s.props[me.shell]!.k]!.power].verb;
-      return say_("fuir", me.cd === 0 && verb ? `Il t'a reconnu ! [power] : ${verb}. Ou lâche tout avec [use].` : "Il t'a reconnu ! Sors de sa vue, ou lâche tout avec [use].", "hot");
+      return say_("fuir", me.cd === 0 && verb ? `Repéré ! [power] : ${verb}. Ou lâche l'objet avec [use].` : "Repéré ! Sors de sa vue, ou lâche l'objet avec [use].", "hot");
     }
-    if (doubt > 0.18 && me.shell >= 0 && !me.duck && !this.learned.has("cacher")) return say_("cacher", "On te regarde : cache-toi ! Garde [duck].", "warn");
+    if (doubt > 0.18 && me.shell >= 0 && !me.duck && !this.learned.has("cacher")) return say_("cacher", "On te regarde. Cache-toi : garde [duck].", "warn");
     if (me.duck && me.shell >= 0 && this.hidFor > 0 && this.hidFor < 400 && !this.learned.has("immobile")) {
       if (this.hidFor > 120) this.learn("immobile");
-      return say_("immobile", "Immobile, tu n'es qu'un objet. Attends qu'il se détourne.", "warn");
+      return say_("immobile", "Immobile, tu passes pour un objet. Attends qu'il se détourne.", "warn");
     }
     if (doubt > 0.1 && me.shell >= 0 && !me.duck && this.learned.has("immobile") && !this.learned.has("doux")) {
       if (Math.hypot(me.vx, me.vy) < 2.4) this.learn("doux");
-      return say_("doux", "Garde [soft] pour marcher doucement : on te remarque bien moins.", "warn");
+      return say_("doux", "Garde [soft] : tu marches sans bruit et on te remarque moins.", "warn");
     }
-    if (chased && me.shell < 0 && chaser < 3.2) return say_("pince", "Pince-le ! [power]", "hot");
-    if (s.gained >= s.goal && me.shell < 0 && Math.hypot(me.x - NEST.x, me.y - NEST.y) < NEST.r && s.phaseEnd - s.tick > 1200) return say_(`dormir${s.night}`, "Nuit réussie. Repars pour une médaille, ou garde [duck] pour finir la nuit.");
-    if (s.night > 0 && me.shell < 0 && !this.learned.has("egout") && Math.hypot(me.x - NEST.x, me.y - NEST.y) < NEST.r) return say_("egout", "[use] ici : l'égout te mène droit au nouveau quartier.");
-    if (me.shell < 0 && !this.learned.has("objet")) return say_("objet", "Tu n'as plus de coquille. Va sur un objet [move] et garde [use].");
-    if (me.shell >= 0 && !this.learned.has("retour")) return say_("retour", "Parfait. Rapporte ça à l'égout.");
-    if (me.shell >= 0 && me.cd === 0 && !this.learned.has("pouvoir") && this.learned.has("retour")) return say_("pouvoir", `Chaque objet a son pouvoir. ${PROPS[s.props[me.shell]!.k]!.name}, [power] : ${POWERS[PROPS[s.props[me.shell]!.k]!.power].name}.`);
+    if (chased && me.shell < 0 && chaser < 3.2) return say_("pince", "[power] : pince-le pour le faire tomber.", "hot");
+    if (s.gained >= s.goal && me.shell < 0 && Math.hypot(me.x - NEST.x, me.y - NEST.y) < NEST.r && s.phaseEnd - s.tick > 1200) return say_(`dormir${s.night}`, "Objectif atteint. Repars pour une étoile de plus, ou garde [duck] pour finir la nuit.");
+    if (s.night > 0 && me.shell < 0 && !this.learned.has("egout") && Math.hypot(me.x - NEST.x, me.y - NEST.y) < NEST.r) return say_("egout", "[use] ici : l'égout mène au nouveau quartier. Aller simple, le retour se fait par les rues.");
+    if (me.shell < 0 && !this.learned.has("objet")) return say_("objet", "Vole un objet : va dessus [move] et garde [use].");
+    if (me.shell >= 0 && !this.learned.has("retour")) return say_("retour", "Rapporte-le à la planque, sans te faire repérer.");
+    if (me.shell >= 0 && this.learned.has("retour") && !this.learned.has("ombre") && !this.dark) return say_("ombre", "Reste loin des lampes : dans l'ombre, on te voit deux fois moins.");
+    if (me.shell >= 0 && this.dark && (this.shown.ombre?.n ?? 0) > 0) this.learn("ombre");
+    if (me.shell >= 0 && me.cd === 0 && !this.learned.has("pouvoir") && this.learned.has("retour")) return say_("pouvoir", `Chaque objet a un pouvoir. ${PROPS[s.props[me.shell]!.k]!.name}, [power] : ${POWERS[PROPS[s.props[me.shell]!.k]!.power].name}.`);
     if (s.crabs.length > 1 && !this.learned.has("porter")) {
       const mine = me.shell;
       if (mine >= 0 && s.crabs.some((c) => c.slot !== this.slot && c.shell === mine)) {
         this.learn("porter");
-        return this.tell("porter2", "À deux dessous ! Tirez dans le même sens, ça va bien plus vite.", 5000);
+        return this.tell("porter2", "Vous portez à deux. Allez dans le même sens : c'est plus rapide.", 5000);
       }
-      if (mine < 0 && s.crabs.some((c) => c.slot !== this.slot && c.shell >= 0 && PROPS[s.props[c.shell]!.k]!.size >= 3 && Math.hypot(c.x - me.x, c.y - me.y) < 6)) return say_("porter", "Colle-toi à lui et appuie sur [use] : à deux, on porte plus lourd et plus vite.");
+      if (mine < 0 && s.crabs.some((c) => c.slot !== this.slot && c.shell >= 0 && PROPS[s.props[c.shell]!.k]!.size >= 3 && Math.hypot(c.x - me.x, c.y - me.y) < 6)) return say_("porter", "Va contre l'objet et appuie sur [use] : à deux, on porte plus lourd et plus vite.");
     }
-    if (me.shell < 0 && this.learned.has("retour") && !this.learned.has("flair")) return say_("flair", "[signal] : flaire les meilleures prises du quartier.");
-    if (me.shell < 0 && this.learned.has("flair") && !this.learned.has("pincer") && s.humans.some((x) => x.st < Hs.Down && x.k !== Hk.Chien && Math.hypot(x.x - me.x, x.y - me.y) < 2.6)) return say_("pincer", "Pince-lui la cheville [power] : il saute sur un pied et lâche tout.");
+    if (me.shell < 0 && this.learned.has("retour") && !this.learned.has("flair")) return say_("flair", "[signal] : repère les objets les plus rentables.");
+    if (me.shell < 0 && this.learned.has("flair") && !this.learned.has("pincer") && s.humans.some((x) => x.st < Hs.Down && x.k !== Hk.Chien && Math.hypot(x.x - me.x, x.y - me.y) < 2.6)) return say_("pincer", "[power] : pince-le pour le faire tomber.");
     say_("", "");
   }
 
@@ -624,18 +660,18 @@ export class BernardsScreen implements GameScreen {
     const carrier = near ? s.crabs.find((c) => c.slot !== this.slot && c.shell === reach.i) : undefined;
     const mate = near && !carrier && near.size >= 3 ? s.crabs.find((c) => c.slot !== this.slot && !c.away && c.shell < 0 && c.fly < 0 && Math.hypot(c.x - s.props[reach.i]!.x, c.y - s.props[reach.i]!.y) < 4) : undefined;
     const nameOf = (slot: number) => this.view!.players[slot]!.name;
-    const use = carrier ? `aider ${nameOf(carrier.slot)} à porter ${near!.the}` : def ? "sortir" : near ? (reach.big ? (s.crabs.length > 1 && near.size <= capacity(me, s.level, 1) + 1 ? `trop lourd seul, à deux ça passe : ${near.the}` : `trop lourd : ${near.the}`) : `s'installer dans ${near.the}`) : home && s.night > 0 ? `prendre l'égout jusqu'${["", "à la place", "au casino"][Math.min(2, s.night)]}` : "s'installer";
+    const use = carrier ? `porter ${near!.the} avec ${nameOf(carrier.slot)}` : def ? `lâcher ${def.the}${s.crabs.filter((c) => c.slot !== this.slot && c.shell === me.shell).map((c) => `, porté avec ${nameOf(c.slot)}`).slice(0, 1).join("")}` : near ? (reach.big ? (s.crabs.length > 1 && near.size <= capacity(me, s.level, 1) + 1 ? `trop lourd seul : ${near.the}` : `trop lourd : ${near.the}`) : `voler ${near.the}`) : home && s.night > 0 ? `égout vers ${["", "la place", "le casino"][Math.min(2, s.night)]}, aller simple` : "voler";
     const worth = near ? this.worth(s, reach.i) : 0;
     if (near && (this.backFor.i !== reach.i || this.backFor.at + 1500 < performance.now())) this.backFor = { i: reach.i, at: performance.now(), m: this.net!.wayTo(NEST.x, NEST.y + 2, 1, near.size).total };
     const back = near ? Math.round((this.backFor.m * 1.08) / carrySpeed(near.size, capacity(me, s.level, 0), !!near.wheels)) : 0;
     const left = (s.phaseEnd - s.tick) / 60;
     const late = near && !reach.big && back > left;
-    const heavy = !near ? "" : carrier ? ", bien plus vite" : mate && !reach.big ? ` (${worth} familles, plus léger à deux)` : reach.big ? `, vaut ${worth}` : ` (${worth} famille${worth > 1 ? "s" : ""}${s.props[reach.i]!.guest >= 0 ? ", et l'humain dessus" : ""}${near.size > capacity(me, s.level, 0) ? ", lourd" : ""}${late ? `, trop loin pour l'aube` : back > 14 ? `, ${back} s de route` : ""})`;
+    const heavy = !near ? "" : carrier ? "" : ` : ${worth}${s.props[reach.i]!.guest >= 0 ? `, +${this.rider()} avec le passager` : ""}${reach.big ? "" : mate ? ", à deux c'est plus rapide" : `${near.size > capacity(me, s.level, 0) ? ", lourd" : ""}${late ? ", trop loin avant l'aube" : back > 14 ? `, ${back} s de retour` : ""}`}`;
     const chasing = s.humans.some((x) => x.who === this.slot && (x.st === Hs.Chase || x.st === Hs.Grab));
     const verb = def && chasing && me.cd === 0 ? POWERS[def.power].verb : "";
-    // Objectif atteint, à l'égout, les mains vides : on peut dormir jusqu'à l'aube.
+    // Objectif atteint, à la planque, les mains vides : on peut finir la nuit tout de suite.
     const napping = s.crabs.some((c) => c.nap > 0);
-    const awake = napping ? s.crabs.filter((c) => !c.away && c.nap < 1).map((c) => (c.slot === this.slot ? "toi" : nameOf(c.slot))) : [];
+    const awake = napping ? s.crabs.filter((c) => !c.away && c.nap < 1).map((c) => (c.slot === this.slot ? "" : nameOf(c.slot))) : [];
     const nap = !def && (s.gained >= s.goal || s.phaseEnd - s.tick < 2700) && s.phaseEnd - s.tick > 200 && Math.hypot(me.x - NEST.x, me.y - NEST.y) < NEST.r + 1.5;
     const power_ = verb || (def ? POWERS[def.power].name.toLowerCase() : "pincer");
     const full = def ? cooldownOf(me, def.power) : 34;
@@ -646,24 +682,25 @@ export class BernardsScreen implements GameScreen {
       const act = (a: Action, text: string, cls: string, extra?: HTMLElement) => h("span", { class: `bern-act ${cls}` }, h("kbd", {}, this.keys.label(a)), text, extra ?? null);
       this.acts.replaceChildren(
         act("use", use + heavy, (near && !def && !reach.big) || (home && !near && s.night > 0) ? "ready" : def ? "" : "off"),
-        act("duck", nap ? (napping && awake.length && s.crabs.length > 1 ? `finir la nuit, on attend ${awake.join(", ")}` : `finir la nuit${me.nap > 0 ? ` : ${Math.round(me.nap * 100)} %` : ""}`) : "se cacher", me.duck || nap ? "ready" : ""),
+        act("duck", nap ? (napping && awake.length && s.crabs.length > 1 ? `finir la nuit, ${awake.includes("") ? "on t'attend" : `on attend ${awake.join(", ")}`}` : `${s.gained >= s.goal ? "finir la nuit" : "finir la nuit, objectif manqué"}${me.nap > 0 ? ` : ${Math.round(me.nap * 100)} %` : ""}`) : "se cacher", me.duck || nap ? "ready" : ""),
         act("power", power_, verb ? "ready" : "", h("span", { class: "cool" }, h("i"))),
-        def ? act("soft", "doucement", "") : act("signal", "flairer", ""),
+        def ? act("soft", "sans bruit", "") : act("signal", "repérer", ""),
       );
     }
     const bar = this.acts.querySelector<HTMLElement>(".cool i");
     if (bar) bar.style.transform = `scaleX(${Math.max(0, Math.min(1, cool)).toFixed(3)})`;
   }
 
-  /** Où est le caprice le plus proche : une petite flèche et une distance, à côté de son portrait. */
+  /** Où est la cible prioritaire la plus proche : une petite flèche et une distance, à côté de son portrait. */
   private whimPointer(s: Scene, me: Scene["crabs"][number] | undefined, night: boolean): void {
     let best = Infinity;
     let angle = 0;
-    if (me && night && !s.whimDone)
+    const at = this.stage!.crabs.at[this.slot];
+    if (me && at && night && !s.whimDone)
       for (const p of s.props) {
         if (!p || p.k !== s.whim || p.st === PropSt.Home) continue;
-        const d = Math.hypot(p.x - me.x, p.y - me.y);
-        if (d < best) (best = d), (angle = Math.atan2(p.y - me.y, p.x - me.x));
+        const d = Math.hypot(p.x - at.x, p.y + at.z);
+        if (d < best) (best = d), (angle = Math.atan2(p.y + at.z, p.x - at.x));
       }
     this.whimWay.hidden = !Number.isFinite(best) || best < 2;
     if (this.whimWay.hidden) return;
@@ -674,7 +711,7 @@ export class BernardsScreen implements GameScreen {
 
   private sniff(s: Scene, me: Scene["crabs"][number] | undefined, now: number): void {
     const gone = me && me.shell < 0 && now < this.lostUntil ? s.props[this.lostProp] : undefined;
-    const lostOne = gone && gone.st !== PropSt.Home ? [{ p: gone, i: this.lostProp, d: Math.hypot(gone.x - me!.x, gone.y - me!.y), v: 0 }] : [];
+    const lostOne = gone && gone.st === PropSt.Rest ? [{ p: gone, i: this.lostProp, d: Math.hypot(gone.x - me!.x, gone.y - me!.y), v: 0 }] : [];
     const best = !me || now > this.sniffUntil || s.phase !== Phase.Night
       ? []
       : s.props
@@ -685,7 +722,7 @@ export class BernardsScreen implements GameScreen {
           .filter((x) => x.d > 3)
           .sort((a, b) => b.v / (b.d + 12) - a.v / (a.d + 12))
           .slice(0, this.sniffs.length);
-    if (this.sniffed && !best.length && me) this.tell("rien", "Rien à flairer que tu puisses rapporter avant l'aube.", 3500);
+    if (this.sniffed && !best.length && me) this.tell("rien", "Aucun objet à rapporter avant l'aube.", 3500);
     this.sniffed = false;
     const shown = [...lostOne, ...best.filter((x) => x.i !== this.lostProp || !lostOne.length)].slice(0, this.sniffs.length);
     const taken: { x: number; y: number }[] = [];
@@ -722,7 +759,7 @@ export class BernardsScreen implements GameScreen {
     for (let k = n; k < this.eyes.length; k++) this.eyes[k]!.hidden = true;
   }
 
-  /** Flèche vers l'égout quand on porte quelque chose et qu'il est hors de l'écran. */
+  /** Flèche vers la planque quand on porte quelque chose et qu'il est hors de l'écran. */
   private pointing = -Math.PI / 2;
   private route = { at: 0, p: { x: 0, y: 0, total: 0 } };
   private wayHome(s: Scene, me: Scene["crabs"][number] | undefined, night: boolean): void {
@@ -730,7 +767,7 @@ export class BernardsScreen implements GameScreen {
     const far = me && night && me.shell >= 0 && at && this.stage!.project(NEST.x, 0.4, NEST.y, 40).off;
     this.way.hidden = !far;
     if (!far || !me) return;
-    // La flèche suit les rues : elle vise le prochain tournant, pas l'égout à travers les murs. Elle tourne
+    // La flèche suit les rues : elle vise le prochain tournant, pas la planque à travers les murs. Elle tourne
     // autour de mon crabe, là où je regarde déjà.
     if (this.route.at + 400 < performance.now()) this.route = { at: performance.now(), p: this.net!.wayTo(NEST.x, NEST.y + 2, 6) };
     const angle = Math.atan2(this.route.p.y - me.y, this.route.p.x - me.x);
@@ -741,7 +778,7 @@ export class BernardsScreen implements GameScreen {
     const r = 96 + PROPS[s.props[me.shell]!.k]!.r * 26;
     this.way.style.transform = `translate(${(c.x + Math.cos(this.pointing) * r).toFixed(1)}px, ${(c.y - Math.sin(this.pointing) * r * 0.86).toFixed(1)}px)`;
     (this.way.firstElementChild as HTMLElement).style.transform = `rotate(${(-this.pointing).toFixed(3)}rad)`;
-    const text = `l'égout, ${Math.round(this.route.p.total)} m`;
+    const text = `planque, ${Math.round(this.route.p.total)} m`;
     const label = this.way.lastElementChild!;
     if (label.textContent !== text) label.textContent = text;
   }
@@ -761,14 +798,17 @@ export class BernardsScreen implements GameScreen {
       const at = this.stage!.crabs.at[c.slot];
       if (!at) continue;
       const m = this.stage!.project(at.x, at.y + 1.15, -at.z, 26, true);
-      const me = s.crabs[this.slot];
+      // Là où l'on me voit, pas là où les règles me rangent : en vol, les deux diffèrent.
+      const me = this.stage!.crabs.at[this.slot];
+      // La liste des joueurs occupe ce coin.
+      if (m.off && m.x < 240 && m.y < 330) m.y = 330;
       // Hors de l'écran : où il est, à combien, et ce qu'il porte.
-      const text = m.off && me ? `${p.name}, ${Math.round(Math.hypot(c.x - me.x, c.y - me.y))} m${c.shell >= 0 ? `, ${PROPS[s.props[c.shell]!.k]!.name.toLowerCase()}` : ""}` : p.name;
+      const text = m.off && me ? `${p.name}, ${Math.round(Math.hypot(at.x - me.x, at.z - me.z))} m${c.shell >= 0 ? `, ${PROPS[s.props[c.shell]!.k]!.name.toLowerCase()}` : ""}` : p.name;
       const label = el.lastElementChild as HTMLElement;
       if (label.textContent !== text) label.textContent = text;
       const arrow = el.firstElementChild as HTMLElement;
       arrow.hidden = !m.off;
-      if (m.off && me) arrow.style.transform = `rotate(${(-Math.atan2(c.y - me.y, c.x - me.x)).toFixed(2)}rad)`;
+      if (m.off && me) arrow.style.transform = `rotate(${(-Math.atan2(me.z - at.z, at.x - me.x)).toFixed(2)}rad)`;
       el.style.transform = `translate(${m.x.toFixed(1)}px, ${m.y.toFixed(1)}px) translate(-50%, -100%)`;
     }
   }
@@ -789,7 +829,7 @@ export class BernardsScreen implements GameScreen {
     if (!def || this.whim.dataset.key === key) return;
     this.whim.dataset.key = key;
     this.whim.classList.toggle("done", s.whimDone);
-    this.whim.replaceChildren(h("div", {}, "Caprice de Mamie", h("b", {}, def.name), s.whimDone ? "elle est ravie" : "compte double", s.whimDone ? null : this.whimWay));
+    this.whim.replaceChildren(h("div", {}, "Cible prioritaire", h("b", {}, def.name), s.whimDone ? "récupérée" : "butin ×2", s.whimDone ? null : this.whimWay));
     const thumb = this.stage?.thumbs[s.whim];
     if (thumb) this.whim.append(copy(thumb));
   }
@@ -800,11 +840,11 @@ export class BernardsScreen implements GameScreen {
     this.crew.replaceChildren(...v.players.map((p) => h("li", {}, dot(p.color), h("span", {}, p.name), p.away ? h("span", { class: "what" }, "absent") : null)));
   }
 
-  /** « +12 » qui monte de l'égout. */
-  private gain(v: BernardsView, k: number, guest: boolean): void {
+  /** « +12 » qui monte de la planque. */
+  private gain(k: number, n: number, guest: boolean): void {
     const el = this.gains.shift()!;
     this.gains.push(el);
-    el.textContent = typo(`${PROPS[k]!.name} : +${FAMILIES[PROPS[k]!.size]}${guest ? ", avec un voisin" : ""}`);
+    el.textContent = typo(`${PROPS[k]!.name} : +${n}${guest ? ", passager compris" : ""}`);
     const m = this.stage?.project(NEST.x, 1.4, NEST.y, 90) ?? { x: 0, y: 0 };
     el.style.left = `${m.x}px`;
     el.style.top = `${m.y}px`;
@@ -812,10 +852,9 @@ export class BernardsScreen implements GameScreen {
     el.classList.remove("go");
     void el.offsetWidth;
     el.classList.add("go");
-    void v;
   }
 
-  // --- La mue ---------------------------------------------------------------------------------------------------
+  // --- Entre deux nuits ---------------------------------------------------------------------------------------------------
 
   private pick(n: number): void {
     if (this.choice || n > (this.view?.offers.length ?? 0)) return;
@@ -840,8 +879,8 @@ export class BernardsScreen implements GameScreen {
     this.moult.dataset.key = key;
     const ok = last.gained >= last.goal;
     this.moult.replaceChildren(
-      h("h1", {}, ok ? `Nuit réussie, ${medalOf(last)}` : "Nuit trop courte"),
-      h("p", {}, `${last.gained} familles relogées, il en fallait ${last.goal}. ${this.dawnLost}${ok ? "" : "La prochaine sera plus indulgente. "}${v.offers.length ? "C'est la saison de la mue : choisis ta nouvelle carapace." : ""}`),
+      h("h1", {}, ok ? `Objectif atteint, ${stars(starsOf(last))}` : "Objectif manqué"),
+      h("p", {}, `Butin de la nuit : ${last.gained} sur ${last.goal}. ${this.dawnLost}${ok ? "" : "Le prochain objectif sera plus bas. "}${v.offers.length ? "Choisis une amélioration." : ""}`),
       h(
         "div",
         { class: "bern-cards" },
@@ -863,7 +902,7 @@ export class BernardsScreen implements GameScreen {
     this.tell("", "", 0);
     this.acts.hidden = true;
     const won = v.results.filter((r) => r.gained >= r.goal).length;
-    const title = won === v.results.length ? "Tout le monde a un toit" : won > 0 ? "Presque tout le monde dort au sec" : "On se serrera un peu";
+    const title = won === v.results.length ? "Casse réussi" : won > 0 ? "Casse partiel" : "Casse raté";
     const bestKey = `${v.players.length}:${v.nights}:${v.nightSec}`;
     const best = read<Record<string, number>>(BEST, {});
     const record = this.slot >= 0 && v.ended.total > (best[bestKey] ?? 0);
@@ -880,7 +919,7 @@ export class BernardsScreen implements GameScreen {
         "div",
         { class: "bern-end" },
         h("h1", {}, title),
-        h("div", {}, h("div", { class: "big" }, v.ended.total.toLocaleString("fr-FR")), h("p", {}, `familles relogées, ${won} nuit${won > 1 ? "s" : ""} réussie${won > 1 ? "s" : ""} sur ${v.results.length}${won ? ` (${v.results.map((r) => medalOf(r) ?? "manquée").join(", ")})` : ""}. ${record ? "Nouveau record !" : best[bestKey] ? `Record : ${best[bestKey]}.` : ""}`)),
+        h("div", {}, h("div", { class: "big" }, v.ended.total.toLocaleString("fr-FR")), h("p", {}, `de butin. Objectifs atteints : ${won} sur ${v.results.length}. Étoiles : ${v.results.reduce((n, r) => n + starsOf(r), 0)} sur ${v.results.length * 3}. ${record ? "Nouveau record." : best[bestKey] ? `Record : ${best[bestKey]}.` : ""}`)),
         h("ol", { class: "crew" }, ...[...v.players].sort((a, b) => v.ended!.families[b.slot]! - v.ended!.families[a.slot]!).map((p) => h("li", {}, dot(p.color), h("strong", {}, p.name), h("span", {}, `${v.ended!.families[p.slot]}`), h("span", { class: "why" }, v.ended!.titles[p.slot]!)))),
         this.deps.isHost()
           ? h(
@@ -890,7 +929,7 @@ export class BernardsScreen implements GameScreen {
               h("button", { class: solo ? "btn" : "btn primary", attrs: { "data-back": true }, on: { click: () => this.deps.client.act({ t: "room.end" }) } }, "Retour à la salle"),
             )
           : h("p", { class: "muted" }, "L'hôte peut relancer une partie depuis la salle."),
-        h("div", {}, h("p", {}, `Album : ${this.album.size} objets sur ${PROPS.length}${fresh.size ? `, dont ${fresh.size} nouveaux` : ""}`), h("ul", { class: "album" }, ...PROPS.map((p, k) => h("li", { class: `${this.album!.has(p.id) ? "got" : ""}${fresh.has(p.id) ? " new" : ""}`, attrs: { title: this.album!.has(p.id) ? p.name : "Pas encore trouvé" } }, thumbs[k] ? copy(thumbs[k]!) : h("span", {}, "?"))))),
+        h("div", {}, h("p", {}, `Catalogue : ${this.album.size} objets volés sur ${PROPS.length}${fresh.size ? `, dont ${fresh.size} nouveau${fresh.size > 1 ? "x" : ""}` : ""}`), h("ul", { class: "album" }, ...PROPS.map((p, k) => h("li", { class: `${this.album!.has(p.id) ? "got" : ""}${fresh.has(p.id) ? " new" : ""}`, attrs: { title: this.album!.has(p.id) ? p.name : "Pas encore volé" } }, thumbs[k] ? copy(thumbs[k]!) : h("span", {}, "?"))))),
       ),
     );
     this.endBox.hidden = false;
@@ -913,11 +952,12 @@ export class BernardsScreen implements GameScreen {
       h(
         "ul",
         { class: "bern-how" },
-        h("li", {}, "Installe-toi dans un objet et rapporte-le à l'égout. Plus il est gros, plus il loge de familles."),
-        h("li", {}, "Quand on te regarde, rentre dans ta coquille et ne bouge plus. Doucement, on te remarque moins."),
-        h("li", {}, "Poursuivi, sors de sa vue, fais-le trébucher ou abandonne l'objet. Pris, tu voles jusqu'au canal."),
-        h("li", {}, "À partir d'une télé, on peut porter à plusieurs : chacun compte pour une taille de plus."),
-        h("li", {}, "À l'aube, ce qui n'est pas rentré est perdu."),
+        h("li", {}, "Vole des objets et rapporte-les à la planque. Plus c'est gros, plus ça rapporte."),
+        h("li", {}, "Quand on te regarde, cache-toi : immobile, tu passes pour un objet. Dans l'ombre, on te voit deux fois moins."),
+        h("li", {}, "Repéré, sors de sa vue, sers-toi du pouvoir de l'objet ou lâche-le. Attrapé, tu perds l'objet et tu repars du canal."),
+        h("li", {}, "À plusieurs, on porte plus lourd et plus vite. Chaque équipier compte pour un niveau de plus."),
+        h("li", {}, "Le bruit et les poursuites font monter l'alerte. À trois barres, un vigile de plus arrive."),
+        h("li", {}, "À l'aube, ce qui n'est pas à la planque est perdu."),
       ),
       this.keys.editor(() => delete this.acts.dataset.key, (why) => this.deps.toast(why)),
       h("p", { class: "muted small" }, "Clique une case, puis presse la touche ou le bouton de souris voulu. Clic droit maintenu : marcher vers la souris. Molette : zoom."),
@@ -937,7 +977,7 @@ export class BernardsScreen implements GameScreen {
     this.quitting = true;
     const close = modal(this.el, "", [
       h("h2", {}, "Quitter la partie ?"),
-      h("p", {}, this.view?.ended || this.slot < 0 ? "Tu retournes à l'accueil." : this.view?.players.length === 1 ? "La nuit s'arrête là, et le village avec." : "Les autres continuent sans toi."),
+      h("p", {}, this.view?.ended || this.slot < 0 ? "Tu retournes à l'accueil." : this.view?.players.length === 1 ? "La partie s'arrête et le butin est perdu." : "Les autres continuent sans toi."),
       h("div", { class: "row end" }, h("button", { class: "btn", on: { click: () => close() } }, "Rester"), h("button", { class: "btn danger", on: { click: () => this.deps.client.act({ t: "room.leave" }) } }, "Quitter")),
     ], () => (this.quitting = false));
   }

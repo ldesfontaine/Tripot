@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { CrabSt, DAWN_TICKS, Hk, Hs, MAX_HUMANS, NEST, POWERS, PROPS, Phase, PropSt, capacity, crabRadius, hasMue, type City, type GameEvent, type Loot, type Scene } from "@tripot/shared/bernards";
+import { CrabSt, DAWN_TICKS, SHADE, Hk, Hs, MAX_HUMANS, NEST, POWERS, PROPS, Phase, PropSt, capacity, crabRadius, hasMue, sees, type City, type GameEvent, type Loot, type Scene } from "@tripot/shared/bernards";
 import { reportFrame, stopReporting } from "../../perf.js";
 import { FAST, qualityPref } from "../common/prefs.js";
 import { PostFx } from "../common/three/postfx.js";
@@ -7,7 +7,7 @@ import { Crabs } from "./crabs.js";
 import { Crowd } from "./crowd.js";
 import { Effects, Icon } from "./fx.js";
 import { Batch, pose } from "./instances.js";
-import { cityLight, cityMaterial, type CityLight } from "./light.js";
+import { TORCHES, cityLight, cityMaterial, paintPools, type CityLight } from "./light.js";
 import { shellGeometry } from "./models.js";
 import { buildTown, type Screen, type Town } from "./town.js";
 
@@ -29,6 +29,9 @@ const SLOW_FRAME_MS = 20;
 
 const NIGHT = { sky: new THREE.Color(0x8d86dc), soil: new THREE.Color(0x4a2f52), moon: new THREE.Color(0xb4c2ff), back: new THREE.Color(0x140d22) };
 const DAWN = { sky: new THREE.Color(0xffc9a0), soil: new THREE.Color(0x7a4a60), moon: new THREE.Color(0xffb27a), back: new THREE.Color(0x8a4a5a) };
+
+/** États où un vigile tient sa lampe devant lui. */
+const viewing = (st: number): boolean => sees(st as never) || st === Hs.Grab;
 
 const m = new THREE.Matrix4();
 const v3 = new THREE.Vector3();
@@ -65,6 +68,9 @@ export class Stage {
   private dist = 15;
   private readonly ahead = { x: 0, z: 0 };
   private shake = 0;
+  private darkFor = 0;
+  private fear = 0;
+  private stepAt = 0;
   private flash = 0;
   private dawn = 0;
   private breaking = new Map<number, number>();
@@ -75,11 +81,12 @@ export class Stage {
   /** Matériaux transparents, prêtés au décor qui cache mon crabe. D'abord la profondeur, puis la couleur :
    *  on voit au travers du bâtiment, pas l'intérieur de ses murs. */
   private readonly ghosts: { mat: THREE.MeshLambertMaterial; depth: THREE.Mesh; of: Screen | null }[] = [];
-  private readonly babies: THREE.Color[] = [0xffb199, 0xffd48a, 0xb9a4ff, 0x9fd8ff, 0xff9dbb].map((c) => new THREE.Color(c));
   zoom = Number(localStorage.getItem("tripot.bernards.zoom") ?? 1) || 1;
   /** Cadrage imposé (affiche, film) ; null en jeu. */
-  cinema: { x: number; y: number; h: number; dist: number; pitch: number; yaw: number } | null = null;
+  cinema: { x: number; y: number; h: number; dist: number; pitch: number; yaw: number; dim?: number } | null = null;
   thumbs: HTMLCanvasElement[] = [];
+  /** Éclairage de mon crabe, donné par le client réseau. */
+  lit = 1;
 
   constructor(
     private readonly host: HTMLElement,
@@ -243,7 +250,7 @@ export class Stage {
 
   // --- Village -------------------------------------------------------------------------------------------
 
-  /** Ce qui a été rapporté s'entasse sur le quai : c'est là que vivent les familles. */
+  /** Le butin s'entasse à la planque, sous les yeux de tous. */
   setLoot(loot: readonly Loot[], now: number): void {
     if (loot.length === this.villageFor) return;
     const first = this.villageFor < 0;
@@ -291,15 +298,32 @@ export class Stage {
     const f = this.flash * (0.75 + Math.sin(now * 0.05) * 0.25);
     this.hemi.color.copy(NIGHT.sky).lerp(DAWN.sky, k);
     this.hemi.groundColor.copy(NIGHT.soil).lerp(DAWN.soil, k);
-    this.hemi.intensity = (s.event === "panne" && s.phase === Phase.Night ? 1.95 : 1.58) + k * 0.75 + f * 3.4;
+    this.hemi.intensity = (s.event === "panne" && s.phase === Phase.Night ? 1.5 : 1.22) + k * 0.75 + f * 3.4;
     this.moon.color.copy(NIGHT.moon).lerp(DAWN.moon, k);
     this.moon.intensity = 1.25 + k * 1.2 + f * 2.5;
+    // Affiche : la nuit s'assombrit, seuls restent les néons et la lampe torche.
+    this.hemi.intensity *= this.cinema?.dim ?? 1;
+    this.moon.intensity *= this.cinema?.dim ?? 1;
     const flicker = s.event === "panne" ? (Math.sin(now * 0.002) > 0.96 || Math.sin(now * 0.0171) > 0.985 ? 0.5 : 0.06) : 1;
     this.light.power.value += ((s.phase === Phase.Night ? flicker : 1) * (1 - k * 0.45) - this.light.power.value) * Math.min(1, sec * 12);
     this.town.water.uniforms.uDawn!.value = k;
     (this.scene.background as THREE.Color).copy(NIGHT.back).lerp(DAWN.back, k);
     (this.scene.fog as THREE.Fog).color.copy(this.scene.background as THREE.Color);
     this.town.gates.forEach((g, i) => (g.visible = s.night <= i));
+
+    // Lampes torches des vigiles les plus proches ; réverbères tombés : leur halo s'éteint pour de bon.
+    const beams = s.phase === Phase.Night ? s.humans.filter((h) => h.k === Hk.Vigile && viewing(h.st) && Math.hypot(h.x - me.x, h.y - me.y) < 24).slice(0, TORCHES) : [];
+    this.light.torches.value.forEach((v, i) => {
+      const h = beams[i];
+      if (h) v.set(h.x, -h.y, h.dir, 10.5 * s.sight);
+      else v.w = 0;
+    });
+    const dark = this.city.lamps.reduce((n, l) => n + (l.post !== undefined && s.broken[l.post] ? 1 : 0), 0);
+    if (dark !== this.darkFor) {
+      this.darkFor = dark;
+      paintPools(this.light.pools.value.image as HTMLCanvasElement, this.city, s.broken);
+      this.light.pools.value.needsUpdate = true;
+    }
 
     // Décor écrasé : il s'aplatit, puis disparaît.
     for (const [id, mesh] of this.town.soft) {
@@ -320,7 +344,6 @@ export class Stage {
     const near = (x: number, y: number) => Math.abs(x - this.look.x) < 21 && Math.abs(-y - this.look.z) < 19;
     this.crabs.begin();
     this.crabs.draw(s.crabs, s.props, s.level, sec, now, this.mySlot);
-    this.drawBabies(now);
     this.crabs.end();
     this.crowd.update(s.humans, s.props, now, near);
     this.drawShells(s, now, near);
@@ -387,18 +410,6 @@ export class Stage {
     for (const b of this.shells) b.end();
   }
 
-  /** Les petits du village : un par objet, jusqu'à une douzaine, qui se dandinent devant chez eux. */
-  private drawBabies(now: number): void {
-    const n = Math.min(12, this.village.length);
-    for (let i = 0; i < n; i++) {
-      const h = this.village[(i * 7) % this.village.length]!;
-      const t = now / 1000 + i * 1.9;
-      const x = h.m.elements[12]! + Math.sin(t * 0.7) * 0.6;
-      const z = Math.min(3.1, h.m.elements[14]! + 0.75 + Math.cos(t * 0.5) * 0.2);
-      this.crabs.body(x, 0.05 + Math.abs(Math.sin(t * 4)) * 0.05, z, Math.sin(t * 0.35) * 3, 0, 0, 0.13, this.babies[i % 5]!, t * 9, 1, 0);
-    }
-  }
-
   /** Au sol : ce que je peux porter près de moi. Blanc : facile ; ambre : lourd ; épais : à portée. */
   private drawRings(s: Scene, now: number, reach: { i: number; big: boolean }): void {
     let n = 0;
@@ -424,12 +435,22 @@ export class Stage {
       });
     }
     // Où je suis, même sous un auvent ou dans la foule.
-    if (me && me.fly < 0 && s.phase === Phase.Night) {
+    if (!this.cinema && me && me.fly < 0 && s.phase === Phase.Night) {
       const r = (me.shell >= 0 ? PROPS[s.props[me.shell]!.k]!.r : crabRadius(s.level)) * 1.45;
       m.makeScale(r, 1, r);
       m.setPosition(me.x, 0.05, -me.y);
       this.here.matrix.copy(m);
       this.here.visible = true;
+      // L'anneau dit si on me voit bien : clair sous une lampe, bleu nuit dans l'ombre.
+      const lit = this.lit;
+      this.here.material.color.setHex(lit > SHADE ? 0xffe9b0 : 0x6f8cff);
+      this.here.material.opacity = lit > SHADE ? 0.3 + lit * 0.35 : 0.5;
+      // Un gros objet qui court s'entend : le cercle montre jusqu'où.
+      const loud = me.shell >= 0 && PROPS[s.props[me.shell]!.k]!.size >= 3 && Math.hypot(me.vx, me.vy) > 2.6;
+      if (loud && now - this.stepAt > 520) {
+        this.stepAt = now;
+        this.fx.ring(me.x, 0.06, -me.y, 3.4, 0xcfd6ff, 480);
+      }
     } else this.here.visible = false;
     this.rings.count = n;
     this.rings.visible = n > 0;
@@ -654,6 +675,9 @@ export class Stage {
     let tz = at.z + this.ahead.z + 0.5;
     let want = 16.5 + s.level * 1.0 + (def ? def.size * 0.55 : 0);
     if (c.fly >= 0) want += 6 * Math.sin(c.fly * Math.PI);
+    // Poursuivi : on prend du recul, pour voir par où fuir.
+    this.fear += ((s.humans.some((h) => h.who === slot && (h.st === Hs.Chase || h.st === Hs.Grab)) ? 1 : 0) - this.fear) * Math.min(1, dt * 2.5);
+    want += this.fear * 2.4;
     if (s.phase !== Phase.Night) {
       tx = s.phase === Phase.Over ? Math.sin(performance.now() * 0.00016) * 11 : 0;
       tz = 0.6;
@@ -716,7 +740,7 @@ export class Stage {
       py = hh / 2 + dy * Math.min(1, k);
     }
     // Un repère au bord reste hors des textes : sous le score et le chrono, au-dessus des commandes.
-    if (inside && (off || py < 176)) {
+    if (inside && (off || py < 176 || py > hh - 128)) {
       px = Math.max(128, Math.min(w - 128, px));
       py = Math.max(206, Math.min(hh - 128, py));
     }

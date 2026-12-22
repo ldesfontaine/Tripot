@@ -1,5 +1,5 @@
 import { ByteReader, ByteWriter } from "../../binary.js";
-import { HALF_W, LIMITS, MAX_PROPS, findPath, makeCity, walkable, type City } from "./city.js";
+import { HALF_W, LIMITS, MAX_PROPS, findPath, lightAt, makeCity, walkable, type City } from "./city.js";
 import { CrabSt, PropSt, TICK_RATE, newCrab, shellInReach, stepCrab, type Crab, type CrabEnv, type CrabEvent, type Input, type Prop } from "./crab.js";
 import { EVENTS, HELP_RANGE, MAX_HUMANS, Phase, createWorld, playInput, stepWorld, type BernardsSettings, type GameEvent, type NightEvent, type Patch, type World } from "./sim.js";
 import { PROPS } from "./props.js";
@@ -716,6 +716,15 @@ export class BernardsClient {
       from = p;
     }
     return { ...(aim ?? path.at(-1) ?? { x, y }), total: total || Math.hypot(x - c.x, y - c.y) };
+  }
+
+  /** Éclairage là où je suis : 0 dans l'ombre, 1 en pleine lumière. */
+  light(): number {
+    const c = this.local;
+    if (!c || !this.latest) return 1;
+    const event = EVENTS[this.latest.rows[0]![7]!];
+    if (event === "orage" && this.latest.rows[0]![11]! > 100) return 1;
+    return lightAt(this.city, c.x, c.y, this.broken) * (event === "panne" ? 0.2 : 1);
   }
 
   /** Heure du serveur, sans le retard d'affichage : pour les comptes à rebours. */

@@ -20,9 +20,9 @@ export interface BernardsView {
   nights: number;
   nightSec: number;
   players: { id: string; slot: number; name: string; color: number; away: boolean; mues: number[] }[];
-  /** Tout ce qui a été rapporté, dans l'ordre : c'est le village. */
+  /** Tout ce qui a été rapporté, dans l'ordre : c'est ce qui s'entasse à la planque. */
   loot: Loot[];
-  /** Entre deux nuits : mes trois mues, et qui a déjà choisi. */
+  /** Entre deux nuits : mes trois améliorations, et qui a déjà choisi. */
   offers: number[];
   picks: number[];
   results: { gained: number; goal: number }[];
@@ -59,7 +59,7 @@ export const bernardsGame = defineGame({
   meta: {
     id: "bernards",
     name: GAME_TITLES.bernards,
-    tagline: "Ce frigo n'était pas là tout à l'heure.",
+    tagline: "Vole tout ce que tu peux porter. Ne te fais pas repérer.",
     minPlayers: 1,
     kind: "realtime",
   },
@@ -70,12 +70,12 @@ export const bernardsGame = defineGame({
     { key: "nightSec", label: "Durée d'une nuit", type: "int", min: 60, max: 420, step: 30, unit: "s" },
     {
       key: "crowd",
-      label: "Les gens",
+      label: "Vigilance",
       type: "enum",
       options: [
-        { value: "distraits", label: "Distraits" },
-        { value: "normaux", label: "Normaux" },
-        { value: "mefiants", label: "Méfiants" },
+        { value: "distraits", label: "Faible" },
+        { value: "normaux", label: "Normale" },
+        { value: "mefiants", label: "Forte" },
       ],
     },
   ],

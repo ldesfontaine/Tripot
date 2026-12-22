@@ -10,6 +10,7 @@ import { HALF_W, NORTH, type City } from "@tripot/shared/bernards";
 /** Étendue de la carte (m) : la ville, le quai, un peu de marge. */
 export const MAP = { x: -HALF_W - 9, z: -NORTH - 8, w: (HALF_W + 9) * 2, h: NORTH + 24 } as const;
 const PX = 8;
+export const TORCHES = 4;
 
 export interface CityLight {
   pools: { value: THREE.Texture };
@@ -17,43 +18,47 @@ export interface CityLight {
   power: { value: number };
   box: { value: THREE.Vector4 };
   time: { value: number };
+  /** Lampes torches : position au sol, direction, portée (0 : éteinte). */
+  torches: { value: THREE.Vector4[] };
 }
 
 const hexOf = (c: number): string => `#${c.toString(16).padStart(6, "0")}`;
+
+/** Peint les halos encore allumés. Refait seulement quand un réverbère tombe. */
+export function paintPools(c: HTMLCanvasElement, city: City, broken?: Uint8Array): void {
+  const g = c.getContext("2d")!;
+  g.globalCompositeOperation = "source-over";
+  g.globalAlpha = 1;
+  g.fillStyle = "#000";
+  g.fillRect(0, 0, c.width, c.height);
+  g.globalCompositeOperation = "lighter";
+  for (const l of city.lamps) {
+    if (l.post !== undefined && broken?.[l.post]) continue;
+    const px = (l.x - MAP.x) * PX;
+    const py = (-l.y - MAP.z) * PX;
+    const r = l.r * PX;
+    const grad = g.createRadialGradient(px, py, 0, px, py, r);
+    grad.addColorStop(0, hexOf(l.color));
+    grad.addColorStop(0.45, `${hexOf(l.color)}9a`);
+    grad.addColorStop(0.85, `${hexOf(l.color)}2e`);
+    grad.addColorStop(1, `${hexOf(l.color)}00`);
+    g.globalAlpha = 0.66;
+    g.fillStyle = grad;
+    g.fillRect(px - r, py - r, r * 2, r * 2);
+  }
+}
 
 export function cityLight(city: City): CityLight {
   const c = document.createElement("canvas");
   c.width = MAP.w * PX;
   c.height = MAP.h * PX;
-  const g = c.getContext("2d")!;
-  g.fillStyle = "#000";
-  g.fillRect(0, 0, c.width, c.height);
-  g.globalCompositeOperation = "lighter";
-  const pool = (x: number, y: number, r: number, color: number, k = 1): void => {
-    const px = (x - MAP.x) * PX;
-    const py = (-y - MAP.z) * PX;
-    const grad = g.createRadialGradient(px, py, 0, px, py, r * PX);
-    grad.addColorStop(0, hexOf(color));
-    grad.addColorStop(0.35, `${hexOf(color)}88`);
-    grad.addColorStop(1, `${hexOf(color)}00`);
-    g.globalAlpha = 0.62 * k;
-    g.fillStyle = grad;
-    g.fillRect(px - r * PX, py - r * PX, r * 2 * PX, r * 2 * PX);
-  };
-  for (const l of city.lamps) pool(l.x, l.y, l.r, l.color);
-  // Le quai : la bouche d'égout luit, les façades des côtés débordent sur la rue.
-  pool(0, 1.5, 7, 0xff8a4a, 0.9);
-  for (const e of city.exits) pool(e.x, e.y, 3.2, 0xff8a4a, 0.8);
-  for (let y = 4; y < NORTH; y += 9) {
-    pool(-HALF_W - 1, y + ((y * 7) % 5), 6, [0xff4f7b, 0x36c8ff, 0xffb23e][(y * 3) % 3]!, 0.55);
-    pool(HALF_W + 1, y + ((y * 11) % 5), 6, [0x5b8cff, 0xffb23e, 0xa46bff][(y * 5) % 3]!, 0.55);
-  }
+  paintPools(c, city);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.flipY = false;
   t.generateMipmaps = false;
   t.minFilter = THREE.LinearFilter;
-  return { pools: { value: t }, power: { value: 1 }, box: { value: new THREE.Vector4(MAP.x, MAP.z, MAP.w, MAP.h) }, time: { value: 0 } };
+  return { pools: { value: t }, power: { value: 1 }, box: { value: new THREE.Vector4(MAP.x, MAP.z, MAP.w, MAP.h) }, time: { value: 0 }, torches: { value: Array.from({ length: TORCHES }, () => new THREE.Vector4()) } };
 }
 
 export interface MaterialOptions {
@@ -70,7 +75,7 @@ export interface MaterialOptions {
 export function cityMaterial(light: CityLight, o: MaterialOptions = {}): THREE.MeshLambertMaterial {
   const m = new THREE.MeshLambertMaterial({ vertexColors: o.glow !== false, color: o.color ?? 0xffffff, map: o.map ?? null, side: o.side ?? THREE.FrontSide });
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, { uPools: light.pools, uPower: light.power, uBox: light.box, uTime: light.time });
+    Object.assign(s.uniforms, { uPools: light.pools, uPower: light.power, uBox: light.box, uTime: light.time, uTorch: light.torches });
     s.vertexShader = s.vertexShader
       .replace("#include <common>", `#include <common>\n${o.glow === false ? "" : "attribute float glow;"}\nvarying float vGlow;\nvarying vec3 vCity;`)
       .replace(
@@ -87,9 +92,21 @@ export function cityMaterial(light: CityLight, o: MaterialOptions = {}): THREE.M
       .replace(
         "#include <common>",
         `#include <common>
-        uniform sampler2D uPools; uniform float uPower; uniform vec4 uBox; uniform float uTime;
+        uniform sampler2D uPools; uniform float uPower; uniform vec4 uBox; uniform float uTime; uniform vec4 uTorch[${TORCHES}];
         varying float vGlow; varying vec3 vCity;
         vec3 poolAt(vec2 p) { vec3 c = texture2D(uPools, (p - uBox.xy) / uBox.zw).rgb; return c * uPower; }
+        // Faisceaux des vigiles : bord net, ils éclairent vraiment ce qu'ils touchent.
+        vec3 torchAt(vec2 p) {
+          float sum = 0.0;
+          for (int i = 0; i < ${TORCHES}; i++) {
+            vec4 t = uTorch[i];
+            if (t.w <= 0.0) continue;
+            vec2 d = p - t.xy; float l = length(d);
+            float a = dot(d / max(l, 0.001), vec2(cos(t.z), -sin(t.z)));
+            sum += smoothstep(0.865, 0.885, a) * (1.0 - smoothstep(t.w * 0.55, t.w, l)) * smoothstep(0.2, 1.2, l);
+          }
+          return vec3(1.0, 0.9, 0.66) * min(sum, 1.2) * 0.55;
+        }
         float cHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         float cNoise(vec2 p) { vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
           return mix(mix(cHash(i), cHash(i + vec2(1.0, 0.0)), f.x), mix(cHash(i + vec2(0.0, 1.0)), cHash(i + vec2(1.0, 1.0)), f.x), f.y); }`,
@@ -98,7 +115,7 @@ export function cityMaterial(light: CityLight, o: MaterialOptions = {}): THREE.M
         "#include <opaque_fragment>",
         `vec3 cityN = normalize(vNormal);
         float up = 0.5 + 0.5 * inverseTransformDirection(cityN, viewMatrix).y;
-        vec3 pool = poolAt(vCity.xz);
+        vec3 pool = poolAt(vCity.xz) + torchAt(vCity.xz);
         float falloff = exp(-max(vCity.y, 0.0) * 0.28);
         vec3 view = normalize(vViewPosition);
         float rim = pow(1.0 - saturate(dot(cityN, view)), 3.0);
