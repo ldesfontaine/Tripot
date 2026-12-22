@@ -36,7 +36,7 @@ try {
     if (o.dessus) await s.page.evaluate(() => ((window as any).__heist.stage().above = true));
     await s.run(n("t", 700));
     await s.photo(`${out}/${o.nom ?? `${map}${i}`}.png`);
-    console.log(o.nom ?? `${map}${i}`, JSON.stringify(await s.page.evaluate(() => { const p = (window as any).tripotPerf?.() ?? {}; const me = (window as any).__heist.local(); return { me: [me.x, me.y, me.z].map((v: number) => +v.toFixed(1)), p }; })));
+    console.log(o.nom ?? `${map}${i}`, JSON.stringify(await s.page.evaluate(() => { const p = (window as any).tripotPerf?.() ?? {}; const me = (window as any).__heist.local(); const i = (window as any).__heist.stage().renderer.info; return { appels: i.render.calls, triangles: i.render.triangles, textures: i.memory.textures, me: [me.x, me.y, me.z].map((v: number) => +v.toFixed(1)), p }; })));
   }));
 } finally {
   await st.close();

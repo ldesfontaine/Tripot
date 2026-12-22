@@ -286,6 +286,7 @@ Règles et choix : [`surprise/CONCEPT.md`](surprise/CONCEPT.md). Code commun : `
 | `props.ts` | Les 26 objets dont on prend l'apparence : tailles de collision, vitesses, lieux. |
 | `maps.ts` | Les trois lieux en volumes simples ; `PLANS` (cible, sorties, départs, rondes, petite et grande zone), `ZONES` et lampes ; `dress` les meuble. |
 | `light.ts` | Quelle lumière reçoit un point : lampes, torches, éclairs, murs compris. Le même calcul décide qui se voit et éclaire l'image. |
+| `light.ts` | Quelle lumière reçoit un point : lampes, torches, éclairs, murs. La même réponse pour les règles et pour l'image. |
 | `space.ts` | Collisions, rayons, regards ; chemins des robots (`Nav`), jamais calculés chez un joueur. |
 | `body.ts` | Un pas de temps d'un corps, fonction commune au serveur et à la prédiction : course, glissade, arme, pouvoir, tâches. |
 | `sim.ts` | Manches, équipes, cible, sorties, lampes, armes, retours, points ; `canSee`, la règle de visibilité. |
@@ -310,16 +311,46 @@ compris. Un tir se juge au tick que montrait l'écran du tireur, 24 ticks en arr
 Relevé par `scripts/theheist/latence.ts`. Au-delà de 300 ms, viser devient difficile : c'est le prix de la borne qui protège les autres. Un
 joueur reçoit au plus 1,2 ko/s et en envoie 0,9.
 
+**Lumière** (`light.ts`, puis `apps/client/src/games/theheist/light/`) : on ne voit un adversaire que s'il est éclairé, donc
+l'écran et les règles lisent la même chose. Chaque lampe a sa grille d'octets, tous les 25 cm et sur une douzaine de hauteurs,
+calculée une fois par lieu : murs et sols arrêtent la lumière, un peu de rebond adoucit les ombres. Le serveur lit ces grilles
+(0,3 à 0,6 µs par point, sans allocation, moins de 1 µs avec trois torches et un éclair). La carte graphique reçoit les mêmes octets et
+additionne les lampes allumées dans une petite texture, en un appel de dessin, seulement quand une lampe change ; une surface n'a plus que
+cette somme à lire. Torches et éclairs suivent les mêmes formules des deux côtés.
+
+| Fichier | Rôle |
+|---|---|
+| `lighting.ts` | Les lampes additionnées, les trois torches affichées, le cran de qualité ; `Light.frame` à chaque image, avant le rendu. |
+| `shader.ts` | Ce que chaque surface fait de la lumière, et la pénombre. `RELIEF` et `GLOSS` : deux entrées pour enrichir une matière. |
+| `torches.ts` | Une carte d'ombres par torche : décor, objets et personnages. |
+| `shadows.ts` | L'ombre d'un personnage sous les lampes : sa silhouette projetée au sol et sur le mur. |
+| `air.ts` | Faisceaux, éblouissement, halos, en trois appels de dessin. |
+| `dyn.ts` | Éclairs, fusées, cible qui brille : des lampes de passage. |
+| `eye.ts` | L'œil qui s'habitue, l'éblouissement, le réglage de luminosité (0,7 à 1,6). |
+| `openness.ts` | Coins plus sombres et lune : l'image seulement, sans effet sur les règles. |
+
+Choix mesuré, au casino (24 lampes), en temps de rendu logiciel, donc pour comparer seulement : lire la somme 4,4 ms, une grille par lampe
+21,8 ms, une carte par zone 40,5 ms. Refaire la somme prend 0,3 ms de processeur. Grilles et somme occupent 9,3 Mo de
+mémoire vidéo ; les cartes d'ombres des torches, 15,7, 8,8 ou 3,9 Mo selon le cran.
+
+| Écran contre règles, 16 384 points au hasard | Écart moyen | Décisions différentes |
+|---|---:|---:|
+| Casino | 0,002 | 0,20 % |
+| Rue | 0,005 | 0,51 à 0,53 % |
+| Métro | 0,001 à 0,002 | 0,05 à 0,18 % |
+
+`pnpm exec tsx scripts/theheist/lumiere.ts --ecart` refait cette mesure ; `--cout`, `--options` et `--lisible` les autres.
+
+Un joueur caché n'est pas dessiné, et son fondu vient du réseau : ni la luminosité ni la qualité ne le montrent. Le sol affiche la lumière
+que recevrait un corps debout, et la lumière affichée tombe vite sous le seuil `LIT` : on voit où passer caché.
+
 **Écran** (`apps/client/src/games/theheist/`) : le lieu est fondu en quelques maillages par carrés de 13 m, avec des motifs
-calculés dans le shader. Les grilles de `light.ts` montent telles quelles sur la carte graphique ; quand une lampe change, un seul
-appel de dessin additionne celles qui brillent dans une petite texture : l'image paie le même prix pour une lampe ou vingt-quatre.
-Les torches se calculent au pixel, avec le même cône que les règles. Objets et mobilier sont des
-instances, un appel de dessin par modèle ; un voleur déguisé passe par le même chemin que le décor. Un modèle qui
-n'est pas arrivé est remplacé par une forme simple de la même taille, et redemandé.
+calculés dans le shader. Objets et mobilier sont des instances, un appel de dessin par modèle ; un voleur déguisé passe par le même
+chemin que le décor. Un modèle qui n'est pas arrivé est remplacé par une forme simple de la même taille, et redemandé.
 
 **Qualité** : trois crans et le régulateur des plateaux (`pace.ts`), avec un cran gardé à part. Au cran bas : pixels plafonnés, pas de
-post-traitement, silhouettes allégées. L'éclairage dit la même chose à tous les crans : un cran bas n'aide ni ne gêne personne. En pause et en fin de partie,
-le jeu ralentit puis cesse de dessiner.
+post-traitement, ombres de torche moins fines, faisceaux en moins de tranches, silhouettes allégées. Les informations de jeu restent les
+mêmes. En pause et en fin de partie, le jeu ralentit puis cesse de dessiner.
 
 **Serveur** : les chemins des trois lieux se calculent au démarrage (`prepare`), pas pendant la partie des autres.
 

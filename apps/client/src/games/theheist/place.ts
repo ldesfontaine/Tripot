@@ -70,6 +70,8 @@ export function placeMaterial(light: Light, o: { still?: boolean; bulbs?: boolea
         "#include <common>",
         `${o.bulbs ? "#define LUEUR lampNear\n" : ""}#include <common>
         uniform vec3 uRim;
+        ${still && light.matter.relief ? `vec3 relief(vec3 n, vec3 p) { ${light.matter.relief} }\n#define RELIEF(n, p) relief(n, p)` : ""}
+        ${still && light.matter.gloss ? `#define GLOSS ${light.matter.gloss}` : ""}
         ${LIGHT_PARS}
         ${still ? `varying vec3 vAlt; varying float vPat; varying float vLit;\n${PATTERN}` : ""}${o.body ? "varying float vFade;" : ""}
         ${shadeOf(still ? "0.3" : "0.12")}`,
@@ -78,13 +80,13 @@ export function placeMaterial(light: Light, o: { still?: boolean; bulbs?: boolea
 #include <color_fragment>\n${still ? "vec2 pt = pattern(floor(vPat + 0.5), vPlace, normalize(vFacing)); diffuseColor.rgb = mix(diffuseColor.rgb, vAlt, pt.x) * (1.0 - pt.y);" : ""}`)
       .replace(
         "#include <opaque_fragment>",
-        `outgoingLight = shadeHere(diffuseColor.rgb);
+        `outgoingLight = shadeHere(diffuseColor.rgb, ${still ? "vColor.rgb" : "diffuseColor.rgb"});
         ${still ? "if (abs(vPat - 12.0) < 0.5) outgoingLight = diffuseColor.rgb * mix(0.05, 1.5, vLit);" : `float edge = pow(1.0 - saturate(dot(normalize(vNormal), normalize(vViewPosition))), 3.0);
         outgoingLight += uRim * edge * 0.35;`}
         #include <opaque_fragment>`,
       );
   };
-  m.customProgramCacheKey = () => `heist:${still}:${!!o.bulbs}:${!!o.body}`;
+  m.customProgramCacheKey = () => `heist:${still ? `${light.matter.relief}:${light.matter.gloss}` : ""}:${!!o.bulbs}:${!!o.body}`;
   return m;
 }
 

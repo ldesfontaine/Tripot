@@ -24,12 +24,26 @@ try {
   await Promise.all(arg("lieu", "casino").split(",").flatMap((id) => arg("cran", "haute").split(",").map(async (q) => {
     const page = await (await browser.newContext({ viewport })).newPage();
     await installBlinds(page);
+    await page.addInitScript(() => void ((globalThis as any).__name ??= (f: unknown) => f));
     page.on("pageerror", (e) => console.error("page :", e.message));
     page.on("console", (m) => m.type() === "error" && console.error("page :", m.text().slice(0, 1500)));
     await page.goto(`${vite.resolvedUrls!.local[0]!}lumiere.html`);
     await page.waitForFunction(() => (window as any).__ready, null, { timeout: 90_000 });
-    const ready = await page.evaluate(([i, s, c, n]) => (window as any).__lumiere.open(i, s, c, n), [id, arg("zone", "petite") === "petite", q, JSON.parse(arg("nuit", "{}"))] as const);
+    const ready = await page.evaluate(([i, s, c, n, m]) => (window as any).__lumiere.open(i, s, c, n, m), [id, arg("zone", "petite") === "petite", q, JSON.parse(arg("nuit", "{}")), { ...(arg("relief", "") ? { relief: arg("relief", "") } : {}), ...(arg("brillance", "") ? { gloss: arg("brillance", "") } : {}) }] as const);
     console.log(`${id} ${q} : prêt en ${ready.toFixed(0)} ms`);
+    if (process.argv.includes("--matiere")) {
+      // Trois matières tour à tour, dans la même page : la charge de la machine pèse autant sur chacune.
+      const relief = "vec3 q = p * 9.0; return n + 0.12 * vec3(sin(q.y + sin(q.z)), sin(q.x + sin(q.y)), sin(q.x + q.z));";
+      const kinds = { "sans rien": {}, relief: { relief }, "relief et brillance": { relief, gloss: "0.6" } };
+      const best: Record<string, number> = {};
+      const shot = VIEWS[id as "casino"][0]!("torches");
+      for (let r = 0; r < 4; r++)
+        for (const [name, m] of Object.entries(kinds)) {
+          await page.evaluate(([i, c, k]) => (window as any).__lumiere.open(i, true, c, {}, k), [id, q, m] as const);
+          best[name] = Math.min(best[name] ?? 1e9, await page.evaluate((s) => (window as any).__lumiere.paint(s, 9), shot));
+        }
+      console.log(`${id} ${q}, rendu logiciel, le meilleur de quatre tours :`, Object.entries(best).map(([k, v]) => `${k} ${v.toFixed(0)} ms`).join(", "));
+    }
     if (process.argv.includes("--cout")) {
       await blind(page, true);
       for (const n of [0, 1, 3]) console.log(`${id} ${q}, ${n} torches`, JSON.stringify(await page.evaluate((k) => (window as any).__lumiere.cost(330, k), n), (_, v) => (typeof v === "number" ? +v.toFixed(2) : v)));
@@ -45,6 +59,7 @@ try {
       for (const e of arg("etat", ETATS).split(",")) {
         const shot = VIEWS[id as "casino"][v]!(e);
         const r = await page.evaluate((s) => ((window as any).__lumiere.shoot(s), (window as any).__lumiere.shoot(s)), shot);
+        if (process.argv.includes("--temps")) console.log(`${id}${v} ${q} ${e} : ${(await page.evaluate((s) => (window as any).__lumiere.paint(s), shot)).toFixed(1)} ms de rendu logiciel`);
         const file = `${out}/${id}${v}-${q}-${e}.png`;
         await page.locator("canvas").first().screenshot({ path: file });
         if (process.argv.includes("--lisible")) {
