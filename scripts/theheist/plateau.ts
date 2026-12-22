@@ -3,6 +3,7 @@
  * virtuelle. Le rendu logiciel de cette machine est lent, l'image garde sa vraie cadence. Sert aux photos,
  * aux GIF et à l'affiche.
  */
+import { rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -45,7 +46,8 @@ export interface Set_ {
 
 export async function studio(): Promise<Studio> {
   const { createServer } = await import(pathToFileURL(createRequire(resolve("apps/client/package.json")).resolve("vite")).href);
-  const vite = await createServer({ root: "apps/client", configFile: false, server: { port: 0, host: "127.0.0.1", hmr: false, watch: null, fs: { allow: ["../.."] } }, cacheDir: `/tmp/vite-heist-${process.pid}`, logLevel: "error" });
+  const cache = `/tmp/vite-heist-${process.pid}`;
+  const vite = await createServer({ root: "apps/client", configFile: false, server: { port: 0, host: "127.0.0.1", hmr: false, watch: null, fs: { allow: ["../.."] } }, cacheDir: cache, logLevel: "error" });
   await vite.listen();
   const base = vite.resolvedUrls!.local[0]!;
   const browser = await launchBrowser();
@@ -133,6 +135,8 @@ export async function studio(): Promise<Studio> {
     async close() {
       await browser.close();
       await vite.close();
+      // /tmp est en mémoire vive ici : rien ne reste après un essai.
+      rmSync(cache, { recursive: true, force: true });
     },
   };
 }

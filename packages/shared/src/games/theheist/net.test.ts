@@ -3,13 +3,13 @@ import { runBench } from "./bench.js";
 import { Key, Team, newBody, toTurn, type Input } from "./body.js";
 import { Brain } from "./bots.js";
 import { Cls } from "./classes.js";
-import { AT_THINGS, AT_TORCHES, HeistClient, HeistHost, SLOTS, decodeInput, decodeSnapshot, encodeInput } from "./net.js";
+import { AT_ACTORS, AT_THINGS, AT_TORCHES, HeistClient, HeistHost, SLOTS, decodeInput, decodeSnapshot, encodeInput } from "./net.js";
 import { propIndex } from "./props.js";
 import { Rng } from "./rng.js";
 import { Phase, To, canSee, leadOf, type GameEvent, type HeistSettings, type World } from "./sim.js";
 
 const SET: HeistSettings = { maxPlayers: 6, map: "casino", rounds: 4, roundSec: 180, robots: "aucun" };
-const AT_ACTORS = 4;
+
 /** Deux joueurs : le premier est vigile, le second voleur. */
 function duel(seed = 9, thief: number = Cls.Ombre): { host: HeistHost; w: World } {
   const host = new HeistHost([{ id: "g", name: "G", color: 0 }, { id: "v", name: "V", color: 0 }], SET, seed);
@@ -201,8 +201,8 @@ describe("ce qui ne se voit pas ne se devine pas dans les messages", () => {
     const { host, w } = apart();
     lamps(w, true);
     const row = (): readonly number[] => (host.snapshotFor("g"), [0, 1, 2].forEach(() => host.step()), rowsOf(host, "g").rows[AT_ACTORS + 1]!);
-    place(w, 1, 17.2, 11.8);
-    place(w, 0, 14.5, 11.8);
+    place(w, 1, 18, 8.8);
+    place(w, 0, 14.5, 8.8);
     expect(row()[1]).not.toBe(0);
     place(w, 1, 8, 17.6);
     expect(row().slice(1).every((v) => v === 0)).toBe(true);
