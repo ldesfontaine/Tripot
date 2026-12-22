@@ -403,12 +403,12 @@ Budgets par image, mesurés sur la build de production :
 
 | Jeu, qualité | CPU par image (budget) | Appels de dessin (budget) | Triangles (budget) | Géométries | Textures |
 |---|---:|---:|---:|---:|---:|
-| MonoFlop, haute | 1,1 ms (6) | 194 (300) | 611 431 (850 000) | 75 | 57 |
-| MonoFlop, moyenne | 1,3 ms (6) | 195 (300) | 612 071 (850 000) | 74 | 57 |
-| MonoFlop, basse | 1,0 ms (6) | 147 (200) | 316 594 (350 000) | 71 | 51 |
-| Jour de paie, haute | 1,0 ms (5) | 198 (260) | 113 049 (300 000) | 74 | 34 |
-| Jour de paie, moyenne | 1,0 ms (5) | 199 (260) | 113 289 (300 000) | 72 | 33 |
-| Jour de paie, basse | 0,9 ms (5) | 193 (220) | 113 044 (150 000) | 73 | 28 |
+| MonoFlop, haute | 1,5 ms (6) | 65 (300) | 344 571 (850 000) | 56 | 41 |
+| MonoFlop, moyenne | 1,2 ms (6) | 68 (300) | 330 169 (850 000) | 56 | 41 |
+| MonoFlop, basse | 1,3 ms (6) | 61 (200) | 206 782 (350 000) | 53 | 35 |
+| Jour de paie, haute | 1,1 ms (5) | 37 (260) | 51 847 (300 000) | 33 | 29 |
+| Jour de paie, moyenne | 0,8 ms (5) | 37 (260) | 51 847 (300 000) | 33 | 29 |
+| Jour de paie, basse | 1,1 ms (5) | 35 (220) | 50 346 (150 000) | 31 | 23 |
 | TheStick | 1,5 ms (4) | 14 (40) | 5 594 (20 000) | 25 | 36 |
 | TheHeist, rue, haute | 2,2 ms (6) | 80 (130) | 170 067 (280 000) | 87 | 17 |
 | TheHeist, rue, moyenne | 2,2 ms (6) | 90 (130) | 186 001 (280 000) | 96 | 17 |
@@ -479,4 +479,4 @@ Sécurité : [`SECURITY.md`](SECURITY.md). Versions : SemVer, en 0.x tant que ce
 | 0.7.3 | Comptes et page de connexion : invitations à usage unique, une place par compte, sessions coupées à la demande. |
 | 0.8.0-beta.1 | Quatrième jeu, à l'essai : un casse coopératif vu de dessus. |
 | 0.8.0-beta.2 | Le même avec les comptes, la qualité automatique et le repos de la 0.7.3, début de partie allégé. |
-| 0.8.0-beta.3 | TheHeist remplace la première version du quatrième jeu : deux équipes à la troisième personne, une cible, la lumière décide de qui se voit ; trois lieux, modèles de l'atelier. |
+| 0.8.0-beta.3 | TheHeist remplace la première version du quatrième jeu : deux équipes à la troisième personne, une cible, la lumière décide de qui se voit ; trois lieux, modèles de l'atelier. Animations et pièces de MonoFlop et Jour de paie refaites, construction classique à MonoFlop, noms d'époque à Jour de paie. |
