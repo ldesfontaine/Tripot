@@ -2,6 +2,7 @@ import type { ClientState } from "../../net/client.js";
 import { sfx } from "../../sound.js";
 import { clear, dot, h, typo } from "../../ui/dom.js";
 import { modal, segmented } from "../../ui/kit.js";
+import { enter, leave, reconcile, same } from "../../ui/motion.js";
 import type { GameScreen, GameScreenDeps } from "../registry.js";
 import { FAST, SPEEDS, cameraPref, qualityPref, speedPref } from "./prefs.js";
 import type { Stage3D } from "./three/stage3d.js";
@@ -14,6 +15,9 @@ import type { Stage3D } from "./three/stage3d.js";
  * Le plateau occupe toute la surface. Restent affichés, posés sur le décor : à qui le tour, l'argent
  * de chacun, l'action du moment. Le reste vient quand il sert (fiche de décision, offre reçue) ou à la
  * demande (dossier d'un joueur, journal). La caméra se recadre sur la place laissée libre.
+ *
+ * Une animation ne retient jamais une décision : on décide sur la dernière vue reçue. Seul ce qui la
+ * dévoilerait (mes dés, mon pion, ma carte) la garde un instant, et se passe d'un geste.
  */
 
 interface BasePlayer {
@@ -35,6 +39,18 @@ export interface BoardStage<V> extends Stage3D {
   sync(view: V): void;
   /** Portrait du pion d'un joueur, dessiné une fois. */
   portrait(pid: string): HTMLCanvasElement | null;
+  /** Les dés retournent à la table : le serveur a refusé le lancer. */
+  stopShake(): void;
+  celebrate(pid: string): Promise<void>;
+}
+
+interface Batch<V, E> {
+  view: V;
+  events: E[];
+  /** Prochain événement à raconter. */
+  next: number;
+  /** À solder sans animation. */
+  skip: boolean;
 }
 
 export interface Tag {
@@ -68,8 +84,12 @@ interface Seat {
 
 /** Lignes de journal gardées à l'écran. */
 const LOG_LINES = 120;
+/** Vitesse de rattrapage selon le nombre de coups en attente ; un seul coup d'avance ne presse rien. */
+const HASTE = [1, 1, 1.35, 1.8, 2.4, 3.2, 4];
+/** Un double clic sur « Lancer » ne doit pas passer l'animation qu'il vient de lancer. */
+const SKIP_GUARD = 700;
 /** Au-delà, on ne rejoue plus : on saute à l'état courant (retour d'un long sommeil). */
-const MAX_LAG = 12;
+const MAX_LAG = 8;
 /** Secondes avant le tour automatique d'un joueur inactif où l'avertissement apparaît. */
 const IDLE_WARNING = 30;
 /** Place gardée libre autour du plateau (px) : colonnes de gauche et de droite, fiche de décision, sous-titre. */
@@ -86,7 +106,12 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
   protected view: V | null = null;
   protected busy = false;
   private destroyed = false;
-  private queue: { view: V; events: E[] }[] = [];
+  private queue: Batch<V, E>[] = [];
+  private current: Batch<V, E> | null = null;
+  private movedAt = 0;
+  private passCard: (() => void) | null = null;
+  private cheered = false;
+  private readonly rolls = new Map<string, number>();
   private readonly cashShown = new Map<string, number>();
   private readonly seats = new Map<string, Seat>();
   private readonly cleanups: (() => void)[] = [];
@@ -100,7 +125,9 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
   private readonly hintBox = h("p", { class: "turn-hint" });
   /** Compte à rebours (absence, enchère) : seul ce texte change à chaque seconde. */
   private readonly clockBox = h("p", { class: "turn-clock", attrs: { hidden: true } });
-  protected readonly actions = h("div", { class: "actions" });
+  private readonly live = h("div", { class: "actions" });
+  /** Où `renderActions` dépose ses boutons : un brouillon, comparé ensuite à ce qui est affiché. */
+  protected actions = this.live;
   private readonly seatList = h("ul", { class: "seats" });
   /** Offres reçues, au-dessus de l'action. */
   protected readonly extra = h("div", { class: "offers" });
@@ -114,6 +141,11 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
   protected roomy = false;
   private readonly cardBox = h("div", { class: "drawn-card", attrs: { hidden: true } });
   private readonly tip = h("div", { class: "board-tip", attrs: { hidden: true, role: "tooltip" } });
+  /** Remplace le contenu d'un panneau sans rejouer l'entrée de ce qui n'a pas changé. */
+  protected fill(box: HTMLElement, content: HTMLElement[]): void {
+    reconcile(box, content, box === this.overlay && this.overlay.classList.contains("aside") ? "left" : "right");
+  }
+
   /** Fiche d'une case, ouverte à la demande. */
   protected readonly overlay = h("div", { class: "table-overlay" });
   private readonly endBox = h("div", { class: "podium", attrs: { hidden: true } });
@@ -126,7 +158,7 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
     this.tools = [tool("Règles", () => this.showRules()), tool("Journal", () => this.toggleJournal()), tool("Affichage", () => this.showDisplay()), tool("Quitter", () => this.confirmQuit())];
     this.journal.append(h("header", {}, h("h3", {}, "Journal"), h("button", { class: "link", on: { click: () => this.toggleJournal(false) } }, "Fermer")), this.logBox);
     this.turn.append(this.turnBox, this.hintBox, this.clockBox);
-    this.play.append(this.actions);
+    this.play.append(this.live);
     this.el = h(
       "section",
       { class: "table" },
@@ -139,6 +171,7 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
       this.tip,
       this.endBox,
     );
+    this.cleanups.push(deps.client.onError(() => this.board?.stopShake()));
     this.cleanups.push(deps.client.onGame((v, ev) => this.enqueue(v as V, ev as E[])));
     const clock = window.setInterval(() => this.renderClock(), 250);
     this.cleanups.push(() => clearInterval(clock));
@@ -158,6 +191,10 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
   /** Remplit `this.actions` pour le joueur local. */
   protected abstract renderActions(v: V): void;
   protected abstract seat(p: V["players"][number], v: V): SeatInfo;
+  /** Cet événement dévoile-t-il la décision qui le suit (dés, trajet, carte) ? */
+  protected abstract suspense(ev: E): boolean;
+  /** Réaction immédiate à mon coup, avant la réponse du serveur. */
+  protected anticipate(_m: M): void {}
   /** Cet événement mérite-t-il le sous-titre ? Le reste se voit sur le plateau, ou se lit dans le journal. */
   protected abstract notable(ev: E): boolean;
   protected abstract tooltip(zone: number, v: V): (Node | null)[];
@@ -193,6 +230,8 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
     const g = this.deps.client.state.game;
     if (g) this.reset(g.view as V);
     void this.pump();
+    // Prise pour les mesures, les parcours de test et le showcase : rejoue n'importe quel événement.
+    if (location.search.includes("debug")) Object.assign(window, { __plateau: { board: b, view: () => structuredClone(this.view), play: (view: V, events: E[]) => this.enqueue(view, events), busy: () => this.busy } });
   }
 
   private readonly onKey = (e: KeyboardEvent): void => {
@@ -209,8 +248,10 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
     if (focused instanceof HTMLButtonElement && focused.matches(":focus-visible")) return;
     if ((e.key === " " || e.key === "Enter") && !this.closeModal) {
       e.preventDefault();
-      if (!this.cardBox.hidden) this.cardBox.click();
-      else this.actions.querySelector<HTMLButtonElement>("button.primary:not(:disabled)")?.click();
+      // Une touche gardée enfoncée ne joue pas toute seule.
+      if (e.repeat) return;
+      if (this.passCard) this.passCard();
+      else this.live.querySelector<HTMLButtonElement>("button:is(.primary, .pass):not(:disabled)")?.click();
     }
   };
 
@@ -218,8 +259,20 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
     return this.deps.client.state.playerId;
   }
 
+  /** Un coup est parti, le serveur n'a pas encore répondu. */
   protected get waiting(): boolean {
-    return this.busy || this.deps.client.state.pending.some((p) => p.action.t === "game.move");
+    return this.deps.client.state.pending.some((p) => p.action.t === "game.move");
+  }
+
+  /** Dernière vue reçue : c'est elle qui compte pour agir. */
+  private get latest(): V | null {
+    return (this.queue.at(-1) ?? this.current)?.view ?? this.view;
+  }
+
+  /** La suite en dit-elle trop sur la décision à prendre ? */
+  private get held(): boolean {
+    const b = this.queue.at(-1) ?? this.current;
+    return !!b && b.events.some((ev, k) => k >= b.next && this.suspense(ev));
   }
 
   protected name(id: string | null): string {
@@ -227,15 +280,30 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
   }
 
   protected move(m: M): void {
+    const late = this.busy;
+    this.catchUp();
+    this.movedAt = performance.now();
     this.deps.client.act({ t: "game.move", move: m });
     this.renderTurn();
+    // Le retard se solde avant la prochaine image ; ma réaction vient juste après.
+    if (late) setTimeout(() => this.anticipate(m));
+    else this.anticipate(m);
+  }
+
+  /** Solde ce qui reste à raconter : tout va droit au but, sans rien perdre du journal. */
+  private catchUp(): void {
+    if (!this.busy || !this.board) return;
+    for (const b of this.queue) b.skip = true;
+    if (this.current) this.current.skip = true;
+    this.board.hurry = true;
+    this.passCard?.();
   }
 
   /** Bouton d'action ; un seul « primary » à la fois (touche Espace). */
   protected button(label: string, m: M, o: { primary?: boolean; disabled?: boolean; danger?: boolean; note?: string; title?: string } = {}): HTMLElement {
     return h(
       "button",
-      { class: `btn${o.primary ? " primary" : ""}${o.danger ? " danger" : ""}`, attrs: { disabled: !!o.disabled || this.waiting, ...(o.title ? { title: o.title } : {}) }, on: { click: () => this.move(m) } },
+      { class: `btn${o.primary ? " primary" : ""}${o.danger ? " danger" : ""}`, attrs: { "data-m": JSON.stringify(m), disabled: !!o.disabled || this.waiting, ...(o.title ? { title: o.title } : {}) }, on: { click: () => this.move(m) } },
       h("span", {}, label),
       o.note ? h("span", { class: "btn-note" }, o.note) : null,
     );
@@ -245,11 +313,13 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
     const idle = !this.busy && this.queue.length === 0;
     if (idle && (!this.view || events.length === 0)) return this.reset(view);
     if (this.queue.length >= MAX_LAG) {
-      this.queue = [{ view, events: [] }];
+      this.queue = [{ view, events: [], next: 0, skip: true }];
+      this.catchUp();
       return;
     }
-    this.queue.push({ view, events });
-    void this.pump();
+    this.queue.push({ view, events, next: 0, skip: false });
+    if (this.busy) this.renderTurn();
+    else void this.pump();
   }
 
   private reset(view: V): void {
@@ -267,19 +337,26 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
     this.el.setAttribute("aria-busy", "true");
     const b = this.board;
     for (let item = this.queue.shift(); item && !this.destroyed; item = this.queue.shift()) {
+      this.current = item;
       if (item.events.length === 0) this.reset(item.view);
+      else this.renderTurn();
       const prev = this.view ?? item.view;
       for (const ev of item.events) {
-        // En retard (rafale, reconnexion) : on accélère pour rattraper, sans sauter d'étape.
-        const base = SPEEDS[speedPref.get()];
-        b.speed = this.queue.length > 1 ? Math.max(base, 4) : this.queue.length ? Math.max(base, 1.8) : base;
-        await this.animate(ev, prev, item.view);
+        b.hurry = item.skip;
+        // En retard (rafale, reconnexion) : on presse le pas, sans sauter d'étape.
+        b.speed = SPEEDS[speedPref.get()] * HASTE[Math.min(HASTE.length - 1, this.queue.length)]!;
+        if (!item.skip) await this.animate(ev, prev, item.view);
         if (this.destroyed) return;
+        const wasHeld = this.held;
+        item.next++;
         // Après l'animation : le journal n'annonce pas les dés avant qu'ils s'arrêtent.
         this.log(ev, item.view);
         this.caption(ev, item.view);
+        if (wasHeld && !this.held) this.renderTurn();
       }
+      b.hurry = false;
       this.view = item.view;
+      this.current = null;
       this.cashShown.clear();
       b.sync(item.view);
       this.renderAll();
@@ -293,43 +370,66 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
 
   // --- Effets d'écran ---------------------------------------------------------------------------
 
-  /** Mouvement d'argent affiché tout de suite sur le siège du joueur. */
+  /** Mouvement d'argent sur le siège du joueur : le compte défile, la somme s'envole. */
   protected cash(pid: string, delta: number, prev: V): void {
-    const now = (this.cashShown.get(pid) ?? prev.players.find((p) => p.id === pid)?.cash ?? 0) + delta;
+    const was = this.cashShown.get(pid) ?? prev.players.find((p) => p.id === pid)?.cash ?? 0;
+    const now = was + delta;
     this.cashShown.set(pid, now);
     const seat = this.seats.get(pid);
-    if (!seat) return;
-    seat.cash.firstChild!.textContent = this.money(now);
+    if (!seat || !this.board) return;
+    const roll = (this.rolls.get(pid) ?? 0) + 1;
+    this.rolls.set(pid, roll);
+    void this.board.count(620, (k) => {
+      if (this.rolls.get(pid) === roll) seat.cash.firstChild!.textContent = this.money(k < 1 ? Math.round(was + delta * (1 - (1 - k) ** 3)) : now);
+    });
+    if (FAST || document.hidden || this.board.hurry) return;
     const f = h("span", { class: `floater ${delta >= 0 ? "plus" : "minus"}` }, `${delta >= 0 ? "+" : "−"}${this.money(Math.abs(delta))}`);
     f.addEventListener("animationend", () => f.remove());
     seat.cash.append(f);
   }
 
   /** Carte lisible au centre ; un clic (ou Espace) la passe. */
-  protected showCard(o: { over: string; title: string; text?: string | undefined; rule?: string | undefined; tone?: string | undefined; ms?: number | undefined }): Promise<void> {
-    if (FAST || document.hidden) return Promise.resolve();
+  protected showCard(o: { over: string; title: string; text?: string | undefined; rule?: string | undefined; tone?: string | undefined; ms?: number | undefined; /** Elle prend la place d'une carte du plateau, déjà devant l'objectif. */ dealt?: boolean }): Promise<void> {
+    if (FAST || document.hidden || this.board?.hurry) return Promise.resolve();
     return new Promise((done) => {
+      const card = h(
+        "article",
+        { class: `card-face ${o.tone ?? ""}${o.dealt ? " dealt" : ""}` },
+        h("p", { class: "card-over" }, o.over),
+        h("h2", {}, o.title),
+        o.text ? h("p", { class: "card-text" }, o.text) : null,
+        o.rule ? h("p", { class: "card-rule" }, o.rule) : null,
+      );
       const finish = () => {
         clearTimeout(t);
-        this.cardBox.hidden = true;
-        clear(this.cardBox);
+        document.removeEventListener("visibilitychange", finish);
+        this.passCard = null;
+        leave(card, "card", 260);
+        // La copie sortante a besoin de sa boîte : elle se cache une fois vide.
+        card.remove();
+        this.cardBox.hidden = !this.cardBox.childElementCount;
+        if (!this.cardBox.hidden) setTimeout(() => (this.cardBox.hidden = !this.cardBox.childElementCount), 300);
+        this.cardBox.classList.remove("open");
         this.cardBox.onclick = null;
+        this.board?.home();
         done();
       };
       const t = setTimeout(finish, (o.ms ?? 3600) / (this.board?.speed ?? 1));
-      this.cardBox.replaceChildren(
-        h(
-          "article",
-          { class: `card-face ${o.tone ?? ""}` },
-          h("p", { class: "card-over" }, o.over),
-          h("h2", {}, o.title),
-          o.text ? h("p", { class: "card-text" }, o.text) : null,
-          o.rule ? h("p", { class: "card-rule" }, o.rule) : null,
-        ),
-      );
+      document.addEventListener("visibilitychange", finish);
+      this.passCard = finish;
+      this.cardBox.replaceChildren(card);
       this.cardBox.hidden = false;
+      this.cardBox.classList.add("open");
       this.cardBox.onclick = finish;
+      enter(card, o.dealt ? "fade" : "pop", o.dealt ? 140 : 420);
     });
+  }
+
+  /** Quelqu'un a gagné : le plateau fête ça avant le classement. */
+  protected fanfare(pid: string | null): Promise<void> {
+    this.cheered = true;
+    sfx.win();
+    return pid && this.board ? this.board.celebrate(pid) : Promise.resolve();
   }
 
   private log(ev: E, view: V): void {
@@ -345,8 +445,15 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
     if (!s) return;
     this.captionBox.textContent = typo(s);
     this.captionBox.hidden = false;
+    enter(this.captionBox, "up", 260);
     clearTimeout(this.captionTimer);
-    this.captionTimer = window.setTimeout(() => (this.captionBox.hidden = true), CAPTION_MS);
+    this.captionTimer = window.setTimeout(() => this.hideCaption(), CAPTION_MS);
+  }
+
+  private hideCaption(): void {
+    if (this.captionBox.hidden) return;
+    leave(this.captionBox, "fade", 260);
+    this.captionBox.hidden = true;
   }
 
   // --- Place à l'écran --------------------------------------------------------------------------------
@@ -355,13 +462,16 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
   protected reframe(): void {
     // La fiche d'une case s'ouvre à droite, sauf si une décision y est déjà en cours.
     this.overlay.classList.toggle("aside", this.roomy);
-    const wide = this.roomy || !this.journal.hidden || this.extra.childElementCount > 0 || this.overlay.childElementCount > 0;
+    const wide = this.roomy || !this.journal.hidden || !!this.extra.querySelector(":scope > :not(.ghost)") || !!this.overlay.querySelector(":scope > :not(.ghost)");
     this.board?.setInsets({ left: PLAYERS, right: wide ? SHEET : ACTION, top: 0, bottom: CAPTION });
   }
 
   private toggleJournal(open = this.journal.hidden): void {
+    if (open === !this.journal.hidden) return;
+    if (!open) leave(this.journal, "right");
     this.journal.hidden = !open;
-    this.captionBox.hidden = true;
+    if (open) enter(this.journal, "right");
+    this.hideCaption();
     this.reframe();
   }
 
@@ -377,7 +487,10 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
     if (key === this.roomKey) return;
     this.roomKey = key;
     this.renderTurn();
-    if (this.view) this.renderSeats(this.view);
+    if (!this.view) return;
+    this.renderSeats(this.view);
+    // La fiche ouverte aussi : ses boutons se rallument quand le serveur a répondu.
+    this.onView(this.view);
   }
 
   protected renderAll(): void {
@@ -391,24 +504,43 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
   }
 
   protected renderTurn(): void {
-    const v = this.view;
+    const held = this.held;
+    const v = held ? this.view : this.latest;
     if (!v) return;
     const t = this.title(v);
-    this.turnBox.replaceChildren(h("p", {}, t.over), h("h2", { class: t.mine ? "mine" : "" }, t.title));
-    this.hintBox.textContent = typo(t.hint);
-    clear(this.actions);
+    const title = h("div", {}, h("p", {}, t.over), h("h2", { class: t.mine ? "mine" : "" }, t.title));
+    if (!same(title, this.turnBox)) this.turnBox.replaceChildren(...title.childNodes);
+    const hint = typo(t.hint);
+    if (this.hintBox.textContent !== hint) this.hintBox.textContent = hint;
+    const was = this.roomy;
     this.roomy = false;
-    if (!v.ended) this.renderActions(v);
+    this.actions = h("div");
+    const next = this.latest!;
+    if (!next.ended) this.renderActions(next);
+    if (held) {
+      // La suite est pour moi, mais les dés roulent encore : libre à moi de ne pas attendre.
+      const mine = !!this.actions.querySelector("button");
+      this.roomy = false;
+      this.actions = h("div");
+      if (mine) this.actions.append(h("button", { class: "btn pass", on: { click: () => performance.now() - this.movedAt > SKIP_GUARD && this.catchUp() } }, "Passer"));
+    }
+    const box = this.actions;
+    this.actions = this.live;
+    const changed = !same(box, this.live);
+    if (was && !this.roomy) leave(this.play, "right");
+    // Un bouton inchangé reste en place : un clic à cheval sur une mise à jour n'est pas perdu.
+    if (changed) this.live.replaceChildren(...box.childNodes);
     // Une décision : consigne et compte à rebours passent en tête de sa fiche.
     this.play.classList.toggle("sheeted", this.roomy);
-    if (this.roomy) this.play.prepend(this.hintBox, this.clockBox);
-    else this.turn.append(this.hintBox, this.clockBox);
+    const home = this.roomy ? this.play : this.turn;
+    if (this.hintBox.parentElement !== home) this.roomy ? home.prepend(this.hintBox, this.clockBox) : home.append(this.hintBox, this.clockBox);
+    if (this.roomy && !was) enter(this.play, "right");
     this.renderClock();
     this.reframe();
   }
 
   private renderClock(): void {
-    const v = this.view;
+    const v = this.held ? this.view : this.latest;
     if (!v || v.ended) {
       this.clockBox.hidden = true;
       return;
@@ -464,7 +596,10 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
       const x = this.seat(p, v);
       const flags = { current: p.id === cur && !v.ended, out: x.out, me: p.id === this.me };
       for (const [k, on] of Object.entries(flags)) s.li.classList.toggle(k, on);
-      s.cash.firstChild!.textContent = this.money(this.cashShown.get(p.id) ?? p.cash);
+      if (!this.cashShown.has(p.id)) {
+        this.rolls.set(p.id, 0);
+        s.cash.firstChild!.textContent = this.money(p.cash);
+      }
       s.worth.textContent = typo(x.worth);
       const tags = [...(!connected && !x.out ? [{ text: "absent", warn: true }] : []), ...x.tags];
       const key = JSON.stringify([tags, x.key]);
@@ -494,7 +629,10 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
       this.tip.dataset.zone = String(i);
     }
     const host = this.stageBox.getBoundingClientRect();
-    this.tip.hidden = false;
+    if (this.tip.hidden) {
+      this.tip.hidden = false;
+      enter(this.tip, "fade", 120);
+    }
     this.tip.style.left = `${Math.min(host.width - 266, x - host.left + 16)}px`;
     this.tip.style.top = `${Math.min(host.height - this.tip.offsetHeight - 12, Math.max(8, y - host.top + 14))}px`;
   }
@@ -554,9 +692,10 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
     const show = !!v.ended && !this.busy;
     if (show === this.endShown) return;
     this.endShown = show;
+    if (!show) leave(this.endBox, "fade");
     this.endBox.hidden = !show;
     if (!show) return clear(this.endBox);
-    sfx.win();
+    if (!this.cheered) sfx.win();
     const p = this.podium(v);
     this.endBox.append(
       h(
@@ -576,11 +715,13 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
   destroy(): void {
     this.destroyed = true;
     clearTimeout(this.captionTimer);
+    this.passCard?.();
     this.queue = [];
     this.closeModal?.();
     for (const f of this.cleanups) f();
     this.board?.destroy();
     this.board = null;
+    if (location.search.includes("debug")) delete (window as unknown as { __plateau?: unknown }).__plateau;
     this.seats.clear();
   }
 }

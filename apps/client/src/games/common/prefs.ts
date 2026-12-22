@@ -22,5 +22,16 @@ export const qualityPref = choice<Quality>("tripot.qualite", ["auto", "haute", "
 export type CameraMode = "cinéma" | "fixe";
 export const cameraPref = choice<CameraMode>("tripot.camera", ["cinéma", "fixe"], "cinéma");
 
+/** Secousses d'écran de TheStick. */
+export const SHAKES = { aucune: 0, légère: 0.6, forte: 1.25 } as const;
+export type ShakeLevel = keyof typeof SHAKES;
+export const shakePref = choice<ShakeLevel>("tripot.secousses", ["aucune", "légère", "forte"], "légère");
+/** Réglage du système : pas de mouvement superflu. */
+export const calmMotion = (): boolean => matchMedia("(prefers-reduced-motion: reduce)").matches;
+
 /** Parcours de test (?fast) : animations instantanées, rendu minimal. */
 export const FAST = location.search.includes("fast");
+
+/** « Réduire les animations » du système : pas de caméra qui bouge, pas de vol ni de rebond, on montre le résultat. */
+const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+export const gentle = (): boolean => reduced.matches;

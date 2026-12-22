@@ -5,7 +5,20 @@ import * as THREE from "three";
  * sur fond prune) donne les reflets, une lampe principale chaude porte les ombres douces.
  */
 
+/** Heure et lieu : couleur et force de la lampe principale, du contre-jour, et de la lumière ambiante. */
+export interface Mood {
+  key: number;
+  power: number;
+  rim: number;
+  rimPower: number;
+  ambient: number;
+  /** Murs de la pièce qui se reflètent dans les vernis, et fond de l'image. */
+  room: number;
+  back: number;
+}
+
 export interface StudioOptions {
+  mood: Mood;
   /** Demi-largeur de la zone qui reçoit des ombres. */
   radius: number;
   shadowSize: number;
@@ -14,10 +27,10 @@ export interface StudioOptions {
 }
 
 /** Carte d'environnement filtrée, générée depuis une petite scène de panneaux lumineux. */
-function environment(renderer: THREE.WebGLRenderer): THREE.WebGLRenderTarget {
+function environment(renderer: THREE.WebGLRenderer, wall: number): THREE.WebGLRenderTarget {
   const room = new THREE.Scene();
   const box = new THREE.BoxGeometry(1, 1, 1);
-  const walls = new THREE.Mesh(box, new THREE.MeshBasicMaterial({ color: 0x1c1422, side: THREE.BackSide }));
+  const walls = new THREE.Mesh(box, new THREE.MeshBasicMaterial({ color: wall, side: THREE.BackSide }));
   walls.scale.set(30, 18, 30);
   room.add(walls);
   const floor = new THREE.Mesh(box, new THREE.MeshBasicMaterial({ color: 0x2a1a24 }));
@@ -50,11 +63,11 @@ export interface Studio {
 }
 
 export function lightStudio(renderer: THREE.WebGLRenderer, scene: THREE.Scene, o: StudioOptions): Studio {
-  scene.background = new THREE.Color(0x120d17);
-  const env = o.reflections ? environment(renderer) : null;
+  scene.background = new THREE.Color(o.mood.back);
+  const env = o.reflections ? environment(renderer, o.mood.room) : null;
   scene.environment = env?.texture ?? null;
-  scene.environmentIntensity = 0.85;
-  const key = new THREE.DirectionalLight(0xffe4c4, 2.35);
+  scene.environmentIntensity = o.mood.ambient;
+  const key = new THREE.DirectionalLight(o.mood.key, o.mood.power);
   key.position.set(-8, 15, 7);
   key.castShadow = true;
   key.shadow.mapSize.set(o.shadowSize, o.shadowSize);
@@ -63,7 +76,7 @@ export function lightStudio(renderer: THREE.WebGLRenderer, scene: THREE.Scene, o
   key.shadow.normalBias = 0.02;
   key.shadow.radius = 5;
   scene.add(key);
-  const rim = new THREE.DirectionalLight(0xb999e8, 0.75);
+  const rim = new THREE.DirectionalLight(o.mood.rim, o.mood.rimPower);
   rim.position.set(9, 6, -11);
   scene.add(rim);
   return {

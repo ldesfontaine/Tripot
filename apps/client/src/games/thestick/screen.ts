@@ -1,35 +1,72 @@
 import "pixi.js/unsafe-eval";
-import { Application, Container, Graphics, Sprite, Text, type Texture } from "pixi.js";
-import { Act, ARENA_H, ARENA_W, BOW_MAX, BrClient, HAZARDS, ITEMS, ITEM_NAMES, Item, TICK_MS, WARN, hazardPhase, type BrEvent, type RenderState, type StickView } from "@tripot/shared";
+import { Application, Container, Sprite, Text, type Texture } from "pixi.js";
+import { Act, ARENA_H, ARENA_W, BOW_MAX, BrClient, HAZARDS, ITEMS, ITEM_NAMES, Item, TICK_MS, WARN, attackRect, bodyRect, hazardPhase, overlap, type BrEvent, type Env, type RenderFighter, type RenderState, type StickView } from "@tripot/shared";
 import type { ClientState } from "../../net/client.js";
 import { palette } from "../../theme.js";
 import { sfx } from "../../sound.js";
 import { reportFrame, stopReporting } from "../../perf.js";
 import { clear, dot, h } from "../../ui/dom.js";
-import { modal } from "../../ui/kit.js";
-import { FAST } from "../common/prefs.js";
+import { modal, segmented } from "../../ui/kit.js";
+import { FAST, SHAKES, calmMotion, qualityPref, shakePref } from "../common/prefs.js";
+import { Pace, firstLevel, pixelRatio } from "../common/three/pace.js";
 import type { GameScreen, GameScreenDeps } from "../registry.js";
 import { ArenaArt } from "./arena-art.js";
+import { BrushMesh } from "./brush-mesh.js";
 import { Controls } from "./controls.js";
-import { drawObject, drawStickman } from "./figures.js";
-import { darkness, drawHazard } from "./hazard-art.js";
+import { drawObject, drawStickman, drawTrails } from "./figures.js";
+import { Effects, Shake } from "./fx.js";
+import { darkness, drawHazard, drawHazardFront } from "./hazard-art.js";
+import { Puppet, type Around } from "./puppet.js";
+import { FRAME } from "./sheet.js";
 
 /*
  * Écran TheStick. Boucle d'input à pas fixe (60 Hz) : chaque tick lit les commandes, prédit son
  * bonhomme (BrClient.tickInput) et envoie le paquet binaire. Le rendu (requestAnimationFrame)
  * affiche son bonhomme prédit et les autres interpolés dans le passé ; aucune attente réseau.
+ *
+ * Le décor fixe est fait de quelques images ; tout le reste tient dans un seul maillage réécrit à chaque
+ * image. Squelettes, particules et mots sont créés à l'ouverture et réutilisés.
  */
 
 const ONOMATO = ["PAF !", "BIM !", "VLAN !", "POUF !", "BONK !", "SBAM !", "TCHAC !"];
 /** Mots affichés sur les coups : dessinés une fois, teintés et réutilisés. */
 const WORDS = [...ONOMATO, "KO !", "BOUM !", "GLIIISSE", "DING !", "COUIC !", "À TA PLACE !", ...Object.values(ITEM_NAMES).map((n) => `+ ${n}`)];
-const FX_POOL = 20;
+const WORD_POOL = 10;
+const DEBUG = location.search.includes("debug");
 
-interface Fx {
-  node: Container;
-  life: number;
-  max: number;
-  update: (k: number) => void;
+/**
+ * Crans de qualité. Le jeu est en deux dimensions : ce qui coûte à une petite puce graphique, c'est le
+ * nombre de pixels peints. Le cran bas les plafonne, fond les arrière-plans en une image et se passe
+ * de premier plan et de lueurs.
+ */
+const LEVELS = [
+  { name: "haute", ratio: 2, pixels: 9_000_000, density: 1 },
+  { name: "moyenne", ratio: 1, pixels: 2_100_000, density: 0.75 },
+  { name: "basse", ratio: 1, pixels: 1_300_000, density: 0.45 },
+] as const;
+const LOWEST = LEVELS.length - 1;
+/** Cran trouvé en automatique pour ce jeu, gardé d'une partie à l'autre. */
+const AUTO_KEY = "tripot.2d.cran";
+/** Laisse voir la danse du vainqueur avant le classement (ms). */
+const VICTORY_MS = 2200;
+/** Couleur de la poussière sous les pieds, par lieu. */
+const DUST: Record<string, number> = { train: 0xe9d2a4, pistes: 0xffffff, chantier: 0xc9c7c2, hotel: 0xd9a08a, nuages: 0xffffff };
+
+/** Un mot en cours d'affichage : place, taille, temps vécu. */
+interface Word {
+  sprite: Sprite;
+  x: number;
+  y: number;
+  size: number;
+  age: number;
+}
+
+interface Figure {
+  puppet: Puppet;
+  label: Text;
+  color: number;
+  /** Distance au sol, pour l'ombre. */
+  around: Around;
 }
 
 /** Une fiche de joueur : créée une fois, mise à jour seulement quand quelque chose change. */
@@ -38,7 +75,8 @@ interface Card {
   dmg: HTMLElement;
   lives: HTMLElement;
   item: HTMLElement;
-  key: string;
+  /** Dernières valeurs affichées : rien n'est écrit tant qu'elles ne bougent pas. */
+  shown: { dmg: number; lives: number; item: number; uses: number; charge: number };
 }
 
 const mood = (dmg: number) => (dmg > 120 ? "en miettes" : dmg > 60 ? "sonné" : dmg > 0 ? "cabossé" : "intact");
@@ -47,17 +85,20 @@ export class TheStickScreen implements GameScreen {
   readonly el: HTMLElement;
   private app: Application | null = null;
   private readonly world = new Container();
-  private readonly hazardLayer = new Graphics();
-  private readonly itemLayer = new Graphics();
-  private readonly hazardFront = new Graphics();
-  private readonly figLayer = new Container();
-  private readonly fxLayer = new Container();
-  private readonly figs = new Map<number, { g: Graphics; label: Text }>();
+  private readonly labels = new Container();
+  private paint: BrushMesh | null = null;
+  private readonly fx = new Effects();
+  private readonly shaker = new Shake();
+  private readonly figs = new Map<number, Figure>();
   private art: ArenaArt | null = null;
-  private fx: Fx[] = [];
-  private readonly sparks: Graphics[] = [];
-  private readonly words = new Map<string, Texture>();
-  private readonly wordSprites: Sprite[] = [];
+  private readonly wordTextures = new Map<string, Texture>();
+  private readonly words: Word[] = [];
+  private nextWord = 0;
+  /** Tick du dernier mot de coup : jamais deux l'un sur l'autre. */
+  private lastWord = 0;
+  private quality = 0;
+  private pace: Pace | null = null;
+  private calm = calmMotion();
   private readonly cards = new Map<number, Card>();
   private readonly drawn = { calls: 0, triangles: 0 };
   private net: BrClient | null = null;
@@ -68,7 +109,11 @@ export class TheStickScreen implements GameScreen {
   private raf = 0;
   private inputTimer = 0;
   private lastInput = performance.now();
-  private shake = 0;
+  private endTimer = 0;
+  private clock = -1;
+  /** Ma frappe en cours a déjà touché à l'écran ; et à quel tick la dernière l'a fait. */
+  private struck = false;
+  private touched = -999;
   private cam = { x: ARENA_W / 2, y: ARENA_H / 2, z: 1 };
   private destroyed = false;
   private latest: RenderState | null = null;
@@ -86,6 +131,7 @@ export class TheStickScreen implements GameScreen {
 
   readonly tools: HTMLElement[] = [
     h("button", { class: "bar-btn", on: { click: () => this.showControls() } }, "Commandes"),
+    h("button", { class: "bar-btn", on: { click: () => this.showDisplay() } }, "Affichage"),
     h("button", { class: "bar-btn", on: { click: () => this.confirmQuit() } }, "Quitter"),
   ];
 
@@ -108,7 +154,7 @@ export class TheStickScreen implements GameScreen {
   private async init(): Promise<void> {
     const app = new Application();
     await Promise.all([
-      app.init({ resizeTo: this.host, background: palette.ink, antialias: !FAST, autoDensity: true, resolution: FAST ? 0.25 : Math.min(window.devicePixelRatio || 1, 2), preference: "webgl", autoStart: false, sharedTicker: false }),
+      app.init({ width: Math.max(1, this.host.clientWidth), height: Math.max(1, this.host.clientHeight), background: palette.ink, antialias: !FAST, autoDensity: true, resolution: FAST ? 0.25 : 1, preference: "webgl", autoStart: false, sharedTicker: false }),
       document.fonts.load("800 40px 'Bricolage Grotesque Variable'"),
     ]);
     if (this.destroyed) return app.destroy({ removeView: true, releaseGlobalResources: true });
@@ -116,9 +162,11 @@ export class TheStickScreen implements GameScreen {
     const gl = app.canvas.getContext("webgl2");
     if (gl) this.countDraws(gl);
     this.host.appendChild(app.canvas);
-    this.world.addChild(this.hazardLayer, this.itemLayer, this.figLayer, this.hazardFront, this.fxLayer);
+    this.paint = new BrushMesh();
+    this.world.addChild(this.paint.mesh, this.labels);
     app.stage.addChild(this.world);
-    this.makeFxPool(app);
+    this.makeWords(app);
+    this.applyQuality();
     if (this.view) this.setArena(this.view.arena);
     this.raf = requestAnimationFrame(this.frame);
     // Inputs échantillonnés à 60 Hz sur une minuterie dédiée : indépendants de la fréquence d'affichage.
@@ -129,12 +177,17 @@ export class TheStickScreen implements GameScreen {
     const now = performance.now();
     const dt = Math.min(250, now - this.lastInput);
     this.lastInput = now;
-    const paused = this.deps.client.state.room?.paused;
+    // Banc d'essai : les paquets passent par un lien simulé, au rythme d'une horloge virtuelle.
+    const tap = DEBUG ? (window as unknown as { __stickTap?: (bytes: Uint8Array) => void }).__stickTap : undefined;
+    const paused = !tap && this.deps.client.state.room?.paused;
     if (!this.net || paused || this.view?.ended) return;
     this.acc += dt;
     while (this.acc >= TICK_MS) {
       this.acc -= TICK_MS;
-      if (this.meSlot >= 0) this.deps.client.sendBinary(this.net.tickInput(this.controls.read(), now));
+      if (this.meSlot < 0) continue;
+      const bytes = this.net.tickInput(this.controls.read(), now);
+      if (tap) tap(bytes);
+      else this.deps.client.sendBinary(bytes);
     }
   };
 
@@ -148,7 +201,7 @@ export class TheStickScreen implements GameScreen {
     if (!this.net) this.net = new BrClient(this.meSlot >= 0 ? this.meSlot : 99, v.arena);
     if (first && this.app) this.setArena(v.arena);
     this.renderEnd();
-    if (location.search.includes("debug")) {
+    if (DEBUG) {
       (window as unknown as { __thestick: unknown }).__thestick = {
         slot: () => this.meSlot,
         local: () => (this.net?.local ? { x: this.net.local.x, y: this.net.local.y, dmg: this.net.local.dmg } : null),
@@ -167,6 +220,8 @@ export class TheStickScreen implements GameScreen {
         },
         /** Film à horloge virtuelle : les snapshots arrivent par ici, au rythme de la caméra. */
         feed: (bytes: number[]) => this.net?.onSnapshot(new Uint8Array(bytes), performance.now()),
+        /** Où regarde la caméra : pour suivre l'action de près dans un film. */
+        camera: () => ({ ...this.cam, w: this.app?.screen.width ?? 0, h: this.app?.screen.height ?? 0 }),
         pending: () => this.net?.pendingCount ?? 0,
         corrections: () => this.net?.corrections.slice(-50) ?? [],
       };
@@ -178,29 +233,83 @@ export class TheStickScreen implements GameScreen {
   private readonly frame = (now: number) => {
     if (this.destroyed || !this.app) return;
     const started = performance.now();
-    const dt = Math.min(250, now - this.last);
+    const raw = now - this.last;
+    const dt = Math.min(250, raw);
     this.last = now;
     this.net?.decay(dt);
     const rs = this.net?.render(now) ?? null;
     if (rs) {
       this.latest = rs;
-      for (const e of this.net!.events.splice(0)) this.onEvent(e, rs);
+      const events = this.net!.events;
+      for (const e of events) this.onEvent(e, rs);
+      events.length = 0;
       this.draw(rs, now, dt);
       this.renderHud(rs);
       this.drawn.calls = this.drawn.triangles = 0;
       this.app.render();
-      reportFrame("arène", started, { ...this.drawn, geometries: this.figs.size + FX_POOL + 1, textures: 6 + this.words.size + this.figs.size });
+      reportFrame("arène", started, { ...this.drawn, geometries: 1, textures: 6 + this.wordTextures.size + this.figs.size, level: LEVELS[this.quality]!.name });
+      this.regulate(raw);
     }
     this.raf = requestAnimationFrame(this.frame);
   };
+
+  // --- Qualité ---------------------------------------------------------------------------
+
+  private applyQuality(): void {
+    const q = qualityPref.get();
+    let level = q === "moyenne" ? 1 : q === "basse" ? LOWEST : 0;
+    if (q === "auto") {
+      const known = Number(localStorage.getItem(AUTO_KEY) ?? NaN);
+      const gl = this.app?.canvas.getContext("webgl2");
+      const info = gl?.getExtension("WEBGL_debug_renderer_info");
+      const gpu = String((info && gl?.getParameter(info.UNMASKED_RENDERER_WEBGL)) ?? "");
+      // Un jeu en deux dimensions pèse peu : une puce intégrée commence au milieu, pas en bas.
+      level = known in LEVELS ? known : /swiftshader|llvmpipe/i.test(gpu) ? LOWEST : Math.min(1, firstLevel(gpu, LOWEST));
+    }
+    if (FAST) level = LOWEST;
+    this.pace = q === "auto" && !FAST ? new Pace(level, LOWEST) : null;
+    this.setLevel(level);
+  }
+
+  private setLevel(level: number): void {
+    const app = this.app;
+    this.quality = level;
+    this.fx.density = LEVELS[level]!.density * (this.calm ? 0.5 : 1);
+    this.shaker.strength = this.calm ? 0 : SHAKES[shakePref.get()];
+    if (!app) return;
+    this.resize();
+    this.art?.simplify(app.renderer, level === LOWEST);
+  }
+
+  /** Taille du dessin : celle de la fenêtre, avec autant de pixels que le cran en autorise. */
+  private readonly resize = (): void => {
+    const app = this.app;
+    const w = this.host.clientWidth;
+    const hgt = this.host.clientHeight;
+    if (!app || !w || !hgt) return;
+    app.renderer.resize(w, hgt, FAST ? 0.25 : pixelRatio(w, hgt, window.devicePixelRatio || 1, LEVELS[this.quality]!));
+  };
+
+  /** En automatique : le cran suit le temps réel entre deux images. */
+  private regulate(ms: number): void {
+    if (!this.pace || ms > 400) return;
+    const next = this.pace.frame(ms);
+    if (!next) return;
+    this.pace.moved(next.level);
+    localStorage.setItem(AUTO_KEY, String(next.level));
+    this.setLevel(next.level);
+  }
 
   // --- Dessin ----------------------------------------------------------------------------
 
   private setArena(id: string): void {
     this.art?.destroy();
-    this.art = new ArenaArt(id);
+    performance.mark("décor");
+    this.art = new ArenaArt(id, this.quality === LOWEST);
+    performance.measure("décor", "décor");
     this.world.addChildAt(this.art.back, 0);
-    this.world.addChild(this.art.front);
+    this.world.addChildAt(this.art.front, 2);
+    this.fx.clear();
   }
 
   /** Pixi ne dit pas ce qu'il envoie à la carte graphique : on compte à la source. */
@@ -219,205 +328,271 @@ export class TheStickScreen implements GameScreen {
     };
   }
 
-  private draw(rs: RenderState, now: number, dt: number): void {
-    const app = this.app;
-    if (!app) return;
-    // Caméra : cadre tous les bonhommes vivants, zoom borné, mouvements amortis.
-    const alive = rs.fighters.filter((f) => f.act !== Act.Dead && f.lives > 0);
-    const xs = alive.map((f) => f.x);
-    const ys = alive.map((f) => f.y - 40);
-    const minX = Math.min(...xs, 400) - 260;
-    const maxX = Math.max(...xs, 1200) + 260;
-    const minY = Math.min(...ys, 250) - 220;
-    const maxY = Math.max(...ys, 700) + 160;
-    const { width, height } = app.screen;
-    const targetZ = Math.max(0.45, Math.min(1.25, Math.min(width / (maxX - minX), height / (maxY - minY))));
+  /** Caméra : cadre tous les bonshommes vivants, zoom borné, mouvements amortis. */
+  private frameFighters(rs: RenderState, dt: number): void {
+    let [x0, x1, y0, y1] = [400, 1200, 250, 700];
+    const ended = this.view?.ended;
+    for (const f of rs.fighters) {
+      if (f.act === Act.Dead || f.lives <= 0) continue;
+      x0 = Math.min(x0, f.x);
+      x1 = Math.max(x1, f.x);
+      y0 = Math.min(y0, f.y - 40);
+      y1 = Math.max(y1, f.y - 40);
+    }
+    let zoom = 1.25;
+    const star = ended && rs.fighters.find((f) => f.slot === ended.winner);
+    if (star && star.act !== Act.Dead) {
+      // La manche est finie : on s'approche de celui qui a gagné.
+      [x0, x1, y0, y1] = [star.x - 70, star.x + 70, star.y - 90, star.y + 30];
+      zoom = 1.7;
+    }
+    const { width, height } = this.app!.screen;
+    const [left, right, top, bottom] = [x0 - 260, x1 + 260, y0 - 220, y1 + 160];
+    const z = Math.max(0.45, Math.min(zoom, width / (right - left), height / (bottom - top)));
     const k = 1 - Math.pow(0.02, dt / 1000);
-    this.cam.x += ((minX + maxX) / 2 - this.cam.x) * k;
-    this.cam.y += ((minY + maxY) / 2 - this.cam.y) * k;
-    this.cam.z += (targetZ - this.cam.z) * k;
-    this.shake *= Math.pow(0.002, dt / 1000);
-    const sx = (Math.random() - 0.5) * this.shake;
-    const sy = (Math.random() - 0.5) * this.shake;
+    this.cam.x += ((left + right) / 2 - this.cam.x) * k;
+    this.cam.y += ((top + bottom) / 2 - this.cam.y) * k;
+    this.cam.z += (z - this.cam.z) * k;
+    this.shaker.update(dt);
     this.world.scale.set(this.cam.z);
-    this.art?.parallax(this.cam.x, this.cam.y);
-    this.world.position.set(width / 2 - this.cam.x * this.cam.z + sx, height / 2 - this.cam.y * this.cam.z + sy);
+    this.world.position.set(width / 2 - this.cam.x * this.cam.z + this.shaker.x, height / 2 - this.cam.y * this.cam.z + this.shaker.y);
+  }
 
+  private draw(rs: RenderState, now: number, dt: number): void {
+    const { app, art, paint } = this;
+    if (!app || !art || !paint) return;
+    if (app.screen.width !== this.host.clientWidth || app.screen.height !== this.host.clientHeight) this.resize();
+    this.frameFighters(rs, dt);
     // Décor mobile et événement, au tick où je joue.
     const tick = this.net!.stageTick(now);
     const env = this.net!.env(Math.round(tick));
-    this.art?.update(env, rs.hazard, tick);
-    drawHazard(this.hazardLayer, this.hazardFront, this.view!.arena, rs.hazard, tick, env);
-    const dark = darkness(rs.hazard, tick);
-    if (this.art) this.art.back.tint = this.art.front.tint = dark ? (dark < 1 ? 0x6b5a70 : 0x120b16) : 0xffffff;
-    this.itemLayer.alpha = dark ? 1 - dark * 0.93 : 1;
+    const arena = this.view!.arena;
+    const rich = this.quality < LOWEST;
+    art.parallax(this.cam.x, this.cam.y, tick);
     this.announce(rs, tick);
 
-    // Objets et projectiles.
-    const ig = this.itemLayer.clear();
-    for (const it of rs.items) drawObject(ig, it.kind, it.sub, it.x, it.y, it.a / 40, now);
+    const b = paint.begin();
+    art.draw(b, env, rs.hazard, tick, rich);
+    drawHazard(b, arena, rs.hazard, tick, env);
+    for (const it of rs.items) drawObject(b, it.kind, it.sub, it.x, it.y, it.a / 40, now);
+    const dark = darkness(rs.hazard, tick);
+    art.back.tint = art.front.tint = dark ? (dark < 1 ? 0x6b5a70 : 0x120b16) : 0xffffff;
+    if (dark) b.home().rect(FRAME.x, FRAME.y, FRAME.w, FRAME.h, 0x120b16, dark * 0.9);
 
-    // Bonhommes.
-    const seen = new Set<number>();
+    for (const f of rs.fighters) this.pose(f, env, dt);
     for (const f of rs.fighters) {
-      seen.add(f.slot);
-      let fig = this.figs.get(f.slot);
-      if (!fig) {
-        const p = this.view?.players.find((x) => x.slot === f.slot);
-        const label = new Text({ text: p?.name ?? "?", style: { fontFamily: "Bricolage Grotesque Variable, sans-serif", fontSize: 20, fontWeight: "700", fill: 0xfff6e6, stroke: { color: 0x22142a, width: 6, join: "round" } } });
-        label.anchor.set(0.5, 1);
-        fig = { g: new Graphics(), label };
-        this.figLayer.addChild(fig.g, label);
-        this.figs.set(f.slot, fig);
-      }
-      const color = this.view?.players.find((x) => x.slot === f.slot)?.color ?? palette.text;
-      const visible = f.act !== Act.Dead && f.lives > 0;
-      fig.g.visible = fig.label.visible = visible;
-      if (!visible) continue;
-      drawStickman(fig.g, f, color, now, dark);
-      fig.g.alpha = f.inv > 0 && Math.floor(now / 90) % 2 ? 0.45 : 1;
-      fig.label.position.set(f.x, f.y - 106);
+      const fig = this.figs.get(f.slot)!;
+      if (fig.label.visible && dark < 1) drawTrails(b, f, fig.puppet, fig.color);
+    }
+    for (const f of rs.fighters) {
+      const fig = this.figs.get(f.slot)!;
+      if (!fig.label.visible) continue;
+      // Protégé après sa réapparition : il clignote doucement, cerné d'un anneau.
+      const shielded = f.inv > 0;
+      if (!shielded || this.calm || Math.floor(now / 90) % 3) drawStickman(b, f, fig.puppet, fig.color, now, dark, fig.around.gap);
+      if (shielded) b.home().ring(f.x, f.y - 42, 58 + Math.sin(now / 110) * 2, 3, 0xfff6e6, Math.min(0.6, f.inv / 60));
       if (dark === 1) fig.label.visible = false;
     }
-    for (const [slot, fig] of this.figs) if (!seen.has(slot)) fig.g.visible = fig.label.visible = false;
-
-    // Effets.
-    this.fx = this.fx.filter((e) => {
-      e.life -= dt;
-      e.update(1 - Math.max(0, e.life) / e.max);
-      if (e.life > 0) return true;
-      e.node.visible = false;
-      return false;
-    });
+    drawHazardFront(b, arena, rs.hazard, tick);
+    art.weather(b, tick, rich);
+    this.fx.draw(b, dt);
+    paint.end();
+    this.moveWords(dt);
   }
 
-  /** Effets : un stock fixe d'étincelles et de mots, réutilisés à tour de rôle. */
-  private makeFxPool(app: Application): void {
+  /** Met à jour un squelette et ce qu'il soulève : poussière, bruit de pas, traînées. */
+  private pose(f: RenderFighter, env: Env, dt: number): void {
+    const fig = this.figs.get(f.slot) ?? this.figure(f.slot);
+    const visible = f.act !== Act.Dead && f.lives > 0;
+    fig.label.visible = visible;
+    const { around, puppet } = fig;
+    around.gap = 999;
+    let [left, right] = [false, false];
+    for (const s of env.solids) {
+      if (f.x > s.x - 14 && f.x < s.x + s.w + 14 && s.y >= f.y - 3) around.gap = Math.min(around.gap, Math.max(0, s.y - f.y));
+      if (!f.ground || Math.abs(s.y - f.y) > 3) continue;
+      if (f.x - 24 > s.x && f.x - 24 < s.x + s.w) left = true;
+      if (f.x + 24 > s.x && f.x + 24 < s.x + s.w) right = true;
+    }
+    around.edge = !f.ground || left === right ? 0 : left ? 1 : -1;
+    const ended = this.view?.ended;
+    around.outcome = !ended ? 0 : this.view!.players[f.slot]?.team === ended.team ? 1 : -1;
+    puppet.update(f, dt, around, this.calm);
+    if (!visible) return;
+    fig.label.position.set(f.x, f.y - 108);
+    const dust = DUST[this.view!.arena] ?? 0xd9c0a8;
+    if (puppet.landed > 0.2) this.fx.dust(f.x, f.y, 0, 3 + puppet.landed * 7, dust, 7 + puppet.landed * 6);
+    if (puppet.leapt === 1) this.fx.dust(f.x, f.y, -f.vx * 0.2, 4, dust, 8);
+    else if (puppet.leapt === 2) this.fx.dust(f.x, f.y + 4, 0, 5, 0xfff6e6, 6);
+    if (puppet.started) this.fx.dust(f.x - f.face * 12, f.y, -f.face * 130, 4, dust, 8);
+    if (puppet.skidding && Math.random() < dt / 34) this.fx.dust(f.x + Math.sign(f.vx) * 20, f.y, f.vx * 0.35, 1, dust, 9);
+    if (!f.local) return;
+    // Mes propres bruits partent avec mon geste, sans attendre le serveur.
+    if (puppet.leapt) sfx.step();
+    if (puppet.landed > 0.45) sfx.land(puppet.landed);
+    if (puppet.swung) sfx.swing(f.item === Item.Epee || f.item === Item.Poele);
+    if (puppet.phase !== 2) this.struck = false;
+    else if (!this.struck) this.contact(f);
+  }
+
+  /**
+   * Mon coup touche quelqu'un à l'écran : l'éclat part tout de suite, sans attendre l'aller-retour. Rien
+   * que de l'image : le serveur, qui juge avec ce que je voyais, décide des dégâts.
+   */
+  private contact(f: RenderFighter): void {
+    const box = attackRect(f);
+    if (!box) return;
+    const team = this.view!.players[f.slot]?.team;
+    for (const o of this.latest!.fighters) {
+      if (o.slot === f.slot || o.act === Act.Dead || o.inv > 0 || this.view!.players[o.slot]?.team === team || !overlap(box, bodyRect(o))) continue;
+      this.struck = true;
+      this.touched = this.latest!.tick;
+      this.fx.hit(f.actDir === 1 ? o.x : (o.x + box.x + box.w / 2) / 2, box.y + box.h / 2, f.face, 320, palette.amber);
+      this.shaker.add(0.16);
+      sfx.punch(260);
+      return;
+    }
+  }
+
+  private figure(slot: number): Figure {
+    const p = this.view?.players.find((x) => x.slot === slot);
+    const label = new Text({ text: p?.name ?? "?", style: { fontFamily: "Bricolage Grotesque Variable, sans-serif", fontSize: 20, fontWeight: "700", fill: 0xfff6e6, stroke: { color: 0x22142a, width: 6, join: "round" } } });
+    label.anchor.set(0.5, 1);
+    this.labels.addChildAt(label, 0);
+    const fig: Figure = { puppet: new Puppet(), label, color: p?.color ?? palette.text, around: { edge: 0, gap: 0, outcome: 0 } };
+    this.figs.set(slot, fig);
+    return fig;
+  }
+
+  // --- Mots ---------------------------------------------------------------------------------
+
+  private makeWords(app: Application): void {
     for (const w of new Set(WORDS)) {
       const t = new Text({ text: w, style: { fontFamily: "Bricolage Grotesque Variable, sans-serif", fontSize: 64, fontWeight: "800", fill: 0xffffff, stroke: { color: 0x22142a, width: 14, join: "round" }, padding: 8 } });
-      this.words.set(w, app.renderer.generateTexture({ target: t, resolution: 1 }));
+      this.wordTextures.set(w, app.renderer.generateTexture({ target: t, resolution: 1 }));
       t.destroy(true);
     }
-    for (let k = 0; k < FX_POOL; k++) {
-      const g = new Graphics();
+    for (let k = 0; k < WORD_POOL; k++) {
       const sprite = new Sprite();
       sprite.anchor.set(0.5);
-      g.visible = sprite.visible = false;
-      this.sparks.push(g);
-      this.wordSprites.push(sprite);
-      this.fxLayer.addChild(g, sprite);
+      sprite.visible = false;
+      this.words.push({ sprite, x: 0, y: 0, size: 1, age: 0 });
+      this.labels.addChild(sprite);
     }
-  }
-
-  private play(node: Container, ms: number, update: (k: number) => void): void {
-    this.fx = this.fx.filter((e) => e.node !== node);
-    node.visible = true;
-    this.fx.push({ node, life: ms, max: ms, update });
   }
 
   private pop(text: string, x: number, y: number, color: number, size = 34): void {
-    const t = this.wordSprites.shift();
-    const texture = this.words.get(text);
-    if (!t || !texture) return;
-    this.wordSprites.push(t);
-    t.texture = texture;
-    t.tint = color;
-    t.rotation = (Math.random() - 0.5) * 0.4;
-    const s = size / 64;
-    this.play(t, 700, (k) => {
-      t.scale.set(s * (k < 0.2 ? 0.4 + (k / 0.2) * 0.9 : 1.3 - (k - 0.2) * 0.3));
-      t.position.set(x, y - k * 40);
-      t.alpha = k > 0.7 ? 1 - (k - 0.7) / 0.3 : 1;
-    });
+    const texture = this.wordTextures.get(text);
+    const w = this.words[this.nextWord++ % WORD_POOL];
+    if (!w || !texture) return;
+    w.sprite.texture = texture;
+    w.sprite.tint = color;
+    w.sprite.rotation = (Math.random() - 0.5) * 0.3;
+    w.sprite.visible = true;
+    Object.assign(w, { x, y, size: size / 64, age: 0 });
   }
 
-  private spark(x: number, y: number, color: number, n = 10, len = 40): void {
-    const g = this.sparks.shift();
-    if (!g) return;
-    this.sparks.push(g);
-    const dirs = Array.from({ length: n }, () => Math.random() * Math.PI * 2);
-    this.play(g, 300, (k) => {
-      g.clear();
-      for (const a of dirs) {
-        const r0 = 8 + k * len;
-        const r1 = r0 + 18 * (1 - k);
-        g.moveTo(x + Math.cos(a) * r0, y + Math.sin(a) * r0).lineTo(x + Math.cos(a) * r1, y + Math.sin(a) * r1);
+  private moveWords(dt: number): void {
+    for (const w of this.words) {
+      if (!w.sprite.visible) continue;
+      w.age += dt;
+      const k = w.age / 700;
+      if (k >= 1) {
+        w.sprite.visible = false;
+        continue;
       }
-      g.stroke({ width: 4, color, cap: "round" });
-    });
+      // Il claque, dépasse un peu sa taille, puis s'efface en montant.
+      w.sprite.scale.set(w.size * (this.calm ? 1.1 : k < 0.14 ? 0.5 + (k / 0.14) * 0.85 : 1.35 - Math.min(1, (k - 0.14) / 0.12) * 0.25));
+      w.sprite.position.set(w.x, w.y - k * 34);
+      w.sprite.alpha = k > 0.7 ? 1 - (k - 0.7) / 0.3 : 1;
+    }
   }
+
+  // --- Événements ------------------------------------------------------------------------------
 
   private onEvent(e: BrEvent, rs: RenderState): void {
-    const colorOf = (slot: number) => this.view?.players.find((p) => p.slot === slot)?.color ?? palette.text;
+    const who = (slot: number) => rs.fighters.find((x) => x.slot === slot);
+    const colorOf = (slot: number) => this.figs.get(slot)?.color ?? palette.text;
     switch (e.e) {
-      case "hit":
-        this.spark(e.x, e.y, palette.amber, 12, 50 + e.kb / 20);
+      case "hit": {
+        const v = who(e.v);
+        const a = who(e.a);
+        const side = e.a === e.v ? Math.sign(v?.vx ?? 1) || 1 : (v?.x ?? e.x) >= (a?.x ?? e.x) ? 1 : -1;
+        // Mon coup a déjà fait son éclat quand je l'ai vu toucher ; le serveur ne fait que confirmer.
+        const seen = a?.local === true && a !== v && rs.tick - this.touched < 60;
+        if (seen) this.touched = -999;
+        else this.fx.hit(e.x, e.y, side, e.kb, palette.amber);
         // Un mot seulement pour les coups qui comptent : en mêlée, ils cacheraient les bonshommes.
-        if (e.kb > 430) this.pop(ONOMATO[Math.floor(Math.random() * ONOMATO.length)]!, e.x, e.y - 74, e.kb > 700 ? palette.orange : palette.text, e.kb > 700 ? 40 : 27);
-        this.shake = Math.min(24, 3 + e.kb / 55);
-        sfx.punch(e.kb);
+        if (e.kb > 520 && rs.tick - this.lastWord > 22) {
+          this.lastWord = rs.tick;
+          this.pop(ONOMATO[Math.floor(Math.random() * ONOMATO.length)]!, e.x, e.y - 78, e.kb > 800 ? palette.orange : palette.text, e.kb > 800 ? 38 : 26);
+        }
+        this.shaker.add(Math.min(0.75, 0.14 + e.kb / 1500));
+        if (!seen || e.kb > 520) sfx.punch(e.kb);
         break;
+      }
       case "ko": {
-        this.spark(e.x, e.y, colorOf(e.v), 24, 160);
-        this.pop("KO !", Math.max(120, Math.min(ARENA_W - 120, e.x)), Math.max(120, Math.min(ARENA_H - 120, e.y)), palette.orange, 72);
-        this.shake = 34;
+        const dx = e.x <= 1 ? 1 : e.x >= ARENA_W - 1 ? -1 : 0;
+        const dy = dx ? 0 : e.y <= 1 ? 1 : -1;
+        this.fx.column(e.x, e.y, dx, dy, colorOf(e.v));
+        this.pop("KO !", Math.max(140, Math.min(ARENA_W - 140, e.x + dx * 120)), Math.max(140, Math.min(ARENA_H - 160, e.y + dy * 120)), palette.orange, 66);
+        this.shaker.add(1);
         sfx.ko();
         break;
       }
       case "pick": {
-        const f = rs.fighters.find((x) => x.slot === e.p);
-        if (f) this.pop(`+ ${ITEM_NAMES[e.kind] ?? "?"}`, f.x, f.y - 120, palette.mauveLight, 22);
+        const f = who(e.p);
+        if (f) this.pop(`+ ${ITEM_NAMES[e.kind] ?? "?"}`, f.x, f.y - 122, palette.mauveLight, 22);
         if (f?.local) this.explain(e.kind);
         sfx.coin();
-        break;
-      }
-      case "jump": {
-        const f = rs.fighters.find((x) => x.slot === e.p);
-        if (f && f.ground) this.spark(f.x, f.y, palette.muted, 6, 20);
-        if (f?.local) sfx.step();
         break;
       }
       case "fire":
         sfx.bow(e.power);
         break;
       case "boom":
-        this.spark(e.x, e.y, palette.orange, 20, 120);
-        this.pop("BOUM !", e.x, e.y - 20, palette.amber, 60);
-        this.shake = 30;
+        this.fx.burst(e.x, e.y, 26, 620, palette.orange, 230);
+        this.pop("BOUM !", e.x, e.y - 40, palette.amber, 52);
+        this.shaker.add(0.85);
         sfx.boom();
         break;
       case "slip": {
-        const f = rs.fighters.find((x) => x.slot === e.p);
-        if (f) this.pop("GLIIISSE", f.x, f.y - 90, palette.amber, 26);
+        const f = who(e.p);
+        if (f) this.pop("GLIIISSE", f.x, f.y - 96, palette.amber, 26);
         sfx.slip();
         break;
       }
       case "clang":
-        this.spark(e.x, e.y, palette.mauveLight, 8, 30);
-        this.pop("DING !", e.x, e.y - 22, palette.mauveLight, 24);
+        this.fx.burst(e.x, e.y, 7, 300, palette.mauveLight);
+        this.pop("DING !", e.x, e.y - 26, palette.mauveLight, 24);
         sfx.clang();
         break;
       case "disarm": {
-        const f = rs.fighters.find((x) => x.slot === e.v);
-        if (f) this.pop("COUIC !", f.x, f.y - 110, palette.amber, 34);
+        const f = who(e.v);
+        if (f) this.pop("COUIC !", f.x, f.y - 112, palette.amber, 32);
         sfx.squeak();
         break;
       }
       case "swap":
-        for (const slot of [e.a, e.v]) {
-          const f = rs.fighters.find((x) => x.slot === slot);
-          if (f) this.spark(f.x, f.y - 40, palette.mauveLight, 16, 70);
-        }
-        this.pop("À TA PLACE !", ARENA_W / 2, 220, palette.mauveLight, 40);
+        for (const f of rs.fighters) if (f.slot === e.a || f.slot === e.v) this.fx.burst(f.x, f.y - 40, 14, 380, palette.mauveLight, 120);
+        this.pop("À TA PLACE !", ARENA_W / 2, 220, palette.mauveLight, 38);
         sfx.swap();
         break;
-      case "bounce":
-        if (rs.fighters.find((x) => x.slot === e.p)?.local) sfx.bounce();
+      case "bounce": {
+        const f = who(e.p);
+        if (f?.local) sfx.bounce();
+        if (f && this.view?.arena === "train" && f.act === Act.Stun) this.fx.dust(f.x, 850, -520, 9, 0xe9d2a4, 13);
         break;
-      case "respawn":
+      }
+      case "respawn": {
+        const f = who(e.p);
+        if (f) this.fx.burst(f.x, f.y - 40, 9, 260, colorOf(e.p));
         break;
+      }
       case "end":
         sfx.win();
+        break;
+      case "jump":
         break;
     }
   }
@@ -428,23 +603,31 @@ export class TheStickScreen implements GameScreen {
     const v = this.view;
     if (!v) return;
     const sec = Math.max(0, Math.ceil(rs.ticksLeft / 60));
-    const clock = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
-    if (this.timer.textContent !== clock) this.timer.textContent = clock;
+    if (sec !== this.clock) {
+      this.clock = sec;
+      this.timer.textContent = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
+    }
     for (const f of rs.fighters) {
-      const p = v.players.find((x) => x.slot === f.slot);
-      if (!p) continue;
       let c = this.cards.get(f.slot);
       if (!c) {
-        c = { el: h("div", { class: "stick-card" }), dmg: h("span", { class: "stick-dmg" }), lives: h("span", { class: "stick-lives" }), item: h("span", { class: "stick-item" }), key: "" };
+        const p = v.players.find((x) => x.slot === f.slot);
+        if (!p) continue;
+        c = { el: h("div", { class: "stick-card" }), dmg: h("span", { class: "stick-dmg" }), lives: h("span", { class: "stick-lives" }), item: h("span", { class: "stick-item" }), shown: { dmg: -1, lives: -1, item: -1, uses: -1, charge: -1 } };
         c.el.append(c.dmg, h("div", {}, h("p", { class: "stick-name" }, dot(p.color), `${p.name}${v.mode === "teams" ? `, équipe ${p.team + 1}` : ""}`), c.lives, c.item));
         this.hud.append(c.el);
         this.cards.set(f.slot, c);
       }
       const dmg = Math.round(f.dmg);
-      const item = f.item ? `${ITEM_NAMES[f.item]}${f.item === Item.Arc ? `, ${f.uses} flèches` : f.item === Item.Extincteur ? `, ${Math.ceil((f.uses / ITEMS[f.item]!.uses) * 10) * 10} %` : ""}${f.charge ? `, tendu à ${Math.round((f.charge / BOW_MAX) * 10) * 10} %` : ""}` : "";
-      const key = `${dmg}|${f.lives}|${item}`;
-      if (key === c.key) continue;
-      c.key = key;
+      const charge = f.charge ? Math.round((f.charge / BOW_MAX) * 10) * 10 : 0;
+      const uses = f.item === Item.Arc ? f.uses : f.item === Item.Extincteur ? Math.ceil((f.uses / ITEMS[f.item]!.uses) * 10) * 10 : 0;
+      const was = c.shown;
+      if (was.dmg === dmg && was.lives === f.lives && was.item === f.item && was.uses === uses && was.charge === charge) continue;
+      was.dmg = dmg;
+      was.lives = f.lives;
+      was.item = f.item;
+      was.uses = uses;
+      was.charge = charge;
+      const item = f.item ? `${ITEM_NAMES[f.item]}${f.item === Item.Arc ? `, ${uses} flèches` : f.item === Item.Extincteur ? `, ${uses} %` : ""}${charge ? `, tendu à ${charge} %` : ""}` : "";
       c.el.classList.toggle("out", f.lives <= 0);
       c.dmg.textContent = String(dmg);
       c.dmg.className = `stick-dmg${dmg > 120 ? " hot" : dmg > 60 ? " warm" : ""}`;
@@ -493,6 +676,16 @@ export class TheStickScreen implements GameScreen {
     ]);
   }
 
+  private showDisplay(): void {
+    const row = (label: string, hint: string, control: HTMLElement) => h("div", { class: "field" }, h("div", {}, h("span", { class: "field-label" }, label), h("p", { class: "muted small" }, hint)), control);
+    const close = modal(this.el, "", [
+      h("h2", {}, "Affichage"),
+      row("Qualité", `Auto : s'adapte à la machine.${qualityPref.get() === "auto" ? ` En ce moment : ${LEVELS[this.quality]!.name}.` : ""}`, segmented(["auto", "haute", "moyenne", "basse"], qualityPref.get(), (q) => (qualityPref.set(q), this.applyQuality()))),
+      row("Secousses", this.calm ? "Coupées : ton système demande moins de mouvement." : "Quand un coup porte.", segmented(["aucune", "légère", "forte"], shakePref.get(), (v) => (shakePref.set(v), this.setLevel(this.quality)))),
+      h("div", { class: "row end" }, h("button", { class: "btn primary", on: { click: () => close() } }, "Fermer")),
+    ]);
+  }
+
   private confirmQuit(): void {
     const close = modal(this.el, "", [
       h("h2", {}, "Quitter le match ?"),
@@ -503,11 +696,23 @@ export class TheStickScreen implements GameScreen {
 
   private renderEnd(): void {
     const v = this.view;
-    clear(this.endBox);
     if (!v?.ended) {
+      clearTimeout(this.endTimer);
+      this.endTimer = 0;
+      clear(this.endBox);
       this.endBox.hidden = true;
       return;
     }
+    // D'abord la danse du vainqueur, puis le classement (tout de suite si l'on arrive après la fin).
+    if (!this.endTimer) {
+      const wait = FAST || !this.latest || this.latest.winner >= 0 ? 0 : VICTORY_MS;
+      this.endTimer = window.setTimeout(() => this.showPodium(v), wait);
+    }
+  }
+
+  private showPodium(v: StickView): void {
+    if (!v.ended || this.destroyed) return;
+    clear(this.endBox);
     const name = (slot: number) => v.players.find((p) => p.slot === slot)?.name ?? "?";
     const title = v.mode === "teams" ? `L'équipe ${v.ended.team + 1} gagne` : `${name(v.ended.winner)} gagne`;
     const list = h(
@@ -537,10 +742,12 @@ export class TheStickScreen implements GameScreen {
     cancelAnimationFrame(this.raf);
     clearInterval(this.inputTimer);
     clearTimeout(this.tipTimer);
+    clearTimeout(this.endTimer);
     this.controls.destroy();
     for (const u of this.unsub) u();
     this.art?.destroy();
-    for (const t of this.words.values()) t.destroy(true);
+    this.paint?.destroy();
+    for (const t of this.wordTextures.values()) t.destroy(true);
     // Pixi laisse le contexte WebGL au ramasse-miettes : on le rend tout de suite, il y en a peu par onglet.
     const gl = this.app?.canvas.getContext("webgl2");
     this.app?.destroy({ removeView: true, releaseGlobalResources: true }, { children: true, texture: true, textureSource: true });

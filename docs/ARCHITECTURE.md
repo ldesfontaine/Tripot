@@ -113,7 +113,8 @@ ignore un état plus ancien que celui affiché. Pas de delta côté plateau : pl
 - **Serveur seul source de vérité.** Le client envoie des *intentions* (`room.ready`, `game.move`), jamais des résultats.
 - Hasard (dés, cartes, bonus) tiré côté serveur avec `crypto` ; les tirages ne sont révélés qu'au moment où ils deviennent publics.
 - Chaque jeu = une **machine à états pure** `(state, action, rng) → state' + events` dans `packages/shared`, testable sans réseau. Le serveur ne diffuse que la vue autorisée par joueur (ex. cartes en main).
-- **UI optimiste** : le client affiche immédiatement l'effet attendu de ses actions en attente (déjà en place pour « prêt », le choix du jeu et les réglages), puis se cale sur l'état serveur. Les animations (dés qui roulent ~600 ms, pion qui avance case par case) couvrent l'aller-retour de 150-300 ms : l'action est envoyée au clic, le résultat arrive pendant l'animation.
+- **UI optimiste** : le client affiche immédiatement l'effet attendu de ses actions en attente (déjà en place pour « prêt », le choix du jeu et les réglages), puis se cale sur l'état serveur. Les dés sont en main dès le clic et y restent jusqu'à la réponse : l'aller-retour de 150-300 ms ne se voit pas.
+- **Une animation ne retient jamais une décision** (`board-screen.ts`) : on décide sur la dernière vue reçue, pendant que l'écran raconte encore la précédente ; agir solde aussitôt le retard. Seul ce qui dévoilerait la suite (mes dés, un trajet, une carte) la garde le temps de le voir, avec un bouton « Passer » (ou Espace).
 
 ## 6. Administration, quitter, inactivité, chat
 
@@ -166,6 +167,12 @@ avec une ligne au journal ; l'acceptation revérifie tout. **Dettes** : `coverPl
   signe qu'à côté de son nom), points et bâtiment pour le niveau, panneau « En gage ».
 - `places.ts` : les petits lieux des cases spéciales et leur courte scène à l'arrivée d'un pion.
 
+**Mouvement** (`common/three/`) : `tweens.ts` déroule les animations selon l'horloge et passe le reste d'une
+image à la suivante ; `pawn-track.ts` donne du poids aux pions (ressort d'écrasement) ; `dice-cup.ts` lance
+les dés depuis la main, avec chocs et frottements ; `motes.ts` fait la poussière et les confettis ;
+`contact.ts`, les ombres de contact ; `pieces.ts` charge les modèles de l'atelier, ou garde ceux du code s'ils
+manquent. Chaque animation notée, avant et après : `playtests/2026-12-22-animations-plateaux.md`.
+
 Une famille d'objets = un appel de rendu : `BatchedMesh` pour les dalles, les anneaux et les bâtiments,
 instances pour le décor. Dés : lancer physique simulé, puis rotation fixe qui amène la valeur du serveur sur le dessus.
 
@@ -199,8 +206,12 @@ l'arène = une vie ; éjection proportionnelle aux dégâts accumulés. Chacun p
 - **Coups** : préparation, impact, retour visibles ; tous ceux d'un même tick portent, sans avantage de
   place ; court arrêt à l'impact ; un coup sans effet se voit (« DING ! ») ; dès le troisième coup encaissé
   d'affilée, l'étourdissement raccourcit.
-- **Six arènes** dont la forme change le jeu : terrasses (Les Toits), bloc central (L'Usine), gouffre (Le
-  Volcan), nacelles qui tournent (La Grande Roue), murs à ricochets (La Cave), trampolines (Le Cirque).
+- **Onze arènes** dont la forme change le jeu : terrasses (Les Toits), bloc central (L'Usine), gouffre (Le
+  Volcan), nacelles qui tournent (La Grande Roue), murs à ricochets (La Cave), trampolines (Le Cirque),
+  sol qui file et renvoie en arrière (Le Train), glace et télésiège (Les Pistes), monte-charges et poutrelle
+  qui balance (Le Chantier), deux portes qui communiquent (L'Hôtel), nuages qui se dissipent (Les Nuages).
+  Plateformes mobiles, nuages et lustre sont des fonctions pures du tick ou du compteur de l'arène ;
+  `envAt` garde les derniers décors calculés, que la prédiction redemande à chaque paquet.
 - **Événements** (deux par arène, option) : le serveur tire lequel, quand, et un nombre ; tout le reste est
   une fonction pure du tick (`envAt`, `dangersAt`). Annoncés 1,5 s avant, 8 s au plus.
 - **Treize objets**, chacun avec un usage et un défaut (`ITEMS`). `robot.ts` est le robot de combat des
@@ -208,12 +219,23 @@ l'arène = une vie ; éjection proportionnelle aux dégâts accumulés. Chacun p
 
 Équilibre : `pnpm balance:stick`. Réseau : `pnpm netcode:stick`.
 
-**Écran** (`apps/client/src/games/thestick/`) : PixiJS. Le décor est un théâtre de papier
-(`arena-art.ts`) : quatre à cinq plans découpés, texturés et ombrés une seule fois dans des canvas,
-décalés selon la caméra. Bonshommes au trait d'encre (`figures.ts`). Étincelles et mots viennent
-d'un stock fixe ; les fiches de score ne touchent au DOM que si un chiffre change. `hazard-art.ts` dessine
-les événements avec les mêmes fonctions que la simulation. `controls.ts` : touches repérées par leur place
-(AZERTY et QWERTY), modifiables, et manette standard.
+**Écran** (`apps/client/src/games/thestick/`) : PixiJS pour les images et la caméra, le reste à la main.
+
+- **Décor** (`sheet.ts`, `scenes.ts`, `lieux.ts`) : des plans découpés, texturés et ombrés une fois dans des
+  canvas, limités à la zone qu'ils peignent, puis décalés selon la caméra.
+- **Tout ce qui bouge** (`brush.ts`) : bonshommes, objets, dangers, plateformes, météo, étincelles sont
+  écrits dans un seul tampon de sommets réutilisé, envoyé en un appel de dessin. Couleurs prémultipliées :
+  l'encre couvre, les lueurs s'ajoutent, dans le même maillage. Aucun objet créé par image.
+- **Squelettes** (`puppet.ts`) : l'état du combat donne une pose cible ; mains, pieds, bassin et buste la
+  rejoignent par des ressorts résolus sur le temps écoulé, coudes et genoux suivent. La pose ne retarde ni ne
+  modifie rien : elle lit la simulation. `pnpm tsx scripts/art/sheet.ts "scene=stick-planche&page=gestes"`
+  en photographie une planche.
+- **Impact** (`fx.ts`) : stock fixe de particules, secousse amortie et réglable (Affichage). Mon coup fait son
+  éclat dès qu'il touche ce que je vois ; le serveur décide du reste.
+- **Qualité** : haute, moyenne, basse ou automatique (`pace.ts`). Le cran bas plafonne les pixels, fond les
+  arrière-plans en une image et retire premier plan et lueurs. « Animations réduites » du système : ni
+  salto, ni culbute, ni secousse.
+- `controls.ts` : touches repérées par leur place (AZERTY et QWERTY), modifiables, et manette standard.
 
 **Plateforme** : interface `RealtimeEngine` (créer, input binaire, pas de simulation, snapshot
 par joueur, vue JSON, abandon). Le serveur fait tourner les matchs à pas fixe (boucle à
@@ -225,7 +247,7 @@ joueur et observateur son snapshot. Un match n'est pas persisté (redémarrage =
 - **Inputs** : 60 paquets/s d'environ 12 octets, échantillonnés sur une minuterie dédiée
   (indépendante de la fréquence d'affichage), chacun répétant les 4 derniers inputs.
   Le serveur consomme un input par tick et par joueur.
-- **Paquet perdu** : le serveur ne devine pas. Il attend jusqu'à 330 ms, puis rejoue tous les pas en retard,
+- **Paquet perdu** : le serveur ne devine pas. Il attend jusqu'à 430 ms, puis rejoue tous les pas en retard,
   chacun avec le décor et les coups de son propre tick : le joueur obtient ce que son écran lui a montré.
   Pendant ce temps, les autres voient la suite probable de son geste, et c'est là qu'on peut le toucher.
 - **Snapshots** : 30 Hz, binaires, en **delta par rapport au dernier snapshot acquitté par ce
@@ -236,7 +258,7 @@ joueur et observateur son snapshot. Un match n'est pas persisté (redémarrage =
   dernier input traité + rejeu des inputs en attente), petites corrections lissées.
 - **Interpolation** des autres dans le passé, tampon adaptatif à la gigue mesurée.
 - **Rewind des boîtes de coups** : le serveur teste la victime là où l'attaquant la voyait
-  (tick d'affichage envoyé avec les inputs), plafonné à 250 ms.
+  (tick d'affichage envoyé avec les inputs), plafonné à 400 ms : ce qu'il faut à 300 ms d'aller-retour.
 - Mesures (`pnpm netcode:stick`, combats de robots dans les six arènes, pertes comprises) :
 
   | Aller-retour, gigue, pertes | Correction médiane et 95e centile | Reculs chez soi | Sauts de l'autre |
@@ -313,11 +335,15 @@ le jeu ralentit puis cesse de dessiner.
   Le changement est compilé à l'avance et fondu ; le cran trouvé est gardé pour la partie suivante.
 - **Cran bas**, pour un laptop : 1,3 million de pixels au plus, ni post-traitement ni vernis, sol deux fois
   plus grossier, végétation éclaircie, ombres des seuls pions, dés, cartes et bâtiments.
-- **Au repos** : 24 images/s après une seconde et demie, puis plus aucune (6 s au cran bas, 60 s sinon)
-  jusqu'au prochain événement ou survol. Onglet caché, plus d'images et animations terminées d'un coup.
+- **Au repos** : la boucle s'arrête. Jour de paie, dont le décor ne bouge pas, une seconde après la dernière
+  action ; MonoFlop laisse vivre son eau à 30 images/s, puis l'apaise (3, 10 ou 20 s selon le cran).
+  Onglet caché, plus d'images et animations terminées d'un coup.
+- **Ombres** (`shadows.ts`) : celles du décor sont calculées une fois et gardées ; en mouvement, on repart de
+  cette copie et on n'y ajoute que les pièces qui bougent. La caméra seule n'en recalcule aucune.
+- **« Réduire les animations »** du système : caméra immobile, ni vol, ni rebond, ni confettis ; on montre le résultat.
 - **Le temps, pas les images** : tout avance selon l'horloge, à 30, 60, 120 ou 144 Hz.
 - **Tout est borné** : journal (120 lignes à l'écran, 200 dans l'état), chat (50 messages), file
-  d'animation (12 états), messages d'erreur, tampons réseau, journal d'administration (2 Mo).
+  d'animation (8 états), messages d'erreur, tampons réseau, journal d'administration (2 Mo).
 
 Budgets par image, mesurés sur la build de production :
 
@@ -372,6 +398,10 @@ les images par seconde se vérifient sur un vrai PC avec **F2**.
   forcer de nettoyage : total et tas après nettoyage, et s'ils plafonnent.
 - `pnpm e2e:interface` : les plateaux à trois tailles d'écran, de 2 à 6 joueurs aux noms longs ; rien ne
   déborde ni ne se chevauche, le détail s'ouvre au survol et au clavier.
+- `pnpm e2e:animations` : à 300 ms du serveur, une décision n'attend aucune animation ; onglet caché, rafale,
+  animations réduites et repos vérifiés sur les deux plateaux.
+- `pnpm planches` : rejoue un événement à horloge virtuelle et range ses images dans une planche.
+  `pnpm mesures:plateaux` : ce que coûtent les plateaux pendant leurs animations.
 - `pnpm e2e:qualite` : images ralenties exprès, la qualité descend ; fluide, elle remonte ; immobile, le
   plateau cesse de dessiner.
 - `pnpm e2e:relance` : un observateur coupé pendant que la table change de partie.

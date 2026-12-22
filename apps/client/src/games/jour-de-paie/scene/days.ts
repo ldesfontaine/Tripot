@@ -343,7 +343,7 @@ export class TitleBand {
 
   constructor(anisotropy: number) {
     [this.canvas, this.g] = makeCanvas(1024, 282);
-    this.texture = canvasTexture(this.canvas);
+    this.texture = canvasTexture(this.canvas, true, true);
     this.texture.anisotropy = anisotropy;
   }
 
