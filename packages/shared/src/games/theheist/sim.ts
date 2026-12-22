@@ -523,7 +523,7 @@ function wrong(w: World, a: Actor, thing: number): void {
   a.body.t = WRONG_STUN;
   a.body.vx = a.body.vy = 0;
   a.tally.wrong++;
-  a.points -= 1;
+  a.points = Math.max(0, a.points - 1);
   if (t.fake) t.k = -1;
   if (w.settings.mode === "chasse") w.phaseEnd = Math.min(w.phaseEnd + WRONG_GIFT, w.tick + w.settings.roundSec * TICK_RATE);
   emit(w, "wrong", a.slot, t.fake ? 1 : 0, t);

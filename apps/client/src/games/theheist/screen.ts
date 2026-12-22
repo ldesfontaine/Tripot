@@ -1,7 +1,7 @@
 import "./theheist.css";
 import {
-  CAUGHT_TICKS, DECOY_CD, HeistClient, Key, PROPS, Phase, SCAN_CD, SEARCH_TICKS, SHOTS, SHOT_TICKS, SMOKE_CD, St, TICK_MS, Team, loadMap, rayThing, toTurn, worth,
-  type ActorPose, type GameEvent, type HeistView, type Input, type Scene, type Thing,
+  CAUGHT_TICKS, DECOY_CD, HeistClient, Key, PROPS, Phase, SCAN_CD, SEARCH_TICKS, SHOTS, SHOT_TICKS, SMOKE_CD, St, TICK_MS, Team, loadMap, before, rayThing, toTurn, worth,
+  type ActorPose, type GameEvent, type HeistView, type Input, type Scene, type Spot, type Thing,
 } from "@tripot/shared/theheist";
 import type { ClientState } from "../../net/client.js";
 import { segmented, modal } from "../../ui/kit.js";
@@ -284,7 +284,7 @@ export class TheHeistScreen implements GameScreen {
     const target = this.slot >= 0 && s.phase <= Phase.Play ? net.target(this.input()) : { loot: -1, thing: null };
     const over = s.phase >= Phase.Score && this.view?.results[s.round] ? { won: this.view.results[s.round]!.won } : null;
     const still = paused || !!this.view?.ended;
-    stage.guide = s.phase === Phase.Play && me.team === Team.Thief && me.st !== St.Caught && (me.bag || (s.casse && me.k >= 0)) ? (s.casse ? s.map.exits.slice(0, 1) : s.map.exits) : null;
+    stage.guide = s.phase === Phase.Play && me.team === Team.Thief && me.st !== St.Caught && (me.bag || (s.casse && me.k >= 0)) ? (s.casse ? s.map.exits.slice(0, 1) : s.map.exits) : this.firstLoot(s, me);
     if (!stage.idle(still, now)) {
       stage.frame(s, now, Math.min(250, now - this.painted), this.look, me.slot, target.thing, over, net.serverTick(performance.now()));
       this.painted = now;
@@ -294,6 +294,13 @@ export class TheHeistScreen implements GameScreen {
     for (const e of net.takeEvents(performance.now())) this.onEvent(e, s, me, now);
     this.interface(s, me, target, now, dt);
   };
+
+  /** Tant qu'on n'a jamais sorti de sac, le chemin au sol mène aussi à une vitrine. */
+  private firstLoot(s: Scene, me: ActorPose): Spot[] | null {
+    if (s.phase > Phase.Play || me.team !== Team.Thief || me.st !== St.Free || this.learned.has("issue")) return null;
+    const near = s.map.loots.filter((_, i) => s.loots[i]).sort((a, b) => Math.hypot(a.x - me.x, a.y - me.y) - Math.hypot(b.x - me.x, b.y - me.y));
+    return near.length && Math.hypot(near[0]!.x - me.x, near[0]!.y - me.y) > 2 ? near.slice(0, 3).map(before) : null;
+  }
 
   /** Observateur : on suit le premier voleur. */
   private watching(s: Scene): number {
@@ -353,6 +360,13 @@ export class TheHeistScreen implements GameScreen {
       if (this.alarms.length > 5) this.alarms.shift();
     };
     switch (e.e) {
+      case "beam":
+        // Chaque tir répond, là où il est tombé.
+        if (e.h === me.slot && e.n !== 1) {
+          const far = Math.hypot(e.x - me.x, e.y - me.y) > 9.6;
+          this.alarms.push({ x: e.x, y: e.y, z: e.z, until: now + (e.n ? 3000 : 1300), text: e.n ? "un vrai" : far ? "trop loin" : "raté", cls: e.n ? "warn plain" : "plain" });
+        }
+        break;
       case "unmask":
         if (e.h === me.slot) this.tell("demasque", "Démasqué ! Cours : dans quatre secondes, tu pourras te cacher de nouveau.", 3600, "hot");
         else if (e.n === me.slot) this.tell("trouve", "C'était un voleur. Rattrape-le et attrape-le avec [use].", 3000, "good");
@@ -366,7 +380,7 @@ export class TheHeistScreen implements GameScreen {
         else if (e.n === me.slot) this.tell("prise", `${name(e.h)} est pris. Neuf secondes de moins pour les voleurs.`, 2600, "good");
         break;
       case "loot":
-        if (!thief) mark(`${lootName(e.n)} vidée`, 5200, "hot");
+        if (!thief) mark(`${lootName(e.n)} vidée`, 9000, "hot");
         else if (e.h === me.slot) this.learn("vitrine"), s.casse && this.tell("sac", "Sac plein : dix de butin à porter au fourgon.", 3200, "good");
         break;
       case "refill":
@@ -566,9 +580,11 @@ export class TheHeistScreen implements GameScreen {
       const x = kept[i];
       if (!x) return void (el.hidden = true);
       const p = this.stage!.project(x.x, x.y, x.z, 78);
+      // Les coins du haut sont au rôle et aux scores.
+      if (p.y < 176 && (p.x < 270 || p.x > this.host.clientWidth - 230)) p.y = 176;
       // Les équipiers hors champ ne chargent pas les bords de l'écran.
       el.hidden = x.cls === "mate" && p.off;
-      const text = x.cls === "mate" || x.cls === "noise" ? x.text : `${x.text} ${Math.round(Math.hypot(x.x - me.x, x.y - me.y))} m`;
+      const text = x.cls === "mate" || x.cls === "noise" || x.cls === "scan" || x.cls.includes("plain") ? x.text : `${x.text} ${Math.round(Math.hypot(x.x - me.x, x.y - me.y))} m`;
       const cls = `heist-mark ${x.cls}`;
       if (el.className !== cls) el.className = cls;
       const tint = x.color === undefined ? "" : `#${x.color.toString(16).padStart(6, "0")}`;
@@ -634,7 +650,7 @@ export class TheHeistScreen implements GameScreen {
     const title = v.ended
       ? casse
         ? v.results.every((x) => x.taken >= x.goal) ? "Casse réussi" : v.results.some((x) => x.taken >= x.goal) ? "Casse partiel" : "Casse raté"
-        : solo ? "Partie finie" : `${list[0]!.name} gagne`
+        : solo ? "Partie finie" : list[1]!.points === list[0]!.points ? "Égalité" : `${list[0]!.name} gagne`
       : !r ? "" : casse ? (r.taken >= r.goal ? "Objectif atteint" : "Objectif manqué") : r.won === 0 ? "Les voleurs gagnent" : "Les vigiles gagnent";
     this.board.replaceChildren(
       h(
@@ -742,6 +758,7 @@ export class TheHeistScreen implements GameScreen {
       h("ul", { class: "heist-how" },
         h("li", {}, "Voleur : prends l'apparence d'un objet, vide une vitrine en humain, sors le sac par une issue."),
         h("li", {}, "Vigile : tire sur les objets louches, puis attrape le voleur démasqué. Accuser à tort donne du temps aux voleurs."),
+        h("li", {}, "Points : 1 pour une vitrine vidée, 3 pour un sac sorti ; 1 pour un voleur démasqué, 3 pour une prise ; 2 pour l'équipe qui gagne la manche."),
         h("li", {}, "Pris, tu reviens trois secondes plus tard par une autre entrée."),
       ),
       this.keys.editor(() => (this.actsKey = ""), (why) => this.deps.toast(why)),
