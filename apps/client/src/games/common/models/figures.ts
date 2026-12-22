@@ -189,14 +189,17 @@ export class Animator {
     if (Math.abs(this.swing) > 0.002) this.turn(this.bag, 0, Math.max(-0.35, Math.min(0.35, this.swing)));
   }
 
-  /** Attente, marche et course, mêlées selon la vitesse, pieds en phase. */
+  /** Attente, marche, trot et course, mêlés selon la vitesse, pieds en phase. */
   private move(dt: number, speed: number, crouch: boolean): void {
     const { rig, n, pose } = this;
     const c = (k: string) => rig.clips.get(k)!;
-    const slow = c(crouch ? "crouch_walk" : "walk");
-    const fast = c("run");
     this.eased += Math.max(-dt * 28, Math.min(dt * 28, speed - this.eased));
     const v = this.eased;
+    // Deux allures voisines se mêlent : marche et trot, ou trot et course. Accroupi, il n'y en a qu'une.
+    const jog = c("jog");
+    const quick = v > jog.info.speed!;
+    const slow = crouch ? c("crouch_walk") : quick ? jog : c("walk");
+    const fast = quick ? c("run") : jog;
     const vs = slow.info.speed!;
     const vf = fast.info.speed!;
     const k = crouch ? 0 : Math.max(0, Math.min(1, (v - vs) / (vf - vs)));
@@ -205,7 +208,7 @@ export class Animator {
     this.gait = (this.gait + (Math.max(speed, 0) * dt) / stride) % 1;
     this.t += dt;
     sample(c(crouch ? "crouch" : "idle"), this.t, n, pose);
-    const w = Math.min(1, v / (vs * 0.55));
+    const w = Math.min(1, v / (crouch ? 0.8 : 1.2));
     if (w > 0) {
       sample(slow, this.gait * slow.info.duration, n, sa);
       mix(pose, sa, w, null, n);
