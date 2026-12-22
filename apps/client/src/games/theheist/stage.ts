@@ -202,7 +202,7 @@ export class Stage {
     this.gear = new Gear(def, space, this.objects.material);
     this.lamps = new Lamps(def, space, this.objects.material);
     this.scene.add(this.place.group, this.objects.group, this.gear.group, this.lamps.group);
-    this.passages = new Passages(def.gates, this.objects.material, this.place.glass);
+    this.passages = new Passages(def.id, def.gates, this.objects.material, this.place.glass);
     this.scene.add(this.passages.group);
     this.details = buildDetails(def.id, light);
     this.details.setLow(this.quality === LOWEST);

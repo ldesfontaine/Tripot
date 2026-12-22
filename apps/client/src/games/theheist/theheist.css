@@ -21,7 +21,7 @@
 .heist-pips b { width: 140px; height: 7px; border-radius: 4px; background: rgb(253 247 238 / 0.24); overflow: hidden; }
 .heist-pips b i { display: block; height: 100%; background: var(--amber); transform-origin: left; transition: transform 0.4s var(--ease); }
 
-.heist-role { position: absolute; left: var(--s5); top: var(--s4); display: flex; flex-direction: column; font-size: var(--t-s); }
+.heist-role { position: absolute; left: var(--s5); top: var(--s4); max-width: calc(50% - 130px); text-wrap: balance; display: flex; flex-direction: column; font-size: var(--t-s); }
 .heist-role strong { font-family: var(--font-display); font-weight: 800; font-size: 1.7rem; line-height: 1.1; }
 .heist-role strong.thief { color: #ffb58f; }
 .heist-role strong.guard { color: #a9cdf5; }
@@ -96,6 +96,8 @@
 .heist-rank b { font-family: var(--font-display); font-size: var(--t-l); font-variant-numeric: tabular-nums; }
 .heist-rank span:last-child { grid-column: 2; color: var(--muted); font-size: var(--t-s); }
 .heist-rank .me strong { color: var(--orange-hover); }
+/* « Reprendre » reste en vue quand la fenêtre défile. */
+.heist .modal-card > .row.end:last-child { position: sticky; bottom: calc(-1 * var(--s5)); padding-block: var(--s3); background: inherit; }
 .heist-how { margin: 0; padding-left: 1.1em; display: flex; flex-direction: column; gap: var(--s1); font-size: var(--t-s); color: var(--text-soft); }
 .heist-speed { display: flex; align-items: center; gap: var(--s3); font-size: var(--t-s); }
 .heist-speed input { flex: 1; max-width: 260px; accent-color: var(--orange); }

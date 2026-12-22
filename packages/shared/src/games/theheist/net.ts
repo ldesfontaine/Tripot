@@ -28,7 +28,7 @@ const OP_SNAPSHOT = 2;
 
 export const EVENT_NAMES: readonly GameEvent["e"][] = [
   "jump", "land", "slide", "swap", "reveal", "nope", "fire", "empty", "reload", "work", "flare", "charge", "pulse", "torch", "drop",
-  "vault", "climb", "push", "toss", "gate", "alert", "wide", "shot", "swing", "hit", "down", "back", "stolen", "taken", "dropped", "home", "out", "noise", "switch", "cut", "smash", "event", "train", "slip", "pick",
+  "vault", "climb", "push", "toss", "gate", "alert", "wide", "shot", "swing", "hit", "down", "back", "stolen", "taken", "dropped", "home", "out", "noise", "switch", "cut", "smash", "event", "train", "slip", "pick", "fade",
 ];
 
 export const seqNewer = (a: number, b: number): boolean => {
@@ -674,7 +674,7 @@ const wrapped = (a: number, b: number, t: number): number => a + norm(b - a) * t
 /** Mes propres gestes : déjà montrés par la prédiction. */
 const MINE = new Set<GameEvent["e"]>(["jump", "land", "slide", "swap", "reveal", "nope", "fire", "empty", "reload", "work", "charge", "torch", "swing"]);
 /** Montrés dès leur arrivée. */
-const NOW = new Set<GameEvent["e"]>(["hit", "down", "shot", "smash", "noise", "stolen", "taken", "dropped", "home", "out", "switch", "cut", "event", "train", "pick", "back"]);
+const NOW = new Set<GameEvent["e"]>(["hit", "down", "shot", "smash", "noise", "stolen", "taken", "dropped", "home", "out", "switch", "cut", "event", "train", "pick", "back", "fade"]);
 
 /** Client réseau d'une partie : pur, sans DOM, testable sous Node. */
 export class HeistClient {

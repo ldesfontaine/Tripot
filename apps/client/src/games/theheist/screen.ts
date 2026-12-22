@@ -355,11 +355,11 @@ export class TheHeistScreen implements GameScreen {
         break;
       case "down":
         if (e.h === me.slot) this.downBy = e.n >= 0 ? name(e.n) : "";
-        else if (e.n === me.slot) (this.hitAt = now), this.hitmark.classList.add("ko"), this.tell(`${name(e.h)} est assommé.`, 1800, "good");
+        else if (e.n === me.slot) (this.hitAt = now), this.hitmark.classList.add("ko"), this.tell(`${name(e.h)} est assommé.${this.view?.players[e.h]?.patrol ? "" : " +1 point."}`, 1800, "good");
         else if (mine || (e.h >= 0 && s.actors[e.h]?.team === me.team)) this.tell(`${name(e.h)} est assommé.`, 1600);
         break;
       case "stolen":
-        this.tell(thief && e.h === me.slot ? `Tu as ${PRIZE[s.map.id]}. Sortie ouverte ${s.map.exits[e.n]?.name ?? ""}.` : `${cap(PRIZE[s.map.id])} ${s.map.id === "rue" ? "est volé" : "est volée"} ! Sortie ouverte ${s.map.exits[e.n]?.name ?? ""}.`, 5200, thief ? "good" : "hot");
+        this.tell(thief && e.h === me.slot ? `Tu as ${PRIZE[s.map.id]}, +2 points. Sortie ouverte ${s.map.exits[e.n]?.name ?? ""}.` : `${cap(PRIZE[s.map.id])} ${s.map.id === "rue" ? "est volé" : "est volée"} ! Sortie ouverte ${s.map.exits[e.n]?.name ?? ""}.`, 5200, thief ? "good" : "hot");
         break;
       case "taken":
         this.tell(e.h === me.slot ? `Tu portes ${PRIZE[s.map.id]}.` : `${cap(PRIZE[s.map.id])} repart.`, 2200, thief ? "good" : "warn");
@@ -382,6 +382,9 @@ export class TheHeistScreen implements GameScreen {
       case "noise":
         this.sounds.push({ x: e.x, y: e.y, z: e.z + 1.1, until: now + 900, text: "" });
         if (this.sounds.length > 5) this.sounds.shift();
+        break;
+      case "fade":
+        this.tell(e.n ? "Noir autour de la cible, douze secondes." : "Les lampes faiblissent autour de la cible.", 3200, e.n ? (thief ? "good" : "hot") : "");
         break;
       case "event":
         if (e.n) this.tell(EVENT_ON[s.map.event], 3600);
@@ -445,6 +448,7 @@ export class TheHeistScreen implements GameScreen {
     this.grab.hidden = this.locked || this.slot < 0 || !!this.closeMenu || !!this.auto || s.phase > Phase.Play || this.keys.device === "manette" || !!this.deps.client.state.room?.paused;
     this.renderPrompt(s, me, target);
     this.renderBig(s, me, left);
+    if (play && !thief) this.clues(s, me, now);
     this.renderMarks(s, me, now);
     this.renderActs(s, me);
     this.renderBoard(s, me);
@@ -534,6 +538,23 @@ export class TheHeistScreen implements GameScreen {
       this.big.classList.toggle("low", key === "tache");
     }
     if (key === "tache") this.big.querySelector<HTMLElement>("i")!.style.transform = `scaleX(${m.done.toFixed(3)})`;
+  }
+
+  /** Ce que je savais de chaque passage. Un vigile remarque ce qui a changé sous ses yeux : quelqu'un est passé. */
+  private readonly known: number[] = [];
+  private knownRound = -1;
+  private clues(s: Scene, me: ActorPose, now: number): void {
+    const fresh = this.knownRound !== s.round;
+    this.knownRound = s.round;
+    s.map.gates.forEach((g, i) => {
+      const [was, st] = [this.known[i], s.gates[i]!];
+      this.known[i] = st;
+      if (fresh || was === st || (st !== Gate.Open && st !== Gate.Broken)) return;
+      // Celles qu'ouvre mon camp ne disent rien.
+      if (s.actors.some((a) => a.team === me.team && a.seen && Math.hypot(a.x - g.x, a.y - g.y) < 2.2)) return;
+      const text = { porte: "Porte ouverte", grille: "Grille déplacée", volet: st === Gate.Broken ? "Volet cassé" : "Volet ouvert", fenetre: "Vitrine cassée" }[g.kind];
+      this.sounds.push({ x: g.x, y: g.y, z: g.z0 + 1.2, until: now + 2600, text });
+    });
   }
 
   /** Le nom des équipiers, et les bruits entendus. Rien d'autre : on se repère par le lieu. */
@@ -677,6 +698,7 @@ export class TheHeistScreen implements GameScreen {
         h("li", {}, "En courant, on enjambe tables et comptoirs ; [jump] grimpe un rebord de deux mètres. Une porte s'ouvre en la poussant : sans bruit en marchant.".replace(/[[\]]/g, "").replace("jump", "Espace")),
         h("li", {}, "Voleurs : les grilles basses mènent ailleurs. Un jeton lancé attire l'oreille. Vigiles : une porte ouverte, une grille déplacée, quelqu'un est passé."),
         h("li", {}, "Ombre : un coup dans le dos assomme. Costaud : un coup à moins de trois mètres aussi."),
+        h("li", {}, "Points : 1 par adversaire assommé ou cible renvoyée, 2 pour la voler, 3 pour la sortir, 2 à tout le camp qui gagne la manche."),
         h("li", {}, "[1] et [2] : changer de classe, tout de suite pendant la préparation, sinon au prochain retour.".replace(/[[\]]/g, "")),
       ),
       this.keys.editor(() => (this.actsKey = ""), (why) => this.deps.toast(why)),

@@ -6,7 +6,7 @@ import { LIT } from "./light.js";
 import { DECOR, MAP_IDS, ROOMS, before, dress, loadMap, roomKinds } from "./maps.js";
 import { PROPS, propIndex } from "./props.js";
 import { Rng } from "./rng.js";
-import { How, Phase, Prize, Train, canSee, createWorld, guardsOf, hurt, leave, playInput, record, startRound, stepWorld, titlesOf, type HeistSettings, type World } from "./sim.js";
+import { FADE, How, Phase, Prize, Train, canSee, createWorld, guardsOf, hurt, leave, playInput, record, startRound, stepWorld, titlesOf, type HeistSettings, type World } from "./sim.js";
 import { Space, thingGap, type Thing } from "./space.js";
 
 const SET: HeistSettings = { maxPlayers: 6, map: "casino", rounds: 4, roundSec: 180, robots: "aucun" };
@@ -670,5 +670,31 @@ describe("le retour", () => {
         run(w, 15 * 60 + 1, {});
         expect(all.map((a) => a.body.st === St.Down), `${map}, ${humans} joueurs`).toEqual(all.map(() => false));
       }
+  });
+});
+
+describe("une manche trop calme", () => {
+  it("au bout de 45 secondes sans se croiser, les lampes autour de la cible clignotent, lâchent douze secondes, puis reviennent", () => {
+    const w = world(2);
+    const near = w.def.lamps.findIndex((l) => Math.hypot(l.x - w.def.target.x, l.y - w.def.target.y) < FADE.r);
+    w.met = w.tick;
+    run(w, FADE.after - 30, {});
+    expect(heard(w, "fade")).toBe(false);
+    run(w, 60 + FADE.warn, {});
+    expect(w.events.filter((e) => e.e === "fade").map((e) => e.n)).toEqual([0, 1]);
+    expect(w.light.lamps[near]).toBe(0);
+    run(w, FADE.dark, {});
+    expect(w.light.lamps[near]).toBe(1);
+  });
+  it("tant qu'un vigile voit un voleur, rien ne lâche", () => {
+    const w = world(2, { map: "rue" });
+    clear(w, 17, 11, 9);
+    lamps(w, true);
+    w.cut = false;
+    w.met = w.tick;
+    put(w, 0, 14, 11);
+    put(w, 1, 16, 11);
+    run(w, FADE.after + 60, { 0: aim(0) });
+    expect(heard(w, "fade")).toBe(false);
   });
 });

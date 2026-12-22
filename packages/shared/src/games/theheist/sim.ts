@@ -33,7 +33,7 @@ export interface HeistSettings {
 }
 
 export type GameEvent = {
-  e: BodyEvent | "shot" | "swing" | "hit" | "down" | "back" | "stolen" | "taken" | "dropped" | "home" | "out" | "noise" | "switch" | "cut" | "smash" | "event" | "train" | "slip" | "pick" | "gate" | "alert" | "wide";
+  e: BodyEvent | "shot" | "swing" | "hit" | "down" | "back" | "stolen" | "taken" | "dropped" | "home" | "out" | "noise" | "switch" | "cut" | "smash" | "event" | "train" | "slip" | "pick" | "gate" | "alert" | "wide" | "fade";
   /** Joueur concerné, -1 si cela n'a pas à se savoir. */
   h: number;
   n: number;
@@ -155,6 +155,9 @@ export interface World {
   eventOn: number;
   eventEnd: number;
   eventAt: number;
+  /** Dernière fois que les deux camps se sont croisés, et début de la baisse de lumière (0 : aucune). */
+  met: number;
+  fade: number;
   /** Positions passées, pour juger avec ce que chacun voyait. */
   hist: Float32Array;
   events: GameEvent[];
@@ -203,13 +206,13 @@ const ODDS: Record<string, Odds> = {
   "4:2": { lives: 11, thief: 6, guard: 8 },
   "3:3": { lives: 12, thief: 4, guard: 12 },
 };
-/** Ce que le lieu coûte aux voleurs, en petite et en grande zone : distances, recoins, lampes. */
-const HARD: Record<MapId, [petite: number, grande: number]> = { rue: [-0.3, -0.5], casino: [-0.2, 0.8], metro: [1, 0.1] };
+/** Ce que le lieu coûte aux voleurs, à deux, à trois ou quatre, à cinq, à six : distances, recoins, lampes. */
+const HARD: Record<MapId, [deux: number, quatre: number, cinq: number, six: number]> = { rue: [-0.7, -0.3, -0.5, -0.5], casino: [-0.7, -0.2, 0.8, 0.8], metro: [1.4, 1, 0.1, -0.4] };
 const odds = (w: World): Required<Odds> => {
   const n = [0, 0];
   for (const a of w.actors) if (!a.patrol && !a.gone) n[a.team]!++;
   const o = ODDS[`${n[0]}:${n[1]}`] ?? ODDS[n[0]! > n[1]! ? "4:2" : "2:2"]!;
-  const hard = HARD[w.def.id][w.small ? 0 : 1];
+  const hard = HARD[w.def.id][w.humans <= 2 ? 0 : w.humans <= 4 ? 1 : w.humans === 5 ? 2 : 3]!;
   return { work: o.work ?? 1, lives: Math.round(o.lives * (1 + 0.3 * hard)), thief: Math.max(3, o.thief - hard), guard: Math.max(3, Math.min(15, o.guard + 3 * hard)) };
 };
 const BOT_NAMES = ["Nox", "Ruz", "Kit", "Vic"];
@@ -237,7 +240,7 @@ export function createWorld(players: { id: string; name: string; color: number }
     seed, rng, settings, tick: 0, phase: Phase.Brief, phaseEnd: 0, round: 0, maps, small, def: first.def, space: first.space, nav: first.nav, things: [], heavy: new Float32Array(0),
     actors: players.map((p, i) => actor(i, p.id, p.name, p.color)), humans: players.length, prize: { st: 0, x: 0, y: 0, z: 0, by: -1, t: 0, work: 0 }, exit: -1, wideAt: 0, wide: false, lives: 0, livesMax: 0,
     cut: false, cutAt: 0, zoneOn: new Uint8Array(0), broken: new Uint8Array(0), gates: new Uint8Array(0), dead: new Int32Array(0), light: { lamps: new Uint8Array(0), torches: [], flashes: [] }, glows: [], lampRev: 0, jobs: [[], []],
-    eventOn: 0, eventEnd: 0, eventAt: 0, hist: new Float32Array(HIST * MAX_ACTORS * HW), events: [], results: [], dirty: true,
+    eventOn: 0, eventEnd: 0, eventAt: 0, met: 0, fade: 0, hist: new Float32Array(HIST * MAX_ACTORS * HW), events: [], results: [], dirty: true,
   };
   startRound(w, 0);
   return w;
@@ -247,7 +250,7 @@ export function startRound(w: World, round: number): void {
   w.round = round;
   const id = w.maps[round]!;
   const { def, space, nav } = loadMap(id, w.small);
-  Object.assign(w, { def, space, nav, phase: Phase.Brief, phaseEnd: w.tick + BRIEF_TICKS, exit: -1, wide: false, wideAt: 0, eventOn: 0, eventAt: w.tick + BRIEF_TICKS + (22 + w.rng.int(10)) * TICK_RATE });
+  Object.assign(w, { def, space, nav, phase: Phase.Brief, phaseEnd: w.tick + BRIEF_TICKS, exit: -1, met: w.tick + BRIEF_TICKS, fade: 0, wide: false, wideAt: 0, eventOn: 0, eventAt: w.tick + BRIEF_TICKS + (22 + w.rng.int(10)) * TICK_RATE });
   w.things = dress(id, w.small, w.rng, DECOR);
   while (w.things.length < MAX_THINGS) w.things.push({ k: -1, x: 0, y: 0, z: 0, dir: 0 });
   Object.assign(w.prize, { st: Prize.Home, x: def.target.x, y: def.target.y, z: def.target.z, by: -1, t: 0, work: 0 });
@@ -600,8 +603,9 @@ function attack(w: World, a: Actor): void {
     if (d < near && !sheltered(w, a, o)) (near = d), (prey = o.slot), (lamp = -1);
   }
   const at = { x: b.x + u.x * near, y: b.y + u.y * near, z: ez + u.z * near };
-  emit(w, "shot", a.slot, prey >= 0 ? 1 : 0, at);
-  if (prey >= 0) hurt(w, w.actors[prey]!, a, damageAt(g, near));
+  const hit = w.actors[prey];
+  emit(w, "shot", a.slot, hit ? 1 : 0, at);
+  if (hit) hurt(w, hit, a, damageAt(g, near));
   else if (lamp >= 0) {
     w.broken[lamp] = 1;
     a.tally.dark++;
@@ -948,6 +952,7 @@ export function stepWorld(w: World): void {
     if (w.exit >= 0 && !w.wide && w.tick >= w.wideAt) (w.wide = true), emit(w, "wide", -1, 1 - w.exit, w.def.exits[1 - w.exit]!);
     charges(w);
     noises(w);
+    calm(w);
   }
   mapEvent(w);
   shine(w);
@@ -995,6 +1000,31 @@ export function leave(w: World, a: Actor): void {
     a.back = 0;
   } else a.bot = new Brain(new Rng(w.rng.int(2 ** 30)), "normal", 0);
   w.dirty = true;
+}
+
+// --- Trop calme ---------------------------------------------------------------------------------------------------
+
+/** Personne ne s'est croisé pendant `after` : les lampes autour de la cible clignotent, puis lâchent. */
+export const FADE = { after: 45 * TICK_RATE, warn: 150, dark: 12 * TICK_RATE, r: 9 } as const;
+function calm(w: World): void {
+  if (w.tick % 15 === 0 && w.actors.some((g) => g.team === Team.Guard && g.body.st !== St.Down && !g.gone && w.actors.some((o) => o.team === Team.Thief && o.body.k < 0 && canSee(w, g, o)))) w.met = w.tick;
+  if (w.prize.st !== Prize.Home) w.met = w.tick;
+  const since = w.tick - w.fade;
+  if (!w.fade) {
+    if (w.tick - w.met < FADE.after || w.cut) return;
+    w.fade = w.tick;
+    emit(w, "fade", -1, 0, w.def.target);
+  } else if (since === 40 || since === 85 || since === FADE.warn) {
+    if (since === FADE.warn) emit(w, "fade", -1, 1, w.def.target);
+  } else {
+    if (since > FADE.warn + FADE.dark) (w.fade = 0), (w.met = w.tick);
+    return;
+  }
+  const until = w.tick + (since === FADE.warn ? FADE.dark : 7);
+  w.def.lamps.forEach((l, i) => {
+    if (Math.hypot(l.x - w.def.target.x, l.y - w.def.target.y) < FADE.r) w.dead[i] = Math.max(w.dead[i]!, until);
+  });
+  relight(w);
 }
 
 // --- Événements de la map ----------------------------------------------------------------------------------------

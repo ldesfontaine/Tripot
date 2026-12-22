@@ -99,6 +99,10 @@ export function hear(e: GameEvent, near: number, mine: boolean): void {
     }
     case "slip":
       return noise(0.3, 0.2 * Math.max(0.2, g), 0, 500);
+    case "fade":
+      // Le courant qui grésille, puis qui tombe.
+      if (!e.n) return [0, 0.66, 1.41].forEach((d) => noise(0.09, 0.07, d, 1700));
+      return void (noise(0.12, 0.12, 0, 900), tone(110, 0.5, { type: "triangle", gain: 0.07, slide: 0.5 }));
     case "event":
       return void (e.n && beep([440, 554, 659], 0.1, 0.24, 0.06));
     case "train":
