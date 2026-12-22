@@ -8,6 +8,7 @@
  *   tsx scripts/theheist/playtest.ts do <nom> "Z 800 ; souris 40 -5 ; Z+D 400 90 ; E 300 ; clic ; attends 500"
  *   tsx scripts/theheist/playtest.ts stop <nom>
  *
+ * À plusieurs : `--avec=tom,ines` ; `--automates=2` ajoute des joueurs sans navigateur, qui passent par le même protocole.
  * À deux : `serve lea --avec=tom --rtt=300`. Tom joue avec 300 ms d'aller-retour, gigue et pertes. Le temps
  * coule quand les deux ont donné leurs gestes (ou après une minute et demie : l'autre joue seul).
  *
@@ -22,6 +23,7 @@ import { join as path } from "node:path";
 import type { AddressInfo } from "node:net";
 import type { Page } from "playwright-core";
 import { click, createRoom, ready, setToLimit, start, withTripot } from "../lib/harness.mjs";
+import { BotClient } from "../lib/bot-client.ts";
 import { lagProxy } from "../lib/lag-proxy.ts";
 import { blind, installBlinds } from "../lib/tape.mjs";
 
@@ -41,13 +43,13 @@ interface Seat {
 const folder = (who: string) => path(tmpdir(), "tripot-heist-playtest", who);
 
 async function serve(): Promise<void> {
-  const mate = opt("avec", "");
-  const names = [name, ...(mate ? [mate] : [])];
+  const mates = opt("avec", "").split(",").filter(Boolean);
+  const names = [name, ...mates];
   for (const n of names) {
     rmSync(folder(n), { recursive: true, force: true });
     mkdirSync(folder(n), { recursive: true });
   }
-  const code = await withTripot(`playtest:${name}`, async ({ join, hostLink, log, base }) => {
+  const code = await withTripot(`playtest:${name}`, async ({ join, hostLink, log, base, invite }) => {
     const enter = (who: string, link: string, via = base): Promise<Page> =>
       join(who.slice(0, 16), link, { query: "debug", via, viewport: { width: 960, height: 600 }, before: async (p: Page) => { await installBlinds(p); await p.addInitScript(() => { localStorage.setItem("tripot.qualite", "basse"); Object.defineProperty(navigator, "language", { get: () => "fr-FR" }); Object.defineProperty(navigator, "keyboard", { get: () => undefined }); }); } });
     const host = await enter(name, hostLink);
@@ -62,13 +64,16 @@ async function serve(): Promise<void> {
     for (const v of [opt("lieu", "Casino"), opt("robots", "Peu")]) await click(host, `.seg:text-is("${v}")`);
     const seats: Seat[] = [{ name, page: host, shots: 0, waiting: null }];
     let relay: { close: () => void } | null = null;
-    if (mate) {
-      const far = await lagProxy(base, Number(opt("rtt", "300")));
-      relay = far;
-      const page = await enter(mate, link, far.base);
+    // Le premier invité joue de loin ; les suivants, sans latence ajoutée.
+    for (const [i, mate] of mates.entries()) {
+      const far = i ? null : await lagProxy(base, Number(opt("rtt", "300")));
+      if (far) relay = far;
+      const page = await enter(mate, link, far?.base);
       await ready(page);
       seats.push({ name: mate, page, shots: 0, waiting: null });
     }
+    for (let i = 0; i < Number(opt("automates", "0")); i++) await BotClient.join(await invite(["Max", "Eva", "Sam", "Lou"][i]!), ["Max", "Eva", "Sam", "Lou"][i]!, 0, link);
+    await host.waitForTimeout(1500);
     await start(host);
     for (const s of seats) await s.page.waitForFunction(() => !!(window as any).__heist?.local?.(), null, { timeout: 60_000 });
     const veil = (p: Page) => p.evaluate(() => {
