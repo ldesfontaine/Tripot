@@ -5,6 +5,7 @@ import { FAST, qualityPref } from "../common/prefs.js";
 import { Pace, firstLevel, pixelRatio } from "../common/three/pace.js";
 import { PostFx } from "../common/three/postfx.js";
 import { AMBIANCES } from "./ambiance.js";
+import { buildDetails, type DetailSet } from "./details.js";
 import { disposeBackdrop, loadBackdrop } from "./fonds.js";
 import { Effects, Spots } from "./fx.js";
 import { Objects, model, pose } from "./objects.js";
@@ -12,7 +13,7 @@ import { People } from "./people.js";
 import { buildCasinoDetails, type MapDetails } from "./details-casino.js";
 import { buildRueDetails } from "./details-rue.js";
 import { Doors } from "./doors.js";
-import { Gear } from "./gear.js";
+import { Gear, PRIZE } from "./gear.js";
 import { bakeLight, bakeSome, buildPlace, soft, type Place } from "./place.js";
 
 /*
@@ -61,6 +62,7 @@ export class Stage {
   private readonly fx = new Effects();
   private place: Place | null = null;
   private objects: Objects | null = null;
+  private details: DetailSet | null = null;
   private people: People | null = null;
   private loots: { full: THREE.Object3D; empty: THREE.Object3D }[] = [];
   private map: MapDef | null = null;
@@ -68,7 +70,7 @@ export class Stage {
   private readonly spots = new Spots();
   private gear: Gear | null = null;
   /** Habillage du lieu, et l'état des lampes qu'il montre. */
-  private details: MapDetails | null = null;
+  private dressing: MapDetails | null = null;
   private lampsShown = new Int8Array(0);
   private readonly doors = new Doors();
   private building = 0;
@@ -133,21 +135,24 @@ export class Stage {
     this.objects?.dispose();
     this.people?.dispose();
     if (this.gear) this.scene.remove(this.gear.group), this.gear.dispose();
-    if (this.details) this.scene.remove(this.details.group), this.details.dispose();
+    if (this.dressing) this.scene.remove(this.dressing.group), this.dressing.dispose();
     for (const o of [this.place?.group, this.objects?.group, this.people?.group, ...this.loots.flatMap((l) => [l.full, l.empty])]) if (o) this.scene.remove(o);
     this.people = null;
     this.map = def;
-    const { space } = loadMap(def.id);
+    const { space } = loadMap(def.id, def.small);
     this.space = space;
     const amb = AMBIANCES[def.id];
     const light = bakeLight(def);
     this.objects = new Objects(light);
     this.place = buildPlace(def, space, light, this.objects.material);
-    this.details = def.id === "casino" ? buildCasinoDetails(this.objects.material) : def.id === "rue" ? buildRueDetails(this.objects.material) : null;
-    this.lampsShown = new Int8Array(def.lamps.length).fill(-1);
-    if (this.details) this.details.setLow(this.quality === LOWEST), this.scene.add(this.details.group);
-    this.gear = new Gear(def, this.objects.material);
+    this.gear = new Gear(def, space, this.objects.material);
     this.scene.add(this.place.group, this.objects.group, this.gear.group);
+    this.details = buildDetails(def.id, light);
+    this.details.setLow(this.quality === LOWEST);
+    this.place.group.add(this.details.group);
+    this.dressing = def.id === "casino" ? buildCasinoDetails(this.objects.material) : def.id === "rue" ? buildRueDetails(this.objects.material) : null;
+    this.lampsShown = new Int8Array(def.lamps.length).fill(-1);
+    if (this.dressing) this.dressing.setLow(this.quality === LOWEST), this.scene.add(this.dressing.group);
     this.scene.background = new THREE.Color(amb.back);
     Object.assign(this.scene.fog as THREE.Fog, { near: amb.fog[1], far: amb.fog[2] });
     (this.scene.fog as THREE.Fog).color.setHex(amb.fog[0]);
@@ -210,7 +215,7 @@ export class Stage {
       return { full, empty };
     });
     const id = this.building;
-    void Promise.all([model(def.id === "casino" ? "enregistreuse" : "vitrine")]).then((sets) => {
+    void Promise.all([model(`socle_${PRIZE[def.id]}`)]).then((sets) => {
       if (id !== this.building || !this.objects) return;
       const mat = this.objects.material;
       this.loots.forEach((g, i) => {
@@ -269,6 +274,7 @@ export class Stage {
     this.fx.sparse = level === LOWEST;
     this.people?.setLow(level === LOWEST);
     this.details?.setLow(level === LOWEST);
+    this.dressing?.setLow(level === LOWEST);
     this.resize();
   }
   private watch(dt: number, now: number): void {
@@ -384,7 +390,8 @@ export class Stage {
     this.people?.draw(s.actors, sec, over, this.dist < 0.6 && !this.above ? me.slot : -1, look, near);
     const kept = s.prize.st === Prize.Home;
     for (const l of this.loots) (l.full.visible = kept), (l.empty.visible = !kept);
-    this.gear?.frame(s, (p, out) => (this.people ? this.people.hand(p.slot, p, out) : out.set(p.x, p.z + 1.1, -p.y)), this.dist < 0.6 && !this.above ? me.slot : -1, near, this.time);
+    this.gear?.frame(s, this.dist < 0.6 && !this.above ? me.slot : -1, this.time);
+    this.details?.setLamps(s.light.lamps, !s.cut);
     this.trail(s, sec);
     this.doors.frame(s.phase <= Phase.Play ? s.exit : -1, CALM.matches ? 0 : this.time);
     if (target) {
@@ -407,13 +414,13 @@ export class Stage {
 
   /** Les luminaires du décor suivent les lampes des règles, seulement quand l'une change. */
   private furnish(s: Scene, sec: number): void {
-    const { details, lampsShown } = this;
-    if (!details) return;
+    const { dressing, lampsShown } = this;
+    if (!dressing) return;
     const { lamps } = s.light;
     let changed = false;
-    for (let i = 0; i < lamps.length; i++) if (lampsShown[i] !== lamps[i]) (lampsShown[i] = lamps[i]!), details.setLampLit(i, lamps[i] === 1), (changed = true);
-    if (changed) s.map.zones.forEach((_, z) => details.setZoneLit(z, s.map.lamps.some((l, i) => l.zone === z && l.mains && lamps[i])));
-    details.update(sec);
+    for (let i = 0; i < lamps.length; i++) if (lampsShown[i] !== lamps[i]) (lampsShown[i] = lamps[i]!), dressing.setLampLit(i, lamps[i] === 1), (changed = true);
+    if (changed) s.map.zones.forEach((_, z) => dressing.setZoneLit(z, s.map.lamps.some((l, i) => l.zone === z && l.mains && lamps[i])));
+    dressing.update(sec);
   }
 
   private render(): void {
@@ -592,16 +599,25 @@ export class Stage {
       case "hit":
         this.fx.burst(at.x, at.y + 1.1, at.z, 7, { speed: 2, up: 1.6, life: 0.32, size: 0.09, colors: [0xfff3c8, 0xffc04a], fall: 5 });
         if (mine) this.shake = 0.16;
+        if (e.h >= 0) this.people?.flinch(e.h);
         break;
-      case "down":
+      case "reload":
+        if (e.h >= 0) this.people?.gesture(e.h, "reload");
+        break;
+      case "down": {
+        // Frappé dans le dos, on tombe en avant.
+        const by = s.actors[e.n];
+        if (a && e.h >= 0) this.people?.fall(e.h, !!by?.seen && (by.x - a.x) * Math.cos(a.face) + (by.y - a.y) * Math.sin(a.face) < 0);
         // Des étoiles : on tombe assommé, pas plus.
         this.fx.burst(at.x, at.y + 1.2, at.z, 14, { speed: 1.7, up: 2.6, life: 0.9, size: 0.12, colors: [0xffe08a, 0xffffff, 0xffc04a], fall: 5 });
         puff(8);
         break;
+      }
       case "smash":
         this.fx.burst(e.x, e.z, -e.y, 20, { speed: 2, up: 0.4, life: 0.8, size: 0.06, colors: [0xffffff, 0xffe9b0, 0xcfe4ee], fall: 11 });
         break;
       case "pulse":
+        if (e.h >= 0) this.people?.gesture(e.h, "pulse");
         this.fx.ring(at.x, at.y + 0.15, at.z, 7.5, 0x8fe0ff, 0.7);
         this.fx.ring(at.x, at.y + 1.2, at.z, 5, 0x8fe0ff, 0.5);
         break;
@@ -628,14 +644,9 @@ export class Stage {
 
   /** Geste de l'arme, et sa flamme. */
   private muzzle(slot: number, a: ActorPose | undefined, cls: number, at: { x: number; y: number; z: number }): void {
-    if (slot >= 0) this.people?.gesture(slot, cls === Cls.Ombre ? "grab" : "shoot");
+    if (slot >= 0) this.people?.gesture(slot, "fire");
     if (cls === Cls.Ombre || !a?.seen || !this.people) return;
     this.people.hand(slot, a, v);
-    const c = Math.cos(a.pitch);
-    const reach = cls === Cls.Costaud ? 0.65 : 0.9;
-    v.x += Math.cos(a.face) * c * reach;
-    v.z -= Math.sin(a.face) * c * reach;
-    v.y += Math.sin(a.pitch) * reach;
     if (Math.hypot(v.x - at.x, v.z - at.z) > 3) return;
     this.fx.emit({ x: v.x, y: v.y, z: v.z, life: 0.07, size: cls === Cls.Costaud ? 0.8 : 0.4, color: 0xfff0c0, a: 0.95, soft: true });
     if (cls === Cls.Costaud) this.fx.burst(v.x, v.y, v.z, 8, { speed: 2.6, up: 0.4, life: 0.25, size: 0.3, colors: [0xe8e2d6], grow: 0.8, a: 0.4, soft: true });
@@ -667,7 +678,7 @@ export class Stage {
     this.fx.dispose();
     this.spots.dispose();
     this.gear?.dispose();
-    this.details?.dispose();
+    this.dressing?.dispose();
     this.doors.dispose();
     this.scene.traverse((o) => o instanceof THREE.Mesh && o.geometry.dispose());
     this.mark.material.dispose();

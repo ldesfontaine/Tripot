@@ -1,93 +1,95 @@
 import * as THREE from "three";
-import { CLASSES, Cls, Prize, St, type ActorPose, type MapDef, type Scene } from "@tripot/shared/theheist";
-import { assemble, ball, box, rod } from "../common/three/shapes.js";
-import { Batch, part, pose } from "./objects.js";
+import { Prize, type MapDef, type Scene, type Space } from "@tripot/shared/theheist";
+import { assemble, box } from "../common/three/shapes.js";
+import { Batch, model, part, pose } from "./objects.js";
 
 /*
- * Ce qui se tient, se porte ou s'actionne : armes, cible, interrupteurs, disjoncteur. Formes simples en attendant
- * les modèles de l'atelier ; mêmes tailles, mêmes points d'attache.
+ * Ce qui se vole, s'actionne ou s'ouvre : la cible, les interrupteurs, le tableau électrique, les deux sorties. Des
+ * boîtes simples de la même taille tant que les modèles de l'atelier n'arrivent pas.
  */
 
-const steel = 0x3a3f47;
-const long = (r: number, h: number, seg = 10): THREE.BufferGeometry => rod(r, h, seg).rotateX(Math.PI / 2);
-/** Une arme pointe vers +Z, la poignée à l'origine. */
-const WEAPONS: Record<number, () => THREE.BufferGeometry[]> = {
-  [Cls.Tireur]: () => [part(box(0.055, 0.09, 0.5, 0.012), 0x2f4f78, [0, 0.03, 0.12]), part(long(0.018, 0.55), steel, [0, 0.05, 0.6]), part(box(0.05, 0.11, 0.2, 0.014), steel, [0, -0.01, -0.2]), part(long(0.03, 0.16), 0x1f2226, [0, -0.02, 0.5]), part(ball(0.026, 8), 0xfff0cc, [0, -0.02, 0.585], 0.9)],
-  [Cls.Costaud]: () => [part(long(0.085, 0.5, 14), 0xc99334, [0, 0.03, 0.28]), part(long(0.1, 0.06, 14), steel, [0, 0.03, 0.54]), part(box(0.1, 0.16, 0.24, 0.02), steel, [0, 0.01, -0.04])],
-  [Cls.Ombre]: () => [part(long(0.022, 0.46), 0x25282d, [0, 0, 0.24]), part(long(0.028, 0.12), 0x6b4a35, [0, 0, 0.02])],
-  [Cls.Technicien]: () => [part(box(0.045, 0.07, 0.24, 0.012), 0x4d7a5e, [0, 0.04, 0.1]), part(box(0.04, 0.12, 0.05, 0.01), steel, [0, -0.03, 0.01]), part(long(0.012, 0.1), steel, [0, 0.05, 0.26])],
-};
-const PRIZES: Record<string, () => THREE.BufferGeometry[]> = {
-  rue: () => [part(box(0.42, 0.3, 0.12, 0.03), 0x6e1423, [0, 0.15, 0]), part(box(0.3, 0.05, 0.13, 0.02), 0xe0ae4a, [0, 0.2, 0], 0.5), part(ball(0.045, 10), 0x7ce0c8, [0, 0.12, 0.07], 0.8)],
-  casino: () => [part(box(0.44, 0.3, 0.26, 0.03), 0x8a5f3c, [0, 0.15, 0]), part(box(0.46, 0.05, 0.28, 0.015), 0xe0ae4a, [0, 0.3, 0], 0.35), part(rod(0.05, 0.08, 14), 0xb8322c, [-0.1, 0.36, 0]), part(rod(0.05, 0.12, 14), 0x2f8f6a, [0.03, 0.38, 0.03]), part(rod(0.05, 0.06, 14), 0xe9e1cf, [0.13, 0.35, -0.04])],
-  metro: () => [part(box(0.48, 0.34, 0.14, 0.035), 0x23262b, [0, 0.17, 0]), part(box(0.5, 0.04, 0.15, 0.01), 0xb5bdc2, [0, 0.2, 0]), part(box(0.16, 0.03, 0.03, 0.01), 0xb5bdc2, [0, 0.36, 0]), part(ball(0.025, 8), 0x6fe08a, [0.12, 0.2, 0.08], 0.9)],
-};
+/** La cible de chaque lieu : `cible_<nom>` à porter, `socle_<nom>` pour sa vitrine. */
+export const PRIZE = { rue: "collier", casino: "jetons", metro: "mallette" } as const;
+/** Fichiers à charger d'avance. */
+export const gearModels = (): string[] => ["interrupteur", "tableau", ...Object.entries(PRIZE).flatMap(([map, n]) => [`cible_${n}`, `socle_${n}`, `sortie_${map}`])];
 
 const m = new THREE.Matrix4();
-const e = new THREE.Euler(0, 0, 0, "YXZ");
-const q = new THREE.Quaternion();
-const at = new THREE.Vector3();
-const ONE = new THREE.Vector3(1, 1, 1);
-const on = new THREE.Color(0xbfeac0);
-const off = new THREE.Color(0xe8b27a);
+const flat = (g: THREE.BufferGeometry): THREE.BufferGeometry => (g.index ? g.toNonIndexed() : g);
+const plain = (w: number, h: number, d: number, color: number, y: number, glow = 0): THREE.BufferGeometry => assemble([flat(part(box(w, h, d, 0.01), color, [0, y, d / 2], glow))]);
 
 export class Gear {
   readonly group = new THREE.Group();
-  private readonly weapons: Batch[];
   private readonly prize: Batch;
-  private readonly levers: THREE.InstancedMesh;
+  /** Deux états, deux maillages : allumé et éteint, courant et coupure, fermée et ouverte. */
+  private readonly switches: readonly [Batch, Batch];
+  private readonly breaker: readonly [Batch, Batch];
+  private readonly doors: readonly [Batch, Batch];
+  private readonly places: THREE.Matrix4[];
+  private readonly thresholds: THREE.Matrix4[];
+  /** Interrupteurs allumés (un bit chacun), courant coupé, sortie ouverte : rien à refaire tant que rien ne change. */
+  private shown = -1;
+  private gone = false;
 
-  constructor(private readonly def: MapDef, material: THREE.Material) {
-    const add = (g: THREE.BufferGeometry[], n: number): Batch => {
-      const b = new Batch(assemble(g.map((x) => (x.index ? x.toNonIndexed() : x))), material, n);
+  constructor(private readonly def: MapDef, space: Space, material: THREE.Material) {
+    const add = (g: THREE.BufferGeometry, n: number): Batch => {
+      const b = new Batch(g, material, n);
       this.group.add(b.mesh);
       return b;
     };
-    this.weapons = CLASSES.map((c) => add(WEAPONS[c.id]!(), 10));
-    this.prize = add(PRIZES[def.id]!(), 1);
-    // Boîtiers muraux : un par interrupteur, puis le disjoncteur, plus grand. Le voyant prend la couleur de l'état.
-    const lever = assemble([part(box(0.2, 0.28, 0.06, 0.015), 0xe4ded2, [0, 0, 0.03]), tinted(part(box(0.07, 0.14, 0.05, 0.012), 0xffffff, [0, 0, 0.075], 0.6))].map((x) => (x.index ? x.toNonIndexed() : x)));
-    this.levers = new THREE.InstancedMesh(lever, material, def.switches.length + 1);
-    [...def.switches, def.breaker].forEach((s, i) => {
-      const big = i === def.switches.length;
-      m.compose(at.set(s.x, s.z + (big ? 1.45 : 1.35), -s.y), q.setFromEuler(e.set(0, s.dir + Math.PI / 2, 0)), new THREE.Vector3(big ? 2.8 : 1, big ? 3 : 1, big ? 1.8 : 1));
-      this.levers.setMatrixAt(i, m);
-      this.levers.setColorAt(i, on);
+    this.prize = add(plain(0.46, 0.34, 0.14, 0xc99334, 0.17, 0.2), 1);
+    const n = def.switches.length;
+    this.switches = [add(plain(0.19, 0.27, 0.05, 0xe8e2d4, 0), n), add(plain(0.19, 0.27, 0.05, 0xb98a5a, 0, 0.3), n)];
+    this.breaker = [add(plain(0.6, 0.9, 0.15, 0x5f706a, 1.45), 1), add(plain(0.6, 0.9, 0.15, 0x8a4a3a, 1.45, 0.2), 1)];
+    this.doors = [add(plain(1.9, 2.1, 0.2, 0x3b3f45, 1.05), 2), add(plain(1.9, 2.1, 0.2, 0x2f7a4a, 1.05, 0.4), 2)];
+    this.places = def.switches.map((s) => pose(new THREE.Matrix4(), s.x, s.y, s.z + 1.35, s.dir));
+    // La porte se pose au dos de sa sortie, contre le mur le plus proche.
+    this.thresholds = def.exits.map((e) => {
+      const [c, q] = [Math.cos(e.dir), Math.sin(e.dir)];
+      const wall = Math.min(4, space.ray(e.x, e.y, e.z + 1, e.x - c * 4, e.y - q * 4, e.z + 1, false));
+      return pose(new THREE.Matrix4(), e.x - c * (wall - 0.01), e.y - q * (wall - 0.01), e.z, e.dir);
     });
-    this.levers.receiveShadow = true;
-    this.group.add(this.levers);
+    const id = PRIZE[def.id];
+    const dress = async (file: string, into: readonly (readonly [Batch, string])[]): Promise<void> => {
+      const parts = await model(file);
+      for (const [b, node] of into) {
+        const geo = parts?.get(node);
+        if (!geo) continue;
+        if (this.gone) geo.dispose();
+        else b.mesh.geometry.dispose(), (b.mesh.geometry = geo);
+      }
+    };
+    void dress(`cible_${id}`, [[this.prize, `cible_${id}`]]);
+    void dress("interrupteur", [[this.switches[0], "allume"], [this.switches[1], "eteint"]]);
+    void dress("tableau", [[this.breaker[0], "allume"], [this.breaker[1], "coupe"]]);
+    void dress(`sortie_${def.id}`, [[this.doors[0], "ferme"], [this.doors[1], "ouvert"]]);
   }
 
-  /** `hand` : position de la main droite d'un personnage, dans le repère de l'image. */
-  frame(s: Scene, hand: (p: ActorPose, out: THREE.Vector3) => THREE.Vector3, hide: number, near: (x: number, y: number, z: number) => boolean, time: number): void {
-    for (const b of this.weapons) b.n = 0;
+  frame(s: Scene, hide: number, time: number): void {
     this.prize.n = 0;
-    for (const p of s.actors) {
-      if (!p.seen || p.vis < 0.5 || p.k >= 0 || p.st === St.Down || p.st === St.Search || p.slot === hide || !near(p.x, p.y, p.z)) continue;
-      this.weapons[p.cls]!.add(m.compose(hand(p, at), q.setFromEuler(e.set(-p.pitch, p.face + Math.PI / 2, 0)), ONE));
-    }
     const { prize } = s;
     if (prize.st === Prize.Ground) this.prize.add(pose(m, prize.x, prize.y, prize.z + 0.06 + Math.sin(time * 3) * 0.03, time * 1.4));
     else if (prize.st === Prize.Carried) {
       const p = s.actors[prize.by];
-      if (p?.seen && p.slot !== hide) this.prize.add(pose(m, p.x - Math.cos(p.face) * 0.36, p.y - Math.sin(p.face) * 0.36, p.z + (p.duck ? 0.55 : 1.0), p.face + Math.PI));
+      // Accrochée dans le dos, la face vers l'extérieur.
+      if (p?.seen && p.slot !== hide) this.prize.add(pose(m, p.x - Math.cos(p.face) * 0.25, p.y - Math.sin(p.face) * 0.25, p.z + (p.duck ? 0.55 : 0.93), p.face + Math.PI));
     }
-    for (const b of this.weapons) b.end();
     this.prize.end();
-    const { switches, lamps } = this.def;
-    switches.forEach((w, i) => this.levers.setColorAt(i, lamps.some((l, n) => l.zone === w.zone && l.mains && s.light.lamps[n]) ? on : off));
-    this.levers.setColorAt(switches.length, s.cut ? off : on);
-    this.levers.instanceColor!.needsUpdate = true;
+    // Le reste ne change qu'avec une lampe ou une porte.
+    const { switches, lamps, breaker } = this.def;
+    let on = 0;
+    for (let i = 0; i < switches.length; i++) for (let n = 0; n < lamps.length; n++) if (lamps[n]!.zone === switches[i]!.zone && lamps[n]!.mains && s.light.lamps[n]) on |= 1 << i;
+    const key = on * 8 + (s.exit + 1) * 2 + (s.cut ? 1 : 0);
+    if (key === this.shown) return;
+    this.shown = key;
+    for (const b of [...this.switches, ...this.breaker, ...this.doors]) b.n = 0;
+    this.places.forEach((at, i) => this.switches[on & (1 << i) ? 0 : 1].add(at));
+    this.breaker[s.cut ? 1 : 0].add(pose(m, breaker.x, breaker.y, breaker.z, breaker.dir));
+    this.thresholds.forEach((at, i) => this.doors[i === s.exit ? 1 : 0].add(at));
+    for (const b of [...this.switches, ...this.breaker, ...this.doors]) b.end();
   }
 
   dispose(): void {
-    for (const b of [...this.weapons, this.prize]) b.mesh.geometry.dispose(), b.mesh.dispose();
-    this.levers.geometry.dispose();
-    this.levers.dispose();
+    this.gone = true;
+    for (const b of [this.prize, ...this.switches, ...this.breaker, ...this.doors]) b.mesh.geometry.dispose(), b.mesh.dispose();
   }
-}
-/** Cette pièce prend la couleur de l'instance. */
-function tinted(g: THREE.BufferGeometry): THREE.BufferGeometry {
-  (g.attributes.tint!.array as Float32Array).fill(1);
-  return g;
 }
