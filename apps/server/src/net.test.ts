@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { clientIp, isLoopback, isPrivateAddress, originAllowed } from "./net.js";
+import { clientIp, defaultGateway, isLoopback, isPrivateAddress, originAllowed, trustedProxies } from "./net.js";
 import { createHttpHandler, safePath } from "./http.js";
 import { TokenBucket, WindowCounter } from "./rateLimit.js";
 import { loadConfig } from "./config.js";
@@ -22,10 +22,41 @@ describe("adresses", () => {
   });
 
   it("n'utilise X-Forwarded-For que derrière un proxy local de confiance", () => {
-    expect(clientIp("203.0.113.9", "1.2.3.4", true)).toBe("203.0.113.9");
-    expect(clientIp("127.0.0.1", "6.6.6.6, 1.2.3.4", true)).toBe("1.2.3.4");
-    expect(clientIp("127.0.0.1", "1.2.3.4", false)).toBe("127.0.0.1");
-    expect(clientIp("127.0.0.1", "pas-une-ip", true)).toBe("127.0.0.1");
+    const local = trustedProxies("127.0.0.1");
+    expect(clientIp("203.0.113.9", "1.2.3.4", local)).toBe("203.0.113.9");
+    expect(clientIp("::ffff:127.0.0.1", "6.6.6.6, 1.2.3.4", local)).toBe("1.2.3.4");
+    expect(clientIp("127.0.0.1", "1.2.3.4", trustedProxies(""))).toBe("127.0.0.1");
+    expect(clientIp("127.0.0.1", "pas-une-ip", local)).toBe("127.0.0.1");
+    expect(clientIp("127.0.0.1", undefined, local)).toBe("127.0.0.1");
+  });
+
+  it("reconnaît le proxy devant un conteneur, seul ou en chaîne, et rien d'autre", () => {
+    const list = trustedProxies("passerelle, 172.30.0.0/24, fd00:30::/64", () => "172.17.0.1");
+    expect(list.names).toEqual(["172.17.0.1", "172.30.0.0/24", "fd00:30::/64"]);
+    expect(clientIp("172.17.0.1", "10.8.0.5", list)).toBe("10.8.0.5");
+    // Le client a inventé la première adresse ; deux de nos proxys se suivent.
+    expect(clientIp("172.17.0.1", "1.1.1.1, 10.8.0.5, 172.30.0.7", list)).toBe("10.8.0.5");
+    expect(clientIp("fd00:30::9", "10.8.0.5", list)).toBe("10.8.0.5");
+    expect(clientIp("172.17.0.2", "10.8.0.5", list)).toBe("172.17.0.2");
+    expect(clientIp("172.31.0.1", "10.8.0.5", list)).toBe("172.31.0.1");
+  });
+
+  it("refuse un réglage de proxy faux ou trop large, et lit la passerelle du système", () => {
+    for (const bad of ["0.0.0.0/0", "::/0", "10.0.0.0/33", "proxy.local", "10.0.0.1/abc"]) expect(() => trustedProxies(bad), bad).toThrow(/TRIPOT_TRUSTED_PROXIES/);
+    expect(() => trustedProxies("passerelle", () => null)).toThrow(/passerelle/);
+    const table = "Iface\tDestination\tGateway \tFlags\neth0\t00000000\t010011AC\t0003\neth0\t000011AC\t00000000\t0001\n";
+    expect(defaultGateway(table)).toBe("172.17.0.1");
+    expect(defaultGateway("")).toBeNull();
+    expect(loadConfig({ TRIPOT_TRUST_PROXY: "1" }, "/tmp").proxies.has("127.0.0.1")).toBe(true);
+    expect(loadConfig({}, "/tmp").proxies.has("127.0.0.1")).toBe(false);
+  });
+
+  it("nom public connu : un autre nom de domaine est refusé, une adresse IP reste admise", () => {
+    const ok = (host: string) => originAllowed(`http://${host}`, host, [], "jeux.example");
+    expect([ok("jeux.example"), ok("10.8.0.1:8787"), ok("[fd00::1]:8787"), ok("localhost:8787")]).toEqual([true, true, true, true]);
+    expect(ok("mechant.example:8787")).toBe(false);
+    // Sans nom public, on ne peut pas trancher : tout nom passe.
+    expect(originAllowed("http://nas:8787", "nas:8787", [])).toBe(true);
   });
 
   it("vérifie l'origine des WebSockets", () => {

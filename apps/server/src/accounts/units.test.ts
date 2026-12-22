@@ -5,15 +5,17 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { securePrivateDir, withLock, writePrivate } from "../files.js";
 import { InviteStore, hashToken, hostLink } from "../invites.js";
-import { AccountStore, nameKey } from "./accounts.js";
+import { networkOf } from "../net.js";
+import { AccountStore, nameKey, nameLook } from "./accounts.js";
 import { readCookies, setCookie } from "./cookies.js";
 import { LIFE, LoginStore, ROTATE_AFTER, ROTATE_GRACE } from "./logins.js";
-import { Busy, PASSWORD_HASH, PasswordHasher, outdated, passwordProblem } from "./password.js";
-import { LoginThrottle, networkOf } from "./throttle.js";
+import { Busy, PASSWORD_HASH, PasswordHasher, outdated, passwordProblem, type For } from "./password.js";
+import { LoginThrottle } from "./throttle.js";
 
 // De vrais calculs scrypt : sur une machine chargée, chacun peut prendre plusieurs secondes.
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
 
+const ANA: For = { account: "ana" };
 const root = mkdtempSync(join(tmpdir(), "tripot-comptes-"));
 const fresh = () => mkdtempSync(join(root, "d-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -21,13 +23,13 @@ afterAll(() => rmSync(root, { recursive: true, force: true }));
 describe("mots de passe", () => {
   it("sale chaque empreinte et reconnaît le bon mot de passe, accents composés ou non", async () => {
     const h = new PasswordHasher();
-    const [a, b] = await Promise.all([h.hash("café crème à midi"), h.hash("café crème à midi")]);
+    const [a, b] = await Promise.all([h.hash("café crème à midi", ANA), h.hash("café crème à midi", ANA)]);
     expect(a).toMatch(PASSWORD_HASH);
     expect(a).not.toBe(b);
     expect(a).not.toContain("café");
-    expect(await h.verify("cafe\u0301 cre\u0300me a\u0300 midi", a)).toBe(true);
-    expect(await h.verify("café crème à minuit", a)).toBe(false);
-    expect(await h.verify("n'importe quoi", null)).toBe(false);
+    expect(await h.verify("cafe\u0301 cre\u0300me a\u0300 midi", a, ANA)).toBe(true);
+    expect(await h.verify("café crème à minuit", a, ANA)).toBe(false);
+    expect(await h.verify("n'importe quoi", null, ANA)).toBe(false);
     expect(outdated(a)).toBe(false);
     expect(outdated(a.replace("$15$8$3$", "$14$8$1$"))).toBe(true);
   });
@@ -43,24 +45,32 @@ describe("mots de passe", () => {
       last = t;
     }, 4);
     const t0 = performance.now();
-    await Promise.all([1, 2, 3, 4].map(() => h.verify("mot de passe d'essai", null)));
+    await Promise.all([1, 2, 3, 4].map(() => h.verify("mot de passe d'essai", null, { stranger: "10.0.0.2" })));
     const took = performance.now() - t0;
     clearInterval(beat);
     expect(took).toBeGreaterThan(200);
     expect(worst).toBeLessThan(took / 4);
-    const flood = Array.from({ length: 60 }, () => h.verify("x", "illisible").catch((e: unknown) => e));
+    const flood = Array.from({ length: 60 }, () => h.verify("x", "illisible", { stranger: "10.0.0.2" }).catch((e: unknown) => e));
     expect((await Promise.all(flood)).filter((e) => e instanceof Busy).length).toBe(19);
   });
 
-  it("sert les navigateurs connus avant les inconnus", async () => {
+  it("sert les joueurs connus d'abord, mais jamais au point d'oublier un inconnu", async () => {
     const h = new PasswordHasher();
     const order: string[] = [];
-    await Promise.all([
-      h.verify("a", null).then(() => order.push("premier")),
-      h.verify("b", null).then(() => order.push("inconnu")),
-      h.verify("c", null, true).then(() => order.push("connu")),
-    ]);
-    expect(order).toEqual(["premier", "connu", "inconnu"]);
+    const ask = (name: string, who: For) => h.verify("x", "illisible", who).catch((e: unknown) => order.push(e instanceof Busy ? `${name} refusé` : name));
+    // Bob, vrai compte, s'acharne ; Ana arrive d'un navigateur neuf, Cleo de son PC habituel.
+    const all = [ask("premier", { stranger: "a" }), ...[1, 2, 3, 4, 5].map((k) => ask(`Bob ${k}`, { account: "bob" })), ask("Ana", { stranger: "b" }), ask("Cleo", { account: "cleo" })];
+    await Promise.all(all);
+    expect(order.filter((x) => !x.endsWith("refusé"))).toEqual(["premier", "Bob 1", "Cleo", "Ana", "Bob 2", "Bob 3"]);
+    expect(order.filter((x) => x.endsWith("refusé"))).toEqual(["Bob 4 refusé", "Bob 5 refusé"]);
+  });
+
+  it("file pleine : c'est l'adresse qui l'encombre qui perd sa place", async () => {
+    const h = new PasswordHasher();
+    const lost: string[] = [];
+    const ask = (who: string) => h.verify("x", "illisible", { stranger: who }).catch((e: unknown) => e instanceof Busy && lost.push(who));
+    await Promise.all([...Array.from({ length: 41 }, () => ask("bruyant")), ask("discret")]);
+    expect(lost).toEqual(["bruyant"]);
   });
 
   it("refuse ce qui est court, courant ou tiré du pseudo, et accepte le reste", () => {
@@ -214,16 +224,25 @@ describe("limites d'essais", () => {
     expect(th.attempt("10.9.9.9", "bob", null).delay).toBe(0);
   });
 
-  it("rend l'essai réussi, et compte une adresse IPv6 par réseau", () => {
+  it("rend l'essai réussi, sans fin pour l'adresse mais pas pour le compte, et compte une adresse IPv6 par réseau", () => {
     const th = new LoginThrottle(() => 0);
-    for (let k = 0; k < 50; k++) {
-      const a = th.attempt("10.0.0.2", "ana", null);
-      expect(a.wait).toBe(0);
-      a.good();
-    }
+    const loop = (known: string | null) => {
+      let ok = 0;
+      for (; ok < 50; ok++) {
+        const a = th.attempt("10.0.0.2", "ana", known);
+        if (a.wait) break;
+        a.good();
+      }
+      return ok;
+    };
+    // Quelques reconnexions d'affilée sont naturelles ; en boucle, elles attendent comme le reste…
+    expect([loop(null), loop("ana")]).toEqual([10, 15]);
+    // … et ses voisins de la même adresse n'en souffrent pas.
+    for (let k = 0; k < 20; k++) expect(th.attempt("10.0.0.2", `voisin ${k}`, null).wait).toBe(0);
     expect(networkOf("2001:db8:1:2:aaaa::1")).toBe(networkOf("2001:db8:1:2:bbbb:0:0:9"));
     expect(networkOf("2001:db8:1:3::1")).not.toBe(networkOf("2001:db8:1:2::1"));
-    expect(networkOf("fd00::1")).toBe("fd00:0:0:0::/64");
+    // Sur un réseau privé, chaque appareil du VPN a son adresse : ils ne partagent pas leurs limites.
+    expect(networkOf("fd00:8::2")).not.toBe(networkOf("fd00:8::7"));
     expect(networkOf("10.0.0.2")).toBe("10.0.0.2");
   });
 });
@@ -295,6 +314,9 @@ describe("comptes et fichiers", () => {
     const a = s.add({ name: "Léo Du Bar", password, admin: true });
     expect(() => s.add({ name: "leo du bar", password, admin: false })).toThrow();
     expect(nameKey("  LÉO   du BAR ")).toBe("leo du bar");
+    // Se connecter demande le vrai pseudo ; un sosie n'est refusé qu'à la création.
+    expect([s.named("Leodubar"), s.lookalike("Leodubar.")]).toEqual([undefined, a]);
+    expect(nameLook("Bernard")).not.toBe(nameLook("Benard"));
     const again = new AccountStore(dir);
     expect(again.named("leo du bar")).toEqual(a);
     expect(again.owner()?.name).toBe("Léo Du Bar");

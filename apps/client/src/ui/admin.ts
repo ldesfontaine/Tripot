@@ -22,6 +22,7 @@ const when = (t: number | string) => new Date(t).toLocaleString("fr-FR", { day: 
 
 export class AdminPanel {
   readonly el = h("aside", { class: "admin", attrs: { hidden: true, "aria-label": "Administration" } });
+  private readonly alarm = h("p", { class: "admin-alarm", attrs: { role: "alert", hidden: true } });
   private readonly rooms = h("div");
   private readonly accounts = h("ul", { class: "admin-list" });
   private readonly link = h("div", { class: "admin-link", attrs: { role: "status", hidden: true } });
@@ -37,6 +38,7 @@ export class AdminPanel {
     };
     append(this.el, [
       h("header", {}, h("h1", {}, "Administration"), h("button", { class: "link", on: { click: () => (this.el.hidden = true) } }, "Fermer")),
+      this.alarm,
       h("h2", {}, "Inviter quelqu'un"),
       h("form", { class: "row", on: { submit: invite } }, name, h("button", { class: "btn", attrs: { type: "submit" } }, "Créer un lien")),
       this.link,
@@ -126,6 +128,8 @@ export class AdminPanel {
 
   render(data: AdminView): void {
     if (this.el.hidden) return;
+    this.alarm.hidden = data.unsaved.length === 0;
+    this.alarm.textContent = `Le serveur n'arrive plus à enregistrer (${data.unsaved.join(", ")}). Les parties continuent, mais un redémarrage les ferait revenir en arrière. Son disque est sans doute plein.`;
     this.invites.replaceChildren(
       ...data.invites.map((i) =>
         h("li", {}, h("span", {}, i.label), h("span", { class: "muted" }, `${i.kind === "password" ? "mot de passe" : "invitation"}, ${i.expiresAt ? `jusqu'au ${when(i.expiresAt)}` : "d'avant les comptes"}`), this.ask("Annuler", "Annuler ce lien ?", `Le lien de « ${i.label} » ne marchera plus.`, "Annuler le lien", { t: "admin.revoke", invite: i.id }, true)),

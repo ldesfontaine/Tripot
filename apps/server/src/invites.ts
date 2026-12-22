@@ -98,10 +98,17 @@ export class InviteStore {
   private edit<T>(change: () => T): T {
     return withLock(this.file, () => {
       this.reload();
+      const before = structuredClone(this.invites);
       const out = change();
       const old = this.now() - FORGET;
       this.invites = this.invites.filter((i) => this.usable(i) || Date.parse(i.expiresAt ?? i.createdAt) > old);
-      writePrivate(this.file, JSON.stringify({ invites: this.invites }, null, 2));
+      try {
+        writePrivate(this.file, JSON.stringify({ invites: this.invites }, null, 2));
+      } catch (e) {
+        // Ni lien perdu, ni lien fantôme : la mémoire reste ce que dit le fichier.
+        this.invites = before;
+        throw e;
+      }
       this.stamp = this.readStamp();
       return out;
     });

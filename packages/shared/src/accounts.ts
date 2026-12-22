@@ -33,8 +33,8 @@ export const ACCOUNT_ERRORS = {
   slow_down: "Trop d'essais.",
   busy: "Il y a foule à la porte. Réessaie dans quelques secondes.",
   link: "Ce lien a déjà servi ou n'est plus valable. Demandes-en un nouveau.",
-  name_invalid: "Un pseudo fait 2 à 16 caractères : lettres, chiffres, espaces, - _ ' .",
-  name_taken: "Ce pseudo est déjà pris.",
+  name_invalid: "Un pseudo fait 2 à 16 caractères : lettres latines, chiffres, espaces, - _ ' .",
+  name_taken: "Ce pseudo est déjà pris, ou trop proche d'un autre.",
   password_short: "Dix caractères au minimum.",
   password_long: `Pas plus de ${PASSWORD_MAX} caractères.`,
   password_common: "Trop facile à deviner. Trois ou quatre mots sans rapport font un bon mot de passe.",
@@ -42,6 +42,7 @@ export const ACCOUNT_ERRORS = {
   password_wrong: "Ce n'est pas ton mot de passe actuel.",
   signed_out: "Tu n'es plus connecté.",
   refused: "Demande refusée. Recharge la page.",
+  storage: "Le serveur ne peut plus rien enregistrer. Préviens l'hôte : son disque est sans doute plein.",
   internal: "Erreur du serveur. Réessaie.",
 } as const;
 export type AccountError = keyof typeof ACCOUNT_ERRORS;

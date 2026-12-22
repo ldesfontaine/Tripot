@@ -171,6 +171,8 @@ export interface AdminView {
     players: { id: string; name: string; connected: boolean; host: boolean }[];
   }[];
   accounts: { id: string; name: string; admin: boolean; disabled: boolean; online: boolean; sessions: number; seenAt: number | null }[];
+  /** Ce que le serveur n'arrive plus à enregistrer (disque plein) ; vide en temps normal. */
+  unsaved: string[];
   /** Liens à usage unique encore valables. */
   invites: { id: string; label: string; kind: "account" | "password"; createdAt: string; expiresAt: string | null }[];
   audit: { at: string; admin: string; action: string; target: string; ok: boolean }[];

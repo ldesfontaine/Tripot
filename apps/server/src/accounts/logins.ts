@@ -56,6 +56,7 @@ export class LoginStore {
   private readonly byId = new Map<string, Login>();
   private readonly byHash = new Map<string, Login>();
   private devices: Device[] = [];
+  /** Des changements attendent d'être écrits : dates de visite, ou écriture refusée par le disque. */
   private stale = false;
 
   constructor(
@@ -63,6 +64,7 @@ export class LoginStore {
     private readonly hooks: LoginHooks,
     private readonly now: () => number = () => Date.now(),
     onError: (msg: string) => void = () => {},
+    private readonly unsaved: (e: unknown) => void = () => {},
   ) {
     this.file = join(dataDir, "logins.json");
     if (!existsSync(this.file)) return;
@@ -83,15 +85,24 @@ export class LoginStore {
     if (l.prev) this.byHash.set(l.prev.hash, l);
   }
 
-  /** `sure` : une fermeture de session doit survivre même à une coupure de courant. */
+  /**
+   * `sure` : une fermeture de session doit survivre même à une coupure de courant. Un disque plein ne lève
+   * rien : la mémoire fait foi, tout continue, et flush() réessaie.
+   */
   private save(sure = false): void {
     this.stale = false;
-    writePrivate(this.file, JSON.stringify({ v: 1, logins: [...this.byId.values()], devices: this.devices }), sure);
+    try {
+      writePrivate(this.file, JSON.stringify({ v: 1, logins: [...this.byId.values()], devices: this.devices }), sure);
+    } catch (e) {
+      this.stale = true;
+      this.unsaved(e);
+    }
   }
 
-  /** Écrit les dates de visite, regroupées (appelé de temps en temps et à l'arrêt). */
-  flush(): void {
+  /** Écrit ce qui attend, regroupé (appelé de temps en temps et à l'arrêt). Vrai si tout est sur le disque. */
+  flush(): boolean {
     if (this.stale) this.save();
+    return !this.stale;
   }
 
   private expired(l: Login): boolean {

@@ -1,24 +1,41 @@
 import { chmodSync, closeSync, copyFileSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 
 /*
  * Fichiers de données : lisibles par le seul propriétaire du serveur (0600, dossier 0700) et écrits
  * de façon atomique (fichier temporaire puis renommage) : jamais de fichier à moitié écrit.
  */
 
+/** Le disque refuse d'écrire (plein, en lecture seule, retiré). Le fichier d'avant est intact. */
+export class StorageError extends Error {
+  constructor(file: string, cause: unknown) {
+    super(`écriture impossible, ${basename(file)} : ${cause instanceof Error ? cause.message : String(cause)}`, { cause });
+  }
+}
+
 /** `durable` : attend que le disque ait écrit (comptes, invitations, sessions). */
 export function writePrivate(file: string, data: string, durable = true): void {
   const tmp = `${file}.tmp`;
   // Un reste d'écriture interrompue garderait ses anciens droits : on repart d'un fichier neuf.
   rmSync(tmp, { force: true });
-  const fd = openSync(tmp, "wx", 0o600);
   try {
-    writeFileSync(fd, data);
-    if (durable) fsyncSync(fd);
-  } finally {
-    closeSync(fd);
+    const fd = openSync(tmp, "wx", 0o600);
+    try {
+      writeFileSync(fd, data);
+      if (durable) fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
+    renameSync(tmp, file);
+  } catch (e) {
+    // Disque plein : l'ancien fichier est intact, et le morceau écrit ne doit pas garder la place prise.
+    try {
+      rmSync(tmp, { force: true });
+    } catch {
+      // Rien de plus à faire.
+    }
+    throw new StorageError(file, e);
   }
-  renameSync(tmp, file);
 }
 
 /** Crée le dossier de données et resserre les droits de ce qui s'y trouve déjà. */
@@ -59,7 +76,7 @@ export function withLock<T>(file: string, run: () => T): T {
       closeSync(openSync(lock, "wx", 0o600));
       break;
     } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw new StorageError(file, e);
       // Laissé par un processus mort : une écriture prend quelques millisecondes, pas des secondes.
       if (lockAge(lock) > LOCK_STALE_MS) rmSync(lock, { force: true });
       else if (k > 1500) throw new Error(`${file} est verrouillé`);

@@ -5,7 +5,8 @@ import lists from "./common-passwords.json";
 /*
  * Mots de passe : scrypt, sel unique de 16 octets, réglages recommandés par l'OWASP (N = 2^15, r = 8,
  * p = 3 : 32 Mo et environ un quart de seconde par calcul). Le calcul tourne dans un fil à part et un
- * seul à la fois : les parties en cours ne l'attendent pas et la mémoire reste bornée.
+ * seul à la fois : les parties en cours ne l'attendent pas et la mémoire reste bornée. La file est partagée
+ * équitablement : personne, même avec un vrai compte, ne peut l'occuper au point d'en priver les autres.
  */
 
 interface Cost {
@@ -16,8 +17,12 @@ interface Cost {
 const COST: Cost = { logN: 15, r: 8, p: 3 };
 const SALT = 16;
 const KEY = 32;
-/** Au-delà, on refuse tout de suite plutôt que de faire attendre tout le monde. */
+/** File pleine : la source qui l'encombre perd sa dernière demande. */
 const MAX_WAITING = 40;
+/** Demandes en attente pour un même compte : une page n'en envoie qu'une à la fois. */
+const MAX_PER_ACCOUNT = 3;
+/** Après deux joueurs connus, un inconnu passe s'il y en a un. */
+const KNOWN_IN_A_ROW = 2;
 
 export class Busy extends Error {}
 
@@ -41,38 +46,99 @@ function decode(stored: string): { cost: Cost; salt: Buffer; key: Buffer } {
 /** Empreinte sans mot de passe connu : un pseudo inconnu coûte exactement le même calcul. */
 const NOBODY = encode(COST, randomBytes(SALT), randomBytes(KEY));
 
+/**
+ * Pour qui se fait un calcul : un compte prouvé (session, navigateur connu, lien valable) ou un inconnu,
+ * désigné par son adresse.
+ */
+export type For = { account: string } | { stranger: string };
+
+interface Waiter {
+  go: () => void;
+  drop: () => void;
+}
+
+/** File où chaque source passe à son tour : en demander cent ne fait pas passer plus souvent. */
+class FairLane {
+  private readonly sources = new Map<string, Waiter[]>();
+  size = 0;
+
+  count(source: string): number {
+    return this.sources.get(source)?.length ?? 0;
+  }
+
+  push(source: string, w: Waiter): void {
+    const list = this.sources.get(source);
+    if (list) list.push(w);
+    else this.sources.set(source, [w]);
+    this.size++;
+  }
+
+  next(): Waiter | undefined {
+    const first = this.sources.entries().next().value;
+    if (!first) return undefined;
+    const [source, list] = first;
+    const w = list.shift()!;
+    this.sources.delete(source);
+    if (list.length) this.sources.set(source, list);
+    this.size--;
+    return w;
+  }
+
+  /** Fait de la place aux dépens de la source la plus présente ; faux si c'est celle qui demande. */
+  crowdOut(source: string): boolean {
+    let most = source;
+    for (const [k, list] of this.sources) if (list.length > this.count(most)) most = k;
+    if (most === source) return false;
+    const list = this.sources.get(most)!;
+    list.pop()!.drop();
+    if (!list.length) this.sources.delete(most);
+    this.size--;
+    return true;
+  }
+}
+
 export class PasswordHasher {
-  private readonly first: (() => void)[] = [];
-  private readonly others: (() => void)[] = [];
+  private readonly known = new FairLane();
+  private readonly strangers = new FairLane();
+  private inARow = 0;
   private busy = false;
 
-  /** `known` : appareil déjà connu ou lien valide, servi avant les inconnus. */
-  private async turn<T>(known: boolean, job: () => Promise<T>): Promise<T> {
+  private async turn<T>(who: For, job: () => Promise<T>): Promise<T> {
     if (this.busy) {
-      const lane = known ? this.first : this.others;
-      if (lane.length >= MAX_WAITING) throw new Busy();
-      await new Promise<void>((go) => lane.push(go));
+      const [lane, source] = "account" in who ? [this.known, who.account] : [this.strangers, who.stranger];
+      if (lane === this.known && lane.count(source) >= MAX_PER_ACCOUNT) throw new Busy();
+      if (lane.size >= MAX_WAITING && !lane.crowdOut(source)) throw new Busy();
+      await new Promise<void>((go, ko) => lane.push(source, { go, drop: () => ko(new Busy()) }));
     }
     this.busy = true;
     try {
       return await job();
     } finally {
-      const next = this.first.shift() ?? this.others.shift();
-      if (next) next();
+      const next = this.pick();
+      if (next) next.go();
       else this.busy = false;
     }
   }
 
-  hash(password: string): Promise<string> {
-    return this.turn(true, async () => {
+  private pick(): Waiter | undefined {
+    if (this.known.size && (this.inARow < KNOWN_IN_A_ROW || !this.strangers.size)) {
+      this.inARow++;
+      return this.known.next();
+    }
+    this.inARow = 0;
+    return this.strangers.next();
+  }
+
+  hash(password: string, who: For): Promise<string> {
+    return this.turn(who, async () => {
       const salt = randomBytes(SALT);
       return encode(COST, salt, await derive(password, salt, COST));
     });
   }
 
   /** `stored` vaut null pour un pseudo inconnu : même travail, toujours faux. */
-  verify(password: string, stored: string | null, known = false): Promise<boolean> {
-    return this.turn(known, async () => {
+  verify(password: string, stored: string | null, who: For): Promise<boolean> {
+    return this.turn(who, async () => {
       const { cost, salt, key } = decode(stored ?? NOBODY);
       return timingSafeEqual(await derive(password, salt, cost), key) && stored !== null;
     });

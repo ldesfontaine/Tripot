@@ -3,6 +3,8 @@ import { loadConfig } from "./config.js";
 import { InviteStore, hostLink, inviteLink } from "./invites.js";
 import { createTripotServer } from "./server.js";
 
+// Sortie coupée ou disque plein sous le journal : on perd des lignes, pas le serveur.
+for (const s of [process.stdout, process.stderr]) s.on("error", () => {});
 const log = (msg: string) => console.log(`[${new Date().toISOString()}] ${msg}`);
 
 const config = loadConfig();
@@ -19,6 +21,7 @@ if (!server.accounts.owner()) banner("Tripot · lien pour créer le compte d'hô
 else log("Mot de passe d'hôte perdu ? `pnpm invite host` donne un lien pour en choisir un autre.");
 
 const addr = await server.listen();
+if (config.proxies.names.length) log(`Proxys déclarés : ${config.proxies.names.join(", ")}`);
 log(`Tripot écoute sur ${config.tls ? "https" : "http"}://${addr.address}:${addr.port} (WebSocket /ws)`);
 if (isLagActive(config.lag)) {
   log(`Simulation réseau : ${config.lag.latencyMs} ms ± ${config.lag.jitterMs} ms, perte ${config.lag.loss * 100} %`);

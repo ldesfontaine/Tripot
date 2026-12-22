@@ -115,6 +115,7 @@
 .admin form { margin-bottom: var(--s3); }
 .admin form input { padding: var(--s2) var(--s3); }
 .admin form .btn { white-space: nowrap; }
+.admin-alarm { margin-top: var(--s4); padding: var(--s3) var(--s4); background: rgb(242 85 90 / 0.14); border-radius: var(--r-ctl); }
 .admin-link { background: var(--ink-high); border-radius: var(--r-ctl); padding: var(--s3) var(--s4); margin-bottom: var(--s3); display: flex; flex-direction: column; gap: var(--s2); animation: rise 0.3s var(--ease); }
 .admin-link .salon-link { margin: 0; }
 .admin-link .btn { white-space: nowrap; }
