@@ -62,3 +62,13 @@ La mue : trois transformations tirées au sort, chacun garde la sienne jusqu'à 
 Avec des formes simples, avant tout décor : que voler est tentant, que se figer sauve, que se faire
 prendre coûte du temps et pas l'envie, et qu'il se passe quelque chose toutes les dix secondes.
 Si non : concept B, avec un équipage de robots en solo.
+
+## Ce qu'il a prouvé
+
+Des robots ont joué des parties entières avec le vrai moteur, avant tout décor (`scripts/bernards/pace.ts`).
+
+- Première mesure : personne ne se faisait jamais attraper. Prise, foule et progression refaites.
+- Ensuite : un événement toutes les 3 à 14 s seul, plus à plusieurs ; de la casserole à la voiture en trois nuits.
+- À six, la rue était vide en trois minutes et tout le monde attendait : elle se regarnit maintenant.
+
+Le concept est gardé. Les robots disent que ça marche et que ça bouge, pas que c'est drôle.

@@ -242,7 +242,12 @@ trois quartiers, une mue au choix entre les nuits. Personne n'est éliminé : pr
 - **Absents** : sans nouvelles depuis 1,5 s, le crabe se tasse dans sa coquille ; après 10 s, il ne compte
   plus dans les choix. Il reprend au geste suivant, même après un rechargement de page.
 
-LATENCE
+| Aller-retour (gigue ± 20 ms, perte 2 %) | Réaction | Correction médiane | Écarts > 30 cm | Autres montrés avec | Prises injustes à l'écran |
+|---|---:|---:|---:|---:|---:|
+| 0 ms | même tick | 0,2 cm | 0 % | 59 ms | 0 sur 21 |
+| 150 ms | même tick | 0,1 cm | 0 % | 222 ms | 0 sur 10 |
+| 300 ms | même tick | 0,1 cm | 0 % | 298 ms | 0 sur 7 |
+| 400 ms | même tick | 0,1 cm | 0 % | 347 ms | 0 sur 8 |
 
 Relevé par `scripts/bernards/latence.ts` ; `net.test.ts` échoue si l'un de ces chiffres se dégrade.
 
@@ -268,7 +273,7 @@ Budgets par image, mesurés sur la build de production :
 | MonoFlop | 1,3 ms (6) | 287 (300) | 704 539 (850 000) | 106 | 46 |
 | Jour de paie | 0,8 ms (5) | 198 (260) | 113 049 (300 000) | 74 | 33 |
 | TheStick | 1,1 ms (4) | 12 (40) | 4 491 (20 000) | 25 | 26 |
-| Les Bernards | 2,5 ms (6) | 105 (260) | 291 943 (600 000) | 89 | 12 |
+| Les Bernards | 1,3 ms (6) | 116 (260) | 298 535 (600 000) | 94 | 12 |
 
 Relevé par `pnpm budget` : 1920 × 1080, qualité haute, partie avancée, en pleine action. Le temps CPU
 est celui du code (la machine de mesure n'a pas de carte graphique, les pixels ne sont pas calculés) ;
