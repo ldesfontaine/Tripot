@@ -434,6 +434,11 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
     if (text && this.clockBox.textContent !== text) this.clockBox.textContent = text;
   }
 
+  /** Signe du joueur, devant son nom, quand le plateau s'en sert aussi. */
+  protected badge(_p: V["players"][number], _v: V): Node | null {
+    return null;
+  }
+
   private renderSeats(v: V): void {
     const room = this.deps.client.state.room;
     const cur = v.players[v.turn]?.id;
@@ -443,7 +448,7 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
         const cash = h("span", { class: "cash" }, " ");
         const chip = h("button", { class: "chip", attrs: { "aria-label": `Dossier de ${p.name}` }, on: { click: () => this.pin(p.id) } });
         const made: Seat = { li: h("li", { class: "seat", attrs: { "data-pid": p.id } }), chip, face: h("span", { class: "face" }, dot(p.color)), tags: h("span", { class: "tags" }), cash, worth: h("p", { class: "worth" }), body: h("div", { class: "dossier-body" }), key: "" };
-        chip.append(made.face, h("span", { class: "pname" }, p.name), cash, made.tags);
+        chip.append(made.face, h("span", { class: "pname" }, this.badge(p, v), p.name), cash, made.tags);
         made.li.append(chip, h("div", { class: "dossier" }, h("div", { class: "dossier-card" }, h("h3", {}, p.name), made.worth, made.body)));
         this.seatList.append(made.li);
         this.seats.set(p.id, made);

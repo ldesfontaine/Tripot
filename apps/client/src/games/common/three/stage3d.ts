@@ -358,7 +358,7 @@ export abstract class Stage3D {
     this.scene.traverse((o) => {
       const m = o as THREE.Mesh;
       m.geometry?.dispose();
-      if (o instanceof THREE.InstancedMesh) o.dispose();
+      if (o instanceof THREE.InstancedMesh || o instanceof THREE.BatchedMesh) o.dispose();
       for (const mat of [m.material].flat().filter(Boolean) as THREE.Material[]) {
         for (const v of Object.values(mat)) if (v instanceof THREE.Texture) v.dispose();
         mat.dispose();

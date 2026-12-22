@@ -8,14 +8,12 @@ const WOOD = 0x6e3f2c;
 const GLASS = 0x2c3563;
 const LIT = 0xffd27a;
 
-/** Case ronde : mur bas, grand toit de paille, faîtage. */
+/** Case ronde : mur bas, grand toit de paille. */
 function hut(): THREE.BufferGeometry {
   return assemble([
     paint(rod(0.15, 0.1, 28, 0.145), 0xd9b98a, [0, 0.05, 0]),
     paint(turned([[0.205, 0], [0.19, 0.022], [0.12, 0.13], [0.05, 0.27], [0.012, 0.34], [0, 0.345]], 32), 0xcf9448, [0, 0.09, 0]),
     paint(turned([[0.207, 0], [0.212, 0.012], [0.2, 0.024]], 32, false), 0x9b622c, [0, 0.086, 0]),
-    paint(rod(0.008, 0.12, 8, 0.003), WOOD, [0, 0.48, 0]),
-    paint(ball(0.018, 12), WOOD, [0, 0.44, 0]),
     paint(box(0.075, 0.085, 0.02, 0.006), 0x3a1f22, [0, 0.045, 0.145]),
   ]);
 }
@@ -72,16 +70,23 @@ function hotel(): THREE.BufferGeometry {
   return assemble(parts);
 }
 
-/** Ponton sur pilotis qui porte le bâtiment à côté de son galet. */
+/** Ponton sur pilotis qui porte le bâtiment à côté de sa dalle. */
 export function pontoonGeometry(): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
-  for (let k = 0; k < 7; k++) parts.push(paint(box(0.086, 0.028, 0.5, 0.006), k % 2 ? 0x9a6040 : 0x86512f, [(k - 3) * 0.09, 0.075, 0]));
+  for (let k = 0; k < 7; k++) parts.push(paint(box(0.095, 0.028, 0.6, 0.006), k % 2 ? 0x9a6040 : 0x86512f, [(k - 3) * 0.1, 0.075, 0]));
   for (const x of [-0.25, 0.25]) for (const z of [-0.19, 0.19]) parts.push(paint(rod(0.02, 0.16, 8), 0x5b3427, [x, 0, z]));
   return assemble(parts);
 }
 
-/** Géométries par niveau (l'indice 0, terrain nu, n'a pas de bâtiment). */
+/** Parcelle à terre : sol battu (teinté par quartier) et quatre bornes. */
+export function gardenGeometry(): THREE.BufferGeometry {
+  const parts = [paint(slab(new THREE.Shape(superellipse(0.34, 0.31, 5, 32)), 0.03, 0.008), 0xffffff, [0, 0.092, 0])];
+  for (const x of [-0.31, 0.31]) for (const z of [-0.28, 0.28]) parts.push(paint(new THREE.BoxGeometry(0.03, 0.06, 0.03), 0xfff3dc, [x, 0.135, z]));
+  return assemble(parts);
+}
+
+/** Les quatre niveaux, de la case à l'hôtel. */
 export function buildingGeometries(): THREE.BufferGeometry[] {
   // Légèrement de trois quarts : la façade reste lisible depuis la vue d'ensemble.
-  return [new THREE.BufferGeometry(), hut(), house(), villa(), hotel()].map((g, k) => (k ? g.rotateY(0.35) : g));
+  return [hut(), house(), villa(), hotel()].map((g) => g.rotateY(0.35));
 }

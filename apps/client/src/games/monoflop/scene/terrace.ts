@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { lerp } from "../../common/three/ease.js";
 import { assemble, ball, box, paint, slab, superellipse, tube, turned } from "../../common/three/shapes.js";
 import { canvasTexture, fbm, makeCanvas, noise, normalTexture, pixelTexture } from "../../common/three/textures.js";
-import { WATER } from "./island.js";
+import { WATER } from "./layout.js";
 
 /*
  * Le lieu : une table de terrasse en bord de lagon, à la tombée du jour. Planches usées, natte

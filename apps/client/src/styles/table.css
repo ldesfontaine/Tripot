@@ -27,6 +27,7 @@
 .seats { list-style: none; margin: 0 0 0 calc(var(--s2) * -1); padding: 0; }
 .seat { position: relative; }
 .chip { width: 100%; display: grid; grid-template-columns: 40px 1fr; column-gap: var(--s2); align-items: center; padding: var(--s1) var(--s2); border: 0; border-radius: var(--r-ctl); background: none; text-align: left; line-height: 1.2; cursor: pointer; text-shadow: 0 1px 2px rgb(16 9 18 / 0.9); transition: background 0.3s var(--ease); }
+.emblem { width: 15px; height: 15px; margin-right: 6px; vertical-align: -2px; }
 .seat.current .chip { background: rgb(47 37 57 / 0.92); }
 .seat:is(:hover, .pinned) .chip { background: var(--ink-high); }
 .seat.out .chip { opacity: 0.45; }
