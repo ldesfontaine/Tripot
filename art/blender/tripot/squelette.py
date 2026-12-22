@@ -116,7 +116,30 @@ def rotations(p):
         jambe(p, c, s, base, rot)
     if "poing.x" in p:
         tenue(p, rot, bassin)
+    for c in "gd":
+        if p.get(f"pose_{c}.k", 0) > 0:
+            appui(p, rot, bassin, c)
     return rot, bassin
+
+
+# --- Poser une main sur le décor -----------------------------------------------------------------------------
+# Milieu de la paume, depuis l'os de la main ; le client s'en sert aussi (figures.ts, `PALM`).
+PAUME = {"g": Vector((0, -0.028, -0.050)), "d": Vector((0, 0.028, -0.050))}
+
+
+def appui(p, rot, bassin, c):
+    """`pose_g.x/.y/.z` : où se pose la paume gauche (repère du personnage). `pose_g.k` : part de contact, 0 à 1.
+    `pose_g.la` tourne les doigts vers l'intérieur ; `pose_g.le` : 0 à plat, 90 paume contre le mur, doigts en haut."""
+    g = lambda k, d=0.0: p.get(f"pose_{c}.{k}", d)
+    s = 1 if c == "g" else -1
+    # Bras le long du corps : doigts vers -z, paume vers l'intérieur. À plat : doigts devant, paume dessous.
+    plat = axes(Vector((0, -s, 0)), Vector((0, 0, s)), Vector((-1, 0, 0)))
+    main = Quaternion(Z, -s * R(g("la"))) @ Quaternion(Y, -R(g("le"))) @ plat
+    but = Vector((g("x"), g("y"), g("z")))
+    avant = {o: rot.get(o, Quaternion()).copy() for o in (f"bras_{c}", f"avantbras_{c}", f"main_{c}")}
+    vers(rot, bassin, c, but, main, Vector((-0.35, 0.9 * s, -0.55 + g("coude"))), creux=PAUME[c])
+    for o, q in avant.items():
+        rot[o] = q.slerp(rot[o] if q.dot(rot[o]) >= 0 else -rot[o], min(1.0, g("k")))
 
 
 # --- Tenir une arme ----------------------------------------------------------------------------------------
@@ -147,13 +170,13 @@ def tenue(p, rot, bassin):
     vers(rot, bassin, "g", but, arme @ paume, Vector((-0.2, 0.75, -1.0)), k)
 
 
-def vers(rot, bassin, c, poing, main, coude, souple=0.0):
+def vers(rot, bassin, c, poing, main, coude, souple=0.0, creux=None):
     """Cinématique inverse d'un bras : le milieu du poing atteint `poing`, la main prend l'orientation `main`.
     `souple` : 1 laisse la main dans l'axe de l'avant-bras."""
     m = monde(rot, bassin)
     ep = m[f"epaule_{c}"]
     s = ep @ LOCAL[f"bras_{c}"]
-    v = poing - main @ (POING[c] * (1 - souple * 0.5)) - s
+    v = poing - main @ ((creux or POING[c]) * (1 - souple * 0.5)) - s
     l = max(0.08, min(v.length, (BRAS + AVANTBRAS) * 0.998))
     v.normalize()
     d = (coude - v * coude.dot(v)).normalized()
