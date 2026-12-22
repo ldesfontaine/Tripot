@@ -122,14 +122,14 @@ export async function studio(): Promise<Studio> {
         }
       };
       const world = <T,>(f: (w: any, B: any) => T): Promise<T> => page.evaluate((src) => new Function("w", "B", `return (${src})(w, B)`)((window as any).__world, (window as any).__B) as T, f.toString());
-      if (s.play) await world((w, B) => ((w.phase = B.Phase.Play), (w.phaseEnd = w.tick + 180 * 60)));
+      if (s.play) await world((w, B) => ((w.phase = B.Phase.Play), (w.phaseEnd = w.tick + 180 * 60), (w.met = w.tick), (w.fade = 0), (w.eventAt = Math.max(w.eventAt, w.tick + 30 * 60))));
       if (s.set) await world(s.set);
       await run(400);
       return {
         page, run, world,
         press: (a, d) => page.evaluate(([x, y]) => (window as any).__heist.press(x, y), [a, d] as const),
         look: (yaw, pitch) => page.evaluate(([y, p]) => Object.assign((window as any).__heist.look, { yaw: y, pitch: p }), [yaw, pitch] as const),
-        photo: async (file) => void (await page.screenshot({ path: file, ...(file.endsWith(".jpg") ? { type: "jpeg", quality: 92 } : {}) })),
+        photo: async (file) => void (await page.screenshot({ path: file, timeout: 150_000, ...(file.endsWith(".jpg") ? { type: "jpeg", quality: 92 } : {}) })),
       };
     },
     async close() {

@@ -21,7 +21,7 @@
 .heist-pips b { width: 140px; height: 7px; border-radius: 4px; background: rgb(253 247 238 / 0.24); overflow: hidden; }
 .heist-pips b i { display: block; height: 100%; background: var(--amber); transform-origin: left; transition: transform 0.4s var(--ease); }
 
-.heist-role { position: absolute; left: var(--s5); top: var(--s4); display: flex; flex-direction: column; font-size: var(--t-s); }
+.heist-role { position: absolute; left: var(--s5); top: var(--s4); max-width: calc(50% - 130px); text-wrap: balance; display: flex; flex-direction: column; font-size: var(--t-s); }
 .heist-role strong { font-family: var(--font-display); font-weight: 800; font-size: 1.7rem; line-height: 1.1; }
 .heist-role strong.thief { color: #ffb58f; }
 .heist-role strong.guard { color: #a9cdf5; }

@@ -11,7 +11,7 @@ import { launchBrowser } from "../lib/harness.mjs";
 import { studio, type Setup } from "./plateau.ts";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-const VIEW = { width: 864, height: 486 };
+const VIEW = { width: 960, height: 540 };
 const FPS = 8;
 const MAX = 5_000_000;
 
@@ -311,7 +311,7 @@ try {
       // Hors du morceau, on ne fait qu'avancer : à plus grands pas, sans rien dessiner.
       await s.run(1000 / FPS, i < from - 2 ? 62.5 : 25);
       if (i < from || (trial && i % 6)) continue;
-      const jpg = await s.page.screenshot({ type: "jpeg", quality: 93 });
+      const jpg = await s.page.screenshot({ type: "jpeg", quality: 93, timeout: 150_000 });
       if (trial ?? store) writeFileSync(file(name, i), jpg);
       else frames.push(jpg);
     }
