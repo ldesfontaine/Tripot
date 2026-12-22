@@ -311,13 +311,14 @@ Relevé par `scripts/theheist/latence.ts`. Au-delà de 300 ms, viser devient dif
 joueur reçoit au plus 1,2 ko/s et en envoie 0,9.
 
 **Écran** (`apps/client/src/games/theheist/`) : le lieu est fondu en quelques maillages par carrés de 13 m, avec des motifs
-calculés dans le shader. Lampes et soleil sont projetés une fois, au chargement, dans une petite carte de lumière à deux étages
-(murs compris) : l'image ne paie qu'une ou deux lectures de texture, quel que soit le nombre de lampes. Objets et mobilier sont des
+calculés dans le shader. Les grilles de `light.ts` montent telles quelles sur la carte graphique ; quand une lampe change, un seul
+appel de dessin additionne celles qui brillent dans une petite texture : l'image paie le même prix pour une lampe ou vingt-quatre.
+Les torches se calculent au pixel, avec le même cône que les règles. Objets et mobilier sont des
 instances, un appel de dessin par modèle ; un voleur déguisé passe par le même chemin que le décor. Un modèle qui
 n'est pas arrivé est remplacé par une forme simple de la même taille, et redemandé.
 
 **Qualité** : trois crans et le régulateur des plateaux (`pace.ts`), avec un cran gardé à part. Au cran bas : pixels plafonnés, pas de
-post-traitement, ombres peintes au sol au lieu d'une seconde scène vue du soleil, silhouettes allégées. En pause et en fin de partie,
+post-traitement, silhouettes allégées. L'éclairage dit la même chose à tous les crans : un cran bas n'aide ni ne gêne personne. En pause et en fin de partie,
 le jeu ralentit puis cesse de dessiner.
 
 **Serveur** : les chemins des trois lieux se calculent au démarrage (`prepare`), pas pendant la partie des autres.
@@ -385,7 +386,7 @@ les images par seconde se vérifient sur un vrai PC avec **F2**.
   invariants), protocole, codec, réseau dégradé, salles, serveur WebSocket réel, dés.
 - `pnpm e2e`, `pnpm e2e:jdp`, `pnpm e2e:thestick` : parties jouées par l'interface jusqu'au
   classement, avec coupure du serveur de cinq secondes, échange, et latence simulée.
-- `pnpm e2e:theheist` : seul (touches, menu, manette, déguisement, premier sac, rechargement de page), à deux avec latence,
+- `pnpm e2e:theheist` : seul (touches, menu, classes, vol, rechargement de page), à deux avec latence et secret de la lumière,
   les comptes (autre navigateur, lien de salle, observateur, expulsion), une partie entière jusqu'à « Rejouer », et la qualité
   automatique avec le repos.
 - `pnpm e2e:comptes` : la porte, par la vraie page : invitation, connexion au clavier, lien de salle sans
@@ -425,4 +426,4 @@ Sécurité : [`SECURITY.md`](SECURITY.md). Versions : SemVer, en 0.x tant que ce
 | 0.7.3 | Comptes et page de connexion : invitations à usage unique, une place par compte, sessions coupées à la demande. |
 | 0.8.0-beta.1 | Quatrième jeu, à l'essai : un casse coopératif vu de dessus. |
 | 0.8.0-beta.2 | Le même avec les comptes, la qualité automatique et le repos de la 0.7.3, début de partie allégé. |
-| 0.8.0-beta.3 | TheHeist remplace la première version du quatrième jeu : cache-cache à la troisième personne, deux modes, trois lieux, modèles de l'atelier. |
+| 0.8.0-beta.3 | TheHeist remplace la première version du quatrième jeu : deux équipes à la troisième personne, une cible, la lumière décide de qui se voit ; trois lieux, modèles de l'atelier. |
