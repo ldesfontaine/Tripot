@@ -1,5 +1,5 @@
 import { Btn } from "../../binary.js";
-import { ARENA_H, ARENA_W, BLAST, arenaOf, type ArenaDef, type Rect, type Solid } from "./arenas.js";
+import { ARENA_H, ARENA_W, BLAST, arenaOf, clocked, type ArenaDef, type Rect, type Solid } from "./arenas.js";
 import { dangersAt, envAt, hazardPhase, hazardsOf, wheelAt, wheelRate, type Env, type Hazard } from "./hazards.js";
 import { ITEMS, ITEM_KINDS, Item, PUNCH, PUNCH_UP, Proj, THROWN, WEAPONS, type AttackDef } from "./items.js";
 
@@ -25,6 +25,9 @@ const FRICTION = 5200;
 /** En l'air : on dirige bien, et relâcher freine un peu. */
 const AIR_ACCEL = 2700;
 const AIR_DRAG = 900;
+/** Adhérence sur la glace, et par verglas. */
+const ICE = 0.34;
+const GLAZE = 0.09;
 const JUMP_V = 1050;
 const AIR_JUMP_V = 900;
 /** Sauter reste possible juste après avoir quitté un bord (ticks). */
@@ -327,7 +330,7 @@ export function stepFighter(f: Fighter, buttons: number, env: Env): StepOut {
   act(f, buttons, pressed, dir, out);
   if (f.act === Act.Stun) f.vx *= 0.985;
   else {
-    run(f, dir);
+    run(f, dir, env);
     jump(f, buttons, env, out);
   }
 
@@ -408,20 +411,22 @@ function spend(f: Fighter): void {
 }
 
 /** Déplacement horizontal : contrôle réduit pendant une attaque. */
-function run(f: Fighter, dir: number): void {
+function run(f: Fighter, dir: number, env: Env): void {
   const busy = f.act !== Act.Free;
-  const speed = RUN * (f.act === Act.Charge ? 0.45 : f.act === Act.Spray ? 0.5 : 1) * (heavy(f) ? 0.55 : 1);
+  const grip = !f.ground || !env.ice ? 1 : env.ice === "partout" ? GLAZE : standingOn(f, env)?.ice ? ICE : 1;
+  const mud = env.sticky && f.ground ? 0.5 : 1;
+  const speed = RUN * mud * (f.act === Act.Charge ? 0.45 : f.act === Act.Spray ? 0.5 : 1) * (heavy(f) ? 0.55 : 1);
   if (dir === 0) {
-    const dec = (f.ground ? FRICTION : Math.abs(f.vx) > RUN * 1.1 ? AIR_DRAG * 0.4 : AIR_DRAG) * DT;
+    const dec = (f.ground ? FRICTION * grip : Math.abs(f.vx) > RUN * 1.1 ? AIR_DRAG * 0.4 : AIR_DRAG) * DT;
     f.vx = Math.abs(f.vx) <= dec ? 0 : f.vx - Math.sign(f.vx) * dec;
     return;
   }
   if (f.act === Act.Free || f.act === Act.Charge) f.face = dir as 1 | -1;
-  const control = busy ? 0.4 : 1;
+  const control = (busy ? 0.4 : 1) * (grip < 1 ? grip * 1.9 : 1);
   if (Math.sign(f.vx) !== dir) f.vx += dir * (f.ground ? GROUND_ACCEL + FRICTION * 0.5 : AIR_ACCEL * 1.3) * control * DT;
   else if (Math.abs(f.vx) < speed) f.vx = dir * Math.min(speed, Math.abs(f.vx) + (f.ground ? GROUND_ACCEL : AIR_ACCEL) * control * DT);
   // Plus vite que la course (éjection) : on freine doucement.
-  else f.vx = dir * Math.max(speed, Math.abs(f.vx) - (f.ground ? FRICTION * 0.6 : AIR_DRAG) * DT);
+  else f.vx = dir * Math.max(speed, Math.abs(f.vx) - (f.ground ? FRICTION * 0.6 * grip : AIR_DRAG) * DT);
 }
 
 function jump(f: Fighter, buttons: number, env: Env, out: StepOut): void {
@@ -436,7 +441,7 @@ function jump(f: Fighter, buttons: number, env: Env, out: StepOut): void {
     const floor = f.ground || f.coyote > 0;
     if (floor || (f.jumps > 0 && !heavy(f))) {
       if (!floor) f.jumps--;
-      f.vy = -(floor ? JUMP_V : AIR_JUMP_V) * (heavy(f) ? 0.8 : 1);
+      f.vy = -(floor ? JUMP_V : AIR_JUMP_V) * (heavy(f) ? 0.8 : 1) * (floor && env.sticky ? 0.84 : 1);
       f.ground = false;
       f.coyote = f.jumpBuf = f.drop = 0;
       f.rising = true;
@@ -487,6 +492,7 @@ function moveAndCollide(f: Fighter, env: Env, buttons: number, down: boolean, ou
     // Projeté contre un mur, on ricoche.
     f.vx = f.act === Act.Stun ? -f.vx * 0.62 : 0;
   }
+  if (env.doors) cross(f, env.doors);
   f.y += f.vy * DT;
   f.ground = false;
   // Tenir Bas en l'air traverse tout ; au sol, un appui suffit à descendre d'une plateforme.
@@ -494,7 +500,9 @@ function moveAndCollide(f: Fighter, env: Env, buttons: number, down: boolean, ou
   for (const s of env.solids) {
     if (!overlap(bodyRect(f), s)) continue;
     const fromAbove = f.vy >= 0 && prevBottom <= Math.max(s.y, s.y - (s.dy ?? 0)) + 1;
-    if (s.bounce) {
+    if (s.drag) {
+      if (fromAbove) scrape(f, s.y, s.drag, out);
+    } else if (s.bounce) {
       if (fromAbove) spring(f, s.y, buttons & Btn.Jump ? BOUNCE_HIGH : BOUNCE_V, out);
     } else if (s.thin) {
       // Plateforme fine : on ne s'y pose qu'en tombant d'au-dessus.
@@ -514,12 +522,29 @@ function moveAndCollide(f: Fighter, env: Env, buttons: number, down: boolean, ou
   }
 }
 
+/** Une porte franchie mène à l'autre, avec le même élan. */
+function cross(o: { x: number; y: number }, d: NonNullable<Env["doors"]>): void {
+  if (o.y <= d.top || o.y > d.bottom) return;
+  if (o.x < d.left) o.x += d.right - d.left;
+  else if (o.x > d.right) o.x -= d.right - d.left;
+}
+
 function spring(f: Fighter, y: number, v: number, out: StepOut): void {
   f.y = y;
   f.vy = -v;
   f.ground = f.rising = false;
   f.jumps = 1;
   out.bounced = true;
+}
+
+/** Toucher un sol qui file à toute allure : ça râpe, et ça renvoie en arrière. Joué aussi par la prédiction. */
+function scrape(f: Fighter, y: number, speed: number, out: StepOut): void {
+  spring(f, y, 940, out);
+  f.vx = speed * 0.62;
+  f.act = Act.Stun;
+  f.actT = 20;
+  f.charge = 0;
+  if (f.inv === 0) f.dmg = Math.min(999, f.dmg + 6);
 }
 
 function land(f: Fighter, y: number): void {
@@ -603,7 +628,7 @@ export function stepWorld(w: World, played: Played[], late: readonly number[] = 
       if (f.act === Act.Dead) f.prevButtons = b;
       else {
         const back = rounds - 1 - r + (late[f.slot] ?? 0);
-        control(w, f, b, back ? envAt(arena, w.hazard, w.tick - back, arena.wheel ? wheelAt(w.hazard, w.tick, w.wheel, w.tick - back) : 0) : env, ev);
+        control(w, f, b, back ? envAt(arena, w.hazard, w.tick - back, clocked(arena) ? wheelAt(w.hazard, w.tick, w.wheel, w.tick - back) : 0) : env, ev);
       }
       return true;
     });
@@ -664,7 +689,7 @@ export function stepWorld(w: World, played: Played[], late: readonly number[] = 
 
   // 6. Historique (rewind), puis fin de manche.
   w.history[w.tick % HISTORY] = { tick: w.tick, pos: w.fighters.map((f) => ({ x: f.x, y: f.y, alive: f.act !== Act.Dead })) };
-  if (arena.wheel) w.wheel += wheelRate(w.hazard, w.tick);
+  if (clocked(arena)) w.wheel += wheelRate(w.hazard, w.tick);
   w.tick++;
   const aliveTeams = new Set(w.fighters.filter((f) => f.lives > 0).map((f) => f.team));
   if (aliveTeams.size <= 1 || w.tick >= w.endTick) {
@@ -857,6 +882,7 @@ function stepProjectiles(w: World, env: Env, ev: BrEvent[]): void {
     const grav = (p.kind === Proj.Fleche ? 1700 - 1100 * p.power : p.kind === Proj.Ventouse ? 0 : p.kind === Proj.Enclume ? 3000 : 1500) * env.gravity;
     p.vy = Math.min(1600, p.vy + grav * DT);
     p.x += p.vx * DT;
+    if (env.doors) cross(p, env.doors);
     p.y += p.vy * DT;
     p.life--;
     const hitSolid = env.solids.find((s) => !s.thin && overlap({ x: p.x - 4, y: p.y - 4, w: 8, h: 8 }, s));

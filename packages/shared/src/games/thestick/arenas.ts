@@ -1,6 +1,7 @@
 /*
  * Arènes de TheStick. Unités : pixels, y vers le bas. La forme change la façon de jouer : terrasses,
- * bloc central, gouffre, plateformes qui tournent, murs où l'on ricoche, trampolines.
+ * bloc central, gouffre, plateformes qui tournent, murs où l'on ricoche, trampolines, sol qui file,
+ * glace, monte-charges, portes qui communiquent, nuages qui se dissipent.
  */
 
 export const ARENA_W = 1600;
@@ -25,6 +26,26 @@ export interface Solid extends Rect {
   dy?: number;
   /** Tapis roulant : vitesse de la surface (px/s). */
   slide?: number;
+  /** Sol qui file sous un train (px/s) : le toucher blesse et renvoie en l'air, dans son sens. */
+  drag?: number;
+  /** Glace : on y accélère et on y freine mal. */
+  ice?: boolean;
+}
+
+/** Plateforme qui se déplace sans arrêt ; sa position ne dépend que du compteur de l'arène. */
+export type Mover = { w: number; period: number; offset: number } & (
+  | { kind: "lift"; x: number; y: number; travel: number }
+  /** Pendue à un câble de longueur `length`, elle balance de `swing` radians de chaque côté. */
+  | { kind: "swing"; x: number; y: number; length: number; swing: number }
+  /** Télésiège : elle traverse de gauche à droite et recommence. */
+  | { kind: "line"; from: number; to: number; y: number }
+);
+
+/** Nuage : présent `on` ticks sur `period`, puis il se dissipe. */
+export interface Cloud extends Rect {
+  period: number;
+  on: number;
+  offset: number;
 }
 
 export interface Spot {
@@ -40,9 +61,20 @@ export interface ArenaDef {
   solids: Solid[];
   /** Nacelles d'une roue : elles tournent sans arrêt et s'ajoutent aux solides, à la fin. */
   wheel?: { x: number; y: number; r: number; count: number; w: number; turnSec: number };
+  movers?: Mover[];
+  clouds?: Cloud[];
+  /** Un grand lustre sert de plateforme au milieu du hall. */
+  lustre?: boolean;
+  /** Deux portes face à face : passer `left` fait ressortir en `right`, et inversement. */
+  doors?: { left: number; right: number; top: number; bottom: number };
   spawns: Spot[];
   itemSpawns: Spot[];
 }
+
+/** L'arène a-t-elle des plateformes qui avancent avec son compteur ? */
+export const clocked = (a: ArenaDef): boolean => !!(a.wheel || a.movers);
+/** Quelque chose y bouge-t-il sous les pieds ? */
+export const moving = (a: ArenaDef): boolean => clocked(a) || !!a.lustre;
 
 const thin = (x: number, y: number, w: number): Solid => ({ x, y, w, h: 14, thin: true });
 
@@ -103,6 +135,77 @@ export const ARENAS: Record<string, ArenaDef> = {
     ],
     spawns: [{ x: 620, y: 650 }, { x: 980, y: 650 }, { x: 315, y: 450 }, { x: 1285, y: 450 }],
     itemSpawns: [{ x: 800, y: 260 }, { x: 315, y: 410 }, { x: 1285, y: 410 }, { x: 800, y: 610 }],
+  },
+  train: {
+    id: "train",
+    name: "Le Train",
+    hint: "Sur les toits d'un train lancé. Le sol te renvoie vers l'arrière.",
+    solids: [
+      { x: 190, y: 560, w: 370, h: 290 }, { x: 1040, y: 560, w: 370, h: 290 }, { x: 640, y: 650, w: 320, h: 200 },
+      thin(690, 480, 220), thin(270, 410, 190), thin(1140, 410, 190),
+      { x: -900, y: 850, w: 3400, h: 120, drag: -900 },
+    ],
+    spawns: [{ x: 300, y: 560 }, { x: 1300, y: 560 }, { x: 740, y: 650 }, { x: 860, y: 650 }],
+    itemSpawns: [{ x: 800, y: 440 }, { x: 330, y: 370 }, { x: 1270, y: 370 }, { x: 800, y: 610 }],
+  },
+  pistes: {
+    id: "pistes",
+    name: "Les Pistes",
+    hint: "Tout glisse. Le télésiège passe au-dessus, il ne s'arrête pas.",
+    solids: [
+      { x: 570, y: 720, w: 460, h: 60, ice: true }, { x: 170, y: 630, w: 320, h: 160, ice: true }, { x: 1110, y: 630, w: 320, h: 160, ice: true },
+      thin(690, 545, 220),
+    ],
+    movers: Array.from({ length: 6 }, (_, k): Mover => ({ kind: "line", from: -480, to: 2080, y: 380, w: 130, period: 1500, offset: k * 250 })),
+    spawns: [{ x: 350, y: 630 }, { x: 1250, y: 630 }, { x: 690, y: 720 }, { x: 910, y: 720 }],
+    itemSpawns: [{ x: 800, y: 505 }, { x: 350, y: 590 }, { x: 1250, y: 590 }, { x: 800, y: 680 }],
+  },
+  chantier: {
+    id: "chantier",
+    name: "Le Chantier",
+    hint: "Deux monte-charges et une poutrelle au bout d'un câble.",
+    solids: [{ x: 460, y: 710, w: 680, h: 70 }, { x: 70, y: 620, w: 220, h: 70 }, { x: 1310, y: 620, w: 220, h: 70 }, thin(690, 550, 220)],
+    movers: [
+      { kind: "lift", x: 300, y: 590, travel: 130, w: 150, period: 420, offset: 0 },
+      { kind: "lift", x: 1150, y: 590, travel: 130, w: 150, period: 420, offset: 210 },
+      { kind: "swing", x: 800, y: -420, length: 770, swing: 0.36, w: 250, period: 330, offset: 0 },
+    ],
+    spawns: [{ x: 620, y: 710 }, { x: 980, y: 710 }, { x: 185, y: 620 }, { x: 1415, y: 620 }],
+    itemSpawns: [{ x: 800, y: 510 }, { x: 185, y: 580 }, { x: 1415, y: 580 }, { x: 800, y: 670 }],
+  },
+  hotel: {
+    id: "hotel",
+    name: "L'Hôtel",
+    hint: "Sors par une porte, tu rentres par l'autre. Les tirs aussi.",
+    solids: [
+      { x: 40, y: 720, w: 450, h: 70 }, { x: 1110, y: 720, w: 450, h: 70 }, { x: 630, y: 720, w: 340, h: 70 },
+      { x: 40, y: -420, w: 60, h: 930 }, { x: 1500, y: -420, w: 60, h: 930 },
+      thin(100, 440, 230), thin(1270, 440, 230), thin(470, 560, 190), thin(940, 560, 190),
+    ],
+    doors: { left: 70, right: 1530, top: 500, bottom: 724 },
+    lustre: true,
+    spawns: [{ x: 280, y: 720 }, { x: 1320, y: 720 }, { x: 740, y: 720 }, { x: 860, y: 720 }],
+    itemSpawns: [{ x: 800, y: 260 }, { x: 215, y: 400 }, { x: 1385, y: 400 }, { x: 800, y: 680 }],
+  },
+  nuages: {
+    id: "nuages",
+    name: "Les Nuages",
+    hint: "Les nuages portent un moment, puis se dissipent.",
+    solids: [{ x: 500, y: 660, w: 600, h: 56 }],
+    movers: [
+      { kind: "lift", x: 215, y: 580, travel: 95, w: 190, period: 560, offset: 0 },
+      { kind: "lift", x: 1195, y: 580, travel: 95, w: 190, period: 560, offset: 280 },
+    ],
+    clouds: [
+      { x: 690, y: 490, w: 220, h: 14, period: 660, on: 500, offset: 0 },
+      { x: 410, y: 400, w: 200, h: 14, period: 660, on: 470, offset: 220 },
+      { x: 990, y: 400, w: 200, h: 14, period: 660, on: 470, offset: 440 },
+      { x: 20, y: 720, w: 190, h: 14, period: 600, on: 430, offset: 300 },
+      { x: 1390, y: 720, w: 190, h: 14, period: 600, on: 430, offset: 0 },
+      { x: 720, y: 270, w: 160, h: 14, period: 720, on: 420, offset: 360 },
+    ],
+    spawns: [{ x: 590, y: 660 }, { x: 1010, y: 660 }, { x: 730, y: 660 }, { x: 870, y: 660 }],
+    itemSpawns: [{ x: 800, y: 620 }, { x: 640, y: 620 }, { x: 960, y: 620 }, { x: 800, y: 450 }],
   },
 };
 

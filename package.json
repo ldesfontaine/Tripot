@@ -22,6 +22,7 @@
     "balance": "tsx scripts/balance-monoflop.ts",
     "netcode:stick": "tsx scripts/netcode-thestick.ts",
     "balance:stick": "tsx scripts/balance-thestick.ts",
+    "bench:stick": "tsx scripts/bench-stick.ts",
     "balance:jdp": "tsx scripts/balance-jour-de-paie.ts",
     "e2e:comptes": "node scripts/e2e-comptes.mjs",
     "e2e:proxy": "tsx scripts/e2e-proxy.ts",

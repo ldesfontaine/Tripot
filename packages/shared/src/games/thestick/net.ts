@@ -1,5 +1,5 @@
 import { BinOp, ByteReader, ByteWriter } from "../../binary.js";
-import { arenaOf, type ArenaDef } from "./arenas.js";
+import { arenaOf, clocked, moving, type ArenaDef } from "./arenas.js";
 import { HAZARDS, envAt, wheelAt, type Env, type Hazard } from "./hazards.js";
 import {
   Act,
@@ -458,7 +458,7 @@ export class BrHost {
     const ghost = { ...f };
     const w = this.world;
     const arena = arenaOf(w);
-    for (let k = silent; k > 0; k--) stepFighter(ghost, f.prevButtons, envAt(arena, w.hazard, w.tick - k, arena.wheel ? wheelAt(w.hazard, w.tick, w.wheel, w.tick - k) : 0));
+    for (let k = silent; k > 0; k--) stepFighter(ghost, f.prevButtons, envAt(arena, w.hazard, w.tick - k, clocked(arena) ? wheelAt(w.hazard, w.tick, w.wheel, w.tick - k) : 0));
     return ghost;
   }
 
@@ -600,7 +600,7 @@ export class BrClient {
   /** Le décor à un tick donné, calculé comme sur le serveur. */
   env(tick: number): Env {
     const d = this.decor;
-    return envAt(this.arena, d.hazard, tick, this.arena.wheel ? wheelAt(d.hazard, d.tick, d.wheel, tick) : 0);
+    return envAt(this.arena, d.hazard, tick, clocked(this.arena) ? wheelAt(d.hazard, d.tick, d.wheel, tick) : 0);
   }
 
   /** Tick auquel on montre le décor : celui de mon bonhomme prédit, ou celui des autres si je regarde. */
@@ -711,8 +711,8 @@ export class BrClient {
     }
     const span = b.tick - a.tick;
     const t = span > 0 ? Math.max(0, Math.min(1, (rt - a.tick) / span)) : 0;
-    // Sur la roue, les autres sont vus dans le passé mais les nacelles au présent : on les y repose.
-    const [then, today] = this.arena.wheel ? [this.env(Math.round(rt)).solids, this.env(Math.round(this.stageTick(now))).solids] : [[], []];
+    // Les autres sont vus dans le passé, mais les plateformes mobiles au présent : on les y repose.
+    const [then, today] = moving(this.arena) ? [this.env(Math.round(rt)).solids, this.env(Math.round(this.stageTick(now))).solids] : [[], []];
     const fighters: RenderFighter[] = latest.fighters.map((_, slot) => {
       if (slot === this.slot && this.local) {
         return { ...this.local, x: this.local.x + this.smooth.x, y: this.local.y + this.smooth.y, local: true };

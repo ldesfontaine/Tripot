@@ -98,6 +98,9 @@ export const sfx = {
     noise(0.06, 0.12);
     tone(kb > 600 ? 90 : 140, 0.12, { type: "square", gain: 0.07, slide: 0.6 });
   },
+  /** Un bras qui fend l'air ; plus l'arme est lourde, plus c'est grave. */
+  swing: (heavy: boolean) => noise(heavy ? 0.13 : 0.07, heavy ? 0.05 : 0.03, 0, heavy ? 700 : 1500),
+  land: (force: number) => noise(0.05, 0.02 + force * 0.05, 0, 420),
   ko: () => {
     noise(0.35, 0.08);
     tone(880, 0.5, { type: "triangle", gain: 0.06, slide: 0.3, delay: 0.05 });
