@@ -78,7 +78,7 @@ export const AMBIANCES: Record<MapId, Ambiance> = {
       voiture: s(0x4d7a5e), fourgon: s(0xefe6d5), kiosque: s(0x4d7a5e, Pat.Wood, 0x416a50), jardiniere: s(0xa8a093, Pat.Terrazzo, 0x958d81), rideau: s(0x8b949b, Pat.Metal, 0x727b82), lampadaire: s(0x363a40), front1: s(0xe4d8c4, Pat.Plaster, 0xd8b07c, 0x7d766d), front2: s(0xd8b07c, Pat.Plaster, 0xc99b66, 0xa85d44), front3: s(0x8ba0a8, Pat.Plaster, 0x7a9099, 0x35627a),
     },
     torch: 0xfff0cc,
-    night: { sky: [0x7f9fd0, 0.45], ground: [0x8a7f78, 0.26], fill: { color: 0x9db8e8, power: 0.3, from: [0.8, -0.45, 0.3] }, moon: { color: 0xa9c4ff, power: 0.5, from: [0.5, 0.42, 0.76] }, lamps: 3.2, torch: { color: 0xfff1d6, power: 5 }, sight: 1.4, haze: 0.03 },
+    night: { sky: [0x7f9fd0, 0.45], ground: [0x8a7f78, 0.26], fill: { color: 0x9db8e8, power: 0.3, from: [0.8, -0.45, 0.3] }, moon: { color: 0xa9c4ff, power: 0.5, from: [0.5, 0.42, 0.76] }, lamps: 3.2, torch: { color: 0xfff1d6, power: 4.2 }, sight: 1.4, haze: 0.03 },
   },
   casino: {
     sky: null,
@@ -96,7 +96,7 @@ export const AMBIANCES: Record<MapId, Ambiance> = {
       comptoir: s(0x5a3324, Pat.Wood, 0x45251a), sofa: s(0x8c232a), bar: s(0x3d261c, Pat.Stripes), jardiniere: s(0xddd3c0, Pat.Marble, 0xb9ab92), grille: s(0x3a3d42), etagere: s(0x6b5338, Pat.Wood, 0x57432c), cloison: s(0x4a181d, Pat.Plain, undefined, 0x3d261c), rideau: s(0x4a4e54, Pat.Metal, 0x3a3d42),
     },
     torch: 0xfff0cc,
-    night: { sky: [0x8c97bc, 0.5], ground: [0x766a72, 0.42], fill: { color: 0xa0a9cc, power: 0.44, from: [0.75, -0.5, 0.35] }, moon: null, lamps: 3.4, torch: { color: 0xfff1d6, power: 5 }, sight: 1.4, haze: 0.03 },
+    night: { sky: [0x8c97bc, 0.5], ground: [0x766a72, 0.42], fill: { color: 0xa0a9cc, power: 0.44, from: [0.75, -0.5, 0.35] }, moon: null, lamps: 3.4, torch: { color: 0xfff1d6, power: 4.2 }, sight: 1.4, haze: 0.03 },
   },
   metro: {
     sky: null,
@@ -114,7 +114,7 @@ export const AMBIANCES: Record<MapId, Ambiance> = {
       banquette: s(0x2e5875), wagon: s(0xc6cdd2, Pat.Metal, 0xb2babf), vitre: s(0x9db4c2), rideau: s(0x7a8288, Pat.Metal, 0x656d73),
     },
     torch: 0xf4fbff,
-    night: { sky: [0x7fa0b0, 0.45], ground: [0x5f7078, 0.34], fill: { color: 0x9cc0cc, power: 0.32, from: [0.7, -0.55, 0.35] }, moon: null, lamps: 2.5, torch: { color: 0xf4fbff, power: 5 }, sight: 1.4, haze: 0.03 },
+    night: { sky: [0x7fa0b0, 0.45], ground: [0x5f7078, 0.34], fill: { color: 0x9cc0cc, power: 0.32, from: [0.7, -0.55, 0.35] }, moon: null, lamps: 2.5, torch: { color: 0xf4fbff, power: 4.2 }, sight: 1.4, haze: 0.03 },
   },
 };
 

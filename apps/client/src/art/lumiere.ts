@@ -66,7 +66,7 @@ export async function lightStudio(el: HTMLElement): Promise<void> {
 
   const api = {
     /** Ouvre un lieu. `night` remplace des réglages d'ambiance.ts, le temps de l'essai. */
-    async open(id: MapId, small: boolean, quality: "haute" | "moyenne" | "basse", night: Partial<Night> = {}, seed = 7): Promise<number> {
+    async open(id: MapId, small: boolean, quality: "haute" | "moyenne" | "basse", night: Partial<Night> = {}, matter: Light["matter"] = {}, seed = 7): Promise<number> {
       scene.clear();
       Object.assign(AMBIANCES[id].night, night);
       const t = performance.now();
@@ -74,6 +74,7 @@ export async function lightStudio(el: HTMLElement): Promise<void> {
       ({ def, space } = place);
       bakeSome(id, Infinity, small);
       light = new Light(def);
+      light.matter = matter;
       light.detail(quality);
       const ready = performance.now() - t;
       const amb = AMBIANCES[id];
@@ -346,7 +347,20 @@ export async function lightStudio(el: HTMLElement): Promise<void> {
     const at = (l: number[], k: number): number => l.sort((p, q) => p - q)[Math.floor(l.length * k)]!;
     return { eclairage: at(own, 0.5), eclairage95: at(own, 0.95), image: at(all, 0.5), image95: at(all, 0.95), appels: calls, triangles, textures: renderer.info.memory.textures, programmes: renderer.info.programs?.length ?? 0 };
   };
-  Object.assign(api, { gap, options, cost });
+  /** Temps du rendu logiciel d'une image, scène en place : pour comparer deux matières, jamais pour prédire une vraie carte. */
+  const paint = (s: Shot, n = 14): number => {
+    const px = new Uint8Array(4);
+    const gl = renderer.getContext();
+    const runs: number[] = [];
+    for (let i = 0; i < n; i++) {
+      const t = performance.now();
+      api.shoot(s);
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      if (i > 3) runs.push(performance.now() - t);
+    }
+    return runs.sort((a, b) => a - b)[Math.floor(runs.length / 4)]!;
+  };
+  Object.assign(api, { gap, options, cost, paint });
   (window as unknown as { __lumiere: typeof api }).__lumiere = api;
 }
 
