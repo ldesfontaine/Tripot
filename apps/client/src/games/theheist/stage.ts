@@ -1,0 +1,595 @@
+import * as THREE from "three";
+import { MAX_ACTORS, PLATFORM, PROPS, Phase, St, TALL, TRACK, Team, Train, eyeOf, loadMap, propRadius, type ActorPose, type GameEvent, type MapDef, type Scene, type Space } from "@tripot/shared/theheist";
+import { reportFrame, stopReporting } from "../../perf.js";
+import { FAST, qualityPref } from "../common/prefs.js";
+import { Pace, firstLevel, pixelRatio } from "../common/three/pace.js";
+import { PostFx } from "../common/three/postfx.js";
+import { AMBIANCES } from "./ambiance.js";
+import { Effects } from "./fx.js";
+import { Objects, model, pose } from "./objects.js";
+import { People } from "./people.js";
+import { buildPlace, type Place } from "./place.js";
+
+/*
+ * La scène 3D : caméra derrière l'épaule, lieu, objets, personnages. Elle ne décide de rien, elle montre
+ * l'image que lui donne le client réseau. Tout est créé à l'ouverture ou au changement de lieu.
+ */
+
+/**
+ * Mêmes crans et même régulateur que les plateaux. Le dernier vise un laptop à puce graphique intégrée :
+ * pixels plafonnés, pas de post-traitement, motifs simples. `rest` : temps sans rien qui bouge après lequel on
+ * ne dessine plus.
+ */
+const LEVELS = [
+  { name: "haute", post: true, ratio: 1.5, pixels: 9_000_000, shadow: 2048, rest: 60_000 },
+  { name: "moyenne", post: true, ratio: 1, pixels: 2_100_000, shadow: 1024, rest: 60_000 },
+  { name: "basse", post: false, ratio: 1, pixels: 1_300_000, shadow: 1024, rest: 6_000 },
+] as const;
+const LOWEST = LEVELS.length - 1;
+const LEVEL_OF = { auto: 0, haute: 0, moyenne: 1, basse: 2 } as const;
+const AUTO_KEY = "tripot.theheist.cran";
+const CALM_AFTER = 1500;
+const CALM_FRAME = 1000 / 24;
+const HOLD_MS = 4000;
+const COMPILE_MS = 800;
+const FADE_MS = 450;
+
+const v = new THREE.Vector3();
+const v2 = new THREE.Vector3();
+const m = new THREE.Matrix4();
+const buffer = new THREE.Vector2();
+
+export interface Look {
+  yaw: number;
+  pitch: number;
+}
+
+export class Stage {
+  readonly renderer: THREE.WebGLRenderer;
+  private readonly scene = new THREE.Scene();
+  private readonly camera = new THREE.PerspectiveCamera(62, 1, 0.08, 180);
+  private readonly hemi = new THREE.HemisphereLight(0xffffff, 0x808080, 1);
+  private readonly sun = new THREE.DirectionalLight(0xffffff, 1);
+  private readonly fx = new Effects();
+  private place: Place | null = null;
+  private objects: Objects | null = null;
+  private people: People | null = null;
+  private loots: { full: THREE.Object3D; empty: THREE.Object3D }[] = [];
+  private map: MapDef | null = null;
+  private space: Space | null = null;
+  private building = 0;
+  private post: PostFx | null = null;
+  private quality = 0;
+  private pace: Pace | null = null;
+  private pending: { level: number; urgent: boolean; since: number } | null = null;
+  private activeAt = performance.now();
+  private drawnAt = 0;
+  private readonly ro: ResizeObserver;
+  /** Caméra : distance réelle, hauteur d'épaule, secousse. */
+  private dist = 3.4;
+  private lift = 1.5;
+  private side = 0.5;
+  private readonly eye = new THREE.Vector3();
+  private shake = 0;
+  private time = 0;
+  private readonly frustum = new THREE.Frustum();
+  private readonly proj = new THREE.Matrix4();
+  private readonly sphere = new THREE.Sphere();
+  private readonly mark: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+  private readonly pops = new Map<string, number>();
+  private readonly dust: number[] = new Array(MAX_ACTORS).fill(0);
+  private lastEvent = 0;
+  /** Vue d'en haut : ancienne caméra, gardée pour comparer et pour le survol. */
+  above = false;
+
+  constructor(
+    private readonly host: HTMLElement,
+    private readonly colors: () => readonly number[],
+  ) {
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+    this.renderer.info.autoReset = false;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.toneMapping = THREE.NeutralToneMapping;
+    host.append(this.renderer.domElement);
+    this.sun.castShadow = true;
+    Object.assign(this.sun.shadow.camera, { left: -13, right: 13, top: 13, bottom: -13, near: 1, far: 60 });
+    this.sun.shadow.bias = -0.0008;
+    this.sun.shadow.normalBias = 0.025;
+    this.sun.shadow.radius = 3;
+    const ring = new THREE.RingGeometry(0.9, 1, 40).rotateX(-Math.PI / 2);
+    this.mark = new THREE.Mesh(ring, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, depthWrite: false }));
+    this.mark.visible = false;
+    this.mark.renderOrder = 6;
+    this.scene.add(this.hemi, this.sun, this.sun.target, this.fx.group, this.mark);
+    this.scene.fog = new THREE.Fog(0, 10, 100);
+    this.applyQuality();
+    this.ro = new ResizeObserver(() => this.resize());
+    this.ro.observe(host);
+    this.resize();
+  }
+
+  // --- Lieu ----------------------------------------------------------------------------------------------
+
+  private open(def: MapDef): void {
+    this.building++;
+    this.place?.dispose();
+    this.objects?.dispose();
+    this.people?.dispose();
+    for (const o of [this.place?.group, this.objects?.group, this.people?.group, ...this.loots.flatMap((l) => [l.full, l.empty])]) if (o) this.scene.remove(o);
+    this.people = null;
+    this.map = def;
+    const { space } = loadMap(def.id);
+    this.space = space;
+    const amb = AMBIANCES[def.id];
+    this.place = buildPlace(def, space);
+    this.objects = new Objects(this.place.light);
+    this.scene.add(this.place.group, this.objects.group);
+    this.scene.background = new THREE.Color(amb.back);
+    Object.assign(this.scene.fog as THREE.Fog, { near: amb.fog[1], far: amb.fog[2] });
+    (this.scene.fog as THREE.Fog).color.setHex(amb.fog[0]);
+    this.hemi.color.setHex(amb.hemi[0]);
+    this.hemi.groundColor.setHex(amb.hemi[1]);
+    this.hemi.intensity = amb.hemi[2];
+    this.sun.color.setHex(amb.sun.color);
+    this.sun.intensity = amb.sun.power;
+    this.setShade();
+    this.buildLoots(def);
+    const id = this.building;
+    void this.objects.load();
+    void People.load(this.place.light).then((p) => {
+      if (id !== this.building) return p.dispose();
+      this.people = p;
+      p.setLow(this.quality === LOWEST);
+      this.scene.add(p.group);
+    });
+    this.wake();
+  }
+
+  private setShade(): void {
+    if (this.post && this.map) this.post.shade.set(...AMBIANCES[this.map.id].shade);
+  }
+
+  /** Vitrines : pleines, elles s'éclairent de l'intérieur ; vides, elles s'éteignent. */
+  private buildLoots(def: MapDef): void {
+    const wood = new THREE.MeshLambertMaterial({ color: 0x5a3b2a });
+    const lit = new THREE.MeshBasicMaterial({ color: 0xffd98f });
+    const off = new THREE.MeshLambertMaterial({ color: 0x3b3530 });
+    const glass = new THREE.MeshBasicMaterial({ color: 0xe8f4ff, transparent: true, opacity: 0.22, depthWrite: false });
+    const base = new THREE.BoxGeometry(1.2, 0.7, 0.6).translate(0, 0.35, 0);
+    const pane = new THREE.BoxGeometry(1.18, 0.4, 0.58).translate(0, 0.9, 0);
+    const tray = new THREE.BoxGeometry(1.1, 0.04, 0.5).translate(0, 0.73, 0);
+    const jewel = new THREE.OctahedronGeometry(0.08);
+    this.loots = def.loots.map((l) => {
+      const full = new THREE.Group();
+      const empty = new THREE.Group();
+      full.add(new THREE.Mesh(base, wood), new THREE.Mesh(tray, lit), new THREE.Mesh(pane, glass));
+      for (let i = 0; i < 4; i++) {
+        const j = new THREE.Mesh(jewel, new THREE.MeshBasicMaterial({ color: [0xff6f61, 0xffffff, 0x7cc4ff, 0xffe08a][i]! }));
+        j.position.set(-0.39 + i * 0.26, 0.85, 0);
+        full.add(j);
+      }
+      empty.add(new THREE.Mesh(base, wood), new THREE.Mesh(tray, off), new THREE.Mesh(pane, glass));
+      for (const g of [full, empty]) {
+        g.applyMatrix4(pose(m, l.x, l.y, l.z, l.dir));
+        g.traverse((o) => void (o.castShadow = o instanceof THREE.Mesh && o.material === wood));
+        this.scene.add(g);
+      }
+      return { full, empty };
+    });
+    const id = this.building;
+    void Promise.all(LOOT_MODELS.map((n) => (n ? model(n) : null))).then((sets) => {
+      if (id !== this.building || !this.objects) return;
+      const mat = this.objects.material;
+      this.loots.forEach((g, i) => {
+        const parts = sets[i % sets.length];
+        if (!parts) return;
+        for (const [k, node] of [["full", "plein"], ["empty", "vide"]] as const) {
+          const geo = parts.get(node);
+          if (!geo) continue;
+          g[k].clear();
+          const mesh = new THREE.Mesh(geo, mat);
+          mesh.castShadow = mesh.receiveShadow = true;
+          g[k].add(mesh);
+        }
+      });
+    });
+  }
+
+  // --- Qualité ---------------------------------------------------------------------------------------
+
+  applyQuality(): void {
+    const q = qualityPref.get();
+    this.pending = null;
+    let level = LEVEL_OF[q] as number;
+    if (q === "auto") {
+      const known = localStorage.getItem(AUTO_KEY);
+      level = known !== null && Number(known) in LEVELS ? Number(known) : firstLevel(this.gpuName(), LOWEST);
+    }
+    if (FAST) level = LOWEST;
+    this.pace = q === "auto" && !FAST ? new Pace(level, LOWEST) : null;
+    this.setLevel(level);
+    this.wake();
+  }
+  get qualityName(): string {
+    return LEVELS[this.quality]!.name;
+  }
+  private gpuName(): string {
+    const gl = this.renderer.getContext();
+    const info = gl.getExtension("WEBGL_debug_renderer_info");
+    return String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER) ?? "");
+  }
+  private setLevel(level: number): void {
+    this.quality = level;
+    const l = LEVELS[level]!;
+    if (l.post && !this.post) (this.post = new PostFx(this.renderer)), this.setShade();
+    if (!l.post) {
+      this.post?.dispose();
+      this.post = null;
+    }
+    this.renderer.shadowMap.enabled = !FAST;
+    if (this.sun.shadow.mapSize.x !== l.shadow) {
+      this.sun.shadow.mapSize.set(l.shadow, l.shadow);
+      this.sun.shadow.map?.dispose();
+      this.sun.shadow.map = null;
+    }
+    this.fx.sparse = level === LOWEST;
+    this.people?.setLow(level === LOWEST);
+    this.resize();
+  }
+  private watch(dt: number, now: number): void {
+    if (!this.pace || this.pending || dt > 400) return;
+    const next = this.pace.frame(dt);
+    if (!next) return;
+    this.pending = { ...next, since: now };
+    this.warmUp(next.level);
+  }
+  /** Compile les programmes du cran voulu sans rien afficher : la carte s'en charge entre les images. */
+  private warmUp(level: number): void {
+    const post = LEVELS[level]!.post;
+    if (post === !!this.post) return;
+    const target = post ? new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }) : null;
+    this.renderer.setRenderTarget(target);
+    this.renderer.compile(this.scene, this.camera);
+    this.renderer.setRenderTarget(null);
+    target?.dispose();
+  }
+  /** Change de cran sous un court fondu, hors du feu de l'action. */
+  private switchLevel(now: number, busy: boolean): void {
+    const p = this.pending;
+    if (!p || !this.pace || now - p.since < COMPILE_MS) return;
+    if (busy && !(p.level > this.quality && (p.urgent || now - p.since > HOLD_MS))) return;
+    this.pending = null;
+    const live = this.renderer.domElement;
+    this.render();
+    const still = document.createElement("canvas");
+    still.width = live.width;
+    still.height = live.height;
+    still.getContext("2d")!.drawImage(live, 0, 0);
+    Object.assign(still.style, { position: "absolute", inset: "0", width: "100%", height: "100%", pointerEvents: "none" });
+    live.after(still);
+    void still.animate([{ opacity: 1 }, { opacity: 0 }], { duration: FADE_MS, easing: "ease-out" }).finished.finally(() => still.remove());
+    this.setLevel(p.level);
+    this.pace.moved(p.level);
+    localStorage.setItem(AUTO_KEY, String(p.level));
+  }
+  wake(): void {
+    this.activeAt = performance.now();
+  }
+  /** Faut-il sauter cette image ? `still` : plus rien ne bouge (pause, fin de partie). */
+  idle(still: boolean, now: number): boolean {
+    if (!still) this.wake();
+    const calm = now - this.activeAt;
+    if (FAST || calm < CALM_AFTER) return false;
+    return calm > LEVELS[this.quality]!.rest || now - this.drawnAt < CALM_FRAME - 4;
+  }
+  private resize(): void {
+    const w = Math.max(1, this.host.clientWidth);
+    const h = Math.max(1, this.host.clientHeight);
+    this.renderer.setPixelRatio(FAST ? 0.2 : pixelRatio(w, h, window.devicePixelRatio || 1, LEVELS[this.quality]!));
+    this.renderer.setSize(w, h, false);
+    this.renderer.domElement.style.width = `${w}px`;
+    this.renderer.domElement.style.height = `${h}px`;
+    this.renderer.getDrawingBufferSize(buffer);
+    this.post?.setSize(buffer.x, buffer.y);
+    this.camera.aspect = w / h;
+    // Champ horizontal constant : un écran large voit plus, un écran étroit ne perd pas le côté.
+    this.camera.fov = Math.min(70, (2 * Math.atan(Math.tan((92 * Math.PI) / 360) / this.camera.aspect) * 180) / Math.PI);
+    this.camera.updateProjectionMatrix();
+    this.wake();
+  }
+
+  // --- Image -------------------------------------------------------------------------------------------------
+
+  /** `look` : visée du joueur ; `target` : objet que la touche copierait ; `watch` : acteur suivi. */
+  frame(s: Scene, now: number, dt: number, look: Look, watch: number, target: { x: number; y: number; z: number; k: number } | null, over: { won: number } | null, serverTick: number): void {
+    const started = performance.now();
+    if (this.map?.id !== s.map.id) this.open(s.map);
+    this.drawnAt = now;
+    const sec = Math.min(0.1, dt / 1000);
+    this.time += sec;
+    const place = this.place!;
+    const objects = this.objects!;
+    place.light.time.value = this.time;
+    const me = s.actors[watch] ?? s.actors[0]!;
+    this.weather(s, sec, serverTick);
+    this.moveCamera(s, me, look, sec);
+    const near = (x: number, y: number, z: number): boolean => this.frustum.intersectsSphere((this.sphere.center.set(x, z + 0.8, -y), (this.sphere.radius = 1.8), this.sphere));
+
+    objects.begin();
+    // Vibration du jackpot : tout tremble pareil, vrai ou faux.
+    const buzz = s.map.event === "jackpot" && s.eventOn ? 0.018 : 0;
+    const put = (key: string, k: number, x: number, y: number, z: number, dir: number): void => {
+      if (!near(x, y, z)) return;
+      const born = this.pops.get(key);
+      let sy = 1;
+      let sx = 1;
+      if (born !== undefined) {
+        const t = (now - born) / 320;
+        if (t > 1) this.pops.delete(key);
+        else (sy = 1 + Math.sin(t * Math.PI * 2.5) * 0.2 * (1 - t)), (sx = 2 - sy);
+      }
+      const j = buzz ? Math.sin(now * 0.09 + x * 7 + y * 3) * buzz : 0;
+      objects.add(k, pose(m, x + j, y, z, dir, sx, sy));
+    };
+    for (const t of s.things) put(`t${t.slot}`, t.k, t.x, t.y, t.z, t.dir);
+    for (const a of s.actors) if (a.seen && a.k >= 0 && !(a.slot === watch && this.dist < 0.7 && !this.above)) put(`a${a.slot}`, a.k, a.x, a.y, a.z, a.pdir);
+    objects.end();
+
+    const colors = this.colors();
+    for (const a of s.actors) this.people?.tint(a.slot, colors[a.slot] ?? 0xffffff);
+    this.people?.draw(s.actors, sec, over, this.dist < 0.75 && !this.above ? me.slot : -1, look, near);
+    s.loots.forEach((full, i) => {
+      const l = this.loots[i];
+      if (l) (l.full.visible = full), (l.empty.visible = !full);
+    });
+    this.trail(s, sec);
+    if (target) {
+      const r = Math.max(PROPS[target.k]!.hw, PROPS[target.k]!.hd) + 0.16;
+      this.mark.visible = true;
+      this.mark.scale.setScalar(r + Math.sin(now * 0.008) * 0.02);
+      this.mark.position.set(target.x, target.z + 0.03, -target.y);
+    } else this.mark.visible = false;
+    this.fx.frame(sec, s.clouds, this.time);
+
+    if (now - this.activeAt < CALM_AFTER) this.watch(dt, now);
+    if (this.pending) this.switchLevel(now, s.actors.some((a) => a.seen && a.k < 0 && a.team !== me.team && Math.hypot(a.x - me.x, a.y - me.y) < 9));
+    this.render();
+    const { render, memory } = this.renderer.info;
+    reportFrame("lieu", started, { calls: render.calls, triangles: render.triangles, geometries: memory.geometries, textures: memory.textures, level: this.qualityName });
+  }
+
+  private render(): void {
+    this.renderer.info.reset();
+    if (this.post) {
+      this.post.focus = 6;
+      this.post.aperture = 0;
+      this.post.render(this.scene, this.camera);
+    } else this.renderer.render(this.scene, this.camera);
+  }
+
+  /** Averse, jackpot, rame : la lumière et le décor changent, les règles sont ailleurs. */
+  private weather(s: Scene, sec: number, serverTick: number): void {
+    const { light, train } = this.place!;
+    const amb = AMBIANCES[s.map.id];
+    const on = s.eventOn > 0;
+    const to = (o: { value: number }, x: number, k = 3): void => void (o.value += (x - o.value) * Math.min(1, sec * k));
+    const base = amb.lamps[0]!.power * 1.9;
+    if (s.map.event === "averse") {
+      to(light.sunlight, on ? 0.12 : 1, 1.6);
+      to(light.power, on ? base * 1.7 : base, 1.6);
+      const fog = this.scene.fog as THREE.Fog;
+      const k = 1 - (light.sunlight.value - 0.12) / 0.88;
+      fog.near = amb.fog[1] + (6 - amb.fog[1]) * k;
+      fog.far = amb.fog[2] + (34 - amb.fog[2]) * k;
+      fog.color.setHex(amb.fog[0]).lerp(RAIN, k);
+      (this.scene.background as THREE.Color).copy(fog.color);
+      this.hemi.intensity = amb.hemi[2] * (1 - k * 0.35);
+      if (on && !FAST) for (let i = 0; i < 9; i++) this.fx.emit({ x: this.eye.x + (Math.random() - 0.5) * 16, y: this.eye.y + 4 + Math.random() * 2, z: this.eye.z + (Math.random() - 0.5) * 16, vy: -17, vx: 1.6, life: 0.42, size: 0.045, color: 0xcfe0ee, a: 0.7 });
+    } else if (s.map.event === "jackpot") {
+      light.power.value = on ? base * (1.15 + 0.55 * Math.max(0, Math.sin(this.time * 9))) : base;
+      if (on && !FAST && Math.random() < sec * 26) this.fx.emit({ x: this.eye.x + (Math.random() - 0.5) * 12, y: this.eye.y + 3.4, z: this.eye.z + (Math.random() - 0.5) * 12, vy: -1.1, vx: Math.random() - 0.5, vz: Math.random() - 0.5, life: 2.6, size: 0.07, color: [0xffd98a, 0xe8b04a, 0xfff3c8][Math.floor(Math.random() * 3)]! });
+    }
+    if (!train) return;
+    const left = Math.max(0, s.eventEnd - serverTick) / 60;
+    const away = 74;
+    let x = away;
+    if (s.eventOn === Train.In) x = -away * (left / 1.4) ** 2;
+    else if (s.eventOn === Train.Docked || s.eventOn === Train.Closing) x = 0;
+    else if (s.eventOn === Train.Out) x = away * (1 - left / 1.6) ** 2;
+    train.visible = s.eventOn >= Train.In;
+    train.position.x = x;
+    if (s.eventOn === Train.In || s.eventOn === Train.Out) this.shake = Math.max(this.shake, 0.03);
+    if (s.eventOn === Train.Warn && s.tick - this.lastEvent > 20) {
+      this.lastEvent = s.tick;
+      for (const p of [8, 28, 48]) this.fx.ring(p, PLATFORM + 0.05, -(TRACK.y0 + TRACK.y1) / 2, 1.6, 0xe0483e, 0.45);
+    } else if (s.tick < this.lastEvent) this.lastEvent = s.tick;
+  }
+
+  private moveCamera(s: Scene, me: ActorPose, look: Look, sec: number): void {
+    const brief = s.phase === Phase.Brief && me.team === Team.Guard && me.local;
+    const roofs = !(brief || this.above);
+    this.place!.roofs.visible = roofs;
+    if (brief) {
+      // Survol : le vigile apprend le décor avant qu'on n'y touche.
+      const t = this.time * 0.22;
+      const { w, d } = s.map;
+      v.set(w / 2 + Math.cos(t) * w * 0.2, 25, -d / 2 + Math.sin(t) * d * 0.24 + 11);
+      this.camera.position.lerp(v, Math.min(1, sec * 6));
+      this.camera.lookAt(w / 2 + Math.cos(t) * w * 0.2, 0, -d / 2 + Math.sin(t) * d * 0.24);
+    } else if (this.above) {
+      this.camera.position.set(me.x, me.z + 13.5, -me.y + 8.6);
+      this.camera.lookAt(me.x, me.z, -me.y - 1);
+    } else {
+      const disguised = me.k >= 0;
+      const h = disguised ? PROPS[me.k]!.h : me.duck || me.st === St.Slide ? 0.95 : TALL;
+      const wantLift = disguised ? Math.min(1.75, h + 0.35) : me.duck || me.st === St.Slide ? 1.05 : 1.62;
+      const wantDist = disguised ? 2.5 + propRadius(me.k) * 1.6 : me.team === Team.Guard ? 2.7 : 3.1;
+      this.lift += (wantLift - this.lift) * Math.min(1, sec * 10);
+      this.side += ((disguised ? 0.25 : 0.52) - this.side) * Math.min(1, sec * 8);
+      const cy = Math.cos(look.yaw);
+      const sy = Math.sin(look.yaw);
+      const cp = Math.cos(look.pitch);
+      const sp = Math.sin(look.pitch);
+      const space = this.space!;
+      space.extra = this.extra(s);
+      // Épaule d'abord, puis recul : la caméra ne traverse ni mur ni plafond.
+      const ax = me.x;
+      const ay = me.y;
+      const az = me.z + this.lift;
+      const side = Math.min(this.side, Math.max(0, space.ray(ax, ay, az, ax + sy * 1, ay - cy * 1, az, false) - 0.22));
+      const bx = ax + sy * side;
+      const by = ay - cy * side;
+      const free = space.ray(bx, by, az, bx - cy * cp * (wantDist + 0.3), by - sy * cp * (wantDist + 0.3), az - sp * (wantDist + 0.3), false) - 0.28;
+      const d = Math.max(0.25, Math.min(wantDist, free));
+      // On se rapproche d'un coup, on recule en douceur.
+      this.dist = d < this.dist ? d : this.dist + (d - this.dist) * Math.min(1, sec * 7);
+      this.shake *= Math.pow(0.002, sec);
+      const shx = this.shake * Math.sin(this.time * 71);
+      const shy = this.shake * Math.cos(this.time * 83);
+      this.camera.position.set(bx - cy * cp * this.dist + shx, Math.max(me.z + 0.16, az - sp * this.dist) + shy, -(by - sy * cp * this.dist));
+      v.set(this.camera.position.x + cy * cp, this.camera.position.y + sp, this.camera.position.z - sy * cp);
+      this.camera.lookAt(v);
+    }
+    this.eye.copy(this.camera.position);
+    this.camera.updateMatrixWorld();
+    this.frustum.setFromProjectionMatrix(this.proj.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse));
+    // La carte d'ombres suit le joueur, par pas entiers : les ombres ne tremblent pas.
+    const amb = AMBIANCES[s.map.id];
+    const ahead = brief || this.above ? 0 : 6;
+    const lx = Math.round((brief ? this.eye.x : me.x + Math.cos(look.yaw) * ahead) * 2) / 2;
+    const ly = Math.round((brief ? s.map.d / 2 : me.y + Math.sin(look.yaw) * ahead) * 2) / 2;
+    v2.set(...amb.sun.from).normalize().multiplyScalar(26);
+    this.sun.position.set(lx + v2.x, me.z + v2.z, -(ly + v2.y));
+    this.sun.target.position.set(lx, me.z, -ly);
+    this.sun.target.updateMatrixWorld();
+  }
+  private extra(s: Scene) {
+    return this.map!.event === "rame" && (s.eventOn === Train.Docked || s.eventOn === Train.Closing) ? (this.docked ??= loadMapTrain()) : [];
+  }
+  private docked: ReturnType<typeof loadMapTrain> | null = null;
+
+  /** Point visé au centre de l'écran, ramené à une visée depuis les yeux du personnage. */
+  aim(me: ActorPose, look: Look, hit: (ox: number, oy: number, oz: number, ux: number, uy: number, uz: number, far: number) => number): Look {
+    const o = this.camera.position;
+    const cp = Math.cos(look.pitch);
+    const u = { x: Math.cos(look.yaw) * cp, y: Math.sin(look.yaw) * cp, z: Math.sin(look.pitch) };
+    // On part de la hauteur du personnage : rien de ce qui est derrière lui ne compte.
+    const from = Math.max(0, (me.x - o.x) * u.x + (me.y + o.z) * u.y + (me.z + 1.2 - o.y) * u.z);
+    const [ox, oy, oz] = [o.x + u.x * from, -o.z + u.y * from, o.y + u.z * from];
+    const d = Math.max(0.6, hit(ox, oy, oz, u.x, u.y, u.z, 24));
+    const [tx, ty, tz] = [ox + u.x * d, oy + u.y * d, oz + u.z * d];
+    const ez = eyeOf({ z: me.z, k: me.k, duck: me.duck ? 1 : 0, st: me.st } as Parameters<typeof eyeOf>[0]);
+    return { yaw: Math.atan2(ty - me.y, tx - me.x), pitch: Math.atan2(tz - ez, Math.hypot(tx - me.x, ty - me.y)) };
+  }
+
+  /** Poussière des pas, étincelles des glissades. */
+  private trail(s: Scene, sec: number): void {
+    if (FAST) return;
+    for (const a of s.actors) {
+      if (!a.seen || a.air || a.speed < 3) continue;
+      this.dust[a.slot]! += sec * (a.st === St.Slide ? 40 : a.speed);
+      if (this.dust[a.slot]! < (a.st === St.Slide ? 1 : 2.4)) continue;
+      this.dust[a.slot] = 0;
+      this.fx.emit({ x: a.x, y: a.z + 0.06, z: -a.y, vy: 0.35, life: 0.4, size: a.st === St.Slide ? 0.3 : 0.16, grow: 0.5, color: 0xcfc6ba, a: 0.3, soft: true });
+    }
+  }
+
+  // --- Événements -----------------------------------------------------------------------------------------------
+
+  play(e: GameEvent, s: Scene, now: number, mine: boolean): void {
+    const a = e.h >= 0 ? s.actors[e.h] : undefined;
+    const at = a?.seen ? { x: a.x, y: a.z, z: -a.y } : { x: e.x, y: e.z, z: -e.y };
+    const puff = (n = 12): void => this.fx.burst(at.x, at.y + 0.5, at.z, n, { speed: 1.9, up: 1.2, life: 0.42, size: 0.42, colors: [0xefe9e0, 0xd8cfc4], grow: 0.9, a: 0.6, soft: true });
+    switch (e.e) {
+      case "swap":
+        if (e.h >= 0) this.pops.set(`a${e.h}`, now);
+        puff();
+        break;
+      case "reveal":
+        puff();
+        break;
+      case "unmask":
+        puff(20);
+        this.fx.ring(at.x, at.y + 0.08, at.z, 2.2, 0xff5a4a, 0.5);
+        if (mine) this.shake = 0.14;
+        break;
+      case "beam": {
+        const from = a?.seen && this.people ? this.people.hand(e.h, a, v) : v.set(at.x, at.y + 1.3, at.z);
+        this.people?.gesture(e.h, "shoot");
+        v2.set(e.x, e.z, -e.y);
+        const color = [0x9fd4ff, 0xff6a4d, 0xffc04a][e.n] ?? 0x9fd4ff;
+        this.fx.beam(from, v2, color);
+        this.fx.burst(e.x, e.z, -e.y, e.n ? 12 : 5, { speed: 2.4, up: 1.6, life: 0.3, size: 0.07, colors: [color, 0xffffff], fall: 6 });
+        break;
+      }
+      case "wrong":
+        this.fx.burst(e.x, e.z + 0.6, -e.y, 14, { speed: 2.2, up: 2.4, life: 0.5, size: 0.08, colors: [0xffc04a, 0xfff3c8], fall: 9 });
+        if (mine) this.shake = 0.1;
+        break;
+      case "smoke":
+        this.people?.gesture(e.h, "throw");
+        break;
+      case "caught":
+        this.fx.ring(at.x, at.y + 0.1, at.z, 2.6, 0xffc04a, 0.7);
+        if (mine) this.shake = 0.18;
+        break;
+      case "ping":
+        this.fx.ring(at.x, at.y + 0.1, at.z, 9, 0x8fc8ff, 1.1);
+        break;
+      case "deliver":
+        this.fx.burst(e.x, e.z + 0.8, -e.y, 26, { speed: 2.8, up: 4.4, life: 1.1, size: 0.09, colors: [0xffd98a, 0xffffff, 0xf08a5a], fall: 9 });
+        this.fx.ring(e.x, e.z + 0.08, -e.y, 2.4, 0xffd98a, 0.8);
+        break;
+      case "loot":
+        this.fx.burst(e.x, e.z + 1, -e.y, 14, { speed: 1.6, up: 2.2, life: 0.7, size: 0.07, colors: [0xffe08a, 0xffffff], fall: 7 });
+        break;
+      case "land":
+        if (e.n > 5) this.fx.burst(at.x, at.y + 0.05, at.z, 8, { speed: 1.8, up: 0.5, life: 0.35, size: 0.24, colors: [0xcfc6ba], grow: 0.6, a: 0.4, soft: true });
+        break;
+      case "grab":
+        this.people?.gesture(e.h, "grab");
+        break;
+      case "slip":
+        puff(16);
+        if (mine) this.shake = 0.24;
+        break;
+    }
+  }
+
+  /** Position à l'écran (px) d'un point du monde ; `off` : hors champ, ramenée au bord. */
+  project(x: number, y: number, z: number, margin = 46): { x: number; y: number; off: boolean; d: number } {
+    v.set(x, z, -y);
+    const d = v.distanceTo(this.camera.position);
+    v.project(this.camera);
+    const w = this.host.clientWidth;
+    const h = this.host.clientHeight;
+    const behind = v.z > 1;
+    let px = ((behind ? -v.x : v.x) * 0.5 + 0.5) * w;
+    let py = behind ? h - margin : (0.5 - v.y * 0.5) * h;
+    const off = behind || px < margin || py < margin || px > w - margin || py > h - margin;
+    px = Math.max(margin, Math.min(w - margin, px));
+    py = Math.max(margin, Math.min(h - margin, py));
+    return { x: px, y: py, off, d };
+  }
+
+  destroy(): void {
+    this.building++;
+    this.ro.disconnect();
+    this.post?.dispose();
+    this.place?.dispose();
+    this.objects?.dispose();
+    this.people?.dispose();
+    this.fx.dispose();
+    this.scene.traverse((o) => o instanceof THREE.Mesh && o.geometry.dispose());
+    this.mark.material.dispose();
+    this.sun.shadow.map?.dispose();
+    this.renderer.dispose();
+    this.renderer.forceContextLoss();
+    this.renderer.domElement.remove();
+    stopReporting("lieu");
+  }
+}
+const RAIN = new THREE.Color(0x8b98a3);
+/** Modèles des points à voler, quand ils seront livrés. */
+const LOOT_MODELS: (string | null)[] = [];
+import { train as loadMapTrain } from "@tripot/shared/theheist";

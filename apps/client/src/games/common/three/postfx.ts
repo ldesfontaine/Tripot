@@ -102,9 +102,10 @@ uniform vec2 size;
 uniform float focus;
 uniform float aperture;
 uniform float maxBlur;
+uniform vec3 shade;
 ${DEPTH}
 float coc(float d) { return clamp((d - focus) / d * aperture, -1.0, 1.0) * maxBlur; }
-vec3 lit(vec2 uv) { float ao = texture2D(tAo, uv).x; return texture2D(tColor, uv).rgb * mix(vec3(0.30, 0.20, 0.30), vec3(1.0), ao); }
+vec3 lit(vec2 uv) { float ao = texture2D(tAo, uv).x; return texture2D(tColor, uv).rgb * mix(shade, vec3(1.0), ao); }
 // Khronos PBR Neutral : compresse les hautes lumières sans décaler les teintes.
 vec3 neutral(vec3 c) {
   float x = min(c.r, min(c.g, c.b));
@@ -161,6 +162,8 @@ export class PostFx {
   private readonly ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private readonly mats: Record<"ao" | "aoBlur" | "bloom" | "final", THREE.ShaderMaterial>;
   private readonly size = new THREE.Vector2(1, 1);
+  /** Teinte des creux (occlusion) : prune par défaut, à changer selon le lieu. */
+  readonly shade = new THREE.Vector3(0.3, 0.2, 0.3);
   /** Distance de mise au point et ouverture (0 = tout net). */
   focus = 10;
   aperture = 0;
@@ -189,6 +192,7 @@ export class PostFx {
         focus: { value: 10 },
         aperture: { value: 0 },
         maxBlur: { value: 0 },
+        shade: { value: this.shade },
       }),
     };
     // Un seul triangle qui couvre l'écran.

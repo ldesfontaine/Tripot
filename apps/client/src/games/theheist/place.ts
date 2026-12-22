@@ -1,0 +1,429 @@
+import * as THREE from "three";
+import { PLATFORM, TRACK, topAt, train, type MapDef, type Solid, type Space } from "@tripot/shared/theheist";
+import { AMBIANCES, METRO, Pat, type Ambiance, type Skin } from "./ambiance.js";
+
+/*
+ * Le lieu : ses volumes habillés, et sa lumière. Tout ce qui ne bouge pas est fondu en quelques maillages.
+ * Lampes et soleil sont calculés une fois, au chargement, dans une carte vue du dessus à deux étages :
+ * murs et sols arrêtent la lumière pour de bon, et l'image n'a plus qu'une lecture de texture à payer.
+ */
+
+const RES = 4;
+
+export interface Light {
+  tex: { value: THREE.DataTexture };
+  box: { value: THREE.Vector4 };
+  /** Hauteur qui sépare les deux étages. */
+  split: { value: number };
+  /** Force des lampes (l'averse et le jackpot la font varier), et motifs fins. */
+  power: { value: number };
+  rich: { value: number };
+  time: { value: number };
+  rim: { value: THREE.Color };
+  sunlight: { value: number };
+}
+
+/** Étages de chaque lieu : hauteur du sol courant et de l'étage. */
+export const FLOORS: Record<string, [number, number]> = { rue: [0, 3.4], casino: [0, 3.6], metro: [PLATFORM, 5.1] };
+
+const col = new THREE.Color();
+const three = (x: number, y: number, z: number): THREE.Vector3 => new THREE.Vector3(x, z, -y);
+
+export function bakeLight(def: MapDef, space: Space): Light {
+  const amb = AMBIANCES[def.id];
+  const w = def.w * RES;
+  const h = def.d * RES;
+  const data = new Uint8Array(w * h * 2 * 4);
+  const lamps = def.lamps.map((l) => {
+    const c = new THREE.Color(l.color);
+    return { ...l, c };
+  });
+  const sun = new THREE.Vector3(...amb.sun.from).normalize();
+  const floors = FLOORS[def.id]!;
+  for (let layer = 0; layer < 2; layer++)
+    for (let j = 0; j < h; j++)
+      for (let i = 0; i < w; i++) {
+        const x = (i + 0.5) / RES;
+        const y = (j + 0.5) / RES;
+        let z = floors[layer]!;
+        if (!layer && def.id === "metro" && y > TRACK.y0 && y < TRACK.y1) z = 0;
+        const at = ((layer * h + j) * w + i) * 4;
+        // Dans un volume : on prend la lumière du dessus, elle servira aux tranches.
+        let lift = 0.25;
+        space.near(x, y, 0.01, (s) => {
+          if (s.z0 < z + 0.3 && topAt(s, x, y) > z + 0.25 && !s.clear && topAt(s, x, y) < z + 1.3) lift = Math.max(lift, topAt(s, x, y) - z + 0.1);
+        });
+        let r = 0;
+        let g = 0;
+        let b = 0;
+        for (const l of lamps) {
+          const d = Math.hypot(l.x - x, l.y - y, (l.z - z) * 0.8);
+          if (d >= l.r || (layer === 0 ? l.z > floors[1] + 1.2 && l.z < 5.4 : l.z < floors[1] + 0.4)) continue;
+          if (space.ray(x, y, z + lift, l.x, l.y, l.z, true) < Math.hypot(l.x - x, l.y - y, l.z - z - lift) - 0.35) continue;
+          const f = (1 - d / l.r) ** 1.7 * l.power;
+          r += l.c.r * f;
+          g += l.c.g * f;
+          b += l.c.b * f;
+        }
+        // Soleil ou voûte : quatre rayons pour un bord doux.
+        let lit = 0;
+        for (let k = 0; k < 4; k++) {
+          const ox = ((k % 2) - 0.5) / RES;
+          const oy = (Math.floor(k / 2) - 0.5) / RES;
+          if (space.ray(x + ox, y + oy, z + lift, x + ox + sun.x * 60, y + oy + sun.y * 60, z + lift + sun.z * 60, true) >= 59) lit++;
+        }
+        data[at] = Math.min(255, r * 130);
+        data[at + 1] = Math.min(255, g * 130);
+        data[at + 2] = Math.min(255, b * 130);
+        data[at + 3] = lit * 63.75;
+      }
+  const t = new THREE.DataTexture(data, w, h * 2, THREE.RGBAFormat);
+  t.magFilter = t.minFilter = THREE.LinearFilter;
+  t.needsUpdate = true;
+  return { tex: { value: t }, box: { value: new THREE.Vector4(1 / def.w, 1 / def.d, h, 0) }, split: { value: (floors[0] + floors[1]) / 2 + 1.1 }, power: { value: amb.lamps[0]!.power * 1.9 }, rich: { value: 1 }, time: { value: 0 }, rim: { value: new THREE.Color(amb.rim) }, sunlight: { value: 1 } };
+}
+
+const PATTERN = /* glsl */ `
+float hash2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float grid(vec2 p, float w) { vec2 f = fwidth(p) * 1.4 + w; vec2 g = min(fract(p), 1.0 - fract(p)); vec2 k = smoothstep(vec2(w) * 0.4, f, g); return min(k.x, k.y); }
+/** Teinte du motif : x mélange vers la seconde teinte, y assombrit. */
+vec2 pattern(float id, vec3 p, vec3 n) {
+  vec2 uv = abs(n.y) > 0.6 ? p.xz : (abs(n.x) > abs(n.z) ? vec2(p.z, p.y) : vec2(p.x, p.y));
+  float far = clamp(1.0 - length(fwidth(uv)) * 3.0, 0.0, 1.0);
+  if (id < 0.5) return vec2(0.0);
+  if (id < 1.5) { vec2 q = uv * vec2(2.6, 4.2); q.x += 0.5 * mod(floor(q.y), 2.0); return vec2(hash2(floor(q)) * 0.7, (1.0 - grid(q, 0.05)) * 0.34 * far); }
+  if (id < 2.5) { vec2 q = uv * vec2(3.0, 6.0); q.x += 0.5 * mod(floor(q.y), 2.0); return vec2(hash2(floor(q)) * 0.25, (1.0 - grid(q, 0.04)) * 0.3 * far); }
+  if (id < 3.5) { vec2 q = uv * 0.9; vec2 c = abs(fract(q) - 0.5); float d = abs(c.x + c.y - 0.36); float e = abs(c.x + c.y - 0.12); return vec2((1.0 - smoothstep(0.012, 0.03, d)) * 0.75 + (1.0 - smoothstep(0.01, 0.03, e)) * 0.5, 0.06 * hash2(floor(uv * 24.0))) * far; }
+  if (id < 4.5) { vec2 q = uv * 0.8; float v = sin((uv.x + uv.y) * 2.2 + 2.4 * sin(uv.x * 1.3) + 1.6 * sin(uv.y * 2.1)); return vec2(smoothstep(0.86, 1.0, v) * 0.7, (1.0 - grid(q, 0.012)) * 0.25 * far); }
+  if (id < 5.5) { return vec2(step(0.8, hash2(floor(uv * 16.0))) * 0.55 * far, (1.0 - grid(uv * 0.5, 0.01)) * 0.28 * far); }
+  if (id < 6.5) { vec2 q = uv.yx * vec2(5.0, 0.7); q.y += hash2(vec2(floor(q.x), 3.0)); return vec2(hash2(floor(q)) * 0.8, (1.0 - grid(q, 0.03)) * 0.3 * far); }
+  if (id < 7.5) { return vec2(hash2(floor(uv * 7.0)) * 0.12, 0.0); }
+  if (id < 8.5) { vec2 q = uv * vec2(4.0, 11.0); q.x += 0.5 * mod(floor(q.y), 2.0); return vec2(hash2(floor(q)) * 0.9, (1.0 - grid(q, 0.07)) * 0.28 * far); }
+  if (id < 9.5) { float r = abs(fract(uv.x * 4.0) - 0.5); return vec2(smoothstep(0.1, 0.2, r) * 0.8, (1.0 - smoothstep(0.0, 0.06, r)) * 0.18 * far); }
+  if (id < 10.5) { return vec2(step(0.62, hash2(floor(uv * 9.0))), hash2(floor(uv * 14.0)) * 0.3); }
+  return vec2(step(0.5, fract(uv.x * 1.4)), 0.0);
+}`;
+
+/** Matériau du lieu. `still` : géométrie du décor, avec motif ; sinon personnages et objets. */
+export function placeMaterial(light: Light, o: { still?: boolean } = {}): THREE.MeshLambertMaterial {
+  const m = new THREE.MeshLambertMaterial({ vertexColors: true });
+  const still = !!o.still;
+  m.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, { uLight: light.tex, uBox: light.box, uSplit: light.split, uPower: light.power, uRich: light.rich, uTime: light.time, uRim: light.rim, uSun: light.sunlight });
+    s.vertexShader = s.vertexShader
+      .replace("#include <common>", `#include <common>\nvarying vec3 vPlace; varying vec3 vFacing;${still ? "\nattribute vec4 alt; attribute float pat; varying vec4 vAlt; varying float vPat;" : ""}`)
+      .replace(
+        "#include <project_vertex>",
+        `#include <project_vertex>
+        vec4 placePos = vec4(transformed, 1.0);
+        vec3 placeN = objectNormal;
+        #ifdef USE_INSTANCING
+          placePos = instanceMatrix * placePos;
+          placeN = mat3(instanceMatrix) * placeN;
+        #endif
+        vPlace = (modelMatrix * placePos).xyz;
+        vFacing = mat3(modelMatrix) * placeN;
+        ${still ? "vAlt = alt; vPat = pat;" : ""}`,
+      );
+    s.fragmentShader = s.fragmentShader
+      .replace(
+        "#include <common>",
+        `#include <common>
+        uniform sampler2D uLight; uniform vec4 uBox; uniform float uSplit; uniform float uPower; uniform float uRich; uniform float uTime; uniform vec3 uRim; uniform float uSun;
+        varying vec3 vPlace; varying vec3 vFacing;
+        ${still ? `varying vec4 vAlt; varying float vPat;\n${PATTERN}` : ""}
+        vec4 lightHere() {
+          vec3 n = normalize(vFacing);
+          vec2 p = vec2(vPlace.x, -vPlace.z) + vec2(n.x, -n.z) * 0.32;
+          float layer = step(uSplit, vPlace.y + n.y * 0.2);
+          float v = clamp(p.y * uBox.y, 0.004, 0.996);
+          return texture2D(uLight, vec2(p.x * uBox.x, (v + layer) * 0.5));
+        }`,
+      )
+      .replace("#include <color_fragment>", `#include <color_fragment>\n${still ? "vec2 pt = pattern(floor(vPat + 0.5), vPlace, normalize(vFacing)); diffuseColor.rgb = mix(diffuseColor.rgb, vAlt.rgb, pt.x) * (1.0 - pt.y);" : ""}`)
+      .replace(
+        "#include <lights_fragment_end>",
+        `#include <lights_fragment_end>
+        vec4 place = lightHere();
+        reflectedLight.directDiffuse *= place.a * uSun;`,
+      )
+      .replace(
+        "#include <opaque_fragment>",
+        `float up = 0.5 + 0.5 * normalize(vFacing).y;
+        outgoingLight += diffuseColor.rgb * place.rgb * uPower * (0.55 + 0.6 * up);
+        float edge = pow(1.0 - saturate(dot(normalize(vNormal), normalize(vViewPosition))), 3.0);
+        outgoingLight += uRim * edge * (0.25 + place.a * 0.4) * ${still ? "0.35" : "0.9"};
+        #include <opaque_fragment>`,
+      );
+  };
+  m.customProgramCacheKey = () => `heist:${still}`;
+  return m;
+}
+
+/** Rassemble des volumes en une géométrie, par sommets non partagés. */
+class Bag {
+  pos: number[] = [];
+  nor: number[] = [];
+  col: number[] = [];
+  alt: number[] = [];
+  pat: number[] = [];
+
+  quad(a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, d: THREE.Vector3, color: number, skin: Skin, shade = 1): void {
+    const n = new THREE.Vector3().subVectors(b, a).cross(new THREE.Vector3().subVectors(d, a)).normalize();
+    for (const p of [a, b, c, a, c, d]) {
+      this.pos.push(p.x, p.y, p.z);
+      this.nor.push(n.x, n.y, n.z);
+      col.setHex(color).multiplyScalar(shade);
+      this.col.push(col.r, col.g, col.b);
+      col.setHex(skin.alt ?? color).multiplyScalar(shade);
+      this.alt.push(col.r, col.g, col.b, 1);
+      this.pat.push(skin.pat);
+    }
+  }
+
+  /** Boîte droite, faces dessous comprises si `under`. */
+  box(x0: number, y0: number, x1: number, y1: number, z0: number, z1: number, skin: Skin, o: { under?: boolean; top?: Skin } = {}): void {
+    const side = (a: [number, number], b: [number, number], lo: number, hi: number, c: number, sk: Skin): void => this.quad(three(a[0], a[1], lo), three(b[0], b[1], lo), three(b[0], b[1], hi), three(a[0], a[1], hi), c, sk);
+    const around: [[number, number], [number, number]][] = [[[x0, y0], [x1, y0]], [[x1, y0], [x1, y1]], [[x1, y1], [x0, y1]], [[x0, y1], [x0, y0]]];
+    const cut = skin.base !== undefined && z1 - z0 > 1.6 ? z0 + 0.95 : z0;
+    for (const [a, b] of around) {
+      if (cut > z0) side(a, b, z0, cut, skin.base!, { color: skin.base!, pat: Pat.Plain });
+      side(a, b, cut, z1, skin.color, skin);
+    }
+    const top = o.top ?? skin;
+    this.quad(three(x0, y0, z1), three(x1, y0, z1), three(x1, y1, z1), three(x0, y1, z1), top.color, top);
+    if (o.under) this.quad(three(x0, y1, z0), three(x1, y1, z0), three(x1, y0, z0), three(x0, y0, z0), skin.color, skin, 0.8);
+  }
+
+  build(): THREE.BufferGeometry {
+    const g = new THREE.BufferGeometry();
+    for (const [k, v, n] of [["position", this.pos, 3], ["normal", this.nor, 3], ["color", this.col, 3], ["alt", this.alt, 4], ["pat", this.pat, 1]] as const) g.setAttribute(k, new THREE.BufferAttribute(new Float32Array(v), n));
+    g.computeBoundingSphere();
+    return g;
+  }
+}
+
+function dress(bag: Bag, s: Solid, amb: Ambiance): void {
+  const skin = amb.skins[s.look] ?? { color: 0xff00ff, pat: Pat.Plain };
+  const [x0, y0, x1, y1] = [s.x - s.hw, s.y - s.hd, s.x + s.hw, s.y + s.hd];
+  if (s.ramp) {
+    // Un escalier : des marches pleines ; le corps, lui, glisse sur la pente.
+    const long = s.ramp % 2 ? s.hw * 2 : s.hd * 2;
+    const n = s.look === "rampe" ? 10 : Math.max(2, Math.round((s.z1 - s.z0) / 0.2));
+    for (let k = 0; k < n; k++) {
+      const a = (k / n) * long;
+      const b = ((k + 1) / n) * long;
+      const z = s.z0 + ((k + 0.75) / n) * (s.z1 - s.z0);
+      if (s.ramp === 1) bag.box(x0 + a, y0, x0 + b, y1, s.z0, z, skin);
+      else if (s.ramp === 3) bag.box(x1 - b, y0, x1 - a, y1, s.z0, z, skin);
+      else if (s.ramp === 2) bag.box(x0, y0 + a, x1, y0 + b, s.z0, z, skin);
+      else bag.box(x0, y1 - b, x1, y1 - a, s.z0, z, skin);
+    }
+    return;
+  }
+  if (s.look === "rail") {
+    // Garde-corps : main courante, poteaux, une lisse.
+    const along = s.hw > s.hd;
+    const len = along ? s.hw * 2 : s.hd * 2;
+    bag.box(x0, y0, x1, y1, s.z1 - 0.07, s.z1, skin, { under: true });
+    bag.box(along ? x0 : s.x - 0.015, along ? s.y - 0.015 : y0, along ? x1 : s.x + 0.015, along ? s.y + 0.015 : y1, s.z0 + 0.42, s.z0 + 0.46, skin, { under: true });
+    const n = Math.max(1, Math.round(len / 1.2));
+    for (let k = 0; k <= n; k++) {
+      const at = -len / 2 + 0.03 + ((len - 0.06) * k) / n;
+      const [px, py] = along ? [s.x + at, s.y] : [s.x, s.y + at];
+      bag.box(px - 0.025, py - 0.025, px + 0.025, py + 0.025, s.z0, s.z1 - 0.07, skin);
+    }
+    return;
+  }
+  if (s.look === "grille") {
+    const n = Math.round((s.hw * 2) / 0.16);
+    for (let k = 0; k <= n; k++) bag.box(x0 + ((x1 - x0) * k) / n - 0.012, s.y - 0.012, x0 + ((x1 - x0) * k) / n + 0.012, s.y + 0.012, s.z0, s.z1, skin);
+    bag.box(x0, s.y - 0.03, x1, s.y + 0.03, s.z1 - 0.08, s.z1, skin, { under: true });
+    return;
+  }
+  const under = s.z0 > 0.4;
+  bag.box(x0, y0, x1, y1, s.z0, s.z1, skin, { under });
+}
+
+export interface Place {
+  group: THREE.Group;
+  /** Ce qui cache la vue d'en haut : retiré pour le survol du briefing. */
+  roofs: THREE.Group;
+  /** La rame, au métro : posée hors de la station quand elle n'est pas là. */
+  train: THREE.Group | null;
+  light: Light;
+  still: THREE.Material;
+  glass: THREE.Material;
+  dispose(): void;
+}
+
+const TILE = 13;
+const ROOF = new Set(["dalle"]);
+
+export function buildPlace(def: MapDef, space: Space): Place {
+  const amb = AMBIANCES[def.id];
+  const light = bakeLight(def, space);
+  const still = placeMaterial(light, { still: true });
+  const glass = new THREE.MeshBasicMaterial({ color: 0xcfe4ee, transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide });
+  const group = new THREE.Group();
+  const roofs = new THREE.Group();
+  group.add(roofs);
+  const bags = new Map<string, Bag>();
+  const into = (x: number, y: number, roof: boolean): Bag => {
+    const key = `${roof ? "t" : "m"}${Math.floor(x / TILE)}:${Math.floor(y / TILE)}`;
+    let b = bags.get(key);
+    if (!b) bags.set(key, (b = new Bag()));
+    return b;
+  };
+  // Le sol, par grandes dalles : le motif se dessine tout seul.
+  for (let x = 0; x < def.w; x += TILE)
+    for (let y = 0; y < def.d; y += TILE) {
+      const [x1, y1] = [Math.min(def.w, x + TILE), Math.min(def.d, y + TILE)];
+      into(x, y, false).quad(three(x, y, 0), three(x1, y, 0), three(x1, y1, 0), three(x, y1, 0), amb.floor.color, amb.floor);
+    }
+  const panes = new Bag();
+  for (const s of def.solids) {
+    if (s.look === "vitre") {
+      panes.box(s.x - s.hw, s.y - s.hd, s.x + s.hw, s.y + s.hd, s.z0, s.z1, { color: 0xffffff, pat: 0 });
+      continue;
+    }
+    // Un long volume se coupe en travées, pour que l'image ne dessine que ce qu'elle voit.
+    const nx = Math.max(1, Math.ceil((s.hw * 2) / (TILE * 1.4)));
+    const ny = Math.max(1, Math.ceil((s.hd * 2) / (TILE * 1.4)));
+    for (let i = 0; i < nx; i++)
+      for (let j = 0; j < ny; j++) {
+        const part: Solid = nx * ny === 1 ? s : { ...s, x: s.x - s.hw + (s.hw * 2 * (i + 0.5)) / nx, y: s.y - s.hd + (s.hd * 2 * (j + 0.5)) / ny, hw: s.hw / nx, hd: s.hd / ny };
+        dress(into(part.x, part.y, ROOF.has(s.look)), part, amb);
+      }
+  }
+  details(def, (x, y) => into(x, y, false));
+  for (const [key, b] of bags) {
+    const m = new THREE.Mesh(b.build(), still);
+    m.receiveShadow = true;
+    (key[0] === "t" ? roofs : group).add(m);
+  }
+  if (panes.pos.length) group.add(new THREE.Mesh(panes.build(), glass));
+
+  let rame: THREE.Group | null = null;
+  if (def.event === "rame") {
+    rame = new THREE.Group();
+    const body = new Bag();
+    const windows = new Bag();
+    for (const s of train()) s.look === "vitre" ? windows.box(s.x - s.hw, s.y - s.hd, s.x + s.hw, s.y + s.hd, s.z0, s.z1, { color: 0xffffff, pat: 0 }) : dress(body, s, amb);
+    // Bande de ligne et rampes lumineuses de la voiture.
+    for (let k = 0; k < 3; k++) {
+      const x = TRACK.x0 + 1 + k * 16;
+      for (const y of [14.17, 16.8]) body.box(x, y, x + 15.8, y + 0.03, PLATFORM + 2.2, PLATFORM + 2.42, { color: k % 2 ? METRO.b : METRO.a, pat: 0 });
+    }
+    const m = new THREE.Mesh(body.build(), still);
+    m.receiveShadow = true;
+    rame.add(m, new THREE.Mesh(windows.build(), glass));
+    rame.visible = false;
+    group.add(rame);
+  }
+  group.add(...signs(def));
+  if (amb.sky) group.add(sky(amb.sky, def));
+  return {
+    group, roofs, train: rame, light, still, glass,
+    dispose() {
+      group.traverse((o) => {
+        if (!(o instanceof THREE.Mesh)) return;
+        o.geometry.dispose();
+        for (const m of [o.material].flat() as THREE.MeshBasicMaterial[]) m.map?.dispose(), m.dispose();
+      });
+      light.tex.value.dispose();
+    },
+  };
+}
+
+/** Marquages et finitions qui n'arrêtent personne. */
+function details(def: MapDef, into: (x: number, y: number) => Bag): void {
+  const flat = (x0: number, y0: number, x1: number, y1: number, z: number, c: number): void => into((x0 + x1) / 2, (y0 + y1) / 2).quad(three(x0, y0, z), three(x1, y0, z), three(x1, y1, z), three(x0, y1, z), c, { color: c, pat: 0 });
+  if (def.id === "metro") {
+    for (let x = 0.6; x < def.w - 1; x += 8) {
+      const x1 = Math.min(def.w - 0.6, x + 8);
+      if (x < 53) flat(x, 13.45, Math.min(53.6, x1), 13.8, PLATFORM + 0.006, METRO.edge);
+      if (x1 > 2.4) flat(Math.max(2.4, x), 17.2, x1, 17.55, PLATFORM + 0.006, METRO.edge);
+    }
+    for (const y of [14.9, 16.1]) for (let x = 0.6; x < def.w - 1; x += 9) into(x, y).box(x, y - 0.05, Math.min(def.w - 0.6, x + 9), y + 0.05, 0.02, 0.16, { color: 0x9aa3aa, pat: Pat.Metal, alt: 0x828b92 });
+    for (let x = 1.4; x < def.w - 1; x += 1.1) into(x, 15.5).box(x, 14.5, x + 0.26, 16.5, 0, 0.05, { color: 0x4d453e, pat: Pat.Plain });
+  } else if (def.id === "rue") {
+    // Trottoirs, passage piéton, bandes au sol du parking.
+    for (let x = 0.6; x < 47; x += 11.7) flat(x, 11.4, x + 11.7, 13, 0.012, 0xc4b9a8), flat(x, 4, x + 11.7, 5.2, 0.012, 0xc4b9a8);
+    for (let k = 0; k < 8; k++) flat(23.4, 5.5 + k * 0.76, 25.1, 5.9 + k * 0.76, 0.014, 0xe9e2d4);
+    for (let x = 26.4; x < 42; x += 3.6) flat(x, 29.6, x + 0.1, 33, 0.014, 0xe9e2d4);
+  } else {
+    // L'allée de marbre, de l'entrée au coffre.
+    for (let y = 8; y < 28; y += 5) flat(20.2, y, 21, y + 5, 0.008, 0xb68b40), flat(25, y, 25.8, y + 5, 0.008, 0xb68b40);
+    for (let y = 0.6; y < 16; y += 5) into(23, y).quad(three(21, y, 0.01), three(25, y, 0.01), three(25, Math.min(16, y + 5), 0.01), three(21, Math.min(16, y + 5), 0.01), 0xddd3c0, { color: 0xddd3c0, alt: 0xb9ab92, pat: Pat.Marble });
+  }
+}
+
+/** Enseignes : un seul maillage, une seule image dessinée ici. */
+function signs(def: MapDef): THREE.Object3D[] {
+  if (!def.signs.length) return [];
+  const W = 512;
+  const H = 128;
+  const cols = 2;
+  const rows = Math.ceil(def.signs.length / cols);
+  const c = document.createElement("canvas");
+  c.width = W * cols;
+  c.height = H * rows;
+  const g = c.getContext("2d")!;
+  g.textAlign = "center";
+  g.textBaseline = "middle";
+  const style = { rue: ["#2f3a44", "#fbe9c8"], casino: ["#231814", "#ffd98a"], metro: ["#1c2a3a", "#f2f8fc"] }[def.id] as [string, string];
+  const pos: number[] = [];
+  const uv: number[] = [];
+  def.signs.forEach((s, i) => {
+    const x = (i % cols) * W;
+    const y = Math.floor(i / cols) * H;
+    g.fillStyle = style[0];
+    g.fillRect(x, y, W, H);
+    g.strokeStyle = style[1];
+    g.globalAlpha = 0.5;
+    g.lineWidth = 4;
+    g.strokeRect(x + 9, y + 9, W - 18, H - 18);
+    g.globalAlpha = 1;
+    g.fillStyle = style[1];
+    g.font = "800 66px 'Bricolage Grotesque Variable'";
+    const tw = g.measureText(s.text).width;
+    g.save();
+    g.translate(x + W / 2, y + H / 2 + 5);
+    g.scale(Math.min(1, (W - 60) / tw), 1);
+    g.fillText(s.text, 0, 0);
+    g.restore();
+    const hw = s.w / 2;
+    const hh = s.w / 8;
+    // Largeur en travers de la direction du panneau.
+    const [lx, ly] = [Math.sin(s.dir), -Math.cos(s.dir)];
+    const at = (a: number, b: number): THREE.Vector3 => three(s.x + Math.cos(s.dir) * 0.05 - lx * a * hw, s.y + Math.sin(s.dir) * 0.05 - ly * a * hw, s.z + b * hh);
+    const [p0, p1, p2, p3] = [at(-1, -1), at(1, -1), at(1, 1), at(-1, 1)];
+    const [u0, u1, v0, v1] = [x / c.width, (x + W) / c.width, 1 - (y + H) / c.height, 1 - y / c.height];
+    for (const [p, u, v] of [[p0, u0, v0], [p1, u1, v0], [p2, u1, v1], [p0, u0, v0], [p2, u1, v1], [p3, u0, v1]] as const) pos.push(p.x, p.y, p.z), uv.push(u, v);
+  });
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(pos), 3));
+  geo.setAttribute("uv", new THREE.BufferAttribute(new Float32Array(uv), 2));
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return [new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: t, side: THREE.DoubleSide }))];
+}
+
+function sky(k: { top: number; mid: number; low: number }, def: MapDef): THREE.Mesh {
+  const geo = new THREE.SphereGeometry(110, 24, 14, 0, Math.PI * 2, 0, Math.PI * 0.56);
+  const p = geo.attributes.position!;
+  const c = new Float32Array(p.count * 3);
+  const [top, mid, low] = [new THREE.Color(k.top), new THREE.Color(k.mid), new THREE.Color(k.low)];
+  for (let i = 0; i < p.count; i++) {
+    const h = Math.max(0, p.getY(i) / 110);
+    col.copy(low).lerp(mid, Math.min(1, h * 3.2)).lerp(top, Math.max(0, h * 1.4 - 0.35));
+    c.set([col.r, col.g, col.b], i * 3);
+  }
+  geo.setAttribute("color", new THREE.BufferAttribute(c, 3));
+  const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false }));
+  m.position.set(def.w / 2, -2, -def.d / 2);
+  m.renderOrder = -10;
+  return m;
+}

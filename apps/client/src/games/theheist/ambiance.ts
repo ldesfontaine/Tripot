@@ -1,0 +1,94 @@
+import type { MapId } from "@tripot/shared/theheist";
+
+/*
+ * L'ambiance de chaque lieu (docs/AMBIANCES.md) : heure, ciel, lumières, brume, et la couleur de chaque
+ * matière. Un motif se dessine dans le shader : ni texture à charger, ni couture.
+ */
+
+export const Pat = { Plain: 0, Cobble: 1, Tile: 2, Carpet: 3, Marble: 4, Terrazzo: 5, Wood: 6, Plaster: 7, Brick: 8, Metal: 9, Ballast: 10, Stripe: 11 } as const;
+
+export interface Skin {
+  color: number;
+  pat: number;
+  /** Seconde teinte du motif. */
+  alt?: number;
+  /** Bas du mur, sur 1 m. */
+  base?: number;
+}
+
+export interface Ambiance {
+  sky: { top: number; mid: number; low: number } | null;
+  back: number;
+  fog: [color: number, near: number, far: number];
+  hemi: [sky: number, ground: number, power: number];
+  /** Direction d'où vient la lumière (x est, y nord, z haut). */
+  sun: { color: number; power: number; from: [number, number, number] };
+  /** Lampes : teinte et force des halos. */
+  lamps: { color: number; power: number }[];
+  rim: number;
+  shade: [number, number, number];
+  floor: Skin;
+  skins: Record<string, Skin>;
+  torch: number;
+}
+
+const s = (color: number, pat = Pat.Plain as number, alt?: number, base?: number): Skin => ({ color, pat, ...(alt !== undefined ? { alt } : {}), ...(base !== undefined ? { base } : {}) });
+const hex = (c: number): [number, number, number] => [((c >> 16) & 255) / 255, ((c >> 8) & 255) / 255, (c & 255) / 255];
+
+export const AMBIANCES: Record<MapId, Ambiance> = {
+  rue: {
+    sky: { top: 0x4e89b8, mid: 0x9cc7df, low: 0xf4cfa0 },
+    back: 0xe8d9c4,
+    fog: [0xe8d9c4, 42, 115],
+    hemi: [0x9fcbe8, 0xc99a72, 1.35],
+    sun: { color: 0xffd3a0, power: 2.9, from: [-0.86, -0.3, 0.47] },
+    lamps: [{ color: 0xffcf86, power: 0.75 }],
+    rim: 0x4a3c2a,
+    shade: hex(0x3b4a62),
+    floor: s(0x9e9589, Pat.Cobble, 0x7d766d),
+    skins: {
+      facade: s(0xe4d8c4, Pat.Plaster, 0xd8b07c, 0x7d766d), boutique: s(0xd8b07c, Pat.Plaster, 0xc99b66, 0x5c6773), mur: s(0xb98a66, Pat.Brick, 0xa47555),
+      dalle: s(0x8f8a82, Pat.Terrazzo, 0x7a756e), pilier: s(0xd9cdb8, Pat.Plaster), vitre: s(0xbfd8e2), comptoir: s(0x7a4f35, Pat.Wood, 0x633d28), rayon: s(0x6b5a48, Pat.Wood, 0x574838),
+      auvent: s(0xb84336, Pat.Stripe, 0xefe6d5), escalier: s(0xa9a196, Pat.Terrazzo, 0x938b80), rail: s(0x363a40), edicule: s(0x8ba0a8, Pat.Plaster), conteneur: s(0x35627a, Pat.Metal, 0x2c5267), palette: s(0xb08a5a, Pat.Wood, 0x92704a),
+      voiture: s(0x4d7a5e), fourgon: s(0xefe6d5), kiosque: s(0x4d7a5e, Pat.Wood, 0x416a50), jardiniere: s(0xa8a093, Pat.Terrazzo, 0x958d81), rideau: s(0x8b949b, Pat.Metal, 0x727b82),
+    },
+    torch: 0xfff0cc,
+  },
+  casino: {
+    sky: null,
+    back: 0x140f0d,
+    fog: [0x1c1410, 24, 74],
+    hemi: [0xd9b27a, 0x5a2a28, 1.0],
+    sun: { color: 0xffe4b5, power: 1.15, from: [0.22, -0.24, 0.95] },
+    lamps: [{ color: 0xffc766, power: 1.15 }],
+    rim: 0x6e5028,
+    shade: hex(0x2e181a),
+    floor: s(0x5c1e24, Pat.Carpet, 0xb68b40),
+    skins: {
+      mur: s(0xcbbba0, Pat.Plaster, 0xbfae92, 0x3d261c), salon: s(0xcbbba0, Pat.Plaster, 0xbfae92, 0x3d261c), coulisse: s(0x8d8375, Pat.Plaster, 0x7f7567, 0x4a4038), dalle: s(0x4a2024, Pat.Carpet, 0x8a6a34), escalier: s(0xddd3c0, Pat.Marble, 0xb9ab92),
+      rail: s(0xc89b3c), podium: s(0xddd3c0, Pat.Marble, 0xb9ab92), colonne: s(0xd8ccb8, Pat.Marble, 0xb7a98f), roulette: s(0x1f6b4e, Pat.Plain, undefined, 0x3d261c), tapis: s(0x1f6b4e, Pat.Plain, undefined, 0x3d261c), rangee: s(0x3d261c, Pat.Wood, 0x2f1c14),
+      comptoir: s(0x5a3324, Pat.Wood, 0x45251a), sofa: s(0x8c232a), jardiniere: s(0xddd3c0, Pat.Marble, 0xb9ab92), grille: s(0x3a3d42), etagere: s(0x6b5338, Pat.Wood, 0x57432c), cloison: s(0x4a181d, Pat.Plain, undefined, 0x3d261c), rideau: s(0x4a4e54, Pat.Metal, 0x3a3d42),
+    },
+    torch: 0xfff0cc,
+  },
+  metro: {
+    sky: null,
+    back: 0x171e25,
+    fog: [0x1e262e, 30, 86],
+    hemi: [0xb8cdd9, 0x4e5860, 1.25],
+    sun: { color: 0xdcecf5, power: 1.35, from: [0.2, -0.3, 0.92] },
+    lamps: [{ color: 0xe6f4fa, power: 0.95 }],
+    rim: 0x2d4254,
+    shade: hex(0x28323b),
+    floor: s(0x34393e, Pat.Ballast, 0x4d453e),
+    skins: {
+      mur: s(0xd8dde0, Pat.Tile, 0xb4bcc2, 0x4a5662), carrelage: s(0xd8dde0, Pat.Tile, 0xb4bcc2, 0x2563a8), technique: s(0x7c8488, Pat.Plaster, 0x70787c, 0xd4622a), tunnel: s(0x2a3036, Pat.Brick, 0x22272c), quai: s(0x8d9499, Pat.Terrazzo, 0x767d83), rampe: s(0x6c7378, Pat.Plain),
+      dalle: s(0x4a5662, Pat.Metal, 0x3c4650), escalier: s(0x6c7378, Pat.Metal, 0x596066), rail: s(0xe0ae2b), portique: s(0xb5bdc2), kiosque: s(0x2563a8, Pat.Metal, 0x1f5590), pilier: s(0xd8dde0, Pat.Tile, 0xb4bcc2, 0x2563a8), caisson: s(0x5f706a, Pat.Metal, 0x52625c),
+      banquette: s(0x2e5875), wagon: s(0xc6cdd2, Pat.Metal, 0xb2babf), vitre: s(0x9db4c2), rideau: s(0x7a8288, Pat.Metal, 0x656d73),
+    },
+    torch: 0xf4fbff,
+  },
+};
+
+/** Couleurs des quais A (sud) et B (nord), et des lampes de service, au métro. */
+export const METRO = { a: 0x2563a8, b: 0xd4622a, service: 0xf5b864, stop: 0xe0483e, go: 0x3cc96e, edge: 0xe0ae2b } as const;

@@ -1,5 +1,5 @@
 import { ByteReader, ByteWriter } from "../../binary.js";
-import { GRAB_RANGE, KEYS_MAX, St, TICK_RATE, Team, aimOf, eyeOf, fromTurn, newBody, stepBody, type Body, type BodyEvent, type Env, type Input } from "./body.js";
+import { GRAB_RANGE, KEYS_MAX, St, TICK_RATE, Team, aimOf, aimedThing, eyeOf, nearLoot, fromTurn, newBody, stepBody, type Body, type BodyEvent, type Env, type Input } from "./body.js";
 import { MAP_IDS, loadMap, train, type MapDef } from "./maps.js";
 import { PROPS } from "./props.js";
 import { Rng } from "./rng.js";
@@ -742,6 +742,20 @@ export class HeistClient {
     // Le temps montré ne recule jamais : on ne juge pas deux fois le même instant.
     this.bestView = Math.max(this.bestView, Math.round(this.viewTick(now)));
     return encodeInput({ page: this.page, ack: this.needFull ? NO_BASE : this.lastId, view: Math.max(0, this.bestView), seq: this.seq, input });
+  }
+
+  /** Ce que la touche d'action ferait maintenant : fouiller une vitrine, ou prendre l'apparence d'un objet. */
+  target(input: Input): { loot: number; thing: Thing | null } {
+    const b = this.local;
+    if (!b || !this.latest || this.team !== Team.Thief || b.st !== St.Free) return { loot: -1, thing: null };
+    const env = this.env(() => {});
+    const loot = b.k < 0 && b.ground ? nearLoot(b, env) : -1;
+    const n = loot < 0 && !(env.carry && b.k >= 0) ? aimedThing(b, input, env) : -1;
+    return { loot, thing: n >= 0 ? this.things[n]! : null };
+  }
+  /** Un voleur démasqué est à portée de bras. */
+  get prey(): boolean {
+    return this.team === Team.Guard && this.preyNear();
   }
 
   /** Événements arrivés à l'heure de l'écran. */
