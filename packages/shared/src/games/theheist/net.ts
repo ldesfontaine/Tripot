@@ -28,7 +28,7 @@ const OP_SNAPSHOT = 2;
 
 export const EVENT_NAMES: readonly GameEvent["e"][] = [
   "jump", "land", "slide", "swap", "reveal", "nope", "fire", "empty", "reload", "work", "flare", "charge", "pulse", "torch", "drop",
-  "vault", "climb", "push", "toss", "gate", "alert", "shot", "swing", "hit", "down", "back", "stolen", "taken", "dropped", "home", "out", "noise", "switch", "cut", "smash", "event", "train", "slip", "pick",
+  "vault", "climb", "push", "toss", "gate", "alert", "wide", "shot", "swing", "hit", "down", "back", "stolen", "taken", "dropped", "home", "out", "noise", "switch", "cut", "smash", "event", "train", "slip", "pick",
 ];
 
 export const seqNewer = (a: number, b: number): boolean => {
@@ -545,7 +545,7 @@ function rowsFor(w: World, slot: number, viewer: Viewer): Row[] {
   // Où est la cible portée ne se dit pas : on le voit, ou pas.
   const known = p.st === Prize.Ground;
   out[0] = [
-    w.phase, w.phaseEnd, w.round, MAP_IDS.indexOf(w.def.id) * 2 + (w.small ? 1 : 0), w.exit + 1, w.lives, w.eventOn, w.eventEnd, p.st, w.actors.length, w.cut ? 1 : 0, w.settings.rounds, w.humans,
+    w.phase, w.phaseEnd, w.round, MAP_IDS.indexOf(w.def.id) * 2 + (w.small ? 1 : 0), w.exit + 1 + (w.wide ? 4 : 0), w.lives, w.eventOn, w.eventEnd, p.st, w.actors.length, w.cut ? 1 : 0, w.settings.rounds, w.humans,
     known ? q(p.x, LOW) : 0, known ? q(p.y, LOW) : 0, known ? q(p.z, LOW) : 0, by && (slot < 0 || me.team === Team.Thief) ? by.slot + 1 : 0, p.st === Prize.Ground && p.t ? 1 : 0, w.livesMax, w.tick >= w.cutAt ? 1 : 0,
   ];
   out[AT_SELF] = slot >= 0 ? selfRow(me) : zeros(SELF_W);
@@ -634,6 +634,8 @@ export interface Scene {
   map: MapDef;
   /** Sortie ouverte, -1 sinon. */
   exit: number;
+  /** L'autre sortie est ouverte aussi. */
+  wide: boolean;
   lives: number;
   livesMax: number;
   cut: boolean;
@@ -946,7 +948,7 @@ export class HeistClient {
     const t = b.tick > a.tick ? Math.max(0, Math.min(1, (rt - a.tick) / (b.tick - a.tick))) : 0;
     const g = latest.rows[0]!;
     const image = (this.image ??= {
-      tick: 0, phase: 0, phaseEnd: 0, round: 0, rounds: 0, map: this.map.def, exit: -1, lives: 0, livesMax: 0, cut: false, cuttable: true, prize: { st: 0, x: 0, y: 0, z: 0, by: -1, back: false }, eventOn: 0, eventEnd: 0, humans: 0,
+      tick: 0, phase: 0, phaseEnd: 0, round: 0, rounds: 0, map: this.map.def, exit: -1, wide: false, lives: 0, livesMax: 0, cut: false, cuttable: true, prize: { st: 0, x: 0, y: 0, z: 0, by: -1, back: false }, eventOn: 0, eventEnd: 0, humans: 0,
       actors: [], things: [], glows: [], light: { lamps: new Uint8Array(0), torches: [], flashes: [] }, broken: new Uint8Array(0), gates: this.gates,
     });
     const { actors, things, glows, light, prize } = image;
@@ -1095,7 +1097,8 @@ export class HeistClient {
     image.phaseEnd = g[1]!;
     image.round = g[2]!;
     image.rounds = g[11]!;
-    image.exit = g[4]! - 1;
+    image.exit = (g[4]! & 3) - 1;
+    image.wide = g[4]! >= 4;
     image.lives = g[5]!;
     image.livesMax = g[18]!;
     image.cut = g[10] === 1;

@@ -370,6 +370,9 @@ export class TheHeistScreen implements GameScreen {
       case "cut":
         this.tell(e.n ? "Courant coupé." : "Le courant est revenu.", 2600, e.n === (thief ? 1 : 0) ? "good" : "warn");
         break;
+      case "wide":
+        this.tell(`L'autre sortie s'ouvre aussi, ${s.map.exits[e.n]?.name ?? ""}.`, 4200, thief ? "good" : "hot");
+        break;
       case "alert":
         if (!thief) this.tell("Un garde a vu quelqu'un.", 2200, "good"), this.sounds.push({ x: e.x, y: e.y, z: e.z + 1.1, until: now + 3200, text: "Vu ici" });
         break;
@@ -410,7 +413,7 @@ export class TheHeistScreen implements GameScreen {
     const thief = me.team === Team.Thief;
     const play = s.phase === Phase.Play;
     const p = s.prize;
-    const key = `${s.round}|${s.phase}|${left}|${s.lives}|${p.st}|${p.by}|${s.exit}|${thief}|${me.cls}`;
+    const key = `${s.round}|${s.phase}|${left}|${s.lives}|${p.st}|${p.by}|${s.exit}${s.wide}|${thief}|${me.cls}`;
     if (key !== this.hudKey) {
       if (play && left <= 10 && left > 0 && !this.hudKey.includes(`|${left}|`)) say.tick();
       if (play && this.hudKey.startsWith(`${s.round}|${Phase.Brief}`)) say.go();
@@ -421,7 +424,7 @@ export class TheHeistScreen implements GameScreen {
       // Les retours des voleurs : tant qu'il en reste, on revient.
       this.pips.replaceChildren(h("span", {}, thief ? "Retours" : "Retours des voleurs"), ...Array.from({ length: s.livesMax }, (_, i) => h("i", { class: i < s.lives ? "on" : "" })));
       const what = PRIZE[s.map.id];
-      const exit = s.exit >= 0 ? s.map.exits[s.exit]!.name : "";
+      const exit = s.exit < 0 ? "" : s.wide ? `${s.map.exits[0]!.name} ou ${s.map.exits[1]!.name}` : s.map.exits[s.exit]!.name;
       const goal =
         p.st === Prize.Home
           ? thief ? `Vole ${what}.` : `Protège ${what}.`

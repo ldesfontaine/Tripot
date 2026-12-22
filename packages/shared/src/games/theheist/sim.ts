@@ -33,7 +33,7 @@ export interface HeistSettings {
 }
 
 export type GameEvent = {
-  e: BodyEvent | "shot" | "swing" | "hit" | "down" | "back" | "stolen" | "taken" | "dropped" | "home" | "out" | "noise" | "switch" | "cut" | "smash" | "event" | "train" | "slip" | "pick" | "gate" | "alert";
+  e: BodyEvent | "shot" | "swing" | "hit" | "down" | "back" | "stolen" | "taken" | "dropped" | "home" | "out" | "noise" | "switch" | "cut" | "smash" | "event" | "train" | "slip" | "pick" | "gate" | "alert" | "wide";
   /** Joueur concerné, -1 si cela n'a pas à se savoir. */
   h: number;
   n: number;
@@ -133,6 +133,9 @@ export interface World {
   prize: { st: number; x: number; y: number; z: number; by: number; t: number; work: number };
   /** Sortie ouverte, -1 tant que rien n'est volé. */
   exit: number;
+  /** Tick où l'autre sortie s'ouvre aussi : camper devant la première ne suffit pas. */
+  wideAt: number;
+  wide: boolean;
   lives: number;
   livesMax: number;
   /** Courant coupé, et tick avant lequel on ne peut plus le recouper. */
@@ -170,6 +173,8 @@ const HOME_TICKS = 2 * TICK_RATE;
 const LOST_TICKS = 25 * TICK_RATE;
 /** Après le vol, il reste toujours au moins ce temps. */
 const GETAWAY = 50 * TICK_RATE;
+/** La seconde sortie s'ouvre à son tour, à l'autre bout du lieu. */
+const WIDE = 20 * TICK_RATE;
 const CUT_AGAIN = 30 * TICK_RATE;
 const HIT_SLOW = 26;
 const HIT_REST = 100;
@@ -220,7 +225,7 @@ export function createWorld(players: { id: string; name: string; color: number }
   const first = loadMap(maps[0]!, small);
   const w: World = {
     seed, rng, settings, tick: 0, phase: Phase.Brief, phaseEnd: 0, round: 0, maps, small, def: first.def, space: first.space, nav: first.nav, things: [], heavy: new Float32Array(0),
-    actors: players.map((p, i) => actor(i, p.id, p.name, p.color)), humans: players.length, prize: { st: 0, x: 0, y: 0, z: 0, by: -1, t: 0, work: 0 }, exit: -1, lives: 0, livesMax: 0,
+    actors: players.map((p, i) => actor(i, p.id, p.name, p.color)), humans: players.length, prize: { st: 0, x: 0, y: 0, z: 0, by: -1, t: 0, work: 0 }, exit: -1, wideAt: 0, wide: false, lives: 0, livesMax: 0,
     cut: false, cutAt: 0, zoneOn: new Uint8Array(0), broken: new Uint8Array(0), gates: new Uint8Array(0), dead: new Int32Array(0), light: { lamps: new Uint8Array(0), torches: [], flashes: [] }, glows: [], lampRev: 0, jobs: [[], []],
     eventOn: 0, eventEnd: 0, eventAt: 0, hist: new Float32Array(HIST * MAX_ACTORS * HW), events: [], results: [], dirty: true,
   };
@@ -232,7 +237,7 @@ export function startRound(w: World, round: number): void {
   w.round = round;
   const id = w.maps[round]!;
   const { def, space, nav } = loadMap(id, w.small);
-  Object.assign(w, { def, space, nav, phase: Phase.Brief, phaseEnd: w.tick + BRIEF_TICKS, exit: -1, eventOn: 0, eventAt: w.tick + BRIEF_TICKS + (22 + w.rng.int(10)) * TICK_RATE });
+  Object.assign(w, { def, space, nav, phase: Phase.Brief, phaseEnd: w.tick + BRIEF_TICKS, exit: -1, wide: false, wideAt: 0, eventOn: 0, eventAt: w.tick + BRIEF_TICKS + (22 + w.rng.int(10)) * TICK_RATE });
   w.things = dress(id, w.small, w.rng, DECOR);
   while (w.things.length < MAX_THINGS) w.things.push({ k: -1, x: 0, y: 0, z: 0, dir: 0 });
   Object.assign(w.prize, { st: Prize.Home, x: def.target.x, y: def.target.y, z: def.target.z, by: -1, t: 0, work: 0 });
@@ -748,7 +753,7 @@ function handwork(w: World): void {
       a.tally.stolen++;
       a.points += 2;
       take(w, a);
-      if (w.exit < 0) w.exit = w.rng.int(2);
+      if (w.exit < 0) (w.exit = w.rng.int(2)), (w.wideAt = w.tick + WIDE);
       w.phaseEnd = Math.max(w.phaseEnd, w.tick + GETAWAY);
       emit(w, "stolen", a.slot, w.exit, w.def.target);
       continue;
@@ -782,18 +787,21 @@ function handwork(w: World): void {
   }
 }
 
+/** Les sorties ouvertes en ce moment. */
+export const exitsOf = (w: World): number[] => (w.exit < 0 ? [] : w.wide ? [w.exit, 1 - w.exit] : [w.exit]);
+
 /** La cible au sol : un voleur la ramasse en passant, un vigile qui la touche la fait revenir. */
 function carry(w: World): void {
   const p = w.prize;
   if (p.st === Prize.Carried) {
     const a = w.actors[p.by]!;
     (p.x = a.body.x), (p.y = a.body.y), (p.z = a.body.z);
-    const e = w.def.exits[w.exit]!;
-    if (Math.hypot(a.body.x - e.x, a.body.y - e.y) < e.r && Math.abs(a.body.z - e.z) < 1) {
+    const at = exitsOf(w).find((i) => Math.hypot(a.body.x - w.def.exits[i]!.x, a.body.y - w.def.exits[i]!.y) < w.def.exits[i]!.r && Math.abs(a.body.z - w.def.exits[i]!.z) < 1);
+    if (at !== undefined) {
       a.points += 3;
       a.tally.out++;
       a.bag = false;
-      emit(w, "out", a.slot, w.exit, e);
+      emit(w, "out", a.slot, at, w.def.exits[at]!);
       endRound(w, 0, How.Out);
     }
     return;
@@ -923,6 +931,7 @@ export function stepWorld(w: World): void {
   if (w.phase === Phase.Play) {
     handwork(w);
     carry(w);
+    if (w.exit >= 0 && !w.wide && w.tick >= w.wideAt) (w.wide = true), emit(w, "wide", -1, 1 - w.exit, w.def.exits[1 - w.exit]!);
     charges(w);
     noises(w);
   }

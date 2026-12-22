@@ -4,7 +4,7 @@ import { Gate, blocks } from "./gates.js";
 import { LIT } from "./light.js";
 import { PLATFORM, TRACK, before, fieldOf, type Spot } from "./maps.js";
 import type { Rng } from "./rng.js";
-import { BRIEF_TICKS, Phase, Prize, To, canSee, emit, type Actor, type World } from "./sim.js";
+import { BRIEF_TICKS, Phase, Prize, To, canSee, emit, exitsOf, type Actor, type World } from "./sim.js";
 
 /*
  * Les robots. Ils appuient sur les mêmes touches que les joueurs et voient par la même règle (`canSee`) : lumière,
@@ -349,7 +349,7 @@ export class Brain {
     }
     if (p.st === Prize.Ground) return this.head(w, a, p) ?? this.press(0, b.face);
     // Cible volée : on tient la sortie ouverte, ou l'endroit d'où vient un bruit.
-    if (p.st === Prize.Carried && w.exit >= 0) return this.hold(w, a, w.def.exits[w.exit]!, 4);
+    if (p.st === Prize.Carried && w.exit >= 0) return this.hold(w, a, w.def.exits[w.wide && a.slot % 2 ? 1 - w.exit : w.exit]!, 4);
     if (w.cut && this.index === 0) return this.job(w, a, Job.Breaker, w.def.breaker);
     const zone = w.def.zones.findIndex((z) => inBox(w.def.target, z.box));
     const lever = zone >= 0 && !w.zoneOn[zone] && !w.cut ? w.def.switches.findIndex((s) => s.zone === zone) : -1;
@@ -434,7 +434,7 @@ export class Brain {
     }
 
     // La cible : la prendre, la ramasser, la sortir, ou couvrir celui qui la porte.
-    if (a.bag) return this.head(w, a, w.def.exits[w.exit]!, b.cdSlide === 0 && watched ? Key.Duck : 0, danger) ?? this.press(0, b.face);
+    if (a.bag) return this.head(w, a, this.wayOut(w, b), b.cdSlide === 0 && watched ? Key.Duck : 0, danger) ?? this.press(0, b.face);
     if (p.st === Prize.Ground) return this.head(w, a, p) ?? this.press(0, b.face);
     if (p.st === Prize.Carried) return this.head(w, a, w.actors[p.by]!.body, 0, danger) ?? this.press(0, b.face);
     if (w.phase === Phase.Brief) {
@@ -531,7 +531,7 @@ export class Brain {
       const coming = near.some((g) => flat(g.s, b) < 13 && Math.abs(wrap(dirTo(g.s, b) - g.face)) < 1.5 && w.space.sees(g.s.x, g.s.y, g.s.z + 1.55, b.x, b.y, b.z + 1));
       return this.press(coming ? 0 : Key.Use, b.face);
     }
-    const sides = a.bag ? [w.def.exits[w.exit]!] : sidesOf(w.def.target);
+    const sides = a.bag ? [this.wayOut(w, b)] : sidesOf(w.def.target);
     const goal = sides.reduce((p, q) => (flat(b, q) + (bare(q) ? 12 : 0) < flat(b, p) + (bare(p) ? 12 : 0) ? q : p));
     const hide = (): Input | null => {
       if (!this.flee || w.tick > this.until || flat(b, this.flee) < 0.6) {
@@ -586,6 +586,12 @@ export class Brain {
       if (cost < score) (best = q), (score = cost);
     }
     return best;
+  }
+
+  /** La sortie ouverte la plus proche, en évitant celle où l'on vient de voir quelqu'un. */
+  private wayOut(w: World, b: P3): P3 {
+    const cost = (e: P3): number => flat(b, e) + ([...this.seen.values()].some((s) => w.tick - s.tick < 400 && flat(s, e) < 9) ? 25 : 0);
+    return exitsOf(w).map((i) => w.def.exits[i]!).reduce((p, q) => (cost(q) < cost(p) - 3 ? q : p));
   }
 
   /** Contourne pour frapper dans le dos, puis frappe. */

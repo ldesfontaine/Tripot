@@ -631,3 +631,26 @@ describe("portes, grilles, volets", () => {
     expect(heard(w, "noise")).toBe(false);
   });
 });
+
+describe("les sorties", () => {
+  it("une seule s'ouvre au vol ; vingt secondes après, l'autre aussi : camper devant la première ne suffit pas", () => {
+    const w = world(2);
+    const v = w.actors[1]!;
+    const go2 = before(w.def.target);
+    w.things.forEach((t) => (t.k = -1));
+    put(w, 1, go2.x, go2.y, Math.PI / 2);
+    put(w, 0, 23, 30);
+    run(w, 190, { 1: aim(Math.PI / 2, Key.Use) });
+    expect(v.bag).toBe(true);
+    const other = w.def.exits[1 - w.exit]!;
+    put(w, 1, other.x, other.y);
+    run(w, 5, {});
+    expect(w.results).toHaveLength(0);
+    put(w, 1, 23, 20.8);
+    run(w, 20 * 60, {});
+    expect(w.wide).toBe(true);
+    put(w, 1, other.x, other.y);
+    run(w, 2, {});
+    expect(w.results[0]).toMatchObject({ won: 0, how: How.Out });
+  });
+});
