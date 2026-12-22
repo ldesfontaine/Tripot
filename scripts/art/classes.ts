@@ -22,7 +22,7 @@ try {
       const [width, height] = size.split("x").map(Number) as [number, number];
       const page = await (await browser.newContext({ viewport: { width, height } })).newPage();
       page.on("pageerror", (e: Error) => console.error(name, e.message));
-      page.on("console", (m: { type(): string; text(): string }) => m.type() === "error" && console.error(name, m.text()));
+      page.on("console", (m: { type(): string; text(): string }) => m.type() === "error" ? console.error(name, m.text()) : m.type() === "info" && console.log(name, m.text()));
       await page.goto(`${vite.resolvedUrls!.local[0]!}art.html?${query.includes("scene=") ? "" : "scene=classes&"}${query}`);
       await page.waitForFunction(() => (window as unknown as { __ready?: boolean }).__ready, null, { timeout: 90_000 });
       writeFileSync(`${out}/${name}.png`, await page.screenshot({ type: "png" }));
