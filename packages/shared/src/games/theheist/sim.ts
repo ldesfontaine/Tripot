@@ -182,6 +182,8 @@ const HIT_REST = 100;
 const HEAL_AFTER = 6 * TICK_RATE;
 /** Un vigile distingue une silhouette d'aussi près même dans le noir. */
 export const FEEL = 2.6;
+/** La cible brille : son porteur se voit d'aussi loin, même dans le noir. */
+export const GLINT = 8;
 /**
  * L'équilibre selon les effectifs, voleurs contre vigiles : retours des voleurs, et attente (s) de chaque camp
  * après un coup. À un contre un, un vigile assommé laisse le temps d'agir ; seul contre deux, il revient vite.
@@ -372,7 +374,9 @@ function shine(w: World): void {
   // La cible brille : son porteur se voit, où qu'il aille.
   if (w.prize.st !== Prize.Home) flashes.push(glint(w));
 }
-const spark: Flash = { x: 0, y: 0, z: 0, r: 2.6, power: 0.8 };
+/** Une lueur, pas une lampe : c'est `GLINT` qui dit d'où l'on voit son porteur. */
+export const SPARK = { r: 2.6, power: 0.2 } as const;
+const spark: Flash = { x: 0, y: 0, z: 0, ...SPARK };
 function glint(w: World): Flash {
   spark.x = w.prize.x;
   spark.y = w.prize.y;
@@ -456,7 +460,7 @@ export function canSee(w: World, a: Actor, o: Actor, eyes: Eye[] = pointsOfView(
     const d = Math.hypot(x - a.body.x, y - a.body.y, o.body.z - a.body.z);
     const clear = eyes.some((p) => eyed(w, p, x, y, o.body.z + h * 0.85) || eyed(w, p, x, y, o.body.z + h * 0.3));
     if (!clear) continue;
-    if (d < FEEL) return true;
+    if (d < (o.bag ? GLINT : FEEL)) return true;
     const night = CLASSES[a.body.cls]!.night;
     if (night && (d < night || (o.body.lamp && CLASSES[o.body.cls]!.torch && o.body.st !== St.Down))) return true;
     if ((k ? litOf(w, x, y, o.body.z, h) : o.lit) >= LIT) return true;

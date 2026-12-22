@@ -330,7 +330,9 @@ export class TheHeistScreen implements GameScreen {
       if (this.pushed.gate === n >> 1 && now - this.pushed.at < 1500) return;
       this.pushed = { gate: n >> 1, at: now };
       const g = s.map.gates[n >> 1]!;
-      return hear({ e: "gate", h: this.slot, n: (n >> 1) * 8 + (g.kind === "volet" ? Gate.Broken : Gate.Open) * 2 + (n & 1), x: g.x, y: g.y, z: g.z0, to: 0 }, 1, true);
+      const ev: GameEvent = { e: "gate", h: this.slot, n: (n >> 1) * 8 + (g.kind === "volet" || g.kind === "fenetre" ? Gate.Broken : Gate.Open) * 2 + (n & 1), x: g.x, y: g.y, z: g.z0, to: 0 };
+      this.stage!.play(ev, s, now, true);
+      return hear(ev, 1, true);
     }
     this.stage!.play({ e: e as GameEvent["e"], h: this.slot, n: e === "fire" ? me.cls : n, x: me.x, y: me.y, z: me.z, to: 0 }, s, now, true);
     say.act(e, me.cls);
@@ -339,7 +341,7 @@ export class TheHeistScreen implements GameScreen {
   }
 
   private onEvent(e: GameEvent, s: Scene, me: ActorPose, now: number): void {
-    if (e.e === "gate" && e.h === me.slot && e.n >> 3 === this.pushed.gate && now - this.pushed.at < 1500) return this.stage!.play(e, s, now, true);
+    if (e.e === "gate" && e.h === me.slot && e.n >> 3 === this.pushed.gate && now - this.pushed.at < 1500) return;
     const mine = e.h === me.slot || e.n === me.slot;
     this.stage!.play(e, s, now, e.h === me.slot);
     hear(e, Math.max(0, 1 - Math.hypot(e.x - me.x, e.y - me.y) / 26), e.h === me.slot);

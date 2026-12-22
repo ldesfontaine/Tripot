@@ -561,7 +561,7 @@ const PLANS: Record<MapId, { petite: Plan; grande: Plan; breaker: Spot }> = {
     petite: {
       target: { ...at(7.4, 20.2, S), two: true },
       exits: [way(20.6, 31.8, S, "dans la cour"), way(24.2, 3, N, "sous la galerie")],
-      thieves: [at(21.4, 29.4, S), at(24.4, 10.6, W), at(22.4, 25.4, W), at(16.4, 3, N)],
+      thieves: [at(21.4, 29.4, S), at(24.75, 12.25, W), at(22.4, 25.4, W), at(20.75, 4.25, N)],
       guards: [at(7.6, 15.2, N), at(3, 9, E), at(5, 25.4, E)],
       patrols: [[[3.4, 12.2], [22, 12.2], [13.2, 12.4], [13.2, 25.6], [22, 25.6], [3.4, 25.6], [13.2, 25.4]]],
       // Un chantier barre la rue, la ruelle et la cour à l'est.
@@ -570,7 +570,7 @@ const PLANS: Record<MapId, { petite: Plan; grande: Plan; breaker: Spot }> = {
     grande: {
       target: { ...at(7.4, 20.2, S), two: true },
       exits: [way(44.8, 29, S, "au fourgon", 1.8), way(31.4, 2.8, N, "sous la galerie")],
-      thieves: [at(40, 25.4, W), at(46, 26.6, W), at(44.6, 9, W), at(32.4, 29.4, W)],
+      thieves: [at(41.75, 26.25, W), at(46, 26.6, W), at(44.6, 9, W), at(32.25, 26.75, W)],
       guards: [at(7.6, 15.2, N), at(3, 9, E), at(5, 25.4, E)],
       patrols: [[[13.2, 12.2], [35, 12.2], [34.9, 25.6], [13.2, 25.6]], [[9, 28.8], [21, 30.6], [26, 30.4], [40.6, 28.8]]],
     },
@@ -612,7 +612,7 @@ const PLANS: Record<MapId, { petite: Plan; grande: Plan; breaker: Spot }> = {
     grande: {
       target: { ...at(37, 30.9, S, PLATFORM), two: true },
       exits: [way(3, 9, E, "au bout du quai, côté ouest", 1.4, PLATFORM), way(53.2, 8, W, "au bout du quai, côté est", 1.4, PLATFORM)],
-      thieves: [at(24, 4.4, N, PLATFORM), at(30.6, 4.4, N, PLATFORM), at(11.5, 3, N, PLATFORM), at(44, 3, N, PLATFORM)],
+      thieves: [at(24, 4.4, N, PLATFORM), at(32.75, 4.25, N, PLATFORM), at(9.25, 1.75, N, PLATFORM), at(45.75, 1.75, N, PLATFORM)],
       guards: [at(38, 26.8, W, PLATFORM), at(22, 26.8, E, PLATFORM), at(33, 30, E, PLATFORM)],
       patrols: [[[4, 26.8], [28, 26.8], [53, 26.8], [28, 26.6]], [[5, 12], [27.6, 13], [50, 12], [27.6, 12.8]]],
     },

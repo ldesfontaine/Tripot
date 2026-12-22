@@ -189,6 +189,7 @@ export class Stage {
     void People.load(this.place.light).then((p) => {
       if (id !== this.building) return p.dispose();
       this.people = p;
+      p.at(def, space);
       p.setLow(this.quality === LOWEST);
       this.scene.add(p.group);
     });
@@ -638,12 +639,18 @@ export class Stage {
         this.fx.ring(at.x, at.y + 0.15, at.z, 7.5, 0x8fe0ff, 0.7);
         this.fx.ring(at.x, at.y + 1.2, at.z, 5, 0x8fe0ff, 0.5);
         break;
+      case "vault":
+      case "climb":
+        if (a?.seen) this.people?.cross(e.h, a, e.e === "vault" ? 1 : 2);
+        break;
       case "gate":
+        if (e.h >= 0 && s.map.gates[e.n >> 3]?.kind === "porte") this.people?.gesture(e.h, e.n & 1 ? "shoulder" : "door");
         // Un volet qui casse, une porte enfoncée : des éclats, un peu de poussière.
         if (((e.n >> 1) & 3) === Gate.Broken) this.fx.burst(e.x, e.z + 0.5, -e.y, 18, { speed: 2.4, up: 1.2, life: 0.6, size: 0.09, colors: [0x8a5a34, 0xb98d5c, 0x5e3b22], fall: 9 });
         else if (e.n & 1) this.fx.burst(e.x, e.z + 1, -e.y, 8, { speed: 1.4, up: 0.6, life: 0.4, size: 0.34, colors: [0xefe9e0, 0xd8cfc4], grow: 0.8, a: 0.4, soft: true });
         break;
       case "toss":
+        if (e.h >= 0) this.people?.gesture(e.h, "coin");
         this.fx.burst(e.x, e.z + 0.05, -e.y, 5, { speed: 1.2, up: 1.6, life: 0.35, size: 0.05, colors: [0xffd23f, 0xfff3c8], fall: 9 });
         break;
       case "flare":

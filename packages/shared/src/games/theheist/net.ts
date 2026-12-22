@@ -6,7 +6,7 @@ import { MAP_IDS, loadMap, type MapDef } from "./maps.js";
 import { PROPS } from "./props.js";
 import { Rng } from "./rng.js";
 import type { Space, Thing } from "./space.js";
-import { FEEL, MAX_ACTORS, MAX_THINGS, Phase, Prize, To, canSee, createWorld, eyed, leave, gateTasks, litOf, movingOf, playInput, pointsOfView, stepWorld, techie, type Actor, type GameEvent, type HeistSettings, type World } from "./sim.js";
+import { FEEL, MAX_ACTORS, MAX_THINGS, Phase, Prize, SPARK, To, canSee, createWorld, eyed, leave, gateTasks, litOf, movingOf, playInput, pointsOfView, stepWorld, techie, type Actor, type GameEvent, type HeistSettings, type World } from "./sim.js";
 
 /*
  * Netcode de TheHeist, pour 300 ms d'aller-retour, de la gigue et des pertes (TCP : une perte retarde tout
@@ -915,7 +915,7 @@ export class HeistClient {
   private readonly thingPoses: ThingPose[] = [];
   private readonly glowPoses: GlowPose[] = [];
   private readonly beams: Torch[] = [];
-  private readonly spark: Flash = { x: 0, y: 0, z: 0, r: 2.6, power: 0.8 };
+  private readonly spark: Flash = { x: 0, y: 0, z: 0, ...SPARK };
   private readonly vis = new Float32Array(MAX_ACTORS);
   /** Dernière vitesse vue de chacun (m/s) : il s'efface en continuant sur sa lancée, sans rien savoir de sa vraie place. */
   private readonly drift = new Float32Array(MAX_ACTORS * 2);

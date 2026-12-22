@@ -1,8 +1,9 @@
 import * as THREE from "three";
-import { CLASSES, Cls, St, Team, type ActorPose } from "@tripot/shared/theheist";
+import { CLASSES, Cls, Job, St, Team, type ActorPose, type MapDef, type Space } from "@tripot/shared/theheist";
 import { Animator, Figures } from "../common/models/figures.js";
 import { loadModel, loadRig, type Anchor } from "../common/models/glb.js";
 import { dressMaterial } from "../common/models/material.js";
+import { climb, letGo, vault } from "../common/models/passages.js";
 import { pose } from "./objects.js";
 import { placeMaterial, type Light } from "./place.js";
 
@@ -41,8 +42,16 @@ interface Memory {
   front: boolean;
   x: number;
   y: number;
+  /** Franchissement en cours : 1 enjamber, 2 grimper ; l'arête devant lui, sa hauteur, et depuis quand (s). */
+  over: number;
+  top: number;
+  ex: number;
+  ey: number;
+  dir: number;
+  t: number;
 }
-export type Gesture = "fire" | "reload" | "throw" | "pulse";
+export type Gesture = "fire" | "reload" | "throw" | "pulse" | "door" | "shoulder" | "coin";
+const OTHER: Partial<Record<Gesture, string>> = { pulse: "impulsion", door: "ouvre_porte", shoulder: "epaule_porte", coin: "lance_jeton" };
 
 const at = new THREE.Vector3();
 const to = new THREE.Vector3();
@@ -50,7 +59,18 @@ const to = new THREE.Vector3();
 export class People {
   readonly group = new THREE.Group();
   private readonly animators: Animator[] = [];
-  private readonly memory: Memory[] = Array.from({ length: MAX }, () => ({ st: 0, air: false, seen: false, front: false, x: 0, y: 0 }));
+  private readonly memory: Memory[] = Array.from({ length: MAX }, () => ({ st: 0, air: false, seen: false, front: false, x: 0, y: 0, over: 0, top: 0, ex: 0, ey: 0, dir: 0, t: 0 }));
+  /** Le lieu, pour trouver l'arête qu'on franchit et les plafonds bas. */
+  private space: Space | null = null;
+  private def: MapDef | null = null;
+  at(def: MapDef, space: Space): void {
+    this.def = def;
+    this.space = space;
+  }
+  /** Occupé à dégager une grille ? */
+  private atGate(p: ActorPose): boolean {
+    return this.def?.gates[p.loot - Job.Switch - this.def.switches.length]?.kind === "grille";
+  }
   private readonly tints = Array.from({ length: MAX }, () => new THREE.Color(1, 1, 1));
   /** Classe de chacun, retenue pour les gestes qui arrivent entre deux images. */
   private readonly cls = new Uint8Array(MAX);
@@ -89,7 +109,37 @@ export class People {
     const look = LOOKS[this.cls[slot]!];
     if (!a || !look) return;
     if (name === "reload") look.reload && a.upper(look.reload, { restart: true, fade: 0.08, speed: RELOAD / Math.max(0.3, CLASSES[this.cls[slot]!]!.weapon.reload / 60) });
-    else a.upper(name === "fire" ? look.fire : name === "pulse" ? "impulsion" : "throw", { restart: true, fade: 0.04 });
+    else a.upper(name === "fire" ? look.fire : OTHER[name] ?? "throw", { restart: true, fade: 0.04 });
+  }
+  /** Il franchit ce qu'il a devant lui : on retient l'arête, les mains s'y posent. */
+  cross(slot: number, p: { x: number; y: number; z: number; face: number }, kind: 1 | 2): void {
+    const mem = this.memory[slot];
+    if (!mem || !this.space) return;
+    const [c, q] = [Math.cos(p.face), Math.sin(p.face)];
+    for (let d = 0.1; d < 1.3; d += 0.08) {
+      let top = 0;
+      this.space.near(p.x + c * d, p.y + q * d, 0.03, (s) => {
+        if (!s.soft && !s.ramp && s.z0 < p.z + 1.4 && s.z1 > p.z + 0.4 && s.z1 < p.z + 2.3) top = Math.max(top, s.z1);
+      });
+      if (!top) continue;
+      Object.assign(mem, { over: kind, top, ex: p.x + c * d, ey: p.y + q * d, dir: p.face, t: 0 });
+      return;
+    }
+  }
+  /** Montre le franchissement en cours. Rend faux quand il est fini. */
+  private crossing(a: Animator, mem: Memory, p: ActorPose, dt: number): boolean {
+    mem.t += dt;
+    const ahead = (mem.ex - p.x) * Math.cos(mem.dir) + (mem.ey - p.y) * Math.sin(mem.dir);
+    const rise = mem.top - p.z;
+    let on = mem.t < 1.1 && Math.abs(ahead) < 1.6;
+    if (on && mem.over === 1) {
+      // Au-dessus, puis de l'autre côté : le geste suit la descente.
+      const past = ahead > -0.1 ? 0 : Math.min(1, Math.max((-ahead - 0.1) / 0.9, rise > 0.05 ? rise / Math.max(0.3, mem.top - p.z + 0.3) : 0));
+      if (past >= 1 || (!p.air && ahead < -0.25)) on = false;
+      else vault(a, rise, ahead, past);
+    } else if (on) on = climb(a, rise, ahead) && ahead > -0.4;
+    if (!on) (mem.over = 0), letGo(a), a.release(0.12);
+    return on;
   }
   flinch(slot: number): void {
     this.animators[slot]?.flinch();
@@ -120,15 +170,17 @@ export class People {
       else if (mem.st === St.Down && mem.seen && near0) a.play(mem.front ? "releve_avant" : "releve_arriere", { fade: 0.05, restart: true });
       else if (p.st === St.Stun) a.play("stun", fade);
       else if (over) a.play((guard ? 1 : 0) === over.won ? "win" : "lose", fade);
+      else if (mem.over && this.crossing(a, mem, p, dt)) void 0;
       else if (p.st === St.Charge) a.play("charge", { fade: 0.1, speed: Math.max(0.6, p.speed / 7) });
-      else if (p.st === St.Search) a.play("search", fade);
+      else if (p.st === St.Search) a.play(this.atGate(p) ? "degage_grille" : "search", fade);
+      else if (p.duck && !p.air && this.space && this.space.ceilingAt(p.x, p.y, p.z, 0.3) < p.z + 1.35) a.play("rampe", { fade: 0.1, speed: p.speed / 1.8 });
       else if (p.st === St.Slide) a.play("slide", { fade: 0.08 });
       else if (p.air) a.play(a.playing === "jump" && a.time > 0.3 ? "fall" : a.playing === "fall" ? "fall" : "jump", { fade: 0.08 });
       else if (mem.air && a.playing) a.play("land", { fade: 0.06, speed: 1.5 });
       else if (a.playing?.startsWith("releve") && p.speed < 1) void 0;
       else if (a.playing && a.playing !== "land") a.release();
       else if (a.playing === "land" && p.speed > 1) a.release(0.1);
-      const armed = !over && (p.st === St.Free || p.st === St.Slide) && !a.playing?.startsWith("releve");
+      const armed = !over && !mem.over && a.playing !== "rampe" && (p.st === St.Free || p.st === St.Slide) && !a.playing?.startsWith("releve");
       a.upper(armed && mine.hold ? mine.hold[p.speed < 0.5 ? 0 : p.speed < 4 ? 1 : 2] : null);
       const aim = p.local && look && (p.st === St.Free || p.st === St.Slide);
       a.lookYaw = aim ? Math.max(-1, Math.min(1, Math.atan2(Math.sin(look.yaw - p.face), Math.cos(look.yaw - p.face)))) : 0;
@@ -146,7 +198,7 @@ export class People {
       // La lampe d'un vigile éteinte, ou à terre, ne luit plus.
       const lit = !guard || (p.lamp && p.st !== St.Down) ? 1 : 0;
       this.figures.show(this.low ? mine.low : mine.id, p.slot, this.m, c, lit, p.vis);
-      if (p.st !== St.Search || p.cls !== Cls.Tireur) this.figures.show(mine.gun, p.slot, this.m, c, lit, p.vis);
+      if ((p.st !== St.Search || p.cls !== Cls.Tireur) && !mem.over && a.playing !== "rampe") this.figures.show(mine.gun, p.slot, this.m, c, lit, p.vis);
     }
     this.figures.end();
   }
