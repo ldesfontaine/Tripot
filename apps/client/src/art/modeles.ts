@@ -119,8 +119,11 @@ export async function reviewModels(el: HTMLElement, q: URLSearchParams): Promise
       const first = parts.has("plein") ? "plein" : null;
       const mat = modelMaterial();
       for (const [n, g] of parts) {
-        if (only ? n !== only : first ? n !== first && n !== "corps" : n.endsWith("_bas")) continue;
-        const m = new THREE.Mesh(g, mat);
+        if (only ? n !== only : first ? n !== first && n !== "corps" : n.endsWith("_bas") !== (q.get("cran") === "bas" && parts.has(`${id}_bas`))) continue;
+        // Une seule instance : la couleur du joueur passe par le même chemin qu'en jeu.
+        const m = new THREE.InstancedMesh(g, mat, 1);
+        m.setMatrixAt(0, at.identity());
+        m.setColorAt(0, color.set(TINTS[i % 6]!));
         m.castShadow = m.receiveShadow = true;
         group.add(m);
       }
@@ -130,7 +133,7 @@ export async function reviewModels(el: HTMLElement, q: URLSearchParams): Promise
     const s = box.getSize(new THREE.Vector3());
     const size = Math.max(s.y, Math.hypot(s.x, s.z) * 0.92);
     const d = size * 2.75;
-    const views: [number, number, number][] = [[0, 0.12, d], [0.7, 0.35, d], [Math.PI, 0.12, d], [Math.PI + 0.6, 0.95, d], [0.5, 0.6, 14]];
+    const views: [number, number, number][] = [[0, 0.12, d], [0.7, 0.35, d], [Math.PI, 0.12, d], [Math.PI + 0.6, 0.95, d], [0.5, 0.6, Number(q.get("loin") ?? 14)]];
     const cw = bw / views.length;
     const x0 = (i % cols) * bw;
     const y0 = Math.floor(i / cols) * ch;

@@ -28,6 +28,7 @@ interface GltfNode {
 interface Gltf {
   nodes: GltfNode[];
   scenes: { nodes: number[] }[];
+  materials?: { name: string }[];
   meshes?: { primitives: { attributes: Record<string, number>; indices: number; material: number }[] }[];
   skins?: { joints: number[]; inverseBindMatrices: number }[];
   accessors: Accessor[];
@@ -132,8 +133,11 @@ export async function loadModel(path: string): Promise<Model> {
       col.normal.set(f.read(p.attributes.NORMAL!), at * 3);
       col.color.set(f.read(p.attributes.COLOR_0!), at * 3);
       const fx = f.read(p.attributes._EFFET!);
+      // Pièces de plateau : la matière dit ce qui prend la couleur du joueur, pleine ou assombrie.
+      const own = f.g.materials![p.material]!.name.startsWith("joueur");
+      if (f.g.materials![p.material]!.name === "joueur_ombre") for (let i = at * 3; i < at * 3 + (fx.length / 4) * 3; i++) col.color[i]! *= 0.45;
       for (let i = 0; i < fx.length / 4; i++) {
-        col.tint[at + i] = fx[i * 4]!;
+        col.tint[at + i] = own ? 1 : fx[i * 4]!;
         col.glow[at + i] = fx[i * 4 + 1]! * 4;
       }
       bones?.index.set(f.read(p.attributes.JOINTS_0!), at * 4);
