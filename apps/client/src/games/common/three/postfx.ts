@@ -56,6 +56,8 @@ void main() {
     occ += f * f * f * max(vn / (vv + 0.01), 0.0);
   }
   float ao = max(0.0, 1.0 - occ * 5.0 / (pow(radius, 6.0) * float(N)) * radius);
+  // Un pilier collé à la caméra n'a pas de creux à montrer, seulement des artefacts.
+  ao = mix(1.0, ao, smoothstep(0.8, 2.6, -p.z));
   gl_FragColor = vec4(ao, ao, ao, 1.0);
 }`;
 

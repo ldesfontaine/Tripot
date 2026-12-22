@@ -64,9 +64,9 @@ void main() {
   float dust = 0.82 + 0.18 * sin(p.x * 2.3 + uTime * 0.35) * sin(p.y * 2.7 - uTime * 0.22) * sin(p.z * 3.1 + uTime * 0.3);
   vec3 ray = vP - cameraPosition;
   float near = length(ray);
-  // De côté, un trait net ; de face, un voile ; dans mon propre dos, presque rien.
+  // De côté, un trait net ; de face, un voile ; le mien, vu de dos, reste léger.
   float along = dot(ray / near, vec3(uTorchTo[vTorch].x, uTorchTo[vTorch].z, -uTorchTo[vTorch].y));
-  float phase = 0.13 + 0.6 * (1.0 - along * along) + 0.8 * pow(max(0.0, -along), 3.0);
+  float phase = 0.26 + 0.47 * (1.0 - along * along) + 0.8 * pow(max(0.0, -along), 3.0);
   float k = c * dust * phase * vThick * smoothstep(0.7, 2.6, near) / (0.5 + 0.11 * d * d);
   o = show(uTorchGlow[vTorch].rgb * uHaze * k * 0.6, uCuts);
 }`;

@@ -47,6 +47,32 @@ try {
         const r = await page.evaluate((s) => ((window as any).__lumiere.shoot(s), (window as any).__lumiere.shoot(s)), shot);
         const file = `${out}/${id}${v}-${q}-${e}.png`;
         await page.locator("canvas").first().screenshot({ path: file });
+        if (process.argv.includes("--lisible")) {
+          // Un laptop terne dans une pièce éclairée : 200 nits au plus, 4 nits de reflets sur le noir.
+          const l = await page.evaluate(async (src) => {
+            const im = new Image();
+            im.src = src;
+            await im.decode();
+            const c = new OffscreenCanvas(im.width, im.height);
+            const g = c.getContext("2d")!;
+            g.drawImage(im, 0, 0);
+            const d = g.getImageData(0, 0, im.width, im.height).data;
+            const lin = (v: number) => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+            const nits = Float32Array.from({ length: d.length / 4 }, (_, i) => 4 + 200 * (0.2126 * lin(d[i * 4]!) + 0.7152 * lin(d[i * 4 + 1]!) + 0.0722 * lin(d[i * 4 + 2]!)));
+            let [tiles, flat] = [0, 0];
+            const T = 40;
+            for (let y = 0; y + T <= im.height; y += T) for (let x = 0; x + T <= im.width; x += T) {
+              const v: number[] = [];
+              for (let j = 0; j < T; j += 2) for (let i = 0; i < T; i += 2) v.push(nits[(y + j) * im.width + x + i]!);
+              v.sort((a, b) => a - b);
+              tiles++;
+              if (v[Math.floor(v.length * 0.95)]! / v[Math.floor(v.length * 0.05)]! < 1.08) flat++;
+            }
+            const all = [...nits].sort((a, b) => a - b);
+            return { median: all[all.length >> 1]!, noir: all.filter((v) => v < 4.4).length / all.length, relief: 1 - flat / tiles };
+          }, `data:image/png;base64,${readFileSync(file).toString("base64")}`);
+          console.log(`  écran terne : médiane ${l.median.toFixed(1)} nits, ${(100 * l.noir).toFixed(0)} % de noir, relief visible sur ${(100 * l.relief).toFixed(0)} % des carreaux`);
+        }
         console.log(file, `${r.calls} appels, ${r.triangles} triangles`);
       }
     await page.context().close();
