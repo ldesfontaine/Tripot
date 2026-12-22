@@ -37,15 +37,15 @@ const hex = (c: number): [number, number, number] => [((c >> 16) & 255) / 255, (
 
 export const AMBIANCES: Record<MapId, Ambiance> = {
   rue: {
-    sky: { top: 0x4882b4, mid: 0x9ac3dc, low: 0xf6c484 },
-    back: 0xebd2b0,
-    fog: [0xebd2b0, 42, 115],
-    hemi: [0xbcd8ee, 0xc9a886, 1.4],
-    sun: { color: 0xffb85e, power: 3.1, from: [-0.32, 0.75, 0.58] },
-    lamps: [{ color: 0xffc872, power: 0.85 }],
-    rim: 0x5c4224,
-    shade: hex(0x3b4a62),
-    floor: s(0x9e9589, Pat.Cobble, 0x7d766d),
+    sky: { top: 0x26548f, mid: 0x6c9cc8, low: 0xf7a254 },
+    back: 0xf2b97e,
+    fog: [0xf2b97e, 28, 86],
+    hemi: [0x6caeff, 0x8c827c, 1.45],
+    sun: { color: 0xffaa20, power: 6.2, from: [0.72, 0.54, 0.43] },
+    lamps: [{ color: 0xffc870, power: 0.95 }],
+    rim: 0x7a4e1c,
+    shade: hex(0x284266),
+    floor: s(0xa89d8e, Pat.Cobble, 0x847b70),
     skins: {
       facade: s(0xe4d8c4, Pat.Plaster, 0xd8b07c, 0x7d766d), boutique: s(0xd8b07c, Pat.Plaster, 0xc99b66, 0x5c6773), mur: s(0xb98a66, Pat.Brick, 0xa47555),
       dalle: s(0x8f8a82, Pat.Terrazzo, 0x7a756e), pilier: s(0xd9cdb8, Pat.Plaster), vitre: s(0xbfd8e2), comptoir: s(0x7a4f35, Pat.Wood, 0x633d28), rayon: s(0x6b5a48, Pat.Wood, 0x574838),

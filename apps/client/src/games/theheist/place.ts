@@ -39,8 +39,9 @@ export function soft(c: THREE.Color, k: number): THREE.Color {
 
 export function bakeLight(def: MapDef, space: Space): Light {
   const amb = AMBIANCES[def.id];
-  const w = def.w * RES;
-  const h = def.d * RES;
+  const res = def.id === "rue" ? 6 : RES;
+  const w = def.w * res;
+  const h = def.d * res;
   const data = new Uint8Array(w * h * 2 * 4);
   const lamps = def.lamps.map((l) => {
     const c = soft(new THREE.Color(l.color), 0.5);
@@ -51,8 +52,8 @@ export function bakeLight(def: MapDef, space: Space): Light {
   for (let layer = 0; layer < 2; layer++)
     for (let j = 0; j < h; j++)
       for (let i = 0; i < w; i++) {
-        const x = (i + 0.5) / RES;
-        const y = (j + 0.5) / RES;
+        const x = (i + 0.5) / res;
+        const y = (j + 0.5) / res;
         let z = floors[layer]!;
         if (!layer && def.id === "metro" && y > TRACK.y0 && y < TRACK.y1) z = 0;
         const at = ((layer * h + j) * w + i) * 4;
@@ -61,6 +62,8 @@ export function bakeLight(def: MapDef, space: Space): Light {
         space.near(x, y, 0.01, (s) => {
           if (s.z0 < z + 0.3 && topAt(s, x, y) > z + 0.25 && !s.clear && topAt(s, x, y) < z + 1.3) lift = Math.max(lift, topAt(s, x, y) - z + 0.1);
         });
+        const outdoor = def.id === "rue" && space.ray(x, y, z + 0.25, x, y, z + 15, true) >= 14;
+        const lampScale = outdoor ? 0.18 : 1;
         let r = 0;
         let g = 0;
         let b = 0;
@@ -71,19 +74,21 @@ export function bakeLight(def: MapDef, space: Space): Light {
           if ((tablePool ? dh >= 3.8 : d >= l.r) || (layer === 0 ? l.z > floors[1] + 1.2 && l.z < 5.4 : l.z < floors[1] + 0.4)) continue;
           if (space.ray(x, y, z + lift, l.x, l.y, l.z, true) < Math.hypot(l.x - x, l.y - y, l.z - z - lift) - 0.35) continue;
           const t = tablePool ? Math.max(0, 1 - dh / 3.8) : 0;
-          const f = tablePool
+          const f = (tablePool
             ? t * t * (3 - 2 * t) * l.power * 1.45
-            : (1 - d / l.r) ** 1.7 * l.power * (def.id === "casino" && !layer && l.r > 12 ? 0.72 : 1);
+            : (1 - d / l.r) ** 1.7 * l.power * (def.id === "casino" && !layer && l.r > 12 ? 0.72 : 1)) * lampScale;
           r += l.c.r * f;
           g += l.c.g * f;
           b += l.c.b * f;
         }
         // Soleil ou voûte : quatre rayons pour un bord doux.
+        const sunLift = def.id === "rue" && lift <= 0.25 ? 0.08 : lift;
+        const jitter = def.id === "rue" ? 0.25 / res : 0.5 / res;
         let lit = 0;
         for (let k = 0; k < 4; k++) {
-          const ox = ((k % 2) - 0.5) / RES;
-          const oy = (Math.floor(k / 2) - 0.5) / RES;
-          if (space.ray(x + ox, y + oy, z + lift, x + ox + sun.x * 60, y + oy + sun.y * 60, z + lift + sun.z * 60, true) >= 59) lit++;
+          const ox = (k % 2 ? 1 : -1) * jitter;
+          const oy = (k > 1 ? 1 : -1) * jitter;
+          if (space.ray(x + ox, y + oy, z + sunLift, x + ox + sun.x * 60, y + oy + sun.y * 60, z + sunLift + sun.z * 60, true) >= 59) lit++;
         }
         data[at] = Math.min(255, r * 130);
         data[at + 1] = Math.min(255, g * 130);
@@ -524,7 +529,7 @@ export function buildPlace(def: MapDef, space: Space, light: Light, furniture: T
     group.add(rame);
   }
   group.add(...signs(def));
-  if (amb.sky) group.add(sky(amb.sky, def));
+  if (amb.sky) group.add(sky(amb.sky, def, amb.sun.from));
   return {
     group, roofs, train: rame, light, still, glass,
     dispose() {
@@ -694,14 +699,22 @@ function signs(def: MapDef): THREE.Object3D[] {
   return [new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: t }))];
 }
 
-function sky(k: { top: number; mid: number; low: number }, def: MapDef): THREE.Mesh {
-  const geo = new THREE.SphereGeometry(110, 24, 14, 0, Math.PI * 2, 0, Math.PI * 0.56);
+function sky(k: { top: number; mid: number; low: number }, def: MapDef, sunFrom?: [number, number, number]): THREE.Mesh {
+  const geo = new THREE.SphereGeometry(110, 32, 18, 0, Math.PI * 2, 0, Math.PI * 0.56);
   const p = geo.attributes.position!;
   const c = new Float32Array(p.count * 3);
-  const [top, mid, low] = [new THREE.Color(k.top), new THREE.Color(k.mid), new THREE.Color(k.low)];
+  const [top, mid, low, glow] = [new THREE.Color(k.top), new THREE.Color(k.mid), new THREE.Color(k.low), new THREE.Color(0xffd28a)];
+  const sun = sunFrom ? three(...sunFrom).normalize() : null;
+  const dir = new THREE.Vector3();
   for (let i = 0; i < p.count; i++) {
-    const h = Math.max(0, p.getY(i) / 110);
-    col.copy(low).lerp(mid, Math.min(1, h * 3.2)).lerp(top, Math.max(0, h * 1.4 - 0.35));
+    const [px, py, pz] = [p.getX(i), p.getY(i), p.getZ(i)];
+    const h = Math.max(0, py / 110);
+    col.copy(low).lerp(mid, Math.pow(Math.min(1, h * 2.1), 0.85)).lerp(top, Math.pow(Math.max(0, h * 1.35 - 0.22), 1.1));
+    if (sun) {
+      dir.set(px, py, pz).normalize();
+      const s = Math.max(0, dir.dot(sun));
+      col.lerp(glow, Math.pow(s, 2.2) * (1 - h * 0.65) * 0.72);
+    }
     c.set([col.r, col.g, col.b], i * 3);
   }
   geo.setAttribute("color", new THREE.BufferAttribute(c, 3));
