@@ -8,8 +8,12 @@ import type { Stage3D } from "./three/stage3d.js";
 
 /*
  * Écran commun aux jeux de plateau. Le serveur envoie (vue, événements) : on rejoue les événements
- * en animation, dans l'ordre, puis on se cale sur la vue. Le plateau 3D occupe toute la surface, les
- * panneaux flottent à droite. Un jeu n'apporte que son plateau, ses actions et ses textes.
+ * en animation, dans l'ordre, puis on se cale sur la vue. Un jeu n'apporte que son plateau, ses
+ * actions et ses textes.
+ *
+ * Le plateau occupe toute la surface. Restent affichés, posés sur le décor : à qui le tour, l'argent
+ * de chacun, l'action du moment. Le reste vient quand il sert (fiche de décision, offre reçue) ou à la
+ * demande (dossier d'un joueur, journal). La caméra se recadre sur la place laissée libre.
  */
 
 interface BasePlayer {
@@ -39,8 +43,21 @@ export interface Tag {
   title?: string;
 }
 
+/** Ce qu'on montre d'un joueur : ses alertes en permanence, le reste dans son dossier. */
+export interface SeatInfo {
+  /** Visibles en permanence, donc rares : absent, retenu, a fini. */
+  tags: Tag[];
+  out: boolean;
+  /** Dossier, au survol ou au clic. */
+  worth: string;
+  body: (Node | null)[];
+  /** Change quand le dossier doit être refait. */
+  key: string;
+}
+
 interface Seat {
   li: HTMLElement;
+  chip: HTMLElement;
   face: HTMLElement;
   tags: HTMLElement;
   cash: HTMLElement;
@@ -55,7 +72,13 @@ const LOG_LINES = 120;
 const MAX_LAG = 12;
 /** Secondes avant le tour automatique d'un joueur inactif où l'avertissement apparaît. */
 const IDLE_WARNING = 30;
-const SIDE_WIDTH = 356;
+/** Place gardée libre autour du plateau (px) : colonnes de gauche et de droite, fiche de décision, sous-titre. */
+const PLAYERS = 188;
+const ACTION = 176;
+const SHEET = 348;
+const CAPTION = 40;
+/** Durée d'affichage du dernier événement (ms). */
+const CAPTION_MS = 6500;
 
 export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: string }, B extends BoardStage<V>> implements GameScreen {
   readonly el: HTMLElement;
@@ -73,36 +96,47 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
 
   protected readonly stageBox = h("div", { class: "table-stage" });
   private readonly turnBox = h("div", { class: "turn-title" });
+  /** Consigne : sous le titre, ou en tête de la fiche quand il y a une décision à prendre. */
   private readonly hintBox = h("p", { class: "turn-hint" });
   /** Compte à rebours (absence, enchère) : seul ce texte change à chaque seconde. */
   private readonly clockBox = h("p", { class: "turn-clock", attrs: { hidden: true } });
   protected readonly actions = h("div", { class: "actions" });
   private readonly seatList = h("ul", { class: "seats" });
-  protected readonly extra = h("div", { class: "side-extra" });
+  /** Offres reçues, au-dessus de l'action. */
+  protected readonly extra = h("div", { class: "offers" });
   private readonly logBox = h("ol", { class: "journal" });
+  private readonly journal = h("section", { class: "journal-panel", attrs: { hidden: true, "aria-label": "Journal" } });
+  private readonly captionBox = h("button", { class: "caption", attrs: { hidden: true, title: "Ouvrir le journal" }, on: { click: () => this.toggleJournal(true) } });
+  private captionTimer = 0;
+  private readonly turn = h("div", { class: "turn" });
+  private readonly play = h("div", { class: "play" });
+  /** À mettre à vrai dans renderActions quand l'action demande une vraie fiche (achat, enchère, vote). */
+  protected roomy = false;
   private readonly cardBox = h("div", { class: "drawn-card", attrs: { hidden: true } });
   private readonly tip = h("div", { class: "board-tip", attrs: { hidden: true, role: "tooltip" } });
+  /** Fiche d'une case, ouverte à la demande. */
   protected readonly overlay = h("div", { class: "table-overlay" });
   private readonly endBox = h("div", { class: "podium", attrs: { hidden: true } });
 
+  /** Boutons du jeu, rangés dans la barre du haut par la coquille. */
+  readonly tools: HTMLElement[];
+
   protected constructor(protected readonly deps: GameScreenDeps) {
-    const tool = (label: string, run: () => void, cls = "") => h("button", { class: `tool ${cls}`, on: { click: run } }, label);
+    const tool = (label: string, run: () => void) => h("button", { class: "bar-btn", on: { click: run } }, label);
+    this.tools = [tool("Règles", () => this.showRules()), tool("Journal", () => this.toggleJournal()), tool("Affichage", () => this.showDisplay()), tool("Quitter", () => this.confirmQuit())];
+    this.journal.append(h("header", {}, h("h3", {}, "Journal"), h("button", { class: "link", on: { click: () => this.toggleJournal(false) } }, "Fermer")), this.logBox);
+    this.turn.append(this.turnBox, this.hintBox, this.clockBox);
+    this.play.append(this.actions);
     this.el = h(
       "section",
       { class: "table" },
       this.stageBox,
+      h("div", { class: "column left" }, this.turn, this.seatList),
+      h("div", { class: "column right" }, this.extra, this.journal, this.play),
+      this.captionBox,
       this.overlay,
       this.cardBox,
       this.tip,
-      h(
-        "aside",
-        { class: "side" },
-        h("div", { class: "toolbar" }, tool("Règles", () => this.showRules()), tool("Affichage", () => this.showDisplay()), tool("Quitter", () => this.confirmQuit(), "quit")),
-        h("div", { class: "turn" }, this.turnBox, this.hintBox, this.clockBox, this.actions),
-        this.extra,
-        this.seatList,
-        h("div", { class: "journal-panel" }, h("h3", {}, "Journal"), this.logBox),
-      ),
       this.endBox,
     );
     this.cleanups.push(deps.client.onGame((v, ev) => this.enqueue(v as V, ev as E[])));
@@ -123,7 +157,9 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
   protected abstract title(v: V): { over: string; title: string; mine: boolean; hint: string };
   /** Remplit `this.actions` pour le joueur local. */
   protected abstract renderActions(v: V): void;
-  protected abstract seat(p: V["players"][number], v: V): { tags: Tag[]; worth: string; out: boolean; body: (Node | null)[]; key: string };
+  protected abstract seat(p: V["players"][number], v: V): SeatInfo;
+  /** Cet événement mérite-t-il le sous-titre ? Le reste se voit sur le plateau, ou se lit dans le journal. */
+  protected abstract notable(ev: E): boolean;
   protected abstract tooltip(zone: number, v: V): (Node | null)[];
   protected abstract zoneClicked(zone: number | null): void;
   protected abstract rules(v: V): { title: string; items: [string, string][] };
@@ -148,8 +184,11 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
     performance.measure("plateau prêt");
     if (this.destroyed) return b.destroy();
     this.board = b;
-    b.setInset(SIDE_WIDTH);
-    b.onZoneClick = (i) => this.zoneClicked(i);
+    this.reframe();
+    b.onZoneClick = (i) => {
+      this.unpin();
+      this.zoneClicked(i);
+    };
     b.onZoneHover = (i, x, y) => this.showTip(i, x, y);
     const g = this.deps.client.state.game;
     if (g) this.reset(g.view as V);
@@ -157,11 +196,17 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
   }
 
   private readonly onKey = (e: KeyboardEvent): void => {
-    if (e.target instanceof HTMLInputElement) return;
+    // Échap ferme la fenêtre même quand on y remplit un champ.
+    if (e.target instanceof HTMLInputElement && !(e.key === "Escape" && this.closeModal)) return;
     if (e.key === "Escape") {
-      this.closeModal?.();
+      if (this.closeModal) return this.closeModal();
+      this.unpin();
       this.zoneClicked(null);
+      this.toggleJournal(false);
     }
+    // Un bouton atteint au clavier garde ses touches ; sinon, elles font l'action principale.
+    const focused = document.activeElement;
+    if (focused instanceof HTMLButtonElement && focused.matches(":focus-visible")) return;
     if ((e.key === " " || e.key === "Enter") && !this.closeModal) {
       e.preventDefault();
       if (!this.cardBox.hidden) this.cardBox.click();
@@ -232,6 +277,7 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
         if (this.destroyed) return;
         // Après l'animation : le journal n'annonce pas les dés avant qu'ils s'arrêtent.
         this.log(ev, item.view);
+        this.caption(ev, item.view);
       }
       this.view = item.view;
       this.cashShown.clear();
@@ -293,6 +339,36 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
     while (this.logBox.childElementCount > LOG_LINES) this.logBox.lastElementChild!.remove();
   }
 
+  /** Dernier événement marquant, en sous-titre, le temps de le lire. */
+  private caption(ev: E, view: V): void {
+    const s = this.notable(ev) ? this.describe(ev, view) : null;
+    if (!s) return;
+    this.captionBox.textContent = typo(s);
+    this.captionBox.hidden = false;
+    clearTimeout(this.captionTimer);
+    this.captionTimer = window.setTimeout(() => (this.captionBox.hidden = true), CAPTION_MS);
+  }
+
+  // --- Place à l'écran --------------------------------------------------------------------------------
+
+  /** La caméra cadre le plateau dans ce que l'interface laisse libre en ce moment. */
+  protected reframe(): void {
+    // La fiche d'une case s'ouvre à droite, sauf si une décision y est déjà en cours.
+    this.overlay.classList.toggle("aside", this.roomy);
+    const wide = this.roomy || !this.journal.hidden || this.extra.childElementCount > 0 || this.overlay.childElementCount > 0;
+    this.board?.setInsets({ left: PLAYERS, right: wide ? SHEET : ACTION, top: 0, bottom: CAPTION });
+  }
+
+  private toggleJournal(open = this.journal.hidden): void {
+    this.journal.hidden = !open;
+    this.captionBox.hidden = true;
+    this.reframe();
+  }
+
+  private unpin(): void {
+    for (const s of this.seats.values()) s.li.classList.remove("pinned");
+  }
+
   // --- Panneaux -------------------------------------------------------------------------------------
 
   /** Le client signale chaque ping : on ne redessine que si la salle ou mes actions ont changé. */
@@ -310,6 +386,7 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
     this.renderSeats(v);
     this.renderTurn();
     this.onView(v);
+    this.reframe();
     this.renderEnd(v);
   }
 
@@ -320,8 +397,14 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
     this.turnBox.replaceChildren(h("p", {}, t.over), h("h2", { class: t.mine ? "mine" : "" }, t.title));
     this.hintBox.textContent = typo(t.hint);
     clear(this.actions);
+    this.roomy = false;
     if (!v.ended) this.renderActions(v);
+    // Une décision : consigne et compte à rebours passent en tête de sa fiche.
+    this.play.classList.toggle("sheeted", this.roomy);
+    if (this.roomy) this.play.prepend(this.hintBox, this.clockBox);
+    else this.turn.append(this.hintBox, this.clockBox);
     this.renderClock();
+    this.reframe();
   }
 
   private renderClock(): void {
@@ -358,8 +441,10 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
       let s = this.seats.get(p.id);
       if (!s) {
         const cash = h("span", { class: "cash" }, " ");
-        const made: Seat = { li: h("li", { class: "seat", attrs: { "data-pid": p.id } }), face: h("span", { class: "face" }, dot(p.color)), tags: h("span", { class: "tags" }), cash, worth: h("span", { class: "worth" }), body: h("div", { class: "seat-body" }), key: "" };
-        made.li.append(made.face, h("div", { class: "seat-main" }, h("div", { class: "seat-line" }, h("span", { class: "pname" }, p.name), made.tags), made.worth), cash, made.body);
+        const chip = h("button", { class: "chip", attrs: { "aria-label": `Dossier de ${p.name}` }, on: { click: () => this.pin(p.id) } });
+        const made: Seat = { li: h("li", { class: "seat", attrs: { "data-pid": p.id } }), chip, face: h("span", { class: "face" }, dot(p.color)), tags: h("span", { class: "tags" }), cash, worth: h("p", { class: "worth" }), body: h("div", { class: "dossier-body" }), key: "" };
+        chip.append(made.face, h("span", { class: "pname" }, p.name), cash, made.tags);
+        made.li.append(chip, h("div", { class: "dossier" }, h("div", { class: "dossier-card" }, h("h3", {}, p.name), made.worth, made.body)));
         this.seatList.append(made.li);
         this.seats.set(p.id, made);
         s = made;
@@ -370,16 +455,25 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
       }
       const connected = room?.players.find((x) => x.id === p.id)?.connected ?? false;
       const x = this.seat(p, v);
-      s.li.className = `seat${p.id === cur && !v.ended ? " current" : ""}${x.out ? " out" : ""}${p.id === this.me ? " me" : ""}`;
+      const flags = { current: p.id === cur && !v.ended, out: x.out, me: p.id === this.me };
+      for (const [k, on] of Object.entries(flags)) s.li.classList.toggle(k, on);
       s.cash.firstChild!.textContent = this.money(this.cashShown.get(p.id) ?? p.cash);
-      s.worth.textContent = x.worth;
-      const tags = [...x.tags, ...(!connected && !x.out ? [{ text: "absent", warn: true }] : [])];
+      s.worth.textContent = typo(x.worth);
+      const tags = [...(!connected && !x.out ? [{ text: "absent", warn: true }] : []), ...x.tags];
       const key = JSON.stringify([tags, x.key]);
       if (key === s.key) continue;
       s.key = key;
       s.tags.replaceChildren(...tags.map((t) => h("span", { class: t.warn ? "tag warn" : "tag", attrs: { title: t.title ?? "" } }, t.text)));
       s.body.replaceChildren(...x.body.filter((n): n is Node => n !== null));
     }
+  }
+
+  /** Le clic garde le dossier ouvert ; un second clic, un clic sur le plateau ou Échap le referme. */
+  private pin(pid: string): void {
+    const li = this.seats.get(pid)!.li;
+    const open = !li.classList.contains("pinned");
+    this.unpin();
+    li.classList.toggle("pinned", open);
   }
 
   private showTip(i: number | null, x: number, y: number): void {
@@ -394,7 +488,7 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
     }
     const host = this.stageBox.getBoundingClientRect();
     this.tip.hidden = false;
-    this.tip.style.left = `${Math.min(host.width - SIDE_WIDTH - 250, x - host.left + 16)}px`;
+    this.tip.style.left = `${Math.min(host.width - 266, x - host.left + 16)}px`;
     this.tip.style.top = `${Math.min(host.height - this.tip.offsetHeight - 12, Math.max(8, y - host.top + 14))}px`;
   }
 
@@ -474,6 +568,7 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
 
   destroy(): void {
     this.destroyed = true;
+    clearTimeout(this.captionTimer);
     this.queue = [];
     this.closeModal?.();
     for (const f of this.cleanups) f();

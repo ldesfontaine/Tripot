@@ -39,6 +39,7 @@ export class App implements Shell {
   private readonly pauseVeil = h("div", { class: "pause-veil", attrs: { hidden: true } });
   private readonly adminBtn = h("button", { class: "bar-btn", attrs: { hidden: true } }, "Administration");
   private readonly soundBtn = h("button", { class: "bar-btn", attrs: { title: "Touche M" } });
+  private readonly tools = h("div", { class: "bar-tools" });
   private readonly admin = new AdminPanel(this);
   private readonly chat = new ChatDock(this);
 
@@ -61,7 +62,7 @@ export class App implements Shell {
       if (room) this.act({ t: "room.pause", paused: !room.paused });
     });
     root.append(
-      h("header", { class: "bar" }, h("img", { attrs: { src: "/logo.svg", alt: "", width: 26, height: 26 } }), h("span", { class: "brand" }, "Tripot"), h("nav", {}, this.adminBtn, this.pauseBtn, this.soundBtn, this.ping)),
+      h("header", { class: "bar" }, h("img", { attrs: { src: "/logo.svg", alt: "", width: 26, height: 26 } }), h("span", { class: "brand" }, "Tripot"), h("nav", {}, this.tools, this.adminBtn, this.pauseBtn, this.soundBtn, this.ping)),
       this.banner,
       this.main,
       this.pauseVeil,
@@ -174,6 +175,7 @@ export class App implements Shell {
       this.main.dataset.screen = key.split(":")[0];
       this.screen = this.build(key);
       this.main.replaceChildren(this.screen.el);
+      this.tools.replaceChildren(...(this.screen.tools ?? []));
     }
     if (s) this.screen?.update?.(s);
     this.renderBar(s);
