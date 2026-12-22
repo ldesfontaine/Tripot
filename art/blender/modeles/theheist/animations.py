@@ -3,6 +3,7 @@
 import math
 
 from tripot.anim import clip, cycle, miroir, pas
+from tripot.squelette import VRAI
 
 TAU = math.tau
 sin, cos = math.sin, math.cos
@@ -90,9 +91,12 @@ def allure(v, T, appui, avant, leve, talon, repli, haut, rebond, phase_rebond, p
     return pose
 
 
-cycle("walk", 0.64, allure(2.2, 0.64, 0.54, 0.345, 0.085, 42, 52, -0.062, 0.017, 2.6, 9, 34, 38, 9, 0.016), speed=2.2, steps=[0.0, 0.5])
-cycle("jog", 0.56, allure(3.8, 0.56, 0.37, 0.325, 0.16, 46, 72, -0.060, 0.026, 0.9 + math.pi, 16, 46, 64, 12, 0.014, -0.042), speed=3.8, steps=[0.0, 0.5])
-cycle("run", 0.5, allure(5.6, 0.5, 0.25, 0.30, 0.25, 48, 88, -0.055, 0.034, 0.9 + math.pi, 24, 58, 86, 15, 0.012, -0.05), speed=5.6, steps=[0.0, 0.5])
+# Cadence : de vrais coureurs font 3,1 pas par seconde à 5,6 m/s (Dorn, Schache et Pandy, 2012) ; les jambes courtes du corps
+# jouet en demandent 3,4. Durée du cycle, part d'appui, pose du pied devant : la semelle ne glisse pas de plus de 5 mm.
+MARCHE, TROT, COURSE, CHARGE = ((0.74, 0.52, 0.375), (0.70, 0.33, 0.34), (0.64, 0.23, 0.34), (0.56, 0.22, 0.34)) if VRAI else ((0.70, 0.53, 0.36), (0.64, 0.34, 0.33), (0.58, 0.24, 0.33), (0.52, 0.23, 0.33))
+cycle("walk", MARCHE[0], allure(2.2, *MARCHE, 0.085, 42, 52, -0.062, 0.018, 2.6, 9, 36, 36, 9, 0.016), speed=2.2, steps=[0.0, 0.5])
+cycle("jog", TROT[0], allure(3.8, *TROT, 0.17, 46, 74, -0.080, 0.030, 0.9 + math.pi, 16, 50, 64, 12, 0.014, -0.042), speed=3.8, steps=[0.0, 0.5])
+cycle("run", COURSE[0], allure(5.6, *COURSE, 0.27, 48, 94, -0.075, 0.040, 0.9 + math.pi, 24, 62, 84, 15, 0.012, -0.05), speed=5.6, steps=[0.0, 0.5])
 
 
 def accroupi_marche(f):
@@ -467,7 +471,7 @@ arme("impulsion", 0.4, {
 
 
 def fonce(f):
-    p = allure(7.0, 0.44, 0.27, 0.32, 0.22, 48, 84, -0.115, 0.030, 0.9 + math.pi, 44, 30, 70, 9, 0.014, -0.02)(f)
+    p = allure(7.0, *CHARGE, 0.23, 48, 84, -0.115, 0.030, 0.9 + math.pi, 44, 30, 70, 9, 0.014, -0.02)(f)
     a = TAU * f
     # Épaule droite en avant, tête rentrée derrière elle, l'arme serrée contre le ventre.
     p["torse.la"] = 40 + 5 * cos(a)
@@ -479,7 +483,7 @@ def fonce(f):
     return p
 
 
-cycle("charge", 0.44, fonce, speed=7.0, steps=[0.0, 0.5])
+cycle("charge", CHARGE[0], fonce, speed=7.0, steps=[0.0, 0.5])
 
 # --- Assommé : on tombe, on reste, on se relève -----------------------------------------------------------------------------
 
@@ -671,6 +675,11 @@ del miroir
 
 def fichier(g):
     from tripot.anim import CLIPS
+    from tripot.squelette import CHEVILLE, ORTEILS, PAUME
 
+    if VRAI:
+        for c in "gd":
+            g.point(f"paume_{c}", f"main_{c}", PAUME[c], (0, 0, -1))
+            g.point(f"boule_{c}", f"pied_{c}", (ORTEILS[0], 0, -CHEVILLE), (0, 0, -1))
     for nom, c in CLIPS.items():
         g.animation(nom, c)

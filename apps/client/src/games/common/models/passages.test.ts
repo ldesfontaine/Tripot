@@ -17,14 +17,14 @@ globalThis.fetch = (async (u: string) => {
 const PALM = { main_g: [-0.028, -0.05, 0], main_d: [0.028, -0.05, 0], pied_g: [0, -0.085, 0.115], pied_d: [0, -0.085, 0.115] } as const;
 const cm = (x: number): string => `${(x * 100).toFixed(1)} cm`;
 
-async function stage(): Promise<{ rig: Rig; a: Animator; at(limb: string): THREE.Vector3; low(): [number, string] }> {
-  const rig = await loadRig("theheist/animations");
+async function stage(corps: string): Promise<{ rig: Rig; a: Animator; at(limb: string): THREE.Vector3; low(): [number, string] }> {
+  const rig = await loadRig(`theheist/animations${corps}`);
   const figs = new Figures(rig, 1);
   const a = new Animator(rig);
   const m = new THREE.Matrix4();
   return {
     rig, a,
-    at: (limb) => (figs.put(0, a), new THREE.Vector3(...(PALM[limb as "main_g"] ?? [0, 0, 0])).applyMatrix4(figs.bone(0, limb, m))),
+    at: (limb) => (figs.put(0, a), (rig.palms?.get(limb)?.clone() ?? new THREE.Vector3(...(PALM[limb as "main_g"] ?? [0, 0, 0]))).applyMatrix4(figs.bone(0, limb, m))),
     low() {
       figs.put(0, a);
       let best: [number, string] = [9, ""];
@@ -39,9 +39,9 @@ async function stage(): Promise<{ rig: Rig; a: Animator; at(limb: string): THREE
 /** Laisse les fondus finir sans avancer l'image. */
 const settle = (a: Animator): void => (a.update(0), a.update(0.5));
 
-describe("franchissements", () => {
+describe.each([["corps jouet", ""], ["corps réaliste", "_vrai"]])("franchissements, %s", (_, corps) => {
   it("enjamber : la paume tient le dessus de 0,45 à 1,15 m", async () => {
-    const s = await stage();
+    const s = await stage(corps);
     const out: string[] = [];
     for (const h of [VAULT.low, 0.8, VAULT.high]) {
       let worst = 0;
@@ -63,7 +63,7 @@ describe("franchissements", () => {
   });
 
   it("se hisser : les deux paumes puis le pied tiennent le rebord de 1,15 à 2,15 m", async () => {
-    const s = await stage();
+    const s = await stage(corps);
     const out: string[] = [];
     for (const h of [CLIMB.low, 1.65, CLIMB.high]) {
       const worst = { main: 0, pied: 0 };
@@ -86,7 +86,7 @@ describe("franchissements", () => {
   });
 
   it("échelle : chaque main et chaque pied en appui est sur un barreau", async () => {
-    const s = await stage();
+    const s = await stage(corps);
     let [hand, foot] = [0, 0];
     for (let z = 0; z < 2.4; z += 0.03) {
       ladder(s.a, z);
@@ -104,7 +104,7 @@ describe("franchissements", () => {
   });
 
   it("ramper : sous 0,95 m, mains à terre et sans glisser", async () => {
-    const s = await stage();
+    const s = await stage(corps);
     const { duration, speed } = s.rig.clips.get("rampe")!.info;
     let [top, slip, high] = [0, 0, 0];
     let was: THREE.Vector3 | null = null;
@@ -120,11 +120,12 @@ describe("franchissements", () => {
     console.info(`rampe : haut ${cm(top)}, main à ${cm(high)} du sol, glisse ${slip.toFixed(2)} m/s`);
     expect(top).toBeLessThan(0.95);
     expect(high).toBeLessThan(0.03);
-    expect(slip).toBeLessThan(0.25);
+    // Bras plus courts au bout du geste : le corps réaliste traîne un peu la main.
+    expect(slip).toBeLessThan(corps ? 0.36 : 0.25);
   });
 
   it("la tête d'un garde part avant son buste", async () => {
-    const s = await stage();
+    const s = await stage(corps);
     const yaw = (bone: string): number => {
       const f = new THREE.Vector3(0, 0, 1);
       const figs = new Figures(s.rig, 1);

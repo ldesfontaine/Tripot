@@ -640,7 +640,7 @@ export class TheHeistScreen implements GameScreen {
       const d = a.slot === me.slot ? 0 : Math.hypot(a.x - me.x, a.y - me.y);
       if (d > 14) continue;
       this.strides[a.slot]! += (a.speed * dt) / 1000;
-      if (this.strides[a.slot]! < (a.speed > 3 ? 1.35 : 0.8)) continue;
+      if (this.strides[a.slot]! < (a.speed > 4.5 ? 1.62 : a.speed > 3 ? 1.22 : 0.77)) continue;
       this.strides[a.slot] = 0;
       say.step(a.speed > 3, (1 - d / 14) ** 2 * (a.slot === me.slot ? 0.8 : 1.3));
     }

@@ -391,7 +391,7 @@ def regle(essais, coeurs=0):
         s.render.threads_mode, s.render.threads = "FIXED", coeurs
 
 
-def cuire(passe, paires, cote, essais, gonfle=0.012):
+def cuire(passe, paires, cote, essais, gonfle=0.012, vide=True):
     """`paires` : [(pièce légère, [pièces détaillées], gonflement ou None)]. Rend un tableau (cote, cote, 4) linéaire."""
     regle(essais)
     for m in TOUTES:
@@ -405,6 +405,13 @@ def cuire(passe, paires, cote, essais, gonfle=0.012):
     for o in bpy.data.objects:
         if o.get("leger"):
             o.hide_render = o not in legers
+    if passe != "ombre" and vide:
+        # Seule l'ombre regarde le reste de l'objet : une scène plus petite va plus vite et tient en mémoire.
+        utiles = {h for p in paires for h in p[1]} | legers
+        for o in [o for o in bpy.data.objects if o not in utiles]:
+            bpy.data.objects.remove(o)
+        for me in [me for me in bpy.data.meshes if not me.users]:
+            bpy.data.meshes.remove(me)
     vu = np.zeros((cote, cote), bool)
     total = np.zeros((cote, cote, 4), np.float32)
     for bas, hauts, g in paires:
@@ -418,10 +425,6 @@ def cuire(passe, paires, cote, essais, gonfle=0.012):
         for o in bpy.data.objects:
             if o.get("leger"):
                 o.hide_render = o is not bas
-        # Le relief ne regarde que ses propres pièces : une scène plus petite va bien plus vite.
-        for o in bpy.data.objects:
-            if passe == "relief" and not o.get("leger") and o.type == "MESH":
-                o.hide_render = o not in hauts
         img.pixels.foreach_set(np.zeros(cote * cote * 4, np.float32))
         bpy.ops.object.select_all(action="DESELECT")
         for h in hauts:
