@@ -278,7 +278,15 @@ message n'en dit plus.
 tir et une prise se jugent dans le passé, au tick que montrait l'écran du vigile (64 ticks d'historique). Une prise doit
 aussi avoir été possible à l'écran du voleur : sinon, à 300 ms, on serait attrapé par quelqu'un qu'on voyait à cinq mètres.
 
-LATENCE_TABLE
+| Aller-retour (gigue ± 20 ms, perte 2 %) | Réaction | Correction médiane | Écarts > 30 cm | Tirs droits qui touchent | Prises injustes à l'écran |
+|---|---:|---:|---:|---:|---:|
+| 0 ms | même tick | 0,2 cm | 0,3 % | 6 sur 6 | 0 sur 10 |
+| 150 ms | même tick | 0,1 cm | 0 % | 12 sur 13 | 0 sur 10 |
+| 300 ms | même tick | 0,2 cm | 0 % | 10 sur 11 | 0 sur 8 |
+| 400 ms | même tick | 0,1 cm | 0,5 % | 17 sur 18 | 0 sur 9 |
+
+Quatre minutes de jeu simulé par ligne ; `net.test.ts` échoue si l'un de ces chiffres se dégrade. Un joueur reçoit au plus
+1 ko/s et en envoie 0,9.
 
 **Écran** (`apps/client/src/games/theheist/`) : le lieu est fondu en quelques maillages par carrés de 13 m, avec des motifs
 calculés dans le shader. Lampes et soleil sont projetés une fois, au chargement, dans une petite carte de lumière à deux étages
