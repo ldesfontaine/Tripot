@@ -16,7 +16,7 @@ const [w, h] = [Number(arg("w", "1280")), Number(arg("h", "720"))];
 /** Dossier où PlayCanvas est installé à part : voir scripts/etude/moteurs. */
 const moteurs = arg("moteurs", process.env.ETUDE_MOTEURS ?? "");
 const { createServer } = await import(pathToFileURL(createRequire(resolve("apps/client/package.json")).resolve("vite")).href);
-const vite = await createServer({ root: "apps/client", configFile: false, server: { port: 0, host: "127.0.0.1", hmr: false, watch: null, fs: { allow: ["../..", ...(moteurs ? [moteurs] : [])] } }, resolve: { alias: moteurs ? { playcanvas: `${moteurs}/node_modules/playcanvas/build/playcanvas.mjs` } : {} }, optimizeDeps: { entries: ["src/art/etude/essai.ts"], ...(moteurs ? {} : { exclude: ["playcanvas"] }) }, cacheDir: resolve("e2e-out/vite-etude"), logLevel: "error" });
+const vite = await createServer({ root: "apps/client", configFile: false, server: { port: 0, host: "127.0.0.1", hmr: false, watch: null, fs: { allow: ["../..", ...(moteurs ? [moteurs] : [])] } }, resolve: { alias: moteurs ? { playcanvas: `${moteurs}/node_modules/playcanvas/build/playcanvas.mjs` } : {} }, optimizeDeps: { entries: ["src/art/etude/essai.ts"] }, cacheDir: resolve("e2e-out/vite-etude"), logLevel: "error" });
 await vite.listen();
 const browser = await launchBrowser();
 const tout: Record<string, unknown> = {};
@@ -25,6 +25,7 @@ try {
     const page = await (await browser.newContext({ viewport: { width: w, height: h } })).newPage();
     page.on("pageerror", (e) => console.error(id, ":", e.message));
     page.on("console", (m) => (m.type() === "error" || m.type() === "warning") && !m.text().includes("GPU stall") && console.error(id, ":", m.text().slice(0, 1800)));
+    if (moteurs) await page.addInitScript((u) => void ((window as any).__autre = u), `/@fs${resolve("scripts/etude/moteurs/playcanvas.js")}`);
     await page.goto(`${vite.resolvedUrls!.local[0]!}etude.html?photo`);
     await page.waitForFunction(() => (window as any).__etude, null, { timeout: 60_000 });
     const ouverture = await page.evaluate(([i, w, h, p]) => (window as any).__etude.ouvre(i, w, h, p), [id, w, h, JSON.parse(arg("choix", "{}"))] as const);

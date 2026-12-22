@@ -1,15 +1,15 @@
 // @ts-nocheck
 import * as pc from "playcanvas";
-import { Animator, Figures } from "../../games/common/models/figures.js";
-import { loadRig } from "../../games/common/models/glb.js";
-import { fieldOf } from "@tripot/shared/theheist";
-import { bakeOpen } from "../../games/theheist/light/openness.js";
-import { BOITE, JOUEUR, LAMPES, MEUBLES, VUE, coin, cuit, lieuRealiste, lumiere } from "./coin.js";
-import { compte } from "./compteur.js";
-import { charge, tables } from "./feuilles.js";
-import { lumiereNue, torchesNues, couleur } from "./lumiere-nue.js";
-import { FRAG, POSE_FRAG, POSE_VERT, VERT } from "./matiere.glsl.js";
-import { pieces, proportions } from "./pieces.js";
+import { Animator, Figures } from "../../../apps/client/src/games/common/models/figures.ts";
+import { loadRig } from "../../../apps/client/src/games/common/models/glb.ts";
+import { fieldOf } from "../../../packages/shared/src/games/theheist/index.ts";
+import { bakeOpen } from "../../../apps/client/src/games/theheist/light/openness.ts";
+import { BOITE, JOUEUR, LAMPES, MEUBLES, VUE, coin, cuit, lieuRealiste, lumiere } from "../../../apps/client/src/art/etude/coin.ts";
+import { compte } from "../../../apps/client/src/art/etude/compteur.ts";
+import { charge, tables } from "../../../apps/client/src/art/etude/feuilles.ts";
+import { lumiereNue, torchesNues, couleur } from "../../../apps/client/src/art/etude/lumiere-nue.ts";
+import { FRAG, POSE_FRAG, POSE_VERT, VERT } from "../../../apps/client/src/art/etude/matiere.glsl.ts";
+import { pieces, proportions } from "../../../apps/client/src/art/etude/pieces.ts";
 
 /*
  * Étude 3D : le même coin, dessiné par PlayCanvas. Même GLSL, mêmes octets, mêmes passes que trois.ts au cran bas : ce qui change est
@@ -307,7 +307,7 @@ export async function objetsPlaycanvas(canvas, n) {
   app.root.addChild(sun);
   const mats = [0xc79a4b, 0x1f6b4e, 0x8c232a, 0x243b52].map((c) => { const m = new pc.StandardMaterial(); m.diffuse = new pc.Color(((c >> 16) & 255) / 255, ((c >> 8) & 255) / 255, (c & 255) / 255); m.gloss = 0.5; m.useMetalness = true; m.metalness = 0; m.update(); return m; });
   const mesh = pc.Mesh.fromGeometry(device, new pc.BoxGeometry({ halfExtents: new pc.Vec3(0.3, 0.3, 0.3) }));
-  const { place } = await import("./objets.js");
+  const { place } = await import("../../../apps/client/src/art/etude/objets.ts");
   const tous = Array.from({ length: n }, (_, i) => {
     const e = new pc.Entity();
     e.addComponent("render", { meshInstances: [new pc.MeshInstance(mesh, mats[i % 4])] });

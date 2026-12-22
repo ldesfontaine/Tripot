@@ -13,14 +13,15 @@ import { blind, installBlinds } from "../lib/tape.mjs";
 const arg = (k: string, d: string): string => process.argv.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3) ?? d;
 const moteurs = process.env.ETUDE_MOTEURS ?? "";
 const { createServer } = await import(pathToFileURL(createRequire(resolve("apps/client/package.json")).resolve("vite")).href);
-const vite = await createServer({ root: "apps/client", configFile: false, server: { port: 0, host: "127.0.0.1", hmr: false, watch: null, fs: { allow: ["../..", ...(moteurs ? [moteurs] : [])] } }, resolve: { alias: moteurs ? { playcanvas: `${moteurs}/node_modules/playcanvas/build/playcanvas.mjs` } : {} }, optimizeDeps: { entries: ["src/art/etude/essai.ts"], ...(moteurs ? {} : { exclude: ["playcanvas"] }) }, cacheDir: resolve("e2e-out/vite-etude"), logLevel: "error" });
+const vite = await createServer({ root: "apps/client", configFile: false, server: { port: 0, host: "127.0.0.1", hmr: false, watch: null, fs: { allow: ["../..", ...(moteurs ? [moteurs] : [])] } }, resolve: { alias: moteurs ? { playcanvas: `${moteurs}/node_modules/playcanvas/build/playcanvas.mjs` } : {} }, optimizeDeps: { entries: ["src/art/etude/essai.ts"] }, cacheDir: resolve("e2e-out/vite-etude"), logLevel: "error" });
 await vite.listen();
 const browser = await launchBrowser({ args: ["--js-flags=--expose-gc"] });
 try {
   const page = await (await browser.newContext({ viewport: { width: 1520, height: 855 } })).newPage();
   page.on("pageerror", (e) => console.error("page :", e.message));
   await installBlinds(page);
-  await page.goto(`${vite.resolvedUrls!.local[0]!}etude.html?photo`);
+  if (moteurs) await page.addInitScript((u) => void ((window as any).__autre = u), `/@fs${resolve("scripts/etude/moteurs/playcanvas.js")}`);
+    await page.goto(`${vite.resolvedUrls!.local[0]!}etude.html?photo`);
   await page.waitForFunction(() => (window as any).__etude, null, { timeout: 60_000 });
   await blind(page, true);
   const versions = arg("versions", "actuel-bas,realiste-bas,playcanvas-bas,actuel-haut,realiste-haut").split(",").filter(Boolean);

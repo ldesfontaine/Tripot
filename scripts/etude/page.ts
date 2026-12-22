@@ -27,8 +27,12 @@ window.fetch = (u, o) => {
 const r = await build({
   root: "apps/client", configFile: false, logLevel: "error", publicDir: false,
   resolve: { alias: moteurs ? { playcanvas: `${moteurs}/node_modules/playcanvas/build/playcanvas.mjs` } : {} },
-  plugins: moteurs ? [] : [{ name: "sans-playcanvas", enforce: "pre", transform: (_: string, id: string) => (id.endsWith("etude/playcanvas.js") ? "export const playcanvas = async () => { throw new Error('non fourni') }; export const objetsPlaycanvas = playcanvas;" : undefined) }],
-  build: { write: false, target: "es2022", assetsInlineLimit: 1e9, cssCodeSplit: false, modulePreload: false, chunkSizeWarningLimit: 1e6, rollupOptions: { input: resolve("apps/client/src/art/etude/essai.ts"), output: { format: "iife", inlineDynamicImports: true, entryFileNames: "essai.js" } } },
+  plugins: [{
+    // Une entrée de plus : elle donne l'autre moteur à la page, puis la lance.
+    name: "entree", resolveId: (id: string) => (id === "virtual:etude" ? "\0etude" : undefined),
+    load: (id: string) => (id === "\0etude" ? `${moteurs ? `import * as autre from ${JSON.stringify(resolve("scripts/etude/moteurs/playcanvas.js"))};\nwindow.__autre = autre;` : ""}\nlance();\nfunction lance() { import(${JSON.stringify(resolve("apps/client/src/art/etude/essai.ts"))}); }` : undefined),
+  }],
+  build: { write: false, target: "es2022", assetsInlineLimit: 1e9, cssCodeSplit: false, modulePreload: false, chunkSizeWarningLimit: 1e6, rollupOptions: { input: "virtual:etude", output: { format: "iife", inlineDynamicImports: true, entryFileNames: "essai.js" } } },
 });
 const js = (Array.isArray(r) ? r[0] : r).output.filter((x: any) => x.type === "chunk").map((x: any) => x.code).join("\n");
 const html = `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Tripot, étude 3D</title></head><body><script>${prelude.replaceAll("</script", "<\\/script")}</script><script>${js.replaceAll("</script", "<\\/script")}</script></body></html>`;

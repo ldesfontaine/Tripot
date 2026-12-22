@@ -14,12 +14,20 @@ export const VERSIONS: Record<string, { nom: string; moteur: "trois" | "playcanv
   "realiste-haut": { nom: "Réaliste, cran haut", moteur: "trois", choix: { realiste: true, haut: true } },
   "playcanvas-bas": { nom: "Réaliste, cran bas, par PlayCanvas", moteur: "playcanvas", choix: { realiste: true, haut: false } },
 };
-/** Présent seulement quand scripts/etude fournit le moteur : ce n'est pas une dépendance du site. */
-export const autre = import.meta.glob<{ playcanvas(c: HTMLCanvasElement, o: Choix): Promise<Moteur>; objetsPlaycanvas(c: HTMLCanvasElement, n: number): Promise<Banc> }>("./playcanvas.js");
+/** L'autre moteur (scripts/etude/moteurs/playcanvas.js), donné par les scripts : ce n'est pas une dépendance du site. */
+interface Autre {
+  playcanvas(c: HTMLCanvasElement, o: Choix): Promise<Moteur>;
+  objetsPlaycanvas(c: HTMLCanvasElement, n: number): Promise<Banc>;
+}
+export const autre = async (): Promise<Autre> => {
+  const w = window as unknown as { __autre?: Autre | string };
+  if (!w.__autre) throw new Error("PlayCanvas non fourni");
+  return typeof w.__autre === "string" ? ((await import(/* @vite-ignore */ w.__autre)) as Autre) : w.__autre;
+};
 
 export async function ouvre(canvas: HTMLCanvasElement, id: string, plus: Partial<Choix> = {}): Promise<Moteur> {
   const v = VERSIONS[id]!;
-  if (v.moteur === "playcanvas") return (await autre["./playcanvas.js"]!()).playcanvas(canvas, { ...v.choix, ...plus });
+  if (v.moteur === "playcanvas") return (await autre()).playcanvas(canvas, { ...v.choix, ...plus });
   const { trois } = await import("./trois.js");
   return trois(canvas, { ...v.choix, ...plus });
 }
@@ -69,7 +77,7 @@ if (demande.has("geste")) {
     async objets(moteur: string, n: number): Promise<number> {
       const c = document.createElement("canvas");
       [c.width, c.height] = [640, 360];
-      const b = moteur === "playcanvas" ? await (await autre["./playcanvas.js"]!()).objetsPlaycanvas(c, n) : await (await import("./objets.js")).objetsTrois(c, n, moteur === "webgpu");
+      const b = moteur === "playcanvas" ? await (await autre()).objetsPlaycanvas(c, n) : await (await import("./objets.js")).objetsTrois(c, n, moteur === "webgpu");
       const r: number[] = [];
       for (let i = 0; i < 90; i++) {
         const t = performance.now();

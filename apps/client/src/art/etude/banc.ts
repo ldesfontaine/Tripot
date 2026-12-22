@@ -137,8 +137,7 @@ export function banc(): void {
       }
     }
     lignes.push("", "Objets séparés, tous en mouvement        nombre   ms/image   ms code");
-    const pc = autre["./playcanvas.js"];
-    const moteurs: [string, (c: HTMLCanvasElement, n: number) => Promise<Banc>][] = [["Three.js, WebGL", (c, n) => objetsTrois(c, n, false)], ["Three.js, WebGPU", (c, n) => objetsTrois(c, n, true)], ...(pc ? [["PlayCanvas, WebGL", async (c: HTMLCanvasElement, n: number) => (await pc()).objetsPlaycanvas(c, n)] as [string, (c: HTMLCanvasElement, n: number) => Promise<Banc>]] : [])];
+    const moteurs: [string, (c: HTMLCanvasElement, n: number) => Promise<Banc>][] = [["Three.js, WebGL", (c, n) => objetsTrois(c, n, false)], ["Three.js, WebGPU", (c, n) => objetsTrois(c, n, true)], ["PlayCanvas, WebGL", async (c, n) => (await autre()).objetsPlaycanvas(c, n)]];
     for (const n of [300, 1500]) for (const [nom, f] of moteurs) {
       if (tour !== moi) return;
       const c = vide();
