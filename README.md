@@ -43,17 +43,17 @@ Onze arènes, chacune avec sa façon de circuler et ses deux événements.
 
 Des voleurs dans le noir, des vigiles avec une lampe, une seule cible. On ne voit que ce qui est éclairé.
 
-Se déguiser sous le nez d'un vigile :
+Voleur : passer dans le dos du vigile, puis prendre la caisse de jetons.
 
-![Un voleur devient un frigo, un vigile s'arrête devant et repart](docs/showcase/theheist-cachette.gif)
+![Un voleur assomme un vigile par derrière et prend la caisse du casino](docs/showcase/theheist-dos.gif)
 
-Côté vigile : un tir juste, et la poursuite commence.
+Vigile : la torche trouve le porteur dans la ruelle.
 
-![Un vigile démasque une poubelle et court après le voleur sous un rideau à demi baissé](docs/showcase/theheist-poursuite.gif)
+![La lampe d'un vigile balaie une ruelle sombre et révèle un voleur, qui s'enfuit](docs/showcase/theheist-torche.gif)
 
-La rame à quai sert de passage, tant que les portes sont ouvertes :
+Une valise de plus parmi les valises, le temps que le faisceau passe.
 
-![Un voleur traverse la rame, elle repart et laisse le vigile sur l'autre quai](docs/showcase/theheist-rame.gif)
+![Un voleur se change en valise sur le quai, un vigile l'éclaire et s'éloigne](docs/showcase/theheist-valise.gif)
 
 Toutes les captures : [`docs/showcase/`](docs/showcase/README.md).
 
