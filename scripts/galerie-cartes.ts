@@ -23,7 +23,7 @@ const js = buildSync({
         const frame = el("div", "card-frame", drawing(f.art));
         const kids = [el("p", "card-over", (f.sort ?? JourDePaie.DECK_NAMES[deck]) + ", pour Maximilienne-Ana"), el("h2", "", c.titre), frame, el("p", "card-text", c.texte)];
         if (f.amount) kids.push(el("p", "card-amount " + (f.amount.good ? "good" : "bad"), el("strong", "", f.amount.text), el("span", "", f.amount.note)));
-        kids.push(el("p", "card-rule", rule ?? ""));
+        if (!f.plain) kids.push(el("p", "card-rule", rule ?? ""));
         document.body.append(el("article", "card-face dealt " + TONE[deck], ...kids));
       }`.replace("MAIL, DEALS, MALUS, BONUS, mailRule, luckRule", "MAIL, DEALS, MALUS, BONUS"),
     resolveDir: ".", loader: "ts",
@@ -31,13 +31,19 @@ const js = buildSync({
   bundle: true, write: false, format: "iife", alias: { "@tripot/shared": resolve("packages/shared/src/index.ts") }, loader: { ".json": "json" },
 }).outputFiles[0]!.text;
 const css = ["base", "table"].map((f) => readFileSync(`apps/client/src/styles/${f}.css`, "utf8")).join("\n");
+const font = createRequire(resolve("apps/client/package.json"));
+const faces = [["Bricolage Grotesque Variable", "bricolage-grotesque"], ["DM Sans Variable", "dm-sans"]].map(([name, id]) => {
+  const file = font.resolve(`@fontsource-variable/${id}/files/${id}-latin-wght-normal.woff2`);
+  return `@font-face { font-family: "${name}"; font-weight: 100 1000; src: url(data:font/woff2;base64,${readFileSync(file).toString("base64")}); }`;
+}).join("\n");
 const browser = await launchBrowser();
 const page = await browser.newPage({ viewport: { width: 2480, height: 900 }, deviceScaleFactor: 0.75 });
 page.on("pageerror", (e) => console.error(e.message));
-await page.setContent(`<style>${css} body{display:grid;grid-template-columns:repeat(7,330px);gap:14px;padding:14px;background:#1b1420;height:auto;width:max-content}</style><body></body>`);
+await page.setContent(`<style>${faces}\n${css} body{display:grid;grid-template-columns:repeat(7,330px);gap:14px;padding:14px;background:#1b1420;height:auto;width:max-content}</style><body></body>`);
 await page.addScriptTag({ content: js });
+await page.evaluate(() => document.fonts.ready);
 // Une carte plus haute que les autres a trop de texte : on la nomme.
-const tall = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>(".card-face")].filter((e) => (e.style.alignSelf = "start", e.offsetHeight > 447)).map((e) => `${e.querySelector("h2")!.textContent} : ${e.offsetHeight} px`));
+const tall = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>(".card-face")].filter((e) => e.scrollHeight > e.clientHeight + 1).map((e) => `${e.querySelector("h2")!.textContent} : ${e.scrollHeight - e.clientHeight} px de trop, dessin de ${(e.querySelector(".card-frame") as HTMLElement).offsetHeight} px`));
 console.log(tall.length ? `trop hautes :\n${tall.join("\n")}` : "toutes les cartes tiennent");
 await page.screenshot({ path: out, fullPage: true });
 await browser.close();

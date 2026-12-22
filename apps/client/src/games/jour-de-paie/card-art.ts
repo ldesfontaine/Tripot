@@ -94,6 +94,8 @@ export interface CardFace {
   sort?: string;
   /** Somme en grand, avec son signe, et ce qu'elle veut dire. */
   amount?: { text: string; good: boolean; note: string };
+  /** La somme dit déjà tout l'effet : la phrase la répéterait. */
+  plain?: boolean;
 }
 
 const SORT: Record<(typeof MAIL)[number]["type"], string> = { facture: "Facture", pub: "Publicité", amende: "Amende", cadeau: "Bonne nouvelle", demande_argent: "On vous demande", deplacement: "En route" };
@@ -108,12 +110,12 @@ export function faceOf(deck: JourDePaie.Deck, title: string): CardFace {
     if (!c) return { art: "papier" };
     // Le beau-frère laisse le choix : 50 ou 200, la phrase le dit.
     const n = c.titre === "Beau-frère en difficulté" ? 0 : c.effet.montant;
-    return { art: MAIL_ART[i]!, sort: SORT[c.type], ...(n ? { amount: { text: signed(n), good: n > 0, note: c.type === "facture" ? "le jour de paye" : "tout de suite" } } : {}) };
+    return { art: MAIL_ART[i]!, sort: SORT[c.type], ...(n ? { amount: { text: signed(n), good: n > 0, note: c.type === "facture" ? "le jour de paye" : "tout de suite" }, plain: !c.effet.notes } : {}) };
   }
   if (deck === "affaires") {
     const i = DEALS.findIndex((c) => c.titre === title);
     const c = DEALS[i];
-    return c ? { art: DEAL_ART[i]!, amount: { text: JourDePaie.money(c.prix_achat), good: true, note: `revente annoncée ${JourDePaie.money(c.prix_revente)}` } } : { art: "ticket" };
+    return c ? { art: DEAL_ART[i]!, amount: { text: JourDePaie.money(c.prix_achat), good: true, note: `revente ${JourDePaie.money(c.prix_revente)}` } } : { art: "ticket" };
   }
   const pile = deck === "malus" ? MALUS : BONUS;
   const i = pile.findIndex((c) => c.titre === title);
@@ -123,7 +125,7 @@ export function faceOf(deck: JourDePaie.Deck, title: string): CardFace {
   if (f.pret_banque) return { art: BONUS_ART[i]!, amount: { text: signed(f.pret_banque), good: true, note: "prêtés, sans intérêt" } };
   const each = f.prendre_aux_autres ?? -(f.donner_aux_autres ?? 0);
   const n = f.montant || each;
-  return { art: (deck === "malus" ? MALUS_ART : BONUS_ART)[i]!, ...(n ? { amount: { text: signed(n), good: n > 0, note: f.montant ? "tout de suite" : "par autre joueur" } } : {}) };
+  return { art: (deck === "malus" ? MALUS_ART : BONUS_ART)[i]!, ...(n ? { amount: { text: signed(n), good: n > 0, note: f.montant ? "tout de suite" : "par autre joueur" }, plain: Object.values(f).filter(Boolean).length === 1 && !!f.montant } : {}) };
 }
 
 /** Le dessin, prêt à poser dans une carte ; ses couleurs viennent de la feuille de style. */

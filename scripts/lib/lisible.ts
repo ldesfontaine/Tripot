@@ -42,7 +42,8 @@ export async function contrasts(page: Page): Promise<Read[]> {
   const png = (await page.screenshot({ type: "png" })).toString("base64");
   const out = await page.evaluate(
     async ([b64, sel]) => {
-      const bmp = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob());
+      // Pas de fetch : la politique de sécurité de la page l'interdit, à raison.
+      const bmp = await createImageBitmap(new Blob([Uint8Array.from(atob(b64!), (c) => c.charCodeAt(0))], { type: "image/png" }));
       const g = new OffscreenCanvas(bmp.width, bmp.height).getContext("2d")!;
       g.drawImage(bmp, 0, 0);
       const k = bmp.width / innerWidth;

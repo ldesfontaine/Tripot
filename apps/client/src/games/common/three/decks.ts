@@ -44,8 +44,8 @@ function backTexture(look: DeckLook): THREE.CanvasTexture {
   g.restore();
   g.fillStyle = look.ink;
   g.textAlign = "center";
-  g.font = "800 46px 'Bricolage Grotesque Variable', sans-serif";
-  look.title.split("\n").forEach((l, k, all) => g.fillText(l, W / 2, H * 0.84 - (all.length - 1 - k) * 46));
+  g.font = "800 60px 'Bricolage Grotesque Variable', sans-serif";
+  look.title.split("\n").forEach((l, k, all) => g.fillText(l, W / 2, H * 0.86 - (all.length - 1 - k) * 58, W - 64));
   return canvasTexture(c);
 }
 

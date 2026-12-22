@@ -150,8 +150,10 @@ function paintTop(g: CanvasRenderingContext2D, t: Tile, x0: number, y0: number):
   const bottom = y0 + CELL_H * (foot ? (text.length > 1 ? 0.7 : 0.64) : 0.8);
   text.forEach((l, k) => g.fillText(l, cx, bottom - (text.length - 1 - k) * lh));
   if (foot) {
-    g.font = "800 72px 'DM Sans Variable', sans-serif";
-    g.fillText(foot, cx, y0 + CELL_H * 0.88, CELL_W * 0.72);
+    // Un prix se lit de loin ; une petite phrase reste plus haut, loin du bord arrondi.
+    const price = t.price !== undefined;
+    g.font = `800 ${price ? 72 : 58}px 'DM Sans Variable', sans-serif`;
+    g.fillText(foot, cx, y0 + CELL_H * (price ? 0.88 : 0.855), CELL_W * 0.72);
   }
   g.restore();
 }

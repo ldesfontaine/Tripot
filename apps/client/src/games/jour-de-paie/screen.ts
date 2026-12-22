@@ -80,8 +80,8 @@ export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove,
       case "card": {
         sfx.card();
         await b.drawCard(ev.deck);
-        const { art, sort, amount } = faceOf(ev.deck, ev.title);
-        return this.showCard({ art: drawing(art), amount, over: `${sort ?? DECK_NAMES[ev.deck]}, pour ${n(ev.p)}`, title: ev.title, text: ev.text, rule: ev.rule, tone: TONE[ev.deck], ms: 5000, dealt: true });
+        const { art, sort, amount, plain } = faceOf(ev.deck, ev.title);
+        return this.showCard({ art: drawing(art), amount, over: `${sort ?? DECK_NAMES[ev.deck]}, pour ${n(ev.p)}`, title: ev.title, text: ev.text, rule: plain ? undefined : ev.rule, tone: TONE[ev.deck], ms: 5000, dealt: true });
       }
       case "payday":
         await bank(ev.p, ev.salary);

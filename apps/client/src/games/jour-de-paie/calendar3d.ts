@@ -259,8 +259,9 @@ export class Calendar3D extends Stage3D {
   private standOf(pos: number, k: number, n: number): Stand {
     const { x, y } = SPOTS[pos]!;
     const row = Math.min(3, n);
-    const dx = n === 1 ? 0.12 : 0.5 - (k % 3) * (0.86 / Math.max(1, row - 1));
-    return { at: new THREE.Vector3(x + dx, TOP, y + 0.02 + (n > 3 ? Math.floor(k / 3) * 0.3 - 0.12 : 0)), scale: n > 3 ? 0.82 : n > 1 ? 1 : 1.2 };
+    // Seul, il se tient à droite, plutôt sur le dessin que sur le nom de la case.
+    const dx = n === 1 ? 0.24 : 0.5 - (k % 3) * (0.86 / Math.max(1, row - 1));
+    return { at: new THREE.Vector3(x + dx, TOP, y + (n === 1 ? -0.1 : 0.02) + (n > 3 ? Math.floor(k / 3) * 0.3 - 0.12 : 0)), scale: n > 3 ? 0.82 : n > 1 ? 1 : 1.2 };
   }
 
   // --- Animations ----------------------------------------------------------------------------------
