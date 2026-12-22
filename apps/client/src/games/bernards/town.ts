@@ -226,7 +226,7 @@ function quay(s: G[], rng: Rng): void {
     s.push(part(box(0.95, 0.035, 0.12, 0.01), 0x564a68, [Math.cos(a) * 2.05, 0.03, -0.5 + Math.sin(a) * 2.05], [0, -a, 0]));
   }
   // Le couvercle, poussé sur le côté.
-  s.push(part(rod(1.3, 0.12, 32), 0x6e6480, [2.9, 0.12, 1.2], [0.05, 0, 0.1]), part(new THREE.TorusGeometry(0.8, 0.05, 5, 28), 0x564a68, [2.9, 0.2, 1.2], [Math.PI / 2 + 0.05, 0.1, 0]));
+  s.push(part(rod(1.3, 0.12, 32), 0x6e6480, [4.6, 0.1, 2.5], [0.05, 0, 0.06]), part(new THREE.TorusGeometry(0.8, 0.05, 5, 28), 0x564a68, [4.6, 0.17, 2.5], [Math.PI / 2 + 0.05, 0.06, 0]));
   for (let i = 0; i < 10; i++) s.push(part(box(rng.range(0.3, 0.7), 0.05, rng.range(0.3, 0.6), 0.02), 0x4a3f5c, [rng.range(-20, 20), 0.02, rng.range(-6, 2)], [0, rng.range(0, 3), 0]));
 }
 

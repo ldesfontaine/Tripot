@@ -102,7 +102,7 @@ export interface CrabEnv {
 const LATCH = 64;
 
 /** Portée du geste « s'installer », au-delà du bord de l'objet. */
-export const REACH = 0.95;
+export const REACH = 1.2;
 const MAX_RIDERS = 3;
 
 export const turn = (u8: number): number => (u8 / 256) * Math.PI * 2;

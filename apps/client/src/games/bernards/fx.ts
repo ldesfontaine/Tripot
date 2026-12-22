@@ -81,7 +81,7 @@ function iconAtlas(): THREE.CanvasTexture {
   cell(Icon.Arrow, path("M0 46 L-36 2 H-15 V-46 H15 V2 H36 Z"));
   cell(Icon.Scream, glyph("!!", 96));
   cell(Icon.Shrug, glyph("…", 110));
-  cell(Icon.Call, path("M-18 46 V6 L-40 -14 L-26 -46 L-14 -24 L0 -14 L14 -24 L26 -46 L40 -14 L18 6 V46 Z"));
+  cell(Icon.Call, glyph("Hé !", 50));
   cell(Icon.Bin, path("M-34 -26 H34 V-38 H-34 Z M-28 -16 L-20 46 H20 L28 -16 Z"));
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;

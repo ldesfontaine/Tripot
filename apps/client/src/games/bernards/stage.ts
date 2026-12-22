@@ -443,7 +443,7 @@ export class Stage {
       if (p.guest >= 0 && def.cabin) this.fx.bubble(Icon.Lock, p.x, def.h + 0.6 + bob, -p.y, 0.6, 0xffffff);
       if (p.k === s.whim && !s.whimDone && s.phase === Phase.Night) this.fx.bubble(Icon.Star, p.x + (p.guest >= 0 ? 0.75 : 0), def.h + (this.crabs.shells.has(i) ? 0.9 : 0.62) + bob, -p.y, 0.62, 0xffd23e);
     });
-    for (const c of s.crabs) if (c.signal > 0) this.fx.bubble(Icon.Call, this.crabs.at[c.slot]!.x, this.crabs.at[c.slot]!.y + 0.8, this.crabs.at[c.slot]!.z, 0.8, 0xffffff);
+    for (const c of s.crabs) if (c.signal > 0) this.fx.bubble(Icon.Call, this.crabs.at[c.slot]!.x, this.crabs.at[c.slot]!.y + 0.8, this.crabs.at[c.slot]!.z, 1.3, 0xffffff);
   }
 
   /** Vie continue : traînées, notes, étincelles d'essorage, pas dans les flaques. */

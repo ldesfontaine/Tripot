@@ -690,6 +690,11 @@ export class BernardsClient {
     return (now - this.floor) / TICK_MS;
   }
 
+  /** Tick du dernier instantané reçu. */
+  get lastTick(): number {
+    return this.latest?.tick ?? 0;
+  }
+
   get pendingCount(): number {
     return this.pending.length;
   }

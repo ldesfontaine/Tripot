@@ -141,12 +141,17 @@ export class Crabs {
         mem.sy = vy;
         const loose = 0.012 / (0.6 + def.size * 0.2);
         const kick = (a: number) => Math.max(-60, Math.min(60, a)) * loose;
-        mem.vx += (-mem.px * 130 - mem.vx * 9 - kick(ax) * 40) * dt;
-        mem.vz += (-mem.pz * 130 - mem.vz * 9 - kick(ay) * 40) * dt;
-        mem.px = Math.max(-0.5, Math.min(0.5, mem.px + mem.vx * dt));
-        mem.pz = Math.max(-0.5, Math.min(0.5, mem.pz + mem.vz * dt));
-        mem.sinkV += ((lift - mem.sink) * 420 - mem.sinkV * (hiding ? 26 : 20)) * dt;
-        mem.sink = Math.max(0, mem.sink + mem.sinkV * dt);
+        // Petits pas : à dix images par seconde, un ressort raide calculé d'un coup s'envole.
+        const steps = Math.max(1, Math.ceil(dt / 0.008));
+        const h = dt / steps;
+        for (let i = 0; i < steps; i++) {
+          mem.vx += (-mem.px * 130 - mem.vx * 9 - kick(ax) * 40) * h;
+          mem.vz += (-mem.pz * 130 - mem.vz * 9 - kick(ay) * 40) * h;
+          mem.px = Math.max(-0.5, Math.min(0.5, mem.px + mem.vx * h));
+          mem.pz = Math.max(-0.5, Math.min(0.5, mem.pz + mem.vz * h));
+          mem.sinkV += ((lift - mem.sink) * 420 - mem.sinkV * (hiding ? 26 : 20)) * h;
+          mem.sink = Math.max(0, Math.min(1.2, mem.sink + mem.sinkV * h));
+        }
         const bob = still ? 0 : Math.abs(Math.sin(mem.gait * 1.5)) * 0.035 * (1 + def.size * 0.2);
         const sway = still ? 0 : Math.sin(mem.gait * 1.5) * 0.055;
         const spin = c.boostK === 2 && c.boost > 0 ? t * 26 : 0;

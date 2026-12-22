@@ -4,6 +4,7 @@ import {
   CrabSt,
   DAWN_TICKS,
   FAMILIES,
+  HUMAN_NAMES,
   Hs,
   Key,
   MUES,
@@ -11,6 +12,7 @@ import {
   POWERS,
   PROPS,
   Phase,
+  PropSt,
   Robot,
   Rng,
   TICK_MS,
@@ -82,6 +84,7 @@ export class BernardsScreen implements GameScreen {
   private readonly clock = h("strong");
   private readonly clockText = h("p");
   private readonly whim = h("div", { class: "bern-whim" });
+  private readonly whimWay = h("span", { class: "bern-whim-way" }, h("i"), h("span"));
   private readonly crew = h("ul", { class: "bern-crew" });
   private readonly tip = h("p", { class: "bern-tip", attrs: { role: "status", hidden: true } });
   private readonly acts = h("div", { class: "bern-acts" });
@@ -89,6 +92,8 @@ export class BernardsScreen implements GameScreen {
   private readonly moult = h("div", { class: "bern-moult", attrs: { hidden: true } });
   private readonly endBox = h("div", { class: "podium", attrs: { hidden: true } });
   private readonly gains = Array.from({ length: 5 }, () => h("div", { class: "bern-gain" }));
+  /** Ceux qui me regardent sans que je les voie : signalés au bord de l'écran. */
+  private readonly eyes = Array.from({ length: 4 }, () => h("div", { class: "bern-eye", attrs: { hidden: true } }));
   private readonly tags = new Map<number, HTMLElement>();
   private readonly hud: HTMLElement;
 
@@ -140,6 +145,7 @@ export class BernardsScreen implements GameScreen {
       this.tip,
       this.acts,
       this.way,
+      ...this.eyes,
       ...this.gains,
     );
     this.el = h("section", { class: "bern" }, this.host, h("div", { class: "bern-shade" }), this.alarm, this.hud, this.moult, this.endBox);
@@ -374,12 +380,12 @@ export class BernardsScreen implements GameScreen {
     }
     hear(e, near);
     const mine = e.n === this.slot;
-    if (e.e === "caught" && mine) this.tell("pris", "Et hop, au canal.", 2400);
+    if (e.e === "caught" && mine) this.tell("pris", `${HUMAN_NAMES[s.humans[e.h]?.k ?? 0]} t'a attrapé. Au canal !`, 5200, "hot");
     else if (e.e === "miss" && mine) this.tell("rate", "Raté.", 1100);
     else if (e.e === "slippery" && mine) this.tell("savon", "Ça glisse !", 1500);
     else if (e.e === "grow") {
       say.grow();
-      this.tell("grandir", "Vous grandissez ! Tout le monde porte plus gros.", 3200);
+      this.tell("grandir", `Vous grandissez ! ${["", "", "Une télé", "Un frigo", "Un piano", "Une voiture"][s.level] ?? "Tout"} ne vous fait plus peur.`, 4200);
     } else if (e.e === "patrol") this.tell("patrouille", "Trop de bruit : un vigile de plus.", 2600);
     else if (e.e === "dawn") say.dawn();
   }
@@ -388,7 +394,7 @@ export class BernardsScreen implements GameScreen {
 
   private growth(s: Scene): string {
     const n = levelAt(s.level + 1, s.crabs.length);
-    return Number.isFinite(n) ? ((k) => `Encore ${k} famille${k > 1 ? "s" : ""} à loger pour grandir.`)(Math.max(1, n - s.total)) : "";
+    return Number.isFinite(n) ? ((k) => `Encore ${k} famille${k > 1 ? "s" : ""} pour grandir.`)(Math.max(1, n - s.total)) : "";
   }
 
   private learn(what: string): void {
@@ -433,7 +439,9 @@ export class BernardsScreen implements GameScreen {
       this.growBar.style.transform = `scaleX(${Number.isFinite(to) ? Math.min(1, (s.total - from) / (to - from)) : 1})`;
       this.growText.textContent = this.growth(s) || "Vous portez tout, voitures comprises.";
     }
-    const left = Math.max(0, Math.ceil((s.phaseEnd - net.serverTick(performance.now())) / 60));
+    // En pause, l'horloge du serveur ne bouge plus : la nôtre non plus.
+    const clock = this.deps.client.state.room?.paused ? net.lastTick : net.serverTick(performance.now());
+    const left = Math.max(0, Math.ceil((s.phaseEnd - clock) / 60));
     const key = `${s.night}|${s.gained}|${s.goal}|${left}|${s.whim}|${s.whimDone}|${s.phase}`;
     if (key !== this.hudKey) {
       this.hudKey = key;
@@ -467,6 +475,8 @@ export class BernardsScreen implements GameScreen {
       say.doubt(Math.floor(now / 100), 1);
     }
 
+    this.watchers(s, me, night);
+    this.whimPointer(s, me, night);
     this.wayHome(s, me, night);
     this.nameTags(s);
     this.actions(s, me, night, reach);
@@ -479,7 +489,7 @@ export class BernardsScreen implements GameScreen {
     if (this.tipUntil && now < this.tipUntil) return;
     const say_ = (key: string, text: string, cls = "") => this.tell(key, text, 0, cls);
     if (s.phase !== Phase.Night) return say_("", "");
-    this.hidFor = me.duck && doubt > 0.05 ? this.hidFor + 1 : 0;
+    this.hidFor = me.duck && (doubt > 0.05 || this.hidFor > 0) ? this.hidFor + 1 : 0;
     if (this.hidFor > 50) this.learn("cacher");
     if (me.st === CrabSt.Carried) return say_("emporte", "On te range. [use] pour sauter.", "warn");
     if (chased && me.shell >= 0 && !this.learned.has("fuir")) {
@@ -487,6 +497,14 @@ export class BernardsScreen implements GameScreen {
       return say_("fuir", "Il t'a reconnu ! Sors de sa vue, ou lâche tout avec [use].", "hot");
     }
     if (doubt > 0.18 && me.shell >= 0 && !me.duck && !this.learned.has("cacher")) return say_("cacher", "On te regarde : rentre ! [duck]", "warn");
+    if (me.duck && me.shell >= 0 && this.hidFor > 0 && this.hidFor < 400 && !this.learned.has("immobile")) {
+      if (this.hidFor > 120) this.learn("immobile");
+      return say_("immobile", "Immobile, tu n'es qu'un objet. Attends qu'il se détourne.", "warn");
+    }
+    if (doubt > 0.1 && me.shell >= 0 && !me.duck && this.learned.has("immobile") && !this.learned.has("doux")) {
+      if (Math.hypot(me.vx, me.vy) < 2.4) this.learn("doux");
+      return say_("doux", "Garde [soft] pour marcher doucement : on te remarque bien moins.", "warn");
+    }
     if (me.shell < 0 && !this.learned.has("objet")) return say_("objet", "Tu n'as plus de coquille. Trouve un objet [move] et installe-toi [use].");
     if (me.shell >= 0 && !this.learned.has("retour")) return say_("retour", "Parfait. Rapporte ça à l'égout, tout le monde a besoin d'un toit.");
     if (me.shell >= 0 && me.cd === 0 && !this.learned.has("pouvoir") && this.learned.has("retour")) return say_("pouvoir", `Chaque objet a son pouvoir. ${PROPS[s.props[me.shell]!.k]!.name} : ${POWERS[PROPS[s.props[me.shell]!.k]!.power].name.toLowerCase()} [power].`);
@@ -499,7 +517,8 @@ export class BernardsScreen implements GameScreen {
     const def = me.shell >= 0 ? PROPS[s.props[me.shell]!.k]! : null;
     const near = reach.i >= 0 ? PROPS[s.props[reach.i]!.k]! : null;
     const use = def ? "sortir" : near ? (reach.big ? `trop lourd : ${near.the}` : `s'installer dans ${near.the}`) : "s'installer";
-    const heavy = near && !reach.big && near.size > capacity(me, s.level, 0) ? ", lourd" : "";
+    const worth = near ? FAMILIES[near.size]! * (s.props[reach.i]!.k === s.whim && !s.whimDone ? 3 : 1) : 0;
+    const heavy = near ? ` (${worth} famille${worth > 1 ? "s" : ""}${!reach.big && near.size > capacity(me, s.level, 0) ? ", lourd" : ""})` : "";
     const power = def ? POWERS[def.power].name.toLowerCase() : "pincer";
     const full = def ? cooldownOf(me, def.power) : 34;
     const cool = me.cd > 0 ? 1 - me.cd / full : 1;
@@ -516,6 +535,41 @@ export class BernardsScreen implements GameScreen {
     }
     const bar = this.acts.querySelector<HTMLElement>(".cool i");
     if (bar) bar.style.transform = `scaleX(${Math.max(0, Math.min(1, cool)).toFixed(3)})`;
+  }
+
+  /** Où est le caprice le plus proche : une petite flèche et une distance, à côté de son portrait. */
+  private whimPointer(s: Scene, me: Scene["crabs"][number] | undefined, night: boolean): void {
+    let best = Infinity;
+    let angle = 0;
+    if (me && night && !s.whimDone)
+      for (const p of s.props) {
+        if (!p || p.k !== s.whim || p.st === PropSt.Home) continue;
+        const d = Math.hypot(p.x - me.x, p.y - me.y);
+        if (d < best) (best = d), (angle = Math.atan2(p.y - me.y, p.x - me.x));
+      }
+    this.whimWay.hidden = !Number.isFinite(best) || best < 2;
+    if (this.whimWay.hidden) return;
+    (this.whimWay.firstElementChild as HTMLElement).style.transform = `rotate(${(-angle).toFixed(2)}rad)`;
+    const text = `${Math.round(best)} m`;
+    if (this.whimWay.lastElementChild!.textContent !== text) this.whimWay.lastElementChild!.textContent = text;
+  }
+
+  private watchers(s: Scene, me: Scene["crabs"][number] | undefined, night: boolean): void {
+    let n = 0;
+    if (me && night)
+      for (const x of s.humans) {
+        const hot = x.st === Hs.Chase || x.st === Hs.Grab;
+        if (n >= this.eyes.length || x.who !== this.slot || (!hot && (x.gauge < 0.15 || x.st >= Hs.Chase)) || Math.hypot(x.x - me.x, x.y - me.y) > 20) continue;
+        const m = this.stage!.project(x.x, 1.6, x.y, 40);
+        if (!m.off) continue;
+        const el = this.eyes[n++]!;
+        el.hidden = false;
+        el.classList.toggle("hot", hot);
+        const mark = hot ? "!" : "?";
+        if (el.textContent !== mark) el.textContent = mark;
+        el.style.transform = `translate(${m.x.toFixed(1)}px, ${m.y.toFixed(1)}px)`;
+      }
+    for (let k = n; k < this.eyes.length; k++) this.eyes[k]!.hidden = true;
   }
 
   /** Flèche vers l'égout quand on porte quelque chose et qu'il est hors de l'écran. */
@@ -568,7 +622,7 @@ export class BernardsScreen implements GameScreen {
     if (!def || this.whim.dataset.key === key) return;
     this.whim.dataset.key = key;
     this.whim.classList.toggle("done", s.whimDone);
-    this.whim.replaceChildren(h("div", {}, "Caprice de Mamie", h("b", {}, def.name), s.whimDone ? "elle est ravie" : "compte triple"));
+    this.whim.replaceChildren(h("div", {}, "Caprice de Mamie", h("b", {}, def.name), s.whimDone ? "elle est ravie" : "compte triple", s.whimDone ? null : this.whimWay));
     const thumb = this.stage?.thumbs[s.whim];
     if (thumb) this.whim.append(copy(thumb));
   }
@@ -661,7 +715,6 @@ export class BernardsScreen implements GameScreen {
         h("h1", {}, title),
         h("div", {}, h("div", { class: "big" }, v.ended.total.toLocaleString("fr-FR")), h("p", {}, `familles relogées, ${won} nuit${won > 1 ? "s" : ""} réussie${won > 1 ? "s" : ""} sur ${v.results.length}. ${record ? "Nouveau record !" : best[bestKey] ? `Record : ${best[bestKey]}.` : ""}`)),
         h("ol", { class: "crew" }, ...[...v.players].sort((a, b) => v.ended!.families[b.slot]! - v.ended!.families[a.slot]!).map((p) => h("li", {}, dot(p.color), h("strong", {}, p.name), h("span", {}, `${v.ended!.families[p.slot]}`), h("span", { class: "why" }, v.ended!.titles[p.slot]!)))),
-        h("div", {}, h("p", {}, `Album : ${this.album.size} objets sur ${PROPS.length}${fresh.size ? `, dont ${fresh.size} nouveaux` : ""}`), h("ul", { class: "album" }, ...PROPS.map((p, k) => h("li", { class: `${this.album!.has(p.id) ? "got" : ""}${fresh.has(p.id) ? " new" : ""}`, attrs: { title: this.album!.has(p.id) ? p.name : "Pas encore trouvé" } }, thumbs[k] ? copy(thumbs[k]!) : h("span", {}, "?"))))),
         this.deps.isHost()
           ? h(
               "div",
@@ -670,6 +723,7 @@ export class BernardsScreen implements GameScreen {
               h("button", { class: solo ? "btn" : "btn primary", attrs: { "data-back": true }, on: { click: () => this.deps.client.act({ t: "room.end" }) } }, "Retour à la salle"),
             )
           : h("p", { class: "muted" }, "L'hôte peut relancer une partie depuis la salle."),
+        h("div", {}, h("p", {}, `Album : ${this.album.size} objets sur ${PROPS.length}${fresh.size ? `, dont ${fresh.size} nouveaux` : ""}`), h("ul", { class: "album" }, ...PROPS.map((p, k) => h("li", { class: `${this.album!.has(p.id) ? "got" : ""}${fresh.has(p.id) ? " new" : ""}`, attrs: { title: this.album!.has(p.id) ? p.name : "Pas encore trouvé" } }, thumbs[k] ? copy(thumbs[k]!) : h("span", {}, "?"))))),
       ),
     );
     this.endBox.hidden = false;
@@ -739,6 +793,8 @@ export class BernardsScreen implements GameScreen {
       if (solo && this.deps.client.state.room?.paused) this.deps.client.act({ t: "room.pause", paused: false });
     });
     this.closeMenu = close;
+    // Le bouton principal prend le focus en bas : on rouvre la fenêtre par le haut.
+    this.el.querySelector(".modal-card")?.scrollTo(0, 0);
   }
 
   // --- Divers ---------------------------------------------------------------------------------------------------------

@@ -245,7 +245,10 @@ export function startNight(w: World, night: number): void {
   w.event = night === 0 ? "calme" : EVENTS[1 + ((w.seed >>> 3) + night * 3 + (night > 1 ? w.rng.int(2) : 0)) % 4]!;
   w.limit = LIMITS[zone]!;
   w.gained = 0;
-  w.goal = Math.round((GOALS[Math.min(3, night)]! * crowdFactor(w.crabs.length) * w.settings.nightSec) / 300);
+  // L'objectif suit l'équipe : une première nuit ratée ne condamne pas la suivante.
+  const last = w.results.at(-1);
+  const form = last ? Math.max(0.5, Math.min(1.1, 0.4 + (0.6 * last.gained) / Math.max(1, last.goal))) : 1;
+  w.goal = Math.max(3, Math.round((GOALS[Math.min(3, night)]! * crowdFactor(w.crabs.length) * w.settings.nightSec * form) / 300));
   w.alarm = 0;
   w.patrolAt = 0;
   w.patches = [];

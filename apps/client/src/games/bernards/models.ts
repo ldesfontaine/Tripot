@@ -120,7 +120,7 @@ const BUILD: Record<string, () => THREE.BufferGeometry[]> = {
     part(box(0.02, 0.14, 0.4, 0.01), C.white, [0.335, 0.25, 0]),
   ],
   cone: () => [
-    part(box(0.72, 0.06, 0.72, 0.02), C.dark, [0, 0.03, 0]),
+    part(box(0.72, 0.07, 0.72, 0.02), 0xd95f22, [0, 0.035, 0]),
     part(rod(0.25, 0.8, 20, 0.05), C.orange, [0, 0.45, 0]),
     part(rod(0.205, 0.15, 20, 0.17), C.white, [0, 0.36, 0], undefined, undefined, 0.35),
     part(rod(0.135, 0.12, 20, 0.105), C.white, [0, 0.62, 0], undefined, undefined, 0.35),
