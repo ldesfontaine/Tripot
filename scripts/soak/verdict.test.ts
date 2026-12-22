@@ -30,11 +30,11 @@ describe("relevé d'endurance", () => {
   });
 
   it("dit si la mémoire du serveur plafonne, et sépare le tas du total", () => {
-    const line = (min: number, rss: number, afterGc: number | null): ServerSample => ({ min, rss, heap: 20, heapTotal: 40, external: 3, afterGc, majors: Math.floor(min / 10) });
+    const line = (min: number, rss: number, afterGc: number | null): ServerSample => ({ min, rss, own: rss - 50, mapped: 50, heap: 20, heapTotal: 40, external: 3, afterGc, majors: Math.floor(min / 10) });
     const run6h = (rss: (h: number) => number, heap: (h: number) => number | null) => serverVerdict(Array.from({ length: 360 }, (_, k) => line(k + 1, rss((k + 1) / 60), heap((k + 1) / 60))));
     // Mise en route qui s'éteint : + 30 Mo la première heure, puis presque plus rien.
     const settled = run6h((h) => 80 + 35 * (1 - Math.exp(-h)), (h) => 12 + 2 * (1 - Math.exp(-h)));
-    expect(settled).toMatch(/Mémoire totale : plafonne[^]*Tas après nettoyage : plafonne/);
+    expect(settled).toMatch(/Mémoire totale : plafonne[^]*propre au serveur : plafonne[^]*Tas après nettoyage : plafonne/);
     expect(settled).toMatch(/\| 0 à 30 min \|[^]*\| 330 à 360 min \|/);
     // Fuite lente mais constante, dans le tas ou seulement en dehors.
     expect(run6h((h) => 100 + 2 * h, (h) => 12 + 2 * h)).toMatch(/totale : MONTE ENCORE \(\+2,00[^]*nettoyage : MONTE ENCORE/);

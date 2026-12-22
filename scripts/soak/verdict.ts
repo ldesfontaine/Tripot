@@ -69,7 +69,10 @@ export function verdict(samples: Sample[]): { ok: boolean; text: string } {
 /** Une ligne de la sonde du serveur (probe.cjs). `afterGc` : tas après le dernier nettoyage complet. */
 export interface ServerSample {
   min: number;
+  /** Total vu du système : `own`, demandé par le serveur, plus `mapped`, pages du programme lues sur le disque. */
   rss: number;
+  own: number;
+  mapped: number;
   heap: number;
   heapTotal: number;
   external: number;
@@ -78,7 +81,7 @@ export interface ServerSample {
 }
 
 /** Hausse par heure en dessous de laquelle on parle de plafond (Mo). */
-const FLAT = { rss: 1, afterGc: 0.5 };
+const FLAT = { rss: 1, own: 1, afterGc: 0.5 };
 /** En dessous, la mise en route pèse trop : on ne conclut pas. */
 const SERVER_HOURS = 2;
 
@@ -91,7 +94,7 @@ export function serverVerdict(list: ServerSample[]): string {
   const n = (v: number | null, d = 1) => (v === null ? "" : v.toLocaleString("fr-FR", { minimumFractionDigits: d, maximumFractionDigits: d }));
   const last = list.at(-1)!.min;
   const between = (a: number, b: number) => list.filter((s) => s.min > a && s.min <= b);
-  const mid = (l: ServerSample[], k: "rss" | "afterGc" | "external") => {
+  const mid = (l: ServerSample[], k: "rss" | "own" | "mapped" | "afterGc") => {
     const v = l.map((s) => s[k]).filter((x): x is number => x !== null);
     return v.length ? median(v) : null;
   };
@@ -99,16 +102,16 @@ export function serverVerdict(list: ServerSample[]): string {
   const rows: string[] = [];
   for (let t = 0; t < last; t += step) {
     const l = between(t, t + step);
-    if (l.length) rows.push(`| ${t} à ${Math.min(t + step, Math.ceil(last))} min | ${n(mid(l, "rss"))} | ${n(Math.max(...l.map((s) => s.rss)))} | ${n(mid(l, "afterGc"))} | ${n(mid(l, "external"))} | ${l.at(-1)!.majors - (list.filter((s) => s.min <= t).at(-1)?.majors ?? 0)} |`);
+    if (l.length) rows.push(`| ${t} à ${Math.min(t + step, Math.ceil(last))} min | ${n(mid(l, "rss"))} | ${n(Math.max(...l.map((s) => s.rss)))} | ${n(mid(l, "own"))} | ${n(mid(l, "mapped"))} | ${n(mid(l, "afterGc"))} | ${l.at(-1)!.majors - (list.filter((s) => s.min <= t).at(-1)?.majors ?? 0)} |`);
   }
-  const drift = (k: "rss" | "afterGc"): string => {
+  const drift = (k: keyof typeof FLAT): string => {
     const [a, b] = [mid(between(last * 0.5, last * 0.75), k), mid(between(last * 0.75, last), k)];
     if (last < SERVER_HOURS * 60) return "trop tôt pour conclure";
     if (a === null || b === null) return "pas assez de nettoyages pour conclure";
     const perHour = (b - a) / ((last * 0.25) / 60);
     return `${perHour <= FLAT[k] ? "plafonne" : "MONTE ENCORE"} (${perHour > 0 ? "+" : ""}${n(perHour, 2)} Mo par heure entre le troisième quart et le dernier)`;
   };
-  return `## Mémoire du serveur\n\n- Mémoire totale : ${drift("rss")}.\n- Tas après nettoyage : ${drift("afterGc")}.\n\n| Moment | Totale, médiane (Mo) | Totale, pointe | Tas après nettoyage | Hors tas | Nettoyages complets |\n|---|---:|---:|---:|---:|---:|\n${rows.join("\n")}\n`;
+  return `## Mémoire du serveur\n\n- Mémoire totale : ${drift("rss")}.\n- Mémoire propre au serveur : ${drift("own")}.\n- Tas après nettoyage : ${drift("afterGc")}.\n\n| Moment | Totale, médiane (Mo) | Totale, pointe | Dont propre au serveur | Dont programme sur disque | Tas après nettoyage | Nettoyages complets |\n|---|---:|---:|---:|---:|---:|---:|\n${rows.join("\n")}\n`;
 }
 
 export interface Run {
