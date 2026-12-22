@@ -14,6 +14,7 @@ import { buildCasinoDetails, type MapDetails } from "./details-casino.js";
 import { buildRueDetails } from "./details-rue.js";
 import { Doors } from "./doors.js";
 import { Gear, PRIZE } from "./gear.js";
+import { Lamps } from "./lamps.js";
 import { Light, bakeSome, buildPlace, type Place } from "./place.js";
 
 /*
@@ -71,6 +72,7 @@ export class Stage {
   private space: Space | null = null;
   private readonly spots = new Spots();
   private gear: Gear | null = null;
+  private lamps: Lamps | null = null;
   /** Habillage du lieu, et l'état des lampes qu'il montre. */
   private dressing: MapDetails | null = null;
   private lampsShown = new Int8Array(0);
@@ -132,6 +134,7 @@ export class Stage {
     this.objects?.dispose();
     this.people?.dispose();
     if (this.gear) this.scene.remove(this.gear.group), this.gear.dispose();
+    if (this.lamps) this.scene.remove(this.lamps.group), this.lamps.dispose();
     if (this.dressing) this.scene.remove(this.dressing.group), this.dressing.dispose();
     for (const o of [this.place?.group, this.objects?.group, this.people?.group, ...this.loots.flatMap((l) => [l.full, l.empty])]) if (o) this.scene.remove(o);
     this.people = null;
@@ -144,7 +147,8 @@ export class Stage {
     this.objects = new Objects(light);
     this.place = buildPlace(def, space, light, this.objects.material);
     this.gear = new Gear(def, space, this.objects.material);
-    this.scene.add(this.place.group, this.objects.group, this.gear.group);
+    this.lamps = new Lamps(def, space, this.objects.material);
+    this.scene.add(this.place.group, this.objects.group, this.gear.group, this.lamps.group);
     this.details = buildDetails(def.id, light);
     this.details.setLow(this.quality === LOWEST);
     this.place.group.add(this.details.group);
@@ -382,6 +386,7 @@ export class Stage {
     const kept = s.prize.st === Prize.Home;
     for (const l of this.loots) (l.full.visible = kept), (l.empty.visible = !kept);
     this.gear?.frame(s, this.dist < 0.6 && !this.above ? me.slot : -1, this.time);
+    this.lamps?.frame(s);
     this.details?.setLamps(s.light.lamps, !s.cut);
     this.trail(s, sec);
     this.doors.frame(s.phase <= Phase.Play ? s.exit : -1, CALM.matches ? 0 : this.time);
@@ -657,6 +662,7 @@ export class Stage {
     this.fx.dispose();
     this.spots.dispose();
     this.gear?.dispose();
+    this.lamps?.dispose();
     this.dressing?.dispose();
     this.doors.dispose();
     this.scene.traverse((o) => o instanceof THREE.Mesh && o.geometry.dispose());

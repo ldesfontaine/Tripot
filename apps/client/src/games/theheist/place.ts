@@ -448,12 +448,14 @@ export function buildPlace(def: MapDef, space: Space, light: Light, furniture: T
   };
 }
 
-/** Une source visible sous chaque lampe : la lumière vient toujours de quelque part. */
+/** Une source visible sous chaque lampe incassable : la lumière vient toujours de quelque part. */
 function fixtures(def: MapDef, space: Space, into: (x: number, y: number) => Bag): void {
   const hung = (b: Bag, x: number, y: number, z: number, top: number, metal: Skin): void => {
     if (top - z > 0.12) b.box(x - 0.015, y - 0.015, x + 0.015, y + 0.015, z, top, metal);
   };
   for (const [lamp, l] of def.lamps.entries()) {
+    // Celles qu'on peut casser sont des modèles : lamps.ts.
+    if (!l.solid) continue;
     const glow: Skin = { color: l.color, pat: Pat.Glow, lamp };
     const b = into(l.x, l.y);
     const up = l.z + space.ray(l.x, l.y, l.z, l.x, l.y, l.z + 6, false);

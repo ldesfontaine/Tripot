@@ -494,7 +494,9 @@ function rowsFor(w: World, slot: number, viewer: Viewer): Row[] {
   out[AT_SELF] = slot >= 0 ? selfRow(me) : zeros(SELF_W);
   out[AT_MORE] = slot >= 0 ? moreRow(me, w) : zeros(MORE_W);
   const lamps = zeros(LAMPS_W);
+  // Deux nombres pour ce qui est allumé, deux pour ce qui est cassé.
   w.light.lamps.forEach((on, i) => on && (lamps[Math.floor(i / 24)]! |= 1 << i % 24));
+  w.broken.forEach((yes, i) => yes && (lamps[2 + Math.floor(i / 24)]! |= 1 << i % 24));
   out[AT_LAMPS] = lamps;
   for (let i = 0; i < MAX_ACTORS; i++) {
     const o = w.actors[i];
@@ -580,6 +582,8 @@ export interface Scene {
   glows: GlowPose[];
   /** L'éclairage du moment, celui des règles : lampes, torches, éclairs. */
   light: { lamps: Uint8Array; torches: Torch[]; flashes: Flash[] };
+  /** Lampes cassées pour la manche. */
+  broken: Uint8Array;
 }
 /** Ce que je suis seul à savoir de moi. */
 export interface Mine {
@@ -864,7 +868,7 @@ export class HeistClient {
     const g = latest.rows[0]!;
     const image = (this.image ??= {
       tick: 0, phase: 0, phaseEnd: 0, round: 0, rounds: 0, map: this.map.def, exit: -1, lives: 0, livesMax: 0, cut: false, cuttable: true, prize: { st: 0, x: 0, y: 0, z: 0, by: -1, back: false }, eventOn: 0, eventEnd: 0, humans: 0,
-      actors: [], things: [], glows: [], light: { lamps: new Uint8Array(0), torches: [], flashes: [] },
+      actors: [], things: [], glows: [], light: { lamps: new Uint8Array(0), torches: [], flashes: [] }, broken: new Uint8Array(0),
     });
     const { actors, things, glows, light, prize } = image;
     actors.length = things.length = glows.length = light.torches.length = light.flashes.length = 0;
@@ -945,8 +949,9 @@ export class HeistClient {
 
     // L'éclairage : mêmes lampes, mêmes torches, mêmes éclairs que les règles.
     const count = this.map.def.lamps.length;
-    if (light.lamps.length !== count) light.lamps = new Uint8Array(count);
-    for (let i = 0; i < count; i++) light.lamps[i] = (b.rows[AT_LAMPS]![Math.floor(i / 24)]! >> i % 24) & 1;
+    if (light.lamps.length !== count) (light.lamps = new Uint8Array(count)), (image.broken = new Uint8Array(count));
+    const bits = b.rows[AT_LAMPS]!;
+    for (let i = 0; i < count; i++) (light.lamps[i] = (bits[Math.floor(i / 24)]! >> i % 24) & 1), (image.broken[i] = (bits[2 + Math.floor(i / 24)]! >> i % 24) & 1);
     for (let i = 0; i < MAX_TORCHES; i++) {
       const ra = a.rows[AT_TORCHES + i]!;
       const rb = b.rows[AT_TORCHES + i]!;

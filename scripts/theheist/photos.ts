@@ -1,5 +1,5 @@
 #!/usr/bin/env tsx
-/* Photos de moments choisis : tsx scripts/theheist/photos.ts [--out=/tmp/th/p] rue:x=24,y=9,yaw=0 … (options : z, pitch, k=poubelle, dessus=1, q=basse, garde=1, w, h, t=ms, ev=1) */
+/* Photos de moments choisis : tsx scripts/theheist/photos.ts [--out=/tmp/th/p] rue:x=24,y=9,yaw=0 … (options : z, pitch, k=poubelle, dessus=1, q=basse, garde=1, w, h, t=ms, ev=1, casse=rayon) */
 import { mkdirSync } from "node:fs";
 import { studio } from "./plateau.ts";
 
@@ -13,14 +13,16 @@ try {
     const o = Object.fromEntries(rest.split(",").filter(Boolean).map((x) => x.split("="))) as Record<string, string>;
     const n = (k: string, d: number) => Number(o[k] ?? d);
     const s = await st.open({ map: map as "rue", play: true, calm: o.vivant !== "1", round: o.garde ? 1 : 0, quality: (o.q as "basse") ?? "haute", width: n("w", 1280), height: n("h", 720) });
-    await s.page.evaluate(([x, y, z, k, ev]) => {
+    await s.page.evaluate(([x, y, z, k, ev, casse]) => {
       const w = (window as any).__world;
       const B = (window as any).__B;
       const b = w.actors[0].body;
       Object.assign(b, { x, y, z, vx: 0, vy: 0, vz: 0, k: k ? B.propIndex(k) : -1 });
       if (b.k >= 0) b.dis = 9e9;
+      // Toutes les lampes autour de lui, cassées.
+      if (casse) w.def.lamps.forEach((l: any, i: number) => !l.solid && Math.hypot(l.x - x, l.y - y) < Number(casse) && ((w.broken[i] = 1), (w.light.lamps[i] = 0)));
       if (ev) (w.eventOn = Number(ev)), (w.eventEnd = w.tick + 900), Number(ev) === 3 && (w.space.extra = B.train());
-    }, [n("x", 10), n("y", 10), n("z", map === "metro" ? 1.1 : 0), o.k ?? "", o.ev ?? ""] as const);
+    }, [n("x", 10), n("y", 10), n("z", map === "metro" ? 1.1 : 0), o.k ?? "", o.ev ?? "", o.casse ?? ""] as const);
     await s.look(n("yaw", 0), n("pitch", -0.12));
     if (o.dessus) await s.page.evaluate(() => ((window as any).__heist.stage().above = true));
     await s.run(n("t", 700));
