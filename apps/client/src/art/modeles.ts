@@ -133,7 +133,7 @@ export async function reviewModels(el: HTMLElement, q: URLSearchParams): Promise
     const s = box.getSize(new THREE.Vector3());
     const size = Math.max(s.y, Math.hypot(s.x, s.z) * 0.92);
     const d = size * 2.75;
-    const views: [number, number, number][] = [[0, 0.12, d], [0.7, 0.35, d], [Math.PI, 0.12, d], [Math.PI + 0.6, 0.95, d], [0.5, 0.6, Number(q.get("loin") ?? 14)]];
+    const views: [number, number, number][] = [[0, 0.12, d], [0.7, 0.35, d], [Math.PI, 0.12, d], [Math.PI + 0.6, 0.95, d], [Number(q.get("cote") ?? 0.5), Number(q.get("penche") ?? 0.6), Number(q.get("loin") ?? 14)]];
     const cw = bw / views.length;
     const x0 = (i % cols) * bw;
     const y0 = Math.floor(i / cols) * ch;
