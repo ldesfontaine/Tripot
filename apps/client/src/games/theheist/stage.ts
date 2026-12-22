@@ -140,7 +140,7 @@ export class Stage {
     this.objects = new Objects(light);
     this.place = buildPlace(def, space, light, this.objects.material);
     this.scene.add(this.place.group, this.objects.group);
-    this.details = buildDetails(def.id, light, this.objects.material);
+    this.details = buildDetails(def.id, light);
     this.details.setLow(this.quality === LOWEST);
     this.place.group.add(this.details.group);
     this.scene.background = new THREE.Color(amb.back);

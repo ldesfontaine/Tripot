@@ -3,6 +3,7 @@ import type { MapId } from "@tripot/shared/theheist";
 import { loadModel } from "../common/models/glb.js";
 import { dressMaterial } from "../common/models/material.js";
 import { CASINO } from "./details-casino.js";
+import { SECTEUR, type Details, type Dessin, type Pose } from "./details-base.js";
 import { METRO } from "./details-metro.js";
 import { RUE } from "./details-rue.js";
 import { pose } from "./objects.js";
@@ -16,67 +17,17 @@ import { placeMaterial, type Light } from "./place.js";
  * Repère des maps : x est, y nord, z haut ; `dir` est la direction que regarde l'avant de la pièce ou de l'image.
  */
 
-/** x, y, z, dir, et l'échelle. */
-export type Pose = readonly [x: number, y: number, z: number, dir: number, scale?: number];
-
-/** Une image de l'atlas, dessinée au chargement : rien à télécharger. `dessine` travaille en pixels, coin haut gauche en 0, 0. */
-export interface Dessin {
-  w: number;
-  h: number;
-  /** `k` : numéro de la vue, pour un écran qui change. */
-  dessine(g: CanvasRenderingContext2D, w: number, h: number, k: number): void;
-  /** Nombre de vues, et durée de chacune (s). */
-  vues?: number;
-  cadence?: number;
-}
-
-export interface Collage {
-  image: string;
-  /** Centre. `dir` : ce que regarde l'image, ou vers où pointe son haut si elle est posée à plat. */
-  x: number;
-  y: number;
-  z: number;
-  dir: number;
-  /** Largeur en mètres ; la hauteur suit les proportions du dessin. */
-  l: number;
-  plat?: boolean;
-  /** Penchée, en radians. */
-  tourne?: number;
-  /** Lumière émise, pour un écran ou un caisson : 0,6 à 1. */
-  lueur?: number;
-}
-
-export interface Mobile {
-  piece: string;
-  at: Pose;
-  /** Axe et pivot, dans le repère de la pièce : x à sa droite, y vers le haut, z vers l'avant. */
-  axe?: readonly [number, number, number];
-  pivot?: readonly [number, number, number];
-  /** Tours continus (rad/s), ou balancement [amplitude, rad/s]. */
-  tourne?: number;
-  balance?: readonly [number, number];
-  phase?: number;
-  /** S'envole quand on approche : déplacement (x, y, z de la map), et distance qui le déclenche. Le balancement sert alors de battement d'ailes. */
-  envol?: readonly [number, number, number, number];
-}
-
-export interface Details {
-  /** Pièces fixes, par nœud du fichier. */
-  pieces: Record<string, readonly Pose[]>;
-  /** Pièces gardées au cran bas : les grandes, celles qui servent de repère. */
-  grandes: ReadonlySet<string>;
-  /** Découpe en travées [est-ouest, nord-sud] : un appel de dessin par case, seulement si on la voit. */
-  coupe: readonly [number, number];
-  dessins: Record<string, Dessin>;
-  collages: readonly Collage[];
-  mobiles: readonly Mobile[];
-  /** Bouches de vapeur : x, y, z, hauteur du panache. */
-  vapeurs: readonly (readonly [number, number, number, number])[];
-}
-
 const LIEUX: Record<MapId, Details> = { rue: RUE, casino: CASINO, metro: METRO };
 /** Fichiers à charger d'avance. */
 export const detailModels = (): string[] => (Object.keys(LIEUX) as MapId[]).filter((id) => Object.keys(LIEUX[id].pieces).length || LIEUX[id].mobiles.length).map((id) => `details_${id}`);
+
+interface Commun {
+  light: Light;
+  /** 0 : tout est immobile. */
+  vie: { value: number };
+  /** Allumé (1) ou éteint (0), par lampe de la map, puis le secteur et la pile. */
+  lampes: { value: Float32Array };
+}
 
 const CALM = matchMedia("(prefers-reduced-motion: reduce)");
 const ATLAS = 2048;
@@ -90,6 +41,7 @@ class Fonte {
   private readonly nor: number[] = [];
   private readonly col: number[] = [];
   private readonly glow: number[] = [];
+  private readonly lampe: number[] = [];
   private readonly index: number[] = [];
   private readonly extra: Record<string, { size: number; data: number[] }> = {};
   get empty(): boolean {
@@ -107,6 +59,7 @@ class Fonte {
       this.nor.push(v.x, v.y, v.z);
       this.col.push(c.getX(i), c.getY(i), c.getZ(i));
       this.glow.push(l.getX(i));
+      this.lampe.push(at[5] ?? SECTEUR);
       if (extra) for (const [k, q] of Object.entries(extra)) (this.extra[k] ??= { size: q.length, data: [] }).data.push(...q);
     }
     const ix = g.index!;
@@ -116,7 +69,7 @@ class Fonte {
     const g = new THREE.BufferGeometry();
     const set = (k: string, d: number[], size: number): unknown => g.setAttribute(k, new THREE.BufferAttribute(new Float32Array(d), size));
     set("position", this.pos, 3), set("normal", this.nor, 3), set("color", this.col, 3), set("glow", this.glow, 1);
-    set("tint", new Array(this.glow.length).fill(0), 1);
+    set("tint", new Array(this.glow.length).fill(0), 1), set("lampe", this.lampe, 1);
     for (const [k, e] of Object.entries(this.extra)) set(k, e.data, e.size);
     g.setIndex(this.pos.length / 3 < 65536 ? new THREE.BufferAttribute(new Uint16Array(this.index), 1) : this.index);
     g.computeBoundingSphere();
@@ -132,6 +85,16 @@ function patch<M extends THREE.Material>(mat: M, key: string, f: (s: THREE.WebGL
   mat.customProgramCacheKey = () => `${old()}:${key}`;
   return mat;
 }
+
+/** Matière commune des détails : celle du lieu, et des lueurs qui suivent leur lampe. */
+const matiere = (c: Commun, key: string, f?: (s: THREE.WebGLProgramParametersWithUniforms) => void): THREE.Material =>
+  patch(dressMaterial(placeMaterial(c.light)), key, (s) => {
+    Object.assign(s.uniforms, { uVie: c.vie, uLampes: c.lampes });
+    s.vertexShader = s.vertexShader
+      .replace("#include <common>", "#include <common>\nattribute float lampe; uniform float uLampes[64]; uniform float uVie; uniform float uTime;")
+      .replace("vLueur = glow;", "vLueur = glow * uLampes[int(lampe + 0.5)];");
+    f?.(s);
+  });
 
 /** Range les dessins sur des étagères, du plus haut au plus bas, et les peint. */
 function atlas(dessins: Record<string, Dessin>): { map: THREE.CanvasTexture; place: Map<string, [u: number, v: number, w: number, h: number]> } {
@@ -171,10 +134,11 @@ function atlas(dessins: Record<string, Dessin>): { map: THREE.CanvasTexture; pla
 }
 
 /** Toutes les images du lieu en un maillage, deux triangles chacune. */
-function collages(d: Details, light: Light, vie: { value: number }): THREE.Mesh | null {
+function collages(d: Details, c: Commun): THREE.Mesh | null {
   if (!d.collages.length) return null;
   const { map, place } = atlas(d.dessins);
-  const [pos, nor, uv, glow, defile]: number[][] = [[], [], [], [], []];
+  const [pos, nor, uv, glow, defile, lampe, col]: number[][] = [[], [], [], [], [], [], []];
+  const tone = new THREE.Color();
   const [a, b, face] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
   for (const k of d.collages) {
     const q = d.dessins[k.image];
@@ -192,17 +156,19 @@ function collages(d: Details, light: Light, vie: { value: number }): THREE.Mesh 
       nor!.push(face.x, face.y, face.z);
       uv!.push(r[0] + r[2] * s, r[1] + r[3] * t);
       glow!.push(k.lueur ?? 0);
+      lampe!.push(k.lampe ?? SECTEUR);
+      tone.setHex(k.teinte ?? 0xffffff);
+      col!.push(tone.r, tone.g, tone.b);
       defile!.push(r[2] + 6 / ATLAS, q.vues ?? 1, q.cadence ?? 1);
     }
   }
   const g = new THREE.BufferGeometry();
   const count = pos!.length / 3;
-  for (const [k, w, size] of [["position", pos!, 3], ["normal", nor!, 3], ["uv", uv!, 2], ["glow", glow!, 1], ["defile", defile!, 3], ["color", new Array(count * 3).fill(1), 3], ["tint", new Array(count).fill(0), 1]] as const) g.setAttribute(k, new THREE.BufferAttribute(new Float32Array(w), size));
+  for (const [k, w, size] of [["position", pos!, 3], ["normal", nor!, 3], ["uv", uv!, 2], ["glow", glow!, 1], ["lampe", lampe!, 1], ["defile", defile!, 3], ["color", col!, 3], ["tint", new Array(count).fill(0), 1]] as const) g.setAttribute(k, new THREE.BufferAttribute(new Float32Array(w), size));
   g.computeBoundingSphere();
-  const mat = patch(dressMaterial(placeMaterial(light)), "images", (s) => {
-    s.uniforms.uVie = vie;
+  const mat = matiere(c, "images", (s) => {
     s.vertexShader = s.vertexShader
-      .replace("#include <common>", "#include <common>\nattribute vec3 defile; uniform float uTime; uniform float uVie;")
+      .replace("#include <common>", "#include <common>\nattribute vec3 defile;")
       .replace("#include <uv_vertex>", "#include <uv_vertex>\nvMapUv.x += defile.x * floor(mod(uTime * uVie / defile.z, defile.y));");
   });
   Object.assign(mat, { map, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
@@ -212,22 +178,21 @@ function collages(d: Details, light: Light, vie: { value: number }): THREE.Mesh 
 }
 
 /** Matière de ce qui bouge : pivot, axe et geste portés par les sommets. */
-const mobileMaterial = (light: Light, vie: { value: number }): THREE.Material =>
-  patch(dressMaterial(placeMaterial(light)), "mobiles", (s) => {
-    s.uniforms.uVie = vie;
+const mobileMaterial = (c: Commun): THREE.Material =>
+  matiere(c, "mobiles", (s) => {
     s.vertexShader = s.vertexShader
       .replace(
         "#include <common>",
         `#include <common>
-        attribute vec3 pivot; attribute vec3 axe; attribute vec4 geste; attribute vec4 envol; uniform float uTime; uniform float uVie;
+        attribute vec3 pivot; attribute vec3 axe; attribute vec4 geste; attribute vec4 envol; attribute vec4 lieu;
         vec3 autour(vec3 p, vec3 k, float a) { return p * cos(a) + cross(k, p) * sin(a) + k * dot(k, p) * (1.0 - cos(a)); }`,
       )
       .replace(
         "#include <beginnormal_vertex>",
         `#include <beginnormal_vertex>
-        float parti = envol.w > 0.0 ? uVie * (1.0 - smoothstep(envol.w * 0.72, envol.w, distance(cameraPosition, pivot))) : 0.0;
+        float parti = envol.w > 0.0 ? uVie * (1.0 - smoothstep(envol.w * 0.72, envol.w, distance(cameraPosition, lieu.xyz))) : 0.0;
         float vole = envol.w > 0.0 ? 4.0 * parti * (1.0 - parti) : 1.0;
-        float angle = (geste.x * uTime + geste.y * sin(uTime * geste.z + geste.w) * vole) * uVie;
+        float angle = lieu.w + (geste.x * uTime + geste.y * sin(uTime * geste.z + geste.w) * vole) * uVie;
         objectNormal = autour(objectNormal, axe, angle);`,
       )
       .replace("#include <begin_vertex>", "#include <begin_vertex>\ntransformed = autour(transformed - pivot, axe, angle) + pivot + envol.xyz * parti + vec3(0.0, 0.5, 0.0) * vole * step(0.001, envol.w);");
@@ -261,18 +226,23 @@ export interface DetailSet {
   group: THREE.Group;
   /** Cran bas : seulement les grandes pièces et les images, immobiles. */
   setLow(low: boolean): void;
+  /** Lampes de la map, 1 allumée (`LightState.lamps`), et courant du secteur : les lueurs des détails suivent. */
+  setLamps(lamps: ArrayLike<number>, mains: boolean): void;
 }
 
 /**
- * Les détails d'un lieu, à ajouter au groupe du lieu : il les libère avec lui. `solide` : matière des modèles du lieu,
- * partagée. Rien n'est bloquant : le fichier arrive quand il arrive.
+ * Les détails d'un lieu, à ajouter au groupe du lieu : il les libère avec lui. Rien n'est bloquant : le fichier arrive
+ * quand il arrive.
  */
-export function buildDetails(id: MapId, light: Light, solide: THREE.Material): DetailSet {
+export function buildDetails(id: MapId, light: Light): DetailSet {
   const d = LIEUX[id];
   const group = new THREE.Group();
   const fins = new THREE.Group();
   group.add(fins);
   const vie = { value: 1 };
+  const lampes = { value: new Float32Array(64).fill(1) };
+  const commun: Commun = { light, vie, lampes };
+  const solide = matiere(commun, "fixes");
   let low = false;
   const apply = (): void => {
     vie.value = low || CALM.matches ? 0 : 1;
@@ -282,7 +252,7 @@ export function buildDetails(id: MapId, light: Light, solide: THREE.Material): D
   const vapeur = vapeurs(d.vapeurs, light);
   if (vapeur) group.add(vapeur);
   apply();
-  const images = collages(d, light, vie);
+  const images = collages(d, commun);
   if (images) group.add(images);
   /** Le lieu a pu être quitté pendant le chargement. */
   const alive = (): boolean => {
@@ -321,10 +291,10 @@ export function buildDetails(id: MapId, light: Light, solide: THREE.Material): D
           const piv = new THREE.Vector3(...(o.pivot ?? [0, 0, 0])).multiplyScalar(o.at[4] ?? 1).applyMatrix4(m);
           const axe = new THREE.Vector3(...(o.axe ?? [0, 0, 1])).transformDirection(m);
           const [ex, ey, ez, ed] = o.envol ?? [0, 0, 0, 0];
-          bouge.add(geo, o.at, { pivot: piv.toArray(), axe: axe.toArray(), geste: [o.tourne ?? 0, o.balance?.[0] ?? 0, o.balance?.[1] ?? 0, o.phase ?? 0], envol: [ex, ez, -ey, ed] });
+          bouge.add(geo, o.at, { pivot: piv.toArray(), axe: axe.toArray(), geste: [o.tourne ?? 0, o.balance?.[0] ?? 0, o.balance?.[1] ?? 0, o.phase ?? 0], envol: [ex, ez, -ey, ed], lieu: [o.at[0], o.at[2], -o.at[1], o.angle ?? 0] });
         }
         if (!bouge.empty) {
-          const mesh = new THREE.Mesh(bouge.build(), mobileMaterial(light, vie));
+          const mesh = new THREE.Mesh(bouge.build(), mobileMaterial(commun));
           mesh.receiveShadow = true;
           mesh.frustumCulled = false;
           group.add(mesh);
@@ -337,6 +307,10 @@ export function buildDetails(id: MapId, light: Light, solide: THREE.Material): D
     setLow(v) {
       low = v;
       apply();
+    },
+    setLamps(lamps, mains) {
+      for (let i = 0; i < Math.min(lamps.length, SECTEUR); i++) lampes.value[i] = lamps[i] ? 1 : 0;
+      lampes.value[SECTEUR] = mains ? 1 : 0;
     },
   };
 }

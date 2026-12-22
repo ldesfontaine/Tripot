@@ -5,6 +5,7 @@ Un modèle = un fichier modeles/<jeu>/<id>.py, trouvé tout seul, qui donne <jeu
   construire(m)   dessine dans un Modele vide ;          ou
   noeuds()        rend {nom: Modele} s'il y a plusieurs nœuds ;   ou   fichier(g) écrit tout lui-même
   TAILLE          (largeur, profondeur, hauteur) en mètres : vérifiée à 2 cm près, posé au sol
+  TAILLE_MAX      (largeur, hauteur) à ne pas dépasser, pour les pièces murales
   TRIANGLES       plafond, vérifié ; {"": 5000, "_bas": 1200} s'il dépend du cran
   HAUTEUR, RAYON  (min, max) et rayon au sol, pour les pièces de plateau
 """
@@ -44,6 +45,8 @@ for p in choix:
             pieces = {p.stem: m}
         for nom, m in pieces.items():
             g.maillage(nom, m.cuire(), os=os)
+            for point, (attache, at, vers) in m.points.items():
+                g.point(point, attache, at, vers)
     octets = g.octets()
     (MODELS / p.parent).mkdir(parents=True, exist_ok=True)
     (MODELS / p).with_suffix(".glb").write_bytes(octets)
@@ -54,8 +57,10 @@ for p in choix:
         faux = []
         if t and (abs(l - t[0]) > 0.02 or abs(d - t[1]) > 0.02 or abs(h - t[2]) > 0.02 or abs(s["bas"]) > 0.01):
             faux.append(f"ÉCART taille {l:.2f} × {d:.2f} × {h:.2f}, bas {s['bas']:.2f}, voulu {t}")
+        if hasattr(mod, "TAILLE_MAX") and (l > mod.TAILLE_MAX[0] + 0.005 or h + s["bas"] > mod.TAILLE_MAX[1] + 0.005):
+            faux.append(f"ÉCART {l:.2f} × {h + s['bas']:.2f}, au plus {mod.TAILLE_MAX}")
         if isinstance(plafond, dict):
-            plafond = plafond["_bas" if nom.endswith("_bas") else ""]
+            plafond = plafond.get(nom) or plafond["_bas" if nom.endswith("_bas") else ""]
         if hasattr(mod, "HAUTEUR") and not (mod.HAUTEUR[0] <= h + s["bas"] <= mod.HAUTEUR[1] and abs(s["bas"]) < 0.01):
             faux.append(f"ÉCART hauteur {h:.3f}, bas {s['bas']:.3f}, voulu {mod.HAUTEUR}")
         if hasattr(mod, "RAYON") and s["rayon"] > mod.RAYON + 0.003:

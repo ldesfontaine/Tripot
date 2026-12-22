@@ -35,7 +35,7 @@ try {
     await s.look(yaw, pitch);
     await s.run(1200, 60);
     await s.photo(`${out}/${nom}.png`);
-    const p = await s.page.evaluate(() => (window as any).tripotPerf?.() ?? {});
+    const p = (await s.page.evaluate(async () => (await (Function("return import('/src/perf.ts')")() as Promise<any>)).readPerf())) as { calls: number; triangles: number; level: string };
     total.calls += p.calls, total.triangles += p.triangles;
     console.log(nom.padEnd(20), p.calls, p.triangles, p.level);
   }
