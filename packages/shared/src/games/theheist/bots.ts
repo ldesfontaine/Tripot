@@ -103,10 +103,12 @@ interface Skill {
   /** Chance d'utiliser un pouvoir quand il sert. */
   wit: number;
 }
-const SKILLS: Record<"ronde" | "normal" | "vif", Skill> = {
+const SKILLS: Record<"ronde" | "normal" | "vif" | "prudent", Skill> = {
   ronde: { react: 48, wobble: 0.09, turn: 0.05, wit: 0 },
   normal: { react: 24, wobble: 0.05, turn: 0.11, wit: 0.5 },
   vif: { react: 11, wobble: 0.012, turn: 0.24, wit: 1 },
+  // Un voleur qui ne cherche qu'à ne pas être vu : pour mesurer ce que les lieux permettent.
+  prudent: { react: 11, wobble: 0.012, turn: 0.24, wit: 1 },
 };
 export type Role = keyof typeof SKILLS;
 
@@ -157,11 +159,11 @@ export class Brain {
   }
 
   think(w: World, a: Actor): Input {
-    if (this.started !== w.round) (this.started = w.round), this.seen.clear(), (this.post = this.flee = this.hint = null), (this.yaw = a.body.face), (this.chase = this.patience = 0), (this.until = 0), this.walker.reset();
+    if (this.started !== w.round) (this.started = w.round), this.seen.clear(), (this.post = this.flee = this.hint = null), (this.yaw = a.body.face), (this.chase = this.patience = this.waited = 0), (this.tastes = []), (this.until = 0), this.walker.reset();
     const b = a.body;
     if (b.st === St.Down || b.st === St.Stun) return this.press(0, b.face);
     this.watch(w, a);
-    const i = this.role === "ronde" ? this.round(w, a) : a.team === Team.Guard ? this.guard(w, a) : this.thief(w, a);
+    const i = this.role === "ronde" ? this.round(w, a) : this.role === "prudent" && a.team === Team.Thief ? this.sneak(w, a) : a.team === Team.Guard ? this.guard(w, a) : this.thief(w, a);
     // Une touche brève n'agit qu'à l'appui : le robot relâche un tick sur deux.
     const pulses = Key.Alt | Key.Jump | Key.Drop | (b.st === St.Search ? 0 : Key.Use);
     const out = { ...i, b: i.b & ~(this.was & pulses) };
@@ -400,6 +402,67 @@ export class Brain {
     if (flat(b, to) < 0.9 && Math.abs(b.z - to.z) < 1) return this.press(Key.Use, b.face);
     // Doucement quand on approche : les pas s'entendent.
     return this.head(w, a, to, flat(b, to) < 9 && !this.rng.chance(0.3) ? Key.Walk : 0, danger) ?? this.press(0, b.face);
+  }
+
+  // --- Voleur prudent --------------------------------------------------------------------------------------------
+
+  /** Détours propres à ce robot : tous ne prennent pas le même chemin. */
+  private tastes: P3[] = [];
+  private waited = 0;
+  /** Ce vigile verrait-il quelqu'un à cet endroit : tourné vers lui, en vue directe, assez près pour l'éclairer. */
+  private faced(w: World, s: Sight, face: number, q: P3, reach = 12.5): boolean {
+    const d = flat(s, q);
+    if (d > reach || (d > 2.4 && Math.cos(wrap(dirTo(s, q) - face)) < 0.35)) return false;
+    return w.space.sees(s.x, s.y, s.z + 1.55, q.x, q.y, q.z + 1);
+  }
+
+  private sneak(w: World, a: Actor): Input {
+    const b = a.body;
+    if (!this.tastes.length) this.tastes = Array.from({ length: 5 }, () => w.nav.nodes[this.rng.pick(w.nav.open)]!);
+    if (b.st === St.Search) return this.press(Key.Use, b.face);
+    const goal = a.bag ? w.def.exits[w.exit]! : before(w.def.target);
+    if (!a.bag && flat(b, goal) < 0.9 && Math.abs(b.z - goal.z) < 1) return this.press(Key.Use, b.face);
+    const guards = [...this.seen].filter(([, s]) => w.tick - s.tick < 260).map(([slot, s]) => ({ s, face: w.actors[slot]!.body.face, now: w.tick - s.tick < 8 }));
+    const danger = (n: number): number => {
+      const q = w.nav.nodes[n]!;
+      let c = litNode(w, n) > LIT ? 2.4 : 0;
+      for (const t of this.tastes) if (flat(t, q) < 7 && Math.abs(t.z - q.z) < 2) c += 1.1;
+      for (const g of guards) c += this.faced(w, g.s, g.face, q) ? 7 : flat(g.s, q) < 4 ? 2.5 : 0;
+      return c;
+    };
+    // Un vigile regarde par ici : on attend à couvert, on s'écarte si l'on est à découvert.
+    const near = guards.filter((g) => g.now && flat(g.s, b) < 14);
+    if (near.some((g) => this.faced(w, g.s, g.face, b))) {
+      if (!this.flee || w.tick > this.until || flat(b, this.flee) < 0.6) {
+        this.flee = this.cover(w, b, near);
+        this.until = w.tick + 70;
+        this.walker.reset();
+      }
+      const i = this.head(w, a, this.flee, 0, danger);
+      if (i) return i;
+    }
+    const i = this.head(w, a, goal, 0, danger);
+    if (!i) return this.press(0, b.face);
+    const dir = (i.dir / 256) * 2 * Math.PI;
+    const ahead = { x: b.x + Math.cos(dir) * 1.6, y: b.y + Math.sin(dir) * 1.6, z: b.z };
+    if (this.waited < 420 && near.some((g) => this.faced(w, g.s, g.face, ahead))) return this.waited++, this.press(0, b.face);
+    this.waited = Math.max(0, this.waited - 1);
+    return { ...i, b: i.b | (guards.some((g) => flat(g.s, b) < 11) ? Key.Walk : 0) };
+  }
+  /** L'endroit le plus proche que ces vigiles ne voient pas. */
+  private cover(w: World, b: P3, guards: { s: Sight; face: number }[]): P3 {
+    let best: P3 = b;
+    let score = Infinity;
+    for (let k = 0; k < 40; k++) {
+      const t = this.rng.range(0, 2 * Math.PI);
+      const d = this.rng.range(1, 6);
+      const n = w.nav.at(b.x + Math.cos(t) * d, b.y + Math.sin(t) * d, b.z);
+      const q = n >= 0 ? w.nav.nodes[n]! : null;
+      if (!q || guards.some((g) => this.faced(w, g.s, g.face, q)) || flat(q, b) >= score) continue;
+      best = q;
+      score = flat(q, b);
+    }
+    return best;
   }
 
   /** Contourne pour frapper dans le dos, puis frappe. */
