@@ -132,6 +132,10 @@ export function hear(e: GameEvent, near: number): void {
     case "crush":
       for (let i = 0; i < 6; i++) noise(0.05, 0.22 * g, i * 0.045, 700 + at() * 1800);
       break;
+    case "missing":
+      voice(230, 1.4, 0.22);
+      voice(230, 1.7, 0.3, 0.32);
+      break;
     case "shrug":
       voice(210, 0.8, 0.16);
       break;

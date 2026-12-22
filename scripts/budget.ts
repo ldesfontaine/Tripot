@@ -3,7 +3,7 @@
  * Budget par image de chaque jeu, mesuré en pleine action sur la build de production, qualité haute.
  * Les pixels ne sont pas calculés (pas de carte graphique ici) : on mesure ce que le code coûte au
  * processeur et ce qu'il envoie à la carte. Le script échoue si un budget est dépassé.
- * Usage : pnpm build && pnpm budget
+ * Usage : pnpm build && pnpm budget [jeu]
  */
 import type { Page } from "playwright-core";
 import { GAME_TITLES, type JourDePaie, type MonoFlop } from "../packages/shared/src/index.ts";
@@ -19,6 +19,7 @@ const BUDGET = {
   monoflop: { cpu: 6, calls: 300, triangles: 850_000 },
   "jour-de-paie": { cpu: 5, calls: 260, triangles: 300_000 },
   thestick: { cpu: 4, calls: 40, triangles: 20_000 },
+  bernards: { cpu: 6, calls: 260, triangles: 600_000 },
 } as const;
 const names = ["Ana", "Bob", "Cleo", "Dan"];
 const read = (p: Page) => p.evaluate(() => (window as unknown as { tripotPerf(): Perf }).tripotPerf());
@@ -71,10 +72,30 @@ async function stick(): Promise<Perf> {
   return out;
 }
 
+async function bernards(): Promise<Perf> {
+  let out!: Perf;
+  const code = await withTripot("budget", async ({ join, hostLink }) => {
+    const page = await join("Ana", hostLink, { query: "debug", viewport: VIEW, before: async (p) => { await installBlinds(p); await p.addInitScript(() => localStorage.setItem("tripot.qualite", "haute")); } });
+    const link = await createRoom(page, "bernards");
+    const bots = await Promise.all(["Bob", "Cleo", "Dan", "Eve", "Fred"].map((n) => BotClient.join(link, n)));
+    await start(page);
+    await page.waitForFunction(() => !!(window as unknown as { __bernards?: { local(): unknown } }).__bernards?.local(), null, { timeout: 60_000 });
+    await blind(page, true);
+    await page.evaluate(() => (window as unknown as { __bernards: { autopilot(on: boolean): void } }).__bernards.autopilot(true));
+    out = await sample(page, () => page.waitForTimeout(2000));
+    for (const b of bots) b.close();
+  });
+  if (code) throw new Error("échec : Les Bernards");
+  return out;
+}
+
+const only = process.argv[2];
+const wanted = (g: keyof typeof BUDGET) => !only || only === g;
 const rows: [keyof typeof BUDGET, Perf][] = [
-  ["monoflop", await board("monoflop", (d) => writeScene<MonoFlop.MState>(d, { game: "monoflop", names, seed: 7, settings: { idleSec: 0 }, step: monoflopStep, until: (s) => s.round >= 22 && s.players[s.turn]!.name === "Ana" && s.stage.k === "roll" }))],
-  ["jour-de-paie", await board("jour-de-paie", (d) => writeScene<JourDePaie.JState>(d, { game: "jour-de-paie", names, seed: 7, settings: { idleSec: 0 }, step: jourDePaieStep, until: (s) => s.month >= 2 && s.players[s.turn]!.name === "Ana" && s.stage.k === "roll" }))],
-  ["thestick", await stick()],
+  ...(wanted("monoflop") ? [["monoflop", await board("monoflop", (d) => writeScene<MonoFlop.MState>(d, { game: "monoflop", names, seed: 7, settings: { idleSec: 0 }, step: monoflopStep, until: (s) => s.round >= 22 && s.players[s.turn]!.name === "Ana" && s.stage.k === "roll" }))] as [keyof typeof BUDGET, Perf]] : []),
+  ...(wanted("jour-de-paie") ? [["jour-de-paie", await board("jour-de-paie", (d) => writeScene<JourDePaie.JState>(d, { game: "jour-de-paie", names, seed: 7, settings: { idleSec: 0 }, step: jourDePaieStep, until: (s) => s.month >= 2 && s.players[s.turn]!.name === "Ana" && s.stage.k === "roll" }))] as [keyof typeof BUDGET, Perf]] : []),
+  ...(wanted("thestick") ? [["thestick", await stick()] as [keyof typeof BUDGET, Perf]] : []),
+  ...(wanted("bernards") ? [["bernards", await bernards()] as [keyof typeof BUDGET, Perf]] : []),
 ];
 let ok = true;
 const n = (v: number, d = 0) => v.toLocaleString("fr-FR", { minimumFractionDigits: d, maximumFractionDigits: d });

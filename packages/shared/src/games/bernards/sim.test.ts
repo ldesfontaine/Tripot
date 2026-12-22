@@ -24,7 +24,8 @@ function empty(players = 1): World {
   return w;
 }
 function put(w: World, id: string, x: number, y: number): number {
-  const n = w.props.findIndex((p) => p.st === PropSt.Home);
+  const home = w.props.findIndex((p) => p.st === PropSt.Home);
+  const n = home < 0 ? 0 : home;
   Object.assign(w.props[n]!, { k: propIndex(id), x, y, st: PropSt.Rest, on: 0, guest: -1, cool: 0 });
   w.homes[n] = { x, y };
   return n;
@@ -377,6 +378,12 @@ describe("la partie", () => {
     expect(w.phase).toBe(Phase.Moult);
     expect(w.crabs[1]!.away).toBe(true);
     expect(w.offers[0]).toHaveLength(3);
+    // Entre deux nuits, on ne rapporte plus rien.
+    const before = w.total;
+    put(w, "casserole", w.crabs[0]!.x, w.crabs[0]!.y);
+    alone(3, press(Key.Use));
+    alone(3);
+    expect([w.crabs[0]!.shell, w.total]).toEqual([-1, before]);
     alone(2, { ...still, choice: 2 });
     expect(w.crabs[0]!.mues).toBe(1 << w.offers[0]![1]!);
     alone(170);

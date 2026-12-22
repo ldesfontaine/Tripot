@@ -1,10 +1,11 @@
 # Tripot
 
-Plateforme privée de jeux multijoueur, sur invitation, **sur PC uniquement**. Trois jeux :
+Plateforme privée de jeux multijoueur, sur invitation, **sur PC uniquement**. Quatre jeux :
 
 - **MonoFlop** : le tour du Caillou, terrain par terrain. Plateau 3D, 2 à 6 joueurs.
 - **Jour de paie** : un mois de courrier, d'affaires et de tuiles sur la table de la cuisine. 2 à 6 joueurs.
 - **TheStick** : baston de bonshommes bâtons en temps réel. 2 à 4 joueurs.
+- **Les Bernards** : des bernard-l'ermite cambriolent une ville de nuit, cachés dans ce qu'ils volent. Coopératif, 1 à 6 joueurs.
 
 Images et films : [`docs/showcase/`](docs/showcase/README.md).
 
@@ -34,7 +35,7 @@ pnpm invite revoke <id>       # coupe aussitôt ses sessions
 ```sh
 pnpm dev                      # serveur et Vite (http://127.0.0.1:5173)
 pnpm typecheck && pnpm test
-pnpm e2e; pnpm e2e:jdp; pnpm e2e:thestick    # parties complètes dans Chromium, après pnpm build
+pnpm e2e; pnpm e2e:jdp; pnpm e2e:thestick; pnpm e2e:bernards    # parcours dans Chromium, après pnpm build
 pnpm soak                     # endurance : trois heures de jeu accélérées
 pnpm soak:server              # endurance du serveur, dans Docker et sous limite mémoire
 pnpm balance; pnpm balance:jdp               # équilibrage mesuré

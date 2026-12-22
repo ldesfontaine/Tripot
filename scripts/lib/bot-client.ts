@@ -1,9 +1,9 @@
 /*
  * Joueur sans navigateur : un vrai client WebSocket qui passe par le même protocole que la page.
- * Il rejoint une salle, se dit prêt, joue les trois jeux avec les robots, et revient à la salle.
+ * Il rejoint une salle, se dit prêt, joue à tous les jeux avec les robots, et revient à la salle.
  */
 import { WebSocket } from "ws";
-import { BrClient, Btn, PROTOCOL_VERSION, TICK_MS, sameMatch, type ActionInput, type JView, type MView, type RoomView, type ServerMessage, type StickView } from "../../packages/shared/src/index.ts";
+import { Bernards, BrClient, Btn, PROTOCOL_VERSION, TICK_MS, sameMatch, type ActionInput, type JView, type MView, type RoomView, type ServerMessage, type StickView } from "../../packages/shared/src/index.ts";
 import { jourDePaieMove, monoflopMove } from "./robots.ts";
 
 const rng = (n: number) => Math.floor(Math.random() * n);
@@ -19,6 +19,7 @@ export class BotClient {
   private game: unknown = null;
   private stick: BrClient | null = null;
   private stickTimer: NodeJS.Timeout | null = null;
+  private bernards: Bernards.BernardsClient | null = null;
   /** Réflexion en cours avant un coup (un seul à la fois). */
   private thinking: NodeJS.Timeout | null = null;
   private readonly acks = new Map<number, (refusal: string | null) => void>();
@@ -39,7 +40,7 @@ export class BotClient {
     bot.ws.binaryType = "arraybuffer";
     bot.ws.on("open", () => bot.raw({ t: "hello", v: PROTOCOL_VERSION, [kind]: token, name, ...(resume ? { resume } : {}) }));
     bot.ws.on("message", (data, binary) => {
-      if (binary) bot.stick?.onSnapshot(new Uint8Array(data as ArrayBuffer), performance.now());
+      if (binary) (bot.stick ?? bot.bernards)?.onSnapshot(new Uint8Array(data as ArrayBuffer), performance.now());
       else bot.onMessage(JSON.parse(Buffer.from(data as ArrayBuffer).toString()) as ServerMessage);
     });
     bot.ws.on("error", () => bot.close());
@@ -89,6 +90,7 @@ export class BotClient {
       this.game = m.state;
       if (!over && (m.state as { ended?: unknown }).ended) this.finished++;
       if (this.room?.game === "thestick") this.playStick(m.state as StickView);
+      if (this.room?.game === "bernards") this.playBernards(m.state as Bernards.BernardsView);
     }
     this.settle();
     this.consider();
@@ -102,9 +104,13 @@ export class BotClient {
     return !!(this.game as { ended?: unknown } | null)?.ended;
   }
 
+  private get realtime(): boolean {
+    return this.room!.game === "thestick" || this.room!.game === "bernards";
+  }
+
   /** Joue si la partie m'attend ; un seul coup en vol à la fois. */
   private consider(): void {
-    if (this.think === Infinity || this.thinking || !this.game || this.room!.paused || this.room!.game === "thestick") return;
+    if (this.think === Infinity || this.thinking || !this.game || this.room!.paused || this.realtime) return;
     this.thinking = setTimeout(() => {
       this.thinking = null;
       this.once();
@@ -113,7 +119,7 @@ export class BotClient {
 
   /** Joue un coup si la partie attend ce robot. */
   once(): void {
-    if (!this.game || this.room!.paused || this.room!.game === "thestick") return;
+    if (!this.game || this.room!.paused || this.realtime) return;
     const move = this.room!.game === "monoflop" ? monoflopMove(this.game as MView, this.id!) : jourDePaieMove(this.game as JView, this.id!, rng);
     if (!move) return;
     this.moves++;
@@ -148,10 +154,32 @@ export class BotClient {
     }, TICK_MS);
   }
 
+  /** Les Bernards : le robot du jeu, qui ne lit que l'écran de ce client. */
+  private playBernards(v: Bernards.BernardsView): void {
+    if (v.ended) return this.stopStick();
+    const slot = v.players.find((p) => p.id === this.id)?.slot ?? 0;
+    this.offers = v.picks[slot] ? 0 : v.offers.length;
+    if (this.stickTimer) return;
+    const net = (this.bernards = new Bernards.BernardsClient(slot, v.seed));
+    const robot = new Bernards.Robot(new Bernards.Rng(Math.floor(Math.random() * 1e9)));
+    this.stickTimer = setInterval(() => {
+      const now = performance.now();
+      const s = net.scene(now, 1);
+      net.takeEvents(now);
+      net.mine.length = 0;
+      const me = net.local;
+      if (!s || !me || this.room?.paused || this.ws.readyState !== WebSocket.OPEN) return;
+      const input = robot.think({ city: net.city, broken: s.broken, limit: s.limit, level: s.level, me, props: s.props, humans: s.humans, left: s.phaseEnd - s.tick, whim: s.whim, mates: s.crabs, offers: this.offers });
+      this.ws.send(net.tickInput(input, now));
+    }, TICK_MS);
+  }
+  private offers = 0;
+
   private stopStick(): void {
     if (this.stickTimer) clearInterval(this.stickTimer);
     this.stickTimer = null;
     this.stick = null;
+    this.bernards = null;
   }
 
   /** La partie n'est plus celle qu'on jouait : son état, et le coup qu'on y préparait, sont périmés. */

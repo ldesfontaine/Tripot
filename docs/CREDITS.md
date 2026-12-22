@@ -8,8 +8,9 @@ Tout ce qu'on voit et entend dans Tripot est fait pour Tripot.
 | Textures (bois, natte, eau, toile cirée, papier, enduit) | Calculées en code (`common/three/textures.ts` et scènes). |
 | Pictogrammes, logo, icône | Dessinés à la main en tracés vectoriels. |
 | Décors de TheStick | Découpages dessinés en code (`arena-art.ts`). |
+| Ville, foule, crabes et objets des Bernards | Modelés et peints en code (`apps/client/src/games/bernards/`). L'univers (la Basse-Ville, ses métiers, ses enseignes) est inventé pour Tripot. |
 | Affiches et mur du lobby (`apps/client/public/art/*.webp`) | Rendus de nos propres scènes, par `pnpm art`. |
-| Sons | Synthétisés à la volée (`sound.ts`), aucun fichier. |
+| Sons et musique | Synthétisés à la volée (`sound.ts`, `bernards/sounds.ts`), aucun fichier. |
 | Règles, cases et histoires de MonoFlop | Lucas et ses amis (projet d'origine), puis règles propres à Tripot. Les noms de lieux sont de vrais lieux de Nouvelle-Calédonie. |
 | Pack de cartes de Jour de paie | Fourni par Lucas, effets et prix ajustés pour les 0.6.0 et 0.6.1. |
 

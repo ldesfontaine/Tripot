@@ -89,6 +89,8 @@ export interface CrabEnv {
   limit: number;
   level: number;
   props: readonly Prop[];
+  /** Entre deux nuits : on se promène, on ne vole plus rien. */
+  resting: boolean;
   /** Combien d'autres crabes sous cet objet. */
   others(slot: number, prop: number): number;
   /** Où tirent les autres (somme de leurs directions). */
@@ -145,7 +147,8 @@ export function shellInReach(c: Crab, env: CrabEnv): { i: number; big: boolean }
   return { i: best, big };
 }
 
-export function stepCrab(c: Crab, inp: Input, env: CrabEnv): void {
+export function stepCrab(c: Crab, input: Input, env: CrabEnv): void {
+  const inp = env.resting ? { ...input, b: input.b & (Key.Move | Key.Soft | Key.Signal) } : input;
   const pressed = inp.b & ~c.prev;
   // « S'installer » se maintient : on attrape au passage. Après être sorti, il faut relâcher d'abord.
   const latched = inp.b & Key.Use ? c.prev & LATCH : 0;

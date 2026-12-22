@@ -26,7 +26,7 @@ export interface GameEvent {
   e:
     | CrabEvent["e"]
     | "scream" | "bark" | "love" | "spotted" | "reach" | "trip" | "slip" | "dumped" | "shrug" | "putback" | "taken" | "sat" | "locked" | "saved"
-    | "caught" | "splash" | "miss" | "slippery" | "pinched" | "kick" | "grow" | "thunder" | "music" | "dawn" | "patrol" | "knock";
+    | "caught" | "splash" | "miss" | "slippery" | "pinched" | "kick" | "grow" | "thunder" | "music" | "dawn" | "patrol" | "knock" | "missing";
   /** Humain, ou crabe pour les événements de crabe. */
   h: number;
   n: number;
@@ -138,7 +138,8 @@ export interface World {
   crabs: CrabFull[];
   humans: Human[];
   props: Prop[];
-  homes: { x: number; y: number }[];
+  /** Place d'origine de chaque objet ; `known` : quelqu'un a déjà constaté sa disparition. */
+  homes: { x: number; y: number; known?: boolean }[];
   patches: Patch[];
   loot: Loot[];
   offers: number[][];
@@ -321,6 +322,7 @@ function envFor(w: World, c: CrabFull): CrabEnv {
     limit: w.limit,
     level: w.level,
     props: w.props,
+    resting: w.phase !== Phase.Night,
     others: (slot, prop) => w.crabs.reduce((n, o) => n + (o.slot !== slot && o.shell === prop && !o.away ? 1 : 0), 0),
     pull: (slot, prop) => {
       const sum = { x: 0, y: 0 };

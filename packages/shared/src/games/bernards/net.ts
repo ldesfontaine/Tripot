@@ -23,7 +23,7 @@ const OP_SNAPSHOT = 2;
 export const EVENT_NAMES: readonly GameEvent["e"][] = [
   "enter", "leave", "toobig", "home", "power", "pinch", "bump", "signal", "crush",
   "scream", "bark", "love", "spotted", "reach", "trip", "slip", "dumped", "shrug", "putback", "taken", "sat", "locked", "saved",
-  "caught", "splash", "miss", "slippery", "pinched", "kick", "grow", "thunder", "music", "dawn", "patrol", "knock",
+  "caught", "splash", "miss", "slippery", "pinched", "kick", "grow", "thunder", "music", "dawn", "patrol", "knock", "missing",
 ];
 
 export const seqNewer = (a: number, b: number): boolean => {
@@ -463,6 +463,7 @@ export class BernardsClient {
       limit: LIMITS[Math.min(2, s.rows[0]![2]!)]!,
       level: s.rows[0]![3]!,
       props: this.props,
+      resting: s.rows[0]![0] !== Phase.Night,
       others: (slot, prop) => {
         let n = 0;
         for (let i = 0; i < count; i++) if (i !== slot && crab(i)[6] === prop && !crab(i)[20]) n++;

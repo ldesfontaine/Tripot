@@ -10,6 +10,7 @@ répartis dans le monde (150 à 300 ms d'aller-retour, gigue, pertes).
 | `monoflop` | **MonoFlop** | « Le Tour du Caillou » : une boucle de 38 cases autour d'une île. On achète, on bâtit, on enchérit, on négocie, on fait la coutume dans les tribus. | Plateau 3D |
 | `jour-de-paie` | **Jour de paie** | Un bloc-calendrier sur la table de la cuisine : trente et un jours de courrier, d'affaires et de tuiles, puis la paie. | Plateau 3D |
 | `thestick` | **TheStick** | Baston de bonshommes bâtons dans un théâtre de papier. | Temps réel 2D |
+| `bernards` | **Les Bernards** | Cambriolage coopératif : l'objet volé est le déguisement, l'outil, le butin et le fardeau. | Temps réel 3D |
 
 Règles, cartes, plateaux, personnages, textes, sons et visuels sont propres à Tripot : voir
 [`CREDITS.md`](CREDITS.md). Seules les mécaniques générales des genres sont reprises.
@@ -21,7 +22,7 @@ Règles, cartes, plateaux, personnages, textes, sons et visuels sont propres à 
 | Dépôt | pnpm workspaces (`packages/shared`, `apps/server`, `apps/client`) | Règles, types et protocole partagés à la source. |
 | Langage | TypeScript strict | Mêmes types des deux côtés. |
 | Serveur | Node 20, `ws`, zod 4, esbuild | Pur JavaScript, schémas stricts, un seul fichier à lancer. |
-| Client | Vite, Three.js (plateaux), PixiJS 8 (TheStick), DOM sans framework | Chargés à l'entrée en partie ; aucun `eval`, compatibles avec la CSP. |
+| Client | Vite, Three.js (plateaux, Les Bernards), PixiJS 8 (TheStick), DOM sans framework | Chargés à l'entrée en partie ; aucun `eval`, compatibles avec la CSP. |
 | Tests | Vitest, Chromium piloté par Playwright | |
 
 ## 3. Arborescence
@@ -54,7 +55,7 @@ ne le modifie pas : [`ADDING_A_GAME.md`](ADDING_A_GAME.md).
 Un seul WebSocket par onglet (`/ws`), deux canaux :
 
 - **Contrôle** (lobby, jeux de plateau) : JSON texte, validé par zod. Peu de messages, lisibles, faciles à déboguer.
-- **Temps réel** (TheStick) : trames **binaires** (`binary.ts`), quantifiées, en delta. Ignorées hors d'un match.
+- **Temps réel** (TheStick, Les Bernards) : trames **binaires** (`binary.ts`), quantifiées, en delta. Ignorées hors d'un match.
 
 ### Messages (`PROTOCOL_VERSION = 2`)
 
@@ -213,7 +214,43 @@ joueur et observateur son snapshot. Un match n'est pas persisté (redémarrage =
 - **Transport** : WebSocket (TCP). Si les mesures en conditions réelles le justifient :
   WebTransport (datagrammes UDP) pour les snapshots, sans changer le codec.
 
-## 10. Tenir trois heures
+## 10. Les Bernards
+
+**Jeu** (`packages/shared/src/games/bernards/`) : un crabe s'installe dans un objet (32, tailles 1 à 6) et
+le rapporte à l'égout ; il loge des familles, et les familles font grandir toute l'équipe. Immobile, un
+objet n'intéresse personne ; en mouvement, il remplit le doute des humains qui le voient. Trois nuits,
+trois quartiers, une mue au choix entre les nuits. Personne n'est éliminé : pris, on vole jusqu'au canal.
+
+| Fichier | Rôle |
+|---|---|
+| `props.ts`, `mues.ts` | Catalogue des objets et des mues : tout l'équilibrage est là. |
+| `city.ts` | Ville tirée d'une graine, construite à l'identique des deux côtés ; collisions, vue, chemins. |
+| `crab.ts` | Un pas de temps d'un crabe, fonction commune au serveur et à la prédiction. |
+| `humans.ts` | Les gens : des règles qui valent pour tous (s'asseoir, trébucher, suivre un écran, ranger). |
+| `sim.ts` | Nuits, prises, pouvoirs, livraisons. |
+| `net.ts` | Codec, hôte et client ; `bench.ts` : banc réseau à temps virtuel ; `robot.ts` : joueur automatique. |
+
+**Réseau** :
+
+- **Gestes** : un par tick. Une rafale en retard est rejouée en entier, à crédit (75 ticks) : la prédiction
+  reste juste après une perte, et envoyer trop vite ne fait pas avancer plus vite.
+- **Instantanés** : 20 par seconde, une table d'entiers en delta depuis le dernier acquitté (1 à 2,5 ko/s).
+- **Regards** : un joueur est jugé avec l'humain tel qu'il le voyait (0,75 s d'historique au plus).
+- **Prises** : la main se ferme au tick T ; le verdict attend que le joueur ait vu T (0,8 s au plus). Les
+  poursuivants visent là où le crabe sera à l'écran de son joueur, sinon la latence protégerait.
+- **Horloge** : le retard d'affichage suit la gigue ; après une pause, elle se recale en une seconde.
+- **Absents** : sans nouvelles depuis 1,5 s, le crabe se tasse dans sa coquille ; après 10 s, il ne compte
+  plus dans les choix. Il reprend au geste suivant, même après un rechargement de page.
+
+LATENCE
+
+Relevé par `scripts/bernards/latence.ts` ; `net.test.ts` échoue si l'un de ces chiffres se dégrade.
+
+**Écran** (`apps/client/src/games/bernards/`) : Three.js. Les dizaines de lampes sont peintes une fois dans
+une carte vue du dessus que tous les matériaux lisent : aucune vraie lampe. Foule, crabes et objets sont
+des instances ; les cônes de regard sont coupés par le décor, ce qui est peint est ce qui compte.
+
+## 11. Tenir trois heures
 
 - **Rien ne s'alloue en jeu** : un plateau crée tous ses objets à l'ouverture (galets, bouées,
   bâtiments, billets, pièces) et ne fait plus que les montrer, les cacher, les déplacer.
@@ -231,24 +268,26 @@ Budgets par image, mesurés sur la build de production :
 | MonoFlop | 1,3 ms (6) | 287 (300) | 704 539 (850 000) | 106 | 46 |
 | Jour de paie | 0,8 ms (5) | 198 (260) | 113 049 (300 000) | 74 | 33 |
 | TheStick | 1,1 ms (4) | 12 (40) | 4 491 (20 000) | 25 | 26 |
+| Les Bernards | 2,5 ms (6) | 105 (260) | 291 943 (600 000) | 89 | 12 |
 
 Relevé par `pnpm budget` : 1920 × 1080, qualité haute, partie avancée, en pleine action. Le temps CPU
 est celui du code (la machine de mesure n'a pas de carte graphique, les pixels ne sont pas calculés) ;
 les images par seconde se vérifient sur un vrai PC avec **F2**.
 
-## 11. Outils de mesure
+## 12. Outils de mesure
 
 - **Ping dans l'UI** (coin haut droit) : RTT lissé, coloré seulement quand il gêne, bandeau « connexion perdue » ou « instable ».
 - **F2** : mesures de rendu (images/s, temps CPU par image, appels de dessin, triangles, objets GPU, tas, DOM).
 - **F8 (dev)** : panneau de simulation côté client — latence aller, gigue, perte, préréglages (40 / 150 / 300 ms, « wifi pourri »). La perte est modélisée en retransmission TCP (retard ordonné), pas en suppression.
 - **Côté serveur** : `TRIPOT_LAG_MS`, `TRIPOT_JITTER_MS`, `TRIPOT_LOSS` (utile pour tester avec plusieurs vrais clients).
 
-## 12. Tests
+## 13. Tests
 
 - `pnpm test` : règles des trois jeux (un test par règle, parties aléatoires complètes sous
   invariants), protocole, codec, réseau dégradé, salles, serveur WebSocket réel, dés.
 - `pnpm e2e`, `pnpm e2e:jdp`, `pnpm e2e:thestick` : parties jouées par l'interface jusqu'au
   classement, avec coupure du serveur de cinq secondes, échange, et latence simulée.
+- `pnpm e2e:bernards` : seul (touches, menu, premier vol, rechargement de page) et à deux avec latence.
 - `pnpm soak` : l'équivalent de trois heures sans recharger la page ; échoue si la mémoire monte.
   En durée réelle et détaché de la session : `scripts/soak/detached.sh`. La première ligne du relevé dit
   « En cours », « Terminé » ou « Planté », avec la cause.

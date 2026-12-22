@@ -300,6 +300,23 @@ function plan(w: World, i: number): void {
       return;
     }
   }
+  // « Il y avait un frigo, ici. » Il va regarder le vide de près, et l'inquiétude monte.
+  if ((h.k === Hk.Passant || h.k === Hk.Chic || h.k === Hk.Agent) && h.bored === 0 && w.rng.chance(0.3)) {
+    const n = missingNear(w, h, 11);
+    if (n >= 0) {
+      const home = w.homes[n]!;
+      const a = w.rng.range(0, 6.28);
+      setState(h, Hs.Inspect, 1200);
+      h.prop = -1;
+      h.last = { x: home.x, y: home.y };
+      h.goal = { x: home.x + Math.cos(a) * 1.1, y: home.y + Math.sin(a) * 1.1 };
+      h.bored = 1500;
+      home.known = true;
+      w.emit({ e: "missing", h: w.humans.indexOf(h), n });
+      w.stir(4);
+      return;
+    }
+  }
   const zone = zoneAt(h.y);
   const far = h.k === Hk.Livreur || h.k === Hk.Vigile;
   const options = w.city.pois.filter((p) => ZONES[p.zone]![0] < w.limit && (far || p.zone === zone) && (h.k !== Hk.Scotche || p.k !== "table"));
@@ -316,6 +333,11 @@ function plan(w: World, i: number): void {
   h.goal = { x: best.x, y: best.y };
   h.look = best.dir;
   h.prop = -1;
+}
+
+/** Emplacement vide d'un gros objet disparu, que personne n'a encore remarqué. */
+function missingNear(w: World, h: Human, range: number): number {
+  return w.homes.findIndex((o, n) => !o.known && PROPS[w.props[n]!.k]!.size >= 2 && (w.props[n]!.st === PropSt.Home || displaced(w, n)) && Math.hypot(o.x - h.x, o.y - h.y) < range);
 }
 
 function nearestSeat(w: World, h: Human, range: number): number {
@@ -601,6 +623,14 @@ export function stepHuman(w: World, i: number): void {
       h.x = p.x;
       h.y = p.y;
       h.dir = p.dir;
+      // Une cabine que personne ne déplace finit par se libérer.
+      if (h.st === Hs.Cabin && h.t > h.until && p.st === PropSt.Rest) {
+        release(w, i);
+        h.steady = 700;
+        h.y -= PROPS[p.k]!.r + 0.5;
+        resolve(w.city, h, 0.34, w.limit, w.broken);
+        setState(h, Hs.Idle, 60);
+      }
       break;
     }
   }

@@ -88,6 +88,29 @@ function iconAtlas(): THREE.CanvasTexture {
   return t;
 }
 
+/** Une flaque vue du dessus : fond sombre, bord clair, un reflet de lampadaire. */
+function puddleTexture(): THREE.CanvasTexture {
+  const c = document.createElement("canvas");
+  c.width = c.height = 128;
+  const g = c.getContext("2d")!;
+  const water = g.createRadialGradient(64, 64, 10, 64, 64, 62);
+  water.addColorStop(0, "rgb(70 130 220 / 0.5)");
+  water.addColorStop(0.8, "rgb(96 168 240 / 0.55)");
+  water.addColorStop(0.93, "rgb(214 240 255 / 0.95)");
+  water.addColorStop(1, "rgb(214 240 255 / 0)");
+  g.fillStyle = water;
+  g.fillRect(0, 0, 128, 128);
+  g.strokeStyle = "rgb(255 255 255 / 0.85)";
+  g.lineWidth = 6;
+  g.lineCap = "round";
+  g.beginPath();
+  g.arc(64, 64, 40, 3.5, 4.5);
+  g.stroke();
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
 const CORNERS = new Float32Array([-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0]);
 
 /** Panneaux tournés vers la caméra : un stock, des attributs par instance. */
@@ -188,6 +211,7 @@ const tint = new THREE.Color();
 export class Effects {
   readonly group = new THREE.Group();
   private readonly atlas = iconAtlas();
+  private readonly puddle = puddleTexture();
   private readonly bubbles: Boards;
   private readonly bits: Boards;
   private readonly cones: THREE.Mesh;
@@ -248,7 +272,7 @@ export class Effects {
 
     const disc = new THREE.CircleGeometry(1, 22);
     disc.rotateX(-Math.PI / 2);
-    this.puddles = new THREE.InstancedMesh(disc, new THREE.MeshBasicMaterial({ color: 0x8fd2ff, transparent: true, opacity: 0.55, depthWrite: false }), 10);
+    this.puddles = new THREE.InstancedMesh(disc, new THREE.MeshBasicMaterial({ map: this.puddle, transparent: true, depthWrite: false }), 10);
     this.puddles.frustumCulled = false;
     this.puddles.renderOrder = 1;
     this.group.add(this.cones, this.puddles, this.bits.mesh, this.bubbles.mesh);
@@ -394,5 +418,6 @@ export class Effects {
     (this.puddles.material as THREE.Material).dispose();
     this.puddles.dispose();
     this.atlas.dispose();
+    this.puddle.dispose();
   }
 }
