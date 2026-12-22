@@ -36,7 +36,7 @@ const ACTS: Partial<Record<string, () => void>> = {
 
 export const say = {
   act: (e: string, cls: number): void => (e === "fire" ? gun(cls) : void ACTS[e]?.()),
-  step: (run: boolean, gain = 1) => noise(0.025, (run ? 0.055 : 0.022) * gain, 0, run ? 700 + r() * 200 : 520),
+  step: (run: boolean, gain = 1, delay = 0) => noise(0.025, (run ? 0.055 : 0.022) * gain, delay, run ? 700 + r() * 200 : 520),
   tick: () => tone(980, 0.05, { type: "square", gain: 0.03 }),
   go: () => beep([523, 784], 0.1, 0.2, 0.08),
   win: () => beep([392, 523, 659, 784, 1047], 0.11, 0.22, 0.075),
@@ -82,7 +82,7 @@ export function hear(e: GameEvent, near: number, mine: boolean): void {
       // Une porte, une grille qu'on dégage ; un jeton qui tinte.
       if (e.n === 4) return void (noise(0.16, 0.1 + near * 0.2, 0, 260), tone(92, 0.14, { type: "triangle", gain: 0.05 + near * 0.06, slide: 0.7 }));
       if (e.n === 5) return coin(0.03 + near * 0.05);
-      return say.step(true, 0.6 + near);
+      return void (say.step(true, 0.6 + near), say.step(true, 0.5 + near, 0.29));
     case "wide":
       return void beep([659, 880, 1175], 0.12, 0.2, 0.05);
     case "alert":

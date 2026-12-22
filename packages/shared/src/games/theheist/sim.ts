@@ -842,7 +842,8 @@ function noises(w: World): void {
     const v = Math.hypot(b.vx, b.vy);
     if (!b.ground || v < 3 || b.st === St.Slide || b.st === St.Down) continue;
     a.noise += v;
-    if (a.noise < 150) continue;
+    // Un bruit toutes les deux foulées de course (1,62 m chacune) : l'autre les fait entendre toutes les deux.
+    if (a.noise < 2 * 1.62 * TICK_RATE) continue;
     a.noise = 0;
     sound(w, b, b.k >= 0 ? 6 : 9, 0, a.team);
   }
