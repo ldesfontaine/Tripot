@@ -735,6 +735,7 @@ export class Lobby {
         pausedAt: r.pausedAt,
         name: r.name,
         departed: [...r.departed],
+        spectators: [...r.spectators],
         chat: r.chat,
       })),
     };
@@ -769,7 +770,12 @@ export class Lobby {
         this.bySalon.delete(x.salon);
       }
     }
-    for (const s of this.sessions.values()) if (s.roomCode && !this.rooms.has(s.roomCode)) s.roomCode = null;
+    // Personne ne reste rattaché à un salon qui ne le connaît pas : il verrait une partie figée.
+    for (const s of this.sessions.values()) {
+      const room = s.roomCode ? this.rooms.get(s.roomCode) : undefined;
+      if (!room?.players.includes(s.id) && !room?.spectators.has(s.id)) s.roomCode = null;
+    }
+    for (const room of this.rooms.values()) for (const id of room.spectators) if (!this.sessions.has(id)) room.spectators.delete(id);
   }
 
   private restoreRoom(x: LobbySnapshot["rooms"][number], now: number): void {
@@ -782,7 +788,8 @@ export class Lobby {
       settings: settings.ok ? settings.value : defaultSettings(x.game),
       state,
       phase: x.state !== null && state === null ? "lobby" : x.phase,
-      spectators: new Set(),
+      // Absent des sauvegardes d'avant la 0.6.1 : ces observateurs-là sortent du salon (voir restore).
+      spectators: new Set(x.spectators ?? []),
       departed: new Set(x.departed),
       ready: new Set(x.ready),
       colors: new Map(x.colors),
@@ -811,5 +818,6 @@ export interface LobbySnapshot {
     ready: string[];
     colors: [string, number][];
     departed: string[];
+    spectators?: string[];
   })[];
 }

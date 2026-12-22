@@ -1,7 +1,7 @@
 import type { Action, ActionInput } from "@tripot/shared";
 import { describe, expect, it, vi } from "vitest";
 import type { MState } from "@tripot/shared";
-import { Lobby, salonInviteId } from "./lobby.js";
+import { Lobby, salonInviteId, type Session } from "./lobby.js";
 
 function setup(now = () => 0) {
   const changed = vi.fn();
@@ -528,6 +528,37 @@ describe("Lobby : chat et observateurs", () => {
     lobby.admin("delete", code);
     expect(mj.roomCode).toBeNull();
     expect(lobby.apply(mj, { t: "room.create", id: 5, game: "monoflop" })).toBeNull();
+  });
+});
+
+describe("Lobby : observateur et redémarrage", () => {
+  it("retrouve sa place d'observateur ; une ancienne sauvegarde le libère au lieu de le figer", () => {
+    const opts = { maxRooms: 3, rng: () => 0, canWatch: (s: { name: string }) => s.name === "MJ" };
+    const hooks = () => ({ roomChanged() {}, leftRoom() {}, gameChanged: vi.fn() });
+    const lobby = new Lobby(hooks(), opts);
+    const [a, b, mj] = ["Ana", "Bob", "MJ"].map((n) => lobby.createSession(`i-${n}`, n).session) as [Session, Session, Session];
+    lobby.apply(a, { t: "room.create", id: 1, game: "monoflop" });
+    const code = a.roomCode!;
+    lobby.apply(b, { t: "room.join", id: 1, code });
+    lobby.apply(b, { t: "room.ready", id: 2, ready: true });
+    lobby.apply(a, { t: "room.start", id: 2 });
+    lobby.apply(mj, { t: "room.watch", id: 1, code });
+    const saved = JSON.parse(JSON.stringify(lobby.snapshot()));
+
+    const back = new Lobby(hooks(), opts);
+    back.restore(structuredClone(saved));
+    const room = back.rooms.get(code)!;
+    expect(back.view(room).spectators).toEqual([{ id: mj.id, name: "MJ" }]);
+    expect(back.sessions.get(mj.id)!.roomCode).toBe(code);
+    expect(room.players).not.toContain(mj.id);
+
+    for (const r of saved.rooms) delete r.spectators;
+    const old = new Lobby(hooks(), opts);
+    old.restore(saved);
+    const again = old.sessions.get(mj.id)!;
+    expect(again.roomCode).toBeNull();
+    expect(old.apply(again, { t: "room.watch", id: 2, code })).toBeNull();
+    expect(old.sessions.get(a.id)!.roomCode).toBe(code);
   });
 });
 
