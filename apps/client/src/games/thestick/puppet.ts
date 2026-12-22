@@ -562,7 +562,7 @@ export class Puppet {
     const wind = clamp(f.actT / d.startup, 0, 1);
     const hit = f.actT >= d.startup - 1 && f.actT < d.startup + d.active;
     const back = clamp((f.actT - d.startup - d.active) / Math.max(1, d.total - d.startup - d.active), 0, 1);
-    this.phase = hit ? 2 : back > 0 ? 3 : 1;
+    this.phase = hit ? 2 : f.actT >= d.startup ? 3 : 1;
     if (hit && this.wasPhase !== 2) this.swung = 1;
     // Au sol on se fend, en l'air les jambes gardent leur chute.
     const floor = f.ground;

@@ -176,13 +176,15 @@ function held(b: Brush, f: RenderFighter, p: Puppet, now: number, behind: boolea
       b.move(bx, y - 24).curve(bx + p.turn * 14, y - 30, x + Math.cos(a) * 4, y + Math.sin(a) * 4, 6).stroke(5, INK);
       b.at(x, y, a).points(NOZZLE).fill(0x3a2c45).stroke(3, INK).home();
       if (f.act !== Act.Spray) return;
-      for (let k = 0; k < 13; k++) {
-        const q = (now / 260 + k / 13) % 1;
-        const side = Math.sin(k * 12.9 + now / 70) * q * 40;
-        const ux = Math.cos(a);
-        const uy = Math.sin(a);
-        const far = 18 + q * 235;
-        b.disc(x + ux * far - uy * side, y + uy * far + ux * side, 7 + q * 17, 0xf5f1f4, 0.7 * (1 - q));
+      // Un nuage qui s'ouvre : chaque bouffée a son cap, son retard et sa taille.
+      const ux = Math.cos(a);
+      const uy = Math.sin(a);
+      for (let k = 0; k < 22; k++) {
+        const seed = (k * 0.618) % 1;
+        const q = (now / 310 + k / 22) % 1;
+        const side = (seed - 0.5) * 2 * (6 + q * 46);
+        const far = 16 + q * (195 + seed * 50);
+        b.disc(x + ux * far - uy * side, y + uy * far + ux * side - q * q * 14, 6 + q * (12 + seed * 14), k % 3 ? 0xf5f1f4 : 0xdcd4e2, 0.62 * (1 - q) ** 0.8);
       }
       return;
     }

@@ -80,6 +80,21 @@ describe("squelette : justesse", () => {
       }
   });
 
+  it("après le coup, l'arme revient en garde sans repartir en arrière", () => {
+    for (const item of [0, Item.Epee, Item.Poele, Item.Poulet]) {
+      const { w, p, see } = setup({ item, uses: 9 });
+      const d = attackDef({ item, actDir: 0 });
+      const phases: number[] = [];
+      for (let t = 0; t < d.total; t++) {
+        stepWorld(w, [t === 0 ? Btn.Attack : 0, 0]);
+        p.update(see(), 1000 / 60, FLOOR);
+        phases.push(p.phase);
+      }
+      const played = phases.filter(Boolean);
+      expect([...played].sort((a, b) => a - b), `objet ${item}`).toEqual(played);
+    }
+  });
+
   it("les pieds touchent le sol à l'arrêt et ne le traversent jamais en courant", () => {
     const { w, f, p, see } = setup();
     expect(Math.abs(p.y(Pt.FootA) - f.y)).toBeLessThan(1.5);
