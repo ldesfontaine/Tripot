@@ -9,6 +9,8 @@ export interface FrameCost {
   /** Objets vivants sur la carte graphique. */
   geometries: number;
   textures: number;
+  /** Cran de qualité en cours, s'il y en a un. */
+  level?: string;
 }
 
 export interface PerfSample extends FrameCost {

@@ -242,8 +242,17 @@ export const heightAt = (x: number, z: number): number => read(heights, x, z);
 /** Clarté de l'eau : 0 au large, 1 au bord. */
 export const shallowAt = (x: number, z: number): number => read(shallows, x, z);
 
+export interface Ground {
+  position: Float32Array;
+  color: Float32Array;
+  /** Triangles des îles et du pays du chemin, au plus fin puis une maille sur deux. */
+  isles: number[];
+  country: number[];
+  coarse: number[];
+}
+
 /** Maillage du sol émergé, sans les triangles noyés ni ceux que cache le cadre ; les îles à part, seules à porter une ombre. */
-export function groundMesh(): { position: Float32Array; color: Float32Array; isles: number[]; country: number[] } {
+export function groundMesh(): Ground {
   const ids = new Int32Array(NX * NZ).fill(-1);
   const position: number[] = [];
   const color: number[] = [];
@@ -259,13 +268,18 @@ export function groundMesh(): { position: Float32Array; color: Float32Array; isl
     }
     return ids[at]!;
   };
-  for (let j = 0; j < NZ - 1; j++)
-    for (let i = 0; i < NX - 1; i++) {
-      const at = j * NX + i;
-      if (Math.max(heights[at]!, heights[at + 1]!, heights[at + NX]!, heights[at + NX + 1]!) < -0.02) continue;
-      if (Math.abs((i * STEP - WATER.a) / WATER.a) ** WATER.n + Math.abs((j * STEP - WATER.b) / WATER.b) ** WATER.n > 1.02) continue;
-      const [a, b, c, d] = [put(i, j), put(i + 1, j), put(i, j + 1), put(i + 1, j + 1)];
-      (country[at] ? flat : isles).push(a, c, b, b, c, d);
-    }
-  return { position: new Float32Array(position), color: new Float32Array(color), isles, country: flat };
+  const cells = (step: number, into: (at: number) => number[]) => {
+    for (let j = 0; j + step < NZ; j += step)
+      for (let i = 0; i + step < NX; i += step) {
+        const at = j * NX + i;
+        if (Math.max(heights[at]!, heights[at + step]!, heights[at + NX * step]!, heights[at + (NX + 1) * step]!) < -0.02) continue;
+        if (Math.abs((i * STEP - WATER.a) / WATER.a) ** WATER.n + Math.abs((j * STEP - WATER.b) / WATER.b) ** WATER.n > 1.02) continue;
+        const [a, b, c, d] = [put(i, j), put(i + step, j), put(i, j + step), put(i + step, j + step)];
+        into(at).push(a, c, b, b, c, d);
+      }
+  };
+  cells(1, (at) => (country[at] ? flat : isles));
+  const coarse: number[] = [];
+  cells(2, () => coarse);
+  return { position: new Float32Array(position), color: new Float32Array(color), isles, country: flat, coarse };
 }

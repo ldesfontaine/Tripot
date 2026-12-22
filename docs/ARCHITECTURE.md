@@ -249,20 +249,34 @@ joueur et observateur son snapshot. Un match n'est pas persisté (redémarrage =
   bâtiments, billets, pièces) et ne fait plus que les montrer, les cacher, les déplacer.
 - **Tout se rend à la fermeture** : géométries, matériaux, textures, cibles de rendu, contexte WebGL,
   minuteries, écouteurs, abonnements réseau.
-- **Rendu mesuré** : qualité automatique ou choisie (haute, moyenne, basse) ; scène immobile, 24
-  images/s ; onglet caché, plus d'images et animations terminées d'un coup.
+- **Qualité** (`stage3d.ts`, `pace.ts`), choisie dans Affichage ou automatique. L'automatique part du
+  haut sur une vraie carte graphique, du bas sur une puce intégrée, puis suit le temps réel entre deux
+  images : deux secondes lentes et il descend d'un cran ; vingt-cinq secondes fluides et il tente mieux,
+  à un moment calme. Une remontée ratée rend la suivante trois fois plus rare, la seconde est la dernière.
+  Le changement est compilé à l'avance et fondu ; le cran trouvé est gardé pour la partie suivante.
+- **Cran bas**, pour un laptop : 1,3 million de pixels au plus, ni post-traitement ni vernis, sol deux fois
+  plus grossier, végétation éclaircie, ombres des seuls pions, dés, cartes et bâtiments.
+- **Au repos** : 24 images/s après une seconde et demie, puis plus aucune (6 s au cran bas, 60 s sinon)
+  jusqu'au prochain événement ou survol. Onglet caché, plus d'images et animations terminées d'un coup.
+- **Le temps, pas les images** : tout avance selon l'horloge, à 30, 60, 120 ou 144 Hz.
 - **Tout est borné** : journal (120 lignes à l'écran, 200 dans l'état), chat (50 messages), file
   d'animation (12 états), messages d'erreur, tampons réseau, journal d'administration (2 Mo).
 
 Budgets par image, mesurés sur la build de production :
 
-| Jeu | CPU par image (budget) | Appels de dessin (budget) | Triangles (budget) | Géométries | Textures |
+| Jeu, qualité | CPU par image (budget) | Appels de dessin (budget) | Triangles (budget) | Géométries | Textures |
 |---|---:|---:|---:|---:|---:|
-| MonoFlop | 2,0 ms (6) | 194 (300) | 656 807 (850 000) | 74 | 57 |
-| Jour de paie | 1,5 ms (5) | 199 (260) | 113 097 (300 000) | 73 | 33 |
-| TheStick | 2,0 ms (4) | 13 (40) | 5 186 (20 000) | 25 | 36 |
+| MonoFlop, haute | 3,2 ms (6) | 196 (300) | 614 751 (850 000) | 74 | 57 |
+| MonoFlop, moyenne | 3,9 ms (6) | 194 (300) | 608 231 (850 000) | 75 | 57 |
+| MonoFlop, basse | 1,9 ms (6) | 148 (200) | 317 234 (350 000) | 72 | 51 |
+| Jour de paie, haute | 2,2 ms (5) | 198 (260) | 113 049 (300 000) | 74 | 34 |
+| Jour de paie, moyenne | 2,4 ms (5) | 199 (260) | 113 193 (300 000) | 73 | 34 |
+| Jour de paie, basse | 2,6 ms (5) | 195 (220) | 113 092 (150 000) | 73 | 28 |
+| TheStick | 2,0 ms (4) | 13 (40) | 4 775 (20 000) | 25 | 36 |
 
-Relevé par `pnpm budget` : 1920 × 1080, qualité haute, partie avancée, en pleine action. Le temps CPU
+En 0.7.1, MonoFlop dessinait 667 000 à 670 000 triangles en 293 à 297 appels à tous les crans.
+
+Relevé par `pnpm budget` : 1920 × 1080, partie avancée, en pleine action. Le temps CPU
 est celui du code (la machine de mesure n'a pas de carte graphique, les pixels ne sont pas calculés) ;
 les images par seconde se vérifient sur un vrai PC avec **F2**.
 
@@ -284,6 +298,8 @@ les images par seconde se vérifient sur un vrai PC avec **F2**.
   « En cours », « Terminé » ou « Planté », avec la cause.
 - `pnpm e2e:interface` : les plateaux à trois tailles d'écran, de 2 à 6 joueurs aux noms longs ; rien ne
   déborde ni ne se chevauche, le détail s'ouvre au survol et au clavier.
+- `pnpm e2e:qualite` : images ralenties exprès, la qualité descend ; fluide, elle remonte ; immobile, le
+  plateau cesse de dessiner.
 - `pnpm e2e:relance` : un observateur coupé pendant que la table change de partie.
   `pnpm soak:server` : le serveur seul, dans son image Docker, sous limite mémoire.
 - `pnpm balance`, `pnpm balance:jdp`, `pnpm balance:stick` : équilibrage mesuré sur des parties de robots.
@@ -301,4 +317,4 @@ Sécurité : [`SECURITY.md`](SECURITY.md). Versions : SemVer, en 0.x tant que ce
 | 0.6.2 | Observateur coupé entre deux parties, arrêt du serveur, relevé d'endurance qui dit « planté ». |
 | 0.7.0 | Le plateau d'abord : plus de panneau, l'essentiel posé sur le décor, le reste à la demande. |
 | 0.7.1 | TheStick : contrôles refaits, trois arènes, événements, sept objets, commandes modifiables, manette. |
-| 0.7.2 | MonoFlop, visuel seulement : le chemin traverse un pays, l'île est la vraie Nouvelle-Calédonie, propriétaires et niveaux se lisent sans survol. |
+| 0.7.2 | MonoFlop, visuel seulement : le chemin traverse un pays, l'île est la vraie Nouvelle-Calédonie, propriétaires et niveaux se lisent sans survol. Qualité automatique qui descend et remonte, cran bas pour laptop. |

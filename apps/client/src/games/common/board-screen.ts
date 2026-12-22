@@ -529,7 +529,7 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
       h("h2", {}, "Affichage"),
       row("Animations", "Lente par défaut, pour savourer.", segmented(["lente", "normale", "rapide"], speedPref.get(), speedPref.set)),
       row("Caméra", "Cinéma : elle suit les dés et les pions.", segmented(["cinéma", "fixe"], cameraPref.get(), cameraPref.set)),
-      row("Qualité 3D", "Auto : s'adapte à la machine.", segmented(["auto", "haute", "moyenne", "basse"], qualityPref.get(), (q) => (qualityPref.set(q), this.board?.applyQuality()))),
+      row("Qualité 3D", `Auto : s'adapte à la machine.${this.board && qualityPref.get() === "auto" ? ` En ce moment : ${this.board.qualityName}.` : ""}`, segmented(["auto", "haute", "moyenne", "basse"], qualityPref.get(), (q) => (qualityPref.set(q), this.board?.applyQuality()))),
       h("p", { class: "muted small" }, "Molette : zoom. Glisser : tourner autour de la table. Double clic : recentrer."),
       h("div", { class: "row end" }, h("button", { class: "btn primary", on: { click: () => this.dismissModal() } }, "Fermer")),
     );

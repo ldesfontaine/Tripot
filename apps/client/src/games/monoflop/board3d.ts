@@ -233,6 +233,13 @@ export class Board3D extends Stage3D {
     this.rig.rest();
   }
 
+  /** Laptop à puce intégrée : seuls les pions, les dés, les cartes et les bâtiments portent encore une ombre. */
+  protected override detail(low: boolean): void {
+    this.island.detail(low);
+    this.terrace.detail(low);
+    this.tiles.detail(low);
+  }
+
   // --- Stage3D -----------------------------------------------------------------------------------
 
   protected pick(ray: THREE.Ray): number {

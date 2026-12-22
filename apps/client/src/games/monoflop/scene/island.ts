@@ -6,7 +6,7 @@ import { canvasTexture, fbm, makeCanvas, pixelTexture, rippleNormal, woodTexture
 import { BARRIER, WIDEN, place } from "./caledonie.js";
 import { DECK_SPOTS, WATER } from "./layout.js";
 import { makeRoad } from "./road.js";
-import { plantCountry } from "./quarters.js";
+import { plantCountry, thinOut } from "./quarters.js";
 import { groundMesh, heightAt, mix, shallowAt, type Rgb } from "./relief.js";
 
 /*
@@ -18,26 +18,36 @@ const RIM = 0.42;
 /** Bord extérieur du plateau : c'est lui que la caméra cadre. */
 export const outline = (): THREE.Vector3[] => superellipse(WATER.a + RIM, WATER.b + RIM, WATER.n, 48).map((p) => new THREE.Vector3(p.x, 0.26, p.y));
 
-function terrain(): THREE.Group {
-  const { position, color, isles, country } = groundMesh();
+/** Le sol en trois maillages sur les mêmes points : îles, pays du chemin, et le tout en deux fois plus grossier. */
+function terrain(): { group: THREE.Group; detail(low: boolean): void } {
+  const ground = groundMesh();
   const g = new THREE.BufferGeometry();
-  g.setAttribute("position", new THREE.BufferAttribute(position, 3));
-  g.setAttribute("color", new THREE.BufferAttribute(color, 3));
-  g.setIndex([...isles, ...country]);
+  g.setAttribute("position", new THREE.BufferAttribute(ground.position, 3));
+  g.setAttribute("color", new THREE.BufferAttribute(ground.color, 3));
+  g.setIndex([...ground.isles, ...ground.country]);
   g.computeVertexNormals();
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
   const group = new THREE.Group();
-  for (const index of [isles, country]) {
-    const part = new THREE.BufferGeometry();
-    for (const [name, a] of Object.entries(g.attributes)) part.setAttribute(name, a);
-    part.setIndex(index);
-    const m = new THREE.Mesh(part, material);
-    // Le pays du chemin est presque plat : son ombre ne se verrait pas.
-    m.castShadow = index === isles;
+  const part = (index: number[]) => {
+    const geo = new THREE.BufferGeometry();
+    for (const [name, a] of Object.entries(g.attributes)) geo.setAttribute(name, a);
+    geo.setIndex(index);
+    const m = new THREE.Mesh(geo, material);
     m.receiveShadow = true;
     group.add(m);
-  }
-  return group;
+    return m;
+  };
+  const isles = part(ground.isles);
+  const country = part(ground.country);
+  const coarse = part(ground.coarse);
+  // Le pays du chemin est presque plat : son ombre ne se verrait pas.
+  isles.castShadow = true;
+  const detail = (low: boolean) => {
+    isles.visible = country.visible = !low;
+    coarse.visible = low;
+  };
+  detail(false);
+  return { group, detail };
 }
 
 /** Fonds marins : clairs dans le lagon et sur les plages, bleu nuit passé la barrière ; l'écume est tracée par-dessus. */
@@ -170,7 +180,7 @@ function amedee(): THREE.Mesh {
 
 /** Banc de sable sous un paquet de cartes. */
 function sandbank(at: THREE.Vector3): THREE.Mesh {
-  const m = new THREE.Mesh(slab(new THREE.Shape(superellipse(0.78, 1.0, 2.6, 48)), 0.09, 0.04, 4), new THREE.MeshStandardMaterial({ color: 0xefd3a0, roughness: 0.95 }));
+  const m = new THREE.Mesh(slab(new THREE.Shape(superellipse(0.78, 1.0, 2.6, 40)), 0.09, 0.04, 2), new THREE.MeshStandardMaterial({ color: 0xefd3a0, roughness: 0.95 }));
   m.position.set(at.x, -0.035, at.z);
   m.receiveShadow = m.castShadow = true;
   return m;
@@ -180,12 +190,16 @@ export interface Island {
   group: THREE.Group;
   /** Rides de l'eau et voilier : à appeler à chaque image. */
   live(now: number): void;
+  /** Cran bas : sol plus grossier, décor clairsemé et sans ombre. */
+  detail(low: boolean): void;
 }
 
 export function makeIsland(anisotropy: number): Island {
   const group = new THREE.Group();
   const sea = water();
-  group.add(tray(), sea.mesh, terrain(), makeRoad(anisotropy), plantCountry(), amedee(), sandbank(DECK_SPOTS.event), sandbank(DECK_SPOTS.custom));
+  const land = terrain();
+  const country = plantCountry();
+  group.add(tray(), sea.mesh, land.group, makeRoad(anisotropy), country, amedee(), sandbank(DECK_SPOTS.event), sandbank(DECK_SPOTS.custom));
 
   const boat = new THREE.Mesh(
     assemble([
@@ -201,6 +215,10 @@ export function makeIsland(anisotropy: number): Island {
 
   return {
     group,
+    detail(low) {
+      land.detail(low);
+      thinOut(country, low);
+    },
     live(now) {
       const t = now / 1000;
       sea.ripple.offset.set((t * 0.006) % 1, (t * 0.0045) % 1);

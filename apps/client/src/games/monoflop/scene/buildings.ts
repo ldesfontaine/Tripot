@@ -73,14 +73,14 @@ function hotel(): THREE.BufferGeometry {
 /** Ponton sur pilotis qui porte le bâtiment à côté de sa dalle. */
 export function pontoonGeometry(): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
-  for (let k = 0; k < 7; k++) parts.push(paint(box(0.095, 0.028, 0.6, 0.006), k % 2 ? 0x9a6040 : 0x86512f, [(k - 3) * 0.1, 0.075, 0]));
+  for (let k = 0; k < 7; k++) parts.push(paint(new THREE.BoxGeometry(0.095, 0.028, 0.6), k % 2 ? 0x9a6040 : 0x86512f, [(k - 3) * 0.1, 0.075, 0]));
   for (const x of [-0.25, 0.25]) for (const z of [-0.19, 0.19]) parts.push(paint(rod(0.02, 0.16, 8), 0x5b3427, [x, 0, z]));
   return assemble(parts);
 }
 
 /** Parcelle à terre : sol battu (teinté par quartier) et quatre bornes. */
 export function gardenGeometry(): THREE.BufferGeometry {
-  const parts = [paint(slab(new THREE.Shape(superellipse(0.34, 0.31, 5, 32)), 0.03, 0.008), 0xffffff, [0, 0.092, 0])];
+  const parts = [paint(slab(new THREE.Shape(superellipse(0.34, 0.31, 5, 24)), 0.03, 0.008, 1), 0xffffff, [0, 0.092, 0])];
   for (const x of [-0.31, 0.31]) for (const z of [-0.28, 0.28]) parts.push(paint(new THREE.BoxGeometry(0.03, 0.06, 0.03), 0xfff3dc, [x, 0.135, z]));
   return assemble(parts);
 }

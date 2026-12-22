@@ -63,6 +63,19 @@ const SOWN: [from: number, Mix][] = [
   [32.5, [["palm", 0.6], ["shrub", 0.4]]],
 ];
 
+const CASTS = (name: string) => !["tuft", "canopy", "buoy"].includes(name);
+/** Part gardée au cran bas : la végétation s'éclaircit, les repères des quartiers restent. */
+const KEPT: Partial<Record<PropName, number>> = { tuft: 0, canopy: 0.5, shrub: 0.35, palm: 0.5, pine: 0.55, niaouli: 0.55, rock: 0.5, pile: 0.6 };
+
+/** Éclaircit le décor (cran bas), ou le rétablit. */
+export function thinOut(country: THREE.Group, low: boolean): void {
+  for (const m of country.children as THREE.InstancedMesh[]) {
+    m.count = low ? Math.ceil(m.instanceMatrix.count * (KEPT[m.name as PropName] ?? 1)) : m.instanceMatrix.count;
+    m.visible = m.count > 0;
+    m.castShadow = !low && CASTS(m.name);
+  }
+}
+
 export function plantCountry(): THREE.Group {
   const plots = Object.fromEntries(Object.keys(PROPS).map((k) => [k, [] as Spot[]])) as Record<PropName, Spot[]>;
   const taken: { x: number; z: number; r: number }[] = [];
@@ -141,6 +154,9 @@ export function plantCountry(): THREE.Group {
   const c = new THREE.Color();
   for (const [name, spots] of Object.entries(plots) as [PropName, Spot[]][]) {
     if (!spots.length) continue;
+    // Mélangés, pour qu'on puisse n'en montrer qu'une partie sans vider un coin du plateau.
+    const order = spots.map((p, k) => [dice(k, 41), p] as const).sort((a, b) => a[0] - b[0]);
+    spots.splice(0, spots.length, ...order.map(([, p]) => p));
     const m = new THREE.InstancedMesh(PROPS[name](), material, spots.length);
     spots.forEach((p, i) => {
       o.position.set(p.x, p.y, p.z);
@@ -150,7 +166,7 @@ export function plantCountry(): THREE.Group {
       m.setMatrixAt(i, o.matrix);
       m.setColorAt(i, c.set(p.tint ?? 0xffffff));
     });
-    m.castShadow = !["tuft", "canopy", "buoy"].includes(name);
+    m.castShadow = CASTS(name);
     m.receiveShadow = name === "block" || name === "canopy";
     m.name = name;
     group.add(m);

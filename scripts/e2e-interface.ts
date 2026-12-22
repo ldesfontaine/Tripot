@@ -118,6 +118,10 @@ const run = (w: number, h: number) => ([tag, [seed, check]]: [string, (typeof CA
   }, { seed });
 
 let failed = 0;
-for (const [w, h] of SIZES) failed += (await Promise.all(Object.entries(CASES).map(run(w, h)))).filter(Boolean).length;
+// Quatre pages à la fois : au-delà, une machine chargée met trop longtemps à ouvrir les plateaux.
+for (const [w, h] of SIZES) {
+  const cases = Object.entries(CASES);
+  for (let k = 0; k < cases.length; k += 4) failed += (await Promise.all(cases.slice(k, k + 4).map(run(w, h)))).filter(Boolean).length;
+}
 console.log(failed ? `${failed} cas en échec` : `${SIZES.length * Object.keys(CASES).length} cas passés`);
 process.exit(failed ? 1 : 0);

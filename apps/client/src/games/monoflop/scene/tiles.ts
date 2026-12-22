@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { REGIONS, TILES } from "@tripot/shared";
 import { ease } from "../../common/three/ease.js";
-import { assemble, ball, paint, rod } from "../../common/three/shapes.js";
+import { assemble, paint, rod } from "../../common/three/shapes.js";
 import { canvasTexture, makeCanvas } from "../../common/three/textures.js";
 import { buildingGeometries, gardenGeometry, pontoonGeometry } from "./buildings.js";
 import { EMBLEMS } from "./emblems.js";
@@ -117,17 +117,22 @@ export class TileSet {
     }
 
     const enamel = new THREE.MeshStandardMaterial({ roughness: 0.45 });
-    this.medals = this.instances(rod(0.165, 0.035, 28), n, enamel);
+    this.medals = this.instances(rod(0.165, 0.035, 20), n, enamel);
     const ink = new THREE.MeshStandardMaterial({ color: 0x2a1b2c, roughness: 0.7 });
     this.signs = EMBLEMS.map(({ points }) => {
       const g = new THREE.ShapeGeometry(new THREE.Shape(points.map(([x, y]) => new THREE.Vector2(x * 0.105, -y * 0.105))));
       return this.instances(g.rotateX(-Math.PI / 2).translate(0, 0.0185, 0), n, ink);
     });
-    this.pips = this.instances(ball(0.05, 8).scale(1, 0.6, 1), n * 4, new THREE.MeshStandardMaterial({ color: 0xfffaf0, roughness: 0.4 }));
+    this.pips = this.instances(rod(0.05, 0.05, 9, 0.034), n * 4, new THREE.MeshStandardMaterial({ color: 0xfffaf0, roughness: 0.4 }));
     this.flags = this.instances(assemble([paint(rod(0.011, 0.5, 6), 0x4a2f27, [0, 0.25, 0]), paint(crate(0.22, 0.14, 0.012), 0xffffff, [0.115, 0.42, 0])]), n, painted);
     this.boards = this.instances(crate(0.66, 0.24, 0.03), n, boardMaterials());
     for (const m of [this.medals, ...this.signs, this.pips, this.flags, this.boards]) for (let k = 0; k < m.count; k++) m.setMatrixAt(k, HIDDEN);
     for (let i = 0; i < n; i++) this.refresh(i);
+  }
+
+  /** Cran bas : seuls les bâtiments et les petits lieux portent encore une ombre. */
+  detail(low: boolean): void {
+    for (const m of this.group.children as THREE.Mesh[]) m.castShadow = !low || m === this.works;
   }
 
   private instances(geo: THREE.BufferGeometry, count: number, material: THREE.Material | THREE.Material[]): THREE.InstancedMesh {

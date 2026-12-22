@@ -130,8 +130,7 @@ minutes, puis le robot du test a planté : il jouait dans l'arène un coup prép
 dans la 0.6.2, qui a tenu ses 3 h : 84 parties en 186 minutes sans recharger la page, tout stable
 (navigateur 7,5 puis 10,9 puis 11,4 Mo ; serveur 77, 108, 113 Mo).
 
-Budget par image (code seul, 1920 × 1080, qualité haute) : MonoFlop 2,0 ms et 194 appels de dessin,
-Jour de paie 1,5 ms et 199, TheStick 2,0 ms et 13.
+Budget par image à chaque cran de qualité : [`ARCHITECTURE.md`](../ARCHITECTURE.md), partie 10.
 
 Images prises dans Chromium sur la build de production. Cette machine n'a pas de carte graphique : les
 plateaux sont filmés image par image, à leur vraie cadence, et le ping affiché est gonflé par le rendu
