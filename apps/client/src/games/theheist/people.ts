@@ -69,7 +69,7 @@ export class People {
   static async load(light: Light): Promise<People> {
     const [rig, ...bodies] = await Promise.all([loadRig("theheist/animations"), ...CLASSES.map((c) => loadModel(`theheist/${LOOKS[c.id]!.id}`))]);
     const figures = new Figures(rig, MAX);
-    const mat = dressMaterial(placeMaterial(light), { skin: figures, allume: true });
+    const mat = dressMaterial(placeMaterial(light, { body: true }), { skin: figures, allume: true });
     for (const b of bodies) for (const [name, geo] of b.parts) figures.add(name, geo, mat);
     const p = new People(figures, bodies.map((b) => b.points), mat);
     for (let i = 0; i < MAX; i++) p.animators.push(new Animator(rig));
@@ -144,8 +144,8 @@ export class People {
       const c = this.tints[p.slot];
       // La lampe d'un vigile éteinte, ou à terre, ne luit plus.
       const lit = !guard || (p.lamp && p.st !== St.Down) ? 1 : 0;
-      this.figures.show(this.low ? mine.low : mine.id, p.slot, this.m, c, lit);
-      if (p.st !== St.Search || p.cls !== Cls.Tireur) this.figures.show(mine.gun, p.slot, this.m, c, lit);
+      this.figures.show(this.low ? mine.low : mine.id, p.slot, this.m, c, lit, p.vis);
+      if (p.st !== St.Search || p.cls !== Cls.Tireur) this.figures.show(mine.gun, p.slot, this.m, c, lit, p.vis);
     }
     this.figures.end();
   }

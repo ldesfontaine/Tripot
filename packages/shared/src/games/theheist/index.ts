@@ -1,7 +1,7 @@
 export * from "./props.js";
 export { Rng } from "./rng.js";
 export { Nav, STEP, Space, rayThing, thingGap, topAt, type Solid, type Thing } from "./space.js";
-export { GATES, MAP_IDS, PLATFORM, POSTS, TRACK, before, loadMap, mapDef, train, warmMaps, fieldOf, type EventId, type Exit, type Lamp, type MapDef, type Sign, type Spot } from "./maps.js";
+export { DECOR, GATES, MAP_IDS, PLATFORM, POSTS, TRACK, before, dress, loadMap, mapDef, train, warmMaps, fieldOf, type EventId, type Exit, type Lamp, type MapDef, type Sign, type Spot } from "./maps.js";
 export * from "./body.js";
 export * from "./classes.js";
 export { BRIEF_TICKS, FEEL, How, MAX_ACTORS, Phase, Prize, Train, canSee, createWorld, playInput, startRound, stepWorld, type Actor, type GameEvent, type HeistSettings, type RoundResult, type World } from "./sim.js";

@@ -28,7 +28,7 @@ export async function poster(): Promise<Buffer> {
       const act = (b: number, yaw: number, pitch: number) => ({ b, dir: 0, yaw: B.toTurn(yaw), pitch: B.toTurn(pitch) });
       h.hold(true);
       h.auto(() => act(B.Key.Duck, 0.75, 0.05));
-      guards[0].bot = { heard() {}, listen() {}, think: () => act(0, 2.75, -0.12) };
+      guards[0].bot = { listen() {}, think: () => act(0, 2.75, -0.12) };
       h.stage().shot = { from: [7.15, 11.2, 1.45], to: [7.3, 5, 0.42], fov: 52 };
       const css = new CSSStyleSheet();
       css.replaceSync(".heist-hud, .heist-veil, .heist-grab { display: none !important }");

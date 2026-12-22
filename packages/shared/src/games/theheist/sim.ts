@@ -183,10 +183,14 @@ const ODDS: Record<string, { lives: number; thief: number; guard: number }> = {
   "3:2": { lives: 11, thief: 5, guard: 11 },
   "4:2": { lives: 11, thief: 6, guard: 8 },
 };
+/** Ce que le lieu coûte aux voleurs, en petite et en grande zone : distances, recoins, lampes. */
+const HARD: Record<MapId, [petite: number, grande: number]> = { rue: [0, -0.5], casino: [0, 1], metro: [1, 1] };
 const odds = (w: World): { lives: number; thief: number; guard: number } => {
   const n = [0, 0];
   for (const a of w.actors) if (!a.patrol && !a.gone) n[a.team]!++;
-  return ODDS[`${n[0]}:${n[1]}`] ?? ODDS[n[0]! > n[1]! ? "4:2" : "2:2"]!;
+  const o = ODDS[`${n[0]}:${n[1]}`] ?? ODDS[n[0]! > n[1]! ? "4:2" : "2:2"]!;
+  const hard = HARD[w.def.id][w.small ? 0 : 1];
+  return { lives: Math.round(o.lives * (1 + 0.3 * hard)), thief: Math.max(3, o.thief - hard), guard: Math.max(4, Math.min(15, o.guard + 3 * hard)) };
 };
 const BOT_NAMES = ["Nox", "Ruz", "Kit", "Vic"];
 
@@ -450,7 +454,7 @@ export function playInput(w: World, slot: number, inp: Input, view: number): voi
   a.view = view;
   a.aim = inp;
   a.silent = 0;
-  if (a.away && !a.gone) (a.away = false), (w.dirty = true);
+  if (a.away && !a.gone && !a.bot) (a.away = false), (w.dirty = true);
   const pressed = inp.b & ~a.body.prev;
   if (pressed & (Key.One | Key.Two)) choose(w, a, pressed & Key.One ? 0 : 1);
   const { x, y } = a.body;

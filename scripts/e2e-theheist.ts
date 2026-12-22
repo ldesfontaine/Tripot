@@ -1,9 +1,9 @@
 #!/usr/bin/env tsx
 /*
- * Parcours réels de TheHeist, par l'interface : seul (touches, menu, déguisement, premier sac, rechargement),
- * à deux avec un joueur loin, les comptes (autre navigateur, lien de salle, observateur, expulsion), le Casse,
- * et la qualité automatique avec la mise au repos.
- * Prérequis : pnpm build. Usage : pnpm e2e:theheist [seul|deux|comptes|casse|qualite]
+ * Parcours réels de TheHeist, par l'interface : seul (touches, menu, classes, vol, rechargement), à deux avec un
+ * joueur loin (secret de la lumière compris), les comptes (autre navigateur, lien de salle, observateur, expulsion),
+ * une partie entière jusqu'à « Rejouer », et la qualité automatique avec la mise au repos.
+ * Prérequis : pnpm build. Usage : pnpm e2e:theheist [seul|deux|comptes|partie|qualite]
  */
 import type { Page } from "playwright-core";
 import { OUT, PASSWORD, click, createRoom, ready, start, withTripot } from "./lib/harness.mjs";
@@ -38,12 +38,17 @@ async function alone(): Promise<number> {
   return withTripot("theheist:seul", async ({ join, hostLink, log }) => {
     const a = await join("Ana", hostLink, { query: QUERY, before: installBlinds });
     await createRoom(a, "theheist");
-    await pick(a, "Rue");
-    await pick(a, "Faciles");
-    await start(a); // un seul joueur suffit, les robots complètent
+    await pick(a, "Casino");
+    await start(a); // un seul joueur suffit : un robot tient l'autre camp
     await inGame(a);
     const teams = (await a.evaluate(() => window.__heist.view().players.map((p: any) => p.team))) as number[];
-    if (teams.filter((t) => t === 0).length !== 4 || teams.filter((t) => t === 1).length !== 2) throw new Error(`équipes : ${teams}`);
+    if (teams.length !== 2 || teams[0] === teams[1]) throw new Error(`équipes : ${teams}`);
+    // Classe : la touche 2 change de personnage pendant la préparation.
+    const cls = () => a.evaluate(() => window.__heist.local().cls as number);
+    const first = await cls();
+    await key(a, "keydown", first === 2 ? "Digit2" : "Digit1");
+    await a.waitForFunction((n) => window.__heist.local().cls !== n, first, { timeout: 5000 });
+    log("classe changée pendant la préparation");
 
     // 1. Touches physiques : Z (KeyW) avance tout de suite.
     await moves(a, "KeyW");
@@ -74,13 +79,11 @@ async function alone(): Promise<number> {
     await a.evaluate(() => void (navigator.getGamepads = () => []));
     log("manette");
 
-    // 3. Un robot joue par l'écran : il se déguise, vide une vitrine, et l'équipe sort un sac.
+    // 3. Un robot joue par l'écran : il vole la cible, une sortie s'ouvre et s'annonce.
     await pilot(a, true);
-    await a.waitForFunction(() => window.__heist.local().k >= 0, null, { timeout: 40_000 });
-    log("déguisé");
-    await a.waitForFunction(() => window.__heist.scene().taken > 0 || window.__heist.view().results.length > 0, null, { timeout: 110_000 });
+    await a.waitForFunction(() => window.__heist.scene().exit >= 0 || window.__heist.view().results.length > 0, null, { timeout: 120_000 });
     const c = ((await a.evaluate(() => window.__heist.corrections())) as number[]).sort((x, y) => x - y);
-    log(`premier sac sorti, correction médiane ${((c[c.length >> 1] ?? 0) * 100).toFixed(1)} cm`);
+    log(`cible volée, correction médiane ${((c[c.length >> 1] ?? 0) * 100).toFixed(1)} cm`);
     await pilot(a, false);
 
     // 4. Rechargement de page en pleine manche : on retrouve la même partie, sans fenêtre par-dessus.
@@ -127,15 +130,20 @@ async function pair(): Promise<number> {
     log(`voleur : premier mouvement ${reaction.toFixed(0)} ms après l'appui`);
     if (reaction > 200) throw new Error("mon personnage attend le réseau");
 
-    // Le vigile ne reçoit rien qui désigne un voleur caché.
-    await pilot(thief, true);
-    await thief.waitForFunction(() => window.__heist.local().k >= 0, null, { timeout: 60_000 });
-    const leak = await guard.evaluate(() => {
-      const s = window.__heist.scene();
-      return s.actors.filter((x: any) => x.team === 0 && x.seen && x.k >= 0).length + s.things.filter((t: any) => t.fake || t.slot === undefined).length;
+    // Dans le noir, le vigile ne reçoit rien du voleur : sa place n'est pas dans la mémoire de sa page.
+    const leak = await guard.evaluate(async () => {
+      const h = window.__heist;
+      let hidden = 0;
+      for (let k = 0; k < 60; k++) {
+        const o = h.scene().actors.find((x: any) => x.team === 0);
+        const row = h.rows(o.slot) as number[];
+        if (!(row[0]! & 4)) hidden++, row.slice(1).some((x) => x !== 0) && (hidden = -999);
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      return hidden;
     });
-    if (leak) throw new Error("l'écran du vigile connaît un voleur déguisé");
-    log("un voleur déguisé n'est qu'un objet parmi d'autres chez le vigile");
+    if (leak < 0) throw new Error("l'écran du vigile connaît un voleur qu'il ne voit pas");
+    log(`voleur hors de vue ${leak} fois sur 60 : rien dans les messages`);
 
     // Bob ferme sa page : Ana continue, un robot prend le relais.
     const tick = () => a.evaluate(() => window.__heist.scene().tick as number);
@@ -220,21 +228,19 @@ async function accounts(): Promise<number> {
   });
 }
 
-/** Casse, seul : un objet pris est un objet vendu ; la partie va jusqu'au tableau de fin, puis se rejoue. */
-async function casse(): Promise<number> {
-  return withTripot("theheist:casse", async ({ join, hostLink, log }) => {
+/** Une partie courte, jusqu'au tableau de fin, puis on rejoue. */
+async function whole(): Promise<number> {
+  return withTripot("theheist:partie", async ({ join, hostLink, log }) => {
     const a = await join("Ana", hostLink, { query: QUERY, before: installBlinds });
     await createRoom(a, "theheist");
-    await pick(a, "Casse");
     await pick(a, "Métro");
-    await pick(a, "Faciles");
-    for (const [label, n] of [["Manches", 3], ["Durée", 5]] as const) for (let i = 0; i < n; i++) await a.locator(".field", { hasText: label }).locator("button[aria-label=moins]").first().dispatchEvent("click"), await a.waitForTimeout(60);
+    for (const [label, n] of [["Manches", 2], ["Durée", 4]] as const) for (let i = 0; i < n; i++) await a.locator(".field", { hasText: label }).locator("button[aria-label=moins]").first().dispatchEvent("click"), await a.waitForTimeout(60);
     await start(a);
     await inGame(a);
     await pilot(a, true);
-    await a.waitForFunction(() => window.__heist.scene().taken > 0, null, { timeout: 90_000 });
-    log("un objet vendu au fourgon");
-    await a.locator(".heist-board.podium .heist-card").waitFor({ timeout: 120_000 });
+    await a.waitForFunction(() => window.__heist.view().results.length > 0, null, { timeout: 130_000 });
+    log("première manche jouée");
+    await a.locator(".heist-board.podium .heist-card").waitFor({ timeout: 150_000 });
     await a.screenshot({ path: `${OUT}/theheist-fin.png` });
     await click(a, "[data-again]");
     await a.waitForFunction(() => window.__heist?.scene() && !window.__heist.view().ended && window.__heist.scene().phase === 0, null, { timeout: 30_000 });
@@ -270,7 +276,7 @@ async function quality(): Promise<number> {
       },
     });
     await createRoom(p, "theheist");
-    await pick(p, "Rue");
+    await pick(p, "Casino");
     await start(p);
     await inGame(p);
     await blind(p, true);
@@ -307,6 +313,6 @@ const only = process.argv[2];
 const want = (name: string) => !only || only === name;
 // Deux par deux : chaque parcours a son serveur et ses navigateurs.
 const first = await Promise.all([want("seul") ? alone() : 0, want("deux") ? pair() : 0]);
-const second = await Promise.all([want("comptes") ? accounts() : 0, want("casse") ? casse() : 0]);
+const second = await Promise.all([want("comptes") ? accounts() : 0, want("partie") ? whole() : 0]);
 const third = want("qualite") ? await quality() : 0;
 process.exit([...first, ...second, third].some(Boolean) ? 1 : 0);

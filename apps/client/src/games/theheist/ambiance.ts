@@ -14,6 +14,28 @@ export interface Skin {
   alt?: number;
   /** Bas du mur, sur 1 m. */
   base?: number;
+  /** Cette surface est l'ampoule de cette lampe : elle s'éteint avec elle. */
+  lamp?: number;
+}
+
+type Glow = [color: number, power: number];
+/**
+ * La nuit d'un lieu. Aucune de ces valeurs ne change qui se voit : cela, ce sont les lampes de maps.ts et les
+ * torches de classes.ts. Ici, seulement leur rendu.
+ */
+export interface Night {
+  /** Pénombre : ce qui tombe d'en haut, ce qui remonte du sol. */
+  sky: Glow;
+  ground: Glow;
+  /** Jour frisant de la pénombre : il distingue les murs selon leur orientation. */
+  fill: { color: number; power: number; from: [number, number, number] };
+  /** Dehors : la lune, arrêtée par les murs. Toujours loin sous le seuil où un corps se voit. */
+  moon: { color: number; power: number; from: [number, number, number] } | null;
+  /** Force des lampes et des torches à l'image. */
+  lamps: number;
+  torch: { color: number; power: number };
+  /** Ce qu'ajoute la vision de nuit d'un voleur à la pénombre (1 : le double). */
+  sight: number;
 }
 
 export interface Ambiance {
@@ -30,6 +52,7 @@ export interface Ambiance {
   floor: Skin;
   skins: Record<string, Skin>;
   torch: number;
+  night: Night;
 }
 
 const s = (color: number, pat = Pat.Plain as number, alt?: number, base?: number): Skin => ({ color, pat, ...(alt !== undefined ? { alt } : {}), ...(base !== undefined ? { base } : {}) });
@@ -37,9 +60,9 @@ const hex = (c: number): [number, number, number] => [((c >> 16) & 255) / 255, (
 
 export const AMBIANCES: Record<MapId, Ambiance> = {
   rue: {
-    sky: { top: 0x26548f, mid: 0x6c9cc8, low: 0xf7a254 },
-    back: 0xf2b97e,
-    fog: [0xf2b97e, 28, 86],
+    sky: { top: 0x070d1c, mid: 0x14233f, low: 0x3a4460 },
+    back: 0x101a2c,
+    fog: [0x131d30, 24, 90],
     hemi: [0x86bcff, 0xa0948c, 1.75],
     sun: { color: 0xffaa20, power: 6.2, from: [0.72, 0.54, 0.43] },
     lamps: [{ color: 0xffc870, power: 0.95 }],
@@ -53,11 +76,12 @@ export const AMBIANCES: Record<MapId, Ambiance> = {
       voiture: s(0x4d7a5e), fourgon: s(0xefe6d5), kiosque: s(0x4d7a5e, Pat.Wood, 0x416a50), jardiniere: s(0xa8a093, Pat.Terrazzo, 0x958d81), rideau: s(0x8b949b, Pat.Metal, 0x727b82), lampadaire: s(0x363a40), front1: s(0xe4d8c4, Pat.Plaster, 0xd8b07c, 0x7d766d), front2: s(0xd8b07c, Pat.Plaster, 0xc99b66, 0xa85d44), front3: s(0x8ba0a8, Pat.Plaster, 0x7a9099, 0x35627a),
     },
     torch: 0xfff0cc,
+    night: { sky: [0x7f9fd0, 0.45], ground: [0x8a7f78, 0.26], fill: { color: 0x9db8e8, power: 0.3, from: [0.8, -0.45, 0.3] }, moon: { color: 0xa9c4ff, power: 0.5, from: [0.5, 0.42, 0.76] }, lamps: 2.6, torch: { color: 0xfff1d6, power: 3 }, sight: 1.4 },
   },
   casino: {
     sky: null,
     back: 0x140f0d,
-    fog: [0x1c1410, 24, 74],
+    fog: [0x120d10, 24, 80],
     hemi: [0xeadcc8, 0x8c6d5f, 1.6],
     sun: { color: 0xffe0aa, power: 0.68, from: [0.22, -0.24, 0.95] },
     lamps: [{ color: 0xffc45c, power: 1.25 }],
@@ -70,11 +94,12 @@ export const AMBIANCES: Record<MapId, Ambiance> = {
       comptoir: s(0x5a3324, Pat.Wood, 0x45251a), sofa: s(0x8c232a), bar: s(0x3d261c, Pat.Stripes), jardiniere: s(0xddd3c0, Pat.Marble, 0xb9ab92), grille: s(0x3a3d42), etagere: s(0x6b5338, Pat.Wood, 0x57432c), cloison: s(0x4a181d, Pat.Plain, undefined, 0x3d261c), rideau: s(0x4a4e54, Pat.Metal, 0x3a3d42),
     },
     torch: 0xfff0cc,
+    night: { sky: [0x9c9db0, 0.55], ground: [0x86695a, 0.5], fill: { color: 0xb8b2c4, power: 0.4, from: [0.75, -0.5, 0.35] }, moon: null, lamps: 2.8, torch: { color: 0xfff1d6, power: 3 }, sight: 1.4 },
   },
   metro: {
     sky: null,
     back: 0x171e25,
-    fog: [0x1e262e, 30, 86],
+    fog: [0x0e151a, 28, 90],
     hemi: [0xd2e0e8, 0x8a949c, 1.9],
     sun: { color: 0xdcecf5, power: 1.35, from: [0.2, -0.3, 0.92] },
     lamps: [{ color: 0xe6f4fa, power: 1.1 }],
@@ -87,6 +112,7 @@ export const AMBIANCES: Record<MapId, Ambiance> = {
       banquette: s(0x2e5875), wagon: s(0xc6cdd2, Pat.Metal, 0xb2babf), vitre: s(0x9db4c2), rideau: s(0x7a8288, Pat.Metal, 0x656d73),
     },
     torch: 0xf4fbff,
+    night: { sky: [0x7fa0b0, 0.45], ground: [0x5f7078, 0.34], fill: { color: 0x9cc0cc, power: 0.32, from: [0.7, -0.55, 0.35] }, moon: null, lamps: 2.4, torch: { color: 0xf4fbff, power: 3 }, sight: 1.4 },
   },
 };
 

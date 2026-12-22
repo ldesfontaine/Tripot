@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { MAP_IDS, MAX_ACTORS, Cls, PLATFORM, PROPS, Phase, Prize, St, TALL, TRACK, Team, Train, eyeOf, loadMap, propRadius, type ActorPose, type GameEvent, type MapDef, type Scene, type Space } from "@tripot/shared/theheist";
+import { CLASSES, MAP_IDS, MAX_ACTORS, Cls, PLATFORM, PROPS, Phase, Prize, St, TALL, TRACK, Team, Train, eyeOf, loadMap, propRadius, type ActorPose, type GameEvent, type MapDef, type Scene, type Space } from "@tripot/shared/theheist";
 import { reportFrame, stopReporting } from "../../perf.js";
 import { FAST, qualityPref } from "../common/prefs.js";
 import { Pace, firstLevel, pixelRatio } from "../common/three/pace.js";
@@ -14,7 +14,7 @@ import { buildCasinoDetails, type MapDetails } from "./details-casino.js";
 import { buildRueDetails } from "./details-rue.js";
 import { Doors } from "./doors.js";
 import { Gear, PRIZE } from "./gear.js";
-import { bakeLight, bakeSome, buildPlace, soft, type Place } from "./place.js";
+import { Light, bakeSome, buildPlace, type Place } from "./place.js";
 
 /*
  * La scène 3D : caméra derrière l'épaule, lieu, objets, personnages. Elle ne décide de rien, elle montre
@@ -23,13 +23,13 @@ import { bakeLight, bakeSome, buildPlace, soft, type Place } from "./place.js";
 
 /**
  * Mêmes crans et même régulateur que les plateaux. Le dernier vise un laptop à puce graphique intégrée :
- * pixels plafonnés, pas de post-traitement, ombres peintes au sol, silhouettes allégées. `rest` : temps sans rien qui bouge après lequel on
+ * pixels plafonnés, pas de post-traitement, silhouettes allégées. L'éclairage dit la même chose à tous les crans. `rest` : temps sans rien qui bouge après lequel on
  * ne dessine plus.
  */
 const LEVELS = [
-  { name: "haute", post: true, ratio: 1.5, pixels: 9_000_000, shadow: 2048, rest: 60_000 },
-  { name: "moyenne", post: true, ratio: 1, pixels: 2_100_000, shadow: 1024, rest: 60_000 },
-  { name: "basse", post: false, ratio: 1, pixels: 1_300_000, shadow: 0, rest: 6_000 },
+  { name: "haute", post: true, ratio: 1.5, pixels: 9_000_000, rest: 60_000 },
+  { name: "moyenne", post: true, ratio: 1, pixels: 2_100_000, rest: 60_000 },
+  { name: "basse", post: false, ratio: 1, pixels: 1_300_000, rest: 6_000 },
 ] as const;
 const LOWEST = LEVELS.length - 1;
 const LEVEL_OF = { auto: 0, haute: 0, moyenne: 1, basse: 2 } as const;
@@ -66,6 +66,8 @@ export class Stage {
   private people: People | null = null;
   private loots: { full: THREE.Object3D; empty: THREE.Object3D }[] = [];
   private map: MapDef | null = null;
+  /** Les lampes sont dans leur état du moment : au premier affichage, elles s'y mettent d'un coup. */
+  private lit = false;
   private space: Space | null = null;
   private readonly spots = new Spots();
   private gear: Gear | null = null;
@@ -96,6 +98,7 @@ export class Stage {
   private readonly pops = new Map<string, number>();
   private readonly dust: number[] = new Array(MAX_ACTORS).fill(0);
   private lastEvent = 0;
+  private rain = 0;
   /** Vue d'en haut : ancienne caméra, gardée pour comparer et pour le survol. */
   above = false;
   /** Prise de vue imposée (affiche) : d'où, vers où, et l'ouverture. Même repère que les règles. */
@@ -107,14 +110,8 @@ export class Stage {
   ) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
     this.renderer.info.autoReset = false;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.NeutralToneMapping;
     host.append(this.renderer.domElement);
-    this.sun.castShadow = true;
-    Object.assign(this.sun.shadow.camera, { left: -13, right: 13, top: 13, bottom: -13, near: 1, far: 60 });
-    this.sun.shadow.bias = -0.0008;
-    this.sun.shadow.normalBias = 0.025;
-    this.sun.shadow.radius = 3;
     const ring = new THREE.RingGeometry(0.9, 1, 40).rotateX(-Math.PI / 2);
     this.mark = new THREE.Mesh(ring, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, depthWrite: false }));
     this.mark.visible = false;
@@ -142,7 +139,8 @@ export class Stage {
     const { space } = loadMap(def.id, def.small);
     this.space = space;
     const amb = AMBIANCES[def.id];
-    const light = bakeLight(def);
+    const light = new Light(def);
+    this.lit = false;
     this.objects = new Objects(light);
     this.place = buildPlace(def, space, light, this.objects.material);
     this.gear = new Gear(def, space, this.objects.material);
@@ -156,11 +154,14 @@ export class Stage {
     this.scene.background = new THREE.Color(amb.back);
     Object.assign(this.scene.fog as THREE.Fog, { near: amb.fog[1], far: amb.fog[2] });
     (this.scene.fog as THREE.Fog).color.setHex(amb.fog[0]);
-    soft(this.hemi.color.setHex(amb.hemi[0]), 0.35);
-    soft(this.hemi.groundColor.setHex(amb.hemi[1]), 0.35);
-    this.hemi.intensity = amb.hemi[2];
-    soft(this.sun.color.setHex(amb.sun.color), 0.3);
-    this.sun.intensity = amb.sun.power;
+    // Le lieu a son propre éclairage (light/). Ces deux-là n'éclairent que les immeubles du fond, sous la même nuit.
+    const { sky, ground, moon } = amb.night;
+    this.hemi.color.setHex(sky[0]).multiplyScalar(sky[1]);
+    this.hemi.groundColor.setHex(ground[0]).multiplyScalar(ground[1]);
+    this.hemi.intensity = Math.PI;
+    this.sun.color.setHex(moon?.color ?? 0);
+    this.sun.intensity = (moon?.power ?? 0) * Math.PI;
+    if (moon) this.sun.position.set(moon.from[0], moon.from[2], -moon.from[1]);
     this.setShade();
     this.buildLoots(def);
     this.doors.open(def.exits);
@@ -264,13 +265,6 @@ export class Stage {
       this.post?.dispose();
       this.post = null;
     }
-    this.renderer.shadowMap.enabled = !FAST;
-    this.sun.castShadow = l.shadow > 0;
-    if (l.shadow && this.sun.shadow.mapSize.x !== l.shadow) {
-      this.sun.shadow.mapSize.set(l.shadow, l.shadow);
-      this.sun.shadow.map?.dispose();
-      this.sun.shadow.map = null;
-    }
     this.fx.sparse = level === LOWEST;
     this.people?.setLow(level === LOWEST);
     this.details?.setLow(level === LOWEST);
@@ -288,13 +282,10 @@ export class Stage {
   private warmUp(level: number): void {
     const post = LEVELS[level]!.post;
     if (post === !!this.post) return;
-    const cast = this.sun.castShadow;
-    this.sun.castShadow = LEVELS[level]!.shadow > 0;
     const target = post ? new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }) : null;
     this.renderer.setRenderTarget(target);
     this.renderer.compile(this.scene, this.camera);
     this.renderer.setRenderTarget(null);
-    this.sun.castShadow = cast;
     target?.dispose();
   }
   /** Change de cran sous un court fondu, hors du feu de l'action. */
@@ -347,6 +338,7 @@ export class Stage {
   /** `look` : visée du joueur ; `target` : objet que la touche copierait ; `watch` : acteur suivi. */
   frame(s: Scene, now: number, dt: number, look: Look, watch: number, target: { x: number; y: number; z: number; k: number } | null, over: { won: number } | null, serverTick: number): void {
     const started = performance.now();
+    this.renderer.info.reset();
     if (this.map?.id !== s.map.id) this.open(s.map);
     this.drawnAt = now;
     const sec = Math.min(0.1, dt / 1000);
@@ -361,7 +353,6 @@ export class Stage {
 
     objects.begin();
     const { spots } = this;
-    const painted = !this.sun.castShadow;
     spots.begin();
     // Vibration du jackpot : tout tremble pareil, vrai ou faux.
     const buzz = s.map.event === "jackpot" && s.eventOn ? (CALM.matches ? 0.006 : 0.018) : 0;
@@ -377,12 +368,12 @@ export class Stage {
       }
       const j = buzz ? Math.sin(now * 0.09 + x * 7 + y * 3) * buzz : 0;
       objects.add(k, pose(m, x + j, y, z, dir, sx, sy));
-      if (painted) spots.add(x, z, -y, PROPS[k]!.hw * 3, PROPS[k]!.hd * 3, dir + Math.PI / 2);
+      spots.add(x, z, -y, PROPS[k]!.hw * 3, PROPS[k]!.hd * 3, dir + Math.PI / 2);
     };
     for (const t of s.things) put(`t${t.slot}`, t.k, t.x, t.y, t.z, t.dir);
     for (const a of s.actors) if (a.seen && a.k >= 0 && !(a.slot === watch && this.dist < 0.7 && !this.above)) put(`a${a.slot}`, a.k, a.x, a.y, a.z, a.pdir);
     objects.end();
-    if (painted) for (const a of s.actors) if (a.seen && a.k < 0 && near(a.x, a.y, a.z)) spots.add(a.x, a.air ? this.space!.groundAt(a.x, a.y, a.z, 0.2) : a.z, -a.y, 1.05, 1.05, 0);
+    for (const a of s.actors) if (a.seen && a.k < 0 && near(a.x, a.y, a.z)) spots.add(a.x, a.air ? this.space!.groundAt(a.x, a.y, a.z, 0.2) : a.z, -a.y, 1.05, 1.05, 0);
     spots.end();
 
     const colors = this.colors();
@@ -402,12 +393,14 @@ export class Stage {
     } else this.mark.visible = false;
     this.furnish(s, CALM.matches ? 0 : sec);
     this.fx.frame(sec, s.glows, this.time);
+    if (!this.lit) (this.lit = true), place.light.settle(s.light);
+    place.light.frame(this.renderer, s.light, { x: me.x, y: me.y, z: me.z, night: CLASSES[me.cls]?.night ?? 0 }, sec);
 
     if (now - this.activeAt < CALM_AFTER) this.watch(dt, now);
     if (this.pending) this.switchLevel(now, s.actors.some((a) => a.seen && a.k < 0 && a.team !== me.team && Math.hypot(a.x - me.x, a.y - me.y) < 9));
     this.render();
     // Les lieux des manches suivantes, un peu à chaque image : changer de map ne fige rien.
-    if (!FAST && s.phase < Phase.Over) MAP_IDS.every((id) => bakeSome(id, 1.5));
+    if (!FAST && s.phase < Phase.Over) MAP_IDS.every((id) => bakeSome(id, 1.5, s.map.small));
     const { render, memory } = this.renderer.info;
     reportFrame("lieu", started, { calls: render.calls, triangles: render.triangles, geometries: memory.geometries, textures: memory.textures, level: this.qualityName });
   }
@@ -424,7 +417,6 @@ export class Stage {
   }
 
   private render(): void {
-    this.renderer.info.reset();
     if (this.post) {
       this.post.focus = 6;
       this.post.aperture = 0;
@@ -437,21 +429,17 @@ export class Stage {
     const { light, train } = this.place!;
     const amb = AMBIANCES[s.map.id];
     const on = s.eventOn > 0;
-    const to = (o: { value: number }, x: number, k = 3): void => void (o.value += (x - o.value) * Math.min(1, sec * k));
-    const base = amb.lamps[0]!.power * 1.9;
     if (s.map.event === "averse") {
-      to(light.sunlight, on ? 0.12 : 1, 1.6);
-      to(light.power, on ? base * 1.7 : base, 1.6);
+      // Sous l'averse, la brume se rapproche ; les lampes, elles, ne changent pas : les règles les lisent.
+      this.rain += ((on ? 1 : 0) - this.rain) * Math.min(1, sec * 1.6);
       const fog = this.scene.fog as THREE.Fog;
-      const k = 1 - (light.sunlight.value - 0.12) / 0.88;
-      fog.near = amb.fog[1] + (6 - amb.fog[1]) * k;
-      fog.far = amb.fog[2] + (34 - amb.fog[2]) * k;
-      fog.color.setHex(amb.fog[0]).lerp(RAIN, k);
+      fog.near = amb.fog[1] + (6 - amb.fog[1]) * this.rain;
+      fog.far = amb.fog[2] + (34 - amb.fog[2]) * this.rain;
+      fog.color.setHex(amb.fog[0]).lerp(RAIN, this.rain);
       (this.scene.background as THREE.Color).copy(fog.color);
-      this.hemi.intensity = amb.hemi[2] * (1 - k * 0.35);
       if (on && !FAST) for (let i = 0; i < 9; i++) this.fx.emit({ x: this.eye.x + (Math.random() - 0.5) * 16, y: this.eye.y + 4 + Math.random() * 2, z: this.eye.z + (Math.random() - 0.5) * 16, vy: -17, vx: 1.6, life: 0.42, size: 0.045, color: 0xcfe0ee, a: 0.7 });
     } else if (s.map.event === "jackpot") {
-      light.power.value = on ? base * (1.15 + 0.55 * (CALM.matches ? 0.5 : Math.max(0, Math.sin(this.time * 9)))) : base;
+      light.gain = on ? 1.1 + 0.25 * (CALM.matches ? 0.5 : Math.max(0, Math.sin(this.time * 9))) : 1;
       if (on && !FAST && Math.random() < sec * 26) this.fx.emit({ x: this.eye.x + (Math.random() - 0.5) * 12, y: this.eye.y + 3.4, z: this.eye.z + (Math.random() - 0.5) * 12, vy: -1.1, vx: Math.random() - 0.5, vz: Math.random() - 0.5, life: 2.6, size: 0.07, color: [0xffd98a, 0xe8b04a, 0xfff3c8][Math.floor(Math.random() * 3)]! });
     }
     if (!train) return;
@@ -526,15 +514,6 @@ export class Stage {
     this.eye.copy(this.camera.position);
     this.camera.updateMatrixWorld();
     this.frustum.setFromProjectionMatrix(this.proj.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse));
-    // La carte d'ombres suit le joueur, par pas entiers : les ombres ne tremblent pas.
-    const amb = AMBIANCES[s.map.id];
-    const ahead = brief || this.above ? 0 : 6;
-    const lx = Math.round((brief ? this.eye.x : me.x + Math.cos(look.yaw) * ahead) * 2) / 2;
-    const ly = Math.round((brief ? s.map.d / 2 : me.y + Math.sin(look.yaw) * ahead) * 2) / 2;
-    v2.set(...amb.sun.from).normalize().multiplyScalar(26);
-    this.sun.position.set(lx + v2.x, me.z + v2.z, -(ly + v2.y));
-    this.sun.target.position.set(lx, me.z, -ly);
-    this.sun.target.updateMatrixWorld();
   }
   private extra(s: Scene) {
     return this.map!.event === "rame" && (s.eventOn === Train.Docked || s.eventOn === Train.Closing) ? (this.docked ??= loadMapTrain()) : [];
@@ -682,12 +661,11 @@ export class Stage {
     this.doors.dispose();
     this.scene.traverse((o) => o instanceof THREE.Mesh && o.geometry.dispose());
     this.mark.material.dispose();
-    this.sun.shadow.map?.dispose();
     this.renderer.dispose();
     this.renderer.forceContextLoss();
     this.renderer.domElement.remove();
     stopReporting("lieu");
   }
 }
-const RAIN = new THREE.Color(0x8b98a3);
+const RAIN = new THREE.Color(0x1f2936);
 import { train as loadMapTrain } from "@tripot/shared/theheist";
