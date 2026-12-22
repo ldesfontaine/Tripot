@@ -382,6 +382,9 @@ export class TheHeistScreen implements GameScreen {
         this.sounds.push({ x: e.x, y: e.y, z: e.z + 1.1, until: now + 900, text: "" });
         if (this.sounds.length > 5) this.sounds.shift();
         break;
+      case "fade":
+        this.tell(e.n ? "Noir autour de la cible, douze secondes." : "Les lampes faiblissent autour de la cible.", 3200, e.n ? (thief ? "good" : "hot") : "");
+        break;
       case "event":
         if (e.n) this.tell(EVENT_ON[s.map.event], 3600);
         break;

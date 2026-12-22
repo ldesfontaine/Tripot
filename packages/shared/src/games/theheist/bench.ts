@@ -134,7 +134,7 @@ export function runBench(links: Link[], o: { seconds: number; seed?: number; set
   w.phase = Phase.Play;
   w.phaseEnd = w.tick + 99999;
   w.lives = 9999;
-  w.eventAt = 1e9;
+  w.eventAt = w.met = 1e9;
   // Le banc mesure le réseau : toutes les lampes allumées, un tireur et un voleur.
   w.light.lamps.fill(1);
   w.zoneOn.fill(1);

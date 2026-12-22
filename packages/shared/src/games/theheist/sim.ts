@@ -33,7 +33,7 @@ export interface HeistSettings {
 }
 
 export type GameEvent = {
-  e: BodyEvent | "shot" | "swing" | "hit" | "down" | "back" | "stolen" | "taken" | "dropped" | "home" | "out" | "noise" | "switch" | "cut" | "smash" | "event" | "train" | "slip" | "pick" | "gate" | "alert" | "wide";
+  e: BodyEvent | "shot" | "swing" | "hit" | "down" | "back" | "stolen" | "taken" | "dropped" | "home" | "out" | "noise" | "switch" | "cut" | "smash" | "event" | "train" | "slip" | "pick" | "gate" | "alert" | "wide" | "fade";
   /** Joueur concerné, -1 si cela n'a pas à se savoir. */
   h: number;
   n: number;
@@ -68,6 +68,8 @@ export interface Actor {
   seq: number;
   /** Tick que ce joueur avait à l'écran. */
   view: number;
+  /** Ticks de touches pas encore arrivées : sa connexion a un trou. Le serveur le tient à jour. */
+  owed: number;
   silent: number;
   away: boolean;
   /** Hors jeu jusqu'à la fin de la manche : parti, sans robot à sa place. */
@@ -112,6 +114,18 @@ export interface RoundResult {
   how: number;
 }
 
+/** Un tir jugé quand les touches manquantes de la victime sont là. */
+interface Held {
+  by: Actor;
+  on: Actor;
+  damage: number;
+  from: Eye;
+  until: number;
+  /** Touches encore attendues. */
+  owed: number;
+  /** Ses postures, de `COVER` ticks avant le tir jusqu'à l'instant du tir. */
+  trail: { x: number; y: number; z: number; h: number }[];
+}
 export interface World {
   seed: number;
   rng: Rng;
@@ -155,8 +169,13 @@ export interface World {
   eventOn: number;
   eventEnd: number;
   eventAt: number;
+  /** Dernière fois que les deux camps se sont croisés, et début de la baisse de lumière (0 : aucune). */
+  met: number;
+  fade: number;
   /** Positions passées, pour juger avec ce que chacun voyait. */
   hist: Float32Array;
+  /** Coups en suspens : la victime a peut-être déjà plongé à couvert, ses touches sont en route. */
+  held: Held[];
   events: GameEvent[];
   results: RoundResult[];
   dirty: boolean;
@@ -217,7 +236,7 @@ const BOT_NAMES = ["Nox", "Ruz", "Kit", "Vic"];
 const tally = (): Tally => ({ stolen: 0, out: 0, downs: 0, fell: 0, home: 0, dark: 0, metres: 0 });
 
 function actor(slot: number, id: string, name: string, color: number): Actor {
-  return { slot, id, name, color, team: Team.Thief, bot: null, patrol: false, body: newBody(2), seq: 0, view: 0, silent: 0, away: false, gone: false, left: false, known: null, safe: 0, hp: 100, hurt: -1e9, numb: 0, back: 0, pick: [2 + (slot % 2), slot % 2], aim: { b: 0, dir: 0, yaw: 0, pitch: 0 }, points: 0, tally: tally(), bag: false, noise: 0, lit: 0, hold: 0 };
+  return { slot, id, name, color, team: Team.Thief, bot: null, patrol: false, body: newBody(2), seq: 0, view: 0, owed: 0, silent: 0, away: false, gone: false, left: false, known: null, safe: 0, hp: 100, hurt: -1e9, numb: 0, back: 0, pick: [2 + (slot % 2), slot % 2], aim: { b: 0, dir: 0, yaw: 0, pitch: 0 }, points: 0, tally: tally(), bag: false, noise: 0, lit: 0, hold: 0 };
 }
 
 /** Quels joueurs sont vigiles cette manche : chacun son tour, sans repasser avant les autres. */
@@ -237,7 +256,7 @@ export function createWorld(players: { id: string; name: string; color: number }
     seed, rng, settings, tick: 0, phase: Phase.Brief, phaseEnd: 0, round: 0, maps, small, def: first.def, space: first.space, nav: first.nav, things: [], heavy: new Float32Array(0),
     actors: players.map((p, i) => actor(i, p.id, p.name, p.color)), humans: players.length, prize: { st: 0, x: 0, y: 0, z: 0, by: -1, t: 0, work: 0 }, exit: -1, wideAt: 0, wide: false, lives: 0, livesMax: 0,
     cut: false, cutAt: 0, zoneOn: new Uint8Array(0), broken: new Uint8Array(0), gates: new Uint8Array(0), dead: new Int32Array(0), light: { lamps: new Uint8Array(0), torches: [], flashes: [] }, glows: [], lampRev: 0, jobs: [[], []],
-    eventOn: 0, eventEnd: 0, eventAt: 0, hist: new Float32Array(HIST * MAX_ACTORS * HW), events: [], results: [], dirty: true,
+    eventOn: 0, eventEnd: 0, eventAt: 0, met: 0, fade: 0, hist: new Float32Array(HIST * MAX_ACTORS * HW), held: [], events: [], results: [], dirty: true,
   };
   startRound(w, 0);
   return w;
@@ -247,7 +266,7 @@ export function startRound(w: World, round: number): void {
   w.round = round;
   const id = w.maps[round]!;
   const { def, space, nav } = loadMap(id, w.small);
-  Object.assign(w, { def, space, nav, phase: Phase.Brief, phaseEnd: w.tick + BRIEF_TICKS, exit: -1, wide: false, wideAt: 0, eventOn: 0, eventAt: w.tick + BRIEF_TICKS + (22 + w.rng.int(10)) * TICK_RATE });
+  Object.assign(w, { def, space, nav, phase: Phase.Brief, phaseEnd: w.tick + BRIEF_TICKS, exit: -1, held: [], met: w.tick + BRIEF_TICKS, fade: 0, wide: false, wideAt: 0, eventOn: 0, eventAt: w.tick + BRIEF_TICKS + (22 + w.rng.int(10)) * TICK_RATE });
   w.things = dress(id, w.small, w.rng, DECOR);
   while (w.things.length < MAX_THINGS) w.things.push({ k: -1, x: 0, y: 0, z: 0, dir: 0 });
   Object.assign(w.prize, { st: Prize.Home, x: def.target.x, y: def.target.y, z: def.target.z, by: -1, t: 0, work: 0 });
@@ -517,6 +536,11 @@ export function playInput(w: World, slot: number, inp: Input, view: number): voi
   const { x, y } = a.body;
   stepBody(a.body, inp, envFor(w, a));
   a.tally.metres += Math.hypot(a.body.x - x, a.body.y - y);
+  for (const h of w.held)
+    if (h.on === a && h.owed > 0) {
+      h.owed--;
+      h.trail.push(postureOf(a.body));
+    }
 }
 
 /** Change de classe : tout de suite pendant la préparation, sinon au prochain retour. */
@@ -600,8 +624,11 @@ function attack(w: World, a: Actor): void {
     if (d < near && !sheltered(w, a, o)) (near = d), (prey = o.slot), (lamp = -1);
   }
   const at = { x: b.x + u.x * near, y: b.y + u.y * near, z: ez + u.z * near };
-  emit(w, "shot", a.slot, prey >= 0 ? 1 : 0, at);
-  if (prey >= 0) hurt(w, w.actors[prey]!, a, damageAt(g, near));
+  const hit = w.actors[prey];
+  const wait = hit ? hold(w, a, hit, damageAt(g, near)) : false;
+  emit(w, "shot", a.slot, hit && !wait ? 1 : 0, at);
+  if (wait) return;
+  if (hit) hurt(w, hit, a, damageAt(g, near));
   else if (lamp >= 0) {
     w.broken[lamp] = 1;
     a.tally.dark++;
@@ -620,6 +647,34 @@ function sheltered(w: World, a: Actor, o: Actor): boolean {
     if (w.space.sees(b.x, b.y, ez, p.x, p.y, p.z + p.h * 0.85) || w.space.sees(b.x, b.y, ez, p.x, p.y, p.z + p.h * 0.3)) return false;
   }
   return true;
+}
+
+/** Un trou plus court est de la gigue ; un plus long que `PATIENCE` ne retient plus le coup. */
+const HOLE = 4;
+const PATIENCE = 30;
+const postureOf = (b: Body): Held["trail"][0] => ({ x: b.x, y: b.y, z: b.z, h: heightOf(b) });
+/** Les touches de la victime manquent : le coup attend de savoir où elle était vraiment. */
+function hold(w: World, a: Actor, o: Actor, damage: number): boolean {
+  if (o.bot || o.owed < HOLE || o.owed > PATIENCE) return false;
+  const trail: Held["trail"] = [];
+  for (let t = COVER; t > 0; t--) trail.push(past(w, o.slot, w.tick - t));
+  trail.push(postureOf(o.body));
+  w.held.push({ by: a, on: o, damage, from: { x: a.body.x, y: a.body.y, z: eyeOf(a.body) }, until: w.tick + PATIENCE, owed: o.owed, trail });
+  return true;
+}
+function settle(w: World): void {
+  for (let i = w.held.length - 1; i >= 0; i--) {
+    const h = w.held[i]!;
+    if (h.owed > 0 && w.tick < h.until) continue;
+    w.held.splice(i, 1);
+    const n = h.trail.length - 1;
+    const e = h.from;
+    const safe = h.owed === 0 && [n, n - COVER / 2, n - COVER].every((k) => {
+      const p = h.trail[k]!;
+      return !w.space.sees(e.x, e.y, e.z, p.x, p.y, p.z + p.h * 0.85) && !w.space.sees(e.x, e.y, e.z, p.x, p.y, p.z + p.h * 0.3);
+    });
+    if (!safe) hurt(w, h.on, h.by, h.damage);
+  }
 }
 
 function strike(w: World, a: Actor): void {
@@ -948,6 +1003,8 @@ export function stepWorld(w: World): void {
     if (w.exit >= 0 && !w.wide && w.tick >= w.wideAt) (w.wide = true), emit(w, "wide", -1, 1 - w.exit, w.def.exits[1 - w.exit]!);
     charges(w);
     noises(w);
+    settle(w);
+    calm(w);
   }
   mapEvent(w);
   shine(w);
@@ -995,6 +1052,31 @@ export function leave(w: World, a: Actor): void {
     a.back = 0;
   } else a.bot = new Brain(new Rng(w.rng.int(2 ** 30)), "normal", 0);
   w.dirty = true;
+}
+
+// --- Trop calme ---------------------------------------------------------------------------------------------------
+
+/** Personne ne s'est croisé pendant `after` : les lampes autour de la cible clignotent, puis lâchent. */
+export const FADE = { after: 45 * TICK_RATE, warn: 150, dark: 12 * TICK_RATE, r: 9 } as const;
+function calm(w: World): void {
+  if (w.tick % 15 === 0 && w.actors.some((g) => g.team === Team.Guard && g.body.st !== St.Down && !g.gone && w.actors.some((o) => o.team === Team.Thief && o.body.k < 0 && canSee(w, g, o)))) w.met = w.tick;
+  if (w.prize.st !== Prize.Home) w.met = w.tick;
+  const since = w.tick - w.fade;
+  if (!w.fade) {
+    if (w.tick - w.met < FADE.after || w.cut) return;
+    w.fade = w.tick;
+    emit(w, "fade", -1, 0, w.def.target);
+  } else if (since === 40 || since === 85 || since === FADE.warn) {
+    if (since === FADE.warn) emit(w, "fade", -1, 1, w.def.target);
+  } else {
+    if (since > FADE.warn + FADE.dark) (w.fade = 0), (w.met = w.tick);
+    return;
+  }
+  const until = w.tick + (since === FADE.warn ? FADE.dark : 7);
+  w.def.lamps.forEach((l, i) => {
+    if (Math.hypot(l.x - w.def.target.x, l.y - w.def.target.y) < FADE.r) w.dead[i] = Math.max(w.dead[i]!, until);
+  });
+  relight(w);
 }
 
 // --- Événements de la map ----------------------------------------------------------------------------------------
