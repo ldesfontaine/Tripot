@@ -62,6 +62,8 @@ export class Animator {
   /** Pose finale : rotations locales, puis décalage du bassin. */
   readonly pose: Float32Array;
   private readonly from: Float32Array;
+  /** Pose sans le regard ni le sac : c'est d'elle que partent les fondus. */
+  private readonly plain: Float32Array;
   private readonly n: number;
   private readonly masks: Float32Array;
   private clip: Clip | null = null;
@@ -80,6 +82,8 @@ export class Animator {
   private topTo = 0;
   private topRate = 1;
   private topFade = 0.12;
+  /** Ce qui reprendra quand le geste bref en cours sera fini. */
+  private topNext: string | null = null;
   private crouched = false;
   private readonly head: number;
   private readonly bag: number;
@@ -93,10 +97,12 @@ export class Animator {
     this.n = rig.names.length;
     this.pose = new Float32Array(this.n * 4 + 3);
     this.from = new Float32Array(this.n * 4 + 3);
+    this.plain = new Float32Array(this.n * 4 + 3);
     this.masks = Float32Array.from(rig.names, (b) => (UPPER.test(b) ? 1 : UPPER_HALF.test(b) ? 0.5 : 0));
     this.head = rig.names.indexOf("tete");
     this.bag = rig.names.indexOf("sac");
     sample(rig.clips.get("idle")!, 0, this.n, this.pose);
+    this.plain.set(this.pose);
   }
 
   /** Geste du corps entier en cours, ou null : le personnage se déplace. */
@@ -109,7 +115,7 @@ export class Animator {
   }
 
   private freeze(fade: number): void {
-    this.from.set(this.pose);
+    this.from.set(this.plain);
     this.blend = fade > 0 ? 1 : 0;
     this.fade = fade;
   }
@@ -135,20 +141,43 @@ export class Animator {
     this.clip = null;
   }
 
-  /** Geste du haut du corps seulement, par-dessus la marche ; null l'arrête. */
+  /**
+   * Geste du haut du corps seulement, par-dessus la marche ; null l'arrête. Un geste bref (tir, lancer) va
+   * toujours au bout : ce qu'on demande pendant ce temps, à chaque image s'il le faut, prend la suite.
+   */
   upper(name: string | null, o: { fade?: number; speed?: number; restart?: boolean } = {}): void {
-    this.topFade = o.fade ?? 0.12;
-    if (!name) {
+    if (this.brief() && !o.restart) {
+      if (name !== this.top!.name) this.topNext = name;
+      return;
+    }
+    if (name && this.top && !o.restart && this.topTo === 1 && this.top.name === name) return;
+    this.setTop(name, o.fade ?? 0.12, o.speed ?? 1);
+  }
+
+  /** Un geste bref du haut du corps est-il en cours ? */
+  private brief(): boolean {
+    return !!this.top && this.topTo === 1 && !this.top.info.loop && !this.top.info.hold;
+  }
+
+  private setTop(name: string | null, fade: number, speed: number): void {
+    this.topFade = fade;
+    const c = name ? this.rig.clips.get(name) : null;
+    if (!c) {
       this.topTo = 0;
       return;
     }
-    this.topTo = 1;
-    if (this.top?.name === name && !o.restart) return;
-    const c = this.rig.clips.get(name);
-    if (!c) return;
+    // Ce qui devait suivre un geste bref : ce qu'on faisait déjà.
+    this.topNext = this.top && this.topTo === 1 && this.top.info.loop ? this.top.name : this.topNext;
+    if (this.top !== c || this.topW <= 0) this.topT = 0;
+    if (!c.info.loop) this.topT = 0;
+    if (this.topW > 0 && this.top !== c) {
+      // D'un geste à l'autre : fondu depuis la pose en cours, pas un saut.
+      this.freeze(fade);
+      this.topW = 1;
+    }
     this.top = c;
-    this.topT = 0;
-    this.topRate = o.speed ?? 1;
+    this.topTo = 1;
+    this.topRate = speed;
   }
 
   /** À appeler une fois par image. `speed` : vitesse au sol en m/s ; `dt` en secondes. */
@@ -164,19 +193,25 @@ export class Animator {
       this.move(dt, speed, crouch);
     }
     this.crouched = crouch;
+    // Haut du corps.
+    if (this.brief() && this.topT + dt * this.topRate >= this.top!.info.duration) {
+      const next = this.topNext;
+      this.topNext = null;
+      this.topTo = 0;
+      if (next) this.setTop(next, 0.14, 1);
+    }
+    this.topW += Math.max(-dt / this.topFade, Math.min(dt / this.topFade, this.topTo - this.topW));
+    if (this.top && this.topW > 0) {
+      this.topT += dt * this.topRate;
+      sample(this.top, this.topT, n, sa);
+      mix(pose, sa, this.topW * this.topW * (3 - 2 * this.topW), this.masks, n);
+    }
     if (this.blend > 0) {
       this.blend = Math.max(0, this.blend - dt / Math.max(0.001, this.fade));
       const k = this.blend * this.blend * (3 - 2 * this.blend);
       if (k > 0) mix(pose, this.from, k, null, n);
     }
-    // Haut du corps.
-    this.topW += Math.max(-dt / this.topFade, Math.min(dt / this.topFade, this.topTo - this.topW));
-    if (this.top && this.topW > 0) {
-      this.topT += dt * this.topRate;
-      if (!this.top.info.loop && !this.top.info.hold && this.topT > this.top.info.duration - this.topFade) this.topTo = 0;
-      sample(this.top, this.topT, n, sa);
-      mix(pose, sa, this.topW * this.topW * (3 - 2 * this.topW), this.masks, n);
-    }
+    this.plain.set(pose);
     if (this.lookYaw || this.lookPitch) this.turn(this.head, this.lookYaw, this.lookPitch);
     // Le sac a son poids : il retarde sur les à-coups.
     const push = Math.max(-40, Math.min(40, (speed - this.pace) / Math.max(dt, 0.004)));

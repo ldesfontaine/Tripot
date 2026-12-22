@@ -123,6 +123,21 @@ def construire(m):
 
 Les repères sont dans `extras` de chaque animation, donc dans `clip.info`.
 
+### Arrière-plans
+
+Fichiers `theheist/fond_*.glb`, posés par `games/theheist/fonds.ts` : hors du jeu, sans collision, un appel de
+dessin par module. `art/blender/tripot/lieux.py` fournit fenêtres, balcons, souches et toits.
+
+```ts
+const fond = await loadBackdrop(map.id, matiereDuLieu);
+place.group.add(fond.group); place.roofs.add(fond.roofs);   // `roofs` se cache avec les plafonds
+disposeBackdrop(fond, matiereDuLieu);
+```
+
+| Lieu | Modules | Appels | Triangles |
+|---|---|---:|---:|
+| Rue | trois immeubles (au-dessus des murs), arbre, tour d'horloge, toits lointains | 6 | 18 000 |
+
 ## Dans le client
 
 `apps/client/src/games/common/models/` :
