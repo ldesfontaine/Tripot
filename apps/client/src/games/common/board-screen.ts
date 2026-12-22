@@ -42,6 +42,8 @@ export interface BoardStage<V> extends Stage3D {
   /** Les dés retournent à la table : le serveur a refusé le lancer. */
   stopShake(): void;
   celebrate(pid: string): Promise<void>;
+  /** Fait ressortir tout ce qui est à un joueur ; null : personne. */
+  spotlight?(pid: string | null): void;
 }
 
 interface Batch<V, E> {
@@ -124,6 +126,7 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
   /** Consigne : sous le titre, ou en tête de la fiche quand il y a une décision à prendre. */
   private readonly hintBox = h("p", { class: "turn-hint" });
   /** Compte à rebours (absence, enchère) : seul ce texte change à chaque seconde. */
+  private readonly alarm = h("p", { class: "idle-alarm", attrs: { role: "alert", hidden: true } });
   private readonly clockBox = h("p", { class: "turn-clock", attrs: { hidden: true } });
   private readonly live = h("div", { class: "actions" });
   /** Où `renderActions` dépose ses boutons : un brouillon, comparé ensuite à ce qui est affiché. */
@@ -170,6 +173,7 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
       this.cardBox,
       this.tip,
       this.endBox,
+      this.alarm,
     );
     this.cleanups.push(deps.client.onError(() => this.board?.stopShake()));
     this.cleanups.push(deps.client.onGame((v, ev) => this.enqueue(v as V, ev as E[])));
@@ -513,7 +517,8 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
 
   protected renderTurn(): void {
     const held = this.held;
-    const v = held ? this.view : this.latest;
+    // Le nom du gagnant attend, lui aussi, la fin des derniers mouvements.
+    const v = held || (this.busy && this.latest?.ended) ? this.view : this.latest;
     if (!v) return;
     const t = this.title(v);
     const title = h("div", {}, h("p", {}, t.over), h("h2", { class: t.mine ? "mine" : "" }, t.title));
@@ -555,6 +560,7 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
     }
     const now = this.deps.client.serverNow();
     let text = this.gameClock(v, now);
+    let mineIdle = false;
     if (!text) {
       const afk = this.deps.client.state.room?.afk ?? {};
       const here = (id: string) => this.deps.client.state.room?.players.find((x) => x.id === id)?.connected ?? false;
@@ -564,9 +570,13 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
       if (who) {
         const left = leftFor(who.id);
         const mine = who.id === this.me;
+        mineIdle = mine;
         text = left > 0 ? `${mine ? "Toujours là ? Tour automatique" : `${who.name} ne joue pas : tour automatique`} dans ${left} s` : `Tour de ${who.name} joué automatiquement, prudemment`;
       }
     }
+    // Une fenêtre ouverte (règles, échange) cache la consigne : l'alerte passe alors devant.
+    this.alarm.hidden = !(mineIdle && this.closeModal);
+    if (!this.alarm.hidden && this.alarm.textContent !== text) this.alarm.textContent = text;
     const calm = !text;
     text ??= this.limitClock(v, now);
     this.clockBox.classList.toggle("muted", calm);
@@ -588,6 +598,8 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
         const cash = h("span", { class: "cash" }, " ");
         const chip = h("button", { class: "chip", attrs: { "aria-label": `Dossier de ${p.name}` }, on: { click: () => this.pin(p.id) } });
         const made: Seat = { li: h("li", { class: "seat", attrs: { "data-pid": p.id } }), chip, face: h("span", { class: "face" }, dot(p.color)), tags: h("span", { class: "tags" }), cash, worth: h("p", { class: "worth" }), body: h("div", { class: "dossier-body" }), key: "" };
+        // Survoler un joueur soulève ses terrains sur le plateau.
+        for (const [ev, on] of [["pointerenter", p.id], ["focusin", p.id], ["pointerleave", null], ["focusout", null]] as const) made.li.addEventListener(ev, () => this.board?.spotlight?.(on));
         chip.append(made.face, h("span", { class: "pname" }, p.name), cash, made.tags);
         const badge = this.badge(p, v);
         if (badge) chip.append(badge);

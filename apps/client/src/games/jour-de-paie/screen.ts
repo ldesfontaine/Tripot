@@ -124,7 +124,8 @@ export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove,
     const cur = v.players[v.turn]!;
     if (v.ended) return { over: "Partie terminée", title: `${nameOf(v, v.ended.winner)} gagne`, mine: false, hint: "" };
     const mine = cur.id === this.me;
-    const over = `Mois ${cur.month} sur ${v.settings.months}${v.pot ? `, cagnotte ${money(v.pot)}` : ""}`;
+    const rank = v.players.filter((p) => !p.left).sort((a, b) => score(b) - score(a)).findIndex((p) => p.id === this.me) + 1;
+    const over = `Mois ${cur.month} sur ${v.settings.months}${v.pot ? `, cagnotte ${money(v.pot)}` : ""}${rank ? `. Tu es ${rank === 1 ? "en tête" : `${rank}e`}` : ""}`;
     return { over, title: mine ? "À toi de jouer" : `Au tour de ${cur.name}`, mine, hint: this.hint(v, cur, mine) };
   }
 
@@ -282,7 +283,7 @@ export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove,
       how: `Score : argent, moitié de la valeur des ${NAMES.deals} gardées, moins les prêts.`,
       rows: end.ranking.map((id) => {
         const p = v.players.find((x) => x.id === id)!;
-        return [p.name, p.left ? "a quitté" : money(end.scores[id] ?? 0)];
+        return [`${p.name}${id === this.me ? " (toi)" : ""}`, p.left ? "a quitté" : money(end.scores[id] ?? 0)];
       }),
     };
   }

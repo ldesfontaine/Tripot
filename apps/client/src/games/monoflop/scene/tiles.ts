@@ -27,6 +27,8 @@ export interface Owner {
   color: number;
   /** Rang du joueur à la table : donne son signe. */
   sign: number;
+  /** À celui qui regarde : sa médaille est cerclée d'ivoire. */
+  mine?: boolean;
 }
 
 interface TileState {
@@ -48,7 +50,8 @@ const MEDAL = 0;
 const SIGN = 1;
 const PIP = 2;
 const FLAG = 6;
-const MARKS = 7;
+const RIM = 7;
+const MARKS = 8;
 
 /** Mêmes attributs pour tous les volumes d'un lot : position, normale, couleur, lueur. */
 function plainPaint(g: THREE.BufferGeometry): THREE.BufferGeometry {
@@ -58,6 +61,8 @@ function plainPaint(g: THREE.BufferGeometry): THREE.BufferGeometry {
 }
 
 const OWNER = new THREE.Color();
+const RIMMED = new THREE.Matrix4();
+const RIM_SCALE = new THREE.Vector3(1.32, 1, 1.32);
 const HIDDEN = new THREE.Matrix4().makeScale(0, 0, 0);
 
 export class TileSet {
@@ -143,16 +148,16 @@ export class TileSet {
     });
 
     const plain = (g: THREE.BufferGeometry, color: number) => paint(g, color);
-    const emblems = EMBLEMS.map(({ points }) => plain(new THREE.ShapeGeometry(new THREE.Shape(points.map(([x, y]) => new THREE.Vector2(x * 0.105, -y * 0.105)))).rotateX(-Math.PI / 2).translate(0, 0.0185, 0), 0x2a1b2c));
+    const emblems = EMBLEMS.map(({ points }) => plain(new THREE.ShapeGeometry(new THREE.Shape(points.map(([x, y]) => new THREE.Vector2(x * 0.12, -y * 0.12)))).rotateX(-Math.PI / 2).translate(0, 0.0185, 0), 0x2a1b2c));
     const [marks, kinds] = batch(
-      [plain(rod(0.165, 0.035, 20), 0xffffff), plain(rod(0.05, 0.05, 9, 0.034), 0xfffaf0), assemble([paint(rod(0.014, 0.57, 6), 0x4a2f27, [0, 0.285, 0]), paint(crate(0.3, 0.19, 0.014), 0xffffff, [0.155, 0.46, 0])]), ...emblems],
+      [plain(rod(0.185, 0.035, 20), 0xffffff), plain(rod(0.05, 0.05, 9, 0.034), 0xfffaf0), assemble([paint(rod(0.014, 0.57, 6), 0x4a2f27, [0, 0.285, 0]), paint(crate(0.3, 0.19, 0.014), 0xffffff, [0.155, 0.46, 0])]), ...emblems],
       n * MARKS,
       new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.48 }),
     );
     this.marks = marks;
     this.signs = kinds.slice(3);
     for (let i = 0; i < n; i++)
-      for (let k = 0; k < MARKS; k++) marks.setVisibleAt(marks.addInstance(kinds[k === MEDAL ? 0 : k === FLAG ? 2 : k === SIGN ? 3 : 1]!), false);
+      for (let k = 0; k < MARKS; k++) marks.setVisibleAt(marks.addInstance(kinds[k === MEDAL || k === RIM ? 0 : k === FLAG ? 2 : k === SIGN ? 3 : 1]!), false);
     this.boards = this.instances(...board(), n);
     for (let i = 0; i < n; i++) this.refresh(i);
   }
@@ -245,6 +250,9 @@ export class TileSet {
     const m = span(c, 0.4, 0.85);
     const medal = t.owner && m > 0 ? at(s.x - 0.42, y + PEBBLE.top + 0.045 + Math.sin(m * Math.PI) * 0.3, s.y - 0.33, 0.4 + 0.6 * ease.outBack(m), 0.3 + (1 - ease.out(m)) * Math.PI * 2) : null;
     show(MEDAL, medal, t.owner?.color);
+    // Plus large et un peu dessous : un liseré clair, sur mes terrains seulement.
+    if (medal && t.owner?.mine) RIMMED.copy(medal).scale(RIM_SCALE).elements[13]! -= 0.012;
+    show(RIM, medal && t.owner?.mine ? RIMMED : null, 0xfff3dc);
     if (t.owner) marks.setGeometryIdAt(i * MARKS + SIGN, this.signs[t.owner.sign % this.signs.length]!);
     show(SIGN, medal);
     for (let k = 0; k < 4; k++) show(PIP + k, k < t.level ? at(s.x - 0.17 + k * 0.115, y + PEBBLE.top + 0.012, s.y - 0.37) : null);

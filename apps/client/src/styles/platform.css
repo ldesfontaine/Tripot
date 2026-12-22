@@ -10,7 +10,8 @@
 .ping { font-family: var(--font-mono); font-size: var(--t-xs); color: var(--muted); min-width: 6ch; text-align: right; }
 .ping[data-level="mid"] { color: var(--amber); }
 .ping[data-level="bad"] { color: var(--crit); }
-.banner { position: relative; z-index: 6; background: var(--mauve); text-align: center; padding: var(--s2); font-size: var(--t-s); }
+/* Posé sur la barre : une coupure ne pousse plus l'écran, ni ses boutons, vers le bas. */
+.banner { position: fixed; top: calc(var(--bar) + 4px); left: 50%; translate: -50% 0; z-index: 48; border-radius: var(--r-ctl); background: var(--mauve); text-align: center; padding: var(--s1) var(--s4); font-size: var(--t-s); }
 
 .screen { flex: 1; min-height: calc(100vh - var(--bar)); position: relative; overflow: hidden; }
 .screen:not([data-screen="game"]) { background: #1a0f1d url("/art/den.webp") center / cover no-repeat; }

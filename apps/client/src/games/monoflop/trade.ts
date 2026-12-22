@@ -14,7 +14,10 @@ const completes = (v: MView, i: number, pid: string): boolean => {
   return region !== undefined && v.tiles[i]!.owner !== pid && regionTiles(region).every((r) => r === i || v.tiles[r]!.owner === pid);
 };
 
-function side(v: MView, p: MPlayer, to: MPlayer, label: string, me: MPlayer, wanted: number | undefined, changed: () => void): { el: HTMLElement; read: () => Offer } {
+function side(v: MView, p: MPlayer, to: MPlayer, label: string, me: MPlayer, wanted: number | undefined, changed: () => void): { el: HTMLElement; read: () => Offer; refresh: (v: MView) => void } {
+  const chips = new Map<number, HTMLButtonElement>();
+  const most = h("span", { class: "field-label" }, `Argent (max ${money(p.cash)})`);
+  let purse = p.cash;
   const picked = new Set<number>();
   const number = (max: number, step: number) => h("input", { attrs: { type: "number", min: 0, max, step, value: 0, "aria-label": label }, on: { input: changed } });
   const cash = number(p.cash, 50);
@@ -39,6 +42,7 @@ function side(v: MView, p: MPlayer, to: MPlayer, label: string, me: MPlayer, wan
     };
     b.addEventListener("click", toggle);
     if (i === wanted && !built) toggle();
+    chips.set(i, b);
     list.append(b);
   }
   const built = list.querySelector("button:disabled") !== null;
@@ -51,15 +55,26 @@ function side(v: MView, p: MPlayer, to: MPlayer, label: string, me: MPlayer, wan
       h("h3", {}, label),
       list,
       built ? h("p", { class: "muted small" }, "Une région bâtie ne s'échange qu'une fois ses bâtiments vendus.") : null,
-      h("label", { class: "field" }, h("span", { class: "field-label" }, `Argent (max ${money(p.cash)})`), cash),
+      h("label", { class: "field" }, most, cash),
       p.vouchers.exit ? h("label", { class: "field" }, h("span", { class: "field-label" }, "Bons de sortie"), exits) : null,
     ),
-    read: () => ({ cash: int(cash, p.cash), tiles: [...picked], exits: int(exits, p.vouchers.exit) }),
+    // Les autres jouent pendant qu'on compose : l'argent et les terrains suivent.
+    refresh: (now) => {
+      purse = now.players.find((x) => x.id === p.id)?.cash ?? 0;
+      cash.max = String(purse);
+      most.textContent = `Argent (max ${money(purse)})`;
+      for (const [i, b] of chips) {
+        const gone = now.tiles[i]!.owner !== p.id || regionBuilt(now, i);
+        b.disabled = gone;
+        if (gone && picked.delete(i)) b.classList.remove("on");
+      }
+    },
+    read: () => ({ cash: int(cash, purse), tiles: [...picked], exits: int(exits, p.vouchers.exit) }),
   };
 }
 
 /** `wanted` : terrain de l'autre joueur, déjà coché à l'ouverture. */
-export function tradeForm(v: MView, me: MPlayer, other: MPlayer, wanted: number | undefined, send: (give: Offer, get: Offer) => void, close: () => void): HTMLElement[] {
+export function tradeForm(v: MView, me: MPlayer, other: MPlayer, wanted: number | undefined, send: (give: Offer, get: Offer) => void, close: () => void): { content: HTMLElement[]; refresh: (v: MView) => void } {
   const sum = h("p", { class: "muted small" });
   const go = h("button", { class: "btn primary", on: { click: () => send(give.read(), get.read()) } }, "Proposer");
   const worth = (o: Offer) => o.cash + o.tiles.reduce((a, i) => a + TILES[i]!.price!, 0);
@@ -75,12 +90,20 @@ export function tradeForm(v: MView, me: MPlayer, other: MPlayer, wanted: number 
   const get = side(v, other, me, "Tu reçois", me, wanted, update);
   ready = true;
   update();
-  return [
+  const content = [
     h("h2", {}, `Échange avec ${other.name}`),
     h("div", { class: "trade-grid" }, give.el, get.el),
     sum,
     h("div", { class: "row end" }, h("button", { class: "btn ghost", on: { click: close } }, "Annuler"), go),
   ];
+  return {
+    content,
+    refresh(now) {
+      give.refresh(now);
+      get.refresh(now);
+      update();
+    },
+  };
 }
 
 export function tradeCard(v: MView, t: Trade, me: string, act: (k: "accept" | "reject" | "cancel") => void): HTMLElement {

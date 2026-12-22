@@ -52,12 +52,14 @@ export class Board3D extends Stage3D {
   private view: MView | null = null;
   private lit = -1;
   private selected = -1;
+  /** Joueur dont les terrains ressortent. */
+  private shown: string | null = null;
   /** Terrain aux enchères : il reste soulevé tant qu'on enchérit. */
   private onSale = -1;
   /** Animations en cours sur les bâtiments et les petits lieux. */
   private works = 0;
 
-  constructor(host: HTMLElement, pieces: Pieces | null = null) {
+  constructor(host: HTMLElement, pieces: Pieces | null = null, private readonly me: string | null = null) {
     super(host, {
       shot: { target: new THREE.Vector3(0, 0, 0.12), pitch: 1.09, yaw: 0, aperture: 0.1 },
       corners: outline(),
@@ -174,7 +176,7 @@ export class Board3D extends Stage3D {
   private ownerOf(pid: string | null): Owner | null {
     // Le propriétaire se lit à sa couleur et à son signe, le même qu'à côté de son nom.
     const sign = this.view?.players.findIndex((p) => p.id === pid) ?? -1;
-    return pid && sign >= 0 ? { color: this.colorOf(pid), sign } : null;
+    return pid && sign >= 0 ? { color: this.colorOf(pid), sign, mine: pid === this.me } : null;
   }
 
   private setOwner(i: number, pid: string | null, pledged: boolean): void {
@@ -196,6 +198,11 @@ export class Board3D extends Stage3D {
     await this.sink(i);
     await this.wait(260);
     this.rig.rest();
+  }
+
+  spotlight(pid: string | null): void {
+    this.shown = pid;
+    this.wake();
   }
 
   select(i: number | null): void {
@@ -517,7 +524,10 @@ export class Board3D extends Stage3D {
     this.terrace.live(clock);
     const f = 1 - Math.exp(-dt * 11);
     let busy = false;
-    for (let i = 0; i < SPOTS.length; i++) busy = this.tiles.warm(i, i === this.selected || i === this.onSale ? 0.3 : i === this.lit ? 0.16 : 0, f) || busy;
+    for (let i = 0; i < SPOTS.length; i++) {
+      const theirs = this.shown !== null && this.view?.tiles[i]!.owner === this.shown;
+      busy = this.tiles.warm(i, theirs ? 0.42 : i === this.selected || i === this.onSale ? 0.3 : i === this.lit ? 0.16 : 0, f) || busy;
+    }
     if (this.tiles.touched && !this.acting) {
       this.tiles.touched = false;
       this.reshade();

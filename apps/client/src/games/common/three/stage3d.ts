@@ -50,6 +50,8 @@ const FADE_MS = 450;
 /** Largeur de la carte lisible (voir .card-face.dealt). */
 const CARD_PX = 330;
 const FAST_FRAME = 500;
+/** Après un mouvement de souris sur le plateau, la caméra reste en place ce temps-là (ms). */
+const STEADY = 1600;
 
 export interface StageView {
   shot: Omit<Shot, "dist">;
@@ -91,6 +93,7 @@ export abstract class Stage3D {
   private begun = false;
   private drag: { x: number; y: number; moved: boolean } | null = null;
   private hovered = -1;
+  private pointedAt = -Infinity;
   private insets: Insets = { left: 0, right: 0, top: 0, bottom: 0 };
   /** Mise au point imposée (une carte tenue devant l'objectif) ; null : le point visé. */
   protected focus: number | null = null;
@@ -405,6 +408,8 @@ export abstract class Stage3D {
 
   /** Prise de vue sur l'action ; sans effet si le joueur préfère la vue d'ensemble. */
   protected shoot(shot: Partial<Shot> & { target: THREE.Vector3 }, stiffness?: number): void {
+    // Quelqu'un pointe une case : le plateau ne se dérobe pas sous sa souris.
+    if (performance.now() - this.pointedAt < STEADY) return;
     if (!FAST && !gentle() && cameraPref.get() === "cinéma") this.rig.shoot(shot, stiffness);
   }
 
@@ -469,6 +474,7 @@ export abstract class Stage3D {
   }
 
   private onMove(e: PointerEvent): void {
+    this.pointedAt = performance.now();
     if (this.drag) {
       const dx = e.clientX - this.drag.x;
       const dy = e.clientY - this.drag.y;

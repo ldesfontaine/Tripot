@@ -18,8 +18,10 @@
 .turn-title h2 { font-size: var(--t-l); overflow-wrap: anywhere; }
 .turn-title h2.mine { font-size: var(--t-xl); color: var(--orange-hover); }
 .turn-hint { font-size: var(--t-s); line-height: 1.35; color: var(--text-soft); }
-.turn .turn-hint { margin-top: var(--s1); max-width: 220px; }
+.turn .turn-hint { margin-top: var(--s1); max-width: 236px; width: fit-content; padding: 2px var(--s2); margin-left: calc(var(--s2) * -1); border-radius: var(--r-ctl); background: rgb(16 9 18 / 0.72); }
 .turn-hint:empty { display: none; }
+/* Au-dessus des fenêtres : le tour va passer sans moi. */
+.idle-alarm { position: fixed; z-index: 49; left: 50%; bottom: var(--s5); translate: -50% 0; padding: var(--s2) var(--s4); border-radius: var(--r-ctl); background: var(--amber); color: var(--ink); font-weight: 700; box-shadow: 0 10px 26px rgb(10 6 14 / 0.6); }
 .turn-clock { margin-top: var(--s1); color: var(--amber); font-weight: 600; font-size: var(--t-s); line-height: 1.35; max-width: 220px; }
 .turn-clock.muted { color: var(--text-soft); font-weight: 400; }
 
@@ -79,7 +81,8 @@
 .actions .btn.pass { align-self: flex-end; padding: var(--s1) var(--s4); color: var(--text-soft); }
 /* L'action principale reste au même endroit, sous la main, quoi qu'il y ait au-dessus. */
 .play:not(.sheeted) .actions { flex-direction: column-reverse; }
-.play.sheeted { width: 312px; flex: 0 1 auto; min-height: 0; overflow-y: auto; padding: var(--s4); border-radius: var(--r-float); background: rgb(24 19 31 / 0.95); box-shadow: 0 16px 40px rgb(10 6 14 / 0.55); scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
+/* La décision garde toute sa hauteur : c'est le journal, au-dessus, qui se serre. */
+.play.sheeted { width: 312px; flex: 0 0 auto; max-height: 100%; overflow-y: auto; padding: var(--s4); border-radius: var(--r-float); background: rgb(24 19 31 / 0.95); box-shadow: 0 16px 40px rgb(10 6 14 / 0.55); scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
 .play.sheeted .turn-hint { font-size: var(--t-m); font-weight: 600; color: var(--text); }
 .play.sheeted .turn-clock { max-width: none; }
 .play.sheeted .actions { margin-top: var(--s2); font-size: var(--t-s); }
@@ -98,7 +101,7 @@
 
 /* Le dernier événement marquant, en sous-titre ; le journal complet à la demande. */
 .caption { position: absolute; z-index: 3; left: 50%; bottom: var(--s2); translate: -50% 0; max-width: min(720px, calc(100% - 560px)); padding: 2px var(--s3); border: 0; border-radius: var(--r-ctl); background: rgb(16 9 18 / 0.72); font-size: var(--t-s); line-height: 1.4; text-align: center; text-wrap: balance; cursor: pointer; }
-.journal-panel { width: 312px; flex: 0 1 420px; min-height: 0; display: flex; flex-direction: column; gap: var(--s2); padding: var(--s3) var(--s4); border-radius: var(--r-float); background: rgb(24 19 31 / 0.95); box-shadow: 0 14px 36px rgb(10 6 14 / 0.55); }
+.journal-panel { width: 312px; flex: 0 100 420px; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: var(--s2); padding: var(--s3) var(--s4); border-radius: var(--r-float); background: rgb(24 19 31 / 0.95); box-shadow: 0 14px 36px rgb(10 6 14 / 0.55); }
 .journal-panel header { display: flex; align-items: baseline; justify-content: space-between; }
 .journal { list-style: none; margin: 0; padding: 0; overflow-y: auto; font-size: var(--t-s); line-height: 1.4; color: var(--muted); display: flex; flex-direction: column; gap: var(--s1); scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
 .journal li:first-child { color: var(--text); }
