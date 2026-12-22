@@ -1,0 +1,23 @@
+/*
+ * Ce que ressent un joueur de TheStick selon sa connexion, mesuré par des combats de robots à travers
+ * un réseau simulé. Usage : pnpm netcode:stick [secondes par combat]
+ */
+import { ARENAS, ARENA_IDS } from "../packages/shared/src/index.ts";
+import { measure, type Link } from "../packages/shared/src/games/thestick/bench.ts";
+
+const SEC = Number(process.argv[2] ?? 60);
+const LINKS: Link[] = [
+  { rtt: 0, jitter: 0, loss: 0 },
+  { rtt: 80, jitter: 8, loss: 0.01 },
+  { rtt: 150, jitter: 15, loss: 0.02 },
+  { rtt: 250, jitter: 25, loss: 0.02 },
+];
+const f = (n: number, d = 1) => n.toFixed(d).replace(".", ",").padStart(7);
+console.log(`corrections en pixels, hors projections ; images qui reculent ou qui sautent, par minute (${SEC} s par arène et par ligne)`);
+for (const l of LINKS.slice(Number(process.argv[3] ?? 0))) {
+  console.log(`\naller-retour ${l.rtt} ms, gigue ${l.jitter} ms, pertes ${l.loss * 100} %\n  arène             médiane     p95    pire  reculs/min  sauts de l'autre/min`);
+  for (const id of ARENA_IDS) {
+    const q = measure(l, id, SEC, 3);
+    console.log(`  ${ARENAS[id]!.name.padEnd(16)} ${f(q.median)} ${f(q.p95)} ${f(q.worst)} ${f(q.snaps)}   ${f(q.jumps)}`);
+  }
+}

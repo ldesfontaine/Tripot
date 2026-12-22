@@ -14,7 +14,7 @@ import { join } from "node:path";
 import type { CDPSession } from "playwright-core";
 import { GAME_TITLES } from "../../packages/shared/src/index.ts";
 import { BotClient } from "../lib/bot-client.ts";
-import { JOUR_DE_PAIE, MONOFLOP, FIGHT_PILOT, autoplay } from "../lib/bots.mjs";
+import { JOUR_DE_PAIE, MONOFLOP, autoplay, pilotFight } from "../lib/bots.mjs";
 import { click, createRoom, setToLimit, start, withTripot } from "../lib/harness.mjs";
 import { installTurbo } from "./turbo.mjs";
 import { report, type Sample } from "./verdict.ts";
@@ -83,7 +83,7 @@ const code = await withTripot(
       await start(page);
       if (game === "thestick") {
         await page.waitForFunction(() => !!(window as any).__thestick?.local?.(), null, { timeout: 60_000 });
-        await page.evaluate(FIGHT_PILOT);
+        await pilotFight(page);
       } else {
         await page.locator(".seat:nth-child(3)").first().waitFor({ timeout: 60_000 });
         await page.evaluate(autoplay, PREFS[game].map((r: RegExp) => [r.source, r.flags]));

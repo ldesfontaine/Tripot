@@ -20,6 +20,8 @@
     "e2e:thestick": "node scripts/e2e-thestick.mjs",
     "playtest:stick": "tsx scripts/playtest/stick.ts",
     "balance": "tsx scripts/balance-monoflop.ts",
+    "netcode:stick": "tsx scripts/netcode-thestick.ts",
+    "balance:stick": "tsx scripts/balance-thestick.ts",
     "balance:jdp": "tsx scripts/balance-jour-de-paie.ts",
     "e2e:relance": "tsx scripts/e2e-relance.ts",
     "e2e:interface": "tsx scripts/e2e-interface.ts",

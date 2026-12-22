@@ -5,7 +5,7 @@
  * manche va jusqu'au classement. Les touches sont de vrais événements clavier.
  * Prérequis : pnpm build. Usage : pnpm e2e:thestick
  */
-import { FIGHT_PILOT } from "./lib/bots.mjs";
+import { pilotFight } from "./lib/bots.mjs";
 import { OUT, click, createRoom, ready, setToLimit, start, withTripot } from "./lib/harness.mjs";
 import { installBlinds } from "./lib/tape.mjs";
 
@@ -15,7 +15,7 @@ const code = await withTripot(
     const a = await join("Ana", hostLink, { query: "debug&fast" });
     const link = await createRoom(a, "thestick");
     await setToLimit(a, "Durée de manche");
-    await setToLimit(a, "Vies");
+    await click(a, ".seg", { hasText: "L'Usine" }); // sol dégagé autour des départs
     const b = await join("Bob", link, { query: "debug&fast", before: installBlinds });
     await ready(b);
     await start(a);
@@ -42,8 +42,44 @@ const code = await withTripot(
     log(`réaction locale ${mine - t0} ms, vue par l'adversaire ${theirs - t0} ms`);
     if (mine >= theirs) throw new Error("la prédiction locale devrait précéder la vue distante");
 
-    // 2. Combat jusqu'au bout : Ana fonce sur Bob, qui se défend.
-    for (const p of [a, b]) await p.evaluate(FIGHT_PILOT);
+    // 2. Commandes : une touche changée sert tout de suite, l'ancienne ne fait plus rien, la manette marche.
+    await a.locator(".bar-tools button", { hasText: "Commandes" }).click();
+    await a.locator("button[aria-label='Changer la touche, Aller à droite']").first().click();
+    await a.keyboard.press("p");
+    await a.locator(".key", { hasText: "P" }).first().waitFor();
+    await a.screenshot({ path: `${OUT}/stick-commandes.png` });
+    await a.locator("button:has-text(\"C'est bon\")").click();
+    const buttons = async (act) => {
+      const x = () => a.evaluate(() => window.__thestick.local()?.x ?? 0);
+      const before = await x();
+      await act();
+      return (await x()) - before;
+    };
+    const hold = (code) => async () => {
+      await a.evaluate((c) => window.dispatchEvent(new KeyboardEvent("keydown", { code: c })), code);
+      await a.waitForTimeout(130);
+      await a.evaluate((c) => window.dispatchEvent(new KeyboardEvent("keyup", { code: c })), code);
+    };
+    if (Math.abs(await buttons(hold("KeyD"))) > 6) throw new Error("l'ancienne touche agit encore");
+    if ((await buttons(hold("KeyP"))) < 10) throw new Error("la nouvelle touche n'agit pas");
+    const pad = await buttons(async () => {
+      await a.evaluate(() => {
+        const pressed = (on) => ({ pressed: on, touched: on, value: on ? 1 : 0 });
+        window.__pad = { id: "Manette d'essai", connected: true, mapping: "standard", axes: [-1, 0, 0, 0], buttons: Array.from({ length: 17 }, () => pressed(false)) };
+        navigator.getGamepads = () => [window.__pad];
+      });
+      await a.waitForTimeout(130);
+      await a.evaluate(() => (navigator.getGamepads = () => []));
+    });
+    if (pad > -10) throw new Error("la manette n'agit pas");
+    await a.evaluate(() => localStorage.removeItem("tripot.stick.touches"));
+    await a.locator(".bar-tools button", { hasText: "Commandes" }).click();
+    await a.locator("text=Remettre les touches d'origine").click();
+    await a.locator("button:has-text(\"C'est bon\")").click();
+    log("touches modifiables et manette");
+
+    // 3. Combat jusqu'au bout : deux robots, au clavier.
+    for (const p of [a, b]) await pilotFight(p);
     await a.waitForFunction(() => window.__thestick.fighters().some((f) => f.dmg > 0), null, { timeout: 40_000 });
     await a.screenshot({ path: `${OUT}/stick-combat.png` });
     log("les coups portent");

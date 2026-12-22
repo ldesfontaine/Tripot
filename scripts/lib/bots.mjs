@@ -1,3 +1,6 @@
+import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
+
 /* Joueurs automatiques qui cliquent dans la vraie interface (parcours, endurance, showcase). */
 
 /** Ordre de préférence des boutons d'action de chaque jeu. */
@@ -68,36 +71,36 @@ export const autoplay = (prefs) => {
   }, 500);
 };
 
-/** Pilote de TheStick, exécuté dans la page : fonce sur l'adversaire le plus proche et frappe. */
-export const FIGHT_PILOT = () => {
-  const held = new Set();
-  const key = (code, down) => {
-    if (down === held.has(code)) return;
-    if (down) held.add(code);
-    else held.delete(code);
-    window.dispatchEvent(new KeyboardEvent(down ? "keydown" : "keyup", { code }));
-  };
-  let t = 0;
-  clearInterval(window.__pilot);
-  window.__pilot = setInterval(() => {
-    const st = window.__thestick;
-    if (!st || document.querySelector(".podium:not([hidden])")) {
-      for (const k of [...held]) key(k, false);
-      return clearInterval(window.__pilot);
-    }
-    t++;
-    const all = st.fighters();
-    const me = all.find((f) => f.slot === st.slot());
-    const foe = all.filter((f) => f.slot !== st.slot() && f.lives > 0).sort((p, q) => Math.abs(p.x - me?.x) - Math.abs(q.x - me?.x))[0];
-    if (!me || !foe) return;
-    // Hors du plateau : revenir au centre avant tout ; sinon, aller au contact et cogner.
-    const out = me.x < 280 || me.x > 1320;
-    const dx = (out ? 800 : foe.x) - me.x;
-    key("KeyD", dx > 30 || (dx > 0 && t % 6 === 4));
-    key("KeyA", dx < -30 || (dx < 0 && t % 6 === 4));
-    key("Space", t % 20 < 2 && (out || Math.abs(dx) > 60 || foe.y < me.y - 40));
-    key("KeyW", foe.y < me.y - 60);
-    key("KeyJ", Math.abs(dx) < 80 && t % 6 < 2);
-    key("KeyK", t % 40 === 0);
-  }, 20);
-};
+/** Touches d'origine de chaque bouton, dans l'ordre des bits de Btn. */
+const CODES = ["KeyA", "KeyD", "Space", "KeyS", "KeyI", "KeyW", "KeyO"];
+
+/**
+ * Pilote de TheStick : le robot de combat, compilé puis exécuté dans la page. Il lit ce que voit un
+ * joueur et n'agit que par de vrais appuis de touches.
+ */
+export async function pilotFight(page) {
+  const { buildSync } = createRequire(new URL("../../apps/server/package.json", import.meta.url))("esbuild");
+  const src = fileURLToPath(new URL("../../packages/shared/src/games/thestick/robot.ts", import.meta.url));
+  const [{ text }] = buildSync({ entryPoints: [src], bundle: true, write: false, format: "iife", globalName: "__robot" }).outputFiles;
+  await page.evaluate(`${text}; window.__robot = __robot;`);
+  await page.evaluate((codes) => {
+    let held = 0;
+    const press = (keys) => {
+      codes.forEach((code, bit) => {
+        const down = (keys >> bit) & 1;
+        if (down !== ((held >> bit) & 1)) window.dispatchEvent(new KeyboardEvent(down ? "keydown" : "keyup", { code }));
+      });
+      held = keys;
+    };
+    const mind = { random: Math.random, greed: 0.4, caution: 0.7 };
+    clearInterval(window.__pilot);
+    window.__pilot = setInterval(() => {
+      if (!window.__thestick || document.querySelector(".podium:not([hidden])")) {
+        press(0);
+        return clearInterval(window.__pilot);
+      }
+      const v = window.__thestick.view();
+      if (v) press(window.__robot.robotKeys({ ...v, friends: () => false }, window.__thestick.slot(), held, mind));
+    }, 20);
+  }, CODES);
+}

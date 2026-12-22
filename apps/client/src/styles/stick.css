@@ -15,3 +15,15 @@
 /* L'aide tient en bas, sous le sol : elle ne couvre rien de ce qui se joue. */
 .stick-help { position: absolute; left: 50%; bottom: var(--s2); translate: -50% 0; width: max-content; max-width: calc(100% - 240px); padding: var(--s2) var(--s4); display: flex; flex-wrap: wrap; justify-content: center; gap: 0 var(--s5); border-radius: var(--r-ctl); background: rgb(24 19 31 / 0.86); font-size: var(--t-xs); color: var(--text-soft); }
 .stick-help strong { color: var(--text); }
+/* Événement annoncé : en haut, au centre, là où l'on regarde déjà. */
+.stick-alert { position: absolute; left: 50%; top: 104px; translate: -50% 0; display: flex; flex-direction: column; align-items: center; text-align: center; color: #fff6e6; text-shadow: 0 2px 0 #22142a, 0 0 12px rgb(34 20 42 / 0.95); animation: rise 0.25s var(--ease); pointer-events: none; }
+.stick-alert strong { font-family: var(--font-display); font-weight: 800; font-size: var(--t-xl); line-height: 1.1; color: var(--amber); }
+.stick-tip { position: absolute; left: 50%; bottom: var(--s4); translate: -50% 0; max-width: calc(100% - 240px); padding: var(--s1) var(--s3); border-radius: var(--r-ctl); background: rgb(24 19 31 / 0.88); font-size: var(--t-s); color: var(--text-soft); pointer-events: none; }
+.stick-tip strong { color: var(--amber); }
+
+.keymap { width: 100%; border-collapse: collapse; font-size: var(--t-s); }
+.keymap th { text-align: left; font-weight: 500; color: var(--muted); font-size: var(--t-xs); padding: var(--s1) var(--s2); }
+.keymap td { padding: 3px var(--s2); }
+.key { min-width: 104px; padding: var(--s1) var(--s3); border: 1px solid var(--line-strong); border-radius: var(--r-ctl); background: none; font-family: var(--font-mono); font-size: var(--t-xs); cursor: pointer; }
+.key:hover { background: var(--ink-high); }
+.key.wait { border-color: var(--orange-hover); color: var(--orange-hover); }

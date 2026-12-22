@@ -3,7 +3,8 @@
  * Il rejoint une salle, se dit prêt, joue les trois jeux avec les robots, et revient à la salle.
  */
 import { WebSocket } from "ws";
-import { BrClient, Btn, PROTOCOL_VERSION, TICK_MS, sameMatch, type ActionInput, type JView, type MView, type RoomView, type ServerMessage, type StickView } from "../../packages/shared/src/index.ts";
+import { BrClient, PROTOCOL_VERSION, TICK_MS, sameMatch, type ActionInput, type JView, type MView, type RoomView, type ServerMessage, type StickView } from "../../packages/shared/src/index.ts";
+import { robotKeys } from "../../packages/shared/src/games/thestick/robot.ts";
 import { jourDePaieMove, monoflopMove } from "./robots.ts";
 
 const rng = (n: number) => Math.floor(Math.random() * n);
@@ -120,29 +121,22 @@ export class BotClient {
     void this.act({ t: "game.move", move });
   }
 
-  /** TheStick : 60 paquets par seconde, un pilote simple qui bouge, saute et frappe. */
+  /** TheStick : 60 paquets par seconde, joués par le robot de combat. */
   private playStick(v: StickView): void {
     if (v.ended) return this.stopStick();
     if (this.stickTimer) return;
     const slot = v.players.find((p) => p.id === this.id)?.slot ?? 0;
     const net = (this.stick = new BrClient(slot, v.arena));
-    let t = 0;
+    const team = (k: number) => v.players.find((p) => p.slot === k)?.team;
+    const mind = { random: Math.random, greed: Math.random(), caution: 0.7 };
+    let keys = 0;
     this.stickTimer = setInterval(() => {
       const now = performance.now();
-      const all = net.render(now)?.fighters ?? [];
+      const rs = net.render(now);
       net.events.length = 0;
-      const me = all.find((f) => f.slot === slot);
-      const foe = all.find((f) => f.slot !== slot && f.lives > 0);
-      t++;
-      let keys = 0;
-      if (me && foe) {
-        const out = me.x < 280 || me.x > 1320;
-        const dx = (out ? 800 : foe.x) - me.x;
-        if (dx > 30) keys |= Btn.Right;
-        if (dx < -30) keys |= Btn.Left;
-        if (t % 40 < 3) keys |= Btn.Jump;
-        if (Math.abs(dx) < 80 && t % 12 < 4) keys |= Btn.Attack;
-        if (t % 90 === 0) keys |= Btn.Use;
+      if (rs) {
+        const tick = Math.round(net.stageTick(now));
+        keys = robotKeys({ arena: v.arena, tick, solids: net.env(tick).solids, hazard: rs.hazard, fighters: rs.fighters, items: rs.items.filter((i) => i.kind < 100), friends: (a, b) => team(a) === team(b) }, slot, keys, mind);
       }
       if (this.ws.readyState === WebSocket.OPEN) this.ws.send(net.tickInput(keys, now));
     }, TICK_MS);

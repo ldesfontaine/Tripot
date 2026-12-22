@@ -23,15 +23,18 @@ export function settingControl(
     ];
   }
   if (f.type === "enum") {
-    const box = h("div", { class: "segmented" });
+    const hints = f.options.some((o) => o.hint);
+    const about = h("p", { class: "muted small" });
+    const box = h("div", { class: f.options.length > 4 ? "segmented many" : "segmented" });
     const btns = f.options.map((o) => {
       const b = h("button", { class: "seg", on: { click: () => send(f.key, o.value) } }, o.label);
       box.append(b);
       return [o.value, b] as const;
     });
     return [
-      h("div", { class: "field" }, label, box),
+      h("div", { class: f.options.length > 4 ? "field tall" : "field" }, label, box, hints ? about : null),
       (v, enabled) => {
+        about.textContent = f.options.find((o) => o.value === v)?.hint ?? "";
         for (const [val, b] of btns) {
           b.classList.toggle("active", val === v);
           b.disabled = !enabled;

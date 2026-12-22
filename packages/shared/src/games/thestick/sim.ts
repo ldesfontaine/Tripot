@@ -1,4 +1,7 @@
 import { Btn } from "../../binary.js";
+import { ARENA_H, ARENA_W, BLAST, arenaOf, type ArenaDef, type Rect, type Solid } from "./arenas.js";
+import { dangersAt, envAt, hazardPhase, hazardsOf, wheelAt, wheelRate, type Env, type Hazard } from "./hazards.js";
+import { ITEMS, ITEM_KINDS, Item, PUNCH, PUNCH_UP, Proj, THROWN, WEAPONS, type AttackDef } from "./items.js";
 
 /*
  * Simulation de TheStick : brawler 2D de profil, uniquement des bonshommes bâtons.
@@ -9,22 +12,32 @@ import { Btn } from "../../binary.js";
 
 export const TICK_RATE = 60;
 export const DT = 1 / TICK_RATE;
-export const ARENA_W = 1600;
-export const ARENA_H = 900;
-/** Hors de ces limites : KO. */
-export const BLAST = { left: -320, right: ARENA_W + 320, top: -700, bottom: ARENA_H + 260 };
 
 export const BODY_W = 34;
 export const BODY_H = 78;
 const GRAVITY = 2600;
 const MAX_FALL = 1300;
 const FAST_FALL = 1900;
+/** Course : pleine vitesse en 5 ticks, arrêt en 5, demi-tour en 7. */
 const RUN = 430;
-const GROUND_ACCEL = 4200;
-const AIR_ACCEL = 2300;
-const FRICTION = 3200;
+const GROUND_ACCEL = 5600;
+const FRICTION = 5200;
+/** En l'air : on dirige bien, et relâcher freine un peu. */
+const AIR_ACCEL = 2700;
+const AIR_DRAG = 900;
 const JUMP_V = 1050;
 const AIR_JUMP_V = 900;
+/** Sauter reste possible juste après avoir quitté un bord (ticks). */
+const COYOTE = 6;
+/** Saut ou coup demandé un peu trop tôt : gardé en mémoire (ticks). */
+const BUFFER = 7;
+/** Hauteur de rebord rattrapée quand on arrive juste un peu trop bas (px). */
+const LEDGE = 18;
+/** Durée pendant laquelle on traverse les plateformes fines après Bas (ticks). */
+const DROP = 11;
+/** Toile de trampoline. */
+const BOUNCE_V = 1180;
+const BOUNCE_HIGH = 1480;
 const RESPAWN_TICKS = 90;
 const RESPAWN_INV = 120;
 const ITEM_LIFE = 14 * TICK_RATE;
@@ -34,140 +47,11 @@ export const BOW_MAX = 90;
 export const MAX_REWIND_TICKS = 15;
 const HISTORY = 24;
 
-export const Act = { Free: 0, Attack: 1, Charge: 2, Stun: 3, Dead: 4 } as const;
+export const Act = { Free: 0, Attack: 1, Charge: 2, Stun: 3, Dead: 4, Spray: 5 } as const;
 export type ActKind = (typeof Act)[keyof typeof Act];
 
-/** Objets ramassables. */
-export const Item = { None: 0, Arc: 1, Epee: 2, Poele: 3, Gant: 4, Banane: 5, Petard: 6 } as const;
-export const ITEM_NAMES: Record<number, string> = {
-  1: "Arc",
-  2: "Épée",
-  3: "Poêle",
-  4: "Gant à ressort",
-  5: "Banane",
-  6: "Pétard",
-};
-/** Nombre d'utilisations d'un objet ramassé. */
-const ITEM_USES: Record<number, number> = { 1: 5, 2: 8, 3: 10, 4: 6, 5: 1, 6: 1 };
-
-/** Projectiles et pièges. */
-export const Proj = { Fleche: 1, Banane: 2, Pelure: 3, Petard: 4, Objet: 5 } as const;
-
-export interface AttackDef {
-  startup: number;
-  active: number;
-  total: number;
-  /** Boîte de frappe relative aux pieds, x orienté vers l'avant. */
-  box: { x: number; y: number; w: number; h: number };
-  dmg: number;
-  base: number;
-  growth: number;
-  /** Angle d'éjection en degrés (90 = vers le haut). */
-  angle: number;
-}
-
-/** Frappes à mains nues : de côté (gauche ou droite) et vers le haut. */
-const PUNCH: AttackDef = { startup: 4, active: 5, total: 16, box: { x: 14, y: -62, w: 50, h: 26 }, dmg: 6, base: 240, growth: 8, angle: 28 };
-const PUNCH_UP: AttackDef = { startup: 5, active: 5, total: 18, box: { x: -26, y: -118, w: 52, h: 46 }, dmg: 7, base: 260, growth: 9, angle: 85 };
-
-/** Armes : chaque objet a sa frappe de côté ; la frappe haute réutilise la boîte au-dessus de la tête. */
-export const WEAPONS: Record<number, AttackDef> = {
-  [Item.Epee]: { startup: 16, active: 6, total: 40, box: { x: 10, y: -84, w: 78, h: 52 }, dmg: 18, base: 430, growth: 14, angle: 32 },
-  [Item.Poele]: { startup: 7, active: 5, total: 24, box: { x: 12, y: -70, w: 56, h: 40 }, dmg: 10, base: 380, growth: 10, angle: 80 },
-  [Item.Gant]: { startup: 10, active: 4, total: 34, box: { x: 20, y: -66, w: 120, h: 30 }, dmg: 8, base: 540, growth: 9, angle: 10 },
-};
-
-export interface Rect {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-  /** Plateforme fine : traversable par-dessous, on en descend avec Bas. */
-  thin?: boolean;
-}
-
-export interface ArenaDef {
-  id: string;
-  name: string;
-  solids: Rect[];
-  spawns: { x: number; y: number }[];
-  itemSpawns: { x: number; y: number }[];
-}
-
-export const ARENAS: Record<string, ArenaDef> = {
-  toits: {
-    id: "toits",
-    name: "Les Toits",
-    solids: [
-      { x: 260, y: 690, w: 1080, h: 70 },
-      { x: 520, y: 610, w: 46, h: 80 },
-      { x: 1080, y: 630, w: 60, h: 60 },
-      { x: 400, y: 500, w: 290, h: 14, thin: true },
-      { x: 910, y: 500, w: 290, h: 14, thin: true },
-      { x: 660, y: 340, w: 280, h: 14, thin: true },
-    ],
-    spawns: [
-      { x: 420, y: 690 },
-      { x: 1180, y: 690 },
-      { x: 800, y: 340 },
-      { x: 800, y: 690 },
-    ],
-    itemSpawns: [
-      { x: 800, y: 300 },
-      { x: 540, y: 450 },
-      { x: 1060, y: 450 },
-      { x: 800, y: 620 },
-    ],
-  },
-  usine: {
-    id: "usine",
-    name: "L'Usine",
-    solids: [
-      { x: 200, y: 720, w: 1200, h: 60 },
-      { x: 700, y: 640, w: 200, h: 80 },
-      { x: 300, y: 540, w: 260, h: 14, thin: true },
-      { x: 1040, y: 540, w: 260, h: 14, thin: true },
-      { x: 690, y: 420, w: 220, h: 14, thin: true },
-      { x: 120, y: 600, w: 80, h: 180 },
-      { x: 1400, y: 600, w: 80, h: 180 },
-    ],
-    spawns: [
-      { x: 380, y: 720 },
-      { x: 1220, y: 720 },
-      { x: 430, y: 540 },
-      { x: 1170, y: 540 },
-    ],
-    itemSpawns: [
-      { x: 800, y: 380 },
-      { x: 430, y: 500 },
-      { x: 1170, y: 500 },
-    ],
-  },
-  volcan: {
-    id: "volcan",
-    name: "Le Volcan",
-    solids: [
-      { x: 230, y: 680, w: 470, h: 80 },
-      { x: 900, y: 680, w: 470, h: 80 },
-      { x: 640, y: 520, w: 320, h: 14, thin: true },
-      { x: 330, y: 470, w: 200, h: 14, thin: true },
-      { x: 1070, y: 470, w: 200, h: 14, thin: true },
-      { x: 770, y: 300, w: 60, h: 14, thin: true },
-    ],
-    spawns: [
-      { x: 400, y: 680 },
-      { x: 1200, y: 680 },
-      { x: 430, y: 470 },
-      { x: 1170, y: 470 },
-    ],
-    itemSpawns: [
-      { x: 800, y: 480 },
-      { x: 800, y: 260 },
-      { x: 430, y: 430 },
-      { x: 1170, y: 430 },
-    ],
-  },
-};
+/** Origine d'un coup ou d'un KO : 0 poing, 1 à 99 objet, 100 et plus événement (100 + son numéro). */
+export const HAZARD_SRC = 100;
 
 export interface Fighter {
   id: string;
@@ -201,10 +85,23 @@ export interface Fighter {
   /** Invulnérabilité restante (après réapparition). */
   inv: number;
   prevButtons: number;
+  /** Mémoires de contrôle (ticks restants) : bord quitté, saut et coup demandés, plateforme à traverser. */
+  coyote: number;
+  jumpBuf: number;
+  hitBuf: number;
+  drop: number;
+  /** Il monte encore sur l'élan d'un saut : relâcher la touche l'écourte. */
+  rising: boolean;
+  /** Arrêt à l'impact : tout se fige quelques ticks. */
+  stop: number;
+  /** Coups encaissés sans avoir repris la main. */
+  combo: number;
   /** L'attaque en cours a déjà touché ces slots (bitmask). */
   hitMask: number;
   /** Dernier qui l'a frappé (pour l'attribution des KO). */
   lastHitter: number;
+  /** Avec quoi (voir HAZARD_SRC). */
+  lastSrc: number;
   /** Dernier input traité (u16). */
   lastSeq: number;
   /** Tick que le joueur voyait à l'écran pour les autres (compensation de latence) ; -1 = inconnu. */
@@ -238,7 +135,15 @@ export interface Projectile {
 
 export type BrEvent =
   | { e: "hit"; a: number; v: number; x: number; y: number; kb: number }
-  | { e: "ko"; v: number; by: number; x: number; y: number }
+  | { e: "ko"; v: number; by: number; src: number; x: number; y: number }
+  /** Coup sans effet, et pourquoi on le voit : la cible est encore protégée, ou le parapluie a paré. */
+  | { e: "clang"; x: number; y: number }
+  /** Chapeau d'échange : a et v ont changé de place. */
+  | { e: "swap"; a: number; v: number }
+  /** Un objet a été lâché de force. */
+  | { e: "disarm"; v: number; kind: number }
+  /** Rebond (trampoline, échasse). */
+  | { e: "bounce"; p: number }
   | { e: "pick"; p: number; kind: number }
   | { e: "jump"; p: number }
   | { e: "respawn"; p: number }
@@ -254,6 +159,8 @@ export interface BrSettings {
   lives: number;
   roundSec: number;
   items: boolean;
+  /** Événements de l'arène. */
+  events?: boolean;
   arena: string;
 }
 
@@ -266,6 +173,12 @@ export interface World {
   projectiles: Projectile[];
   nextId: number;
   nextItemTick: number;
+  hazard: Hazard | null;
+  nextHazardTick: number;
+  /** Joueurs déjà touchés par chaque danger de l'événement en cours. */
+  hazardHits: number[];
+  /** Compteur de la grande roue. */
+  wheel: number;
   rng: number;
   /** Positions passées (rewind des boîtes de coups). */
   history: { tick: number; pos: { x: number; y: number; alive: boolean }[] }[];
@@ -283,8 +196,8 @@ export function rand(w: World, n: number): number {
 }
 
 export function createWorld(players: { id: string; name: string; color: number }[], settings: BrSettings, seed: number): World {
-  const arena = ARENAS[settings.arena] ?? ARENAS.toits!;
-  return {
+  const arena = arenaOf(settings);
+  const w: World = {
     tick: 0,
     arena: arena.id,
     settings,
@@ -314,8 +227,16 @@ export function createWorld(players: { id: string; name: string; color: number }
         cd: 0,
         inv: 60,
         prevButtons: 0,
+        coyote: 0,
+        jumpBuf: 0,
+        hitBuf: 0,
+        drop: 0,
+        rising: false,
+        stop: 0,
+        combo: 0,
         hitMask: 0,
         lastHitter: -1,
+        lastSrc: 0,
         lastSeq: 0,
         viewTick: -1,
         kos: 0,
@@ -325,15 +246,22 @@ export function createWorld(players: { id: string; name: string; color: number }
     projectiles: [],
     nextId: 1,
     nextItemTick: 4 * TICK_RATE,
+    hazard: null,
+    nextHazardTick: 12 * TICK_RATE,
+    hazardHits: [],
+    wheel: 0,
     rng: seed >>> 0,
     history: [],
     ended: null,
     endTick: settings.roundSec * TICK_RATE,
   };
-}
-
-export function arenaOf(w: { arena: string }): ArenaDef {
-  return ARENAS[w.arena] ?? ARENAS.toits!;
+  // Côté de départ tiré au sort : une arène qui tourne avantage un peu l'un des deux.
+  if (rand(w, 2))
+    for (const f of w.fighters) {
+      const sp = arena.spawns[(f.slot ^ 1) % arena.spawns.length]!;
+      Object.assign(f, { x: sp.x, y: sp.y, face: sp.x < ARENA_W / 2 ? 1 : -1 });
+    }
+  return w;
 }
 
 export const overlap = (a: Rect, b: Rect) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
@@ -367,127 +295,231 @@ export interface StepOut {
   fired: number;
   /** Bouton « Utiliser » pressé (ramasser / lancer). */
   used: boolean;
+  bounced: boolean;
 }
+
+/** L'objet tenu change la façon de bouger. */
+const heavy = (f: Pick<Fighter, "item">): boolean => f.item === Item.Enclume;
 
 /**
  * Un pas de contrôle + physique pour un bonhomme. Partagé par le serveur et par la prédiction
- * du client : ne dépend que du bonhomme, de son input et de l'arène.
+ * du client : ne dépend que du bonhomme, de son input et du décor à ce tick.
  */
-export function stepFighter(f: Fighter, buttons: number, arena: ArenaDef): StepOut {
-  const out: StepOut = { jumped: false, fired: -1, used: false };
+export function stepFighter(f: Fighter, buttons: number, env: Env): StepOut {
+  const out: StepOut = { jumped: false, fired: -1, used: false, bounced: false };
   const pressed = buttons & ~f.prevButtons;
-  const released = f.prevButtons & ~buttons;
   f.prevButtons = buttons;
+  // Une touche pressée trop tôt n'est jamais perdue : elle attend quelques ticks son moment.
+  f.jumpBuf = pressed & Btn.Jump ? BUFFER : Math.max(0, f.jumpBuf - 1);
+  f.hitBuf = pressed & Btn.Attack ? BUFFER : Math.max(0, f.hitBuf - 1);
+  if (f.act === Act.Dead) return out;
+  if (f.stop > 0) {
+    f.stop--;
+    if (f.ground) carry(f, BODY_W / 2, env);
+    return out;
+  }
   if (f.inv > 0) f.inv--;
   if (f.cd > 0) f.cd--;
-  if (f.act === Act.Dead) return out;
+  if (f.drop > 0) f.drop--;
+  f.coyote = f.ground ? COYOTE : Math.max(0, f.coyote - 1);
 
   const dir = (buttons & Btn.Right ? 1 : 0) - (buttons & Btn.Left ? 1 : 0);
+  act(f, buttons, pressed, dir, out);
+  if (f.act === Act.Stun) f.vx *= 0.985;
+  else {
+    run(f, dir);
+    jump(f, buttons, env, out);
+  }
 
-  // Actions.
+  // Chute : plus vite avec Bas, plus lente sous un parapluie, brutale avec une enclume.
+  const free = f.act !== Act.Stun;
+  const down = free && !!(buttons & Btn.Down);
+  const fast = !f.ground && down && f.vy > 0;
+  const glide = f.item === Item.Parapluie && free && !!(buttons & Btn.Jump) && f.vy > 0;
+  const pull = GRAVITY * env.gravity * (heavy(f) ? 1.5 : fast ? 1.6 : 1);
+  const limit = glide ? 170 : heavy(f) ? 1750 : fast ? FAST_FALL : env.gravity < 1 ? MAX_FALL * 0.5 : MAX_FALL;
+  f.vy = Math.min(limit, f.vy + pull * DT);
+  // Le vent porte surtout ceux qui sont en l'air, et un parapluie deux fois plus.
+  if (env.wind) f.vx += env.wind * (f.ground ? 0.25 : heavy(f) ? 0.2 : f.item === Item.Parapluie ? 2 : 1) * DT;
+  moveAndCollide(f, env, buttons, down, out);
+  return out;
+}
+
+/** Actions en cours et nouvelles actions. */
+function act(f: Fighter, buttons: number, pressed: number, dir: number, out: StepOut): void {
+  const held = !!(buttons & Btn.Attack);
   if (f.act === Act.Stun) {
-    if (--f.actT <= 0) f.act = Act.Free;
+    if (--f.actT <= 0) {
+      f.act = Act.Free;
+      f.combo = 0;
+    }
   } else if (f.act === Act.Attack) {
     f.actT++;
     if (f.actT >= attackDef(f).total) f.act = Act.Free;
   } else if (f.act === Act.Charge) {
     // Arc : on charge tant que le bouton est tenu, on tire en le relâchant.
     f.charge = Math.min(BOW_MAX, f.charge + 1);
-    if (released & Btn.Attack || !(buttons & Btn.Attack)) {
+    if (!held) {
       out.fired = f.charge / BOW_MAX;
-      f.uses--;
-      if (f.uses <= 0) f.item = Item.None;
+      spend(f);
       f.act = Act.Free;
       f.charge = 0;
       f.cd = 12;
     }
-  }
-  if (f.act === Act.Free && f.cd === 0) {
-    if (pressed & Btn.Attack) {
-      if (f.item === Item.Arc) {
-        f.act = Act.Charge;
-        f.charge = 0;
-        f.actDir = buttons & Btn.Up ? 1 : 0;
-      } else if (f.item === Item.Banane || f.item === Item.Petard) {
-        out.used = true; // ces objets s'utilisent en les lançant
-      } else {
-        f.act = Act.Attack;
-        f.actT = 0;
-        f.hitMask = 0;
-        f.actDir = buttons & Btn.Up ? 1 : 0;
-      }
-    } else if (pressed & Btn.Use) out.used = true;
-  }
-
-  const speed = RUN * (f.act === Act.Charge ? 0.45 : 1);
-  // Déplacement horizontal (contrôle réduit pendant une attaque, nul en étourdissement).
-  if (f.act !== Act.Stun) {
-    const control = f.act === Act.Free ? 1 : 0.4;
-    if (dir !== 0) {
-      if (f.act === Act.Free || f.act === Act.Charge) f.face = dir as 1 | -1;
-      const accel = (f.ground ? GROUND_ACCEL : AIR_ACCEL) * control;
-      if (Math.sign(f.vx) !== dir || Math.abs(f.vx) < speed) {
-        f.vx += dir * accel * DT;
-        if (Math.sign(f.vx) === dir && Math.abs(f.vx) > speed) f.vx = dir * speed;
-      } else {
-        // Plus vite que la course (éjection) : on freine doucement.
-        f.vx = dir * Math.max(speed, Math.abs(f.vx) - FRICTION * DT);
-      }
-    } else if (f.ground) {
-      const dec = FRICTION * DT;
-      f.vx = Math.abs(f.vx) <= dec ? 0 : f.vx - Math.sign(f.vx) * dec;
+  } else if (f.act === Act.Spray) {
+    // Extincteur : la poussée va dans les deux sens.
+    if (f.actDir === 0 && f.vx * f.face > -330) f.vx -= f.face * (f.ground ? 7600 : 1900) * DT;
+    if (f.actDir === 1) f.vy += 900 * DT;
+    spend(f);
+    if (!held || f.item === Item.None) {
+      f.act = Act.Free;
+      f.cd = 6;
     }
-    if (pressed & Btn.Jump && f.act !== Act.Attack) {
-      if (f.ground) {
-        f.vy = -JUMP_V;
-        f.ground = false;
-        out.jumped = true;
-      } else if (f.jumps > 0) {
-        f.jumps--;
-        f.vy = -AIR_JUMP_V;
-        out.jumped = true;
-      }
-    }
-  } else {
-    f.vx *= 0.985;
   }
-
-  const fastFall = !f.ground && buttons & Btn.Down && f.vy > 0 && f.act !== Act.Stun;
-  f.vy = Math.min(fastFall ? FAST_FALL : MAX_FALL, f.vy + GRAVITY * DT * (fastFall ? 1.6 : 1));
-  moveAndCollide(f, arena, !!(buttons & Btn.Down) && f.act !== Act.Stun);
-  return out;
+  if (f.act !== Act.Free || f.cd > 0) return;
+  // L'arc et l'extincteur se tiennent : un appui bref gardé en mémoire ne les déclenche pas.
+  const holds = f.item === Item.Arc || f.item === Item.Extincteur;
+  if (f.hitBuf > 0 && (!holds || held)) {
+    f.hitBuf = 0;
+    if (THROWN[f.item]) {
+      out.used = true; // ces objets s'utilisent en les lançant
+      if (dir) f.face = dir as 1 | -1;
+      return;
+    }
+    // On frappe du côté où l'on pousse, même en se retournant au même instant.
+    if (dir) f.face = dir as 1 | -1;
+    f.act = f.item === Item.Arc ? Act.Charge : f.item === Item.Extincteur ? Act.Spray : Act.Attack;
+    f.actT = 0;
+    f.charge = 0;
+    f.hitMask = 0;
+    f.actDir = buttons & Btn.Up ? 1 : 0;
+  } else if (pressed & Btn.Use) {
+    out.used = true;
+    if (dir) f.face = dir as 1 | -1;
+  }
 }
 
-function moveAndCollide(f: Fighter, arena: ArenaDef, dropThrough: boolean): void {
+/** Une utilisation de moins ; à zéro, l'objet disparaît. */
+function spend(f: Fighter): void {
+  if (--f.uses <= 0) {
+    f.item = Item.None;
+    f.uses = 0;
+  }
+}
+
+/** Déplacement horizontal : contrôle réduit pendant une attaque. */
+function run(f: Fighter, dir: number): void {
+  const busy = f.act !== Act.Free;
+  const speed = RUN * (f.act === Act.Charge ? 0.45 : f.act === Act.Spray ? 0.5 : 1) * (heavy(f) ? 0.55 : 1);
+  if (dir === 0) {
+    const dec = (f.ground ? FRICTION : Math.abs(f.vx) > RUN * 1.1 ? AIR_DRAG * 0.4 : AIR_DRAG) * DT;
+    f.vx = Math.abs(f.vx) <= dec ? 0 : f.vx - Math.sign(f.vx) * dec;
+    return;
+  }
+  if (f.act === Act.Free || f.act === Act.Charge) f.face = dir as 1 | -1;
+  const control = busy ? 0.4 : 1;
+  if (Math.sign(f.vx) !== dir) f.vx += dir * (f.ground ? GROUND_ACCEL + FRICTION * 0.5 : AIR_ACCEL * 1.3) * control * DT;
+  else if (Math.abs(f.vx) < speed) f.vx = dir * Math.min(speed, Math.abs(f.vx) + (f.ground ? GROUND_ACCEL : AIR_ACCEL) * control * DT);
+  // Plus vite que la course (éjection) : on freine doucement.
+  else f.vx = dir * Math.max(speed, Math.abs(f.vx) - (f.ground ? FRICTION * 0.6 : AIR_DRAG) * DT);
+}
+
+function jump(f: Fighter, buttons: number, env: Env, out: StepOut): void {
+  const under = f.ground && pressedDown(f, buttons) ? standingOn(f, env) : null;
+  if (under?.thin) {
+    f.drop = DROP;
+    f.ground = false;
+    f.coyote = 0;
+    f.vy = Math.max(f.vy, 90);
+  }
+  if (f.jumpBuf > 0 && f.act !== Act.Attack && f.act !== Act.Spray) {
+    const floor = f.ground || f.coyote > 0;
+    if (floor || (f.jumps > 0 && !heavy(f))) {
+      if (!floor) f.jumps--;
+      f.vy = -(floor ? JUMP_V : AIR_JUMP_V) * (heavy(f) ? 0.8 : 1);
+      f.ground = false;
+      f.coyote = f.jumpBuf = f.drop = 0;
+      f.rising = true;
+      out.jumped = true;
+    }
+  }
+  // Hauteur au choix : relâcher tôt écourte la montée (jamais moins d'un petit saut).
+  if (f.rising) {
+    if (f.vy >= 0) f.rising = false;
+    else if (!(buttons & Btn.Jump) && f.vy > -JUMP_V * 0.86) {
+      f.vy *= 0.45;
+      f.rising = false;
+    }
+  }
+}
+
+/** Bas vient d'être pressé, ou l'est depuis l'atterrissage : dans les deux cas, on veut descendre. */
+const pressedDown = (f: Fighter, buttons: number): boolean => !!(buttons & Btn.Down) && f.drop === 0;
+
+const standingOn = (f: { x: number; y: number }, env: Env): Solid | null => env.solids.find((s) => Math.abs(f.y - s.y) < 1.5 && f.x + BODY_W / 2 > s.x && f.x - BODY_W / 2 < s.x + s.w) ?? null;
+
+/** Un solide qui bouge emporte ce qui est posé dessus. */
+function carry(f: { x: number; y: number }, half: number, env: Env): void {
+  const s = env.solids.find((o) => {
+    const x = o.x - (o.dx ?? 0);
+    return Math.abs(f.y - (o.y - (o.dy ?? 0))) < 1.5 && f.x + half > x && f.x - half < x + o.w;
+  });
+  if (!s) return;
+  f.x += (s.dx ?? 0) + (s.slide ?? 0) * DT;
+  f.y += s.dy ?? 0;
+}
+
+function moveAndCollide(f: Fighter, env: Env, buttons: number, down: boolean, out: StepOut): void {
   const wasGround = f.ground;
+  if (wasGround) carry(f, BODY_W / 2, env);
   const prevBottom = f.y;
   f.x += f.vx * DT;
-  for (const s of arena.solids) {
-    if (s.thin) continue;
-    if (!overlap(bodyRect(f), s)) continue;
+  for (const s of env.solids) {
+    if (s.thin || s.bounce || !overlap(bodyRect(f), s)) continue;
+    // Raté de peu : les pieds accrochent le rebord.
+    if (f.act !== Act.Stun && f.vy > -260 && f.y - s.y < LEDGE) {
+      f.y = s.y;
+      f.vy = 0;
+      continue;
+    }
     if (f.vx > 0) f.x = s.x - BODY_W / 2;
     else if (f.vx < 0) f.x = s.x + s.w + BODY_W / 2;
-    f.vx = f.act === Act.Stun ? -f.vx * 0.5 : 0;
+    // Projeté contre un mur, on ricoche.
+    f.vx = f.act === Act.Stun ? -f.vx * 0.62 : 0;
   }
   f.y += f.vy * DT;
   f.ground = false;
-  for (const s of arena.solids) {
+  // Tenir Bas en l'air traverse tout ; au sol, un appui suffit à descendre d'une plateforme.
+  const through = f.drop > 0 || (down && !wasGround);
+  for (const s of env.solids) {
     if (!overlap(bodyRect(f), s)) continue;
-    const fromAbove = f.vy >= 0 && prevBottom <= s.y + 1;
-    if (s.thin) {
-      // Plateforme fine : on ne s'y pose qu'en tombant d'au-dessus ; Bas permet d'en descendre.
-      if (fromAbove && !dropThrough) land(f, s.y);
-      continue;
-    }
-    if (fromAbove) land(f, s.y);
+    const fromAbove = f.vy >= 0 && prevBottom <= Math.max(s.y, s.y - (s.dy ?? 0)) + 1;
+    if (s.bounce) {
+      if (fromAbove) spring(f, s.y, buttons & Btn.Jump ? BOUNCE_HIGH : BOUNCE_V, out);
+    } else if (s.thin) {
+      // Plateforme fine : on ne s'y pose qu'en tombant d'au-dessus.
+      if (fromAbove && !through) land(f, s.y);
+    } else if (fromAbove) land(f, s.y);
     else if (f.vy < 0 && prevBottom - BODY_H >= s.y + s.h - 1) {
       f.y = s.y + s.h + BODY_H;
       f.vy = 0;
-    } else {
-      f.x = f.x < s.x + s.w / 2 ? s.x - BODY_W / 2 : s.x + s.w + BODY_W / 2;
-    }
+    } else f.x = f.x < s.x + s.w / 2 ? s.x - BODY_W / 2 : s.x + s.w + BODY_W / 2;
   }
-  if (f.ground && !wasGround) f.jumps = 1;
+  if (!f.ground) return;
+  f.jumps = 1;
+  // Échasse à ressort : chaque pas est un bond.
+  if (f.item === Item.Pogo && f.act !== Act.Stun) {
+    spring(f, f.y, buttons & Btn.Jump ? 1330 : 760, out);
+    spend(f);
+  }
+}
+
+function spring(f: Fighter, y: number, v: number, out: StepOut): void {
+  f.y = y;
+  f.vy = -v;
+  f.ground = f.rising = false;
+  f.jumps = 1;
+  out.bounced = true;
 }
 
 function land(f: Fighter, y: number): void {
@@ -500,79 +532,96 @@ function land(f: Fighter, y: number): void {
   }
 }
 
+/** Note où les autres ont vu ce bonhomme au tick qui vient de passer (voir BrHost : trou de réseau). */
+export function notePast(w: World, f: { slot: number; x: number; y: number }): void {
+  const h = w.history[(w.tick - 1) % HISTORY];
+  const p = h?.tick === w.tick - 1 ? h.pos[f.slot] : undefined;
+  if (p) Object.assign(p, { x: f.x, y: f.y });
+}
+
 function pastPos(w: World, slot: number, back: number): { x: number; y: number; alive: boolean } | null {
   const t = w.tick - back;
   const h = w.history[((t % HISTORY) + HISTORY) % HISTORY];
   return h && h.tick === t ? (h.pos[slot] ?? null) : null;
 }
 
-/** Applique un coup à une victime : dégâts, éjection proportionnelle aux dégâts accumulés. */
-function strike(v: Fighter, from: Fighter | null, dmg: number, base: number, growth: number, angleDeg: number, dirX: number): number {
-  v.dmg = Math.min(999, v.dmg + dmg);
-  const kb = base + growth * v.dmg;
-  const rad = (angleDeg * Math.PI) / 180;
+interface Blow {
+  dmg: number;
+  base: number;
+  growth: number;
+  angle: number;
+}
+
+/** Applique un coup à une victime : dégâts, éjection proportionnelle aux dégâts accumulés, court arrêt à l'impact. */
+function strike(v: Fighter, from: Fighter | null, src: number, b: Blow, dirX: number): number {
+  v.dmg = Math.min(999, v.dmg + b.dmg);
+  // Personne ne reste enfermé dans une série : dès le troisième coup, il part plus loin et se reprend plus vite.
+  v.combo++;
+  const spree = Math.max(0, v.combo - 2);
+  const kb = (b.base + b.growth * v.dmg + spree * 90) * (heavy(v) ? 0.35 : 1);
+  const rad = (b.angle * Math.PI) / 180;
   v.vx = Math.cos(rad) * kb * dirX;
   v.vy = -Math.sin(rad) * kb;
-  v.ground = false;
+  v.ground = v.rising = false;
+  v.coyote = v.drop = 0;
   v.act = Act.Stun;
-  v.actT = Math.round(Math.min(70, 8 + kb / 28));
+  v.actT = Math.round(Math.min(70, 8 + kb / 28) / (1 + spree * 0.8));
   v.charge = 0;
+  v.stop = Math.min(8, 3 + Math.round(kb / 200));
   if (from) v.lastHitter = from.slot;
+  v.lastSrc = src;
   return kb;
 }
 
 const friendly = (a: Fighter, b: Fighter) => a.team === b.team && a !== b;
 
-/** Un tick du monde. buttons[slot] : boutons tenus (undefined = garder les précédents). */
-export function stepWorld(w: World, buttons: (number | undefined)[]): BrEvent[] {
+/**
+ * Ce que joue un bonhomme à ce tick : des boutons tenus, ou la liste des boutons à rejouer d'un coup
+ * quand ses paquets arrivent en retard (vide : rien reçu, il attend). undefined : comme avant.
+ */
+export type Played = number | undefined | readonly number[];
+
+/** Un tick du monde. played[slot] : voir Played ; late[slot] : pas qu'il a encore de retard après ce tick. */
+export function stepWorld(w: World, played: Played[], late: readonly number[] = []): BrEvent[] {
   const ev: BrEvent[] = [];
   if (w.ended) return ev;
   const arena = arenaOf(w);
+  scheduleHazard(w);
+  const env = envAt(arena, w.hazard, w.tick, w.wheel);
 
-  // 1. Contrôle + physique, et intentions (tirer, ramasser, lancer).
-  for (const f of w.fighters) {
-    const b = buttons[f.slot] ?? f.prevButtons;
-    if (f.act === Act.Dead) {
-      if (f.lives > 0 && --f.actT <= 0) {
-        respawn(w, f, arena);
-        ev.push({ e: "respawn", p: f.slot });
-      } else {
-        f.prevButtons = b;
-        continue;
+  // 1. Contrôle + physique, puis coups. Un retardataire rattrape ses pas un par un, chacun avec le décor
+  // de son propre tick : il obtient exactement ce que son écran lui a montré, coups compris.
+  const plans = w.fighters.map((f) => {
+    const b = played[f.slot];
+    return typeof b === "object" ? b : [b ?? f.prevButtons];
+  });
+  const rounds = Math.max(1, ...plans.map((p) => p.length));
+  for (let r = 0; r < rounds; r++) {
+    const moved = w.fighters.filter((f) => {
+      const b = plans[f.slot]![r - (rounds - plans[f.slot]!.length)];
+      if (b === undefined) return false;
+      if (f.act === Act.Dead) f.prevButtons = b;
+      else {
+        const back = rounds - 1 - r + (late[f.slot] ?? 0);
+        control(w, f, b, back ? envAt(arena, w.hazard, w.tick - back, arena.wheel ? wheelAt(w.hazard, w.tick, w.wheel, w.tick - back) : 0) : env, ev);
       }
-    }
-    const out = stepFighter(f, b, arena);
-    if (out.jumped) ev.push({ e: "jump", p: f.slot });
-    if (out.fired >= 0) {
-      // Flèche : sans charge elle pique du nez tout de suite ; chargée longtemps, elle file.
-      const p = out.fired;
-      const speed = 220 + 1450 * p * p;
-      const ang = f.actDir === 1 ? (-75 * Math.PI) / 180 : (-6 * Math.PI) / 180;
-      w.projectiles.push({ id: w.nextId++, kind: Proj.Fleche, item: 0, owner: f.slot, x: f.x + f.face * 20, y: f.y - 58, vx: Math.cos(ang) * speed * (f.actDir === 1 ? 0.25 * f.face : f.face), vy: Math.sin(ang) * speed, life: 180, power: p });
-      ev.push({ e: "fire", p: f.slot, power: Math.round(p * 100) });
-    }
-    if (out.used) use(w, f, ev);
+      return true;
+    });
+    melee(w, moved, ev);
+    stomps(w, moved, ev);
+  }
+  for (const f of w.fighters) {
+    if (f.act !== Act.Dead || f.lives <= 0 || --f.actT > 0) continue;
+    respawn(w, f, arena);
+    ev.push({ e: "respawn", p: f.slot });
   }
 
-  // 2. Coups au corps à corps, avec compensation de latence (là où l'attaquant voyait la victime).
-  for (const a of w.fighters) {
-    const box = attackRect(a);
-    if (!box) continue;
-    const def = attackDef(a);
-    const back = a.viewTick < 0 ? 0 : Math.max(0, Math.min(MAX_REWIND_TICKS, w.tick - a.viewTick));
-    for (const v of w.fighters) {
-      if (v === a || friendly(a, v) || v.act === Act.Dead || v.inv > 0 || a.hitMask & (1 << v.slot)) continue;
-      const seen = (back > 0 ? pastPos(w, v.slot, back) : null) ?? { x: v.x, y: v.y, alive: true };
-      if (!seen.alive || !overlap(box, bodyRect(seen))) continue;
-      a.hitMask |= 1 << v.slot;
-      const kb = strike(v, a, def.dmg, def.base, def.growth, def.angle, a.actDir === 1 ? (v.x >= a.x ? 0.3 : -0.3) : a.face);
-      ev.push({ e: "hit", a: a.slot, v: v.slot, x: box.x + box.w / 2, y: box.y + box.h / 2, kb: Math.round(kb) });
-      if (WEAPONS[a.item] && --a.uses <= 0) a.item = Item.None;
-    }
-  }
+  // 2. Mousse et dangers de l'arène.
+  sprays(w);
+  hazards(w, arena, ev);
 
   // 3. Projectiles et pièges.
-  stepProjectiles(w, arena, ev);
+  stepProjectiles(w, env, ev);
 
   // 4. Objets au sol : apparition, chute.
   if (w.settings.items) {
@@ -580,13 +629,14 @@ export function stepWorld(w: World, buttons: (number | undefined)[]): BrEvent[] 
       w.nextItemTick = w.tick + (5 + rand(w, 4)) * TICK_RATE;
       if (w.items.length < 3) {
         const sp = arena.itemSpawns[rand(w, arena.itemSpawns.length)]!;
-        w.items.push({ id: w.nextId++, kind: 1 + rand(w, 6), x: sp.x, y: sp.y - 220, vy: 0, life: ITEM_LIFE });
+        w.items.push({ id: w.nextId++, kind: 1 + rand(w, ITEM_KINDS), x: sp.x, y: sp.y - 220, vy: 0, life: ITEM_LIFE });
       }
     }
     for (const it of [...w.items]) {
+      carry(it, 10, env);
       it.vy = Math.min(700, it.vy + 1000 * DT);
       const ny = it.y + it.vy * DT;
-      const floor = arena.solids.find((s) => it.x >= s.x && it.x <= s.x + s.w && it.y <= s.y && ny >= s.y);
+      const floor = env.solids.find((s) => it.x >= s.x && it.x <= s.x + s.w && it.y <= s.y + 1.5 && ny >= s.y);
       if (floor) {
         it.y = floor.y;
         it.vy = 0;
@@ -599,13 +649,13 @@ export function stepWorld(w: World, buttons: (number | undefined)[]): BrEvent[] 
   for (const f of w.fighters) {
     if (f.act === Act.Dead) continue;
     if (f.x < BLAST.left || f.x > BLAST.right || f.y < BLAST.top || f.y > BLAST.bottom) {
-      ev.push({ e: "ko", v: f.slot, by: f.lastHitter, x: Math.max(0, Math.min(ARENA_W, f.x)), y: Math.max(0, Math.min(ARENA_H, f.y)) });
+      ev.push({ e: "ko", v: f.slot, by: f.lastHitter, src: f.lastSrc, x: Math.max(0, Math.min(ARENA_W, f.x)), y: Math.max(0, Math.min(ARENA_H, f.y)) });
       const killer = w.fighters[f.lastHitter];
       if (killer && killer !== f && !friendly(killer, f)) killer.kos++;
       f.lives--;
       f.act = Act.Dead;
       f.actT = RESPAWN_TICKS;
-      f.vx = f.vy = 0;
+      f.vx = f.vy = f.stop = 0;
       f.item = Item.None;
       f.uses = 0;
       f.charge = 0;
@@ -614,6 +664,7 @@ export function stepWorld(w: World, buttons: (number | undefined)[]): BrEvent[] 
 
   // 6. Historique (rewind), puis fin de manche.
   w.history[w.tick % HISTORY] = { tick: w.tick, pos: w.fighters.map((f) => ({ x: f.x, y: f.y, alive: f.act !== Act.Dead })) };
+  if (arena.wheel) w.wheel += wheelRate(w.hazard, w.tick);
   w.tick++;
   const aliveTeams = new Set(w.fighters.filter((f) => f.lives > 0).map((f) => f.team));
   if (aliveTeams.size <= 1 || w.tick >= w.endTick) {
@@ -626,41 +677,168 @@ export function stepWorld(w: World, buttons: (number | undefined)[]): BrEvent[] 
   return ev;
 }
 
+/** Un pas d'un bonhomme, et ses intentions (tirer, ramasser, lancer). */
+function control(w: World, f: Fighter, buttons: number, env: Env, ev: BrEvent[]): void {
+  const out = stepFighter(f, buttons, env);
+  if (out.jumped) ev.push({ e: "jump", p: f.slot });
+  if (out.bounced) ev.push({ e: "bounce", p: f.slot });
+  if (out.fired >= 0) {
+    // Flèche : sans charge elle pique du nez tout de suite ; chargée longtemps, elle file.
+    const p = out.fired;
+    const speed = 220 + 1450 * p * p;
+    const ang = f.actDir === 1 ? (-75 * Math.PI) / 180 : (-6 * Math.PI) / 180;
+    w.projectiles.push({ id: w.nextId++, kind: Proj.Fleche, item: Item.Arc, owner: f.slot, x: f.x + f.face * 20, y: f.y - 58, vx: Math.cos(ang) * speed * (f.actDir === 1 ? 0.25 * f.face : f.face), vy: Math.sin(ang) * speed, life: 180, power: p });
+    ev.push({ e: "fire", p: f.slot, power: Math.round(p * 100) });
+  }
+  if (out.used) use(w, f, ev);
+}
+
+/** Tire un événement de temps en temps, jamais deux à la fois. */
+function scheduleHazard(w: World): void {
+  if (w.hazard && hazardPhase(w.hazard, w.tick).over) {
+    w.hazard = null;
+    w.nextHazardTick = w.tick + (11 + rand(w, 9)) * TICK_RATE;
+  }
+  if (!w.settings.events || w.hazard || w.tick < w.nextHazardTick) return;
+  const list = hazardsOf(w.arena);
+  if (!list.length) return;
+  w.hazard = { kind: list[rand(w, list.length)]!, from: w.tick, roll: rand(w, 65_536) };
+  w.hazardHits = [];
+}
+
+/**
+ * Corps à corps, avec compensation de latence (là où l'attaquant voyait la victime). Tous les coups du
+ * tick sont relevés avant d'être appliqués : deux poings qui partent ensemble portent tous les deux.
+ */
+function melee(w: World, attackers: Fighter[], ev: BrEvent[]): void {
+  const landed: { a: Fighter; v: Fighter; def: AttackDef; box: Rect }[] = [];
+  for (const a of attackers) {
+    const box = attackRect(a);
+    if (!box) continue;
+    const back = a.viewTick < 0 ? 0 : Math.max(0, Math.min(MAX_REWIND_TICKS, w.tick - a.viewTick));
+    for (const v of w.fighters) {
+      if (v === a || friendly(a, v) || v.act === Act.Dead || a.hitMask & (1 << v.slot)) continue;
+      const seen = (back > 0 ? pastPos(w, v.slot, back) : null) ?? { x: v.x, y: v.y, alive: true };
+      if (!seen.alive || !overlap(box, bodyRect(seen))) continue;
+      a.hitMask |= 1 << v.slot;
+      // Encore protégé après sa réapparition : le coup ne fait rien, et ça se voit.
+      if (v.inv > 0) ev.push({ e: "clang", x: box.x + box.w / 2, y: box.y + box.h / 2 });
+      else landed.push({ a, v, def: attackDef(a), box });
+    }
+  }
+  for (const { a, v, def, box } of landed) {
+    const kb = strike(v, a, a.item, def, a.actDir === 1 ? (v.x >= a.x ? 0.3 : -0.3) : a.face);
+    ev.push({ e: "hit", a: a.slot, v: v.slot, x: box.x + box.w / 2, y: box.y + box.h / 2, kb: Math.round(kb) });
+    if (a.item === Item.Poulet && v.item) dropItem(w, v, ev);
+  }
+  for (const a of new Set(landed.map((l) => l.a))) {
+    if (a.act === Act.Attack) a.stop = 3;
+    if (WEAPONS[a.item]) spend(a);
+  }
+}
+
+/** Le poulet surprend tellement que l'autre lâche ce qu'il tient. */
+function dropItem(w: World, v: Fighter, ev: BrEvent[]): void {
+  ev.push({ e: "disarm", v: v.slot, kind: v.item });
+  w.items.push({ id: w.nextId++, kind: v.item, x: v.x, y: v.y - 40, vy: -260, life: ITEM_LIFE });
+  v.item = Item.None;
+  v.uses = 0;
+}
+
+/** Tomber sur une tête, avec une échasse ou une enclume. */
+function stomps(w: World, movers: Fighter[], ev: BrEvent[]): void {
+  for (const a of movers) {
+    const anvil = heavy(a);
+    if ((a.item !== Item.Pogo && !anvil) || a.act === Act.Dead || a.stop > 0 || a.vy < (anvil ? 650 : 120)) continue;
+    const feet = { x: a.x - 24, y: a.y - 14, w: 48, h: 26 };
+    const v = w.fighters.find((o) => o !== a && !friendly(a, o) && o.act !== Act.Dead && o.inv === 0 && overlap(feet, { x: o.x - BODY_W / 2, y: o.y - BODY_H - 4, w: BODY_W, h: 34 }));
+    if (!v) continue;
+    const side = v.x >= a.x ? 1 : -1;
+    const kb = strike(v, a, a.item, anvil ? { dmg: 16, base: 460, growth: 8, angle: 35 } : { dmg: 7, base: 300, growth: 6, angle: 40 }, side);
+    ev.push({ e: "hit", a: a.slot, v: v.slot, x: v.x, y: v.y - BODY_H, kb: Math.round(kb) });
+    a.vy = anvil ? -420 : -980;
+    a.stop = 3;
+    a.jumps = 1;
+    spend(a);
+  }
+}
+
+/** Mousse d'extincteur : pousse sans blesser ni étourdir. */
+function sprays(w: World): void {
+  for (const a of w.fighters) {
+    if (a.act !== Act.Spray) continue;
+    const cone = a.actDir === 1 ? { x: a.x - 55, y: a.y - 330, w: 110, h: 250 } : { x: a.face > 0 ? a.x + 12 : a.x - 262, y: a.y - 100, w: 250, h: 90 };
+    for (const v of w.fighters) {
+      if (v === a || friendly(a, v) || v.act === Act.Dead || v.inv > 0 || !overlap(cone, bodyRect(v))) continue;
+      const k = heavy(v) ? 0.3 : 1;
+      if (a.actDir === 1) v.vy -= 4300 * k * DT;
+      else {
+        // Au sol, il faut d'abord vaincre ses semelles.
+        v.vx += a.face * (v.ground ? 9500 : 5200) * k * DT;
+        v.vx = Math.max(-760, Math.min(760, v.vx));
+        if (!v.ground) v.vy -= 700 * k * DT;
+      }
+      v.lastHitter = a.slot;
+      v.lastSrc = Item.Extincteur;
+    }
+  }
+}
+
+function hazards(w: World, arena: ArenaDef, ev: BrEvent[]): void {
+  for (const d of dangersAt(arena, w.hazard, w.tick)) {
+    for (const f of w.fighters) {
+      if (f.act === Act.Dead || f.inv > 0 || (w.hazardHits[d.id] ?? 0) & (1 << f.slot) || !overlap(d, bodyRect(f))) continue;
+      w.hazardHits[d.id] = (w.hazardHits[d.id] ?? 0) | (1 << f.slot);
+      const kb = strike(f, null, HAZARD_SRC + w.hazard!.kind, d, d.dir || (f.x >= d.x + d.w / 2 ? 1 : -1));
+      ev.push({ e: "hit", a: f.slot, v: f.slot, x: f.x, y: f.y - 40, kb: Math.round(kb) });
+    }
+  }
+}
+
 /** Ramasser l'objet sous ses pieds, ou lancer celui qu'on tient. */
 function use(w: World, f: Fighter, ev: BrEvent[]): void {
   if (f.item === Item.None) {
     const it = w.items.find((i) => overlap(bodyRect(f), { x: i.x - 22, y: i.y - 40, w: 44, h: 44 }));
     if (!it) return;
     f.item = it.kind;
-    f.uses = ITEM_USES[it.kind] ?? 1;
+    f.uses = ITEMS[it.kind]?.uses ?? 1;
     w.items = w.items.filter((x) => x !== it);
     ev.push({ e: "pick", p: f.slot, kind: it.kind });
     return;
   }
-  const kind = f.item === Item.Banane ? Proj.Banane : f.item === Item.Petard ? Proj.Petard : Proj.Objet;
+  // Utiliser jette n'importe quel objet ; ceux qui se lancent ont chacun leur trajectoire.
+  const kind = THROWN[f.item] ?? Proj.Objet;
   const up = f.prevButtons & Btn.Up;
-  w.projectiles.push({
+  const flat = kind === Proj.Ventouse;
+  const p: Projectile = {
     id: w.nextId++,
     kind,
     item: f.item,
     owner: f.slot,
     x: f.x + f.face * 18,
     y: f.y - 60,
-    vx: f.face * (up ? 180 : 620) + f.vx * 0.5,
-    vy: up ? -900 : -320,
-    life: kind === Proj.Petard ? 80 : 240,
+    vx: f.face * (flat ? (up ? 500 : 1250) : up ? 180 : 620) + f.vx * (flat ? 0 : 0.5),
+    vy: flat ? (up ? -1100 : -40) : up ? -900 : -320,
+    life: kind === Proj.Petard ? 80 : flat ? 26 : 240,
     power: 0,
-  });
-  f.item = Item.None;
-  f.uses = 0;
-  f.cd = 10;
+  };
+  // L'enclume ne se lance pas, elle se lâche.
+  if (kind === Proj.Enclume) Object.assign(p, { x: f.x + f.face * 26, y: f.y - 30, vx: f.vx * 0.3, vy: 120 });
+  w.projectiles.push(p);
+  if (flat && f.uses > 1) f.uses--;
+  else {
+    f.item = Item.None;
+    f.uses = 0;
+  }
+  f.cd = flat ? 24 : 10;
 }
 
-function stepProjectiles(w: World, arena: ArenaDef, ev: BrEvent[]): void {
+function stepProjectiles(w: World, env: Env, ev: BrEvent[]): void {
   for (const p of [...w.projectiles]) {
     const owner = w.fighters[p.owner];
     const gone = () => (w.projectiles = w.projectiles.filter((x) => x !== p));
     if (p.kind === Proj.Pelure) {
+      carry(p, 10, env);
       // Pelure posée : le premier qui marche dessus glisse.
       const v = w.fighters.find((f) => f.ground && f.act !== Act.Dead && f.inv === 0 && overlap(bodyRect(f), { x: p.x - 18, y: p.y - 10, w: 36, h: 10 }));
       if (v) {
@@ -669,18 +847,20 @@ function stepProjectiles(w: World, arena: ArenaDef, ev: BrEvent[]): void {
         v.vx = v.face * 520;
         v.vy = -380;
         v.ground = false;
+        v.lastSrc = Item.Banane;
+        if (p.owner !== v.slot) v.lastHitter = p.owner;
         ev.push({ e: "slip", p: v.slot });
         gone();
       } else if (--p.life <= 0) gone();
       continue;
     }
-    const grav = p.kind === Proj.Fleche ? 1700 - 1100 * p.power : 1500;
+    const grav = (p.kind === Proj.Fleche ? 1700 - 1100 * p.power : p.kind === Proj.Ventouse ? 0 : p.kind === Proj.Enclume ? 3000 : 1500) * env.gravity;
     p.vy = Math.min(1600, p.vy + grav * DT);
     p.x += p.vx * DT;
     p.y += p.vy * DT;
     p.life--;
-    const hitSolid = arena.solids.find((s) => !s.thin && overlap({ x: p.x - 4, y: p.y - 4, w: 8, h: 8 }, s));
-    const thinLand = arena.solids.find((s) => s.thin && p.vy > 0 && p.x >= s.x && p.x <= s.x + s.w && p.y >= s.y && p.y - p.vy * DT <= s.y);
+    const hitSolid = env.solids.find((s) => !s.thin && overlap({ x: p.x - 4, y: p.y - 4, w: 8, h: 8 }, s));
+    const thinLand = env.solids.find((s) => s.thin && p.vy > 0 && p.x >= s.x && p.x <= s.x + s.w && p.y >= s.y && p.y - p.vy * DT <= s.y);
     const victim = w.fighters.find((f) => f.slot !== p.owner && f.act !== Act.Dead && f.inv === 0 && !(owner && friendly(owner, f)) && overlap(bodyRect(f), { x: p.x - 8, y: p.y - 8, w: 16, h: 16 }));
     if (p.kind === Proj.Petard) {
       if (victim || hitSolid || thinLand || p.life <= 0 || p.y > BLAST.bottom) {
@@ -689,12 +869,31 @@ function stepProjectiles(w: World, arena: ArenaDef, ev: BrEvent[]): void {
       }
       continue;
     }
+    if (victim?.item === Item.Parapluie && victim.act === Act.Free && Math.sign(p.vx) === -victim.face && p.kind !== Proj.Enclume) {
+      // Parapluie ouvert face au tir : il repart d'où il vient.
+      p.vx *= -0.8;
+      p.vy = Math.min(p.vy, -140);
+      p.owner = victim.slot;
+      p.life = Math.max(p.life, 30);
+      spend(victim);
+      ev.push({ e: "clang", x: p.x, y: p.y });
+      continue;
+    }
     if (victim) {
-      if (p.kind === Proj.Fleche) {
-        const kb = strike(victim, owner ?? null, 4 + 10 * p.power, 120 + 380 * p.power, 6, 20, Math.sign(p.vx) || 1);
-        ev.push({ e: "hit", a: p.owner, v: victim.slot, x: p.x, y: p.y, kb: Math.round(kb) });
+      const toward = Math.sign(p.vx) || 1;
+      if (p.kind === Proj.Chapeau) {
+        if (owner && owner.act !== Act.Dead) swap(owner, victim, ev);
       } else {
-        const kb = strike(victim, owner ?? null, 5, 260, 6, 35, Math.sign(p.vx) || 1);
+        const [blow, dirX]: [Blow, number] =
+          p.kind === Proj.Fleche
+            ? [{ dmg: 4 + 10 * p.power, base: 120 + 380 * p.power, growth: 6, angle: 20 }, toward]
+            : p.kind === Proj.Ventouse && owner
+              ? // Tiré vers le lanceur, d'autant plus fort qu'il est loin ; toujours pareil, blessé ou non.
+                [{ dmg: 3, base: 260 + Math.min(620, Math.abs(owner.x - victim.x) * 1.35), growth: 0, angle: 22 }, owner.x >= victim.x ? 1 : -1]
+              : p.kind === Proj.Enclume
+                ? [{ dmg: 14, base: 420, growth: 8, angle: 35 }, victim.x >= p.x ? 1 : -1]
+                : [{ dmg: 5, base: 260, growth: 6, angle: 35 }, toward];
+        const kb = strike(victim, owner ?? null, p.item, blow, dirX);
         ev.push({ e: "hit", a: p.owner, v: victim.slot, x: p.x, y: p.y, kb: Math.round(kb) });
       }
       gone();
@@ -722,9 +921,18 @@ function explode(w: World, p: Projectile, ev: BrEvent[]): void {
     const dx = f.x - p.x;
     const dy = f.y - 40 - p.y;
     if (Math.hypot(dx, dy) > 120) continue;
-    const kb = strike(f, owner ?? null, 12, 380, 8, 55, dx >= 0 ? 1 : -1);
+    const kb = strike(f, owner ?? null, Item.Petard, { dmg: 11, base: 360, growth: 7, angle: 55 }, dx >= 0 ? 1 : -1);
     ev.push({ e: "hit", a: p.owner, v: f.slot, x: Math.round(p.x), y: Math.round(p.y), kb: Math.round(kb) });
   }
+}
+
+/** Chapeau : chacun se retrouve à la place, et dans l'élan, de l'autre. */
+function swap(a: Fighter, v: Fighter, ev: BrEvent[]): void {
+  const keep = { x: a.x, y: a.y, vx: a.vx, vy: a.vy, ground: a.ground };
+  Object.assign(a, { x: v.x, y: v.y, vx: v.vx * 0.5, vy: Math.min(0, v.vy), ground: v.ground, coyote: 0, rising: false, jumps: 1 });
+  Object.assign(v, keep, { coyote: 0, rising: false, act: Act.Stun, actT: 12, charge: 0, lastHitter: a.slot, lastSrc: Item.Chapeau });
+  a.stop = v.stop = 5;
+  ev.push({ e: "swap", a: a.slot, v: v.slot });
 }
 
 function respawn(w: World, f: Fighter, arena: ArenaDef): void {
@@ -742,7 +950,13 @@ function respawn(w: World, f: Fighter, arena: ArenaDef): void {
     jumps: 1,
     hitMask: 0,
     lastHitter: -1,
+    lastSrc: 0,
     charge: 0,
     cd: 0,
+    stop: 0,
+    combo: 0,
+    drop: 0,
+    coyote: 0,
+    rising: false,
   });
 }
