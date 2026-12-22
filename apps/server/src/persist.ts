@@ -1,28 +1,39 @@
-import { chmodSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, renameSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
+import { writePrivate } from "./files.js";
 import type { LobbySnapshot } from "./lobby.js";
 
 /*
  * Sauvegarde des salons et parties en cours dans data/state.json (0600), écrite de façon
- * atomique (fichier temporaire + rename). Les jetons de reprise n'y figurent que hachés ; le
- * jeton de lien d'un salon y est en clair (l'hôte doit pouvoir le recopier), d'où les droits 0600.
+ * atomique (fichier temporaire + rename). Le jeton de lien d'un salon y est en clair (l'hôte doit
+ * pouvoir le recopier), d'où les droits 0600 ; il ne sert qu'à qui a déjà un compte.
  */
+
+const Common = {
+  id: z.string().min(1),
+  name: z.string(),
+  roomCode: z.string().nullable(),
+  lastActionId: z.number(),
+  recentAcks: z.array(z.tuple([z.number(), z.unknown()])),
+};
+const SessionSchema = z.looseObject({ ...Common, account: z.string().nullable(), client: z.string().nullable(), color: z.number().nullable() });
+/** Avant les comptes (0.7.2 et avant) : une place tenait à une invitation et à un jeton de reprise. */
+const OldSessionSchema = z.object({ ...Common, resumeHash: z.string().regex(/^[a-f0-9]{64}$/), inviteId: z.string().min(1) });
+
+/** Place d'une partie en cours, à rendre à son joueur quand il aura créé son compte. */
+export interface OldSeat {
+  id: string;
+  name: string;
+  resumeHash: string;
+  /** Invitation personnelle, ou null pour qui était venu par un lien de salon. */
+  invite: string | null;
+}
 
 /** Enveloppe seulement : l'état d'une partie est opaque ici, son moteur le reprend. */
 const SnapshotSchema = z.object({
-  v: z.literal(1),
-  sessions: z.array(
-    z.looseObject({
-      id: z.string().min(1),
-      resumeHash: z.string().regex(/^[a-f0-9]{64}$/),
-      inviteId: z.string().min(1),
-      name: z.string(),
-      roomCode: z.string().nullable(),
-      lastActionId: z.number(),
-      recentAcks: z.array(z.tuple([z.number(), z.unknown()])),
-    }),
-  ),
+  v: z.union([z.literal(1), z.literal(2)]),
+  sessions: z.array(z.unknown()),
   rooms: z.array(
     z.looseObject({
       code: z.string().min(1),
@@ -43,6 +54,9 @@ const SnapshotSchema = z.object({
 export class StateFile {
   readonly path: string;
 
+  /** Places d'avant les comptes trouvées par load(). */
+  oldSeats: OldSeat[] = [];
+
   constructor(dataDir: string) {
     this.path = join(dataDir, "state.json");
   }
@@ -51,7 +65,15 @@ export class StateFile {
   load(onError: (msg: string) => void = () => {}): LobbySnapshot | null {
     if (!existsSync(this.path)) return null;
     try {
-      return SnapshotSchema.parse(JSON.parse(readFileSync(this.path, "utf8"))) as unknown as LobbySnapshot;
+      const { sessions, ...rest } = SnapshotSchema.parse(JSON.parse(readFileSync(this.path, "utf8")));
+      if (rest.v === 2) return { ...rest, sessions: z.array(SessionSchema).parse(sessions) } as unknown as LobbySnapshot;
+      const old = z.array(OldSessionSchema).parse(sessions);
+      const playing = new Map(rest.rooms.filter((r) => r.phase === "playing").map((r) => [r.code, r]));
+      this.oldSeats = old
+        .filter((s) => s.roomCode && playing.get(s.roomCode)?.players.includes(s.id))
+        .map((s) => ({ id: s.id, name: s.name, resumeHash: s.resumeHash, invite: s.inviteId.startsWith("salon:") ? null : s.inviteId }));
+      const migrated = old.map(({ resumeHash: _r, inviteId: _i, ...s }) => ({ ...s, account: null, client: null, color: null }));
+      return { ...rest, v: 2, sessions: migrated } as unknown as LobbySnapshot;
     } catch {
       const aside = this.path.replace(/\.json$/, `.illisible-${Date.now()}.json`);
       renameSync(this.path, aside);
@@ -61,9 +83,6 @@ export class StateFile {
   }
 
   save(snap: LobbySnapshot): void {
-    const tmp = `${this.path}.tmp`;
-    writeFileSync(tmp, JSON.stringify(snap), { mode: 0o600 });
-    renameSync(tmp, this.path);
-    chmodSync(this.path, 0o600);
+    writePrivate(this.path, JSON.stringify(snap), false);
   }
 }

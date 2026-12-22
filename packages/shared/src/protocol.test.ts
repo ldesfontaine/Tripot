@@ -6,18 +6,14 @@ const TOKEN = "A".repeat(43);
 const ok = (m: unknown) => parseClientMessage(JSON.stringify(m));
 
 describe("parseClientMessage", () => {
-  it("accepte un hello valide", () => {
-    const r = ok({ t: "hello", v: PROTOCOL_VERSION, invite: TOKEN, name: "Lulu" });
-    expect(r.ok).toBe(true);
+  it("accepte un hello, avec ou sans lien de salon", () => {
+    expect(ok({ t: "hello", v: PROTOCOL_VERSION, client: TOKEN }).ok).toBe(true);
+    expect(ok({ t: "hello", v: PROTOCOL_VERSION, client: TOKEN, salon: TOKEN }).ok).toBe(true);
+    expect(ok({ t: "hello", v: PROTOCOL_VERSION })).toEqual({ ok: false, code: "bad_message" });
   });
 
-  it("accepte un hello avec jeton de reprise", () => {
-    expect(ok({ t: "hello", v: PROTOCOL_VERSION, invite: TOKEN, name: "Lulu", resume: "B".repeat(32) }).ok).toBe(true);
-  });
-
-  it("accepte un lien de salon à la place d'une invitation, mais exige l'un des deux", () => {
-    expect(ok({ t: "hello", v: PROTOCOL_VERSION, salon: TOKEN, name: "Lulu" }).ok).toBe(true);
-    expect(ok({ t: "hello", v: PROTOCOL_VERSION, name: "Lulu" })).toEqual({ ok: false, code: "bad_message" });
+  it("ne laisse personne dire qui il est : ni pseudo, ni invitation, ni compte", () => {
+    for (const extra of [{ name: "Lucas" }, { invite: TOKEN }, { account: "x" }, { admin: true }]) expect(ok({ t: "hello", v: PROTOCOL_VERSION, client: TOKEN, ...extra }).ok).toBe(false);
   });
 
   it("transporte un coup de jeu opaque (validé ensuite par le jeu)", () => {
@@ -26,12 +22,14 @@ describe("parseClientMessage", () => {
   });
 
   it("refuse une mauvaise version avec bad_version", () => {
-    expect(ok({ t: "hello", v: PROTOCOL_VERSION + 1, invite: TOKEN, name: "Lulu" })).toEqual({ ok: false, code: "bad_version" });
+    expect(ok({ t: "hello", v: PROTOCOL_VERSION + 1, client: TOKEN })).toEqual({ ok: false, code: "bad_version" });
+    // Une page de la 0.7.2 restée ouverte : on lui dit de se recharger, sans lui faire oublier son invitation.
+    expect(ok({ t: "hello", v: 3, invite: TOKEN, name: "Lulu" })).toEqual({ ok: false, code: "bad_version" });
   });
 
-  it("refuse un jeton d'invitation mal formé", () => {
-    expect(ok({ t: "hello", v: PROTOCOL_VERSION, invite: "court", name: "Lulu" }).ok).toBe(false);
-    expect(ok({ t: "hello", v: PROTOCOL_VERSION, invite: "x".repeat(20) + "<script>", name: "Lulu" }).ok).toBe(false);
+  it("refuse un jeton de salon mal formé", () => {
+    expect(ok({ t: "hello", v: PROTOCOL_VERSION, client: TOKEN, salon: "court" }).ok).toBe(false);
+    expect(ok({ t: "hello", v: PROTOCOL_VERSION, client: TOKEN, salon: "x".repeat(20) + "<script>" }).ok).toBe(false);
   });
 
   it("refuse le JSON invalide et les types inconnus", () => {

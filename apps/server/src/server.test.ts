@@ -1,113 +1,62 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { connect } from "node:net";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { PROTOCOL_VERSION, type MView, type ServerMessage } from "@tripot/shared";
+import { PROTOCOL_VERSION, type MView } from "@tripot/shared";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { WebSocket } from "ws";
-import { loadConfig } from "./config.js";
-import { InviteStore } from "./invites.js";
-import { createTripotServer } from "./server.js";
+import { Visitor } from "../../../scripts/lib/account.js";
+import { Peer, bench, member, type Bench } from "./test-kit.js";
 
-let dir: string;
-let port: number;
-let invite: string;
-let invites: InviteStore;
-let server: ReturnType<typeof createTripotServer>;
-let config: ReturnType<typeof loadConfig>;
-
+let b0: Bench;
 beforeAll(async () => {
-  dir = mkdtempSync(join(tmpdir(), "tripot-"));
-  config = loadConfig({ TRIPOT_PORT: "0", TRIPOT_DATA_DIR: dir, TRIPOT_STATIC_DIR: "none" }, dir);
-  invites = new InviteStore(config.dataDir);
-  invite = invites.create("test").token;
-  server = createTripotServer(config, invites);
-  port = (await server.listen()).port;
+  b0 = await bench();
 });
+afterAll(() => b0.close());
 
-afterAll(async () => {
-  await server.close();
-  rmSync(dir, { recursive: true, force: true });
-});
-
-class Peer {
-  ws: WebSocket;
-  inbox: ServerMessage[] = [];
-  closed: Promise<number>;
-  private opened: Promise<void>;
-  private waiters: (() => void)[] = [];
-
-  constructor(origin = `http://127.0.0.1:${port}`) {
-    this.ws = new WebSocket(`ws://127.0.0.1:${port}/ws`, { headers: { Origin: origin } });
-    this.ws.on("message", (d, bin) => {
-      if (bin) return;
-      this.inbox.push(JSON.parse(d.toString()) as ServerMessage);
-      this.waiters.splice(0).forEach((w) => w());
-    });
-    this.closed = new Promise((r) => this.ws.on("close", (code) => r(code)));
-    this.opened = new Promise((res, rej) => {
-      this.ws.once("open", () => res());
-      this.ws.once("error", rej);
-    });
-    this.opened.catch(() => {});
-  }
-
-  open(): Promise<void> {
-    return this.opened;
-  }
-
-  send(m: object): void {
-    this.ws.send(JSON.stringify(m));
-  }
-
-  async next<T extends ServerMessage["t"]>(t: T, pred: (m: Extract<ServerMessage, { t: T }>) => boolean = () => true) {
-    for (;;) {
-      const i = this.inbox.findIndex((m) => m.t === t && pred(m as Extract<ServerMessage, { t: T }>));
-      if (i >= 0) return this.inbox.splice(i, 1)[0] as Extract<ServerMessage, { t: T }>;
-      await new Promise<void>((r) => this.waiters.push(r));
-    }
-  }
-
-  async hello(name: string, resume?: string, auth: object = { invite }) {
-    await this.open();
-    this.send({ t: "hello", v: PROTOCOL_VERSION, ...auth, name, ...(resume ? { resume } : {}) });
-    return this.next("welcome");
-  }
-}
+/** Un joueur connecté, prêt à ouvrir son WebSocket. */
+const peer = (name: string, admin = false) => new Peer(member(b0, name, admin));
 
 describe("serveur WebSocket", () => {
   it("refuse une origine étrangère dès l'upgrade", async () => {
-    const p = new Peer("https://evil.example");
+    const p = new Peer(member(b0, "Ana"), { Origin: "https://evil.example" });
     await expect(p.open()).rejects.toThrow(/403/);
   });
 
-  it("coupe une invitation invalide", async () => {
-    const p = new Peer();
-    await p.open();
-    p.send({ t: "hello", v: PROTOCOL_VERSION, invite: "x".repeat(43), name: "Intrus" });
-    expect(await p.next("bye")).toEqual({ t: "bye", reason: "unauthorized" });
-    expect(await p.closed).toBe(4001);
+  it("coupe une page sans session, et un cookie inventé", async () => {
+    for (const cookies of [{}, { [`tripot-${new URL(b0.url).port}`]: "x".repeat(43) }]) {
+      const p = new Peer(new Visitor(b0.url, cookies as Record<string, string>));
+      await p.open();
+      p.send({ t: "hello", v: PROTOCOL_VERSION, client: "onglet-de-test-0001" });
+      expect(await p.next("bye")).toEqual({ t: "bye", reason: "unauthorized" });
+      expect(await p.closed).toBe(4001);
+    }
   });
 
-  it("coupe un client qui parle avant de s'authentifier", async () => {
-    const p = new Peer();
+  it("dit à une page d'avant la mise à jour de se recharger, même sans cookie", async () => {
+    const p = new Peer(new Visitor(b0.url));
+    await p.open();
+    p.send({ t: "hello", v: 3, invite: "x".repeat(43), name: "Ana" });
+    expect(await p.closed).toBe(4002);
+  });
+
+  it("coupe un client qui parle avant de se présenter", async () => {
+    const p = peer("Ana 4");
     await p.open();
     p.send({ t: "room.create", id: 1, game: "monoflop" });
     expect(await p.closed).toBe(4001);
   });
 
   it("joue un aller-retour lobby complet entre deux joueurs", async () => {
-    const a = new Peer();
-    const b = new Peer();
-    await a.hello("Ana");
-    await b.hello("Bob");
+    const a = peer("Ana 5");
+    const b = peer("Bob 5");
+    await a.hello();
+    await b.hello();
     a.send({ t: "room.create", id: 1, game: "monoflop" });
     expect(await a.next("ack")).toEqual({ t: "ack", id: 1, ok: true });
     const { room } = await a.next("room", (m) => m.room !== null);
     b.send({ t: "room.join", id: 1, code: room!.code });
     await b.next("ack");
     const seen = await a.next("room", (m) => (m.room?.players.length ?? 0) === 2);
-    expect(seen.room!.players.map((p) => p.name)).toEqual(["Ana", "Bob"]);
+    expect(seen.room!.players.map((p) => p.name)).toEqual(["Ana 5", "Bob 5"]);
     b.send({ t: "room.start", id: 2 });
     expect(await b.next("ack", (m) => m.id === 2)).toEqual({ t: "ack", id: 2, ok: false, code: "not_host" });
     a.ws.close();
@@ -115,79 +64,62 @@ describe("serveur WebSocket", () => {
   });
 
   it("reprend la session après coupure, sans rejouer une action déjà traitée", async () => {
-    const a = new Peer();
-    const w = await a.hello("Ana");
+    const a = peer("Ana 6");
+    const w = await a.hello();
     a.send({ t: "room.create", id: 1, game: "jour-de-paie" });
     await a.next("ack");
     const code = (await a.next("room", (m) => m.room !== null)).room!.code;
     a.ws.terminate();
     await a.closed;
 
-    const a2 = new Peer();
-    const w2 = await a2.hello("Ana", w.resume);
+    const a2 = peer("Ana 6");
+    const w2 = await a2.hello();
     expect(w2.playerId).toBe(w.playerId);
     expect(w2.lastAck).toBe(1);
     expect((await a2.next("room")).room?.code).toBe(code);
     // Le client renvoie l'action 1 (ack perdu) : ré-acquittée, pas de second salon.
     a2.send({ t: "room.create", id: 1, game: "jour-de-paie" });
     expect(await a2.next("ack")).toEqual({ t: "ack", id: 1, ok: true });
-    expect(server.lobby.rooms.has(code)).toBe(true);
-    expect([...server.lobby.rooms.values()].filter((r) => r.hostId === w.playerId)).toHaveLength(1);
+    expect(b0.server.lobby.rooms.has(code)).toBe(true);
+    expect([...b0.server.lobby.rooms.values()].filter((r) => r.hostId === w.playerId)).toHaveLength(1);
     a2.ws.close();
   });
 
   it("remplace l'ancienne connexion si la session est reprise ailleurs", async () => {
-    const a = new Peer();
-    const w = await a.hello("Ana");
-    const a2 = new Peer();
-    await a2.hello("Ana", w.resume);
+    const a = peer("Ana 7");
+    await a.hello();
+    const a2 = peer("Ana 7");
+    await a2.hello();
     expect(await a.next("bye")).toEqual({ t: "bye", reason: "replaced" });
     expect(await a.closed).toBe(4004);
     a2.ws.close();
   });
 
   it("limite le débit puis coupe un client qui insiste", async () => {
-    const a = new Peer();
-    await a.hello("Spam");
+    const a = peer("Spam 8");
+    await a.hello();
     for (let i = 0; i < 80; i++) a.send({ t: "ping", n: i });
     expect(await a.next("error", (m) => m.code === "rate_limited")).toBeTruthy();
     expect(await a.closed).toBe(4003);
   });
 
   it("ignore le binaire hors d'un match temps réel, et coupe un client qui en abuse", async () => {
-    const a = new Peer();
-    await a.hello("Bin");
+    const a = peer("Bin 9");
+    await a.hello();
     for (let k = 0; k < 400; k++) a.ws.send(Buffer.from([1, 2, 3]));
     expect(await a.next("error", (m) => m.code === "rate_limited")).toBeTruthy();
     a.ws.close();
   });
 
-  it("coupe immédiatement une invitation révoquée", async () => {
-    const extra = invites.create("temp");
-    const p = new Peer();
-    await p.open();
-    p.send({ t: "hello", v: PROTOCOL_VERSION, invite: extra.token, name: "Temp" });
-    await p.next("welcome");
-    // Une révocation par la CLI touche le fichier ; le serveur le relit au prochain hello.
-    invites.revoke(extra.invite.id);
-    const q = new Peer();
-    await q.open();
-    q.send({ t: "hello", v: PROTOCOL_VERSION, invite: extra.token, name: "Temp" });
-    expect(await q.closed).toBe(4001);
-    p.ws.close();
-  });
-
   it("fait entrer un invité par le lien du salon, puis lance une partie de MonoFlop", async () => {
-    const a = new Peer();
-    await a.hello("Ana");
+    const a = peer("Ana 11");
+    await a.hello();
     a.send({ t: "room.create", id: 1, game: "monoflop" });
     const { room } = await a.next("room", (m) => m.room !== null);
-    const g = new Peer();
-    await g.hello("Gus", undefined, { salon: room!.salon });
+    const g = peer("Gus 11");
+    await g.hello({ salon: room!.salon });
     const joined = await g.next("room", (m) => m.room !== null);
     expect(joined.room!.code).toBe(room!.code);
-    g.send({ t: "room.create", id: 1, game: "monoflop" });
-    expect(await g.next("ack")).toMatchObject({ ok: false, code: "salon_only" });
     g.send({ t: "room.ready", id: 2, ready: true });
     await g.next("ack", (m) => m.id === 2);
     a.send({ t: "room.start", id: 2 });
@@ -198,84 +130,101 @@ describe("serveur WebSocket", () => {
     g.ws.close();
   });
 
-  it("refuse un lien de salon inconnu", async () => {
-    const p = new Peer();
-    await p.open();
-    p.send({ t: "hello", v: PROTOCOL_VERSION, salon: "z".repeat(32), name: "Intrus" });
-    expect(await p.closed).toBe(4001);
+  it("annonce un lien de salon inconnu sans déconnecter la personne", async () => {
+    const p = peer("Perdu");
+    await p.hello({ salon: "z".repeat(32) });
+    expect(await p.next("error")).toEqual({ t: "error", code: "room_not_found" });
+    expect((await p.next("room")).room).toBeNull();
+    p.ws.close();
+  });
+
+  it("retrouve la partie en cours depuis un autre navigateur, et prévient l'ancien", async () => {
+    const a = peer("Nomade");
+    const w = await a.hello({ client: "onglet-du-bureau-01" });
+    a.send({ t: "room.create", id: 1, game: "monoflop" });
+    const { room } = await a.next("room", (m) => m.room !== null);
+    const g = peer("Ami");
+    await g.hello({ salon: room!.salon });
+    g.send({ t: "room.ready", id: 1, ready: true });
+    await g.next("ack");
+    a.send({ t: "room.start", id: 2 });
+    await a.next("game");
+    // Une autre session du même compte, avec un autre cookie : même place, mais actions reprises à zéro.
+    const a2 = peer("Nomade");
+    const w2 = await a2.hello({ client: "onglet-du-salon-001" });
+    expect(w2).toMatchObject({ playerId: w.playerId, resumed: false, lastAck: 2 });
+    expect((await a2.next("game")).state).toMatchObject({ players: [{ id: w.playerId }, {}] });
+    expect(await a.next("bye")).toEqual({ t: "bye", reason: "replaced" });
+    a2.ws.close();
+    g.ws.close();
   });
 
   it("reprend une partie en cours après redémarrage du serveur", async () => {
-    const a = new Peer();
-    const w = await a.hello("Ana");
+    const a = peer("Ana 13");
+    const w = await a.hello();
     a.send({ t: "room.create", id: 1, game: "monoflop" });
     const { room } = await a.next("room", (m) => m.room !== null);
-    const b = new Peer();
-    const wb = await b.hello("Bob", undefined, { salon: room!.salon });
+    const b = peer("Bob 13");
+    const wb = await b.hello({ salon: room!.salon });
     b.send({ t: "room.ready", id: 1, ready: true });
     await b.next("ack");
     a.send({ t: "room.start", id: 2 });
     const before = await a.next("game");
     a.ws.close();
     b.ws.close();
-    await server.close();
-
-    server = createTripotServer({ ...config, port: 0 }, invites);
-    port = (await server.listen()).port;
-    const a2 = new Peer();
-    const w2 = await a2.hello("Ana", w.resume);
+    await b0.restart();
+    const a2 = peer("Ana 13");
+    const w2 = await a2.hello();
     expect(w2.playerId).toBe(w.playerId);
     const after = await a2.next("game");
     expect((after.state as MView).players).toEqual((before.state as MView).players);
-    const b2 = new Peer();
-    const wb2 = await b2.hello("Bob", wb.resume, { salon: room!.salon });
+    const b2 = peer("Bob 13");
+    const wb2 = await b2.hello();
     expect(wb2.playerId).toBe(wb.playerId);
     a2.ws.close();
     b2.ws.close();
   });
 
   it("s'arrête tout de suite, même si un navigateur garde une connexion ouverte sans rien y envoyer", async () => {
-    const d = mkdtempSync(join(tmpdir(), "tripot-"));
-    const srv = createTripotServer(loadConfig({ TRIPOT_PORT: "0", TRIPOT_DATA_DIR: d, TRIPOT_STATIC_DIR: "none" }, d), new InviteStore(d));
-    const idle = connect((await srv.listen()).port, "127.0.0.1");
+    const other = await bench();
+    const idle = connect(Number(new URL(other.url).port), "127.0.0.1");
     await new Promise((r) => idle.once("connect", r));
     idle.on("error", () => {});
     await new Promise((r) => setTimeout(r, 50));
-    const stopped = srv.close().then(() => "arrêté");
+    const stopped = other.close().then(() => "arrêté");
     expect(await Promise.race([stopped, new Promise((r) => setTimeout(() => r("bloqué"), 1000))])).toBe("arrêté");
     idle.destroy();
-    rmSync(d, { recursive: true, force: true });
   });
 
   it("refuse l'ancien lien après régénération, mais laisse revenir un invité déjà admis", async () => {
-    const a = new Peer();
-    await a.hello("Ana");
+    const a = peer("Ana 15");
+    await a.hello();
     a.send({ t: "room.create", id: 1, game: "monoflop" });
     const { room } = await a.next("room", (m) => m.room !== null);
-    const g = new Peer();
-    const wg = await g.hello("Gus", undefined, { salon: room!.salon });
+    const g = peer("Gus 15");
+    const wg = await g.hello({ salon: room!.salon });
     a.send({ t: "room.relink", id: 2 });
     const fresh = await a.next("room", (m) => m.room !== null && m.room.salon !== room!.salon);
     g.ws.terminate();
-    const intrus = new Peer();
-    await intrus.open();
-    intrus.send({ t: "hello", v: PROTOCOL_VERSION, salon: room!.salon, name: "Intrus" });
-    expect(await intrus.closed).toBe(4001);
-    const back = new Peer();
-    const wb = await back.hello("Gus", wg.resume, { salon: room!.salon });
+    const late = peer("Retardataire");
+    await late.hello({ salon: room!.salon });
+    expect(await late.next("error")).toEqual({ t: "error", code: "room_not_found" });
+    late.ws.close();
+    const back = peer("Gus 15");
+    const wb = await back.hello();
     expect(wb.playerId).toBe(wg.playerId);
     expect((await back.next("room")).room?.salon).toBe(fresh.room!.salon);
     a.ws.close();
     back.ws.close();
   });
 
-  it("ouvre le panneau admin aux invitations personnelles seulement, et journalise", async () => {
-    const a = new Peer();
-    await a.hello("Ana");
+  it("ouvre le panneau admin aux comptes administrateurs seulement, et journalise", async () => {
+    const a = peer("Ana 16", true);
+    await a.hello();
     a.send({ t: "room.create", id: 1, game: "monoflop" });
     const { room } = await a.next("room", (m) => m.room !== null);
-    const g = new Peer();
-    const wg = await g.hello("Gus", undefined, { salon: room!.salon });
+    const g = peer("Gus 16");
+    const wg = await g.hello({ salon: room!.salon });
     g.send({ t: "admin.list", id: 1 });
     expect(await g.next("ack")).toMatchObject({ ok: false, code: "not_admin" });
     a.send({ t: "admin.list", id: 2 });
@@ -288,64 +237,69 @@ describe("serveur WebSocket", () => {
     expect(await g.next("error")).toEqual({ t: "error", code: "kicked" });
     const after = await a.next("admin", (m) => m.data.audit.some((e) => e.action === "admin.kick"));
     expect(after.data.audit[0]).toMatchObject({ action: "admin.kick", ok: true });
-    const { readFileSync } = await import("node:fs");
-    expect(readFileSync(join(dir, "audit.log"), "utf8")).toContain("admin.kick");
+    expect(readFileSync(join(b0.dir, "audit.log"), "utf8")).toContain("admin.kick");
     a.ws.close();
     g.ws.close();
   });
 
-  it("coupe un invité expulsé et lui refuse le retour, jeton de reprise compris", async () => {
-    const a = new Peer();
-    await a.hello("Ana");
+  it("sort un joueur expulsé et lui refuse le retour dans cette salle", async () => {
+    const a = peer("Ana 17", true);
+    await a.hello();
     a.send({ t: "room.create", id: 1, game: "monoflop" });
     const { room } = await a.next("room", (m) => m.room !== null);
-    const g = new Peer();
-    const wg = await g.hello("Gus", undefined, { salon: room!.salon });
+    const g = peer("Gus 17");
+    const wg = await g.hello({ salon: room!.salon });
     a.send({ t: "admin.kick", id: 2, code: room!.code, player: wg.playerId });
-    expect(await g.closed).toBe(4001);
-    const back = new Peer();
-    await back.open();
-    back.send({ t: "hello", v: PROTOCOL_VERSION, salon: room!.salon, name: "Gus", resume: wg.resume });
-    expect(await back.closed).toBe(4001);
+    expect(await g.next("error")).toEqual({ t: "error", code: "kicked" });
+    g.ws.close();
+    const back = peer("Gus 17");
+    await back.hello({ salon: room!.salon });
+    expect(await back.next("error")).toEqual({ t: "error", code: "kicked" });
+    back.send({ t: "room.join", id: 5, code: room!.code });
+    expect(await back.next("ack")).toMatchObject({ ok: false, code: "kicked" });
     a.ws.close();
+    back.ws.close();
   });
 
   it("survit aux trames hostiles : JSON cassé, clés inconnues, prototype, binaire bidon, message géant", async () => {
     for (const raw of ["{", "null", "[]", '{"t":"hello"}', '{"t":"room.create","id":1,"game":"monoflop","x":1}', '{"__proto__":{"t":"hello"}}']) {
-      const p = new Peer();
+      const p = peer("Hostile");
       await p.open();
       p.ws.send(raw);
       expect(await p.closed, raw).toBe(4001);
     }
-    const big = new Peer();
-    await big.hello("Gros");
+    const big = peer("Gros 18");
+    await big.hello();
     big.ws.send("x".repeat(5000));
     expect(await big.closed).toBe(1009);
-    const ok = new Peer();
-    expect((await ok.hello("Encore")).t).toBe("welcome");
+    const ok = peer("Encore");
+    expect((await ok.hello()).t).toBe("welcome");
     ok.ws.close();
   });
 
-  it("limite les connexions par minute et par IP", async () => {
-    const other = createTripotServer({ ...config, port: 0, dataDir: mkdtempSync(join(tmpdir(), "tripot-rate-")), limits: { ...config.limits, connectionsPerMinutePerIp: 2 } }, invites);
-    const main = port;
-    port = (await other.listen()).port;
-    const [p1, p2, p3] = [new Peer(), new Peer(), new Peer()];
-    await p1.open();
-    await p2.open();
-    await expect(p3.open()).rejects.toThrow(/429/);
-    port = main;
+  it("limite les connexions par adresse pour les inconnus, par compte pour les joueurs", async () => {
+    const other = await bench({ TRIPOT_CONNECTIONS_PER_MINUTE_PER_IP: "2" });
+    const stranger = () => new Peer(new Visitor(other.url));
+    await stranger().open();
+    await stranger().open();
+    await expect(stranger().open()).rejects.toThrow(/429/);
+    // Même adresse, mais connecté : l'inconnu ne ferme pas la porte à ses voisins.
+    const ana = member(other, "Ana");
+    await new Peer(ana).open();
+    await new Peer(ana).open();
+    await expect(new Peer(ana).open()).rejects.toThrow(/429/);
+    await new Peer(member(other, "Bob")).open();
     await other.close();
   });
 
   it("joue un match TheStick : inputs binaires en entrée, snapshots delta en sortie", async () => {
     const { encodeInputPacket, decodeSnapshot, Btn } = await import("@tripot/shared");
-    const a = new Peer();
-    await a.hello("Ana");
+    const a = peer("Ana 20");
+    await a.hello();
     a.send({ t: "room.create", id: 1, game: "thestick" });
     const { room } = await a.next("room", (m) => m.room !== null);
-    const b = new Peer();
-    await b.hello("Bob", undefined, { salon: room!.salon });
+    const b = peer("Bob 20");
+    await b.hello({ salon: room!.salon });
     b.send({ t: "room.ready", id: 1, ready: true });
     await b.next("ack");
     a.send({ t: "room.start", id: 2 });
@@ -372,13 +326,13 @@ describe("serveur WebSocket", () => {
   });
 
   it("refuse de lancer un 2 contre 2 à deux joueurs", async () => {
-    const a = new Peer();
-    await a.hello("Ana");
+    const a = peer("Ana 21");
+    await a.hello();
     a.send({ t: "room.create", id: 1, game: "thestick" });
     const { room } = await a.next("room", (m) => m.room !== null);
     a.send({ t: "room.settings", id: 2, settings: { mode: "teams" } });
-    const b = new Peer();
-    await b.hello("Bob", undefined, { salon: room!.salon });
+    const b = peer("Bob 21");
+    await b.hello({ salon: room!.salon });
     b.send({ t: "room.ready", id: 1, ready: true });
     await b.next("ack");
     a.send({ t: "room.start", id: 3 });

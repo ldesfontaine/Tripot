@@ -1,7 +1,7 @@
-import { createHash } from "node:crypto";
 import {
   GAMES,
   GAME_IDS,
+  PLAYER_COLORS,
   RECONNECT_GRACE_MS,
   defaultSettings,
   getGame,
@@ -17,9 +17,6 @@ import {
 import { roomCode, shortId, token } from "./ids.js";
 import { TokenBucket } from "./rateLimit.js";
 
-/** Couleurs joueurs : prune/orange/chauds + froids bleutés. Aucun vert ni teal. */
-export const PLAYER_COLORS = [0xd96542, 0xb999c7, 0xe8b04a, 0xe0607e, 0x8c9cff, 0xf2e6d8, 0xc2417a, 0x9a6bff] as const;
-
 /** Espace entre deux coups automatiques, pour laisser les animations se jouer. */
 /** Délai d'un joueur connecté mais endormi : assez pour se réveiller, pas assez pour bloquer la table. */
 const ASLEEP_MS = 10_000;
@@ -32,13 +29,16 @@ const RECENT_ACKS = 64;
 
 export type Rejection = { code: ErrorCode; msg?: string } | null;
 
+/** Un joueur : une place par compte, la même depuis n'importe quel navigateur. */
 export interface Session {
   id: string;
-  /** SHA-256 du jeton de reprise (le jeton en clair n'est connu que du client). */
-  resumeHash: string;
-  /** Invitation d'origine : id d'invitation personnelle, ou `salon:<code>` pour un invité de salon. */
-  inviteId: string;
+  /** Compte du joueur ; null pour une place d'avant les comptes, que son joueur n'a pas encore réclamée. */
+  account: string | null;
+  /** Onglet qui tient la place (numéro tiré par la page). */
+  client: string | null;
   name: string;
+  /** Couleur préférée, donnée si elle est libre. */
+  color: number | null;
   roomCode: string | null;
   lastActionId: number;
   recentAcks: Map<number, Rejection>;
@@ -66,6 +66,8 @@ export interface Room {
   players: string[];
   ready: Set<string>;
   colors: Map<string, number>;
+  /** Comptes retirés par un administrateur : ils ne reviennent pas dans ce salon. */
+  banned: Set<string>;
   rev: number;
   /** État de la partie en cours, opaque pour le cœur (seul le moteur du jeu le comprend). */
   state: unknown;
@@ -91,7 +93,7 @@ export interface LobbyHooks {
 
 export interface LobbyOptions {
   maxRooms: number;
-  /** Actions admin.* (le serveur détient invitations et journal). */
+  /** Actions admin.* (le serveur détient comptes, invitations et journal). */
   adminHandler?: (s: Session, a: Extract<Action, { t: `admin.${string}` }>) => Rejection;
   /** Qui peut observer une partie (administrateurs). */
   canWatch?: (s: Session) => boolean;
@@ -100,12 +102,6 @@ export interface LobbyOptions {
   /** Entier uniforme dans [0, n) : CSPRNG en production, déterministe en test. */
   rng: (n: number) => number;
 }
-
-export function hashToken(t: string): string {
-  return createHash("sha256").update(t, "utf8").digest("hex");
-}
-
-export const salonInviteId = (code: string) => `salon:${code}`;
 
 /** Message de chat : une ligne, sans caractères de contrôle. */
 export function cleanChat(raw: string): string | null {
@@ -122,7 +118,7 @@ export function cleanRoomName(raw: string): string | null {
 /** Logique pure des sessions, salons et parties (aucune E/S réseau) : testable unitairement. */
 export class Lobby {
   readonly sessions = new Map<string, Session>();
-  private readonly byResume = new Map<string, Session>();
+  private readonly byAccount = new Map<string, Session>();
   readonly rooms = new Map<string, Room>();
   private readonly bySalon = new Map<string, Room>();
 
@@ -147,14 +143,20 @@ export class Lobby {
     return new TokenBucket(6, 1 / 1.5, () => this.now());
   }
 
-  /** Crée une session et retourne le jeton de reprise en clair (à transmettre au client, jamais stocké). */
-  createSession(inviteId: string, name: string): { session: Session; resume: string } {
-    const resume = token(24);
+  /** Le joueur de ce compte, créé s'il n'est nulle part. */
+  sessionOf(account: string, name: string, color: number | null = null): Session {
+    const known = this.byAccount.get(account);
+    if (known) {
+      known.color = color;
+      this.rename(known, name);
+      return known;
+    }
     const s: Session = {
       id: shortId(),
-      resumeHash: hashToken(resume),
-      inviteId,
+      account,
+      client: null,
       name,
+      color,
       roomCode: null,
       lastActionId: 0,
       recentAcks: new Map(),
@@ -163,26 +165,35 @@ export class Lobby {
       chatBucket: this.chatBucket(),
     };
     this.sessions.set(s.id, s);
-    this.byResume.set(s.resumeHash, s);
+    this.byAccount.set(account, s);
     this.dirty();
-    return { session: s, resume };
-  }
-
-  /**
-   * Invité de salon revenant avec un lien périmé (lien régénéré) : son jeton de reprise suffit,
-   * tant que son salon existe. Retourne l'invitation à utiliser, ou null.
-   */
-  salonInviteByResume(resume: string): string | null {
-    const s = this.byResume.get(hashToken(resume));
-    if (!s || !s.inviteId.startsWith("salon:") || !this.rooms.has(s.inviteId.slice(6))) return null;
-    return s.inviteId;
-  }
-
-  /** Reprend une session existante. Le jeton de reprise est lié à l'invitation qui l'a créée. */
-  resumeSession(resume: string, inviteId: string): Session | null {
-    const s = this.byResume.get(hashToken(resume));
-    if (!s || s.inviteId !== inviteId) return null;
     return s;
+  }
+
+  find(account: string): Session | undefined {
+    return this.byAccount.get(account);
+  }
+
+  /** Une place d'avant les comptes revient au compte que son joueur vient de créer. */
+  claim(seat: string, account: string, name: string): boolean {
+    const s = this.sessions.get(seat);
+    if (!s || s.account !== null || this.byAccount.has(account)) return false;
+    s.account = account;
+    this.byAccount.set(account, s);
+    this.rename(s, name);
+    this.dirty();
+    return true;
+  }
+
+  /** Nouvelle couleur préférée : prise tout de suite si la partie n'a pas commencé et qu'elle est libre. */
+  recolor(account: string, color: number | null): void {
+    const s = this.byAccount.get(account);
+    if (!s) return;
+    s.color = color;
+    const room = s.roomCode ? this.rooms.get(s.roomCode) : undefined;
+    if (color === null || room?.phase !== "lobby" || !room.colors.has(s.id) || [...room.colors.values()].includes(color)) return;
+    room.colors.set(s.id, color);
+    this.bump(room);
   }
 
   roomBySalon(salon: string): Room | undefined {
@@ -284,7 +295,6 @@ export class Lobby {
 
   private exec(s: Session, a: Action): Rejection {
     const r = (code: ErrorCode, msg?: string): Rejection => ({ code, ...(msg ? { msg } : {}) });
-    const salonGuest = s.inviteId.startsWith("salon:");
     if (a.t.startsWith("admin.")) {
       const handle = this.opts.adminHandler;
       return handle ? handle(s, a as Extract<Action, { t: `admin.${string}` }>) : r("not_admin");
@@ -302,13 +312,9 @@ export class Lobby {
         return null;
       }
       case "room.create":
-        if (salonGuest) return r("salon_only");
         return this.create(s, a.game);
-      case "room.join": {
-        const code = normalizeRoomCode(a.code);
-        if (salonGuest && code !== s.inviteId.slice(6)) return r("salon_only");
+      case "room.join":
         return this.join(s, a.code);
-      }
       case "room.leave":
         return this.leave(s);
     }
@@ -465,6 +471,7 @@ export class Lobby {
       players: [],
       ready: new Set(),
       colors: new Map(),
+      banned: new Set(),
       rev: 0,
       state: null,
       seq: 0,
@@ -486,6 +493,7 @@ export class Lobby {
     if (!room) return { code: "room_not_found" };
     if (s.roomCode === room.code) return null;
     if (s.roomCode) return { code: "already_in_room" };
+    if (s.account && room.banned.has(s.account)) return { code: "kicked" };
     if (room.phase !== "lobby") return { code: "room_started" };
     if (room.players.length >= room.settings.maxPlayers) return { code: "room_full" };
     this.addPlayer(room, s);
@@ -494,7 +502,8 @@ export class Lobby {
 
   private addPlayer(room: Room, s: Session): void {
     const used = new Set(room.colors.values());
-    room.colors.set(s.id, PLAYER_COLORS.find((c) => !used.has(c)) ?? PLAYER_COLORS[0]);
+    const mine = s.color !== null && !used.has(s.color) ? s.color : undefined;
+    room.colors.set(s.id, mine ?? PLAYER_COLORS.find((c) => !used.has(c)) ?? PLAYER_COLORS[0]);
     room.players.push(s.id);
     s.roomCode = room.code;
     this.bump(room);
@@ -565,14 +574,9 @@ export class Lobby {
       case "kick": {
         const s = player ? this.sessions.get(player) : undefined;
         if (!s || s.roomCode !== room.code) return { ok: false, target };
-        // Un invité expulsé ne revient pas : sa session tombe et le lien qu'il connaît est remplacé.
-        if (s.inviteId.startsWith("salon:")) {
-          this.drop(s);
-          if (this.rooms.has(room.code)) {
-            this.relink(room);
-            this.bump(room);
-          }
-        } else this.leave(s);
+        // Un joueur expulsé ne revient pas dans ce salon, ni par son lien ni par son code.
+        if (s.account) room.banned.add(s.account);
+        this.leave(s);
         return { ok: true, target: `${s.name} de ${target}` };
       }
       case "relink":
@@ -668,15 +672,16 @@ export class Lobby {
     }
   }
 
-  /** Révocation : toutes les sessions d'une invitation tombent, connectées ou non. */
-  dropInvite(inviteId: string): void {
-    for (const s of [...this.sessions.values()]) if (s.inviteId === inviteId) this.drop(s);
+  /** Compte désactivé : il quitte son salon. */
+  dropAccount(account: string): void {
+    const s = this.byAccount.get(account);
+    if (s) this.drop(s);
   }
 
   drop(s: Session): void {
     if (s.roomCode) this.leave(s);
     this.sessions.delete(s.id);
-    this.byResume.delete(s.resumeHash);
+    if (s.account) this.byAccount.delete(s.account);
     this.dirty();
   }
 
@@ -713,12 +718,13 @@ export class Lobby {
 
   snapshot(): LobbySnapshot {
     return {
-      v: 1,
+      v: 2,
       sessions: [...this.sessions.values()].map((s) => ({
         id: s.id,
-        resumeHash: s.resumeHash,
-        inviteId: s.inviteId,
+        account: s.account,
+        client: s.client,
         name: s.name,
+        color: s.color,
         roomCode: s.roomCode,
         lastActionId: s.lastActionId,
         recentAcks: [...s.recentAcks.entries()],
@@ -734,6 +740,7 @@ export class Lobby {
         players: r.players,
         ready: [...r.ready],
         colors: [...r.colors.entries()],
+        banned: [...r.banned],
         rev: r.rev,
         state: r.state,
         seq: r.seq,
@@ -764,7 +771,7 @@ export class Lobby {
     for (const x of snap.sessions) {
       const s: Session = { ...x, recentAcks: new Map(x.recentAcks), connected: false, disconnectedAt: now, chatBucket: this.chatBucket() };
       this.sessions.set(s.id, s);
-      this.byResume.set(s.resumeHash, s);
+      if (s.account) this.byAccount.set(s.account, s);
     }
     for (const x of snap.rooms) {
       // Une partie illisible ne doit pas empêcher les autres de revenir.
@@ -800,6 +807,7 @@ export class Lobby {
       departed: new Set(x.departed),
       ready: new Set(x.ready),
       colors: new Map(x.colors),
+      banned: new Set(x.banned ?? []),
       awaitSince: new Map(),
       asleep: new Set(),
       lastAuto: 0,
@@ -819,13 +827,15 @@ export class Lobby {
 }
 
 export interface LobbySnapshot {
-  v: 1;
+  v: 2;
   sessions: (Omit<Session, "recentAcks" | "connected" | "disconnectedAt" | "chatBucket"> & { recentAcks: [number, Rejection][] })[];
-  rooms: (Omit<Room, "ready" | "colors" | "awaitSince" | "asleep" | "lastAuto" | "departed" | "spectators" | "match"> & {
+  rooms: (Omit<Room, "ready" | "colors" | "awaitSince" | "asleep" | "lastAuto" | "departed" | "spectators" | "match" | "banned"> & {
     ready: string[];
     colors: [string, number][];
     departed: string[];
     spectators?: string[];
+    /** Absent des sauvegardes d'avant les comptes. */
+    banned?: string[];
     /** Absent des sauvegardes d'avant la 0.6.2. */
     match?: number;
   })[];

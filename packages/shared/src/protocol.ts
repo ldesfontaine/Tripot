@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { MAX_MESSAGE_BYTES, NAME_MAX, PROTOCOL_VERSION, ROOM_CODE_LENGTH } from "./constants.js";
+import { MAX_MESSAGE_BYTES, PROTOCOL_VERSION, ROOM_CODE_LENGTH } from "./constants.js";
 import { GameIdSchema, type AnySettings, type GameId } from "./games.js";
 
 /*
@@ -18,16 +18,17 @@ const SettingsPatch = z
   .record(z.string().max(32), z.union([z.number().finite(), z.boolean(), z.string().max(32)]))
   .refine((r) => Object.keys(r).length <= 32, "trop de paramètres");
 
+/**
+ * Premier message. Qui parle n'y figure pas : le serveur le sait par le cookie de session, lu à
+ * l'ouverture du WebSocket.
+ */
 export const HelloSchema = z.strictObject({
   t: z.literal("hello"),
   v: z.number().int(),
-  /** Invitation personnelle (hôte) ... */
-  invite: Token.optional(),
-  /** ... ou lien d'un salon (invité). Au moins l'un des deux. */
+  /** Numéro tiré par l'onglet : le serveur sait si c'est le même qui revient, avec ses actions en attente. */
+  client: Token,
+  /** Lien d'un salon : on y entre dès la connexion. */
   salon: Token.optional(),
-  name: z.string().min(1).max(NAME_MAX * 4),
-  /** Jeton de reprise émis par le serveur (welcome), pour retrouver sa place. */
-  resume: Token.optional(),
 });
 
 export const PingSchema = z.strictObject({ t: z.literal("ping"), n: z.number().int().min(0) });
@@ -54,14 +55,20 @@ export const ActionSchema = z.discriminatedUnion("t", [
   action("room.chat", { text: z.string().min(1).max(300) }),
   /** Observer une partie sans jouer (administrateurs : maître du jeu des playtests). */
   action("room.watch", { code: z.string().max(8) }),
-  // Administration (invitation personnelle requise). Chaque action est journalisée.
+  // Administration (compte administrateur requis). Chaque action est journalisée.
   action("admin.list", {}),
   action("admin.pause", { code: z.string().max(8), paused: z.boolean() }),
   action("admin.end", { code: z.string().max(8) }),
   action("admin.delete", { code: z.string().max(8) }),
   action("admin.kick", { code: z.string().max(8), player: z.string().max(32) }),
   action("admin.relink", { code: z.string().max(8) }),
+  /** Lien à usage unique pour créer un compte ; il revient dans un message `link`. */
+  action("admin.invite", { label: z.string().max(40) }),
   action("admin.revoke", { invite: z.string().max(32) }),
+  action("admin.disable", { account: z.string().max(32), disabled: z.boolean() }),
+  /** Lien à usage unique pour choisir un nouveau mot de passe. */
+  action("admin.reset", { account: z.string().max(32) }),
+  action("admin.logout", { account: z.string().max(32) }),
   /** Coup de jeu : forme validée ensuite par le schéma du jeu (ex. MonoFlopMoveSchema). */
   action("game.move", { move: z.unknown() }),
 ]);
@@ -83,7 +90,6 @@ export const ERROR_CODES = [
   "bad_version",
   "unauthorized",
   "rate_limited",
-  "name_invalid",
   "room_not_found",
   "room_full",
   "room_started",
@@ -94,7 +100,6 @@ export const ERROR_CODES = [
   "settings_invalid",
   "server_full",
   "move_invalid",
-  "salon_only",
   "not_admin",
   "kicked",
   "internal",
@@ -143,7 +148,7 @@ export const sameMatch = (a: RoomView | null, b: RoomView | null): boolean =>
   a?.phase === "playing" && b?.phase === "playing" && a.code === b.code && a.match === b.match;
 
 export type ServerMessage =
-  | { t: "welcome"; playerId: string; name: string; resume: string; lastAck: number; serverTime: number; admin: boolean }
+  | { t: "welcome"; playerId: string; name: string; resumed: boolean; lastAck: number; serverTime: number; admin: boolean }
   | { t: "ack"; id: number; ok: true }
   | { t: "ack"; id: number; ok: false; code: ErrorCode; msg?: string }
   /** État de partie (vue propre au destinataire) + événements à animer, opaques pour le cœur. */
@@ -152,6 +157,8 @@ export type ServerMessage =
   | { t: "pong"; n: number; serverTime: number }
   | { t: "error"; code: ErrorCode }
   | { t: "admin"; data: AdminView }
+  /** Lien demandé par cet administrateur, montré une seule fois. */
+  | { t: "link"; kind: "account" | "password"; name: string; url: string; expiresAt: string }
   | { t: "bye"; reason: "replaced" | "unauthorized" | "rate_limited" | "bad_version" | "timeout" | "server_full" };
 
 export interface AdminView {
@@ -163,7 +170,9 @@ export interface AdminView {
     paused: boolean;
     players: { id: string; name: string; connected: boolean; host: boolean }[];
   }[];
-  invites: { id: string; label: string; createdAt: string; revoked: boolean }[];
+  accounts: { id: string; name: string; admin: boolean; disabled: boolean; online: boolean; sessions: number; seenAt: number | null }[];
+  /** Liens à usage unique encore valables. */
+  invites: { id: string; label: string; kind: "account" | "password"; createdAt: string; expiresAt: string | null }[];
   audit: { at: string; admin: string; action: string; target: string; ok: boolean }[];
 }
 
@@ -178,12 +187,11 @@ export function parseClientMessage(raw: string): ParseResult {
   } catch {
     return { ok: false, code: "bad_message" };
   }
+  // La version d'abord : une page restée ouverte pendant une mise à jour doit savoir qu'elle est périmée.
+  const hello = data as { t?: unknown; v?: unknown } | null;
+  if (hello?.t === "hello" && typeof hello.v === "number" && hello.v !== PROTOCOL_VERSION) return { ok: false, code: "bad_version" };
   const res = ClientMessageSchema.safeParse(data);
   if (!res.success) return { ok: false, code: "bad_message" };
-  if (res.data.t === "hello") {
-    if (res.data.v !== PROTOCOL_VERSION) return { ok: false, code: "bad_version" };
-    if (!res.data.invite && !res.data.salon) return { ok: false, code: "bad_message" };
-  }
   return { ok: true, msg: res.data };
 }
 
@@ -194,10 +202,9 @@ export function isAction(msg: ClientMessage): msg is Action {
 export const ERROR_LABELS: Record<ErrorCode, string> = {
   bad_message: "Message refusé par le serveur.",
   bad_version: "Version du client périmée : recharge la page.",
-  unauthorized: "Invitation invalide ou révoquée.",
+  unauthorized: "Tu n'es plus connecté.",
   rate_limited: "Doucement : trop d'actions d'un coup.",
-  name_invalid: "Pseudo invalide (2 à 16 lettres, chiffres, espaces, - _ ' .).",
-  room_not_found: "Aucune salle avec ce code.",
+  room_not_found: "Salle introuvable : ce code ou ce lien n'est plus bon.",
   room_full: "La salle est complète.",
   room_started: "La partie a déjà commencé.",
   not_in_room: "Tu n'es dans aucune salle.",
@@ -207,8 +214,7 @@ export const ERROR_LABELS: Record<ErrorCode, string> = {
   settings_invalid: "Paramètre hors limites.",
   server_full: "Serveur plein, réessaie plus tard.",
   move_invalid: "Coup impossible.",
-  salon_only: "Ton lien ne donne accès qu'à sa salle.",
-  not_admin: "Réservé aux administrateurs (invitation personnelle).",
+  not_admin: "Réservé à l'administration.",
   kicked: "Un administrateur t'a retiré de la salle.",
   internal: "Erreur du serveur : cette action n'a pas été prise en compte.",
 };

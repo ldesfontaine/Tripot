@@ -73,7 +73,8 @@ export function safePath(root: string, urlPath: string): string | null {
   return full === base || full.startsWith(base + sep) ? full : null;
 }
 
-export function createHttpHandler(opts: { staticDir: string | null; tls: boolean }) {
+/** `api` : demandes de compte (/api/…), traitées avant les fichiers ; rend faux si l'adresse n'en est pas une. */
+export function createHttpHandler(opts: { staticDir: string | null; tls: boolean; api?: (req: IncomingMessage, res: ServerResponse) => boolean }) {
   const headers = securityHeaders(opts.tls);
   // Le client buildé tient en quelques Mo : chaque fichier est lu et compressé une seule fois.
   const cache = new Map<string, CachedFile>();
@@ -90,6 +91,7 @@ export function createHttpHandler(opts: { staticDir: string | null; tls: boolean
   return (req: IncomingMessage, res: ServerResponse): void => {
     for (const [k, v] of Object.entries(headers)) res.setHeader(k, v);
     const url = req.url ?? "/";
+    if (opts.api?.(req, res)) return;
 
     if (req.method !== "GET" && req.method !== "HEAD") {
       res.writeHead(405, { Allow: "GET, HEAD" }).end();

@@ -5,16 +5,16 @@ import { NO_LAG, type LagConfig } from "@tripot/shared";
 import { isLoopback, isPrivateAddress } from "./net.js";
 
 export interface ServerConfig {
-  /** Mode développement (pnpm dev) : lien d'hôte régénéré et affiché à chaque démarrage. */
-  dev: boolean;
   host: string;
   port: number;
   /** URL publique (pour afficher les liens d'invitation). */
   publicUrl: string;
+  /** Vrai si elle est donnée par la configuration, et non déduite de l'adresse d'écoute. */
+  publicUrlGiven: boolean;
   tls: { certFile: string; keyFile: string } | null;
   /** Faire confiance à X-Forwarded-For (uniquement si la connexion vient de la boucle locale). */
   trustProxy: boolean;
-  /** Origines autorisées pour le WebSocket. Vide = même hôte que l'en-tête Host. */
+  /** Origines autorisées (demandes HTTP et WebSocket). Vide = même hôte que l'en-tête Host. */
   allowedOrigins: string[];
   dataDir: string;
   /** Dossier du client buildé. null = ne sert pas de fichiers (mode dev, Vite s'en charge). */
@@ -24,7 +24,6 @@ export interface ServerConfig {
     maxConnections: number;
     maxConnectionsPerIp: number;
     maxRooms: number;
-    authFailuresPerIp: number;
     connectionsPerMinutePerIp: number;
   };
 }
@@ -67,10 +66,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, cwd = REPO_ROOT
     env.TRIPOT_STATIC_DIR === "none" ? null : resolve(cwd, env.TRIPOT_STATIC_DIR ?? "apps/client/dist");
 
   return {
-    dev: bool(env.TRIPOT_DEV),
     host,
     port,
     publicUrl: (env.TRIPOT_PUBLIC_URL ?? `${scheme}://${shownHost}:${port}`).replace(/\/+$/, ""),
+    publicUrlGiven: Boolean(env.TRIPOT_PUBLIC_URL),
     tls,
     trustProxy: bool(env.TRIPOT_TRUST_PROXY),
     allowedOrigins: (env.TRIPOT_ALLOWED_ORIGINS ?? "")
@@ -88,7 +87,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, cwd = REPO_ROOT
       maxConnections: num(env.TRIPOT_MAX_CONNECTIONS, 200, 1, 10_000),
       maxConnectionsPerIp: num(env.TRIPOT_MAX_CONNECTIONS_PER_IP, 12, 1, 1000),
       maxRooms: num(env.TRIPOT_MAX_ROOMS, 50, 1, 10_000),
-      authFailuresPerIp: num(env.TRIPOT_AUTH_FAILURES_PER_IP, 10, 1, 1000),
       connectionsPerMinutePerIp: num(env.TRIPOT_CONNECTIONS_PER_MINUTE_PER_IP, 90, 1, 10_000),
     },
   };

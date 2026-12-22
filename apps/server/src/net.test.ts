@@ -59,8 +59,8 @@ describe("sauvegarde", () => {
     }
     expect(log).toHaveBeenCalledTimes(3);
     expect(readdirSync(dir).some((n) => n.startsWith("state.illisible-"))).toBe(true);
-    f.save({ v: 1, sessions: [], rooms: [] });
-    expect(f.load(log)).toEqual({ v: 1, sessions: [], rooms: [] });
+    f.save({ v: 2, sessions: [], rooms: [] });
+    expect(f.load(log)).toEqual({ v: 2, sessions: [], rooms: [] });
     expect(statSync(f.path).mode & 0o777).toBe(0o600);
     rmSync(dir, { recursive: true });
   });
@@ -73,7 +73,7 @@ describe("sauvegarde", () => {
     const onError = vi.fn();
     store.tryReload(onError);
     expect(onError).toHaveBeenCalledOnce();
-    expect(store.isActive(invite.id)).toBe(true);
+    expect(store.active().map((i) => i.id)).toEqual([invite.id]);
     rmSync(dir, { recursive: true });
   });
 });
@@ -134,18 +134,6 @@ describe("configuration", () => {
       "https://a.example",
       "https://b.example",
     ]);
-  });
-});
-
-describe("lien d'hôte", () => {
-  it("régénère le lien d'hôte en révoquant l'ancien", async () => {
-    const store = new InviteStore(mkdtempSync(join(tmpdir(), "tripot-inv-")));
-    const guest = store.create("Bob").token;
-    const first = store.renewHost("hôte");
-    const second = store.renewHost("hôte");
-    expect(store.verify(first)).toBeNull();
-    expect(store.verify(second)?.label).toBe("hôte");
-    expect(store.verify(guest)?.label).toBe("Bob");
   });
 });
 

@@ -1,6 +1,6 @@
 import { isLagActive } from "@tripot/shared";
 import { loadConfig } from "./config.js";
-import { InviteStore, inviteLink } from "./invites.js";
+import { InviteStore, hostLink, inviteLink } from "./invites.js";
 import { createTripotServer } from "./server.js";
 
 const log = (msg: string) => console.log(`[${new Date().toISOString()}] ${msg}`);
@@ -13,16 +13,11 @@ function banner(title: string, link: string): void {
   console.log(`\n${line}\n  ${title}\n  ${link}\n${line}\n`);
 }
 
-if (config.dev) {
-  // Dev : un lien d'hôte neuf à chaque démarrage, qui pointe sur Vite.
-  banner("Tripot (dev) · ouvre ce lien pour jouer en hôte :", inviteLink(config.publicUrl, invites.renewHost("hôte (dev)")));
-} else if (invites.active().length === 0) {
-  banner("Tripot · lien d'hôte (affiché une seule fois) :", inviteLink(config.publicUrl, invites.renewHost("hôte")));
-} else {
-  log("Lien d'hôte perdu ? `pnpm invite host` en génère un nouveau (l'ancien est révoqué).");
-}
-
 const server = createTripotServer(config, invites, log);
+// Tant que l'hôte n'a pas de compte, chaque démarrage affiche un lien pour le créer.
+if (!server.accounts.owner()) banner("Tripot · lien pour créer le compte d'hôte (une seule fois, 24 heures) :", inviteLink(config.publicUrl, hostLink(invites, undefined).token));
+else log("Mot de passe d'hôte perdu ? `pnpm invite host` donne un lien pour en choisir un autre.");
+
 const addr = await server.listen();
 log(`Tripot écoute sur ${config.tls ? "https" : "http"}://${addr.address}:${addr.port} (WebSocket /ws)`);
 if (isLagActive(config.lag)) {

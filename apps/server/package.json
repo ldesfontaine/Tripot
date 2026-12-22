@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "TRIPOT_DEV=1 TRIPOT_STATIC_DIR=none TRIPOT_PUBLIC_URL=${TRIPOT_PUBLIC_URL:-http://127.0.0.1:5173} tsx watch --clear-screen=false src/index.ts",
+    "dev": "TRIPOT_STATIC_DIR=none TRIPOT_PUBLIC_URL=${TRIPOT_PUBLIC_URL:-http://127.0.0.1:5173} tsx watch --clear-screen=false src/index.ts",
     "build": "esbuild src/index.ts src/invite-cli.ts --bundle --platform=node --format=esm --target=node20 --outdir=dist --external:ws --external:bufferutil --external:utf-8-validate --sourcemap",
     "invite": "tsx src/invite-cli.ts",
     "typecheck": "tsc -p tsconfig.json"
