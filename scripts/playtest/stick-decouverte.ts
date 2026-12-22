@@ -3,7 +3,7 @@
  * voit que des images et n'a que son clavier et sa souris ; l'outil note, sans le lui dire, combien de
  * temps de jeu il lui faut pour son premier coup, son premier objet et son premier lancer.
  *
- *   tsx scripts/playtest/stick-decouverte.ts salle|combat port dossier
+ *   tsx scripts/playtest/stick-decouverte.ts salle|combat|loin port dossier   (loin : 300 ms, gigue, pertes)
  *   curl "http://127.0.0.1:port/?suite=D 400,I 80,attends 500,clic gauche 60"
  *
  * Une touche est nommée par la lettre gravée sur un clavier AZERTY ; « D+I 200 » en tient deux. La page
@@ -46,12 +46,12 @@ if (mode === "salle") {
   await host.act({ t: "room.create", game: "thestick" });
   page = await (await browser.newContext({ viewport: { width: 1366, height: 768 }, locale: "fr-FR" })).newPage();
   await page.addInitScript("globalThis.__name ??= (f) => f");
+  page.setDefaultTimeout(120_000);
   await installClock(page);
   await page.goto(`${inviteLink(base, invites.create("Moi").token)}&salon=${host.room!.salon}`);
   await page.fill("#pseudo", "Moi");
   await page.fill("#mot-de-passe", PASSWORD);
   await page.keyboard.press("Enter");
-  await page.locator("button:has-text(\"C'est parti\")").dispatchEvent("click");
   await page.locator(".stick.practice canvas").waitFor({ timeout: 60_000 });
   await freeze(page);
   play = async (ticks) => {
@@ -63,7 +63,7 @@ if (mode === "salle") {
       return { coup: (s.hit ?? 0) + (s.up ?? 0), objet: s.take ?? 0, lancer: s.toss ?? 0 };
     });
 } else {
-  const s = await stickStage(browser, "chantier", ["Sacha", "Moi"], { width: 1366, height: 768, player: { rtt: 25, jitter: 3, loss: 0 }, settings: { events: "normal", lives: 1 }, pool: ["chantier", "hotel", "usine", "roue"] });
+  const s = await stickStage(browser, "chantier", ["Sacha", "Moi"], { width: 1366, height: 768, player: mode === "loin" ? { rtt: 300, jitter: 20, loss: 0.02 } : { rtt: 25, jitter: 3, loss: 0 }, settings: { events: "normal", lives: 1 }, pool: ["chantier", "hotel", "usine", "roue"] });
   page = s.page;
   tidy = () => s.close();
   play = (n) => s.play(n);

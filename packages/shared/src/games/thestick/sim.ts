@@ -1346,7 +1346,7 @@ function stepProjectiles(w: World, env: Env, ev: BrEvent[]): void {
       }
       if (victim && !(p.hits & (1 << victim.slot))) {
         p.hits |= 1 << victim.slot;
-        const kb = strike(victim, owner ?? null, Item.Boomerang, { dmg: 8, base: 330, growth: 8, angle: 34 }, Math.sign(p.vx) || 1);
+        const kb = strike(victim, owner ?? null, Item.Boomerang, { dmg: 7, base: 290, growth: 7, angle: 34 }, Math.sign(p.vx) || 1);
         tell(w, ev, p.owner, victim, p.x, p.y, kb);
       }
       continue;

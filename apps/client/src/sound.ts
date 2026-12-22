@@ -128,6 +128,18 @@ export const sfx = {
   },
   /** Un objet empoigné. */
   pick: () => (tone(310, 0.06, { type: "triangle", gain: 0.12, slide: 1.6, attack: 0.002 }), noise(0.03, 0.09, 0, 2100)),
+  /** Un événement s'annonce, ou arrive (`on`) : un son par numéro, voir hazards.ts. */
+  omen: (kind: number, on: boolean) => {
+    if (kind === 1) return noise(on ? 1.6 : 0.9, on ? 0.2 : 0.07, 0, on ? 620 : 420);
+    if (kind === 2) return on ? (tone(60, 0.5, { gain: 0.4, slide: 0.5, attack: 0.004 }), noise(0.5, 0.3, 0, 300)) : [0, 0.14, 0.3, 0.42, 0.6].forEach((d) => noise(0.06, 0.12, d, 500));
+    if (kind === 3) return [0, 0.1, 0.24].forEach((d) => tone(90 - d * 60, 0.12, { type: "triangle", gain: 0.14, delay: d }));
+    if (kind === 4) return on ? (tone(150, 0.5, { type: "square", gain: 0.06, slide: 0.3 }), noise(0.05, 0.25, 0, 2600)) : [0, 0.3, 0.42].forEach((d) => noise(0.03, 0.14, d, 2600));
+    if (kind === 5) return tone(180, on ? 1 : 0.6, { gain: 0.1, slide: 2.6 });
+    if (kind === 6) return [2300, 2900, 3500].forEach((f, k) => tone(f, 0.25, { type: "triangle", gain: 0.03, delay: k * 0.07 }));
+    if (kind === 7) return [0, 0.12, 0.24].forEach((d, k) => tone(160 + k * 60, 0.14, { gain: 0.14, slide: 1.9, delay: d }));
+    if (kind === 8) return on ? noise(1.4, 0.14, 0, 240) : [0, 0.12, 0.26, 0.4].forEach((d) => tone(420 + (d * 700) % 160, 0.05, { type: "square", gain: 0.05, delay: d }));
+    return tone(on ? 240 : 320, on ? 1.1 : 0.7, { gain: 0.14, slide: 0.35 });
+  },
   /** Une dalle qui cède. */
   shatter: () => {
     noise(0.12, 0.3, 0, 3400);

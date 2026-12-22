@@ -53,13 +53,15 @@ export async function stickStage(browser: Browser, arena: string, names: string[
   await page.addInitScript("globalThis.__name ??= (f) => f");
   await page.addInitScript((q) => localStorage.setItem("tripot.qualite", q), o.quality ?? "haute");
   await installClock(page);
+  page.setDefaultTimeout(120_000);
   page.on("pageerror", (e) => console.error("page :", e.stack ?? e.message));
   const enter = async (link: string, name: string) => {
     await page.goto(link.replace("/#", "/?debug#"));
     await page.fill("#pseudo", name);
     await page.fill("#mot-de-passe", PASSWORD);
     await page.keyboard.press("Enter");
-    await page.locator("button:has-text(\"C'est parti\")").dispatchEvent("click");
+    // Le mot de bienvenue n'attend qu'à l'accueil, pas quand on arrive par le lien d'une salle.
+    if (!link.includes("salon=")) await page.locator("button:has-text(\"C'est parti\")").dispatchEvent("click");
   };
   if (o.player) {
     await enter(`${inviteLink(base, invites.create(names.at(-1)!).token)}&salon=${host.room!.salon}`, names.at(-1)!);

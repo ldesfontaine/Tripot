@@ -1,6 +1,6 @@
 import "pixi.js/unsafe-eval";
 import { Application, Container } from "pixi.js";
-import { ARENAS, Act, ARENA_H, ARENA_W, BrClient, HARD, HUGE, HAZARD_SRC, Item, RISING, Proj, TICK_MS, attackDef, type BrEvent, type Env, type RenderFighter, type RenderState, type ShownItem, type StickView } from "@tripot/shared";
+import { ARENAS, Act, ARENA_H, ARENA_W, BrClient, HARD, HUGE, HAZARD_SRC, Item, RISING, Proj, TICK_MS, attackDef, hazardPhase, type BrEvent, type Env, type Hazard, type RenderFighter, type RenderState, type ShownItem, type StickView } from "@tripot/shared";
 import type { ClientState } from "../../net/client.js";
 import { sfx } from "../../sound.js";
 import { reportFrame, stopReporting } from "../../perf.js";
@@ -381,6 +381,7 @@ export class TheStickScreen implements GameScreen {
       if (f.local && fresh > 0) marker(b, f.x, f.y - 104 + (this.calm ? 0 : Math.sin(now / 160) * 3), fig.color, Math.min(1, fresh));
     }
     omens(b, arena, rs.hazard, tick);
+    this.herald(rs.hazard, tick);
     if (rs.hazard && env.pace < 1) this.linger(b, rs, dt);
     this.fx.draw(b, this.moment.gone ? dt : dt * 0.3);
     paint.end();
@@ -479,6 +480,16 @@ export class TheStickScreen implements GameScreen {
       for (let k = 0; k < was.w / 60; k++) this.fx.chips(was.x + 30 + k * 60, was.y + 6, 0, 4, k % 2 ? this.dust : 0xffffff);
       sfx.shatter();
     }
+  }
+
+  /** Le bruit d'un événement qui s'annonce, puis celui de son arrivée. Le décor montre, l'oreille prévient. */
+  private heard = "";
+  private herald(hz: Hazard | null, tick: number): void {
+    const { t, on, over } = hazardPhase(hz, tick);
+    const stage = !hz || over || t < 0 ? "" : `${hz.from} ${on}`;
+    if (stage === this.heard) return;
+    this.heard = stage;
+    if (stage) sfx.omen(hz!.kind, on);
   }
 
   /** Au ralenti, chaque corps laisse des images de lui derrière. */
