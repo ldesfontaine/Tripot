@@ -21,6 +21,7 @@ uniform vec4 uNight; // centre et portée de la vision de nuit
 uniform vec4 uTorchAt[${TORCHES}]; // place, portée
 uniform vec4 uTorchTo[${TORCHES}]; // direction, cosinus
 uniform vec4 uTorchGlow[${TORCHES}]; // couleur × force
+uniform vec4 uTorchHit[${TORCHES}]; // devant ce que l'axe touche, force du rebond
 uniform highp sampler2DShadow uTorchMap; uniform mat4 uTorchMat[${TORCHES}]; uniform float uSoft;
 #ifndef AIR
 varying vec3 vPlace; varying vec3 vFacing;

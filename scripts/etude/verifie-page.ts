@@ -13,7 +13,7 @@ try {
   page.on("console", (m) => m.type() === "error" && errors.push(m.text().slice(0, 300)));
   await page.goto(pathToFileURL(resolve(file!)).href);
   await page.waitForFunction(() => /images\/s/.test(document.body.innerText), null, { timeout: 90_000 });
-  await page.screenshot({ path: image });
+  await page.screenshot({ path: image, timeout: 90_000 });
   // Sans carte graphique, la page dessine sans répit : un clic de souris attendrait son tour trop longtemps.
   await page.evaluate(() => [...document.querySelectorAll("button")].find((b) => /PlayCanvas/.test(b.textContent!))!.click());
   await page.waitForFunction(() => /PlayCanvas[^]*images\/s/.test(document.querySelector("canvas")?.parentElement?.innerText ?? ""), null, { timeout: 60_000 }).then(() => console.log("PlayCanvas : dessine"), () => console.log("PlayCanvas : absent"));

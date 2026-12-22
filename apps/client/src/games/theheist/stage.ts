@@ -6,6 +6,7 @@ import { Pace, firstLevel, pixelRatio } from "../common/three/pace.js";
 import { Surface, type Room } from "../common/matter/surface.js";
 import { PostFx } from "../common/three/postfx.js";
 import { Grounds } from "./light/grounds.js";
+import { HUSH, Nightfall } from "./light/night.js";
 import { fineMatter } from "./matters.js";
 import { AMBIANCES } from "./ambiance.js";
 import { buildDetails, type DetailSet } from "./details.js";
@@ -93,6 +94,7 @@ export class Stage {
   /** Feuilles et sonde des matières travaillées ; absentes, celles d'avant. */
   private surface: Surface | null = null;
   private grounds: Grounds | null = null;
+  private nightfall: Nightfall | null = null;
   /** La sonde attend que le lieu soit meublé. */
   private probeAt = 0;
   private probeWarm = false;
@@ -176,11 +178,14 @@ export class Stage {
     light.detail(LEVELS[this.quality]!.name);
     if (this.grounds) this.scene.remove(this.grounds.mesh), this.grounds.dispose();
     this.grounds = null;
+    this.nightfall?.dispose();
+    this.nightfall = null;
     if (ROOMS[def.id] && fineMatter.get() && !FAST) {
       this.surface ??= new Surface(this.renderer);
       this.loadSheets();
-      light.surface = this.surface.uniforms;
-      this.grounds = new Grounds(def, fieldOf(def), light.uniforms, light.level);
+      this.nightfall = new Nightfall(def, HUSH[def.id]!);
+      light.surface = { ...this.surface.uniforms, ...this.nightfall.uniforms };
+      this.grounds = new Grounds(def, fieldOf(def), { ...light.uniforms, ...this.nightfall.uniforms }, light.level);
       this.scene.add(this.grounds.mesh);
       this.probeAt = 3;
     }
@@ -514,6 +519,7 @@ export class Stage {
       else if (this.probeAt === 1 && !this.post) this.warmProbe();
     }
     place.light.frame(this.renderer, this.camera, s.light, { x: me.x, y: me.y, z: me.z, night: CLASSES[me.cls]?.night ?? 0 }, sec);
+    this.nightfall?.frame(s.cut, sec);
     this.render();
     // Les lieux des manches suivantes, un peu à chaque image : changer de map ne fige rien.
     if (!FAST && s.phase < Phase.Over) MAP_IDS.every((id) => bakeSome(id, 1.5, s.map.small));
@@ -536,6 +542,8 @@ export class Stage {
     if (this.post) {
       this.post.focus = 6;
       this.post.aperture = 0;
+      if (this.nightfall) this.post.grade.set(0.6, 1, CALM.matches ? 1 : 1 + ((this.time * 24) | 0) % 61);
+      else this.post.grade.set(0, 0, 0);
       this.post.render(this.scene, this.camera);
     } else this.renderer.render(this.scene, this.camera);
   }
@@ -801,6 +809,7 @@ export class Stage {
     this.passages?.dispose();
     this.dressing?.dispose();
     this.grounds?.dispose();
+    this.nightfall?.dispose();
     this.surface?.dispose();
     this.doors.dispose();
     this.scene.traverse((o) => o instanceof THREE.Mesh && o.geometry.dispose());

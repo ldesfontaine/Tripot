@@ -81,6 +81,8 @@ export class TorchMaps {
   private skin: THREE.Material | null = null;
   private side = 512;
   private light = false;
+  /** Largeur de la carte, pour un cône de 1. */
+  wide = 1.06;
   private readonly to = new THREE.Vector3();
   /** Objets de cette image, avant tri : modèle, place. */
   private readonly kinds = new Int16Array(160);
@@ -185,7 +187,7 @@ export class TorchMaps {
     c.up.set(0, Math.abs(dy) > 0.95 ? 0 : 1, Math.abs(dy) > 0.95 ? 1 : 0);
     c.lookAt(this.to.set(x + dx, y + dy, z + dz));
     // Un rien plus large que le cône : le bord doux ne touche jamais le bord de la carte.
-    c.fov = Math.min(150, ((2 * Math.acos(cos) * 180) / Math.PI) * 1.06 + 1);
+    c.fov = Math.min(150, ((2 * Math.acos(cos) * 180) / Math.PI) * this.wide + 1);
     c.far = range;
     c.updateProjectionMatrix();
     c.updateMatrixWorld();

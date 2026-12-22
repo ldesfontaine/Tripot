@@ -5,6 +5,7 @@ import type { Light } from "./light/lighting.js";
 import { AMBIANCES, METRO, Pat, type Ambiance, type Skin } from "./ambiance.js";
 import { FRONTS, LUSTRES, WAGONS, furnish, lots, place as stand } from "./furnish.js";
 import { kindOf, kindOfPaint, type Kind } from "../common/matter/kinds.js";
+import { nightLamps } from "./light/night.js";
 import { surfaceOf } from "./light/surface.js";
 import { model } from "./objects.js";
 
@@ -394,6 +395,16 @@ export function buildPlace(def: MapDef, space: Space, light: Light, furniture: T
       const [x1, y1] = [Math.min(def.w, x + TILE), Math.min(def.d, y + TILE)];
       into(x, y, false).quad(three(x, y, 0), three(x1, y, 0), three(x1, y1, 0), three(x, y1, 0), amb.floor.color, amb.floor);
     }
+  // Veilleuses : une petite applique de laiton, une fente qui luit à peine.
+  if (fineNow) for (const l of nightLamps(def)) {
+    const box = (half: number, out: number, tall: number, skin: Skin): void => {
+      const [x, y] = [l.x + (l.nx * out) / 2, l.y + (l.ny * out) / 2];
+      const [hx, hy] = l.nx ? [out / 2, half] : [half, out / 2];
+      into(l.x, l.y, false).box(x - hx, y - hy, x + hx, y + hy, l.z - tall, l.z + tall, skin, { under: true });
+    };
+    box(0.13, 0.025, 0.05, { color: 0xc89b3c, pat: Pat.Plain, kind: "laiton" });
+    box(0.1, 0.032, 0.018, { color: 0xb8743a, pat: Pat.Glow });
+  }
   const panes = new Bag();
   // Ce que remplace un modèle attend à part : on l'efface quand le modèle est posé.
   const waiting = new Map<string, Bag>(lots(def).flatMap((l) => (l.look ? [[l.look, new Bag()] as const] : [])));

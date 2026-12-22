@@ -107,6 +107,8 @@ uniform float aperture;
 uniform float maxBlur;
 uniform vec3 shade;
 uniform float exposure;
+/** Étalonnage : contraste, force des teintes, grain. Zéro : rien. */
+uniform vec3 grade; uniform vec3 cool; uniform vec3 warm;
 ${DEPTH}
 float coc(float d) { return clamp((d - focus) / d * aperture, -1.0, 1.0) * maxBlur; }
 vec3 lit(vec2 uv) { float ao = texture2D(tAo, uv).x; return texture2D(tColor, uv).rgb * mix(shade, vec3(1.0), ao); }
@@ -150,7 +152,12 @@ void main() {
   vec2 q = vUv - 0.5;
   col *= 1.0 - dot(q, q) * 0.55;
   col = srgb(neutral(col * exposure));
-  col += (grain(gl_FragCoord.xy) - 0.5) / 255.0;
+  float grey = dot(col, vec3(0.3, 0.55, 0.15));
+  // Les ombres d'un côté, les lumières de l'autre ; le milieu et les noirs ne bougent pas.
+  col += (cool * (1.0 - smoothstep(0.05, 0.42, grey)) + warm * smoothstep(0.3, 0.85, grey)) * grade.y * grey;
+  vec3 s = clamp(col, 0.0, 1.0);
+  col = mix(col, s * s * (3.0 - 2.0 * s) * 0.55 + s * 0.45 + 0.35 * s * (1.0 - s) * (1.0 - s), grade.x);
+  col += (grain(gl_FragCoord.xy + grade.z) - 0.5) * (1.0 / 255.0 + 0.022 * min(1.0, grade.z) * (1.0 - grey));
   gl_FragColor = vec4(col, 1.0);
 }`;
 
@@ -168,6 +175,10 @@ export class PostFx {
   private readonly size = new THREE.Vector2(1, 1);
   /** Teinte des creux (occlusion) : prune par défaut, à changer selon le lieu. */
   readonly shade = new THREE.Vector3(0.3, 0.2, 0.3);
+  /** Étalonnage : contraste, teintes, grain (le grain change avec ce nombre). */
+  readonly grade = new THREE.Vector3(0, 0, 0);
+  readonly cool = new THREE.Vector3(-0.01, 0, 0.05);
+  readonly warm = new THREE.Vector3(0.1, 0.03, -0.08);
   /** Distance de mise au point et ouverture (0 = tout net). */
   focus = 10;
   aperture = 0;
@@ -198,6 +209,9 @@ export class PostFx {
         maxBlur: { value: 0 },
         shade: { value: this.shade },
         exposure: { value: 1 },
+        grade: { value: this.grade },
+        cool: { value: this.cool },
+        warm: { value: this.warm },
       }),
     };
     // Un seul triangle qui couvre l'écran.

@@ -23,6 +23,9 @@ const VUES: Record<string, { moi: [number, number, number, number, number]; gens
   mur: { moi: [31.6, 25.4, 0, 0.6, -0.12] },
   roulette: { moi: [32, 19, 0, 2.57, -0.16], gens: [[27.2, 22.2, 0, -0.8]] },
   cartes: { moi: [31.8, 13, 0, 2.55, -0.16], gens: [[27.6, 13.2, 0, 0.8]] },
+  /** Le clair de lune et les veilleuses ; un mur, une cloison et une torche. */
+  lune: { moi: [27.4, 16.4, 0, 2.35, -0.1], gens: [[23.2, 22.6, 0, -0.6]] },
+  torche: { moi: [21.6, 23.4, 0, 2.1, -0.12] },
   /** Contre le mur du fond, la torche presque à plat sur le papier et le lambris. */
   rasante: { moi: [30.4, 26.7, 0, PI - 0.5, -0.3] },
 };
@@ -95,8 +98,8 @@ if (film) {
 }
 try {
   for (const q of arg("q", "haute").split(",")) {
-    const s = await st.open({ map: "casino", names: process.argv.includes("--grande") ? ["Ana", "Bo", "Cléo", "Dan"] : ["Ana", "Bo", "Cléo"], play: true, calm: true, quality: q as "haute", learned: ["objet", "vitrine", "issue", "leurre", "tourne", "tir", "scanner", "fumee"] });
-    for (const mode of ["avant", "nouvelles"]) {
+    const s = await st.open({ map: "casino", names: process.argv.includes("--grande") ? ["Ana", "Bo", "Cléo", "Dan"] : ["Ana", "Bo", "Cléo"], play: true, calm: true, quality: q as "haute", width: Number(arg("w", "1280")), height: Number(arg("h", "720")), learned: ["objet", "vitrine", "issue", "leurre", "tourne", "tir", "scanner", "fumee"] });
+    for (const mode of arg("modes", "avant,nouvelles").split(",")) {
       await matter(s, mode);
       for (const nom of arg("vues", Object.keys(VUES).join(",")).split(",")) for (const etat of arg("etats", "lampes").split(",")) {
         const v = VUES[nom]!;
