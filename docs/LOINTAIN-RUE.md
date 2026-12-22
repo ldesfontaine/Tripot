@@ -1,58 +1,54 @@
-# Prototype de lointain nocturne — La rue de nuit (et déclinaison Casino / Métro)
+# Prototype v2 de lointain nocturne — La rue de nuit (et déclinaison Casino / Métro)
 
-Prototype autonome sur `ldesfontaine/tripot-decors` (à partir de `2b97898`), **sans remplacer `fonds.ts`** :
-- Cuisson Blender 5.2 (Cycles CPU → WebP externes sans `blob:` ni WebAssembly) : `art/blender/lointain/cuire_ville.py` → `apps/client/public/textures/theheist/lointain/*.webp`
-- Module Three.js testable selon 3 modes (`"cartes"`, `"silhouettes"`, `"hybride"`) : `apps/client/src/games/theheist/lointain-rue.ts`
+Prototype autonome sur `ldesfontaine/tripot-decors` (base `2b97898`), **sans remplacer `fonds.ts`** :
+- Cuisson Blender 5.2 haute finesse (2048×512 en cran haut, 1024×256 en cran bas, Cycles CPU → WebP externes sans `blob:` ni WebAssembly) : `art/blender/lointain/cuire_ville.py` → `apps/client/public/textures/theheist/lointain/*.webp`
+- Module Three.js : `apps/client/src/games/theheist/lointain-rue.ts` (modes `"cartes"`, `"silhouettes"`, `"hybride"` [brume lunaire] et `"hybride_chaud"` [halo urbain chaud]).
 
-Planches comparatives vérifiées visuellement (Avant vs 3 approches, cran haut & cran bas) :
-- Grande rue : `/tmp/lointain-rue/planche_grande_rue.png`
-- Ruelle : `/tmp/lointain-rue/planche_ruelle.png`
-- Terrasse : `/tmp/lointain-rue/planche_terrasse.png`
-- Séquence en mouvement (course, virages, saut terrasse) : `/tmp/lointain-rue/planche_mouvement.png`
+Planches vérifiées visuellement :
+- Terrasse côte à côte avec la référence de Lucas (`ref-3d-lucas.jpg`) : `/tmp/lointain-rue/planche_terrasse_vs_ref.png`
+- Zoom sur les fenêtres à faux intérieur 3D (rideaux plissés, lampe suspendue, bibliothèque, tableau, parallaxe, bascule on/off et silhouette) : `/tmp/lointain-rue/planche_interieurs_zoom.png`
+- Avant / Cartes Blender 2K / Hybride lunaire / Hybride chaud (haute et basse) :
+  - Grande rue : `/tmp/lointain-rue/planche_grande_rue.png`
+  - Ruelle : `/tmp/lointain-rue/planche_ruelle.png`
+  - Terrasse : `/tmp/lointain-rue/planche_terrasse.png`
+- Stabilité en mouvement (course rue, virages, saut sur terrasse) : `/tmp/lointain-rue/planche_mouvement.png`
 
 ---
 
-## 1. Comparatif des approches sur les trois points de vue
+## 1. Reprises v2 et choix de la triche retenue
 
-| Approche | Forces constatées | Limites constatées |
-|---|---|---|
-| **Avant (`fonds.ts`)** | Simple et léger. | Trois façades `fond_immeuble_a/b/c` répétées (`abcabc`), 5 arbres identiques, fenêtres trop lumineuses au loin, horizon vide derrière le square. |
-| **1. Cartes Blender seules (`cartes`)** | Densité urbaine remarquable (22 immeubles variés, lucarnes, balcons, clocher, grue, toits industriels) pour seulement **47,8 Ko WebP** et **1 312 tris** ; la carte `(NormalX, NormalY, Profondeur)` donne un vrai relief lunaire et une parallaxe douce. | Juste derrière les murs de la rue (`d < 20 m`), l'absence de vrais volumes 3D aux angles se remarque dès qu'on court ou tourne près des boutiques. |
-| **2. Silhouettes 3D + faux intérieurs (`silhouettes`)** | Parallaxe 100 % juste en courant et en sautant ; zéro immeuble copié ; **Interior Mapping 3D** analytique dans chaque fenêtre (pièce en profondeur, plafond, rideaux, bascule lente allumé/éteint, ombres qui passent) pour **1 seul appel et 0 Ko de texture**. | Au-delà de 60 m, les blocs 3D d'horizon restent plus massifs et moins finement découpés que la ville cuite dans Blender. |
-| **3. Hybride (`hybride`) — RETENU** | **Combine le meilleur des cinq triches** : (1) vraies silhouettes 3D variées proches + clocher & grue 3D ; (2) fenêtres à faux intérieur 3D vivant ; (3) couronnes courbes cuites dans Blender (couleur + normale/profondeur) à 62–94 m pour la densité lointaine ; (4) dôme nuit, lune avec double halo et brume stratifiée qui sépare les trois plans ; (5) micro-mouvements (fumée de cheminées, balises grue, oiseaux nocturnes, phares lointains très tamisés). | Aucune limite visible : tient en course, virage et saut (`planche_mouvement.png`), zéro bord plat, zéro scintillement, zéro copie. |
-
-**Pourquoi on garde l'hybride** : en vue épaule à l'échelle humaine, l'œil juge la 3D vraie jusqu'à ~35 m (où le parallaxe en courant/sautant trahirait une carte plane), puis juge surtout la **richesse de silhouette et l'étagement atmosphérique** au-delà de 50 m (où la couronne cuite dans Blender écrase la géométrie brute à poids quasi nul). Le résultat surpasse la référence sur le lointain (zéro tour copiée) tout en coûtant **moins de triangles et de temps CPU** que `fonds.ts` actuel.
+1. **Premier rang 3D au niveau de `fond_immeuble_a/b/c`, sans copie** : 22 immeubles tous distincts autour de la rue, avec volets ouverts colorés (sauge, pétrole, ardoise, rouille), balcons en fer forgé à vrais barreaux verticaux, chaînages d'angle, bandeaux d'étage, corniches et chéneaux/gouttières zinc, lucarnes chapeautées, ateliers à grandes verrières métalliques + lanterneau + citerne, linge étendu, souches brique à mitrons terre cuite et antennes TV — le tout fondu en **1 seul appel de dessin** (`6 932 tris` au total avec les repères 2e rang), avec rebond chaud de rue sur le haut de la grande rue et reflets spéculaires de lune sur le zinc.
+2. **Ville Blender 2048×512 (3,2× plus fine)** : `ville_mid_col.webp` (102,5 Ko), `ville_mid_nd.webp` (20,9 Ko, normale écran + profondeur sans bruit), `ville_far_col.webp` (32,0 Ko, clocher à cadran vertical, grue en treillis, coupoles, usines), soit **155,4 Ko** en cran haut (pour 600 Ko permis), avec `GL_REPEAT` matériel (zéro couture de mipmap).
+3. **Faux intérieurs 3D lisibles de près (`planche_interieurs_zoom.png`)** : seulement ~22 % des fenêtres allumées, chacune unique par graine (lampe suspendue, étagère à livres sur mur latéral, tableau encadré, meuble bas, rideaux plissés ou store vénitien, bascule lente allumé/éteint et silhouette qui passe) pour **1 appel et 0 Ko de texture**.
+4. **Fumée douce (zéro pastille)** : billboards procéduraux vaporeux à double octave et fondu radial (`makeSoftLiveMaterial`), dans le même `InstancedMesh` que les balises rouges de grue, les oiseaux nocturnes battant des ailes et les phares lointains très tamisés (coupés au cran bas et sous `prefers-reduced-motion`).
+5. **Cran bas en cartes cuites Blender (1024×256)** : remplace complètement les pignons 3D plats par une couronne courbe Blender + dôme ciel/lune (**2 appels, 516 triangles, 35,3 Ko**), nettement plus propre et beaucoup plus léger que l'ancien `fonds.ts`.
+6. **Deux rendus présentés côte à côte** :
+   - **`hybride` (lunaire)** : séparation bleutée plus froide entre rue chaude et ville nocturne ; met le plus la rue en avant.
+   - **`hybride_chaud` (recommandé)** : halo urbain ambré légèrement plus présent à l'horizon et rebond chaud plus riche sur le haut de la grande rue (`uBounce = 0.54` vs `0.38`), sans jamais concurrencer les lampes de jeu.
 
 ---
 
 ## 2. Mesures avant / après et budgets (rue de nuit, base `2b97898`)
 
-Mesures relevées dans `lumiere.html` (`ERRORS_haute: []`, `ERRORS_basse: []`, WebP servis depuis `'self'`, 100 % conformes CSP). Aucun FPS réel n'est annoncé (rendu logiciel SwiftShader sans GPU).
+Mesures relevées dans `lumiere.html` (`ERRORS_haute: []`, `ERRORS_basse: []`, WebP servis depuis `'self'`, 100 % conformes CSP, zéro `blob:` ni WASM). Aucun FPS réel annoncé (rendu logiciel SwiftShader sans GPU).
 
-| Configuration (vue Terrasse / Grande rue / Ruelle) | Appels lointain | Budget appels | Appels scène totale (Avant → Après) | Triangles lointain | Budget tris | Tris scène totale (Avant → Après) | Poids WebP | Budget poids | Temps CPU SwiftShader (Terrasse / Grande rue) |
+| Configuration | Appels lointain | Budget appels | Scène totale (Grande rue / Ruelle / Terrasse) | Tris lointain | Budget tris | Scène totale (Terrasse) | Poids WebP | Budget poids | Temps CPU SwiftShader (Grande rue / Terrasse) |
 |---|---:|---:|---|---:|---:|---|---:|---:|---|
-| **Hybride · Cran haut** | **6** | ≤ 6 | 47→46 / 51→51 / 53→52 | **5 862** | ≤ 25 000 | 140,4k → **127,2k** (-13,2k) | **47,8 Ko** | ≤ 600 Ko | **960 ms** (vs 1 659) / **1 710 ms** (vs 3 241) |
-| **Hybride · Cran bas** | **2** | ≤ 2 | 42→38 / 46→43 / 48→44 | **2 194** | ≤ 4 000 | 140,4k → **124,6k** (-15,8k) | **11,6 Ko** | ≤ 150 Ko | **393 ms** (vs 403) / **591 ms** (vs 886) |
-| *Cartes Blender · Cran haut* | 4 | ≤ 6 | 47→44 / 51→49 / 53→50 | 1 312 | ≤ 25 000 | 140,4k → 122,6k | 47,8 Ko | ≤ 600 Ko | 1 115 ms / 1 458 ms |
-| *Silhouettes 3D · Cran haut* | 4 | ≤ 6 | 47→44 / 51→49 / 53→50 | 6 168 | ≤ 25 000 | 140,4k → 127,5k | 0 Ko | ≤ 600 Ko | 958 ms / 1 523 ms |
+| **Avant (`fonds.ts`) · haute** | — | — | 51 / 53 / 47 | — | — | 140,4k | 0 Ko | — | 2 211 ms / 766 ms |
+| **Hybride / Hybride chaud · haute** | **6** | ≤ 6 | **51 / 52 / 46** | **6 932** | ≤ 25 000 | **128,3k (-12,1k)** | **155,4 Ko** | ≤ 600 Ko | **1 637 ms / 828 ms** |
+| **Avant (`fonds.ts`) · basse** | — | — | 46 / 48 / 42 | — | — | 140,4k | 0 Ko | — | 1 108 ms / 854 ms |
+| **Hybride / Cartes · basse** | **2** | ≤ 2 | **42 / 43 / 37 (-4 à -5)** | **516** | ≤ 4 000 | **121,8k (-18,6k)** | **35,3 Ko** | ≤ 150 Ko | **1 072 ms / 851 ms** |
 
-Détail des fichiers WebP (`apps/client/public/textures/theheist/lointain/`) :
-- Cran haut : `ville_mid_col.webp` (26,3 Ko) + `ville_mid_nd.webp` (6,8 Ko) + `ville_far_col.webp` (14,7 Ko) = **47,8 Ko**.
-- Cran bas : `ville_basse_col.webp` (512×128) = **11,6 Ko**, et fenêtres fusionnées dans le maillage 3D simplifié (0 appel supplémentaire, animations coupées ; également coupées sous `prefers-reduced-motion`).
-
-**Vérification des règles de jeu** :
-- Le lointain n'écrit jamais dans la grille `Light` et n'éclaire aucun joueur.
-- Les fenêtres intérieures sont plafonnées (`≤ 0,44` linéaire + brume), les phares lointains glissent à `y = 64 m` fortement noyés dans la brume (aucun cône directionnel, aucune confusion possible avec une torche ou un personnage), et la palette refroidie garde toute l'attention sur la rue jouable.
+**Règles de jeu vérifiées** : aucune écriture dans le champ `Light` (n'éclaire aucun joueur), luminances lointaines plafonnées sous les lampes de rue, phares lointains diffus à `y = 66 m` sans cône (aucune confusion possible avec une torche ou un joueur).
 
 ---
 
 ## 3. Application au Casino et au Métro
 
-### Casino (lieu clos)
-1. **Salles et couloirs aperçus derrière les portes fermées et baies d'étage (`fond_baie`)** : réutiliser le **shader d'Interior Mapping 3D** (`makeInteriorWindowMaterial`, 1 appel de dessin, 0 Ko) paramétré en grandes salles profondes (profondeur virtuelle 4–6 m) : colonnes, tapis bordeaux, appliques faibles, portes entrouvertes sur des salons annexes et silhouettes de lustres éteints. Au cran bas, simples plans teintés fusionnés.
-2. **Plafond et verrière (`fond_verriere`)** : placer au-dessus de la verrière le même **dôme ciel nocturne + lune + nuages lents** (1 appel, 0 Ko) vu à travers les croisillons dorés, donnant une profondeur verticale réelle sans alourdir la scène.
-3. **Reflets** : utiliser une envmap PMREM sombre (`scene.environmentIntensity: 0,04–0,14`) pour faire briller le marbre de l'allée, le laiton et les vitrines sans SSR temps réel ; aucune fausse lumière qui éclaire un joueur.
-
-### Métro (souterrain)
-1. **Profondeur des tunnels (est et ouest)** : remplacer les fonds plats `fond_tunnel_vert/rouge` par **2 courts cylindres sombres + une carte cuite dans Blender** (`tunnel_col.webp` + `tunnel_nd.webp`, ~25 Ko, 1 appel de dessin) montrant des voussoirs courbes, câbles, niche de secours et feux rouges/verts de voie qui fuient dans une brume froide sur 60 m virtuels avec parallaxe de profondeur.
-2. **Autre station et rame au loin** : au bout du tunnel (plan 2), une lueur froide très atténuée suggère le quai suivant ; en cran haut uniquement (1 `InstancedMesh` partagé avec la vapeur de grille), **deux feux rouges arrière très tamisés** d'une rame lointaine qui s'éloigne lentement dans la brume (strictement rouges et loin hors de la fosse, impossibles à confondre avec la torche blanche d'un vigile), plus quelques étincelles fugaces sur caténaire et ventilation qui tourne.
+- **Casino** :
+  - *Salles et couloirs aperçus derrière portes et baies d'étage (`fond_baie`)* : même shader d'**Interior Mapping 3D** (1 appel, 0 Ko) paramétré en salons profonds (4–6 m) avec colonnes, tapis bordeaux, appliques faibles et lustres éteints.
+  - *Plafond et verrière (`fond_verriere`)* : dôme ciel nocturne + lune + nuages lents au-dessus des croisillons dorés (1 appel, 0 Ko).
+  - *Reflets* : PMREM sombre calibré bas (`0,04–0,14`) sur marbre, laiton et vitrines (sans SSR temps réel).
+- **Métro** :
+  - *Tunnels profonds (est / ouest)* : court tube sombre + carte Blender 1024×512 (`tunnel_col.webp` + `tunnel_nd.webp`, ~35 Ko, 1 appel) prolongeant voûtes nervurées, câbles et feux de voie dans la brume froide sur 60 m virtuels avec parallaxe de profondeur.
+  - *Rame au loin & autre station* : lueur froide très atténuée d'un quai lointain au fond du tunnel ; au cran haut uniquement, deux feux rouges arrière très doux d'une rame qui s'éloigne hors fosse (impossibles à confondre avec une torche blanche de vigile).
