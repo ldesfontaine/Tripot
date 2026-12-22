@@ -34,7 +34,30 @@ const RUE: Record<string, Spot[]> = (() => {
   };
 })();
 
-const SPOTS: Record<MapId, Record<string, Spot[]>> = { rue: RUE, casino: {}, metro: {} };
+const CASINO: Record<string, Spot[]> = (() => {
+  // Un plafond de 8 × 6 caissons sous les poutres du lieu ; la verrière en remplace douze, au-dessus de la grande salle.
+  const cells: Spot[] = [];
+  for (let i = 0; i < 8; i++) for (let j = 0; j < 6; j++) if (i < 2 || i > 5 || j < 2 || j > 4) cells.push([0.6 + 5.6 * (i + 0.5), 0.6 + 5.06 * (j + 0.5), 6.5, S]);
+  const k = 5.06 / 5.6;
+  const along = (n: number, f: (i: number) => Spot): Spot[] => Array.from({ length: n }, (_, i) => f(i));
+  return {
+    fond_caisson: cells,
+    fond_verriere: [[23, 0.6 + 5.06 * 3.5, 6.46, S]],
+    fond_corniche: [
+      ...along(8, (i): Spot => [0.6 + 5.6 * (i + 0.5), 0.81, 5.75, N]), ...along(8, (i): Spot => [0.6 + 5.6 * (i + 0.5), 30.74, 5.75, S]),
+      ...along(6, (j): Spot => [0.81, 0.6 + 5.06 * (j + 0.5), 5.75, E, k]), ...along(6, (j): Spot => [45.19, 0.6 + 5.06 * (j + 0.5), 5.75, W, k]),
+    ],
+    // À l'étage, au-dessus de la hauteur des objets, entre les cloisons et les vitrines.
+    fond_baie: [[7, 0.72, 4.5, N], [15, 0.72, 4.5, N], [31, 0.72, 4.5, N], [39, 0.72, 4.5, N], [0.72, 8, 4.5, E], [0.72, 24, 4.5, E], [45.28, 11, 4.5, W], [45.28, 26.4, 4.5, W]],
+    fond_nez: [
+      ...along(4, (i): Spot => [12 + 5.5 * (i + 0.5), 8.22, 2.99, N]), ...along(4, (i): Spot => [12 + 5.5 * (i + 0.5), 27.78, 2.99, S]),
+      ...along(3, (j): Spot => [12.22, 8.15 + 5.8 * (j + 0.5), 2.99, E, 5.8 / 5.5]), ...along(3, (j): Spot => [33.78, 10.5 + 5.8 * (j + 0.5), 2.99, W, 5.8 / 5.5]),
+    ],
+    fond_bar: [[45.23, 14.4, 1.05, W], [45.23, 18.4, 1.05, W]],
+  };
+})();
+
+const SPOTS: Record<MapId, Record<string, Spot[]>> = { rue: RUE, casino: CASINO, metro: {} };
 /** Ce qui couvre le lieu : à cacher avec les plafonds pour les vues d'en haut. */
 const ROOF = new Set(["fond_caisson", "fond_verriere", "fond_voute"]);
 

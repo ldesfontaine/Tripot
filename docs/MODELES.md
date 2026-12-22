@@ -137,6 +137,7 @@ disposeBackdrop(fond, matiereDuLieu);
 | Lieu | Modules | Appels | Triangles |
 |---|---|---:|---:|
 | Rue | trois immeubles (au-dessus des murs), arbre, tour d'horloge, toits lointains | 6 | 18 000 |
+| Casino | caissons, verrière, corniche, baies drapées, nez de mezzanine, mur du bar | 6 | 21 500 |
 
 ## Dans le client
 
