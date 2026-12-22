@@ -13,6 +13,7 @@ export function autopilot(): void {
   let stuck = 0;
   let last = { x: 0, y: 0 };
   let t = 0;
+  let firing = 0;
   h.auto((s: any, me: any, net: any) => {
     t++;
     const b = net.local;
@@ -27,11 +28,18 @@ export function autopilot(): void {
       if (!path) return null;
       while (i < path.length - 1 && Math.hypot(nav.nodes[path[i]!].x - b.x, nav.nodes[path[i]!].y - b.y) < 0.55) i++;
       const n = path[i] === undefined ? { x, y, z } : nav.nodes[path[i]!];
-      const dir = Math.atan2(n.y - b.y, n.x - b.x);
+      // Bloqué par un objet : un pas de côté, à gauche puis à droite.
+      const dir = Math.atan2(n.y - b.y, n.x - b.x) + (stuck > 40 ? (Math.floor(t / 80) % 2 ? 1.3 : -1.3) : 0);
       return out(K.Move | keys | (n.z > b.z + 0.35 || stuck > 40 ? K.Jump : 0), dir);
     };
     const foe = s.actors.filter((a: any) => a.team !== me.team && a.vis > 0.6 && a.st !== 4 && a.k < 0).map((o: any) => ({ o, d: Math.hypot(o.x - b.x, o.y - b.y) })).sort((p: any, q: any) => p.d - q.d)[0];
-    if (foe && s.phase === 1 && foe.d < (b.cls === 2 ? 1.8 : 12)) {
+    // Deux secondes à tirer sans l'abattre : un muret le protège, on reprend sa route un moment.
+    firing = firing > 120 ? -180 : firing;
+    const engage = foe && s.phase === 1 && foe.d < (b.cls === 2 ? 1.8 : 12);
+    if (firing < 0) firing++;
+    else if (!engage) firing = 0;
+    if (engage && firing >= 0) {
+      firing++;
       const yaw = Math.atan2(foe.o.y - b.y, foe.o.x - b.x);
       return out(K.Main | (foe.d > 4 ? K.Move : 0), yaw, yaw, Math.atan2(foe.o.z + 0.9 - b.z - 1.5, foe.d));
     }
