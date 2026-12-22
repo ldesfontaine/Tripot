@@ -285,10 +285,10 @@ nuits. Personne n'est éliminé : pris, on vole jusqu'au canal.
 
 | Aller-retour (gigue ± 20 ms, perte 2 %) | Réaction | Correction médiane | Écarts > 30 cm | Autres montrés avec | Prises injustes à l'écran |
 |---|---:|---:|---:|---:|---:|
-| 0 ms | même tick | 0,2 cm | 0 % | 59 ms | 0 sur 21 |
-| 150 ms | même tick | 0,1 cm | 0 % | 222 ms | 0 sur 10 |
-| 300 ms | même tick | 0,1 cm | 0 % | 298 ms | 0 sur 7 |
-| 400 ms | même tick | 0,1 cm | 0 % | 347 ms | 0 sur 8 |
+| 0 ms | même tick | 0,2 cm | 0 % | 58 ms | 0 sur 21 |
+| 150 ms | même tick | 0,2 cm | 0 % | 230 ms | 0 sur 18 |
+| 300 ms | même tick | 0,1 cm | 0,2 % | 306 ms | 0 sur 22 |
+| 400 ms | même tick | 0,1 cm | 0,2 % | 356 ms | 0 sur 14 |
 
 Relevé par `scripts/bernards/latence.ts` ; `net.test.ts` échoue si l'un de ces chiffres se dégrade.
 
@@ -328,14 +328,16 @@ Budgets par image, mesurés sur la build de production :
 
 | Jeu, qualité | CPU par image (budget) | Appels de dessin (budget) | Triangles (budget) | Géométries | Textures |
 |---|---:|---:|---:|---:|---:|
-| MonoFlop, haute | 3,2 ms (6) | 196 (300) | 614 751 (850 000) | 74 | 57 |
-| MonoFlop, moyenne | 3,9 ms (6) | 194 (300) | 608 231 (850 000) | 75 | 57 |
-| MonoFlop, basse | 1,9 ms (6) | 148 (200) | 317 234 (350 000) | 72 | 51 |
-| Jour de paie, haute | 2,2 ms (5) | 198 (260) | 113 049 (300 000) | 74 | 34 |
-| Jour de paie, moyenne | 2,4 ms (5) | 199 (260) | 113 193 (300 000) | 73 | 34 |
-| Jour de paie, basse | 2,6 ms (5) | 195 (220) | 113 092 (150 000) | 73 | 28 |
-| TheStick | 2,0 ms (4) | 13 (40) | 4 775 (20 000) | 25 | 36 |
-| Shell Heist | 1,3 ms (6) | 116 (260) | 298 535 (600 000) | 94 | 12 |
+| MonoFlop, haute | 1,1 ms (6) | 194 (300) | 611 431 (850 000) | 75 | 57 |
+| MonoFlop, moyenne | 1,3 ms (6) | 195 (300) | 612 071 (850 000) | 74 | 57 |
+| MonoFlop, basse | 1,0 ms (6) | 147 (200) | 316 594 (350 000) | 71 | 51 |
+| Jour de paie, haute | 1,0 ms (5) | 198 (260) | 113 049 (300 000) | 74 | 34 |
+| Jour de paie, moyenne | 1,0 ms (5) | 199 (260) | 113 289 (300 000) | 72 | 33 |
+| Jour de paie, basse | 0,9 ms (5) | 193 (220) | 113 044 (150 000) | 73 | 28 |
+| TheStick | 1,5 ms (4) | 14 (40) | 5 594 (20 000) | 25 | 36 |
+| Shell Heist, haute | 1,4 ms (6) | 134 (260) | 278 237 (600 000) | 117 | 12 |
+| Shell Heist, moyenne | 1,3 ms (6) | 142 (260) | 276 579 (600 000) | 108 | 12 |
+| Shell Heist, basse | 1,1 ms (6) | 78 (200) | 187 832 (350 000) | 88 | 6 |
 
 En 0.7.1, MonoFlop dessinait 667 000 à 670 000 triangles en 293 à 297 appels à tous les crans.
 

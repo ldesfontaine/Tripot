@@ -1,8 +1,8 @@
 #!/usr/bin/env tsx
 /*
- * Endurance du serveur seul, dans l'image de production et sous limite mémoire : quatre salles de
+ * Endurance du serveur seul, dans l'image de production et sous limite mémoire : cinq salles de
  * trois robots enchaînent les parties sans temps mort, le conteneur est mesuré toutes les 10 s.
- *   pnpm soak:server --minutes=10 [--memory=160m]
+ *   pnpm soak:server --minutes=10 [--memory=160m] [--image=tripot:local]
  */
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -12,14 +12,15 @@ import { BotClient } from "../lib/bot-client.ts";
 const arg = (k: string, d: string) => process.argv.find((a) => a.startsWith(`--${k}=`))?.split("=")[1] ?? d;
 const minutes = Number(arg("minutes", "10"));
 const memory = arg("memory", "160m");
+const IMAGE = arg("image", "tripot:local");
 const PORT = 8797;
 const NAME = "tripot-endurance";
 /** Un coup toutes les 80 ms : juste sous la limite de débit du serveur, bien plus vite que des humains. */
 const THINK = 80;
 const docker = (...a: string[]) => execFileSync("docker", a, { encoding: "utf8" }).trim();
 
-docker("build", "-q", "-t", "tripot:local", ".");
-docker("run", "-d", "--rm", "--name", NAME, "--init", "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--memory", memory, "--memory-swap", memory, "--pids-limit", "64", "--tmpfs", "/data:uid=65532,gid=65532", "-p", `127.0.0.1:${PORT}:8787`, "-e", `TRIPOT_PUBLIC_URL=http://127.0.0.1:${PORT}`, "tripot:local");
+docker("build", "-q", "-t", IMAGE, ".");
+docker("run", "-d", "--rm", "--name", NAME, "--init", "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--memory", memory, "--memory-swap", memory, "--pids-limit", "64", "--tmpfs", "/data:uid=65532,gid=65532", "-p", `127.0.0.1:${PORT}:8787`, "-e", `TRIPOT_PUBLIC_URL=http://127.0.0.1:${PORT}`, IMAGE);
 
 const rows: { min: number; mo: number; cpu: string }[] = [];
 const totals = { games: 0, moves: 0, byGame: {} as Record<string, number> };
@@ -36,7 +37,7 @@ try {
   // L'hôte crée son compte avec le lien affiché, puis invite les autres depuis l'administration.
   const boss = await BotClient.join(link, "Patronne", Infinity);
   const doors: string[] = [];
-  for (let k = 0; k < 12; k++) doors.push(await boss.invite(`Robot ${k}`));
+  for (let k = 0; k < 15; k++) doors.push(await boss.invite(`Robot ${k}`));
   boss.close();
 
   const table = async (k: number, games: GameId[]) => {
@@ -51,6 +52,7 @@ try {
       const game = games[g % games.length]!;
       await host.act({ t: "room.game", game });
       if (game === "monoflop") await host.act({ t: "room.settings", settings: { maxRounds: 25 } });
+      if (game === "bernards") await host.act({ t: "room.settings", settings: { nights: 2, nightSec: 60 } });
       if (game === "thestick") await host.act({ t: "room.settings", settings: { roundSec: 60 } });
       await host.until(() => host.room!.game === game && host.room!.players.length === 3 && host.room!.players.every((p) => p.host || p.ready));
       const refusal = await host.act({ t: "room.start" });
@@ -66,7 +68,7 @@ try {
     for (const b of all) b.close();
   };
   const started = Date.now();
-  const tables = [table(1, ["monoflop", "jour-de-paie"]), table(2, ["jour-de-paie", "monoflop"]), table(3, ["jour-de-paie"]), table(4, ["thestick"])];
+  const tables = [table(1, ["monoflop", "jour-de-paie"]), table(2, ["jour-de-paie", "monoflop"]), table(3, ["jour-de-paie"]), table(4, ["thestick"]), table(5, ["bernards"])];
   const failure = Promise.all(tables).then(() => null, (e: Error) => e);
   while (Date.now() - started < minutes * 60_000) {
     const early = await Promise.race([failure, new Promise<undefined>((r) => setTimeout(() => r(undefined), 10_000))]);

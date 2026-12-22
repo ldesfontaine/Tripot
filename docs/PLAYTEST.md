@@ -136,4 +136,4 @@ Chaque réponse donne le texte de l'interface et le chemin d'une capture. Consig
 l'agent, et lui demander à quel moment il a compris chaque règle.
 
 Sans agent : `scripts/bernards/pace.ts` (rythme et équilibrage, robots), `scripts/bernards/latence.ts`
-(ressenti réseau), `scripts/bernards/atelier.ts` (photo d'un moment choisi).
+(ressenti réseau), `scripts/bernards/atelier.ts` (photo d'un moment choisi), `scripts/bernards/gif.ts` (GIF du README).

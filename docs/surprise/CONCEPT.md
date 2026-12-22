@@ -1,7 +1,5 @@
 # Jeu surprise : choix du concept
 
-Ne pas montrer à Lucas avant la sortie.
-
 ## Trois concepts
 
 | | **A. Les Bernards** | **B. L'Auberge qui marche** | **C. Brocante de nuit** |

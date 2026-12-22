@@ -37,15 +37,15 @@ const WATCH: { key: Key; label: string; abs: number; rel: number; digits: number
   { key: "stateKo", label: "Sauvegarde, pointe (Ko)", abs: 8, rel: 0.1, digits: 1, peak: true },
 ];
 
-/** En dessous, un quart ne contient pas les trois jeux : on comparerait un plateau à un combat. */
-export const ENOUGH = 12;
+/** En dessous, un quart ne contient pas tous les jeux : on comparerait un plateau à un combat. */
+const enoughFor = (samples: Sample[]): number => 4 * Math.max(3, new Set(samples.map((s) => s.game)).size);
 
 const median = (a: number[]): number => [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)] ?? 0;
 
 export function verdict(samples: Sample[]): { ok: boolean; text: string } {
   if (!samples.length) return { ok: false, text: "Aucune partie terminée.\n" };
   const quarter = (from: number, to: number, list: Sample[]) => list.slice(Math.floor(list.length * from), Math.max(Math.floor(list.length * from) + 1, Math.ceil(list.length * to)));
-  const enough = samples.length >= ENOUGH;
+  const enough = samples.length >= enoughFor(samples);
   let ok = enough;
   const rows: string[] = [];
   for (const w of WATCH) {
@@ -136,7 +136,7 @@ export function report(samples: Sample[], run: Run, server: ServerSample[] = [])
     head = `Planté le ${utc(run.end.at)}, ${since}, après ${samples.length} parties et ${(samples.at(-1)?.virtualH ?? 0).toFixed(1)} h de jeu sur ${run.hours} h prévues.\n\n\`\`\`\n${e instanceof Error ? (e.stack ?? e.message) : String(e)}\n\`\`\``;
   } else {
     ok = v.ok;
-    head = `Terminé le ${utc(run.end.at)}, ${since} : ${samples.length < ENOUGH ? `trop court pour conclure (il faut ${ENOUGH} parties)` : ok ? "tout est resté stable" : "une valeur monte sans se stabiliser"}.`;
+    head = `Terminé le ${utc(run.end.at)}, ${since} : ${samples.length < enoughFor(samples) ? `trop court pour conclure (il faut ${enoughFor(samples)} parties)` : ok ? "tout est resté stable" : "une valeur monte sans se stabiliser"}.`;
   }
   return { ok, text: [head, v.text, serverVerdict(server)].filter(Boolean).join("\n\n") };
 }

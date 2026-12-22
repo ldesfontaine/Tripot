@@ -22,7 +22,7 @@ const BUDGET: Record<"monoflop" | "jour-de-paie" | "bernards", { full: Budget; l
   monoflop: { full: { cpu: 6, calls: 300, triangles: 850_000 }, low: { cpu: 6, calls: 200, triangles: 350_000 } },
   "jour-de-paie": { full: { cpu: 5, calls: 260, triangles: 300_000 }, low: { cpu: 5, calls: 220, triangles: 150_000 } },
   thestick: { cpu: 4, calls: 40, triangles: 20_000 },
-  bernards: { full: { cpu: 6, calls: 260, triangles: 600_000 }, low: { cpu: 6, calls: 200, triangles: 350_000 } },
+  bernards: { full: { cpu: 6, calls: 260, triangles: 600_000 }, low: { cpu: 6, calls: 200, triangles: 260_000 } },
 };
 const names = ["Ana", "Bob", "Cleo", "Dan"];
 const read = (p: Page) => p.evaluate(() => (window as unknown as { tripotPerf(): Perf }).tripotPerf());
