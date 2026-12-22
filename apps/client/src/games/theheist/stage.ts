@@ -387,7 +387,7 @@ export class Stage {
     this.people?.draw(s.actors, sec, over, this.dist < 0.6 && !this.above ? me.slot : -1, look, near);
     const kept = s.prize.st === Prize.Home;
     for (const l of this.loots) (l.full.visible = kept), (l.empty.visible = !kept);
-    this.gear?.frame(s, this.dist < 0.6 && !this.above ? me.slot : -1, this.time);
+    this.gear?.frame(s, this.dist < 0.6 && !this.above ? me.slot : -1, CALM.matches ? 0 : this.time);
     this.lamps?.frame(s);
     this.details?.setLamps(s.light.lamps, !s.cut);
     this.trail(s, sec);
