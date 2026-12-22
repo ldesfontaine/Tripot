@@ -163,17 +163,29 @@ const run = (game: Game) =>
 
     // « Réduire les animations » : la caméra ne bouge pas, rien ne vole, le résultat est juste.
     await page.emulateMedia({ reducedMotion: "reduce" });
-    const cam = () => page.evaluate(() => (window as unknown as W).__plateau.board.camera.position.toArray() as number[]);
-    const still = (a: number[], b: number[]) => Math.hypot(...a.map((v, k) => v - b[k]!)) < 0.06;
     await page.evaluate(() => (window as unknown as W).__plateau.board.wake());
     await until(page, () => !(window as unknown as W).__plateau.board.looping, 20_000, "animations réduites : le plateau ne se pose pas");
-    const before = await cam();
+    // La caméra peut changer de cadre d'un coup quand un panneau s'ouvre ; elle ne doit jamais glisser.
+    await page.evaluate(() => {
+      const { board } = (window as unknown as W).__plateau;
+      const w = window as unknown as { __moves: number };
+      let x = 0;
+      w.__moves = 0;
+      const draw = board.draw.bind(board);
+      board.draw = () => {
+        const now = board.camera.position.x + board.camera.position.y * 3 + board.camera.position.z * 7;
+        if (x && Math.abs(now - x) > 0.02) w.__moves++;
+        x = now;
+        draw();
+      };
+    });
     const goal = await trip(page, 6);
     await page.waitForTimeout(300);
-    must(still(await cam(), before), "animations réduites, mais la caméra bouge");
     await until(page, () => !(window as unknown as W).__plateau.busy(), 4000, "animations réduites : trop long");
     must((await whereIsBob(page)).pos === goal, "animations réduites : le pion n'est pas arrivé");
-    must(still(await cam(), before), "animations réduites, mais la caméra bouge");
+    await page.waitForTimeout(600);
+    const moves = await page.evaluate(() => (window as unknown as { __moves: number }).__moves);
+    must(moves <= 3, `animations réduites, mais la caméra glisse (${moves} images)`);
     log("animations réduites : résultat montré, caméra immobile");
     far.close();
   }, { seed: SEED[game] });

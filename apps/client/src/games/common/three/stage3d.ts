@@ -302,7 +302,8 @@ export abstract class Stage3D {
   private reframe(resized: boolean): void {
     const { shot, corners } = this.framing;
     this.rig.frame(corners, shot, Math.max(1, this.host.clientWidth), Math.max(1, this.host.clientHeight), this.insets, resized);
-    if (FAST) this.rig.snap();
+    // Animations réduites : le nouveau cadrage se prend d'un coup, sans glisser.
+    if (FAST || gentle()) this.rig.snap();
     this.wake();
   }
 

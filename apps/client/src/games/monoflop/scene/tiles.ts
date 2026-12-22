@@ -259,7 +259,8 @@ export class TileSet {
     if (plot) {
       const taken = t.owner ? ease.inOutSine(span(c, 0.55, 1)) : 0;
       this.c.copy(plot.base);
-      if (t.owner) this.c.lerp(OWNER.set(t.owner.color), taken * 0.9);
+      // Les planches d'un ponton sont brunes : la couleur y est forcée pour rester franche.
+      if (t.owner) this.c.lerp(OWNER.set(t.owner.color).multiplyScalar(TILES[i]!.region === LAGOON ? 2.4 : 1), taken * 0.9);
       plot.mesh.setColorAt(plot.k, this.c);
       plot.mesh.instanceColor!.needsUpdate = true;
       // Un peu plus grande une fois prise : elle dépasse tout autour de la maison.
