@@ -7,7 +7,7 @@ export const ACTIONS = ["up", "left", "down", "right", "duck", "use", "power", "
 export type Action = (typeof ACTIONS)[number];
 export const ACTION_NAMES: Record<Action, string> = {
   up: "Avancer", left: "Gauche", down: "Reculer", right: "Droite",
-  duck: "Rentrer dans sa coquille", use: "S'installer, sortir", power: "Pouvoir, pincer", soft: "Marcher doucement", signal: "Appeler les autres",
+  duck: "Rentrer dans sa coquille", use: "S'installer, sortir", power: "Pouvoir, pincer", soft: "Marcher doucement", signal: "Flairer les bonnes prises, appeler",
 };
 const DEFAULTS: Record<Action, string> = { up: "KeyW", left: "KeyA", down: "KeyS", right: "KeyD", duck: "Space", use: "KeyE", power: "Mouse0", soft: "ShiftLeft", signal: "KeyC" };
 const ARROWS: Record<string, Action> = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right" };

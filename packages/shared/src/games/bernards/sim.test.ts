@@ -152,6 +152,22 @@ describe("la coquille", () => {
     expect(w.crabs[0]!.x).toBeCloseTo(w.props[t]!.x, 5);
   });
 
+  it("passe sous les tables tant qu'elle est petite", () => {
+    const w = empty();
+    const o = w.city.obstacles.find((x) => x.k === "table")!;
+    const through = (id: string | null) => {
+      w.broken[o.id] = 0;
+      Object.assign(w.crabs[0]!, { x: o.x - 1.7, y: o.y, shell: -1, vx: 0, vy: 0, prev: 0 });
+      if (id) put(w, id, o.x - 1.9, o.y), settle(w);
+      run(w, 60, go(0));
+      return Math.abs(w.crabs[0]!.x - o.x) < 0.7 || w.crabs[0]!.x > o.x + 0.7 ? Math.abs(w.crabs[0]!.y - o.y) < 0.05 : false;
+    };
+    expect(through(null)).toBe(true);
+    expect(through("seau")).toBe(true);
+    w.level = 3;
+    expect(through("tele")).toBe(false);
+  });
+
   it("de taille 5 écrase le décor fragile et le laisse écrasé", () => {
     const w = empty();
     w.level = 5;

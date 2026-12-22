@@ -5,6 +5,7 @@ import {
   DAWN_TICKS,
   FAMILIES,
   HUMAN_NAMES,
+  Hk,
   Hs,
   Key,
   MUES,
@@ -94,6 +95,9 @@ export class BernardsScreen implements GameScreen {
   private readonly gains = Array.from({ length: 5 }, () => h("div", { class: "bern-gain" }));
   /** Ceux qui me regardent sans que je les voie : signalés au bord de l'écran. */
   private readonly eyes = Array.from({ length: 4 }, () => h("div", { class: "bern-eye", attrs: { hidden: true } }));
+  /** Le flair : les meilleures prises du moment, quelques secondes. */
+  private readonly sniffs = Array.from({ length: 3 }, () => h("div", { class: "bern-way sniff", attrs: { hidden: true } }, h("i"), h("span")));
+  private sniffUntil = 0;
   private readonly tags = new Map<number, HTMLElement>();
   private readonly hud: HTMLElement;
 
@@ -146,6 +150,7 @@ export class BernardsScreen implements GameScreen {
       this.acts,
       this.way,
       ...this.eyes,
+      ...this.sniffs,
       ...this.gains,
     );
     this.el = h("section", { class: "bern" }, this.host, h("div", { class: "bern-shade" }), this.alarm, this.hud, this.moult, this.endBox);
@@ -356,12 +361,15 @@ export class BernardsScreen implements GameScreen {
         break;
       case "pinch":
         say.pinch();
+        this.learn("pincer");
         break;
       case "bump":
         say.bump();
         break;
       case "signal":
         say.signal();
+        this.sniffUntil = now + 6000;
+        this.learn("flair");
         break;
     }
   }
@@ -477,6 +485,7 @@ export class BernardsScreen implements GameScreen {
 
     this.watchers(s, me, night);
     this.whimPointer(s, me, night);
+    this.sniff(s, me, now);
     this.wayHome(s, me, night);
     this.nameTags(s);
     this.actions(s, me, night, reach);
@@ -508,6 +517,8 @@ export class BernardsScreen implements GameScreen {
     if (me.shell < 0 && !this.learned.has("objet")) return say_("objet", "Tu n'as plus de coquille. Trouve un objet [move] et installe-toi [use].");
     if (me.shell >= 0 && !this.learned.has("retour")) return say_("retour", "Parfait. Rapporte ça à l'égout, tout le monde a besoin d'un toit.");
     if (me.shell >= 0 && me.cd === 0 && !this.learned.has("pouvoir") && this.learned.has("retour")) return say_("pouvoir", `Chaque objet a son pouvoir. ${PROPS[s.props[me.shell]!.k]!.name} : ${POWERS[PROPS[s.props[me.shell]!.k]!.power].name.toLowerCase()} [power].`);
+    if (me.shell < 0 && this.learned.has("retour") && !this.learned.has("flair")) return say_("flair", "[signal] : flaire les meilleures prises du quartier.");
+    if (me.shell < 0 && this.learned.has("flair") && !this.learned.has("pincer") && s.humans.some((x) => x.st < Hs.Down && x.k !== Hk.Chien && Math.hypot(x.x - me.x, x.y - me.y) < 2.6)) return say_("pincer", "Pince-lui la cheville [power] : il saute sur un pied et lâche tout.");
     say_("", "");
   }
 
@@ -530,7 +541,7 @@ export class BernardsScreen implements GameScreen {
         act("use", use + heavy, near && !def && !reach.big ? "ready" : def ? "" : "off"),
         act("duck", def ? "rentrer" : "se tasser", me.duck ? "ready" : ""),
         act("power", power, "", h("span", { class: "cool" }, h("i"))),
-        act("soft", "doucement", "off"),
+        def ? act("soft", "doucement", "") : act("signal", "flairer", ""),
       );
     }
     const bar = this.acts.querySelector<HTMLElement>(".cool i");
@@ -552,6 +563,28 @@ export class BernardsScreen implements GameScreen {
     (this.whimWay.firstElementChild as HTMLElement).style.transform = `rotate(${(-angle).toFixed(2)}rad)`;
     const text = `${Math.round(best)} m`;
     if (this.whimWay.lastElementChild!.textContent !== text) this.whimWay.lastElementChild!.textContent = text;
+  }
+
+  private sniff(s: Scene, me: Scene["crabs"][number] | undefined, now: number): void {
+    const best = !me || now > this.sniffUntil || s.phase !== Phase.Night
+      ? []
+      : s.props
+          .filter((p) => p && p.st === PropSt.Rest && PROPS[p.k]!.size <= capacity(me, s.level, 0) + 1)
+          .map((p) => ({ p, d: Math.hypot(p.x - me.x, p.y - me.y) }))
+          .filter((x) => x.d > 3)
+          .sort((a, b) => FAMILIES[PROPS[b.p.k]!.size]! / (b.d + 12) - FAMILIES[PROPS[a.p.k]!.size]! / (a.d + 12))
+          .slice(0, this.sniffs.length);
+    this.sniffs.forEach((el, i) => {
+      const x = best[i];
+      el.hidden = !x;
+      if (!x || !me) return;
+      const def = PROPS[x.p.k]!;
+      const m = this.stage!.project(x.p.x, def.h, x.p.y, 84);
+      el.style.transform = `translate(${m.x.toFixed(1)}px, ${m.y.toFixed(1)}px)`;
+      (el.firstElementChild as HTMLElement).style.transform = `rotate(${(m.off ? -Math.atan2(x.p.y - me.y, x.p.x - me.x) : Math.PI / 2).toFixed(2)}rad)`;
+      const text = typo(`${def.name} : ${FAMILIES[def.size]}, à ${Math.round(x.d)} m`);
+      if (el.lastElementChild!.textContent !== text) el.lastElementChild!.textContent = text;
+    });
   }
 
   private watchers(s: Scene, me: Scene["crabs"][number] | undefined, night: boolean): void {

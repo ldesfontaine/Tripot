@@ -67,6 +67,7 @@ export class Stage {
   private breaking = new Map<number, number>();
   private village: { k: number; m: THREE.Matrix4; at: number }[] = [];
   private villageFor = -1;
+  private readonly worth: { size: number; x: number; y: number; z: number; heavy: boolean }[] = [];
   private pop = new Map<number, number>();
   private readonly babies: THREE.Color[] = [0xffb199, 0xffd48a, 0xb9a4ff, 0x9fd8ff, 0xff9dbb].map((c) => new THREE.Color(c));
   zoom = 1;
@@ -379,6 +380,7 @@ export class Stage {
   /** Au sol : ce que je peux porter près de moi. Blanc : facile ; ambre : lourd ; épais : à portée. */
   private drawRings(s: Scene, now: number, reach: { i: number; big: boolean }): void {
     let n = 0;
+    this.worth.length = 0;
     const me = s.crabs[this.mySlot];
     if (me && me.shell < 0 && me.st === CrabSt.Free && s.phase === Phase.Night) {
       s.props.forEach((p, i) => {
@@ -395,6 +397,8 @@ export class Stage {
         this.rings.setMatrixAt(n, m);
         tone.setHex(over === 1 ? 0xffa63a : 0xfff3dc).multiplyScalar(hit ? 1.5 : 0.62 * (1 - Math.max(0, d - 5) / 2.6));
         this.rings.setColorAt(n++, tone);
+        // Sa valeur, tant qu'on est en quête.
+        if (d < 6.5 && !(p.k === s.whim && !s.whimDone)) this.worth.push({ size: def.size, x: p.x, y: def.h + 0.42, z: -p.y, heavy: over === 1 });
       });
     }
     this.rings.count = n;
@@ -443,7 +447,8 @@ export class Stage {
       if (p.guest >= 0 && def.cabin) this.fx.bubble(Icon.Lock, p.x, def.h + 0.6 + bob, -p.y, 0.6, 0xffffff);
       if (p.k === s.whim && !s.whimDone && s.phase === Phase.Night) this.fx.bubble(Icon.Star, p.x + (p.guest >= 0 ? 0.75 : 0), def.h + (this.crabs.shells.has(i) ? 0.9 : 0.62) + bob, -p.y, 0.62, 0xffd23e);
     });
-    for (const c of s.crabs) if (c.signal > 0) this.fx.bubble(Icon.Call, this.crabs.at[c.slot]!.x, this.crabs.at[c.slot]!.y + 0.8, this.crabs.at[c.slot]!.z, 1.3, 0xffffff);
+    for (const o of this.worth) this.fx.bubble(Icon.Worth + o.size, o.x, o.y + bob, o.z, 0.62, o.heavy ? 0xffb85a : 0xfff3dc);
+    for (const c of s.crabs) if (c.signal > 0 && s.crabs.length > 1) this.fx.bubble(Icon.Call, this.crabs.at[c.slot]!.x, this.crabs.at[c.slot]!.y + 0.8, this.crabs.at[c.slot]!.z, 1.3, 0xffffff);
   }
 
   /** Vie continue : traînées, notes, étincelles d'essorage, pas dans les flaques. */

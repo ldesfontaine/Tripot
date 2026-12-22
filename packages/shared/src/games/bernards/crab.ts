@@ -261,7 +261,7 @@ export function stepCrab(c: Crab, input: Input, env: CrabEnv): void {
   c.y += c.vy * DT;
   const r = def ? def.r * 0.82 : crabRadius(env.level);
   const crush = def && def.size >= 5 ? (o: Obstacle) => env.emit({ e: "crush", n: o.id }) : undefined;
-  let hit = resolve(env.city, c, r, env.limit, env.broken, crush);
+  let hit = resolve(env.city, c, r, env.limit, env.broken, crush, !def || def.size <= 2);
   for (let i = 0; i < env.props.length; i++) {
     const p = env.props[i]!;
     if (i === c.shell || p.st !== PropSt.Rest) continue;
