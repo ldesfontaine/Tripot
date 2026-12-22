@@ -1,5 +1,5 @@
 """
-Grille d'aération, 1,00 × 1,00 × 0,06 m. Origine : au sol, au milieu. `fermee` (volet à lames dans son cadre),
+Grille d'aération, 1,00 × 1,02 × 0,06 m (le passage du jeu). Origine : au sol, au milieu. `fermee` (volet à lames dans son cadre),
 `ouverte` (cadre vide, volet décroché et posé de biais contre le mur, à sa gauche).
 """
 
@@ -11,28 +11,30 @@ CADRE = Peinture(0x767D84, brille=0.4, usure=0.5)
 LAME = Peinture(0xA3AAB0, brille=0.5, usure=0.45)
 TROU = Peinture(0x15171A, usure=0)
 B = 0.07  # largeur du cadre
-V = 1.0 - 2 * B - 0.008  # côté du volet : un jour de 4 mm
+H = 1.02
+V = 1.0 - 2 * B - 0.008  # largeur du volet : un jour de 4 mm
+VH = H - 2 * B - 0.008
 
 
 def cadre(m):
-    for z in (0, 1.0 - B):
+    for z in (0, H - B):
         m.boite(0.045, 1.0, B, CADRE, at=(-0.0075, 0, z), b=0.008, pied=True)
     for s in (1, -1):
-        m.boite(0.045, B, 1.0 - 2 * B, CADRE, at=(-0.0075, s * (0.5 - B / 2), B), b=0.006, pied=True)
+        m.boite(0.045, B, H - 2 * B, CADRE, at=(-0.0075, s * (0.5 - B / 2), B), b=0.006, pied=True)
 
 
 def volet(m):
-    """Coin bas de charnière à l'origine : le volet va de y = 0 à V, de z = 0 à V."""
-    for z in (0, V - 0.04):
+    """Coin bas de charnière à l'origine : le volet va de y = 0 à V, de z = 0 à VH."""
+    for z in (0, VH - 0.04):
         m.boite(0.036, V, 0.04, ACIER_SOMBRE, at=(0, V / 2, z), b=0.005, pied=True)
     for y in (0.02, V / 2, V - 0.02):
-        m.boite(0.034, 0.04 if y != V / 2 else 0.03, V - 0.08, ACIER_SOMBRE, at=(0, y, 0.04), b=0, pied=True)
+        m.boite(0.034, 0.04 if y != V / 2 else 0.03, VH - 0.08, ACIER_SOMBRE, at=(0, y, 0.04), b=0, pied=True)
     n = 8
-    pas = (V - 0.08) / n
+    pas = (VH - 0.08) / n
     for i in range(n):
         m.boite(0.012, V - 0.07, pas * 1.02, LAME, at=(0.002, V / 2, 0.04 + pas * (i + 0.5)), rot=(0, 34, 0), b=0)
     for y in (0.022, V - 0.022):
-        for z in (0.022, V - 0.022):
+        for z in (0.022, VH - 0.022):
             m.cyl(0.016, 0.012, LAITON, at=(0.014, y, z), rot=(0, 90, 0), seg=8, b=0)
             m.boite(0.004, 0.022, 0.005, TROU, at=(0.027, y, z), rot=(40, 0, 0), b=0)
 
@@ -47,7 +49,7 @@ def noeuds():
     cadre(o)
     # Les trous des quatre vis, laissés sur le cadre, et les pattes tordues qui tenaient le volet.
     for y in (-1, 1):
-        for z in (B / 2, 1.0 - B / 2):
+        for z in (B / 2, H - B / 2):
             o.cyl(0.018, 0.006, TROU, at=(0.012, y * (0.5 - B / 2), z), rot=(0, 90, 0), seg=8, b=0)
     for s, z, a in ((1, 0.66, 28), (-1, 0.44, -22)):
         o.boite(0.012, 0.06, 0.016, ACIER, at=(0.016, s * 0.425, z), rot=(a, 0, 0), b=0)
