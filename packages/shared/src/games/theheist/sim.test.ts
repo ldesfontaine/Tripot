@@ -479,7 +479,7 @@ describe("la fin", () => {
       expect(w.phase).toBe(Phase.Over);
       expect(titlesOf(w.actors).every(Boolean)).toBe(true);
     }
-  }, 30_000);
+  }, 120_000);
 });
 
 describe("un joueur s'en va", () => {

@@ -380,7 +380,18 @@ interface Eye {
   x: number;
   y: number;
   z: number;
+  /** Une caméra ne voit que devant elle : direction du regard. Sans direction : de tous côtés. */
+  yaw?: number;
 }
+/** Retard d'affichage normal, sans réseau : il ne donne droit à aucune avance. */
+const LOCAL_LAG = 5;
+const LEAD = 0.16;
+/**
+ * Avance (s) due au retard de ce joueur : ce qui débouche lui est annoncé juste assez tôt pour s'afficher à l'heure. Sans
+ * retard, aucune ; bornée, car c'est son client qui dit ce qu'il montre.
+ */
+export const leadOf = (w: World, a: Actor): number => (a.bot ? 0 : Math.max(0, Math.min(LEAD, (w.tick - a.view - LOCAL_LAG) / TICK_RATE)));
+
 /** D'où ce joueur peut voir : ses yeux, sa caméra, et là où il sera quand l'image lui arrivera. */
 export function pointsOfView(w: World, a: Actor): Eye[] {
   const b = a.body;
@@ -388,17 +399,35 @@ export function pointsOfView(w: World, a: Actor): Eye[] {
   const u = aimOf(a.aim);
   const out: Eye[] = [{ x: b.x, y: b.y, z }];
   if (a.bot) return out;
-  const add = (x: number, y: number, pz: number): void => {
+  const yaw = Math.atan2(u.y, u.x);
+  const add = (x: number, y: number, pz: number, to?: number): void => {
     const d = Math.hypot(x - b.x, y - b.y, pz - z);
     if (d < 0.2) return;
     const k = Math.min(1, Math.max(0, w.space.ray(b.x, b.y, z, x, y, pz, false) - 0.2) / d);
-    out.push({ x: b.x + (x - b.x) * k, y: b.y + (y - b.y) * k, z: z + (pz - z) * k });
+    out.push({ x: b.x + (x - b.x) * k, y: b.y + (y - b.y) * k, z: z + (pz - z) * k, yaw: to });
   };
-  add(b.x - u.x * 3.4, b.y - u.y * 3.4, z + 0.6);
-  add(b.x + b.vx * 0.4, b.y + b.vy * 0.4, z);
-  add(b.x - u.y * 1.1, b.y + u.x * 1.1, z);
-  add(b.x + u.y * 1.1, b.y - u.x * 1.1, z);
+  // La caméra : derrière, un peu au-dessus, à l'épaule droite.
+  add(b.x - u.x * 3.1 + Math.sin(yaw) * 0.52, b.y - u.y * 3.1 - Math.cos(yaw) * 0.52, z + 0.5, yaw);
+  add(b.x + Math.sin(yaw) * 0.52, b.y - Math.cos(yaw) * 0.52, z, yaw);
+  const late = leadOf(w, a);
+  if (late > 0.02) {
+    add(b.x + b.vx * late * 2.4, b.y + b.vy * late * 2.4, z);
+    // Un pas de côté parti pendant le trajet.
+    const side = late * 6.5;
+    add(b.x - Math.sin(yaw) * side, b.y + Math.cos(yaw) * side, z);
+    add(b.x + Math.sin(yaw) * side, b.y - Math.cos(yaw) * side, z);
+  }
   return out;
+}
+/** Ce que l'image montre de part et d'autre du regard, écran large et marge de rotation compris (cosinus). */
+const SCREEN = 0.25;
+/** Voit-on ce point d'ici ? */
+export function eyed(w: World, p: Eye, x: number, y: number, z: number): boolean {
+  if (p.yaw !== undefined) {
+    const d = Math.hypot(x - p.x, y - p.y);
+    if (d > 0.5 && ((x - p.x) * Math.cos(p.yaw) + (y - p.y) * Math.sin(p.yaw)) / d < SCREEN) return false;
+  }
+  return w.space.sees(p.x, p.y, p.z, x, y, z);
 }
 
 /**
@@ -408,14 +437,13 @@ export function pointsOfView(w: World, a: Actor): Eye[] {
 export function canSee(w: World, a: Actor, o: Actor, eyes: Eye[] = pointsOfView(w, a)): boolean {
   if (a === o || a.team === o.team) return true;
   if (o.gone) return false;
-  // Une marge : on l'annonce un peu avant qu'il ne débouche, pour qu'à distance il n'apparaisse pas sous le nez.
-  const v = a.bot ? 0 : 0.16;
+  const v = leadOf(w, a);
   for (let k = 0; k < (v ? 2 : 1); k++) {
     const x = o.body.x + o.body.vx * v * k;
     const y = o.body.y + o.body.vy * v * k;
     const h = heightOf(o.body);
     const d = Math.hypot(x - a.body.x, y - a.body.y, o.body.z - a.body.z);
-    const clear = eyes.some((p) => w.space.sees(p.x, p.y, p.z, x, y, o.body.z + h * 0.85) || w.space.sees(p.x, p.y, p.z, x, y, o.body.z + h * 0.3));
+    const clear = eyes.some((p) => eyed(w, p, x, y, o.body.z + h * 0.85) || eyed(w, p, x, y, o.body.z + h * 0.3));
     if (!clear) continue;
     if (d < FEEL) return true;
     const night = CLASSES[a.body.cls]!.night;
