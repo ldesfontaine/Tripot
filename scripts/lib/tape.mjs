@@ -32,7 +32,12 @@ export const installBlinds = (page) =>
       return ext;
     };
   });
-export const blind = (page, on) => page.evaluate((v) => (window.__blind = v), on);
+export const blind = (page, on) =>
+  page.evaluate((v) => {
+    window.__blind = v;
+    // Un plateau au repos ne redessine plus : on le réveille, sinon il garde l'image d'avant.
+    if (!v) window.__plateau?.board.wake();
+  }, on);
 
 /** À appeler avant d'ouvrir la page (option `before` du banc). */
 export const installClock = (page) => page.clock.install({ time: Date.now() });

@@ -12,14 +12,15 @@ export interface PlateauOptions {
   scale?: number;
   /** Préférences locales, par-dessus : qualité haute, animations normales. */
   prefs?: Record<string, string>;
-  /** Ajout à l'adresse, par exemple « debug ». */
+  /** Ajout à l'adresse ; « debug » donne la main sur le plateau. */
   query?: string;
   /** N'attend pas les portraits (rendu logiciel lent) : les visages restent vides. */
   faceless?: boolean;
 }
 
-export async function openPlateau(browser: Browser, base: string, { viewport = { width: 1440, height: 900 }, scale = 1, prefs = {}, query = "", faceless = false }: PlateauOptions = {}): Promise<Page> {
+export async function openPlateau(browser: Browser, base: string, { viewport = { width: 1440, height: 900 }, scale = 1, prefs = {}, query = "debug", faceless = false }: PlateauOptions = {}): Promise<Page> {
   const page = await (await browser.newContext({ viewport, deviceScaleFactor: scale })).newPage();
+  page.on("pageerror", (e) => console.error(`[page] ${e.stack ?? e.message}`));
   // tsx nomme les fonctions qu'on envoie dans la page avec cette aide.
   await page.addInitScript("globalThis.__name ??= (f) => f");
   await installBlinds(page);
