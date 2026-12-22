@@ -1,44 +1,63 @@
-const INVITE_KEY = "tripot.invite";
-const NAME_KEY = "tripot.name";
-const SALON_KEY = "tripot.salon";
+/*
+ * Ce que la page retient. L'identité n'en fait pas partie : la session tient dans un cookie que le code
+ * de la page ne peut pas lire. Un lien d'invitation ou de salle ne vit que le temps de servir, dans cet onglet.
+ */
+
+const LINK = "tripot.lien";
+const SALON = "tripot.salle";
+const ROOM = "tripot.code";
 const TOKEN_RE = /^[A-Za-z0-9_-]{16,128}$/;
 
-/** Extrait un jeton d'un lien collé (…/#invite=XXX ou …/#salon=XXX) ou d'un jeton brut. */
-export function extractInvite(raw: string): { kind: "invite" | "salon"; token: string } | null {
-  const m = /(invite|salon)=([A-Za-z0-9_-]+)/.exec(raw);
-  const t = (m?.[2] ?? raw).trim();
-  if (!TOKEN_RE.test(t)) return null;
-  return { kind: m?.[1] === "salon" ? "salon" : "invite", token: t };
-}
+/** Avant les comptes : invitation, lien de salle, pseudo, et jeton de place (propre à l'onglet). */
+const OLD_INVITE = "tripot.invite";
+const OLD_SALON = "tripot.salon";
+const OLD_NAME = "tripot.name";
+const OLD_SEAT = "tripot.session";
 
 /**
- * Lit le fragment d'URL (#invite=…, #room=…) puis l'efface de la barre d'adresse.
- * Le fragment n'est jamais envoyé au serveur HTTP ni dans le Referer.
+ * Lit le fragment d'URL (#invite=…, #salon=…, #room=…) puis l'efface de la barre d'adresse et de
+ * l'historique. Le fragment n'est jamais envoyé au serveur HTTP ni dans le Referer. Vrai s'il y avait un lien.
  */
-export function consumeHash(): { room: string | null } {
+export function consumeHash(): boolean {
   const params = new URLSearchParams(location.hash.slice(1));
-  const invite = params.get("invite");
-  if (invite && TOKEN_RE.test(invite)) localStorage.setItem(INVITE_KEY, invite);
-  const salon = params.get("salon");
-  if (salon && TOKEN_RE.test(salon)) localStorage.setItem(SALON_KEY, salon);
+  let found = false;
+  for (const [name, key] of [["invite", LINK], ["salon", SALON]] as const) {
+    const token = params.get(name);
+    if (!token || !TOKEN_RE.test(token)) continue;
+    sessionStorage.setItem(key, token);
+    found = true;
+  }
   const room = params.get("room");
+  if (room) sessionStorage.setItem(ROOM, room.slice(0, 8));
   if (location.hash) history.replaceState(null, "", location.pathname + location.search);
-  return { room };
+  return found || !!room;
 }
 
+const oldSeat = (): string | null => {
+  try {
+    return (JSON.parse(sessionStorage.getItem(OLD_SEAT) ?? "null") as { resume?: string } | null)?.resume ?? null;
+  } catch {
+    return null;
+  }
+};
+
 export const store = {
-  invite: (): string | null => localStorage.getItem(INVITE_KEY),
-  setInvite: (t: string) => localStorage.setItem(INVITE_KEY, t),
-  clearInvite: () => localStorage.removeItem(INVITE_KEY),
-  salon: (): string | null => localStorage.getItem(SALON_KEY),
-  setSalon: (t: string) => localStorage.setItem(SALON_KEY, t),
-  clearSalon: () => localStorage.removeItem(SALON_KEY),
-  /** Identifiants à présenter au serveur : invitation perso et/ou lien de salon. */
-  auth: () => {
-    const invite = localStorage.getItem(INVITE_KEY);
-    const salon = localStorage.getItem(SALON_KEY);
-    return invite || salon ? { ...(invite ? { invite } : {}), ...(salon ? { salon } : {}) } : null;
+  /** Lien à usage unique reçu et pas encore utilisé. */
+  link: () => sessionStorage.getItem(LINK),
+  dropLink: () => sessionStorage.removeItem(LINK),
+  /** Salle où entrer dès la connexion. */
+  salon: () => sessionStorage.getItem(SALON),
+  dropSalon: () => sessionStorage.removeItem(SALON),
+  takeRoom: (): string | null => {
+    const code = sessionStorage.getItem(ROOM);
+    sessionStorage.removeItem(ROOM);
+    return code;
   },
-  name: (): string => localStorage.getItem(NAME_KEY) ?? "",
-  setName: (n: string) => localStorage.setItem(NAME_KEY, n),
+  /** Accès d'avant les comptes gardés par ce navigateur : ils servent encore, une fois. */
+  oldLinks: (): string[] => [localStorage.getItem(OLD_INVITE), oldSeat()].filter((t): t is string => !!t && TOKEN_RE.test(t)),
+  oldName: () => localStorage.getItem(OLD_NAME) ?? "",
+  dropOld: () => {
+    for (const key of [OLD_INVITE, OLD_SALON, OLD_NAME]) localStorage.removeItem(key);
+    sessionStorage.removeItem(OLD_SEAT);
+  },
 };

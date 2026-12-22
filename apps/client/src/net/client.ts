@@ -19,7 +19,7 @@ import {
  */
 
 export type Status = "connecting" | "online" | "reconnecting" | "closed";
-export type FatalReason = "unauthorized" | "bad_version" | "replaced" | "name_invalid";
+export type FatalReason = "unauthorized" | "bad_version" | "replaced";
 
 export interface PendingAction {
   id: number;
@@ -40,39 +40,38 @@ export interface ClientState {
   stalled: boolean;
   /** Actions envoyées pas encore confirmées (affichage optimiste). */
   pending: PendingAction[];
-  /** Invitation personnelle : accès au panneau d'administration. */
+  /** Accès au panneau d'administration. */
   admin: boolean;
   /** Partie en cours (vue serveur). */
   game: { seq: number; view: unknown } | null;
-}
-
-export interface Auth {
-  invite?: string;
-  salon?: string;
 }
 
 const FATAL_CODES: Record<number, FatalReason> = {
   4001: "unauthorized",
   4002: "bad_version",
   4004: "replaced",
-  4007: "name_invalid",
 };
 
-const SESSION_KEY = "tripot.session";
+/** Cet onglet : un numéro au hasard, et le prochain numéro d'action. Gardés pour survivre à un rechargement. */
+const TAB_KEY = "tripot.onglet";
 
-interface StoredSession {
-  resume: string;
+interface Tab {
+  client: string;
   nextId: number;
 }
 
-function loadSession(): StoredSession | null {
+function loadTab(): Tab {
   try {
-    const raw = sessionStorage.getItem(SESSION_KEY);
-    return raw ? (JSON.parse(raw) as StoredSession) : null;
+    const t = JSON.parse(sessionStorage.getItem(TAB_KEY) ?? "null") as Tab | null;
+    if (t && typeof t.client === "string" && t.client.length >= 16 && Number.isInteger(t.nextId)) return t;
   } catch {
-    return null;
+    // Illisible : on repart d'un onglet neuf.
   }
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return { client: [...bytes].map((x) => x.toString(16).padStart(2, "0")).join(""), nextId: 1 };
 }
+
+export type SentLink = Extract<ServerMessage, { t: "link" }>;
 
 export class GameClient {
   state: ClientState = {
@@ -91,8 +90,7 @@ export class GameClient {
 
   private ws: WebSocket | null = null;
   private outbox: PendingAction[] = [];
-  private nextId = 1;
-  private resume: string | null = null;
+  private readonly tab = loadTab();
   private attempt = 0;
   private reconnectTimer: number | null = null;
   private pingTimer: number | null = null;
@@ -103,6 +101,7 @@ export class GameClient {
   private readonly errorListeners = new Set<(code: ErrorCode, msg?: string) => void>();
   private readonly binaryListeners = new Set<(data: Uint8Array) => void>();
   private readonly adminListeners = new Set<(data: AdminView) => void>();
+  private readonly linkListeners = new Set<(link: SentLink) => void>();
   private readonly gameListeners = new Set<(view: unknown, events: unknown[]) => void>();
   private sendLag: LagQueue;
   /** Écart estimé horloge serveur − horloge locale (ms). */
@@ -116,15 +115,10 @@ export class GameClient {
 
   constructor(
     private readonly url: string,
-    private auth: Auth,
-    private name: string,
+    /** Lien de la salle où entrer, tant qu'on n'y est pas ; effacé dès que le serveur l'a lu. */
+    private readonly salon: { get(): string | null; drop(): void },
     lag: LagConfig = NO_LAG,
   ) {
-    const stored = loadSession();
-    if (stored) {
-      this.resume = stored.resume;
-      this.nextId = stored.nextId;
-    }
     this.sendLag = new LagQueue({ ...lag });
     this.recvLag = new LagQueue({ ...lag });
   }
@@ -166,6 +160,12 @@ export class GameClient {
     return () => this.adminListeners.delete(fn);
   }
 
+  /** Lien à usage unique demandé depuis l'administration. */
+  onLink(fn: (link: SentLink) => void): () => void {
+    this.linkListeners.add(fn);
+    return () => this.linkListeners.delete(fn);
+  }
+
   /** Nouvel état de partie + événements à animer. */
   onGame(fn: (view: unknown, events: unknown[]) => void): () => void {
     this.gameListeners.add(fn);
@@ -178,7 +178,7 @@ export class GameClient {
   }
 
   private persist(): void {
-    if (this.resume) sessionStorage.setItem(SESSION_KEY, JSON.stringify({ resume: this.resume, nextId: this.nextId }));
+    sessionStorage.setItem(TAB_KEY, JSON.stringify(this.tab));
   }
 
   connect(): void {
@@ -188,14 +188,8 @@ export class GameClient {
     ws.binaryType = "arraybuffer";
     this.ws = ws;
     ws.onopen = () => {
-      this.rawSend({
-        t: "hello",
-        v: PROTOCOL_VERSION,
-        ...(this.auth.invite ? { invite: this.auth.invite } : {}),
-        ...(this.auth.salon ? { salon: this.auth.salon } : {}),
-        name: this.name,
-        ...(this.resume ? { resume: this.resume } : {}),
-      });
+      const salon = this.salon.get();
+      this.rawSend({ t: "hello", v: PROTOCOL_VERSION, client: this.tab.client, ...(salon ? { salon } : {}) });
     };
     ws.onmessage = (ev) => {
       if (ev.data instanceof ArrayBuffer) {
@@ -233,36 +227,42 @@ export class GameClient {
     this.reconnectTimer = window.setTimeout(() => this.connect(), delay);
   }
 
-  /** Reprend la main après un « replaced » (session ouverte ailleurs) ou change d'identité. */
-  restart(opts: { name?: string; auth?: Auth } = {}): void {
-    if (opts.name) this.name = opts.name;
-    if (opts.auth) this.auth = opts.auth;
-    this.ws?.close();
-    this.ws = null;
+  /** Reprend la main après un « replaced » (Tripot ouvert ailleurs). */
+  restart(): void {
+    this.stop();
     this.attempt = 0;
     this.emit({ status: "connecting", fatal: null });
     this.connect();
+  }
+
+  /** Ferme la connexion sans chercher à la rétablir. */
+  stop(): void {
+    if (this.reconnectTimer !== null) clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = null;
+    this.stopPing();
+    const ws = this.ws;
+    this.ws = null;
+    ws?.close();
   }
 
   private onMessage(msg: ServerMessage): void {
     switch (msg.t) {
       case "welcome": {
         this.clockOffset = msg.serverTime - Date.now();
-        const hadSession = this.resume !== null;
-        const resumed = msg.resume === this.resume;
-        this.resume = msg.resume;
         this.attempt = 0;
-        if (resumed) {
+        this.salon.drop();
+        if (msg.resumed) {
           // Le serveur a déjà traité tout id ≤ lastAck : on renvoie le reste, dans l'ordre.
           this.outbox = this.outbox.filter((p) => p.id > msg.lastAck);
-        } else if (hadSession) {
-          // Session perdue (serveur redémarré ou grâce expirée) : les actions en vol n'ont plus de sens.
+          this.tab.nextId = Math.max(this.tab.nextId, msg.lastAck + 1);
+        } else if (this.state.playerId !== null) {
+          // On a joué ailleurs entre-temps, ou la place s'est libérée : les actions en vol n'ont plus de sens.
           this.outbox = [];
-          this.nextId = msg.lastAck + 1;
+          this.tab.nextId = msg.lastAck + 1;
         } else {
           // Première connexion : on numérote les actions déjà saisies à partir du serveur.
-          this.nextId = msg.lastAck + 1;
-          this.outbox = this.outbox.map((p) => ({ ...p, id: this.nextId++ }));
+          this.tab.nextId = msg.lastAck + 1;
+          this.outbox = this.outbox.map((p) => ({ ...p, id: this.tab.nextId++ }));
         }
         this.persist();
         this.emit({ status: "online", fatal: null, playerId: msg.playerId, name: msg.name, admin: msg.admin });
@@ -306,6 +306,9 @@ export class GameClient {
       case "admin":
         for (const fn of this.adminListeners) fn(msg.data);
         break;
+      case "link":
+        for (const fn of this.linkListeners) fn(msg);
+        break;
       case "bye":
         break;
     }
@@ -321,7 +324,7 @@ export class GameClient {
 
   /** Envoie une action de façon fiable : conservée jusqu'à l'ack, renvoyée après reconnexion. */
   act(action: ActionInput): number {
-    const id = this.nextId++;
+    const id = this.tab.nextId++;
     this.persist();
     this.outbox.push({ id, action });
     this.emit({});

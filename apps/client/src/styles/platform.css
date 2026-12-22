@@ -45,6 +45,7 @@
 .note input { background: #fffaf0; border-color: rgb(42 27 44 / 0.3); color: var(--paper-ink); }
 .note input::placeholder { color: var(--paper-soft); }
 .note .btn.big { align-self: flex-start; }
+.note .btn:not(.primary):hover { background: rgb(42 27 44 / 0.08); }
 .note .error { color: #b02a34; font-size: var(--t-s); min-height: 1.4em; }
 
 /* Salle d'attente */
@@ -105,8 +106,18 @@
 .admin-rooms strong { font-size: var(--t-m); }
 .admin code { font-family: var(--font-mono); font-size: var(--t-xs); }
 .admin-rooms ul { margin: var(--s1) 0; }
-.admin-rooms ul li, .admin-invites li { display: grid; grid-template-columns: 1fr 1fr auto; gap: var(--s3); padding: 3px 0; }
+.admin-rooms ul li, .admin-list li { display: grid; grid-template-columns: 1fr 1fr auto; gap: var(--s3); padding: 3px 0; }
 .admin-rooms .admin-actions { gap: var(--s1) var(--s4); flex-wrap: wrap; margin-top: var(--s1); }
+.admin-list li { grid-template-columns: 9.5rem 1fr auto; }
+.admin-list .ok { color: var(--orange-hover); }
+.admin-list .off > :first-child { text-decoration: line-through; color: var(--muted); }
+.admin-list .admin-actions { display: flex; gap: var(--s4); }
+.admin form { margin-bottom: var(--s3); }
+.admin form input { padding: var(--s2) var(--s3); }
+.admin form .btn { white-space: nowrap; }
+.admin-link { background: var(--ink-high); border-radius: var(--r-ctl); padding: var(--s3) var(--s4); margin-bottom: var(--s3); display: flex; flex-direction: column; gap: var(--s2); animation: rise 0.3s var(--ease); }
+.admin-link .salon-link { margin: 0; }
+.admin-link .btn { white-space: nowrap; }
 .link.danger { color: var(--crit); }
 .admin-audit li { display: grid; grid-template-columns: 7.5rem 1fr auto; gap: var(--s3); padding: 2px 0; font-size: var(--t-xs); }
 .admin-audit time { font-family: var(--font-mono); color: var(--muted); }

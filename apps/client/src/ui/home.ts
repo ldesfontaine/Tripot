@@ -16,7 +16,7 @@ const seats = (id: GameId): string => {
 
 export const poster = (id: GameId): HTMLElement => h("img", { attrs: { src: `/art/${id}.webp`, alt: "", width: 900, height: 1200, draggable: "false" } });
 
-export function homeScreen(shell: Shell, o: { create: (game: GameId, name: string | null) => void; rename: () => void; guide: () => void }): Screen {
+export function homeScreen(shell: Shell, o: { create: (game: GameId, name: string | null) => void; account: () => void; guide: () => void }): Screen {
   const last = localStorage.getItem(LAST_GAME) as GameId | null;
   let game: GameId = last && GAME_IDS.includes(last) ? last : "monoflop";
   const open = h("button", { class: "btn primary big", attrs: { type: "submit" } });
@@ -51,7 +51,7 @@ export function homeScreen(shell: Shell, o: { create: (game: GameId, name: strin
   });
   const form = (cls: string, submit: () => void, ...children: HTMLElement[]) => h("form", { class: cls, on: { submit: (e) => (e.preventDefault(), submit()) } }, ...children);
   pick(game);
-  const who = h("button", { class: "link", attrs: { title: "Changer de pseudo" }, on: { click: o.rename } });
+  const who = h("button", { class: "link", attrs: { title: "Mon compte" }, on: { click: o.account } });
 
   return {
     el: h(

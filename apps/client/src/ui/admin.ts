@@ -1,21 +1,87 @@
 import { GAMES, type ActionInput, type AdminView } from "@tripot/shared";
-import { append, clear, h } from "./dom.js";
+import type { SentLink } from "../net/client.js";
+import { append, h } from "./dom.js";
 import type { Shell } from "./screen.js";
 
-/* Panneau d'administration : salles, invitations, journal. Toute action demande confirmation. */
+/* Panneau d'administration : salles, comptes, invitations, journal. Ce qui coupe quelqu'un demande confirmation. */
+
+const ACTIONS: Record<string, string> = {
+  "admin.pause": "pause ou reprise",
+  "admin.end": "partie arrêtée",
+  "admin.delete": "salle supprimée",
+  "admin.kick": "joueur expulsé",
+  "admin.relink": "nouveau lien de salle",
+  "admin.invite": "invitation créée",
+  "admin.revoke": "lien annulé",
+  "admin.disable": "accès changé",
+  "admin.reset": "lien de mot de passe",
+  "admin.logout": "déconnexion partout",
+};
+
+const when = (t: number | string) => new Date(t).toLocaleString("fr-FR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 
 export class AdminPanel {
   readonly el = h("aside", { class: "admin", attrs: { hidden: true, "aria-label": "Administration" } });
+  private readonly rooms = h("div");
+  private readonly accounts = h("ul", { class: "admin-list" });
+  private readonly link = h("div", { class: "admin-link", attrs: { role: "status", hidden: true } });
+  private readonly invites = h("ul", { class: "admin-list" });
+  private readonly audit = h("ol", { class: "admin-audit" });
 
-  constructor(private readonly shell: Shell) {}
+  constructor(private readonly shell: Shell) {
+    const name = h("input", { attrs: { placeholder: "Prénom ou pseudo", maxlength: 16, autocomplete: "off", "aria-label": "Qui veux-tu inviter ?" } });
+    const invite = (e: Event) => {
+      e.preventDefault();
+      shell.act({ t: "admin.invite", label: name.value.trim() });
+      name.value = "";
+    };
+    append(this.el, [
+      h("header", {}, h("h1", {}, "Administration"), h("button", { class: "link", on: { click: () => (this.el.hidden = true) } }, "Fermer")),
+      h("h2", {}, "Inviter quelqu'un"),
+      h("form", { class: "row", on: { submit: invite } }, name, h("button", { class: "btn", attrs: { type: "submit" } }, "Créer un lien")),
+      this.link,
+      this.invites,
+      h("h2", {}, "Comptes"),
+      this.accounts,
+      h("h2", {}, "Salles"),
+      this.rooms,
+      h("h2", {}, "Journal"),
+      this.audit,
+    ]);
+  }
 
   toggle(): void {
     this.el.hidden = !this.el.hidden;
+    this.link.hidden = true;
     if (!this.el.hidden) this.shell.act({ t: "admin.list" });
+  }
+
+  close(): void {
+    this.el.hidden = true;
+    // Un lien affiché ne doit pas rester dans la page après le départ de l'hôte.
+    this.link.replaceChildren();
   }
 
   private ask(label: string, title: string, body: string, ok: string, action: ActionInput, danger = false): HTMLElement {
     return h("button", { class: danger ? "link danger" : "link", on: { click: () => this.shell.confirm(title, body, ok, () => this.shell.act(action)) } }, label);
+  }
+
+  /** Lien à usage unique tout juste créé : montré ici seulement, à copier maintenant. */
+  showLink(l: SentLink): void {
+    const url = h("input", { class: "salon-link", attrs: { readonly: true, "aria-label": "Lien à envoyer" } });
+    url.value = l.url;
+    const copy = h("button", { class: "btn primary" }, "Copier le lien");
+    copy.addEventListener("click", () => {
+      url.select();
+      navigator.clipboard?.writeText(l.url).then(() => (copy.textContent = "Copié"), () => {});
+    });
+    this.link.hidden = false;
+    this.link.replaceChildren(
+      h("p", {}, l.kind === "password" ? `Pour que ${l.name} choisisse un nouveau mot de passe :` : `Invitation${l.name === "invité" ? "" : ` pour ${l.name}`} :`),
+      h("div", { class: "row" }, url, copy),
+      h("p", { class: "muted" }, `Envoie-le en privé. Il sert une seule fois, jusqu'au ${when(l.expiresAt)}, et ne sera plus affiché.`),
+    );
+    this.link.scrollIntoView({ block: "nearest" });
   }
 
   private room(r: AdminView["rooms"][number]): HTMLElement {
@@ -29,13 +95,13 @@ export class AdminPanel {
         "ul",
         {},
         ...r.players.map((p) =>
-          h("li", {}, h("span", {}, p.name), h("span", { class: "muted" }, [p.host ? "hôte" : "", p.connected ? "" : "absent"].filter(Boolean).join(", ")), this.ask("Expulser", "Expulser ce joueur ?", `${p.name} sera retiré de ${where}.`, "Expulser", { t: "admin.kick", code: r.code, player: p.id }, true)),
+          h("li", {}, h("span", {}, p.name), h("span", { class: "muted" }, [p.host ? "hôte" : "", p.connected ? "" : "absent"].filter(Boolean).join(", ")), this.ask("Expulser", "Expulser ce joueur ?", `${p.name} sera retiré de ${where} et ne pourra pas y revenir.`, "Expulser", { t: "admin.kick", code: r.code, player: p.id }, true)),
         ),
       ),
       h(
         "p",
         { class: "admin-actions" },
-        playing ? h("button", { class: "link", on: { click: () => ((this.el.hidden = true), this.shell.act({ t: "room.watch", code: r.code })) } }, "Observer") : null,
+        playing ? h("button", { class: "link", on: { click: () => (this.close(), this.shell.act({ t: "room.watch", code: r.code })) } }, "Observer") : null,
         playing ? this.ask(r.paused ? "Reprendre" : "Mettre en pause", r.paused ? "Reprendre la partie ?" : "Mettre en pause ?", `Salle ${where}.`, r.paused ? "Reprendre" : "Mettre en pause", { t: "admin.pause", code: r.code, paused: !r.paused }) : null,
         this.ask("Nouveau lien", "Changer le lien ?", "L'ancien lien d'invitation de cette salle ne marchera plus.", "Changer", { t: "admin.relink", code: r.code }),
         playing ? this.ask("Arrêter la partie", "Arrêter la partie ?", `La partie de ${where} est perdue ; les joueurs reviennent dans la salle.`, "Arrêter", { t: "admin.end", code: r.code }, true) : null,
@@ -44,25 +110,33 @@ export class AdminPanel {
     );
   }
 
+  private account(a: AdminView["accounts"][number]): HTMLElement {
+    const state = a.disabled ? "désactivé" : a.online ? "en ligne" : a.seenAt ? `vu le ${when(a.seenAt)}` : "déconnecté";
+    const actions = a.admin
+      ? [h("span", { class: "muted" }, "administration")]
+      : a.disabled
+        ? [this.ask("Réactiver", "Réactiver ce compte ?", `${a.name} pourra de nouveau se connecter, avec le même mot de passe.`, "Réactiver", { t: "admin.disable", account: a.id, disabled: false })]
+        : [
+            h("button", { class: "link", attrs: { title: "Lien à usage unique ; l'ancien mot de passe marche jusque-là." }, on: { click: () => this.shell.act({ t: "admin.reset", account: a.id }) } }, "Mot de passe"),
+            a.sessions ? this.ask("Déconnecter", "Déconnecter partout ?", `${a.name} devra retaper son mot de passe sur chaque appareil. Sa place en partie est gardée.`, "Déconnecter", { t: "admin.logout", account: a.id }) : null,
+            this.ask("Désactiver", "Désactiver ce compte ?", `${a.name} est déconnecté tout de suite, quitte sa partie et ne peut plus entrer. Tu pourras le réactiver.`, "Désactiver", { t: "admin.disable", account: a.id, disabled: true }, true),
+          ];
+    return h("li", { class: a.disabled ? "off" : "" }, h("span", {}, a.name), h("span", { class: a.online ? "ok" : "muted" }, state), h("span", { class: "admin-actions" }, ...actions));
+  }
+
   render(data: AdminView): void {
     if (this.el.hidden) return;
-    const date = (t: number | string) => new Date(t).toLocaleString("fr-FR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
-    clear(this.el);
-    append(this.el, [
-      h("header", {}, h("h1", {}, "Administration"), h("button", { class: "link", on: { click: () => (this.el.hidden = true) } }, "Fermer")),
-      h("h2", {}, "Salles"),
-      data.rooms.length ? h("ul", { class: "admin-rooms" }, ...data.rooms.map((r) => this.room(r))) : h("p", { class: "muted" }, "Aucune salle ouverte."),
-      h("h2", {}, "Invitations"),
-      h(
-        "ul",
-        { class: "admin-invites" },
-        ...data.invites
-          .filter((i) => !i.revoked)
-          .map((i) => h("li", {}, h("span", {}, i.label), h("span", { class: "muted" }, new Date(i.createdAt).toLocaleDateString("fr-FR")), this.ask("Révoquer", "Révoquer cette invitation ?", `« ${i.label} » ne pourra plus se connecter ; ses sessions sont coupées.`, "Révoquer", { t: "admin.revoke", invite: i.id }, true))),
+    this.invites.replaceChildren(
+      ...data.invites.map((i) =>
+        h("li", {}, h("span", {}, i.label), h("span", { class: "muted" }, `${i.kind === "password" ? "mot de passe" : "invitation"}, ${i.expiresAt ? `jusqu'au ${when(i.expiresAt)}` : "d'avant les comptes"}`), this.ask("Annuler", "Annuler ce lien ?", `Le lien de « ${i.label} » ne marchera plus.`, "Annuler le lien", { t: "admin.revoke", invite: i.id }, true)),
       ),
-      h("h2", {}, "Journal"),
-      data.audit.length ? null : h("p", { class: "muted" }, "Rien pour l'instant."),
-      h("ol", { class: "admin-audit" }, ...data.audit.map((e) => h("li", { class: e.ok ? "" : "ko" }, h("time", {}, date(e.at)), h("span", {}, `${e.action} ${e.target}${e.ok ? "" : ", refusé"}`), h("span", { class: "muted" }, e.admin.split(" (")[0]!)))),
-    ]);
+    );
+    this.accounts.replaceChildren(...data.accounts.map((a) => this.account(a)));
+    this.rooms.replaceChildren(data.rooms.length ? h("ul", { class: "admin-rooms" }, ...data.rooms.map((r) => this.room(r))) : h("p", { class: "muted" }, "Aucune salle ouverte."));
+    this.audit.replaceChildren(
+      ...(data.audit.length
+        ? data.audit.map((e) => h("li", { class: e.ok ? "" : "ko" }, h("time", {}, when(e.at)), h("span", {}, `${ACTIONS[e.action] ?? e.action}, ${e.target}${e.ok ? "" : ", refusé"}`), h("span", { class: "muted" }, e.admin.split(" (")[0]!)))
+        : [h("li", { class: "muted" }, "Rien pour l'instant.")]),
+    );
   }
 }
