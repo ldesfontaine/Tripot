@@ -1,6 +1,8 @@
 import * as THREE from "three";
 import { loadModel } from "../common/models/glb.js";
 import { modelMaterial } from "../common/models/material.js";
+import { buildCasinoLointain, type CasinoLointain } from "./lointain-casino.js";
+import { buildMetroLointain, type MetroLointain } from "./lointain-metro.js";
 import { buildRueLointain, type RueLointain } from "./lointain-rue.js";
 
 /*
@@ -45,8 +47,6 @@ const METRO: Record<string, Spot[]> = {
   fond_voute: Array.from({ length: 10 }, (_, k): Spot => [0.6 + 5.48 * (k + 0.5), 15.65, 4.6, E]),
   fond_tympan: [[0.72, 15.65, 4.6, E], [55.28, 15.65, 4.6, W]],
   fond_chapiteau: [...[6, 14.6, 41.4, 50].map((x): Spot => [x, 9.75, 5.75, E]), ...[8, 15, 41, 49].map((x): Spot => [x, 20.95, 5.75, E])],
-  fond_tunnel_vert: [[0.7, 15.5, 0, E]],
-  fond_tunnel_rouge: [[55.3, 15.5, 0, W]],
   fond_tuyaux: Array.from({ length: 10 }, (_, k): Spot => [0.6 + 5.48 * (k + 0.5), 28.28, 3.62, S]),
   fond_direction: [[11, 11.5, 4.4, E], [45, 11.5, 4.4, E], [11, 19.8, 4.4, E], [45, 19.8, 4.4, E]],
 };
@@ -115,8 +115,10 @@ export async function loadBackdrop(id: MapId, inside?: THREE.Material, low = fal
   }
   const out: Backdrop = { group: new THREE.Group(), roofs: new THREE.Group() };
   const mat = inside ?? modelMaterial();
-  await Promise.all(
-    Object.entries(SPOTS[id]).map(async ([name, spots]) => {
+  const glbMeshes: THREE.InstancedMesh[] = [];
+  let extra: CasinoLointain | MetroLointain | null = null;
+  await Promise.all([
+    ...Object.entries(SPOTS[id]).map(async ([name, spots]) => {
       const model = await loadModel(`theheist/${name}`).catch(() => null);
       const geo = model?.parts.get(name);
       if (!geo) return;
@@ -126,9 +128,35 @@ export async function loadBackdrop(id: MapId, inside?: THREE.Material, low = fal
       mesh.computeBoundingSphere();
       mesh.matrixAutoUpdate = false;
       mesh.name = name;
+      glbMeshes.push(mesh);
       (ROOF.has(name) ? out.roofs : out.group).add(mesh);
     }),
-  );
+    id === "casino"
+      ? buildCasinoLointain(low)
+          .then((far) => {
+            extra = far;
+            out.group.add(far.group);
+            out.roofs.add(far.roofs);
+          })
+          .catch(() => null)
+      : buildMetroLointain(mat, low)
+          .then((far) => {
+            extra = far;
+            out.group.add(far.group);
+          })
+          .catch(() => null),
+  ]);
+  out.setLow = (next: boolean): void => extra?.setLow(next);
+  out.update = (sec: number): void => extra?.update(sec);
+  out.dispose = (): void => {
+    for (const o of glbMeshes) {
+      o.geometry.dispose();
+      if (o.material !== inside) (o.material as THREE.Material).dispose();
+      o.dispose();
+    }
+    extra?.dispose();
+    extra = null;
+  };
   return out;
 }
 
