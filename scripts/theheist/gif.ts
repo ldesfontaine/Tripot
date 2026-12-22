@@ -2,11 +2,12 @@
 /*
  * GIF de TheHeist : le vrai écran du jeu branché sur le vrai moteur, dans la page, à horloge virtuelle. Chaque
  * scène est mise en place, puis jouée par des gestes de joueur ; vigiles et voleurs suivent les vraies règles.
- * Usage : tsx scripts/theheist/gif.ts [aeration|dos|torche|valise] [--essai=dossier]
+ * Usage : tsx scripts/theheist/gif.ts [aeration|dos|torche|valise] [--essai=dossier] [--part=1/3 --images=dossier] [--assemble --images=dossier]
  */
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import type { Browser } from "playwright-core";
+import { launchBrowser } from "../lib/harness.mjs";
 import { studio, type Setup } from "./plateau.ts";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -265,12 +266,30 @@ async function gif(browser: Browser, frames: Buffer[], file: string, width: numb
 }
 
 
-const trial = process.argv.find((a) => a.startsWith("--essai="))?.slice(8);
+const opt = (k: string): string | undefined => process.argv.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3);
+const trial = opt("essai");
+/** `--part=2/3 --images=dossier` : ne dessine qu'un morceau. La scène se rejoue à l'identique, les morceaux se raccordent. */
+const [part, parts] = (opt("part") ?? "1/1").split("/").map(Number) as [number, number];
+const store = opt("images");
 const wanted = process.argv.slice(2).filter((a) => !a.startsWith("--"));
-if (trial) mkdirSync(trial, { recursive: true });
+const names = wanted.length ? wanted : Object.keys(FILMS);
+const file = (name: string, i: number): string => `${trial ?? store}/${name}-${String(i).padStart(3, "0")}.jpg`;
+if (trial ?? store) mkdirSync((trial ?? store)!, { recursive: true });
+if (process.argv.includes("--assemble")) {
+  // Les images sont là : il ne reste qu'à en faire un GIF.
+  const browser = await launchBrowser();
+  for (const name of names) {
+    const list = readdirSync(store!).filter((f) => f.startsWith(`${name}-`)).sort();
+    const want = Math.round(FILMS[name]!.seconds * FPS);
+    if (list.length < want) throw new Error(`${name} : ${list.length} images sur ${want}`);
+    await gif(browser, list.map((f) => readFileSync(`${store}/${f}`)), `docs/showcase/theheist-${name}.gif`, 720);
+  }
+  await browser.close();
+  process.exit(0);
+}
 const st = await studio();
 try {
-  await Promise.all((wanted.length ? wanted : Object.keys(FILMS)).map(async (name) => {
+  await Promise.all(names.map(async (name) => {
     const { seconds, act, ...setup } = FILMS[name]!;
     const s = await st.open({ quality: "haute", names: ["Ana"], ...VIEW, ...setup, play: true });
     await s.page.evaluate(([tools, src]) => {
@@ -281,16 +300,18 @@ try {
       new Function("w", "B", "T", `return (${src})(w, B, T)`)(w, B, T);
     }, [TOOLS, act.toString()] as const);
     await s.run(400, 20);
+    const all = Math.round(seconds * FPS);
+    const [from, to] = [Math.floor(((part - 1) * all) / parts), Math.floor((part * all) / parts)];
     const frames: Buffer[] = [];
-    for (let i = 0; i < seconds * FPS; i++) {
+    for (let i = 0; i < to; i++) {
       await s.run(1000 / FPS, 20);
-      if (trial && i % 6) continue;
+      if (i < from || (trial && i % 6)) continue;
       const jpg = await s.page.screenshot({ type: "jpeg", quality: 93 });
-      if (trial) writeFileSync(`${trial}/${name}-${String(i).padStart(3, "0")}.jpg`, jpg);
-      frames.push(jpg);
+      if (trial ?? store) writeFileSync(file(name, i), jpg);
+      else frames.push(jpg);
     }
-    if (!trial) await gif(st.browser, frames, `docs/showcase/theheist-${name}.gif`, 720);
-    console.log(name, "tourné");
+    if (frames.length) await gif(st.browser, frames, `docs/showcase/theheist-${name}.gif`, 720);
+    console.log(name, "tourné", parts > 1 ? `${part}/${parts}` : "");
   }));
 } finally {
   await st.close();
