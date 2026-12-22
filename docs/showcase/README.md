@@ -1,4 +1,22 @@
-# Tripot 0.6.0 en images
+# Tripot en images
+
+## 0.7.0 : le plateau d'abord
+
+Le panneau de droite a disparu. Le plateau occupe tout l'écran ; on ne voit en permanence que le tour,
+l'argent de chacun et l'action du moment. Le reste vient quand il sert (achat, enchère, dette, vote, offre
+reçue) ou à la demande (dossier d'un joueur, journal, règles). La caméra se recadre à chaque fois.
+
+| Avant (0.6) | Après (0.7.0) |
+|---|---|
+| ![Avant](monoflop-panneau-avant.png) | ![Après](monoflop.png) |
+| ![Avant](jour-de-paie-panneau-avant.png) | ![Après](jour-de-paie.png) |
+
+| Le dossier d'un joueur, au survol | La fiche d'un terrain |
+|---|---|
+| ![Dossier, MonoFlop](monoflop-dossier.png) | ![Fiche](monoflop-fiche.png) |
+| ![Dossier, Jour de paie](jour-de-paie-dossier.png) | |
+
+## 0.6.0 : les trois jeux refaits
 
 - **MonoFlop est un jeu à part entière** : une île sculptée, 38 galets, ses règles, ses prix, ses pions. Plus rien du plateau carré d'avant.
 - **Jour de paie** se joue sur un bloc-calendrier, à la table de la cuisine ; **TheStick** dans un théâtre de papier.
@@ -8,9 +26,7 @@
 
 ## MonoFlop
 
-| Avant (0.5.0) | Après (0.6.0) |
-|---|---|
-| ![Avant](monoflop-avant.png) | ![Après](monoflop.png) |
+Le plateau d'avant la 0.6.0 : [`monoflop-avant.png`](monoflop-avant.png).
 
 ![Un tour de jeu](monoflop.gif)
 
@@ -18,11 +34,9 @@ Film en meilleure qualité : [`monoflop.webm`](monoflop.webm).
 
 ![Les dés](monoflop-des.png)
 ![Le pion avance, la caméra suit](monoflop-pion.png)
-![Fiche d'un terrain](monoflop-fiche.png)
 
 ## Jour de paie
 
-![Le calendrier](jour-de-paie.png)
 ![Un tour de jeu](jour-de-paie.gif)
 
 ## TheStick
@@ -42,11 +56,11 @@ Film en meilleure qualité : [`monoflop.webm`](monoflop.webm).
 ## Essayer, mettre à jour
 
 ```sh
-scripts/try-tag.sh v0.6.0       # copie à part, http://127.0.0.1:8790, le lien d'hôte s'affiche
+scripts/try-tag.sh v0.7.0       # copie à part, http://127.0.0.1:8790, le lien d'hôte s'affiche
 ```
 
 ```sh
-git switch main && git merge --ff-only v0.6.0 && pnpm install && pnpm build && pnpm start
+git switch main && git merge --ff-only v0.7.0 && pnpm install && pnpm build && pnpm start
 ```
 
 Une partie de MonoFlop commencée avant la 0.6.0 ne peut pas reprendre (le plateau a changé) : sa salle
@@ -79,8 +93,8 @@ minutes et 41 parties, mémoire stable (navigateur 10,9 Mo, serveur 106 Mo, pali
 minutes), puis le robot du test a planté : il jouait dans l'arène un coup préparé au calendrier. Corrigé
 dans la 0.6.2, dont l'essai de 3 h écrit son résultat dans `~/tripot-endurance/v0.6.2/e2e-out/soak-reel.md`.
 
-Budget par image (code seul, 1920 × 1080, qualité haute) : MonoFlop 1,4 ms et 297 appels de dessin,
-Jour de paie 0,8 ms et 198, TheStick 1,1 ms et 12.
+Budget par image (code seul, 1920 × 1080, qualité haute) : MonoFlop 1,6 ms et 296 appels de dessin,
+Jour de paie 1,0 ms et 198, TheStick 1,3 ms et 12.
 
 Images prises dans Chromium sur la build de production. Cette machine n'a pas de carte graphique : les
 plateaux sont filmés image par image, à leur vraie cadence, et le ping affiché est gonflé par le rendu

@@ -228,9 +228,9 @@ Budgets par image, mesurés sur la build de production :
 
 | Jeu | CPU par image (budget) | Appels de dessin (budget) | Triangles (budget) | Géométries | Textures |
 |---|---:|---:|---:|---:|---:|
-| MonoFlop | 1,3 ms (6) | 287 (300) | 704 539 (850 000) | 106 | 46 |
-| Jour de paie | 0,8 ms (5) | 198 (260) | 113 049 (300 000) | 74 | 33 |
-| TheStick | 1,1 ms (4) | 12 (40) | 4 491 (20 000) | 25 | 26 |
+| MonoFlop | 1,6 ms (6) | 296 (300) | 666 315 (850 000) | 107 | 47 |
+| Jour de paie | 1,0 ms (5) | 198 (260) | 113 049 (300 000) | 74 | 34 |
+| TheStick | 1,3 ms (4) | 12 (40) | 4 784 (20 000) | 25 | 26 |
 
 Relevé par `pnpm budget` : 1920 × 1080, qualité haute, partie avancée, en pleine action. Le temps CPU
 est celui du code (la machine de mesure n'a pas de carte graphique, les pixels ne sont pas calculés) ;
@@ -252,6 +252,8 @@ les images par seconde se vérifient sur un vrai PC avec **F2**.
 - `pnpm soak` : l'équivalent de trois heures sans recharger la page ; échoue si la mémoire monte.
   En durée réelle et détaché de la session : `scripts/soak/detached.sh`. La première ligne du relevé dit
   « En cours », « Terminé » ou « Planté », avec la cause.
+- `pnpm e2e:interface` : les plateaux à trois tailles d'écran, de 2 à 6 joueurs aux noms longs ; rien ne
+  déborde ni ne se chevauche, le détail s'ouvre au survol et au clavier.
 - `pnpm e2e:relance` : un observateur coupé pendant que la table change de partie.
   `pnpm soak:server` : le serveur seul, dans son image Docker, sous limite mémoire.
 - `pnpm balance`, `pnpm balance:jdp` : équilibrage mesuré sur des parties de robots.
@@ -267,3 +269,4 @@ Sécurité : [`SECURITY.md`](SECURITY.md). Versions : SemVer, en 0.x tant que ce
 | 0.6.0 | Jeux entièrement originaux, refonte visuelle, lobby, endurance, image Docker. |
 | 0.6.1 | Retours des playtests de la 0.6.0 : échanges sûrs, fin de partie adoucie, dettes et gages expliqués, observateur gardé après un redémarrage. |
 | 0.6.2 | Observateur coupé entre deux parties, arrêt du serveur, relevé d'endurance qui dit « planté ». |
+| 0.7.0 | Le plateau d'abord : plus de panneau, l'essentiel posé sur le décor, le reste à la demande. |
