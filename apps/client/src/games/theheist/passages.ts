@@ -9,10 +9,11 @@ import { Batch, model, part } from "./objects.js";
  */
 
 /** Fichier et nœud de chaque état : fermé, ouvert, cassé, verrouillé. */
-const FILES: Partial<Record<GateKind, { file: string; nodes: readonly (string | null)[]; /** Hauteur de l'ouverture dans le modèle, dont l'origine est au sol. */ sill?: number }>> = {
+const FILES: Record<GateKind, { file: string; nodes: readonly (string | null)[] }> = {
   porte: { file: "porte", nodes: ["fermee", "ouverte", "enfoncee", "verrouillee"] },
   grille: { file: "grille_aeration", nodes: ["fermee", "ouverte", null, null] },
-  volet: { file: "passe_plat", nodes: ["ferme", "ouvert", "casse", null], sill: 1 },
+  volet: { file: "passe_plat", nodes: ["ferme", "ouvert", "casse", null] },
+  fenetre: { file: "vitrine_bijouterie", nodes: ["fermee", "ouverte", "cassee", null] },
 };
 /** Menuiserie et vantaux, à la couleur du lieu. */
 const PAINT: Record<MapId, number> = { rue: 0x5e3b22, casino: 0x9a3441, metro: 0x41729a };
@@ -93,7 +94,6 @@ export class Passages {
   }
   private async dress(kind: GateKind, lots: readonly (Batch | null)[]): Promise<void> {
     const f = FILES[kind];
-    if (!f) return;
     const parts = await model(f.file);
     f.nodes.forEach((node, st) => {
       const geo = node ? parts?.get(node) : null;
@@ -101,7 +101,6 @@ export class Passages {
       if (!geo || !b) return;
       // Un même nœud peut servir deux états : chacun libère le sien.
       const own = f.nodes.indexOf(node) < st ? geo.clone() : geo;
-      if (f.sill) own.translate(0, -f.sill, 0);
       if (this.gone) own.dispose();
       else b.mesh.geometry.dispose(), (b.mesh.geometry = own);
     });
