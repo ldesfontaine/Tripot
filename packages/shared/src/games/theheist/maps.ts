@@ -101,13 +101,6 @@ export interface MapDef {
   lanes: [x0: number, y0: number, x1: number, y1: number][];
 }
 
-/** Teintes des lampes : dorées dans la rue et au casino, froides au métro, ambre dans ses couloirs de service. */
-const LAMPS = {
-  rue: { rose: 0xffd9a8, orange: 0xffb866, violet: 0xffe6c4, ambre: 0xffcf86, blanc: 0xffe6c4 },
-  casino: { rose: 0xffe6c0, orange: 0xffd59a, violet: 0xf6e3c0, ambre: 0xffdca4, blanc: 0xfff0d8 },
-  metro: { rose: 0xe6f4fa, orange: 0xf5b864, violet: 0xdcecf5, ambre: 0xf2f8fc, blanc: 0xe6f4fa },
-} as const;
-
 const E = 0;
 const N = Math.PI / 2;
 const W = Math.PI;
@@ -145,8 +138,6 @@ class Builder {
     return this.box("rail", Math.min(x0, x1) - 0.04, Math.min(y0, y1) - 0.04, Math.max(x0, x1) + 0.04, Math.max(y0, y1) + 0.04, z, z + 0.9, { clear: true });
   }
 }
-
-const lamp = (x: number, y: number, z: number, r: number, color: number, power = 1, mains = true): Lamp => ({ x, y, z, r, color, power, mains, zone: -1, solid: false });
 
 /** Lampadaires de la rue. */
 export const POSTS = [[13.4, 6.4], [21, 10.6], [27.4, 6], [34.6, 6.4]] as const;
@@ -191,17 +182,32 @@ function rue(b: Builder): Base {
   b.box("jardiniere", 22, 7.8, 26, 9.2, 0, 0.55).box("jardiniere", 23.4, 8, 24.6, 9, 0.55, 2.3);
   b.box("voiture", 15, 5.6, 19.2, 7.4, 0, 1.4).box("voiture", 29, 9.6, 33.2, 11.4, 0, 1.4);
   for (const [x, y] of POSTS) b.box("lampadaire", x - 0.14, y - 0.14, x + 0.14, y + 0.14, 0, 3.6);
-  const lamps = [
-    ...shops.flatMap(([x0, x1], i) => [
-      lamp((x0 + x1) / 2, 12.2, 3.1, 8, [LAMPS.rue.rose, LAMPS.rue.ambre, LAMPS.rue.violet, LAMPS.rue.orange][i]!, 1.5),
-      lamp((x0 + x1) / 2, 18, 2.9, 8, [LAMPS.rue.ambre, LAMPS.rue.rose, LAMPS.rue.ambre, LAMPS.rue.violet][i]!, 1.1),
-    ]),
-    lamp(6, 4.6, 3.6, 8, LAMPS.rue.orange, 1.2), lamp(24, 4.4, 3, 9, LAMPS.rue.violet, 1.2), lamp(42, 4.6, 3.6, 8, LAMPS.rue.rose, 1.3),
-    lamp(24, 8.5, 2.9, 6, LAMPS.rue.rose, 0.9), lamp(10.3, 8.5, 3.2, 5, LAMPS.rue.ambre, 0.9), lamp(36.9, 8.5, 3.2, 5, LAMPS.rue.violet, 0.9),
-    lamp(13.2, 18, 3.2, 6, LAMPS.rue.orange, 0.8), lamp(24.2, 18, 3.2, 6, LAMPS.rue.violet, 0.8), lamp(35, 18, 3.2, 6, LAMPS.rue.rose, 0.8),
-    lamp(5, 25.4, 3.4, 8, LAMPS.rue.violet, 1), lamp(18, 25.4, 3.4, 8, LAMPS.rue.rose, 1), lamp(43, 25.4, 3.4, 8, LAMPS.rue.ambre, 1),
-    lamp(10, 31, 4, 9, LAMPS.rue.orange, 1), lamp(20.5, 31, 4, 6, LAMPS.rue.violet, 0.8), lamp(32, 30, 4, 9, LAMPS.rue.rose, 0.9), lamp(43, 29.6, 3.4, 8, LAMPS.rue.ambre, 1.3, false),
-    lamp(30, 16, 5.6, 9, LAMPS.rue.orange, 1), ...POSTS.map(([x, y]) => lamp(x, y, 3.2, 6, LAMPS.rue.ambre, 0.8)),
+  // Le soir : des îlots chauds sous les lampadaires et les vitrines, du noir entre eux.
+  const lamps: Lamp[] = [
+    { x: 13.4, y: 6.4, z: 3.4, r: 5.2, color: 0xffcf82, power: 0.95, zone: 0, mains: true, solid: false },
+    { x: 21.0, y: 10.6, z: 3.4, r: 5.2, color: 0xffcf82, power: 0.95, zone: 0, mains: true, solid: false },
+    { x: 27.4, y: 6.0, z: 3.4, r: 5.2, color: 0xffcf82, power: 0.95, zone: 0, mains: true, solid: false },
+    { x: 34.6, y: 6.4, z: 3.4, r: 5.2, color: 0xffcf82, power: 0.95, zone: 0, mains: true, solid: false },
+    { x: 10.3, y: 8.5, z: 2.9, r: 4.0, color: 0xffe2a8, power: 0.65, zone: 0, mains: true, solid: true },
+    { x: 36.9, y: 8.5, z: 2.9, r: 4.0, color: 0xffe2a8, power: 0.65, zone: 0, mains: true, solid: true },
+    { x: 18.5, y: 2.9, z: 3.0, r: 4.8, color: 0xffd699, power: 0.80, zone: 1, mains: true, solid: false },
+    { x: 24.2, y: 2.8, z: 2.9, r: 3.4, color: 0xa8d8b0, power: 0.38, zone: 1, mains: false, solid: true },
+    { x: 31.4, y: 2.8, z: 2.9, r: 3.4, color: 0xa8d8b0, power: 0.38, zone: 1, mains: false, solid: true },
+    { x: 6.2, y: 12.4, z: 2.9, r: 4.4, color: 0xffe4b0, power: 0.85, zone: 2, mains: true, solid: false },
+    { x: 7.5, y: 19.2, z: 2.9, r: 5.2, color: 0xffe8bc, power: 0.95, zone: 2, mains: true, solid: false },
+    { x: 19.8, y: 12.4, z: 2.9, r: 4.4, color: 0xffcf86, power: 0.80, zone: 2, mains: true, solid: false },
+    { x: 18.8, y: 18.2, z: 2.9, r: 4.8, color: 0xffd596, power: 0.72, zone: 2, mains: true, solid: false },
+    { x: 28.8, y: 12.4, z: 2.9, r: 4.4, color: 0xffc878, power: 0.82, zone: 3, mains: true, solid: false },
+    { x: 29.8, y: 18.2, z: 2.9, r: 4.8, color: 0xffcf84, power: 0.78, zone: 3, mains: true, solid: false },
+    { x: 40.5, y: 18.2, z: 2.9, r: 4.8, color: 0xffdc9c, power: 0.72, zone: 3, mains: true, solid: false },
+    { x: 29.2, y: 17.5, z: 5.2, r: 5.0, color: 0xffcf86, power: 0.65, zone: 3, mains: true, solid: false },
+    { x: 4.2, y: 25.2, z: 3.1, r: 4.6, color: 0xf0be78, power: 0.58, zone: 4, mains: true, solid: false },
+    { x: 18.7, y: 25.2, z: 3.1, r: 4.6, color: 0xf0be78, power: 0.58, zone: 4, mains: true, solid: false },
+    { x: 38.5, y: 25.2, z: 3.1, r: 4.6, color: 0xf0be78, power: 0.55, zone: 4, mains: true, solid: false },
+    { x: 10.5, y: 30.2, z: 3.4, r: 5.2, color: 0xe6b876, power: 0.62, zone: 5, mains: true, solid: false },
+    { x: 20.6, y: 32.0, z: 2.8, r: 3.4, color: 0xa8d8b0, power: 0.38, zone: 5, mains: false, solid: true },
+    { x: 33.0, y: 30.2, z: 3.4, r: 5.2, color: 0xe6b876, power: 0.62, zone: 5, mains: true, solid: false },
+    { x: 44.8, y: 29.4, z: 3.0, r: 3.8, color: 0xa8d8b0, power: 0.42, zone: 5, mains: false, solid: true },
   ];
   return {
     id: "rue", name: "La rue", w, d, solids: b.solids, event: "averse", ceiling: Infinity,
@@ -324,13 +330,26 @@ function metro(b: Builder): Base {
   b.rail(26, 11.7, 26, 21.4, Z).rail(30, 9.6, 30, 19.3, Z).rail(26, 9.6, 30, 9.6, Z).rail(26, 21.4, 30, 21.4, Z);
   b.box("banquette", 27.4, 13.6, 28.6, 17.4, Z, Z + 0.55);
   const z = P + 3.4;
-  const lamps = [
-    lamp(8, 11, z, 9, LAMPS.metro.orange, 1.1), lamp(20, 12.4, z, 8, LAMPS.metro.rose, 1.1), lamp(36, 11, z, 9, LAMPS.metro.violet, 1.1), lamp(48, 11, z, 9, LAMPS.metro.ambre, 1.1),
-    lamp(8, 20, z, 9, LAMPS.metro.violet, 1.1), lamp(20, 20, z, 9, LAMPS.metro.ambre, 1), lamp(36, 23, z, 8, LAMPS.metro.rose, 1.1), lamp(48, 20, z, 9, LAMPS.metro.orange, 1.1),
-    lamp(11, 3, z, 8, LAMPS.metro.ambre, 1.1), lamp(26, 3, z, 9, LAMPS.metro.violet, 1), lamp(43, 3, z, 9, LAMPS.metro.rose, 1.1),
-    lamp(6, 26.8, z, 8, LAMPS.metro.orange, 0.7, false), lamp(22, 26.8, z, 8, LAMPS.metro.blanc, 0.6), lamp(37, 26.8, z, 8, LAMPS.metro.orange, 0.7, false), lamp(48, 26.8, z, 7, LAMPS.metro.blanc, 0.6),
-    lamp(7, 30.6, z, 8, LAMPS.metro.violet, 0.9), lamp(21, 30.8, z, 8, LAMPS.metro.orange, 0.8), lamp(35, 30.6, z, 8, LAMPS.metro.rose, 0.8), lamp(49, 30.6, z, 8, LAMPS.metro.ambre, 1.1, false),
-    lamp(28, 15.5, 7.6, 9, LAMPS.metro.blanc, 0.9), lamp(3, 15.5, 2.4, 6, LAMPS.metro.orange, 0.9, false), lamp(53, 15.5, 2.4, 6, LAMPS.metro.orange, 0.9, false),
+  // Éclairage de secours : des rampes froides espacées, une fosse sombre, un couloir presque noir.
+  const lamps: Lamp[] = [
+    { x: 28.0, y: 2.8, z: 4.4, r: 5.2, color: 0xd8eef8, power: 0.90, zone: 0, mains: true, solid: false },
+    { x: 11.5, y: 4.2, z: 4.4, r: 4.4, color: 0xcfe6f2, power: 0.58, zone: 0, mains: true, solid: false },
+    { x: 43.5, y: 4.2, z: 4.4, r: 4.4, color: 0xcfe6f2, power: 0.58, zone: 0, mains: true, solid: false },
+    { x: 14.0, y: 11.2, z: 4.5, r: 5.0, color: 0xd2eaf5, power: 0.68, zone: 1, mains: true, solid: false },
+    { x: 42.0, y: 11.2, z: 4.5, r: 5.0, color: 0xd2eaf5, power: 0.68, zone: 1, mains: true, solid: false },
+    { x: 3.5, y: 9.0, z: 3.6, r: 3.6, color: 0x9ce8b4, power: 0.36, zone: 1, mains: false, solid: true },
+    { x: 52.6, y: 8.0, z: 3.6, r: 3.6, color: 0x9ce8b4, power: 0.36, zone: 1, mains: false, solid: true },
+    { x: 11.0, y: 20.4, z: 4.5, r: 5.0, color: 0xd2eaf5, power: 0.65, zone: 2, mains: true, solid: false },
+    { x: 33.0, y: 21.5, z: 4.5, r: 4.8, color: 0xd2eaf5, power: 0.62, zone: 2, mains: true, solid: false },
+    { x: 48.5, y: 20.4, z: 4.5, r: 4.8, color: 0xd2eaf5, power: 0.60, zone: 2, mains: true, solid: false },
+    { x: 28.0, y: 15.5, z: 7.6, r: 5.4, color: 0xcce4f2, power: 0.65, zone: 3, mains: true, solid: false },
+    { x: 3.2, y: 15.5, z: 2.6, r: 4.4, color: 0x58c97e, power: 0.45, zone: 3, mains: false, solid: true },
+    { x: 52.8, y: 15.5, z: 2.6, r: 4.4, color: 0xe0584a, power: 0.45, zone: 3, mains: false, solid: true },
+    { x: 12.0, y: 26.8, z: 4.2, r: 4.0, color: 0xe6a256, power: 0.36, zone: 4, mains: true, solid: false },
+    { x: 42.0, y: 26.8, z: 4.2, r: 4.0, color: 0xe6a256, power: 0.36, zone: 4, mains: true, solid: false },
+    { x: 37.0, y: 31.0, z: 4.2, r: 4.8, color: 0xf0be74, power: 0.85, zone: 5, mains: true, solid: false },
+    { x: 8.5, y: 30.8, z: 4.2, r: 4.2, color: 0xe0a058, power: 0.40, zone: 5, mains: true, solid: false },
+    { x: 50.0, y: 30.8, z: 4.0, r: 3.6, color: 0xd88848, power: 0.32, zone: 5, mains: false, solid: true },
   ];
   return {
     id: "metro", name: "Le métro", w, d, solids: b.solids, event: "rame", ceiling: T,
@@ -372,14 +391,12 @@ const way = (x: number, y: number, dir: number, name: string, r = 1.4, z = 0): E
 /** Zones d'éclairage. La première qui contient une lampe la prend ; les étages d'abord. */
 const ZONES: Record<MapId, Zone[]> = {
   rue: [
-    { name: "terrasse", box: [25.5, 13, 34, 23, 3.4, 9] },
-    { name: "bijouterie", box: [3, 13, 12, 23, 0, 3.3], switches: [[11.68, 14.2, W]] },
-    { name: "disquaire", box: [14.5, 13, 23, 23, 0, 3.3], off: true, switches: [[14.82, 14.2, E]] },
-    { name: "bar", box: [25.5, 13, 34, 23, 0, 3.3], switches: [[33.68, 14.2, W]] },
-    { name: "occasion", box: [36, 13, 45, 23, 0, 3.3], off: true, switches: [[36.32, 14.2, E]] },
-    { name: "ruelle", box: [0, 23, 48, 27.7, 0, 9], off: true, switches: [[24.2, 27.48, S]] },
-    { name: "cour", box: [0, 27.7, 48, 34, 0, 9] },
-    { name: "rue", box: [0, 0, 48, 23, 0, 9] },
+    { name: "grande rue", box: [0, 4, 48, 13, 0, 9], switches: [[13.4, 4.02, N]] },
+    { name: "galerie", box: [14, 0, 34, 4, 0, 3.4], switches: [[15.0, 1.82, N]] },
+    { name: "boutiques ouest", box: [3, 13, 24.5, 23, 0, 3.4], switches: [[11.6, 13.32, N]] },
+    { name: "boutiques est", box: [24.5, 13, 48, 23, 0, 9], switches: [[33.6, 13.32, N]] },
+    { name: "ruelle", box: [0, 23, 48, 27.7, 0, 9], switches: [[15.2, 23.02, N]] },
+    { name: "cours", box: [0, 27.7, 48, 34, 0, 9], switches: [[19.1, 27.82, N]] },
   ],
   casino: [
     { name: "salle", box: [12, 8, 34, 28, 0, 6], switches: [[12.16, 14.8, E]] },
@@ -390,13 +407,12 @@ const ZONES: Record<MapId, Zone[]> = {
     { name: "coulisses", box: [0, 28, 46, 40, 0, 3.5], switches: [[21.4, 30.84, S]] },
   ],
   metro: [
-    { name: "guichets", box: [0, 0, 56, 6.1, 0, 9], switches: [[16.4, 5.98, S]] },
-    { name: "quai sud", box: [0, 6.1, 56, 14, 0, 6], switches: [[25, 6.32, N]] },
-    { name: "voie", box: [0, 14, 56, 17, 0, 9] },
-    { name: "quai nord", box: [0, 17, 56, 25.1, 0, 6], off: true, switches: [[26, 24.98, S]] },
-    { name: "couloir de service", box: [0, 25.1, 56, 28.6, 0, 6], off: true, switches: [[24.6, 25.32, N]] },
-    { name: "locaux ouest", box: [0, 28.6, 28, 33, 0, 6], switches: [[9.4, 28.82, N]] },
-    { name: "locaux est", box: [28, 28.6, 56, 33, 0, 6], switches: [[37, 28.82, N]] },
+    { name: "guichets", box: [0, 0, 56, 6.1, 0, 9], switches: [[26.4, 5.98, S]] },
+    { name: "quai sud", box: [0, 6.1, 56, 14, 0, 5], switches: [[26.4, 6.32, N]] },
+    { name: "quai nord", box: [0, 17, 56, 25.1, 0, 5], switches: [[24.0, 24.98, S]] },
+    { name: "voie", box: [0, 9, 56, 22, 0, 9], switches: [[18.0, 6.32, N]] },
+    { name: "couloir de service", box: [0, 25.1, 56, 28.6, 0, 6], switches: [[24.0, 25.32, N]] },
+    { name: "locaux", box: [0, 28.6, 56, 33, 0, 6], switches: [[33.8, 28.48, S]] },
   ],
 };
 
@@ -475,7 +491,6 @@ export function mapDef(id: MapId, small = false): MapDef {
   const along = Math.abs(Math.cos(l.dir)) > 0.5;
   b.solids.push({ x: l.x, y: l.y, hw: along ? 0.3 : 0.6, hd: along ? 0.6 : 0.3, z0: l.z, z1: l.z + 1.1, look: "vitrine" });
   const zones = ZONES[id];
-  for (const lamp of base.lamps) if (lamp.zone < 0) lamp.zone = Math.max(0, zones.findIndex(({ box: [x0, y0, x1, y1, z0, z1] }) => lamp.x >= x0 && lamp.x <= x1 && lamp.y >= y0 && lamp.y <= y1 && lamp.z >= z0 && lamp.z <= z1));
   const switches = zones.flatMap((q, zone) => (q.switches ?? []).map(([x, y, dir, floor]) => ({ x, y, z: floor ?? (id === "metro" ? PLATFORM : 0), dir, zone })));
   return { ...base, ...plan, breaker: PLANS[id].breaker, zones, switches, small };
 }
