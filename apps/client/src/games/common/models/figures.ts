@@ -72,6 +72,8 @@ export class Animator {
   private fade = 0.15;
   private gait = 0;
   private pace = 0;
+  /** Vitesse lissée : un départ brusque ne fait pas sauter la pose. */
+  private eased = 0;
   private top: Clip | null = null;
   private topT = 0;
   private topW = 0;
@@ -193,15 +195,17 @@ export class Animator {
     const c = (k: string) => rig.clips.get(k)!;
     const slow = c(crouch ? "crouch_walk" : "walk");
     const fast = c("run");
+    this.eased += Math.max(-dt * 28, Math.min(dt * 28, speed - this.eased));
+    const v = this.eased;
     const vs = slow.info.speed!;
     const vf = fast.info.speed!;
-    const k = crouch ? 0 : Math.max(0, Math.min(1, (speed - vs) / (vf - vs)));
+    const k = crouch ? 0 : Math.max(0, Math.min(1, (v - vs) / (vf - vs)));
     // Longueur de foulée à cette vitesse : le cycle avance avec le sol, pas avec le temps.
     const stride = vs * slow.info.duration * (1 - k) + vf * fast.info.duration * k;
     this.gait = (this.gait + (Math.max(speed, 0) * dt) / stride) % 1;
     this.t += dt;
     sample(c(crouch ? "crouch" : "idle"), this.t, n, pose);
-    const w = Math.min(1, speed / (vs * 0.55));
+    const w = Math.min(1, v / (vs * 0.55));
     if (w > 0) {
       sample(slow, this.gait * slow.info.duration, n, sa);
       mix(pose, sa, w, null, n);
