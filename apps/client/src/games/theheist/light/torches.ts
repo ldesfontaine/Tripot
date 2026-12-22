@@ -38,20 +38,11 @@ function volumes(solids: readonly Solid[]): THREE.BufferGeometry {
     if (s.ramp) {
       const [a, b] = [s.z0 + 0.01, s.z1];
       box(x0, y0, x1, y1, s.z0, s.ramp === 1 ? [a, b, b, a] : s.ramp === 2 ? [a, a, b, b] : s.ramp === 3 ? [b, a, a, b] : [b, b, a, a]);
-    } else if (s.look === "rail") {
-      // Pour les règles, une balustrade laisse passer la lumière ; à l'image, ses barreaux font une ombre fine.
-      const along = s.hw > s.hd;
-      const n = Math.max(1, Math.round((along ? s.hw : s.hd) * 2 / 0.6));
-      plain(x0, y0, x1, y1, s.z1 - 0.07, s.z1);
-      for (let k = 0; k <= n; k++) {
-        const [px, py] = along ? [x0 + ((x1 - x0) * k) / n, s.y] : [s.x, y0 + ((y1 - y0) * k) / n];
-        plain(px - 0.03, py - 0.03, px + 0.03, py + 0.03, s.z0, s.z1);
-      }
     } else if (s.look === "roulette" || s.look === "tapis") {
       // Une table : un plateau, un pied. La lumière passe dessous.
       plain(x0, y0, x1, y1, s.z1 - 0.16, s.z1);
       plain(s.x - s.hw * 0.3, s.y - s.hd * 0.3, s.x + s.hw * 0.3, s.y + s.hd * 0.3, s.z0, s.z1 - 0.1);
-    } else if (!s.clear) plain(x0, y0, x1, y1, s.z0, s.z1);
+    } else if (!s.clear) plain(x0, y0, x1, y1, s.z0, s.z1); // vitres et balustrades laissent passer, comme pour les règles
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.BufferAttribute(Float32Array.from(pos), 3));

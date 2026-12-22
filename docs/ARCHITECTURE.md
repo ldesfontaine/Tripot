@@ -336,10 +336,8 @@ mémoire vidéo ; les cartes d'ombres des torches, 15,7, 8,8 ou 3,9 Mo selon le 
 | Écran contre règles, 16 384 points au hasard | Écart moyen | Décisions différentes |
 |---|---:|---:|
 | Casino | 0,001 | 0,04 % |
-| Rue | 0,006 | 0,65 à 0,74 % |
+| Rue | 0,001 à 0,002 | 0,08 à 0,16 % |
 | Métro | 0,001 | 0,04 à 0,07 % |
-
-Dans la rue, l'excédent vient des barreaux des balustrades : une ombre fine à l'image, que les règles ignorent.
 
 `pnpm exec tsx scripts/theheist/lumiere.ts --ecart` refait cette mesure ; `--cout`, `--options` et `--lisible` les autres.
 
