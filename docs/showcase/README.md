@@ -110,11 +110,11 @@ Film en meilleure qualité : [`monoflop.webm`](monoflop.webm).
 ## Essayer, mettre à jour
 
 ```sh
-scripts/try-tag.sh v0.7.2       # copie à part, http://127.0.0.1:8790, le lien d'hôte s'affiche
+scripts/try-tag.sh v0.7.3       # copie à part, http://127.0.0.1:8790, le lien d'hôte s'affiche
 ```
 
 ```sh
-git switch main && git merge --ff-only v0.7.2 && pnpm install && pnpm build && pnpm start
+git switch main && git merge --ff-only v0.7.3 && pnpm install && pnpm build && pnpm start
 ```
 
 Une partie de MonoFlop commencée avant la 0.6.0 ne peut pas reprendre (le plateau a changé) : sa salle
