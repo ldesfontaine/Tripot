@@ -7,7 +7,8 @@ const out = process.argv.find((a) => a.startsWith("--out="))?.slice(6) ?? "/tmp/
 mkdirSync(out, { recursive: true });
 const st = await studio();
 try {
-  await Promise.all(process.argv.slice(2).filter((a) => !a.startsWith("--")).map(async (spec, i) => {
+  const list = process.argv.slice(2).filter((a) => !a.startsWith("--"));
+  await Promise.all(list.map(async (spec, i) => {
     const [map, rest = ""] = spec.split(":");
     const o = Object.fromEntries(rest.split(",").filter(Boolean).map((x) => x.split("="))) as Record<string, string>;
     const n = (k: string, d: number) => Number(o[k] ?? d);
