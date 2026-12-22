@@ -525,6 +525,12 @@ export class Brain {
       }
       return (this.memo[n] = c);
     };
+    // Changé en objet, on ne bouge pas tant qu'un vigile proche peut voir ; la voie libre, on repart.
+    if (b.k >= 0) {
+      const eyes = near.some((g) => flat(g.s, b) < 13 && w.space.sees(g.s.x, g.s.y, g.s.z + 1.55, b.x, b.y, b.z + 0.6));
+      return this.press(eyes ? 0 : Key.Alt, b.face);
+    }
+    if (CLASSES[b.cls]!.id === Cls.Ombre && b.cdAlt === 0 && !a.bag && b.st === St.Free && near.some((g) => flat(g.s, b) > 2 && this.faced(w, g.s, g.face, b, 14)) && disguiseFrom(b, this.press(0, b.face), { space: w.space, things: w.things }) >= 0) return this.press(Key.Alt, b.face);
     if (b.st === St.Search) {
       // Le travail fait reste fait : on lâche dès qu'un regard approche, on revient après.
       if (b.loot >= Job.Breaker) return this.press(Key.Use, b.face);
@@ -534,7 +540,8 @@ export class Brain {
     const sides = a.bag ? [this.wayOut(w, b)] : sidesOf(w.def.target);
     // À plusieurs, l'un va couper le courant : le vigile qui le rétablit laisse la cible.
     const mates = w.actors.filter((o) => o.team === Team.Thief && !o.gone).length;
-    const errand = mates > 1 && a.slot === w.actors.find((o) => o.team === Team.Thief && !o.gone && o.body.st !== St.Down)?.slot && !a.bag && !w.cut && w.tick >= w.cutAt && this.patience < 2400;
+    const ready = mates > 1 && !w.cut && w.tick >= w.cutAt;
+    const errand = ready && a.slot === w.actors.find((o) => o.team === Team.Thief && !o.gone && o.body.st !== St.Down)?.slot && !a.bag && this.patience < 2400;
     if (errand) this.patience += 4;
     const goal = errand ? before(w.def.breaker) : sides.reduce((p, q) => (flat(b, q) + (bare(q) ? 12 : 0) < flat(b, p) + (bare(p) ? 12 : 0) ? q : p));
     const hide = (): Input | null => {
@@ -546,6 +553,18 @@ export class Brain {
       }
       return this.head(w, a, this.flee, near.some((g) => this.faced(w, g.s, g.face, b)) ? 0 : Key.Walk, danger);
     };
+    // La coupure faite, un vigile va venir la rétablir : on file loin du tableau.
+    if (w.cut && !a.bag && flat(b, w.def.breaker) < 9) {
+      if (!this.flee || flat(this.flee, w.def.breaker) < 9) (this.flee = this.refuge(w, b, w.def.breaker)), this.walker.reset();
+      const i = this.head(w, a, this.flee, 0, danger);
+      if (i) return i;
+    }
+    // Le complice est au tableau : on attend le noir, à couvert, pas trop loin.
+    if (ready && !errand && !a.bag && this.waited < 1500 && flat(b, goal) < 11) {
+      this.waited++;
+      const i = hide();
+      if (i) return i;
+    }
     // Un vigile regarde par ici : on s'écarte, ou on attend à couvert.
     if (near.some((g) => this.faced(w, g.s, g.face, b))) {
       const i = hide();

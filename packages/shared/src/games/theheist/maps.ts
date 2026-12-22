@@ -206,6 +206,11 @@ function rue(b: Builder): Base {
   const screen = (x0: number, y0: number, x1: number, y1: number): void => void b.box("palissade", x0, y0, x1, y1, 0, 2.1);
   const low = (x0: number, y0: number, x1: number, y1: number): void => void b.box("bac", x0, y0, x1, y1, 0, 1);
   screen(6.2, 8.6, 6.36, 11.4);
+  // La rue ne s'enfile plus du regard d'un bout à l'autre.
+  screen(16, 8.4, 16.16, 11.6);
+  screen(12.4, 4.2, 12.56, 6);
+  screen(8.3, 23.05, 8.46, 24.6);
+  screen(14.6, 25.9, 14.76, 27.5);
   screen(18, 8.6, 20, 8.76);
   screen(24.2, 4.6, 24.36, 7.2);
   screen(30.8, 5, 30.96, 7.6);
@@ -242,7 +247,7 @@ function rue(b: Builder): Base {
   // Le soir : des îlots chauds sous les lampadaires et les vitrines, du noir entre eux.
   const lamps: Lamp[] = [
     { x: 13.4, y: 6.4, z: 3.4, r: 5.2, color: 0xffcf82, power: 0.95, zone: 0, mains: true, solid: false },
-    { x: 21.0, y: 10.6, z: 3.4, r: 5.2, color: 0xffcf82, power: 0.95, zone: 0, mains: true, solid: false },
+    { x: 21.0, y: 10.6, z: 3.4, r: 4.2, color: 0xffcf82, power: 0.62, zone: 0, mains: true, solid: false },
     { x: 27.4, y: 6.0, z: 3.4, r: 5.2, color: 0xffcf82, power: 0.95, zone: 0, mains: true, solid: false },
     { x: 34.6, y: 6.4, z: 3.4, r: 5.2, color: 0xffcf82, power: 0.95, zone: 0, mains: true, solid: false },
     { x: 10.3, y: 8.5, z: 2.9, r: 4.0, color: 0xffe2a8, power: 0.65, zone: 0, mains: true, solid: true },
@@ -252,16 +257,16 @@ function rue(b: Builder): Base {
     { x: 31.4, y: 2.8, z: 2.9, r: 3.4, color: 0xa8d8b0, power: 0.38, zone: 1, mains: false, solid: true },
     { x: 6.2, y: 12.4, z: 2.9, r: 4.4, color: 0xffe4b0, power: 0.85, zone: 2, mains: true, solid: false },
     { x: 7.5, y: 19.2, z: 2.9, r: 5.2, color: 0xffe8bc, power: 0.95, zone: 2, mains: true, solid: false },
-    { x: 19.8, y: 12.4, z: 2.9, r: 4.4, color: 0xffcf86, power: 0.80, zone: 2, mains: true, solid: false },
+    { x: 19.8, y: 12.4, z: 2.9, r: 3.2, color: 0xffcf86, power: 0.45, zone: 2, mains: true, solid: false },
     { x: 18.8, y: 18.2, z: 2.9, r: 4.8, color: 0xffd596, power: 0.72, zone: 2, mains: true, solid: false },
     { x: 28.8, y: 12.4, z: 2.9, r: 4.4, color: 0xffc878, power: 0.82, zone: 3, mains: true, solid: false },
     { x: 29.8, y: 18.2, z: 2.9, r: 4.8, color: 0xffcf84, power: 0.78, zone: 3, mains: true, solid: false },
     { x: 40.5, y: 18.2, z: 2.9, r: 4.8, color: 0xffdc9c, power: 0.72, zone: 3, mains: true, solid: false },
     { x: 29.2, y: 17.5, z: 5.2, r: 5.0, color: 0xffcf86, power: 0.65, zone: 3, mains: true, solid: false },
     { x: 4.2, y: 25.2, z: 3.1, r: 4.6, color: 0xf0be78, power: 0.58, zone: 4, mains: true, solid: false },
-    { x: 18.7, y: 25.2, z: 3.1, r: 4.6, color: 0xf0be78, power: 0.58, zone: 4, mains: true, solid: false },
+    { x: 18.7, y: 25.2, z: 3.1, r: 3.8, color: 0xf0be78, power: 0.42, zone: 4, mains: true, solid: false },
     { x: 38.5, y: 25.2, z: 3.1, r: 4.6, color: 0xf0be78, power: 0.55, zone: 4, mains: true, solid: false },
-    { x: 10.5, y: 30.2, z: 3.4, r: 5.2, color: 0xe6b876, power: 0.62, zone: 5, mains: true, solid: false },
+    { x: 10.5, y: 30.2, z: 3.4, r: 4.4, color: 0xe6b876, power: 0.45, zone: 5, mains: true, solid: false },
     { x: 20.6, y: 32.0, z: 2.8, r: 3.4, color: 0xa8d8b0, power: 0.38, zone: 5, mains: false, solid: true },
     { x: 33.0, y: 30.2, z: 3.4, r: 5.2, color: 0xe6b876, power: 0.62, zone: 5, mains: true, solid: false },
     { x: 44.8, y: 29.4, z: 3.0, r: 3.8, color: 0xa8d8b0, power: 0.42, zone: 5, mains: false, solid: true },
@@ -570,7 +575,7 @@ const PLANS: Record<MapId, { petite: Plan; grande: Plan; breaker: Spot }> = {
     grande: {
       target: { ...at(7.4, 20.2, S), two: true },
       exits: [way(44.8, 29, S, "au fourgon", 1.8), way(31.4, 2.8, N, "sous la galerie")],
-      thieves: [at(41.75, 26.25, W), at(46, 26.6, W), at(44.6, 9, W), at(32.25, 26.75, W)],
+      thieves: [at(41.75, 26.25, W), at(46, 26.6, W), at(44.6, 9, W), at(46, 14.5, S)],
       guards: [at(7.6, 15.2, N), at(3, 9, E), at(5, 25.4, E)],
       patrols: [[[13.2, 12.2], [35, 12.2], [34.9, 25.6], [13.2, 25.6]], [[9, 28.8], [21, 30.6], [26, 30.4], [40.6, 28.8]]],
     },
