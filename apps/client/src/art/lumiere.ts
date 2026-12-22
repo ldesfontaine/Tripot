@@ -105,6 +105,8 @@ export async function lightStudio(el: HTMLElement): Promise<void> {
       for (const n of ["voleur", "vigile"]) for (const [name, geo] of (await loadModel(`theheist/${n}`)).parts) figs.add(name, geo, mat);
       light.bodies(figs);
       scene.add(figs.group);
+      // Les matières travaillées élargissent la carte des torches pour leur couronne : même mesure, même carte.
+      if (location.search.includes("large")) light.surface = {};
       low = quality === "basse";
       post?.dispose();
       post = low ? null : new PostFx(renderer);

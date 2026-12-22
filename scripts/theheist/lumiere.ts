@@ -27,7 +27,7 @@ try {
     await page.addInitScript(() => void ((globalThis as any).__name ??= (f: unknown) => f));
     page.on("pageerror", (e) => console.error("page :", e.message));
     page.on("console", (m) => m.type() === "error" && console.error("page :", m.text().slice(0, 1500)));
-    await page.goto(`${vite.resolvedUrls!.local[0]!}lumiere.html`);
+    await page.goto(`${vite.resolvedUrls!.local[0]!}lumiere.html${process.argv.includes("--large") ? "?large" : ""}`);
     await page.waitForFunction(() => (window as any).__ready, null, { timeout: 90_000 });
     const ready = await page.evaluate(([i, s, c, n, m]) => (window as any).__lumiere.open(i, s, c, n, m), [id, arg("zone", "petite") === "petite", q, JSON.parse(arg("nuit", "{}")), { ...(arg("relief", "") ? { relief: arg("relief", "") } : {}), ...(arg("brillance", "") ? { gloss: arg("brillance", "") } : {}) }] as const);
     console.log(`${id} ${q} : prêt en ${ready.toFixed(0)} ms`);

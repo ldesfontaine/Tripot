@@ -27,7 +27,7 @@ export const HUSH: Partial<Record<MapId, Hush>> = {
   casino: {
     sky: [0x9297a8, 0.31], ground: [0x8a6a62, 0.27],
     fill: { color: 0xa2a9c2, power: 0.4, from: [0.75, -0.5, 0.35] },
-    moon: { color: 0xb6c4e2, power: 0.92, from: [0.44, -0.4, 0.8] },
+    moon: { color: 0xb6c4e2, power: 0.85, from: [0.44, -0.4, 0.8] },
     pane: { at: [23, 18.31, 6.75], hw: 10.3, hd: 6.7, cols: 6, rows: 4 },
     lamp: { color: 0xff9c4a, power: 0.95, reach: 3.4, cut: 0.75 },
     spots: [

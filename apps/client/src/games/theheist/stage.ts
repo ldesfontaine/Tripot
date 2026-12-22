@@ -5,6 +5,7 @@ import { FAST, qualityPref } from "../common/prefs.js";
 import { Pace, firstLevel, pixelRatio } from "../common/three/pace.js";
 import { Surface, type Room } from "../common/matter/surface.js";
 import { PostFx } from "../common/three/postfx.js";
+import { Moonbeams } from "./light/beams.js";
 import { Grounds } from "./light/grounds.js";
 import { HUSH, Nightfall } from "./light/night.js";
 import { fineMatter } from "./matters.js";
@@ -95,6 +96,7 @@ export class Stage {
   private surface: Surface | null = null;
   private grounds: Grounds | null = null;
   private nightfall: Nightfall | null = null;
+  private beams: Moonbeams | null = null;
   /** La sonde attend que le lieu soit meublé. */
   private probeAt = 0;
   private probeWarm = false;
@@ -180,13 +182,17 @@ export class Stage {
     this.grounds = null;
     this.nightfall?.dispose();
     this.nightfall = null;
+    if (this.beams) this.scene.remove(this.beams.mesh), this.beams.dispose();
+    this.beams = null;
     if (ROOMS[def.id] && fineMatter.get() && !FAST) {
       this.surface ??= new Surface(this.renderer);
       this.loadSheets();
       this.nightfall = new Nightfall(def, HUSH[def.id]!);
       light.surface = { ...this.surface.uniforms, ...this.nightfall.uniforms };
       this.grounds = new Grounds(def, fieldOf(def), { ...light.uniforms, ...this.nightfall.uniforms }, light.level);
-      this.scene.add(this.grounds.mesh);
+      this.beams = new Moonbeams({ ...light.uniforms, ...this.nightfall.uniforms }, 0.022);
+      this.beams.detail(LEVELS[this.quality]!.name);
+      this.scene.add(this.grounds.mesh, this.beams.mesh);
       this.probeAt = 3;
     }
     this.objects = new Objects(light);
@@ -263,7 +269,7 @@ export class Stage {
     if (!room || !this.surface || !this.place) return;
     const { light } = this.place;
     const { box: b, at } = room;
-    const hidden = [this.objects?.group, this.people?.group, this.grounds?.mesh, this.spots.mesh, this.mark, this.fx.group, light.air.group].filter((o): o is THREE.Mesh => !!o && o.visible);
+    const hidden = [this.objects?.group, this.people?.group, this.grounds?.mesh, this.beams?.mesh, this.spots.mesh, this.mark, this.fx.group, light.air.group].filter((o): o is THREE.Mesh => !!o && o.visible);
     for (const o of hidden) o.visible = false;
     const roofs = this.place.roofs.visible;
     this.place.roofs.visible = true;
@@ -359,6 +365,7 @@ export class Stage {
       this.post = null;
     }
     this.place?.light.detail(l.name);
+    this.beams?.detail(l.name);
     if (this.place?.light.surface) this.loadSheets();
     this.fx.sparse = level === LOWEST;
     this.people?.setLow(level === LOWEST);
@@ -520,6 +527,7 @@ export class Stage {
     }
     place.light.frame(this.renderer, this.camera, s.light, { x: me.x, y: me.y, z: me.z, night: CLASSES[me.cls]?.night ?? 0 }, sec);
     this.nightfall?.frame(s.cut, sec);
+    this.beams?.frame(this.camera);
     this.render();
     // Les lieux des manches suivantes, un peu à chaque image : changer de map ne fige rien.
     if (!FAST && s.phase < Phase.Over) MAP_IDS.every((id) => bakeSome(id, 1.5, s.map.small));
@@ -810,6 +818,7 @@ export class Stage {
     this.dressing?.dispose();
     this.grounds?.dispose();
     this.nightfall?.dispose();
+    this.beams?.dispose();
     this.surface?.dispose();
     this.doors.dispose();
     this.scene.traverse((o) => o instanceof THREE.Mesh && o.geometry.dispose());
