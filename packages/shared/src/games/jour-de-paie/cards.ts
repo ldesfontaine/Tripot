@@ -67,7 +67,7 @@ export function luckRule(f: LuckEffect): string {
   if (f.donner_aux_autres) out.push(`donnez ${f.donner_aux_autres} à chaque autre joueur`);
   if (f.prendre_aux_autres) out.push(`recevez ${f.prendre_aux_autres} de chaque autre joueur`);
   if (f.passer_tour) out.push(f.passer_tour > 1 ? `passez ${f.passer_tour} tours` : "passez votre prochain tour");
-  if (f.reculer) out.push(`reculez de ${cases(f.reculer)}`);
+  if (f.reculer) out.push(`reculez de ${cases(f.reculer)} sans jouer la case d'arrivée`);
   if (f.avancer) out.push(`avancez de ${cases(f.avancer)}`);
   if (f.annuler_facture) out.push("votre plus grosse facture en attente est annulée (à défaut, la prochaine)");
   if (f.pret_banque) out.push(`la banque vous prête ${f.pret_banque} à taux zéro, à déduire du score final`);

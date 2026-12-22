@@ -3,7 +3,7 @@ import { defaultSettings } from "../../games.js";
 import { seeded } from "../test-utils.js";
 import { DAYS } from "./board.js";
 import { BONUS, DEALS, MAIL, MALUS, MINI_GAMES, SPECIALS, luckRule, mailRule } from "./cards.js";
-import { applyMove, autoMove, dealAction, createGame, forfeit, keptValue, nextSaleDay, score, toView, upgradeState, waitingFor, type Ctx, type JState } from "./engine.js";
+import { applyMove, autoMove, autoPlay, dealAction, createGame, forfeit, keptValue, nextSaleDay, score, toView, upgradeState, waitingFor, type Ctx, type JState } from "./engine.js";
 import type { JourDePaieMove } from "./moves.js";
 
 const PLAYERS = ["a", "b", "c"].map((id, k) => ({ id, name: id.toUpperCase(), color: k }));
@@ -34,6 +34,7 @@ function fail(s: JState, pid: string, m: JourDePaieMove, c: Ctx = ctx()): string
 }
 const P = (s: JState, id: string) => s.players.find((p) => p.id === id)!;
 const topOf = <T extends { titre: string }>(cards: T[], titre: string) => cards.findIndex((c) => c.titre === titre);
+const give = (s: JState, id: string, titre: string, extra = {}) => P(s, id).deals.push({ card: topOf(DEALS, titre), boughtTurn: 0, ...extra });
 const at = (s: JState, id: string, pos: number) => (P(s, id).pos = pos);
 
 describe("pack de cartes et calendrier", () => {
@@ -77,7 +78,7 @@ describe("tour et déplacement", () => {
     const a = P(s, "a");
     expect(a.pos).toBe(0);
     expect(a.month).toBe(2);
-    expect(a.cash).toBe(3000 + 3500 - (900 - 40) - 100);
+    expect(a.cash).toBe(3000 + 3500 - (300 - 40) - 100);
     expect(a.bills).toEqual([]);
   });
 
@@ -151,8 +152,78 @@ describe("fin de partie", () => {
   it("le score affiché en cours de partie compte affaires, prêts et factures en attente", () => {
     const s = game();
     Object.assign(P(s, "a"), { loan: 200, bills: [topOf(MAIL, "Loyer du mois")], deals: [{ card: topOf(DEALS, "Collection de timbres"), boughtTurn: 0 }] });
-    expect(score(P(s, "a"))).toBe(3000 - 200 - 900 + 10);
+    expect(score(P(s, "a"))).toBe(3000 - 200 - 300 + 10);
     expect([0, 6, 15, 24].map(nextSaleDay)).toEqual([6, 13, 24, null]);
+  });
+});
+
+describe("corrections de la 0.6.1", () => {
+  it("un joueur qui vient de finir ne tire plus rien, même s'il lui restait une lettre", () => {
+    let s = game({ months: 1 }, 2);
+    at(s, "a", 26);
+    s.decks.courrier = [topOf(MAIL, "Covoiturage réussi"), topOf(MAIL, "Facture de plombier")];
+    s = play(s, "a", { k: "roll" }, ctx(3)); // le 29 : deux lettres, la première mène à la paie
+    expect(P(s, "a")).toMatchObject({ finished: true, bills: [], cash: 3000 - 10 + 3500 });
+    expect(s.queue).toEqual([]);
+    expect(s.stage.k).toBe("done");
+  });
+
+  it("le prêt à taux zéro se rembourse, après le prêt à intérêts", () => {
+    let s = game();
+    Object.assign(P(s, "a"), { loan: 500, freeLoan: 1000, cash: 2000 });
+    const before = score(P(s, "a"));
+    s = play(s, "a", { k: "repay", amount: 700 });
+    expect(P(s, "a")).toMatchObject({ loan: 0, freeLoan: 800, cash: 1300 });
+    s = play(s, "a", { k: "repay", amount: 5000 });
+    expect(P(s, "a")).toMatchObject({ loan: 0, freeLoan: 0, cash: 500 });
+    expect(score(P(s, "a"))).toBe(before);
+    expect(fail(s, "a", { k: "repay", amount: 100 })).toMatch(/Aucun prêt/);
+  });
+
+  it("emprunt volontaire : 1000 en tout, pendant son tour comme à la banque", () => {
+    let s = play(game(), "a", { k: "borrow", amount: 500 });
+    expect(fail(s, "a", { k: "borrow", amount: 1000 })).toMatch(/plus que 500/);
+    at(s, "a", 25);
+    s = play(s, "a", { k: "roll" }, ctx(3));
+    expect(s.stage.k === "choice" && s.stage.options.map((o) => o.id)).toEqual(["rien", "e500", "rembourser"]);
+    s = play(s, "a", { k: "choose", option: "e500" });
+    expect(fail(s, "a", { k: "borrow", amount: 100 })).toMatch(/maximum/);
+  });
+
+  it("on vend une affaire en passant devant une case de vente, puis la case d'arrivée se joue", () => {
+    let s = game();
+    give(s, "a", "Machine à pain");
+    give(s, "a", "Lampe lava des années 70");
+    at(s, "a", 14);
+    s = play(s, "a", { k: "roll" }, ctx(2)); // passe le 15, arrive au 16 (courrier)
+    expect(s.stage.k === "choice" && s.stage.title).toBe("En passant : Vide-grenier");
+    s = play(s, "a", { k: "choose", option: "0" });
+    // Au prix du 15 (90, pas 45), une seule vente, puis les deux lettres du 16.
+    expect(P(s, "a")).toMatchObject({ pos: 16, cash: 3000 + 90 + 50 + 50 });
+    expect(P(s, "a").deals).toHaveLength(1);
+    expect(s.stage.k).toBe("done");
+  });
+
+  it("sans rien à vendre, on passe sans être arrêté", () => {
+    let s = game();
+    at(s, "a", 14);
+    s = play(s, "a", { k: "roll" }, ctx(2));
+    expect(s.stage.k).toBe("done");
+  });
+
+  it("le tour automatique s'annonce une fois, dans les événements et le journal", () => {
+    const r = autoPlay(game(), "a", ctx(3))!;
+    expect(r.events[0]).toEqual({ e: "auto", p: "a" });
+    expect(r.state.log.filter((e) => e.e === "auto")).toHaveLength(1);
+    expect(autoPlay(r.state, "a", ctx())!.events.some((e) => e.e === "auto")).toBe(false);
+  });
+
+  it("aux petites annonces, la remise dit son nom et le prix d'origine", () => {
+    let s = game();
+    s.decks.affaires = [topOf(DEALS, "Guitare de collection")];
+    at(s, "a", 2);
+    s = play(s, "a", { k: "roll" }, ctx(4));
+    expect(s.stage).toMatchObject({ title: "Petites annonces : Guitare de collection", text: expect.stringContaining("225 au lieu de 250") });
   });
 });
 
@@ -225,7 +296,6 @@ describe("affaires", () => {
 });
 
 describe("chaque carte a un vrai effet", () => {
-  const give = (s: JState, id: string, titre: string, extra = {}) => P(s, id).deals.push({ card: topOf(DEALS, titre), boughtTurn: 0, ...extra });
   const mail = (titre: string, c?: Ctx) => {
     const s = game();
     s.decks.courrier = [topOf(MAIL, titre)];
@@ -349,8 +419,8 @@ describe("chaque carte a un vrai effet", () => {
     let s = game();
     give(s, "a", "Canapé en cuir");
     give(s, "b", "Casque de réalité virtuelle");
-    at(s, "a", 5);
-    s = play(s, "a", { k: "roll" }, ctx(2));
+    at(s, "a", 6);
+    s = play(s, "a", { k: "roll" }, ctx(1));
     expect(P(s, "a").skip).toBe(0);
     expect(cash(s)).toEqual([3010, 3020, 3000]);
   });
@@ -427,13 +497,27 @@ describe("cases spéciales", () => {
     expect(P(t, "a").cash).toBe(2980);
   });
 
-  it("pari sportif : on choisit son équipe, on gagne 100 si on la bat aux dés", () => {
-    let s = game();
-    at(s, "a", 6);
-    s = play(s, "a", { k: "roll" }, ctx(3));
-    expect(s.stage.k === "choice" && s.stage.options.map((o) => o.id)).toEqual(["b", "c"]);
-    s = play(s, "a", { k: "choose", option: "b" }, ctx(6, 2));
-    expect(P(s, "a").cash).toBe(3050);
+  it("pari sportif : on peut passer, ou miser 50, 100 ou 200 ; l'égalité rend la mise", () => {
+    const start = () => {
+      const s = game();
+      at(s, "a", 6);
+      return play(s, "a", { k: "roll" }, ctx(3));
+    };
+    const s = start();
+    expect(s.stage.k === "choice" && s.stage.options.map((o) => o.id)).toEqual(["non", "50", "100", "200"]);
+    expect(P(play(s, "a", { k: "choose", option: "non" }), "a").cash).toBe(3000);
+    expect(autoMove(s, "a", ctx())).toEqual({ k: "choose", option: "non" });
+    const bet = play(s, "a", { k: "choose", option: "200" });
+    expect(bet.stage.k === "choice" && bet.stage.options.map((o) => o.id)).toEqual(["b", "c"]);
+    const end = (mine: number, his: number) => play(bet, "a", { k: "choose", option: "b" }, ctx(mine, his));
+    expect([P(end(6, 2), "a").cash, P(end(3, 3), "a").cash, P(end(2, 6), "a").cash]).toEqual([3200, 3000, 2800]);
+    expect(end(2, 6).log.find((e) => e.e === "dice" && e.result)).toMatchObject({ result: "A 2, B 6 : perdu" });
+    // On ne mise pas ce qu'on n'a pas.
+    const poor = game();
+    at(poor, "a", 6);
+    P(poor, "a").cash = 60;
+    const st = play(poor, "a", { k: "roll" }, ctx(3)).stage;
+    expect(st.k === "choice" && st.options.map((o) => o.id)).toEqual(["non", "50"]);
   });
 
   it("contrôle fiscal : 5 % de la cagnotte, arrondi à la dizaine supérieure", () => {
@@ -490,6 +574,8 @@ describe("cases spéciales", () => {
     s = play(s, "a", { k: "roll" }, ctx(2, 1));
     expect(P(s, "a").pos).toBe(21);
     expect(P(s, "a").cash).toBe(3100);
+    // Le bonus se joue avant la blague.
+    expect(s.log.findIndex((e) => e.e === "card")).toBeLessThan(s.log.findIndex((e) => e.e === "dice" && e.why.startsWith("blague")));
   });
 });
 
@@ -629,6 +715,7 @@ describe("absents, abandon et parties complètes", () => {
     at(t, "a", 6);
     t = play(t, "a", { k: "roll" }, ctx(3));
     t = forfeit(t, "b", ctx())!.state;
+    t = play(t, "a", { k: "choose", option: "50" });
     expect(t.stage.k === "choice" && t.stage.options.map((o) => o.id)).toEqual(["c"]);
     // Le joueur courant part en plein choix : la main passe, rien ne reste en file.
     let u = game();

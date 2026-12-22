@@ -15,8 +15,9 @@ export function describeEvent(e: JEvent, s: { players: JPlayer[] }): string {
     case "turn":
       return `À ${n(e.p)}`;
     case "dice":
-      return `${n(e.p)}, ${e.why} : ${e.d.join(" + ")}`;
+      return e.why === "déplacement" ? `${n(e.p)} fait ${e.d[0]}` : `${n(e.p)}, ${e.why} : ${e.result ?? e.d.join(" et ")}`;
     case "move":
+      if (e.to > 0 && e.to < e.from) return `${n(e.p)} recule au ${e.to} (${DAYS[e.to]!.name}), sans jouer la case`;
       return `${n(e.p)} arrive ${e.to ? `au ${e.to} (${DAYS[e.to]!.name})` : "au début du mois"}`;
     case "pay":
       return `${n(e.from)} → ${to(e.to, e.pot)} : ${money(e.amount)} (${e.why})`;
@@ -38,7 +39,9 @@ export function describeEvent(e: JEvent, s: { players: JPlayer[] }): string {
     case "payday":
       return `Jour de paie de ${n(e.p)} (mois ${e.month}) : salaire ${money(e.salary)}, factures ${money(e.bills)}, intérêts ${money(e.interest)}`;
     case "lastcall":
-      return `${n(e.p)} a fini : plus que ${e.turns} tours pour les autres`;
+      return `${n(e.p)} a fini. Plus que ${e.turns} tours pour les autres, puis chacun touche sa dernière paie`;
+    case "auto":
+      return `Tour de ${n(e.p)} joué automatiquement`;
     case "skip":
       return `${n(e.p)} passe son tour`;
     case "vote":

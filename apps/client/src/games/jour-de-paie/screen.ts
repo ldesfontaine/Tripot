@@ -1,4 +1,4 @@
-import { DAYS, DEALS, JourDePaie, MAIL, type JEvent, type JourDePaieMove, type JPlayer, type JView } from "@tripot/shared";
+import { DAYS, DEALS, GAME_TITLES, JourDePaie, MAIL, type JEvent, type JourDePaieMove, type JPlayer, type JView } from "@tripot/shared";
 import { sfx } from "../../sound.js";
 import { h } from "../../ui/dom.js";
 import { BoardScreen, type Tag } from "../common/board-screen.js";
@@ -7,7 +7,7 @@ import type { Calendar3D } from "./calendar3d.js";
 
 /* Écran de Jour de paie : dé, choix, votes et duels dans le panneau ; le calendrier fait le reste. */
 
-const { money, nameOf, describeEvent, DECK_NAMES, dealAction, keptValue, nextSaleDay, resalePrice, score } = JourDePaie;
+const { money, nameOf, describeEvent, DECK_NAMES, credit, dealAction, debt, keptValue, nextSaleDay, resalePrice, score } = JourDePaie;
 const TONE: Record<JourDePaie.Deck, string> = { courrier: "blue", affaires: "amber", malus: "rose", bonus: "blue" };
 /** Options qui reviennent à ne rien faire. */
 const PASS = new Set(["rien", "non", "refuser"]);
@@ -38,7 +38,7 @@ export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove,
         return;
       case "dice":
         if (ev.why === "déplacement") return b.showDie(ev.d[0]!);
-        return this.showCard({ over: `${n(ev.p)}, ${ev.why}`, title: ev.d.join(" et "), tone: "mauve", ms: 1700 });
+        return this.showCard({ over: `${n(ev.p)}, ${ev.why}`, title: ev.d.join(" et "), rule: ev.result, tone: "mauve", ms: 2400 });
       case "move":
         return b.moveToken(ev.p, ev.from, ev.to);
       case "pay":
@@ -74,12 +74,15 @@ export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove,
       case "month":
         return this.showCard({ over: "Tout le monde a tourné la page", title: `Mois ${ev.month}`, rule: ev.first ? `${n(ev.first)} a le plus de dettes et joue en premier.` : undefined, tone: "mauve", ms: 2600 });
       case "lastcall":
-        return this.showCard({ over: `${n(ev.p)} a fini`, title: `Plus que ${ev.turns} tours`, text: "Ensuite, la fin du mois tombe pour les retardataires.", ms: 3200 });
+        return this.showCard({ over: `${n(ev.p)} a fini`, title: `Plus que ${ev.turns} tours`, text: "Ensuite, chacun touche sa dernière paie, factures et intérêts déduits.", ms: 4200 });
       case "vote":
         sfx.turn();
         return this.showCard({ over: ev.title, title: `${n(ev.winner)} l'emporte`, text: Object.entries(ev.tally).map(([id, k]) => `${n(id)} ${k}`).join(", "), tone: "mauve", ms: 2600 });
       case "rps":
         return this.showCard({ over: "Pierre-feuille-facture", title: ev.winner ? `${n(ev.winner)} gagne` : "Égalité", text: `${n(ev.a)} joue ${ev.pa}, ${n(ev.b)} joue ${ev.pb}.`, tone: "mauve", ms: 2400 });
+      case "auto":
+        this.deps.toast(describeEvent(ev, next));
+        return;
       case "skip":
         this.deps.toast(`${n(ev.p)} passe son tour.`);
         return;
@@ -148,8 +151,8 @@ export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove,
       const label = dealAction(v, me, k);
       if (label) box.append(this.button(label, { k: "use", deal: k }));
     });
-    const bank = h("div", { class: "bank" }, this.button("Emprunter 500", { k: "borrow", amount: 500 }));
-    const back = Math.min(me.loan, me.cash);
+    const bank = h("div", { class: "bank" }, credit(me) >= 500 ? this.button("Emprunter 500", { k: "borrow", amount: 500 }) : null);
+    const back = Math.min(debt(me), me.cash);
     if (back > 0) bank.append(this.button(`Rembourser ${back}`, { k: "repay", amount: back }));
     box.append(bank);
   }
@@ -165,6 +168,7 @@ export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove,
       p.loan ? `prêt ${money(p.loan)}` : "",
       p.freeLoan ? `prêt sans intérêt ${money(p.freeLoan)}` : "",
       p.shields ? "matelas contre un malus" : "",
+      p.billCancels ? "prochaine facture annulée" : "",
       p.coupons ? `${p.coupons} coupon${p.coupons > 1 ? "s" : ""}` : "",
       p.pans ? "poêle dorée" : "",
     ].filter(Boolean);
@@ -184,7 +188,7 @@ export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove,
               { class: "ledger" },
               notes.length ? h("p", {}, `${notes.join(", ")}.`) : null,
               deals.length ? h("ul", {}, ...deals) : null,
-              deals.length && p.id === this.me ? h("p", { class: "muted" }, sale ? `Prochaine vente possible le ${sale}.` : "Plus de vente avant le mois prochain.") : null,
+              deals.length && p.id === this.me ? h("p", { class: "muted" }, sale ? `Prochaine vente le ${sale}, même en passant.` : "Plus de vente avant le mois prochain.") : null,
             )
           : null,
       ],
@@ -206,16 +210,17 @@ export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove,
   protected rules(v: JView): { title: string; items: [string, string][] } {
     const S = v.settings;
     return {
-      title: "Jour de paie",
+      title: GAME_TITLES["jour-de-paie"],
       items: [
         ["Gagner", `Avoir le meilleur score après ${S.months} mois : argent, plus la moitié de la valeur des affaires gardées, moins les prêts.`],
         ["Ton tour", "Un dé, tu avances d'autant de jours, tu joues la case. On s'arrête toujours au 31."],
         ["La paie", `Le 31 : ${money(S.payday)}, moins tes factures en attente et ${S.loanRate} % d'intérêts sur ton prêt. Puis retour au début du mois.`],
         ["Courrier", "Les factures attendent la paie. Amendes, cadeaux et demandes d'argent tombent tout de suite."],
-        ["Affaires", "Achète bas, revends aux petites annonces (le 6, le 13, le 24) ou au vide-grenier (le 15). Certaines se jouent au dé ou rapportent en attendant."],
-        ["Banque", "Emprunte et rembourse pendant ton tour. S'il te manque de quoi payer, elle prête d'office par 100."],
-        ["Fin de partie", S.lastTurns ? `Quand un joueur a fini, les autres ont encore ${S.lastTurns} tours. Ensuite leur fin de mois tombe d'un coup.` : "Chacun finit ses mois à son rythme."],
+        ["Affaires", "Achète bas, revends aux petites annonces (le 6, le 13, le 24) ou au vide-grenier (le 15), en t'arrêtant ou en passant. Certaines se jouent au dé ou rapportent en attendant."],
+        ["Banque", `Pendant ton tour, emprunte jusqu'à ${JourDePaie.MAX_LOAN} en tout et rembourse quand tu veux. S'il te manque de quoi payer, elle prête d'office par 100.`],
+        ["Fin de partie", S.lastTurns ? `Quand un joueur a fini, les autres ont encore ${S.lastTurns} tours. Ensuite chacun touche sa dernière paie, factures et intérêts déduits.` : "Chacun finit ses mois à son rythme."],
         ["À la table", "Votes, duels et pierre-feuille-ciseaux se jouent dans le panneau. Racontez vos histoires dans le chat."],
+        ["Reculer", "Une carte qui te fait reculer ne fait pas jouer la case d'arrivée."],
         ["Nouveau mois", "Quand tout le monde a tourné la page, le plus endetté joue en premier."],
       ],
     };

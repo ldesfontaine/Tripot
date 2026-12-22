@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { GAME_TITLES } from "@tripot/shared";
 import { lerp, smoothstep } from "../../common/three/ease.js";
 import { assemble, ball, box, paint, rod, slab, superellipse, tube, turned } from "../../common/three/shapes.js";
 import { canvasTexture, fbm, makeCanvas, pixelTexture, rippleNormal, woodTextures } from "../../common/three/textures.js";
@@ -136,7 +137,7 @@ function tray(): THREE.Group {
   k.textAlign = "center";
   k.textBaseline = "middle";
   k.font = "800 74px 'Bricolage Grotesque Variable', sans-serif";
-  k.fillText("MonoFlop, le Tour du Caillou", 512, 68);
+  k.fillText(`${GAME_TITLES.monoflop}, le Tour du Caillou`, 512, 68, 990);
   const plaque = new THREE.Mesh(box(3.2, 0.04, 0.3, 0.015), [brass, brass, new THREE.MeshStandardMaterial({ map: canvasTexture(c), metalness: 0.35, roughness: 0.42 }), brass, brass, brass]);
   plaque.position.set(0, 0.265, WATER.b + RIM * 0.5);
   for (const m of [rim, inlay, floor, plaque]) {

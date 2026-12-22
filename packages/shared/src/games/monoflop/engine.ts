@@ -1,3 +1,4 @@
+import { announceAuto, type AutoEvent } from "../auto.js";
 import type { GameCtx, GamePlayer } from "../types.js";
 import {
   AUCTION_EXTEND_MS,
@@ -109,6 +110,7 @@ export type MEvent =
   | { e: "trade"; trade: Trade; how: "accepted" | "refused" | "cancelled" }
   | { e: "debt"; p: string; amount: number }
   | { e: "bankrupt"; p: string; to: string | null }
+  | AutoEvent
   | { e: "end"; winner: string | null; reason: EndReason };
 
 export interface MState {
@@ -897,7 +899,7 @@ export function autoPlay(s: MState, pid: string, ctx: Ctx): { state: MState; eve
   };
   for (const m of candidates[s.stage.k]) {
     const r = applyMove(s, pid, m, ctx);
-    if (r.ok) return { state: r.state, events: r.events };
+    if (r.ok) return announceAuto(s, r, pid, LOG_SIZE) as { state: MState; events: MEvent[] };
   }
   return null;
 }

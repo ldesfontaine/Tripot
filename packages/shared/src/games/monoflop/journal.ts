@@ -66,6 +66,8 @@ export function describeEvent(e: MEvent, s: Pick<MState, "players">): string | n
     }
     case "debt":
       return `${n(e.p)} doit ${money(e.amount)} et n'a pas assez`;
+    case "auto":
+      return `Tour de ${n(e.p)} joué automatiquement`;
     case "bankrupt":
       return `${n(e.p)} fait faillite${e.to ? ` au profit de ${n(e.to)}` : ""}`;
     case "end":

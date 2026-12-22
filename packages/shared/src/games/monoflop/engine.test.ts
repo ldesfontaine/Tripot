@@ -517,7 +517,10 @@ describe("tour automatique et secrets", () => {
     P(s, "a").pos = 2;
     expect(waitingFor(s)).toEqual(["a"]);
     expect(autoPlay(s, "b", dice())).toBeNull();
-    s = autoPlay(s, "a", dice(1, 2))!.state;
+    const first = autoPlay(s, "a", dice(1, 2))!;
+    expect(first.events[0]).toEqual({ e: "auto", p: "a" });
+    s = first.state;
+    expect(autoPlay(s, "a", dice())!.events.some((e) => e.e === "auto")).toBe(false);
     s = autoPlay(s, "a", dice())!.state;
     expect(s.tiles.every((o) => !o.owner)).toBe(true);
     s = autoPlay(s, "a", dice())!.state;

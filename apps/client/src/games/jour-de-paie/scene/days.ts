@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { DAYS, WEEKDAYS, type Day, type JourDePaie } from "@tripot/shared";
+import { DAYS, GAME_TITLES, WEEKDAYS, type Day, type JourDePaie } from "@tripot/shared";
 import { canvasTexture, makeCanvas } from "../../common/three/textures.js";
 import { box } from "../../common/three/shapes.js";
 import { TILE } from "./layout.js";
@@ -356,7 +356,7 @@ export class TitleBand {
     g.fillStyle = INK;
     g.textBaseline = "alphabetic";
     g.font = "800 158px 'Bricolage Grotesque Variable', sans-serif";
-    g.fillText("Jour de paie", 14, 146);
+    g.fillText(GAME_TITLES["jour-de-paie"], 14, 146, 990);
     g.fillStyle = "#a5401f";
     g.font = "600 74px 'DM Sans Variable', sans-serif";
     g.fillText(months > 1 ? `Mois ${month} sur ${months}` : "Un seul mois", 20, 244);

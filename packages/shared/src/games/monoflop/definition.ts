@@ -1,4 +1,5 @@
 import { defineGame, type GameEngine } from "../types.js";
+import { GAME_TITLES } from "../titles.js";
 import { applyMove, autoPlay, createGame, forfeit, shiftTime, tick, toView, waitingFor, type MEvent, type MState } from "./engine.js";
 import { MonoFlopMoveSchema, type MonoFlopMove } from "./moves.js";
 import { MONOFLOP_FIELDS, MonoFlopSettingsSchema } from "./settings.js";
@@ -21,7 +22,7 @@ const engine: GameEngine<MState, MonoFlopMove, MEvent> = {
 export const monoflopGame = defineGame({
   meta: {
     id: "monoflop",
-    name: "MonoFlop",
+    name: GAME_TITLES.monoflop,
     tagline: "Le tour du Caillou, terrain par terrain. Tes potes paient le loyer.",
     minPlayers: 2,
     kind: "board",

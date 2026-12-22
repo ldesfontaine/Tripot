@@ -96,7 +96,7 @@ export function roomScreen(shell: Shell): Screen {
         art.replaceChildren(poster(shown), h("div", { class: "room-art-text" }, h("strong", {}, GAMES[shown].name), h("span", {}, GAMES[shown].tagline)));
       }
       picker.replaceChildren(
-        ...GAME_IDS.map((id) => h("button", { class: id === shown ? "seg active" : "seg", attrs: { disabled: !isHost }, on: { click: () => shell.act({ t: "room.game", game: id }) } }, GAMES[id].name)),
+        ...GAME_IDS.map((id) => h("button", { class: id === shown ? "seg active" : "seg", attrs: { disabled: !isHost, "data-game": id }, on: { click: () => shell.act({ t: "room.game", game: id }) } }, GAMES[id].name)),
       );
       const key = `${room.game}:${isHost}`;
       if (key !== fieldsFor) {

@@ -1,4 +1,5 @@
 import { defineGame, type GameEngine } from "../types.js";
+import { GAME_TITLES } from "../titles.js";
 import { applyMove, autoPlay, createGame, forfeit, toView, upgradeState, waitingFor, type JEvent, type JState } from "./engine.js";
 import { JourDePaieMoveSchema, type JourDePaieMove } from "./moves.js";
 import { JOUR_DE_PAIE_FIELDS, JourDePaieSettingsSchema } from "./settings.js";
@@ -19,7 +20,7 @@ const engine: GameEngine<JState, JourDePaieMove, JEvent> = {
 export const jourDePaieGame = defineGame({
   meta: {
     id: "jour-de-paie",
-    name: "Jour de paie",
+    name: GAME_TITLES["jour-de-paie"],
     tagline: "Trente et un jours de factures, de bonnes affaires et de coups de chance.",
     minPlayers: 2,
     kind: "board",

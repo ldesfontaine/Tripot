@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { defineGame, type RealtimeEngine } from "../types.js";
+import { GAME_TITLES } from "../titles.js";
 import { BrHost } from "./net.js";
 import { TICK_RATE } from "./sim.js";
 
@@ -51,7 +52,7 @@ const realtime: RealtimeEngine<BrHost> = {
 export const theStickGame = defineGame({
   meta: {
     id: "thestick",
-    name: "TheStick",
+    name: GAME_TITLES.thestick,
     tagline: "Baston de stickmen. Aucune dignité, beaucoup de bananes.",
     minPlayers: 2,
     kind: "realtime",

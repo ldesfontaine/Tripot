@@ -85,6 +85,9 @@ export class MonoFlopScreen extends BoardScreen<MView, MEvent, MonoFlopMove, Boa
       case "auction":
         sfx.turn();
         return b.pulseTile(ev.tile);
+      case "auto":
+        this.deps.toast(describeEvent(ev, next) ?? "");
+        return;
       case "bankrupt":
         sfx.bankrupt();
         this.deps.toast(`${nameOf(next, ev.p)} fait faillite.`);
