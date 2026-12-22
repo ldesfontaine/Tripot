@@ -135,7 +135,7 @@ const FILMS: Record<string, Film> = {
   },
   /** Vigile : la torche balaie la ruelle, trouve le porteur, trois tirs. */
   torche: {
-    map: "rue", round: 1, seconds: 7.6, calm: true, act: (w, B, T) => {
+    map: "rue", round: 1, seconds: 5.4, calm: true, act: (w, B, T) => {
       const K = B.Key;
       const h = (window as any).__heist;
       const me = w.actors[0];
