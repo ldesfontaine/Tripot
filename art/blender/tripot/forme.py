@@ -27,9 +27,10 @@ def lineaire(c):
 
 class Peinture:
     """Une couleur et sa matière. `lueur` : lumière émise (0 à 4) ; `teinte` : prend la couleur du joueur ;
-    `brille` : 0 mat, 1 chrome ; `usure` : éclaircit les arêtes (0 à 1)."""
+    `brille` : 0 mat, 1 chrome ; `usure` : éclaircit les arêtes (0 à 1) ; `matiere` : nom du matériau exporté."""
 
-    def __init__(self, c, lueur=0.0, teinte=0.0, brille=0.0, usure=0.3, bas=None):
+    def __init__(self, c, lueur=0.0, teinte=0.0, brille=0.0, usure=0.3, bas=None, matiere=None):
+        self.matiere = matiere or ("neon" if lueur > 0 else "mat")
         self.c, self.lueur, self.teinte, self.brille, self.usure, self.bas = lineaire(c), lueur, teinte, brille, usure, None if bas is None else lineaire(bas)
 
     def avec(self, **k):
@@ -144,7 +145,7 @@ def courbe_libre(p, n):
 
 
 class Piece:
-    __slots__ = ("v", "f", "n", "c", "fx", "w", "creux", "tri", "vi")
+    __slots__ = ("v", "f", "n", "c", "fx", "w", "creux", "tri", "vi", "mat")
 
 
 class Modele:
@@ -213,7 +214,7 @@ class Modele:
             return self.tour(q, p, at, rot, seg, anneau=True)
         return self.tour([(0, 0), (r, 0, b), (r2, h, b), (0, h)], p, at, rot, seg)
 
-    def tour(self, profil, p, at=(0, 0, 0), rot=(0, 0, 0), seg=24, ech=1.0, lisse=38, anneau=False, arc=None):
+    def tour(self, profil, p, at=(0, 0, 0), rot=(0, 0, 0), seg=24, ech=1.0, lisse=38, anneau=False, ouvert=False):
         """Pièce tournée autour de z. `profil` : [(rayon, z[, congé])], de bas en haut côté dehors."""
         pts, doux = arrondis(profil, 2 if self.fin and max((q[2] for q in profil if len(q) > 2), default=0) > 0.015 else 1)
         n = self.seg(seg)
@@ -233,7 +234,7 @@ class Modele:
                     if doux[i] and doux[i + 1]:
                         use.add(f)
         orphelins(bm)
-        return self.ajoute(bm, p, at, rot, ech, lisse=lisse, use=use)
+        return self.ajoute(bm, p, at, rot, ech, lisse=lisse, use=use, ouvert=ouvert)
 
     def boule(self, r, p, at=(0, 0, 0), rot=(0, 0, 0), ech=1.0, seg=20, coupe=None):
         """Sphère ; `coupe` : (bas, haut) en fraction du rayon, pour une calotte fermée."""
@@ -373,17 +374,56 @@ class Modele:
         orphelins(bm)
         return self.ajoute(bm, p, lisse=60, ouvert=True)
 
+    def argile(self, formes, p, k=0.02, pas=0.009, triangles=900, at=(0, 0, 0), rot=(0, 0, 0), ech=1.0):
+        """Volumes fondus entre eux, comme de la pâte à modeler. Formes : ("e", centre, rayons[, rot]) ellipsoïde,
+        ("c", a, b, ra, rb) fuseau ; « creuse » en dernier retire la forme. `k` : fondu.
+        Rend le champ, pour poser des détails sur la peau."""
+        import bpy
+        import openvdb
+
+        champ = Champ(formes, k)
+        lo, hi = champ.bornes(pas * 3)
+        n = np.ceil((hi - lo) / pas).astype(int) + 1
+        axes = [lo[i] + pas * np.arange(n[i]) for i in range(3)]
+        g = np.stack(np.meshgrid(*axes, indexing="ij"), -1).reshape(-1, 3)
+        d = np.concatenate([champ(q) for q in np.array_split(g, max(1, len(g) // 200000))]).reshape(n)
+        grille = openvdb.FloatGrid(1.0)
+        grille.copyFromArray(np.clip(d, -1, 1).astype(np.float32))
+        pts, quads = grille.convertToQuads(isovalue=0.0)
+        pts = lo + pts * pas
+        for _ in range(3):
+            pts = pts - champ(pts)[:, None] * champ.gradient(pts)
+        me = bpy.data.meshes.new("argile")
+        me.from_pydata(pts.tolist(), [], quads.tolist())
+        o = bpy.data.objects.new("argile", me)
+        bpy.context.collection.objects.link(o)
+        r = o.modifiers.new("allege", "DECIMATE")
+        voulu = triangles if self.fin else triangles * 0.21
+        r.ratio = min(1.0, voulu / (len(quads) * 2))
+        r.use_symmetry = False
+        bm = bmesh.new()
+        bm.from_object(o, bpy.context.evaluated_depsgraph_get())
+        bpy.data.objects.remove(o)
+        bpy.data.meshes.remove(me)
+        bmesh.ops.triangulate(bm, faces=list(bm.faces))
+        self.ajoute(bm, p, at, rot, ech, lisse=180, normale=lambda v: Vector(champ.gradient(np.array([v]))[0]))
+        return champ
+
     # --- Assemblage ------------------------------------------------------------------------------------
 
-    def ajoute(self, bm, p, at=(0, 0, 0), rot=(0, 0, 0), ech=1.0, lisse=38, use=frozenset(), ouvert=False):
+    def ajoute(self, bm, p, at=(0, 0, 0), rot=(0, 0, 0), ech=1.0, lisse=38, use=frozenset(), ouvert=False, normale=None):
+        """`p` : une Peinture, ou une fonction (centre de la face, dans le repère de la pièce) -> Peinture.
+        `normale` : fonction (point) -> normale exacte, pour les formes lisses."""
         m = self.pile[-1] @ matrice(at, rot, ech)
         if not ouvert and bm.calc_volume(signed=True) * m.determinant() < 0:
             bmesh.ops.reverse_faces(bm, faces=list(bm.faces))
         # Les poids se lisent dans le repère où la pièce est posée, avant la pose de repos.
         local = matrice(at, rot, ech)
+        peint = {f: p(f.calc_center_median()) for f in bm.faces} if callable(p) else None
         bm.verts.ensure_lookup_table()
         bm.verts.index_update()
         poids = [self.os if isinstance(self.os, str) else self.os(self.pile[-1] @ (local @ v.co)) if self.os else None for v in bm.verts]
+        exacte = [(m.to_3x3().inverted().transposed() @ normale(v.co)).normalized() for v in bm.verts] if normale else None
         bm.transform(m)
         if self.os:
             for v, w in zip(bm.verts, poids):
@@ -395,13 +435,14 @@ class Modele:
         bm.normal_update()
         cos = math.cos(math.radians(lisse))
         pos, nor, col, fx, vi, faces = [], [], [], [], [], []
-        base = p.c
-        clair = np.clip(p.c * 1.7 + 0.05, 0, 1)
         zs = [v.co.z for v in bm.verts]
         z0, z1 = min(zs), max(zs)
         aires = {f: f.calc_area() for f in bm.faces}
         tris = []
+        mats = []
         for f in bm.faces:
+            p = peint[f] if peint else p
+            base, clair = p.c, np.clip(p.c * 1.7 + 0.05, 0, 1)
             k = p.usure if f in use else 0
             for l in f.loops:
                 v = l.vert
@@ -409,12 +450,12 @@ class Modele:
                 for g in v.link_faces:
                     if g is f or g.normal.dot(f.normal) > cos:
                         n += g.normal * aires[g]
-                n = n.normalized() if n.length > 1e-12 else f.normal
+                n = exacte[v.index] if exacte else n.normalized() if n.length > 1e-12 else f.normal
                 c = base * (1 - k) + clair * k
                 if p.bas is not None:
                     t = (v.co.z - z0) / max(1e-6, z1 - z0)
                     c = p.bas * (1 - t) + c * t
-                pos.append(v.co[:]), nor.append(n[:]), col.append(c), fx.append((p.lueur, p.teinte, p.brille)), vi.append(v.index)
+                pos.append(v.co[:]), nor.append(n[:]), col.append(c), fx.append((p.lueur, p.teinte, p.brille)), vi.append(v.index), mats.append(p.matiere)
         k = 0
         rangs = {}
         for f in bm.faces:
@@ -425,6 +466,7 @@ class Modele:
             tris.append([rangs[l] for l in t])
         q = Piece()
         q.v, q.n, q.c, q.fx, q.tri, q.vi = np.array(pos), np.array(nor), np.array(col), np.array(fx, float), np.array(tris), np.array(vi)
+        q.mat = np.array(mats)
         q.w = [poids[i] for i in vi]
         q.creux = self.creux
         self.pieces.append(q)
@@ -484,6 +526,59 @@ class Modele:
     @property
     def triangles(self):
         return sum(len(q.tri) for q in self.pieces)
+
+
+class Champ:
+    """Distance signée à un assemblage de formes fondues."""
+
+    def __init__(self, formes, k):
+        self.k, self.f = k, []
+        for f in formes:
+            creuse = f[-1] == "creuse"
+            f = f[:-1] if creuse else f
+            if f[0] == "e":
+                inv = np.array(Euler([math.radians(a) for a in (f[3] if len(f) > 3 else (0, 0, 0))], "XYZ").to_matrix().inverted())
+                self.f.append(("e", np.array(f[1], float), np.array(f[2], float), inv, creuse))
+            else:
+                self.f.append(("c", np.array(f[1], float), np.array(f[2], float), (f[3], f[4]), creuse))
+
+    def bornes(self, marge):
+        pts = []
+        for t, a, b, x, creuse in self.f:
+            if creuse:
+                continue
+            pts += [a - b.max(), a + b.max()] if t == "e" else [np.minimum(a, b) - max(x), np.maximum(a, b) + max(x)]
+        return np.min(pts, 0) - marge, np.max(pts, 0) + marge
+
+    def __call__(self, p):
+        d = np.full(len(p), 9.0)
+        for t, a, b, x, creuse in self.f:
+            if t == "e":
+                q = (p - a) @ x.T
+                k0, k1 = np.linalg.norm(q / b, axis=1), np.linalg.norm(q / (b * b), axis=1)
+                e = np.where(k1 > 1e-9, k0 * (k0 - 1) / np.maximum(k1, 1e-9), -b.min())
+            else:
+                u = b - a
+                h = np.clip(((p - a) @ u) / (u @ u), 0, 1)
+                e = np.linalg.norm(p - a - h[:, None] * u, axis=1) - (x[0] + (x[1] - x[0]) * h)
+            if creuse:
+                h = np.clip(0.5 - 0.5 * (d + e) / (self.k * 0.5), 0, 1)
+                d = d * (1 - h) - e * h + self.k * 0.5 * h * (1 - h)
+            else:
+                h = np.clip(0.5 + 0.5 * (d - e) / self.k, 0, 1)
+                d = d * (1 - h) + e * h - self.k * h * (1 - h)
+        return d
+
+    def surface(self, x, y, z):
+        """Point de la peau le plus proche, et sa normale."""
+        p = np.array([[x, y, z]], float)
+        for _ in range(12):
+            p = p - self(p)[:, None] * self.gradient(p)
+        return Vector(p[0]), Vector(self.gradient(p)[0])
+
+    def gradient(self, p, h=0.0015):
+        g = np.stack([self(p + v) - self(p - v) for v in np.eye(3) * h], 1)
+        return g / np.maximum(np.linalg.norm(g, axis=1, keepdims=True), 1e-9)
 
 
 def matrice(at, rot, ech):
