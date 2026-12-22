@@ -11,9 +11,9 @@ const LIT = 0xffd27a;
 /** Case ronde : mur bas, grand toit de paille. */
 function hut(): THREE.BufferGeometry {
   return assemble([
-    paint(rod(0.15, 0.1, 28, 0.145), 0xd9b98a, [0, 0.05, 0]),
-    paint(turned([[0.205, 0], [0.19, 0.022], [0.12, 0.13], [0.05, 0.27], [0.012, 0.34], [0, 0.345]], 32), 0xcf9448, [0, 0.09, 0]),
-    paint(turned([[0.207, 0], [0.212, 0.012], [0.2, 0.024]], 32, false), 0x9b622c, [0, 0.086, 0]),
+    paint(rod(0.15, 0.1, 20, 0.145), 0xd9b98a, [0, 0.05, 0]),
+    paint(turned([[0.205, 0], [0.19, 0.022], [0.12, 0.13], [0.05, 0.27], [0.012, 0.34], [0, 0.345]], 20), 0xcf9448, [0, 0.09, 0]),
+    paint(turned([[0.207, 0], [0.212, 0.012], [0.2, 0.024]], 20, false), 0x9b622c, [0, 0.086, 0]),
     paint(box(0.075, 0.085, 0.02, 0.006), 0x3a1f22, [0, 0.045, 0.145]),
   ]);
 }
@@ -52,17 +52,17 @@ function villa(): THREE.BufferGeometry {
 /** Hôtel : une lame courbe d'étages à balcons, marquise et enseigne. */
 function hotel(): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
-  const floor = (a: number, b: number) => new THREE.Shape(superellipse(a, b, 3.2, 40));
-  parts.push(paint(slab(floor(0.27, 0.2), 0.03, 0.008), 0xe2c9a0));
+  const floor = (a: number, b: number) => new THREE.Shape(superellipse(a, b, 3.2, 22));
+  parts.push(paint(slab(floor(0.27, 0.2), 0.03, 0.008, 1), 0xe2c9a0));
   for (let k = 0; k < 6; k++) {
     const y = 0.03 + k * 0.088;
     const s = 1 - k * 0.035;
-    parts.push(paint(slab(floor(0.19 * s, 0.115 * s), 0.07, 0.004), k % 2 ? LIT : GLASS, [0, y, 0]));
-    parts.push(paint(slab(floor(0.225 * s, 0.15 * s), 0.02, 0.007), WALL, [0, y + 0.068, 0]));
+    parts.push(paint(slab(floor(0.19 * s, 0.115 * s), 0.07, 0.004, 1), k % 2 ? LIT : GLASS, [0, y, 0]));
+    parts.push(paint(slab(floor(0.225 * s, 0.15 * s), 0.02, 0.007, 1), WALL, [0, y + 0.068, 0]));
   }
   for (const x of [-0.12, 0, 0.12]) parts.push(paint(box(0.012, 0.5, 0.02, 0.004), WALL, [x, 0.29, 0.118]));
   parts.push(
-    paint(slab(floor(0.12, 0.08), 0.05, 0.01), 0xd96542, [0, 0.555, 0]),
+    paint(slab(floor(0.12, 0.08), 0.05, 0.01, 1), 0xd96542, [0, 0.555, 0]),
     paint(box(0.2, 0.05, 0.016, 0.006), 0xd96542, [0, 0.635, 0.02]),
     paint(ball(0.02, 12), LIT, [0, 0.675, 0.02]),
     paint(box(0.16, 0.012, 0.09, 0.004), 0xd96542, [0, 0.09, 0.17]),

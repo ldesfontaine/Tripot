@@ -79,7 +79,7 @@ function shelter(): Place {
 function village(): Place {
   const home = (x: number, z: number, s: number): Parts => [
     paint(rod(0.085, 0.07, 14), 0xd9b98a, [x, 0.035 * s, z], undefined, s),
-    paint(turned([[0.125, 0], [0.11, 0.02], [0.065, 0.1], [0.018, 0.165], [0, 0.17]], 14), STRAW, [x, 0.062 * s, z], undefined, s),
+    paint(turned([[0.125, 0], [0.112, 0.018], [0.085, 0.066], [0.055, 0.116], [0.018, 0.163], [0, 0.17]], 14, false), STRAW, [x, 0.062 * s, z], undefined, s),
     paint(crate(0.036, 0.05, 0.01), 0x3a1f22, [x, 0.028 * s, z + 0.085 * s], undefined, s),
   ];
   const body = [...home(-0.2, -0.08, 1.15), ...home(0.17, -0.12, 1), ...home(0.24, 0.12, 0.8), paint(rod(0.045, 0.01, 10), 0x6b5a52, [-0.02, 0.008, 0.14]), paint(crate(0.06, 0.012, 0.012), WOOD, [-0.02, 0.018, 0.14], [0, 0.6, 0]), paint(crate(0.06, 0.012, 0.012), WOOD, [-0.02, 0.022, 0.14], [0, -0.7, 0])];

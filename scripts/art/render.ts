@@ -20,7 +20,7 @@ const wanted = (process.argv.slice(2) as SceneName[]).length ? (process.argv.sli
 const names = ["Ana", "Bob", "Cleo", "Dan"];
 const views = {
   monoflop: MonoFlop.toView(playScene<MonoFlop.MState>({ game: "monoflop", names, seed: 7, step: monoflopStep, until: (s) => s.round >= 17 }).state),
-  jdp: JourDePaie.toView(playScene<JourDePaie.JState>({ game: "jour-de-paie", names, seed: 7, step: jourDePaieStep, until: (s) => s.month >= 2 && s.players.every((p) => p.pos > 7 && p.pos < 27) }).state),
+  jdp: JourDePaie.toView(playScene<JourDePaie.JState>({ game: "jour-de-paie", names, seed: 2, step: jourDePaieStep, until: (s) => s.month >= 2 && s.players.every((p) => p.pos > 7 && p.pos < 27) }).state),
 };
 
 // Vite appartient au client : on le prend chez lui.

@@ -18,16 +18,26 @@ const RIM = 0.42;
 /** Bord extérieur du plateau : c'est lui que la caméra cadre. */
 export const outline = (): THREE.Vector3[] => superellipse(WATER.a + RIM, WATER.b + RIM, WATER.n, 48).map((p) => new THREE.Vector3(p.x, 0.26, p.y));
 
-function terrain(): THREE.Mesh {
-  const { position, color, index } = groundMesh();
+function terrain(): THREE.Group {
+  const { position, color, isles, country } = groundMesh();
   const g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.BufferAttribute(position, 3));
   g.setAttribute("color", new THREE.BufferAttribute(color, 3));
-  g.setIndex(index);
+  g.setIndex([...isles, ...country]);
   g.computeVertexNormals();
-  const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }));
-  m.castShadow = m.receiveShadow = true;
-  return m;
+  const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
+  const group = new THREE.Group();
+  for (const index of [isles, country]) {
+    const part = new THREE.BufferGeometry();
+    for (const [name, a] of Object.entries(g.attributes)) part.setAttribute(name, a);
+    part.setIndex(index);
+    const m = new THREE.Mesh(part, material);
+    // Le pays du chemin est presque plat : son ombre ne se verrait pas.
+    m.castShadow = index === isles;
+    m.receiveShadow = true;
+    group.add(m);
+  }
+  return group;
 }
 
 /** Fonds marins : clairs dans le lagon et sur les plages, bleu nuit passé la barrière ; l'écume est tracée par-dessus. */

@@ -20,7 +20,7 @@ export async function posterMonoflop(host: HTMLElement, view: MView): Promise<vo
   const { Board3D } = await import("../games/monoflop/board3d.js");
   const b = new Board3D(host);
   b.sync(view);
-  frame(b, { target: new THREE.Vector3(4.7, 0.1, -0.5), dist: 9, pitch: 0.62, yaw: -0.62, aperture: 0.9 });
+  frame(b, { target: new THREE.Vector3(3.9, 0.1, 0.9), dist: 11, pitch: 0.62, yaw: -0.36, aperture: 0.9 });
 }
 
 export async function posterJourDePaie(host: HTMLElement, view: JView): Promise<void> {

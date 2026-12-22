@@ -71,6 +71,7 @@ const LOTS: readonly { x: number; z: number }[] = (() => {
         // Toujours côté île, jamais hors du bassin.
         if (x * s.x + z * s.y * RATIO ** 2 > s.x ** 2 + (s.y * RATIO) ** 2) continue;
         let cost = r + Math.abs(z - s.y) * 0.25;
+        if (cost >= best.cost) continue;
         for (const o of SPOTS) cost += bite(x, z, o.x, o.y, PEBBLE.a + 0.07, PEBBLE.b + 0.07) * (o === s ? 14 : 30);
         for (const o of placed) cost += bite(x, z, o.x, o.z, LOT.r, LOT.r) * 25;
         for (const o of SPOTS) if (o !== s && Math.hypot(o.x - x, (o.y - z) * 1.2) < Math.hypot(s.x - x, (s.y - z) * 1.2)) cost += 0.6;
@@ -98,18 +99,24 @@ export const PATH: readonly { x: number; z: number; t: number; nx: number; nz: n
 /** Où tombe un point par rapport au chemin : case la plus proche (à virgule) et écart signé, positif vers l'île. */
 export function alongPath(x: number, z: number): { t: number; s: number } {
   let best = Infinity;
-  let at = PATH[0]!;
-  for (let k = 0; k < PATH.length; k += 8) {
+  let c = 0;
+  for (let k = 0; k < PATH.length; k += 16) {
     const p = PATH[k]!;
     const d = (p.x - x) ** 2 + (p.z - z) ** 2;
-    if (d < best) [best, at] = [d, p];
+    if (d < best) {
+      best = d;
+      c = k;
+    }
   }
-  const c = PATH.indexOf(at);
+  let at = PATH[c]!;
   best = Infinity;
-  for (let k = -5; k <= 5; k++) {
+  for (let k = -9; k <= 9; k++) {
     const p = PATH[(c + k + PATH.length) % PATH.length]!;
     const d = (p.x - x) ** 2 + (p.z - z) ** 2;
-    if (d < best) [best, at] = [d, p];
+    if (d < best) {
+      best = d;
+      at = p;
+    }
   }
   return { t: at.t, s: Math.sqrt(best) * Math.sign((x - at.x) * at.nx + (z - at.z) * at.nz || 1) };
 }

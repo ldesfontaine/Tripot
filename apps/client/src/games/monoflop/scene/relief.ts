@@ -1,7 +1,7 @@
 import { fbm } from "../../common/three/textures.js";
 import { lerp, smoothstep } from "../../common/three/ease.js";
 import { BARRIER, ISLES, MAIN, along } from "./caledonie.js";
-import { GROUND, SPOTS, WATER, alongPath, lotOffset } from "./layout.js";
+import { GROUND, LOOP, SPOTS, WATER, alongPath, lotOffset } from "./layout.js";
 
 /*
  * Le terrain du plateau, calculé une fois sur une grille : la Nouvelle-Calédonie au centre, d'après
@@ -111,6 +111,8 @@ const around = (a: readonly number[], t: number) => {
 
 /** Distance au bord de la bande (positive à terre), avec la case la plus proche. */
 export function countryAt(x: number, z: number): { m: number; t: number; s: number } {
+  // Le grand large, au milieu : loin de toute bande, on ne cherche même pas la case la plus proche.
+  if (Math.abs(x / LOOP.a) ** 2.5 + Math.abs(z / LOOP.b) ** 2.5 < 0.24) return { m: -1, t: 0, s: 3 };
   const { t, s } = alongPath(x, z);
   // Au large, aucune bande n'arrive jusque-là : inutile de calculer sa côte.
   if (s > 2.9) return { m: 2.1 - s, t, s };
@@ -127,6 +129,8 @@ export function countryAt(x: number, z: number): { m: number; t: number; s: numb
 const heights = new Float32Array(NX * NZ);
 /** Couleur du sol (0 à 255), trois valeurs par point. */
 const tints = new Float32Array(NX * NZ * 3);
+/** Vrai sur la bande de pays, faux sur les îles. */
+const country = new Uint8Array(NX * NZ);
 /** Profondeur ressentie : 0 au large, 1 sur la plage. */
 const shallows = new Float32Array(NX * NZ);
 
@@ -192,16 +196,16 @@ for (let j = 0, i = 0; j < NZ; j++)
   for (let k = 0; k < NX; k++, i++) {
     const x = k * STEP - WATER.a;
     const z = j * STEP - WATER.b;
-    const country = countryAt(x, z);
-    let y = Math.max(-0.3, country.m * 0.6);
+    const land = countryAt(x, z);
+    let y = Math.max(-0.3, land.m * 0.6);
     let c: Rgb = SAND;
-    let shore = smoothstep(-0.75, 0, country.m);
-    if (country.m > 0) {
+    let shore = smoothstep(-0.75, 0, land.m);
+    if (land.m > 0) {
       const n = fbm(x * 1.7, z * 1.7, 3, 29);
       // Le sol reste plat sous le chemin et les parcelles ; il se soulève un peu au-delà, côté île.
-      const hills = smoothstep(1.32, 1.75, country.s) * smoothstep(0.05, 0.35, country.m) * (z > -4.4 ? 0.42 * n : 0);
-      y = GROUND * smoothstep(0, 0.16, country.m) + hills;
-      c = countryTint(country.t, n, country.m);
+      const hills = smoothstep(1.32, 1.75, land.s) * smoothstep(0.05, 0.35, land.m) * (z > -4.4 ? 0.42 * n : 0);
+      y = GROUND * smoothstep(0, 0.16, land.m) + hills;
+      c = countryTint(land.t, n, land.m);
     } else {
       for (let a = 0; a < ISLES.length; a++) {
         if (!near(a, x, z, 0.9)) continue;
@@ -217,7 +221,10 @@ for (let j = 0, i = 0; j < NZ; j++)
       shore = Math.max(shore, smoothstep(-0.2, 0.14, inside) * ends * 0.62);
     }
     heights[i] = y;
-    tints.set(c, i * 3);
+    country[i] = land.m > -0.05 ? 1 : 0;
+    tints[i * 3] = c[0];
+    tints[i * 3 + 1] = c[1];
+    tints[i * 3 + 2] = c[2];
     shallows[i] = shore;
   }
 
@@ -235,12 +242,13 @@ export const heightAt = (x: number, z: number): number => read(heights, x, z);
 /** Clarté de l'eau : 0 au large, 1 au bord. */
 export const shallowAt = (x: number, z: number): number => read(shallows, x, z);
 
-/** Maillage du sol émergé, sans les triangles noyés ni ceux que cache le cadre. */
-export function groundMesh(): { position: Float32Array; color: Float32Array; index: number[] } {
+/** Maillage du sol émergé, sans les triangles noyés ni ceux que cache le cadre ; les îles à part, seules à porter une ombre. */
+export function groundMesh(): { position: Float32Array; color: Float32Array; isles: number[]; country: number[] } {
   const ids = new Int32Array(NX * NZ).fill(-1);
   const position: number[] = [];
   const color: number[] = [];
-  const index: number[] = [];
+  const isles: number[] = [];
+  const flat: number[] = [];
   const linear = (v: number) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4);
   const put = (i: number, j: number) => {
     const at = j * NX + i;
@@ -257,7 +265,7 @@ export function groundMesh(): { position: Float32Array; color: Float32Array; ind
       if (Math.max(heights[at]!, heights[at + 1]!, heights[at + NX]!, heights[at + NX + 1]!) < -0.02) continue;
       if (Math.abs((i * STEP - WATER.a) / WATER.a) ** WATER.n + Math.abs((j * STEP - WATER.b) / WATER.b) ** WATER.n > 1.02) continue;
       const [a, b, c, d] = [put(i, j), put(i + 1, j), put(i, j + 1), put(i + 1, j + 1)];
-      index.push(a, c, b, b, c, d);
+      (country[at] ? flat : isles).push(a, c, b, b, c, d);
     }
-  return { position: new Float32Array(position), color: new Float32Array(color), index };
+  return { position: new Float32Array(position), color: new Float32Array(color), isles, country: flat };
 }

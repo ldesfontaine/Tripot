@@ -173,9 +173,7 @@ const PROFILE: [number, number][] = [
   [0.945, 0.91],
   [0.98, 0.8],
   [1, 0.62],
-  [0.995, 0.4],
-  [0.95, 0.12],
-  [0.88, -0.1],
+  [0.99, 0.2],
 ];
 
 /** Galet complet, avec ses coordonnées dans l'atlas. */
@@ -218,7 +216,7 @@ export function collarGeometry(i: number): THREE.BufferGeometry {
     const k = (l + 0.05) / l;
     return new THREE.Vector3(p.x * k, 0, p.z * k);
   });
-  return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), 56, 0.075, 7, true);
+  return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), 44, 0.075, 6, true);
 }
 
 /** Le point (x, z), relatif au centre, est-il sur la dalle ? */
