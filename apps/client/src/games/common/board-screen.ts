@@ -473,7 +473,11 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
     if (open === !this.journal.hidden) return;
     if (!open) leave(this.journal, "right");
     this.journal.hidden = !open;
-    if (open) enter(this.journal, "right");
+    if (open) {
+      // Toujours sur les dernières lignes, même s'il avait été déroulé.
+      this.logBox.scrollTop = 0;
+      enter(this.journal, "right");
+    }
     this.hideCaption();
     this.reframe();
   }
@@ -526,7 +530,7 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
       const mine = !!this.actions.querySelector("button");
       this.roomy = false;
       this.actions = h("div");
-      if (mine) this.actions.append(h("button", { class: "btn pass", on: { click: () => performance.now() - this.movedAt > SKIP_GUARD && this.catchUp() } }, "Passer"));
+      if (mine) this.actions.append(h("button", { class: "btn pass", on: { click: () => performance.now() - this.movedAt > SKIP_GUARD && this.catchUp() } }, "Passer l'animation"));
     }
     const box = this.actions;
     this.actions = this.live;

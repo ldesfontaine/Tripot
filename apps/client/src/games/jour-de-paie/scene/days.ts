@@ -370,8 +370,8 @@ export function padTexture(pad: { w: number; h: number }, head: number, cell: { 
   const [c, g] = makeCanvas(1536, Math.round(pad.h * S));
   g.fillStyle = "#efe2c8";
   g.fillRect(0, 0, c.width, c.height);
-  g.fillStyle = "#7b6272";
-  g.font = "600 27px 'DM Sans Variable', sans-serif";
+  g.fillStyle = "#5a4354";
+  g.font = "700 30px 'DM Sans Variable', sans-serif";
   g.textAlign = "center";
   WEEKDAYS.forEach((w, k) => g.fillText(w, (0.25 + (k + 0.5) * cell.w) * S, (head - 0.06) * S));
   // Coin libre : le bloc-notes, piste du dé.

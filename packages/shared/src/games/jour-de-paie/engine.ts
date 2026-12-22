@@ -775,7 +775,7 @@ class Engine {
       p.finished = true;
       // Son mois est clos : plus aucune carte ni aucune case ne le concerne.
       this.s.queue = [];
-      this.emit({ e: "info", text: `${p.name} a fini ses ${S.months} mois.` });
+      this.emit({ e: "info", text: `${p.name} a fini ${S.months > 1 ? `ses ${S.months} mois` : "son mois"}.` });
       this.lastCall(p);
     }
   }

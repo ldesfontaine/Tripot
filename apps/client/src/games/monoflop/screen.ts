@@ -32,8 +32,8 @@ export class MonoFlopScreen extends BoardScreen<MView, MEvent, MonoFlopMove, Boa
   }
 
   protected notable(ev: MEvent): boolean {
-    // Les loyers comptent ; les petites sommes, les dés et les pas se voient sur le plateau.
-    if (ev.e === "pay") return (!!ev.from && !!ev.to && ev.why !== "échange") || (!!ev.pot && !!ev.to);
+    // Les loyers comptent, et tout ce qui touche à mon argent sans que je l'aie décidé.
+    if (ev.e === "pay") return (!!ev.from && !!ev.to && ev.why !== "échange") || (!!ev.pot && !!ev.to) || ((ev.from === this.me || ev.to === this.me) && !["achat", "construction", "échange"].includes(ev.why));
     return ["buy", "sold", "build", "trade", "lapse", "camp", "debt", "bankrupt", "auto"].includes(ev.e);
   }
 

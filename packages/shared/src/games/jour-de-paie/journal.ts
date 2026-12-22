@@ -40,7 +40,7 @@ export function describeEvent(e: JEvent, s: { players: JPlayer[] }): string {
     case "payday":
       return `${NAMES.payday} de ${n(e.p)} (mois ${e.month}) : salaire ${money(e.salary)}, factures ${money(e.bills)}, intérêts ${money(e.interest)}`;
     case "lastcall":
-      return `${n(e.p)} a fini. Plus que ${e.turns} tours pour les autres, puis chacun touche sa dernière paie`;
+      return `${n(e.p)} a fini. Plus que ${e.turns} tours pour les autres, puis chacun touche sa dernière paye`;
     case "auto":
       return `Tour de ${n(e.p)} joué automatiquement`;
     case "skip":

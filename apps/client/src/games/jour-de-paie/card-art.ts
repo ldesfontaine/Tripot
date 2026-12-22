@@ -115,7 +115,7 @@ export function faceOf(deck: JourDePaie.Deck, title: string): CardFace {
   if (deck === "affaires") {
     const i = DEALS.findIndex((c) => c.titre === title);
     const c = DEALS[i];
-    return c ? { art: DEAL_ART[i]!, amount: { text: JourDePaie.money(c.prix_achat), good: true, note: `revente ${JourDePaie.money(c.prix_revente)}` } } : { art: "ticket" };
+    return c ? { art: DEAL_ART[i]!, amount: { text: JourDePaie.money(c.prix_achat), good: true, note: `à l'achat, revente ${JourDePaie.money(c.prix_revente)}` } } : { art: "ticket" };
   }
   const pile = deck === "malus" ? MALUS : BONUS;
   const i = pile.findIndex((c) => c.titre === title);

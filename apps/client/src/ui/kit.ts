@@ -32,6 +32,7 @@ export function modal(parent: HTMLElement, cls: string, content: (Node | null)[]
   };
   veil.addEventListener("pointerdown", (e) => e.target === veil && close());
   parent.append(veil);
-  box.querySelector<HTMLElement>("input, button.primary")?.focus();
+  // Sans défiler : une longue fenêtre s'ouvre sur son titre, pas sur son bouton du bas.
+  box.querySelector<HTMLElement>("input, button.primary")?.focus({ preventScroll: true });
   return close;
 }

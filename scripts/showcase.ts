@@ -109,7 +109,7 @@ async function shootBoard<S>(tag: "monoflop" | "jour-de-paie", scene: Scene<S>, 
 async function clips(game: "monoflop" | "jour-de-paie", list: [take: string, ms: number][], crop?: { x: number; y: number; width: number; height: number }): Promise<void> {
   const FPS = 10;
   const code = await withTripot(`${game}:animations`, async ({ browser, base, log }) => {
-    const page = await openPlateau(browser, base, { viewport: { width: 1120, height: 700 }, scale: crop ? 1 : 0.5 });
+    const page = await openPlateau(browser, base, { viewport: { width: 1120, height: 700 }, scale: crop ? 0.9 : 0.5 });
     const play = (v: unknown, e: unknown[]) => page.evaluate(([v, e]) => (window as unknown as Hook).__plateau.play(v, e as unknown[]), [v, e] as const);
     const first = await page.evaluate(() => (window as unknown as Hook).__plateau.view());
     for (const [name, ms] of list) {
@@ -118,7 +118,10 @@ async function clips(game: "monoflop" | "jour-de-paie", list: [take: string, ms:
       await play(view, events);
       const frames: Buffer[] = [];
       for (let t = 0; t < ms; t += 1000 / FPS) {
+        // L'image intermédiaire fait vivre les ressorts, sans être dessinée.
+        await page.evaluate(() => void Object.assign(window, { __blind: true }));
         await step(page, 500 / FPS);
+        await page.evaluate(() => void Object.assign(window, { __blind: false }));
         await step(page, 500 / FPS);
         frames.push(await page.screenshot({ type: "jpeg", quality: 90, ...(crop ? { clip: crop } : {}) }));
       }
@@ -311,8 +314,8 @@ const PARTS: Record<string, () => Promise<void>> = {
   "monoflop-bati": crowded,
 
   /** Les animations refaites, une par une. */
-  /** La mer au repos, vue de plus près : dix secondes à vitesse réelle. */
-  "monoflop-eau": () => clips("monoflop", [["eau", 10_000]], { x: 280, y: 190, width: 560, height: 350 }),
+  /** La mer au repos, vue de plus près : sept secondes à vitesse réelle. */
+  "monoflop-eau": () => clips("monoflop", [["eau", 7000]], { x: 280, y: 190, width: 560, height: 350 }),
   ...clipParts("monoflop", { achat: 4600, hotel: 3400, victoire: 5200 }),
   ...clipParts("jour-de-paie", { mois: 2200, courrier: 2600, victoire: 5200 }),
 

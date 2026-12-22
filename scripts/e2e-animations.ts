@@ -91,7 +91,7 @@ const run = (game: Game) =>
     // Un autre joue, puis la main me revient : je peux lancer pendant que son pion marche encore.
     const there = await trip(page, 5);
     await page.waitForTimeout(150);
-    must((await button(page)) === "Passer", "les dés d'un autre se dévoilent trop tôt");
+    must((await button(page)) === "Passer l'animation", "les dés d'un autre se dévoilent trop tôt");
     await page.evaluate(() => {
       const { view, play } = (window as unknown as W).__plateau;
       const v = view();
