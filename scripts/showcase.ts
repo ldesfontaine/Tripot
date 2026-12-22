@@ -7,11 +7,11 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import type { Browser, Page } from "playwright-core";
-import type { JourDePaie, MonoFlop } from "../packages/shared/src/index.ts";
+import { Hz, ITEMS, Item, type JourDePaie, type MonoFlop } from "../packages/shared/src/index.ts";
 import { BotClient } from "./lib/bot-client.ts";
-import { FIGHT_PILOT } from "./lib/bots.mjs";
-import { click, createRoom, ready, setToLimit, start, withTripot } from "./lib/harness.mjs";
+import { click, createRoom, launchBrowser, ready, start, withTripot } from "./lib/harness.mjs";
 import { jourDePaieStep, monoflopStep } from "./lib/robots.ts";
+import { stickStage } from "./lib/stick-stage.ts";
 import { SALON, beJoueur, writeScene, type Scene } from "./lib/stage.ts";
 import { blind, freeze, installBlinds, installClock, recorder, skip, step } from "./lib/tape.mjs";
 
@@ -187,50 +187,43 @@ const PARTS: Record<string, () => Promise<void>> = {
       },
     ),
 
-  /** Temps réel : le serveur mène la danse, on filme l'écran tel qu'il s'affiche. */
+  /** Une scène par arène : la vraie simulation, filmée à horloge virtuelle, avec un événement choisi. */
   async thestick() {
-    const arenas = ["Les Toits", "L'Usine", "Le Volcan"];
-    const codes = await Promise.all(
-      arenas.map((arena, k) =>
-        withTripot(`thestick:${k}`, async ({ join, hostLink, log, browser }) => {
-          const a = await join("Ana", hostLink, { viewport: { width: 1120, height: 700 }, query: "debug" });
-          const link = await createRoom(a, "thestick");
-          await click(a, ".seg", { hasText: arena });
-          await setToLimit(a, "Durée de manche");
-          const bots = await Promise.all(["Bob", "Cleo"].map((n) => BotClient.join(link, n)));
-          await start(a);
-          await a.waitForFunction(() => (window as unknown as { __thestick?: { local(): unknown } }).__thestick?.local(), null, { timeout: 30_000 });
-          await a.evaluate(() => (document.querySelector<HTMLElement>(".stick-help")!.hidden = true));
-          await a.evaluate(FIGHT_PILOT);
-          await a.waitForTimeout(6000);
-          const name = `thestick-${["toits", "usine", "volcan"][k]}`;
-          await a.screenshot({ path: `${OUT}/${name}.png` });
-          if (k === 0) {
-            const cdp = await a.context().newCDPSession(a);
-            const frames: { at: number; jpg: Buffer }[] = [];
-            cdp.on("Page.screencastFrame", (f) => {
-              frames.push({ at: f.metadata.timestamp ?? 0, jpg: Buffer.from(f.data, "base64") });
-              void cdp.send("Page.screencastFrameAck", { sessionId: f.sessionId });
-            });
-            await cdp.send("Page.startScreencast", { format: "jpeg", quality: 88 });
-            await a.waitForTimeout(11_000);
-            await cdp.send("Page.stopScreencast");
-            // Cadence variable du rendu logiciel : on rééchantillonne à pas fixe, sans tricher sur la durée.
-            const FPS = 15;
-            const t0 = frames[0]!.at;
-            const even = Array.from({ length: Math.floor((frames.at(-1)!.at - t0) * FPS) }, (_, i) => frames.findLast((f) => f.at - t0 <= i / FPS)!.jpg);
-            const rec = recorder(a, `${OUT}/thestick.webm`, { fps: FPS, bitrate: "4M" });
-            for (const jpg of even) await rec.push(jpg);
-            await rec.end();
-            await gif(browser, even.slice(0, 105), `${OUT}/thestick.gif`, 640, FPS);
-            log(`${frames.length} images réelles en 11 s`);
-          }
-          for (const b of bots) b.close();
-          log(name);
-        }),
-      ),
-    );
-    if (codes.some(Boolean)) throw new Error("échec : thestick");
+    /** Événements déclenchés (à quel tick) et objets distribués au fil de la scène. */
+    const scenes: { name: string; arena: string; hazards: [number, number][]; items?: number[]; film: boolean }[] = [
+      { name: "toits", arena: "toits", hazards: [[30, Hz.Vent]], film: false },
+      { name: "usine", arena: "usine", hazards: [[30, Hz.Engrenage]], film: false },
+      { name: "volcan", arena: "volcan", hazards: [[30, Hz.Cailloux]], film: false },
+      { name: "roue", arena: "roue", hazards: [[40, Hz.Emballe]], film: true },
+      { name: "cave", arena: "cave", hazards: [[20, Hz.Tonneau], [240, Hz.Noir]], film: true },
+      { name: "cirque", arena: "cirque", hazards: [[20, Hz.Elephant]], film: true },
+      { name: "objets", arena: "toits", hazards: [], items: [Item.Parapluie, Item.Pogo, Item.Extincteur, Item.Enclume, Item.Poulet, Item.Ventouse, Item.Chapeau], film: true },
+    ];
+    const browser = await launchBrowser();
+    const shoot = async (sc: (typeof scenes)[number]) => {
+      const s = await stickStage(browser, sc.arena, NAMES, { width: 1120, height: 700, settings: { events: false, items: !sc.items } });
+      await s.page.evaluate(() => (document.querySelector<HTMLElement>(".stick-help")!.hidden = true));
+      await s.play(120);
+      const frames: Buffer[] = [];
+      let given = 0;
+      const last = sc.film ? 420 : 170;
+      for (let t = 0; t < last; t += 4) {
+        for (const [at, kind] of sc.hazards) if (t === at) s.hazard(kind, 12_345);
+        if (sc.items && t % 40 === 0) {
+          const f = s.world.fighters.find((x) => !x.item && x.lives > 0);
+          const item = sc.items[given % sc.items.length]!;
+          if (f) (given++, Object.assign(f, { item, uses: ITEMS[item]!.uses }));
+        }
+        await s.play(4);
+        if (sc.film) frames.push(await s.page.screenshot({ type: "jpeg", quality: 90 }));
+      }
+      await s.page.screenshot({ path: `${OUT}/thestick-${sc.name}.png` });
+      if (sc.film) await gif(browser, frames, `${OUT}/thestick-${sc.name}.gif`, 560, 15);
+      await s.close();
+      console.log(`[thestick] ${sc.name}`);
+    };
+    for (let k = 0; k < scenes.length; k += 3) await Promise.all(scenes.slice(k, k + 3).map(shoot));
+    await browser.close();
   },
 };
 

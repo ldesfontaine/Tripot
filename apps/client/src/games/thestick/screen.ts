@@ -165,6 +165,8 @@ export class TheStickScreen implements GameScreen {
           const tick = Math.round(this.net!.stageTick(now));
           return { arena: v.arena, tick, solids: this.net!.env(tick).solids, hazard: rs.hazard, fighters: rs.fighters, items: rs.items.filter((i) => i.kind < 100) };
         },
+        /** Film à horloge virtuelle : les snapshots arrivent par ici, au rythme de la caméra. */
+        feed: (bytes: number[]) => this.net?.onSnapshot(new Uint8Array(bytes), performance.now()),
         pending: () => this.net?.pendingCount ?? 0,
         corrections: () => this.net?.corrections.slice(-50) ?? [],
       };
