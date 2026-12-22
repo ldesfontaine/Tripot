@@ -47,7 +47,7 @@ const FILMS: Record<string, Film> = {
       T.put(g, 32.5, 7.2, 3.14);
       const way = [[27.2, 7], [20.1, 7.9]];
       let leg = 0;
-      g.bot = { heard() {}, listen() {}, think: () => {
+      g.bot = { listen() {}, think: () => {
         const t = T.t();
         if (leg < way.length) {
           const to = { x: way[leg]![0]!, y: way[leg]![1]! };
@@ -92,7 +92,7 @@ const FILMS: Record<string, Film> = {
       T.put(me, 19.4, 11.7, 0.35);
       T.put(th, 24.5, 13.5, -1.5, B.propIndex("poubelle"));
       let out = -1;
-      th.bot = { heard() {}, listen() {}, think: () => {
+      th.bot = { listen() {}, think: () => {
         const b = th.body;
         if (b.k >= 0) return T.act(0, 0);
         if (out < 0) out = T.t();
@@ -134,7 +134,7 @@ const FILMS: Record<string, Film> = {
       w.eventOn = 1;
       w.eventEnd = w.tick + 42;
       let cut = false;
-      g.bot = { heard() {}, listen() {}, think: () => {
+      g.bot = { listen() {}, think: () => {
         const t = T.t();
         const b = g.body;
         if (t < 2.2) return T.act(0, 1.57);

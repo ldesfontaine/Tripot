@@ -1,3 +1,4 @@
+import { CHARGE, CLASSES, Cls, DISGUISE_TICKS, type ClassDef } from "./classes.js";
 import { PROPS, propRadius } from "./props.js";
 import { STEP, pushFromThing, rayThing, topAt, type Space, type Thing } from "./space.js";
 
@@ -9,8 +10,8 @@ import { STEP, pushFromThing, rayThing, topAt, type Space, type Thing } from "./
 export const TICK_RATE = 60;
 const DT = 1 / TICK_RATE;
 
-export const Key = { Move: 1, Walk: 2, Duck: 4, Jump: 8, Use: 16, Main: 32, Alt: 64, Drop: 128, TurnL: 256, TurnR: 512 } as const;
-export const KEYS_MAX = 1023;
+export const Key = { Move: 1, Walk: 2, Duck: 4, Jump: 8, Use: 16, Main: 32, Alt: 64, Drop: 128, TurnL: 256, TurnR: 512, One: 1024, Two: 2048 } as const;
+export const KEYS_MAX = 4095;
 
 export interface Input {
   b: number;
@@ -25,13 +26,14 @@ export const Team = { Thief: 0, Guard: 1 } as const;
 export const St = {
   Free: 0,
   Slide: 1,
-  /** Fouille une vitrine. */
+  /** Mains occupées : vitrine, interrupteur, disjoncteur. */
   Search: 2,
-  /** Assommé : accusation à tort, chute, rame. */
+  /** Sonné : choc, rame. */
   Stun: 3,
-  Caught: 4,
-  /** Élan vers une prise. */
-  Grab: 5,
+  /** Assommé, en attente de retour. */
+  Down: 4,
+  /** Charge du Costaud. */
+  Charge: 5,
 } as const;
 
 export interface Body {
@@ -55,26 +57,30 @@ export interface Body {
   /** Ticks de grâce après le bord, et saut demandé juste avant le sol. */
   late: number;
   early: number;
-  /** Élan de fuite, ralentissement (ticks). */
-  boost: number;
+  /** Ralenti par un coup (ticks). */
   slow: number;
-  /** Recharges : déguisement, glissade, premier et second outils. */
-  cd: number;
+  /** Recharges : glissade, arme, pouvoir. */
   cdSlide: number;
   cdMain: number;
   cdAlt: number;
-  /** Vigile : charge du scanner, en ticks (trois tirs au plus). */
-  charge: number;
-  /** Échauffement des changements d'objet, et appuis en attente (ticks). */
-  heat: number;
+  /** Munitions, rechargement en cours, et temps depuis le dernier tir. */
+  ammo: number;
+  reload: number;
+  rest: number;
+  /** Métamorphose : ticks restants. */
+  dis: number;
+  /** Lampe torche allumée. */
+  lamp: number;
+  cls: number;
+  /** Appuis en attente (ticks). */
   tapUse: number;
   tapMain: number;
   prev: number;
-  /** Vitrine fouillée (-1), et temps déjà passé dessus. */
+  /** Tâche en cours (indice dans `jobs`), -1 sinon. */
   loot: number;
 }
 
-export const newBody = (): Body => ({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, face: 0, st: St.Free, t: 0, k: -1, pdir: 0, duck: 0, ground: 1, late: 0, early: 0, boost: 0, slow: 0, cd: 0, cdSlide: 0, cdMain: 0, cdAlt: 0, charge: SHOTS * SHOT_TICKS, heat: 0, tapUse: 0, tapMain: 0, prev: 0, loot: -1 });
+export const newBody = (cls = 0): Body => ({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, face: 0, st: St.Free, t: 0, k: -1, pdir: 0, duck: 0, ground: 1, late: 0, early: 0, slow: 0, cdSlide: 0, cdMain: 0, cdAlt: 0, ammo: CLASSES[cls]!.weapon.mag, reload: 0, rest: 0, dis: 0, lamp: 1, cls, tapUse: 0, tapMain: 0, prev: 0, loot: -1 });
 
 export const RADIUS = 0.32;
 export const TALL = 1.75;
@@ -82,59 +88,48 @@ export const LOW = 0.95;
 const GRAVITY = 15;
 const JUMP = 5.5;
 const HOP = 4.4;
-/** Vitesses (m/s). Le vigile court un peu plus vite : le voleur gagne par les détours. */
-const RUN = [5.4, 5.65] as const;
 const WALK = 2.3;
 const CROUCH = 1.8;
 const PROP_RUN = [0, 4.5, 3.9, 3.2] as const;
+/** La cible pèse : son porteur se fait rattraper, il doit la passer ou ruser. */
+export const CARRY = 0.8;
 const SLIDE_TICKS = 42;
 /** Assez long pour que glisser sans arrêt ne batte jamais un vigile à la course. */
 const SLIDE_CD = 132;
-export const SWAP_CD = 40;
-/** Chaque changement d'objet échauffe : le premier est immédiat, les suivants se paient. Au mieux, un toutes les 2,5 s. */
-const SWAP_HEAT = 150;
-/** Démasqué : le temps avant de pouvoir redevenir un objet. */
-export const UNMASK_CD = 210;
-export const BOOST_TICKS = 150;
+/** Sans rien viser, on devient l'objet le plus proche. */
+export const DISGUISE_REACH = 7;
 export const REACH = 3.6;
-export const LOOT_REACH = 1.75;
-export const SEARCH_TICKS = 210;
-export const SHOTS = 3;
-export const SHOT_TICKS = 420;
-export const SHOT_CD = 26;
-export const GRAB_RANGE = 2.3;
-export const SMOKE_CD = 900;
-export const DECOY_CD = 1080;
-export const SCAN_CD = 840;
-export const GRAB_TICKS = 16;
-const GRAB_CD = 38;
-/** Bras tendu pour rien : on perd son élan. Sinon, enchaîner les prises ferait courir plus vite. */
-const GRAB_TIRED = 26;
+export const LOOT_REACH = 1.6;
+/** Ce qui se fait en gardant E : ouvrir la vitrine, toucher au disjoncteur, puis aux interrupteurs (indices suivants). */
+export const Job = { Target: 0, Breaker: 1, Switch: 2 } as const;
+export const jobTicks = (job: number, cls: number): number => (job === Job.Target ? (cls === Cls.Technicien ? 120 : 180) : job === Job.Breaker ? 80 : 10);
 /** Une touche pressée un peu tôt compte encore : rien ne se perd entre deux gestes. */
 const GRACE = 8;
+/** Sans tirer pendant ce temps, l'arme se recharge toute seule. */
+const TIDY = 130;
 
-export type BodyEvent = "jump" | "land" | "slide" | "swap" | "reveal" | "nope" | "shot" | "grab" | "scan" | "smoke" | "decoy" | "empty" | "search";
+export type BodyEvent = "jump" | "land" | "slide" | "swap" | "reveal" | "nope" | "fire" | "empty" | "reload" | "work" | "flare" | "charge" | "pulse" | "torch" | "drop";
 
 export interface Env {
   space: Space;
   /** Objets posés (k < 0 : plus là). */
   things: readonly Thing[];
   team: number;
-  /** Casse : prendre un objet l'emporte vraiment. */
-  carry: boolean;
-  /** Sac plein : on court moins vite. */
+  /** Porte la cible : plus lent, pas de métamorphose. */
   bag: boolean;
-  /** Vitrines encore pleines. */
-  loots: readonly { x: number; y: number; z: number; dir: number; full: boolean }[];
-  /** Personne ne bouge (briefing d'un vigile, fin de manche). */
+  /** Vitrine, disjoncteur, interrupteurs. `full` : j'ai quelque chose à y faire. */
+  jobs: readonly { x: number; y: number; z: number; dir: number; full: boolean }[];
+  /** Personne ne bouge (préparation d'un vigile, fin de manche). */
   frozen: boolean;
-  /** Vigile : un voleur démasqué est-il à portée de bras ? Le clic attrape au lieu de tirer. */
-  prey?: () => boolean;
-  /** `n` : objet ou vitrine concernés. */
+  /** Pas d'arme (préparation). */
+  peace: boolean;
+  /** Allure d'une ronde. */
+  pace?: number;
+  /** `n` : objet ou tâche concernés. */
   emit(e: BodyEvent, n: number): void;
 }
 
-export const heightOf = (b: Body): number => (b.k >= 0 ? PROPS[b.k]!.h : b.duck || b.st === St.Slide ? LOW : TALL);
+export const heightOf = (b: Pick<Body, "k" | "duck" | "st">): number => (b.k >= 0 ? PROPS[b.k]!.h : b.duck || b.st === St.Slide ? LOW : TALL);
 export const radiusOf = (b: Body): number => (b.k >= 0 ? propRadius(b.k) : RADIUS);
 /** D'où partent visée et regards. */
 export const eyeOf = (b: Body): number => b.z + (b.k >= 0 ? Math.min(1.5, PROPS[b.k]!.h + 0.15) : b.duck || b.st === St.Slide ? 0.75 : 1.55);
@@ -165,11 +160,11 @@ export function aimedThing(b: Body, i: Input, env: Pick<Env, "space" | "things">
   return best;
 }
 
-/** Vitrine à portée de main, prise par devant ou de côté : jamais à travers le mur où elle s'adosse. */
-export function nearLoot(b: Body, env: Pick<Env, "loots">): number {
+/** Tâche à portée de main, par devant : jamais à travers le mur où elle s'adosse. */
+export function nearJob(b: Body, env: Pick<Env, "jobs">): number {
   let best = -1;
   let near = LOOT_REACH;
-  env.loots.forEach((l, i) => {
+  env.jobs.forEach((l, i) => {
     const d = Math.hypot(l.x - b.x, l.y - b.y);
     const front = (b.x - l.x) * Math.cos(l.dir) + (b.y - l.y) * Math.sin(l.dir);
     if (l.full && front > 0 && Math.abs(l.z - b.z) < 1 && d < near) (near = d), (best = i);
@@ -182,29 +177,27 @@ const clamp = (v: number, a: number, b: number): number => (v < a ? a : v > b ? 
 /** Peut-on se redresser ici ? */
 const standRoom = (b: Body, env: Env): boolean => env.space.ceilingAt(b.x, b.y, b.z, RADIUS) >= b.z + TALL - 0.02;
 
-const COUNTS = ["boost", "slow", "cd", "cdSlide", "cdMain", "cdAlt", "heat", "tapUse", "tapMain"] as const;
+const COUNTS = ["slow", "cdSlide", "cdMain", "cdAlt", "tapUse", "tapMain"] as const;
 
 export function stepBody(b: Body, i: Input, env: Env): void {
   const pressed = i.b & ~b.prev;
   b.prev = i.b;
+  const def = CLASSES[b.cls]!;
   for (const k of COUNTS) if (b[k] > 0) b[k]--;
   if (pressed & Key.Use) b.tapUse = GRACE;
   if (pressed & Key.Main) b.tapMain = GRACE;
-  if (env.team === Team.Guard && b.charge < SHOTS * SHOT_TICKS) b.charge++;
-  if (b.t > 0 && --b.t === 0) {
-    if (b.st === St.Grab) b.slow = Math.max(b.slow, GRAB_TIRED);
-    if (b.st === St.Slide || b.st === St.Stun || b.st === St.Grab) b.st = St.Free;
-  }
-  const busy = env.frozen || b.st === St.Stun || b.st === St.Caught;
+  if (b.reload > 0 && --b.reload === 0) b.ammo = def.weapon.mag;
+  if (b.t > 0 && --b.t === 0 && (b.st === St.Slide || b.st === St.Stun || b.st === St.Charge)) b.st = St.Free;
+  const busy = env.frozen || b.st === St.Stun || b.st === St.Down;
   const thief = env.team === Team.Thief;
 
-  if (!busy) act(b, i, pressed, env, thief);
+  if (!busy) act(b, i, pressed, env, def);
 
   // --- Vitesse voulue ---
   let wx = 0;
   let wy = 0;
-  const move = !busy && b.st !== St.Search && (i.b & Key.Move) !== 0;
-  const a = (i.dir / 256) * 2 * Math.PI;
+  const move = !busy && b.st !== St.Search && ((i.b & Key.Move) !== 0 || b.st === St.Charge);
+  const a = b.st === St.Charge ? fromTurn(i.yaw) : (i.dir / 256) * 2 * Math.PI;
   const wantDuck = !busy && b.k < 0 && (i.b & Key.Duck) !== 0;
   if (b.st !== St.Slide) b.duck = b.k < 0 && (wantDuck || (b.duck && !standRoom(b, env))) ? 1 : 0;
   if (b.st === St.Slide) {
@@ -219,12 +212,12 @@ export function stepBody(b: Body, i: Input, env: Env): void {
     if (b.st === St.Free && !standRoom(b, env)) b.duck = 1;
   } else {
     if (move) {
-      let v = b.k >= 0 ? PROP_RUN[PROPS[b.k]!.size]! : b.duck ? CROUCH : i.b & Key.Walk ? WALK : RUN[env.team]!;
+      let v = b.k >= 0 ? PROP_RUN[PROPS[b.k]!.size]! : b.duck ? CROUCH : i.b & Key.Walk && b.st !== St.Charge ? WALK : def.run;
       if (b.k >= 0 && i.b & Key.Walk) v *= 0.42;
-      if (env.bag) v *= 0.88;
-      if (b.boost > 0) v *= 1.22;
-      if (b.slow > 0) v *= 0.6;
-      if (b.st === St.Grab) v = 7.2;
+      if (env.bag) v *= CARRY;
+      if (env.pace) v *= env.pace;
+      if (b.slow > 0) v *= 0.72;
+      if (b.st === St.Charge) v = def.run * CHARGE.speed;
       wx = Math.cos(a) * v;
       wy = Math.sin(a) * v;
     }
@@ -250,7 +243,7 @@ export function stepBody(b: Body, i: Input, env: Env): void {
     b.st = St.Slide;
     b.t = SLIDE_TICKS;
     b.cdSlide = SLIDE_CD;
-    const push = env.bag ? 6.7 : 7.6;
+    const push = env.bag ? 6.1 : 7.6;
     b.vx *= push / s;
     b.vy *= push / s;
     env.emit("slide", 0);
@@ -264,7 +257,7 @@ export function stepBody(b: Body, i: Input, env: Env): void {
     }
   }
   // Un vigile regarde où il vise ; un voleur, où il va, ou ce qu'il fouille.
-  const look = !thief && !busy ? fromTurn(i.yaw) : b.st === St.Search && b.loot >= 0 && env.loots[b.loot] ? Math.atan2(env.loots[b.loot]!.y - b.y, env.loots[b.loot]!.x - b.x) : Math.hypot(b.vx, b.vy) > 0.5 ? Math.atan2(b.vy, b.vx) : b.k < 0 && !busy ? fromTurn(i.yaw) : b.face;
+  const look = !thief && !busy ? fromTurn(i.yaw) : b.st === St.Search && b.loot >= 0 && env.jobs[b.loot] ? Math.atan2(env.jobs[b.loot]!.y - b.y, env.jobs[b.loot]!.x - b.x) : Math.hypot(b.vx, b.vy) > 0.5 ? Math.atan2(b.vy, b.vx) : b.k < 0 && !busy ? fromTurn(i.yaw) : b.face;
   b.face += clamp(Math.atan2(Math.sin(look - b.face), Math.cos(look - b.face)), -16 * DT, 16 * DT);
 
   const r = radiusOf(b);
@@ -343,67 +336,98 @@ function collide(b: Body, p: { x: number; y: number }, r: number, h: number, env
   p.y = clamp(p.y, r, env.space.d - r);
 }
 
-function act(b: Body, i: Input, pressed: number, env: Env, thief: boolean): void {
-  if (thief) {
-    if (b.st === St.Search) {
-      const l = env.loots[b.loot];
-      if (!(i.b & Key.Use) || !l?.full || pressed & Key.Jump) (b.st = St.Free), (b.t = 0), (b.loot = -1);
+/** L'objet dont on prend l'apparence : celui qu'on vise, sinon le plus proche. */
+export function disguiseFrom(b: Body, i: Input, env: Pick<Env, "space" | "things">): number {
+  const aimed = aimedThing(b, i, env);
+  if (aimed >= 0) return aimed;
+  let best = -1;
+  let near = DISGUISE_REACH;
+  env.things.forEach((t, n) => {
+    if (t.k < 0 || Math.abs(t.z - b.z) > 1.5) return;
+    const d = Math.hypot(t.x - b.x, t.y - b.y);
+    if (d < near) (near = d), (best = n);
+  });
+  return best;
+}
+/** Reprend forme humaine ; la recharge commence. */
+export function reveal(b: Body, emit: Env["emit"]): void {
+  if (b.k < 0) return;
+  emit("reveal", b.k);
+  b.k = -1;
+  b.dis = 0;
+  b.cdAlt = CLASSES[b.cls]!.cd;
+}
+
+function act(b: Body, i: Input, pressed: number, env: Env, def: ClassDef): void {
+  if (b.k >= 0 && b.dis > 0 && --b.dis === 0) reveal(b, env.emit);
+  if (b.st === St.Search) {
+    if (!(i.b & Key.Use) || !env.jobs[b.loot]?.full || pressed & (Key.Jump | Key.Main)) (b.st = St.Free), (b.t = 0), (b.loot = -1);
+    else return;
+  }
+  // Mains : vitrine, disjoncteur, interrupteur.
+  if (b.tapUse > 0 && b.st === St.Free && b.ground) {
+    const n = nearJob(b, env);
+    if (n >= 0) {
+      b.tapUse = 0;
+      if (b.k >= 0) reveal(b, env.emit);
+      b.st = St.Search;
+      b.loot = n;
+      b.t = 0;
+      b.vx = b.vy = 0;
+      env.emit("work", n);
       return;
     }
-    // Encore en recharge pour quelques ticks : l'appui reste en attente et partira dès que possible.
-    const loot = b.k < 0 && b.ground ? nearLoot(b, env) : -1;
-    const soon = loot < 0 && b.cd > 0 && b.cd < GRACE;
-    if (b.tapUse > 0 && !soon && (b.st === St.Free || b.st === St.Slide)) {
-      b.tapUse = 0;
-      const n = aimedThing(b, i, env);
-      if (loot >= 0 && b.st === St.Free) {
-        b.st = St.Search;
-        b.loot = loot;
-        b.t = 0;
-        b.vx = b.vy = 0;
-        env.emit("search", loot);
-      } else if (n >= 0 && b.cd === 0 && !(env.carry && b.k >= 0)) {
-        const t = env.things[n]!;
-        b.k = t.k;
-        b.pdir = t.dir;
-        // En pleine glissade aussi : on devient l'objet dans l'élan.
-        if (b.st === St.Slide) (b.st = St.Free), (b.t = 0);
-        b.cd = SWAP_CD + Math.round(b.heat * 0.7);
-        b.heat += SWAP_HEAT;
-        b.duck = 0;
-        if (env.carry) (b.x = t.x), (b.y = t.y), (b.z = t.z), (b.vx = b.vy = 0);
-        env.emit("swap", n);
-      } else if (env.carry && b.k >= 0) {
-        env.emit("reveal", b.k);
-        b.k = -1;
-        b.cd = SWAP_CD;
-      } else env.emit("nope", n);
-    }
-    if (pressed & Key.Drop && b.k >= 0) {
-      env.emit("reveal", b.k);
-      b.k = -1;
-      b.cd = Math.max(b.cd, 20);
-    }
-    if (b.k >= 0) {
-      if (i.b & Key.TurnL) b.pdir += 0.13;
-      if (i.b & Key.TurnR) b.pdir -= 0.13;
-    }
-    if (pressed & Key.Main && b.cdMain === 0) (b.cdMain = SMOKE_CD), env.emit("smoke", 0);
-    if (pressed & Key.Alt && b.cdAlt === 0) (b.cdAlt = DECOY_CD), env.emit("decoy", 0);
-    return;
   }
-  if (b.st === St.Free && b.cdMain === 0 && (b.tapUse > 0 || b.tapMain > 0)) {
-    const arm = b.tapUse > 0;
-    b.tapUse = b.tapMain = 0;
-    if (arm || env.prey?.()) {
-      b.st = St.Grab;
-      b.t = GRAB_TICKS;
-      b.cdMain = GRAB_CD;
-      env.emit("grab", 0);
-    } else {
-      b.cdMain = SHOT_CD;
-      env.emit(b.charge >= SHOT_TICKS ? "shot" : "empty", 0);
-    }
+  if (pressed & Key.Drop) {
+    if (def.torch) (b.lamp = b.lamp ? 0 : 1), env.emit("torch", b.lamp);
+    else if (env.bag) env.emit("drop", 0);
   }
-  if (pressed & Key.Alt && b.cdAlt === 0) (b.cdAlt = SCAN_CD), env.emit("scan", 0);
+  if (b.k >= 0) {
+    if (i.b & Key.TurnL) b.pdir += 0.13;
+    if (i.b & Key.TurnR) b.pdir -= 0.13;
+  }
+  shootOrStrike(b, i, env, def);
+  if (pressed & Key.Alt) power(b, i, env, def);
+}
+
+/** L'arme : garder le clic suffit, la cadence est la même pour tout le monde. */
+function shootOrStrike(b: Body, i: Input, env: Env, def: ClassDef): void {
+  const g = def.weapon;
+  b.rest++;
+  if (!g.melee && b.reload === 0 && (b.ammo === 0 || (b.ammo < g.mag && b.rest > TIDY))) (b.reload = g.reload), env.emit("reload", 0);
+  if (env.peace || !(i.b & Key.Main || b.tapMain > 0) || b.cdMain > 0 || b.st === St.Charge) return;
+  if (b.reload > 0) {
+    // On peut interrompre un rechargement de confort, pas celui d'un chargeur vide.
+    if (b.ammo === 0) return;
+    b.reload = 0;
+  }
+  if (b.k >= 0) {
+    // Déguisé, il faut un vrai appui : on ne se trahit pas en gardant le doigt sur le bouton.
+    if (b.tapMain === 0) return;
+    reveal(b, env.emit);
+  }
+  b.tapMain = 0;
+  b.rest = 0;
+  b.cdMain = g.every;
+  if (!g.melee) b.ammo--;
+  env.emit("fire", 0);
+}
+
+function power(b: Body, i: Input, env: Env, def: ClassDef): void {
+  if (def.id === Cls.Ombre) {
+    if (b.k >= 0) return reveal(b, env.emit);
+    const n = b.cdAlt === 0 && !env.bag && (b.st === St.Free || b.st === St.Slide) ? disguiseFrom(b, i, env) : -1;
+    if (n < 0) return env.emit("nope", b.cdAlt > 0 ? 1 : env.bag ? 2 : 0);
+    const t = env.things[n]!;
+    b.k = t.k;
+    b.pdir = t.dir;
+    b.dis = DISGUISE_TICKS;
+    b.duck = 0;
+    if (b.st === St.Slide) (b.st = St.Free), (b.t = 0);
+    return env.emit("swap", n);
+  }
+  if (b.cdAlt > 0 || env.peace) return env.emit("nope", 1);
+  b.cdAlt = def.cd;
+  if (def.id === Cls.Costaud) (b.st = St.Charge), (b.t = CHARGE.ticks), env.emit("charge", 0);
+  else env.emit(def.id === Cls.Tireur ? "flare" : "pulse", 0);
 }

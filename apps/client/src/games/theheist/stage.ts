@@ -1,16 +1,21 @@
 import * as THREE from "three";
-import { MAP_IDS, MAX_ACTORS, PLATFORM, PROPS, Phase, St, TALL, TRACK, Team, Train, eyeOf, loadMap, propRadius, type ActorPose, type GameEvent, type MapDef, type Scene, type Space, type Spot } from "@tripot/shared/theheist";
+import { CLASSES, MAP_IDS, MAX_ACTORS, Cls, PLATFORM, PROPS, Phase, Prize, St, TALL, TRACK, Team, Train, eyeOf, loadMap, propRadius, type ActorPose, type GameEvent, type MapDef, type Scene, type Space } from "@tripot/shared/theheist";
 import { reportFrame, stopReporting } from "../../perf.js";
 import { FAST, qualityPref } from "../common/prefs.js";
 import { Pace, firstLevel, pixelRatio } from "../common/three/pace.js";
 import { PostFx } from "../common/three/postfx.js";
 import { AMBIANCES } from "./ambiance.js";
+import { buildDetails, type DetailSet } from "./details.js";
 import { disposeBackdrop, loadBackdrop } from "./fonds.js";
 import { Effects, Spots } from "./fx.js";
 import { Objects, model, pose } from "./objects.js";
 import { People } from "./people.js";
-import { Doors, Trail } from "./trail.js";
-import { bakeLight, bakeSome, buildPlace, soft, type Place } from "./place.js";
+import { buildCasinoDetails, type MapDetails } from "./details-casino.js";
+import { buildRueDetails } from "./details-rue.js";
+import { Doors } from "./doors.js";
+import { Gear, PRIZE } from "./gear.js";
+import { Lamps } from "./lamps.js";
+import { Light, bakeSome, buildPlace, type Place } from "./place.js";
 
 /*
  * La scène 3D : caméra derrière l'épaule, lieu, objets, personnages. Elle ne décide de rien, elle montre
@@ -19,13 +24,13 @@ import { bakeLight, bakeSome, buildPlace, soft, type Place } from "./place.js";
 
 /**
  * Mêmes crans et même régulateur que les plateaux. Le dernier vise un laptop à puce graphique intégrée :
- * pixels plafonnés, pas de post-traitement, ombres peintes au sol, silhouettes allégées. `rest` : temps sans rien qui bouge après lequel on
+ * pixels plafonnés, pas de post-traitement, silhouettes allégées. L'éclairage dit la même chose à tous les crans. `rest` : temps sans rien qui bouge après lequel on
  * ne dessine plus.
  */
 const LEVELS = [
-  { name: "haute", post: true, ratio: 1.5, pixels: 9_000_000, shadow: 2048, rest: 60_000 },
-  { name: "moyenne", post: true, ratio: 1, pixels: 2_100_000, shadow: 1024, rest: 60_000 },
-  { name: "basse", post: false, ratio: 1, pixels: 1_300_000, shadow: 0, rest: 6_000 },
+  { name: "haute", post: true, ratio: 1.5, pixels: 9_000_000, rest: 60_000 },
+  { name: "moyenne", post: true, ratio: 1, pixels: 2_100_000, rest: 60_000 },
+  { name: "basse", post: false, ratio: 1, pixels: 1_300_000, rest: 6_000 },
 ] as const;
 const LOWEST = LEVELS.length - 1;
 const LEVEL_OF = { auto: 0, haute: 0, moyenne: 1, basse: 2 } as const;
@@ -58,15 +63,20 @@ export class Stage {
   private readonly fx = new Effects();
   private place: Place | null = null;
   private objects: Objects | null = null;
+  private details: DetailSet | null = null;
   private people: People | null = null;
   private loots: { full: THREE.Object3D; empty: THREE.Object3D }[] = [];
   private map: MapDef | null = null;
+  /** Les lampes sont dans leur état du moment : au premier affichage, elles s'y mettent d'un coup. */
+  private lit = false;
   private space: Space | null = null;
   private readonly spots = new Spots();
-  private readonly trail3d = new Trail();
+  private gear: Gear | null = null;
+  private lamps: Lamps | null = null;
+  /** Habillage du lieu, et l'état des lampes qu'il montre. */
+  private dressing: MapDetails | null = null;
+  private lampsShown = new Int8Array(0);
   private readonly doors = new Doors();
-  /** Issues vers lesquelles guider, quand on porte du butin. */
-  guide: readonly Spot[] | null = null;
   private building = 0;
   private post: PostFx | null = null;
   private quality = 0;
@@ -90,6 +100,7 @@ export class Stage {
   private readonly pops = new Map<string, number>();
   private readonly dust: number[] = new Array(MAX_ACTORS).fill(0);
   private lastEvent = 0;
+  private rain = 0;
   /** Vue d'en haut : ancienne caméra, gardée pour comparer et pour le survol. */
   above = false;
   /** Prise de vue imposée (affiche) : d'où, vers où, et l'ouverture. Même repère que les règles. */
@@ -101,19 +112,13 @@ export class Stage {
   ) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
     this.renderer.info.autoReset = false;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.NeutralToneMapping;
     host.append(this.renderer.domElement);
-    this.sun.castShadow = true;
-    Object.assign(this.sun.shadow.camera, { left: -13, right: 13, top: 13, bottom: -13, near: 1, far: 60 });
-    this.sun.shadow.bias = -0.0008;
-    this.sun.shadow.normalBias = 0.025;
-    this.sun.shadow.radius = 3;
     const ring = new THREE.RingGeometry(0.9, 1, 40).rotateX(-Math.PI / 2);
     this.mark = new THREE.Mesh(ring, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, depthWrite: false }));
     this.mark.visible = false;
     this.mark.renderOrder = 6;
-    this.scene.add(this.hemi, this.sun, this.sun.target, this.fx.group, this.spots.mesh, this.trail3d.mesh, this.doors.group, this.mark);
+    this.scene.add(this.hemi, this.sun, this.sun.target, this.fx.group, this.spots.mesh, this.doors.group, this.mark);
     this.scene.fog = new THREE.Fog(0, 10, 100);
     this.applyQuality();
     this.ro = new ResizeObserver(() => this.resize());
@@ -128,24 +133,40 @@ export class Stage {
     this.place?.dispose();
     this.objects?.dispose();
     this.people?.dispose();
+    if (this.gear) this.scene.remove(this.gear.group), this.gear.dispose();
+    if (this.lamps) this.scene.remove(this.lamps.group), this.lamps.dispose();
+    if (this.dressing) this.scene.remove(this.dressing.group), this.dressing.dispose();
     for (const o of [this.place?.group, this.objects?.group, this.people?.group, ...this.loots.flatMap((l) => [l.full, l.empty])]) if (o) this.scene.remove(o);
     this.people = null;
     this.map = def;
-    const { space } = loadMap(def.id);
+    const { space } = loadMap(def.id, def.small);
     this.space = space;
     const amb = AMBIANCES[def.id];
-    const light = bakeLight(def);
+    const light = new Light(def);
+    this.lit = false;
+    light.detail(LEVELS[this.quality]!.name);
     this.objects = new Objects(light);
     this.place = buildPlace(def, space, light, this.objects.material);
-    this.scene.add(this.place.group, this.objects.group);
+    this.gear = new Gear(def, space, this.objects.material);
+    this.lamps = new Lamps(def, space, this.objects.material);
+    this.scene.add(this.place.group, this.objects.group, this.gear.group, this.lamps.group);
+    this.details = buildDetails(def.id, light);
+    this.details.setLow(this.quality === LOWEST);
+    this.place.group.add(this.details.group);
+    this.dressing = def.id === "casino" ? buildCasinoDetails(this.objects.material) : def.id === "rue" ? buildRueDetails(this.objects.material) : null;
+    this.lampsShown = new Int8Array(def.lamps.length).fill(-1);
+    if (this.dressing) this.dressing.setLow(this.quality === LOWEST), this.scene.add(this.dressing.group);
     this.scene.background = new THREE.Color(amb.back);
     Object.assign(this.scene.fog as THREE.Fog, { near: amb.fog[1], far: amb.fog[2] });
     (this.scene.fog as THREE.Fog).color.setHex(amb.fog[0]);
-    soft(this.hemi.color.setHex(amb.hemi[0]), 0.35);
-    soft(this.hemi.groundColor.setHex(amb.hemi[1]), 0.35);
-    this.hemi.intensity = amb.hemi[2];
-    soft(this.sun.color.setHex(amb.sun.color), 0.3);
-    this.sun.intensity = amb.sun.power;
+    // Le lieu a son propre éclairage (light/). Ces deux-là n'éclairent que les immeubles du fond, sous la même nuit.
+    const { sky, ground, moon } = amb.night;
+    this.hemi.color.setHex(sky[0]).multiplyScalar(sky[1]);
+    this.hemi.groundColor.setHex(ground[0]).multiplyScalar(ground[1]);
+    this.hemi.intensity = Math.PI;
+    this.sun.color.setHex(moon?.color ?? 0);
+    this.sun.intensity = (moon?.power ?? 0) * Math.PI;
+    if (moon) this.sun.position.set(moon.from[0], moon.from[2], -moon.from[1]);
     this.setShade();
     this.buildLoots(def);
     this.doors.open(def.exits);
@@ -182,7 +203,7 @@ export class Stage {
     const pane = new THREE.BoxGeometry(1.18, 0.4, 0.58).translate(0, 0.9, 0);
     const tray = new THREE.BoxGeometry(1.1, 0.04, 0.5).translate(0, 0.73, 0);
     const jewel = new THREE.OctahedronGeometry(0.08);
-    this.loots = def.loots.map((l) => {
+    this.loots = [def.target].map((l) => {
       const full = new THREE.Group();
       const empty = new THREE.Group();
       full.add(new THREE.Mesh(base, wood), new THREE.Mesh(tray, lit), new THREE.Mesh(pane, glass));
@@ -200,7 +221,7 @@ export class Stage {
       return { full, empty };
     });
     const id = this.building;
-    void Promise.all(LOOT_MODELS.map((n) => model(n))).then((sets) => {
+    void Promise.all([model(`socle_${PRIZE[def.id]}`)]).then((sets) => {
       if (id !== this.building || !this.objects) return;
       const mat = this.objects.material;
       this.loots.forEach((g, i) => {
@@ -249,15 +270,11 @@ export class Stage {
       this.post?.dispose();
       this.post = null;
     }
-    this.renderer.shadowMap.enabled = !FAST;
-    this.sun.castShadow = l.shadow > 0;
-    if (l.shadow && this.sun.shadow.mapSize.x !== l.shadow) {
-      this.sun.shadow.mapSize.set(l.shadow, l.shadow);
-      this.sun.shadow.map?.dispose();
-      this.sun.shadow.map = null;
-    }
+    this.place?.light.detail(l.name);
     this.fx.sparse = level === LOWEST;
     this.people?.setLow(level === LOWEST);
+    this.details?.setLow(level === LOWEST);
+    this.dressing?.setLow(level === LOWEST);
     this.resize();
   }
   private watch(dt: number, now: number): void {
@@ -271,13 +288,10 @@ export class Stage {
   private warmUp(level: number): void {
     const post = LEVELS[level]!.post;
     if (post === !!this.post) return;
-    const cast = this.sun.castShadow;
-    this.sun.castShadow = LEVELS[level]!.shadow > 0;
     const target = post ? new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }) : null;
     this.renderer.setRenderTarget(target);
     this.renderer.compile(this.scene, this.camera);
     this.renderer.setRenderTarget(null);
-    this.sun.castShadow = cast;
     target?.dispose();
   }
   /** Change de cran sous un court fondu, hors du feu de l'action. */
@@ -330,6 +344,7 @@ export class Stage {
   /** `look` : visée du joueur ; `target` : objet que la touche copierait ; `watch` : acteur suivi. */
   frame(s: Scene, now: number, dt: number, look: Look, watch: number, target: { x: number; y: number; z: number; k: number } | null, over: { won: number } | null, serverTick: number): void {
     const started = performance.now();
+    this.renderer.info.reset();
     if (this.map?.id !== s.map.id) this.open(s.map);
     this.drawnAt = now;
     const sec = Math.min(0.1, dt / 1000);
@@ -340,11 +355,10 @@ export class Stage {
     const me = s.actors[watch] ?? s.actors[0]!;
     this.weather(s, sec, serverTick);
     this.moveCamera(s, me, look, sec);
-    const near = (x: number, y: number, z: number): boolean => this.frustum.intersectsSphere((this.sphere.center.set(x, z + 0.8, -y), (this.sphere.radius = 1.8), this.sphere));
+    const near = (x: number, y: number, z: number): boolean => this.frustum.intersectsSphere((this.sphere.center.set(x, z + 0.8, -y), (this.sphere.radius = 1.8), this.sphere)) || place.light.touches(x, y, z + 0.8);
 
     objects.begin();
     const { spots } = this;
-    const painted = !this.sun.castShadow;
     spots.begin();
     // Vibration du jackpot : tout tremble pareil, vrai ou faux.
     const buzz = s.map.event === "jackpot" && s.eventOn ? (CALM.matches ? 0.006 : 0.018) : 0;
@@ -360,43 +374,60 @@ export class Stage {
       }
       const j = buzz ? Math.sin(now * 0.09 + x * 7 + y * 3) * buzz : 0;
       objects.add(k, pose(m, x + j, y, z, dir, sx, sy));
-      if (painted) spots.add(x, z, -y, PROPS[k]!.hw * 3, PROPS[k]!.hd * 3, dir + Math.PI / 2);
+      spots.add(x, z, -y, PROPS[k]!.hw * 3, PROPS[k]!.hd * 3, dir + Math.PI / 2);
     };
     for (const t of s.things) put(`t${t.slot}`, t.k, t.x, t.y, t.z, t.dir);
     for (const a of s.actors) if (a.seen && a.k >= 0 && !(a.slot === watch && this.dist < 0.7 && !this.above)) put(`a${a.slot}`, a.k, a.x, a.y, a.z, a.pdir);
     objects.end();
-    if (painted) for (const a of s.actors) if (a.seen && a.k < 0 && near(a.x, a.y, a.z)) spots.add(a.x, a.air ? this.space!.groundAt(a.x, a.y, a.z, 0.2) : a.z, -a.y, 1.05, 1.05, 0);
+    for (const a of s.actors) if (a.seen && a.k < 0 && near(a.x, a.y, a.z)) spots.add(a.x, a.air ? this.space!.groundAt(a.x, a.y, a.z, 0.2) : a.z, -a.y, 1.05, 1.05, 0);
     spots.end();
 
     const colors = this.colors();
     for (const a of s.actors) this.people?.tint(a.slot, colors[a.slot] ?? 0xffffff);
     this.people?.draw(s.actors, sec, over, this.dist < 0.6 && !this.above ? me.slot : -1, look, near);
-    s.loots.forEach((full, i) => {
-      const l = this.loots[i];
-      if (l) (l.full.visible = full), (l.empty.visible = !full);
-    });
+    const kept = s.prize.st === Prize.Home;
+    for (const l of this.loots) (l.full.visible = kept), (l.empty.visible = !kept);
+    this.gear?.frame(s, this.dist < 0.6 && !this.above ? me.slot : -1, this.time);
+    this.lamps?.frame(s);
+    this.details?.setLamps(s.light.lamps, !s.cut);
     this.trail(s, sec);
-    this.doors.frame(me.team === Team.Thief && s.phase <= Phase.Play, s.casse, me.bag || (s.casse && me.k >= 0), CALM.matches ? 0 : this.time);
-    this.trail3d.frame(s.map.id, me, me.local ? this.guide : null, now, CALM.matches ? 0 : this.time);
+    this.doors.frame(s.phase <= Phase.Play ? s.exit : -1, CALM.matches ? 0 : this.time);
     if (target) {
       const r = Math.max(PROPS[target.k]!.hw, PROPS[target.k]!.hd) + 0.16;
       this.mark.visible = true;
       this.mark.scale.setScalar(r + Math.sin(now * 0.008) * 0.02);
       this.mark.position.set(target.x, target.z + 0.03, -target.y);
     } else this.mark.visible = false;
-    this.fx.frame(sec, s.clouds, this.time, me.team === Team.Thief ? this.camera.position : null);
+    this.furnish(s, CALM.matches ? 0 : sec);
+    this.fx.frame(sec, s.glows, this.time);
 
     if (now - this.activeAt < CALM_AFTER) this.watch(dt, now);
     if (this.pending) this.switchLevel(now, s.actors.some((a) => a.seen && a.k < 0 && a.team !== me.team && Math.hypot(a.x - me.x, a.y - me.y) < 9));
+    for (const t of s.light.torches) {
+      const a = s.actors[t.slot];
+      if (a && this.people?.tip(a, "bout_lampe", v)) place.light.lens(t.slot, v);
+    }
+    if (!this.lit) (this.lit = true), place.light.settle(s.light);
+    place.light.frame(this.renderer, this.scene, this.camera, s.light, { x: me.x, y: me.y, z: me.z, night: CLASSES[me.cls]?.night ?? 0 }, sec);
     this.render();
     // Les lieux des manches suivantes, un peu à chaque image : changer de map ne fige rien.
-    if (!FAST && s.phase < Phase.Over) MAP_IDS.every((id) => bakeSome(id, 1.5));
+    if (!FAST && s.phase < Phase.Over) MAP_IDS.every((id) => bakeSome(id, 1.5, s.map.small));
     const { render, memory } = this.renderer.info;
     reportFrame("lieu", started, { calls: render.calls, triangles: render.triangles, geometries: memory.geometries, textures: memory.textures, level: this.qualityName });
   }
 
+  /** Les luminaires du décor suivent les lampes des règles, seulement quand l'une change. */
+  private furnish(s: Scene, sec: number): void {
+    const { dressing, lampsShown } = this;
+    if (!dressing) return;
+    const { lamps } = s.light;
+    let changed = false;
+    for (let i = 0; i < lamps.length; i++) if (lampsShown[i] !== lamps[i]) (lampsShown[i] = lamps[i]!), dressing.setLampLit(i, lamps[i] === 1), (changed = true);
+    if (changed) s.map.zones.forEach((_, z) => dressing.setZoneLit(z, s.map.lamps.some((l, i) => l.zone === z && l.mains && lamps[i])));
+    dressing.update(sec);
+  }
+
   private render(): void {
-    this.renderer.info.reset();
     if (this.post) {
       this.post.focus = 6;
       this.post.aperture = 0;
@@ -409,21 +440,17 @@ export class Stage {
     const { light, train } = this.place!;
     const amb = AMBIANCES[s.map.id];
     const on = s.eventOn > 0;
-    const to = (o: { value: number }, x: number, k = 3): void => void (o.value += (x - o.value) * Math.min(1, sec * k));
-    const base = amb.lamps[0]!.power * 1.9;
     if (s.map.event === "averse") {
-      to(light.sunlight, on ? 0.12 : 1, 1.6);
-      to(light.power, on ? base * 1.7 : base, 1.6);
+      // Sous l'averse, la brume se rapproche ; les lampes, elles, ne changent pas : les règles les lisent.
+      this.rain += ((on ? 1 : 0) - this.rain) * Math.min(1, sec * 1.6);
       const fog = this.scene.fog as THREE.Fog;
-      const k = 1 - (light.sunlight.value - 0.12) / 0.88;
-      fog.near = amb.fog[1] + (6 - amb.fog[1]) * k;
-      fog.far = amb.fog[2] + (34 - amb.fog[2]) * k;
-      fog.color.setHex(amb.fog[0]).lerp(RAIN, k);
+      fog.near = amb.fog[1] + (6 - amb.fog[1]) * this.rain;
+      fog.far = amb.fog[2] + (34 - amb.fog[2]) * this.rain;
+      fog.color.setHex(amb.fog[0]).lerp(RAIN, this.rain);
       (this.scene.background as THREE.Color).copy(fog.color);
-      this.hemi.intensity = amb.hemi[2] * (1 - k * 0.35);
       if (on && !FAST) for (let i = 0; i < 9; i++) this.fx.emit({ x: this.eye.x + (Math.random() - 0.5) * 16, y: this.eye.y + 4 + Math.random() * 2, z: this.eye.z + (Math.random() - 0.5) * 16, vy: -17, vx: 1.6, life: 0.42, size: 0.045, color: 0xcfe0ee, a: 0.7 });
     } else if (s.map.event === "jackpot") {
-      light.power.value = on ? base * (1.15 + 0.55 * (CALM.matches ? 0.5 : Math.max(0, Math.sin(this.time * 9)))) : base;
+      light.gain = on ? 1.1 + 0.25 * (CALM.matches ? 0.5 : Math.max(0, Math.sin(this.time * 9))) : 1;
       if (on && !FAST && Math.random() < sec * 26) this.fx.emit({ x: this.eye.x + (Math.random() - 0.5) * 12, y: this.eye.y + 3.4, z: this.eye.z + (Math.random() - 0.5) * 12, vy: -1.1, vx: Math.random() - 0.5, vz: Math.random() - 0.5, life: 2.6, size: 0.07, color: [0xffd98a, 0xe8b04a, 0xfff3c8][Math.floor(Math.random() * 3)]! });
     }
     if (!train) return;
@@ -485,9 +512,17 @@ export class Stage {
       const bx = ax + sy * side;
       const by = ay - cy * side;
       const free = space.ray(bx, by, az, bx - cy * cp * (wantDist + 0.3), by - sy * cp * (wantDist + 0.3), az - sp * (wantDist + 0.3), false) - 0.28;
-      const d = Math.max(0.25, Math.min(wantDist, free));
-      // On se rapproche d'un coup, on recule en douceur.
-      this.dist = d < this.dist ? d : this.dist + (d - this.dist) * Math.min(1, sec * 7);
+      // Un montant de porte ou un pilier tout près du regard mangerait la moitié de l'image : on passe devant, en glissant.
+      let open = free;
+      for (const k of WHISKERS) {
+        const [wx, wy] = [bx + sy * k, by - cy * k];
+        if (space.ray(bx, by, az, wx, wy, az, false) < Math.abs(k) - 0.01) continue; // le mur qu'on longe ne gêne pas
+        open = Math.min(open, space.ray(wx, wy, az, wx - cy * cp * wantDist, wy - sy * cp * wantDist, az - sp * wantDist, false) - 0.1);
+      }
+      const hard = Math.max(0.25, Math.min(wantDist, free));
+      const d = Math.max(0.25, Math.min(hard, open));
+      // On se rapproche d'un coup devant un mur, on recule en douceur.
+      this.dist = Math.min(hard, this.dist + (d - this.dist) * Math.min(1, sec * (d < this.dist ? 14 : 7)));
       this.shake = CALM.matches ? 0 : this.shake * Math.pow(0.002, sec);
       const shx = this.shake * Math.sin(this.time * 71);
       const shy = this.shake * Math.cos(this.time * 83);
@@ -498,15 +533,6 @@ export class Stage {
     this.eye.copy(this.camera.position);
     this.camera.updateMatrixWorld();
     this.frustum.setFromProjectionMatrix(this.proj.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse));
-    // La carte d'ombres suit le joueur, par pas entiers : les ombres ne tremblent pas.
-    const amb = AMBIANCES[s.map.id];
-    const ahead = brief || this.above ? 0 : 6;
-    const lx = Math.round((brief ? this.eye.x : me.x + Math.cos(look.yaw) * ahead) * 2) / 2;
-    const ly = Math.round((brief ? s.map.d / 2 : me.y + Math.sin(look.yaw) * ahead) * 2) / 2;
-    v2.set(...amb.sun.from).normalize().multiplyScalar(26);
-    this.sun.position.set(lx + v2.x, me.z + v2.z, -(ly + v2.y));
-    this.sun.target.position.set(lx, me.z, -ly);
-    this.sun.target.updateMatrixWorld();
   }
   private extra(s: Scene) {
     return this.map!.event === "rame" && (s.eventOn === Train.Docked || s.eventOn === Train.Closing) ? (this.docked ??= loadMapTrain()) : [];
@@ -553,52 +579,75 @@ export class Stage {
       case "reveal":
         puff();
         break;
-      case "unmask":
-        puff(20);
-        this.fx.ring(at.x, at.y + 0.08, at.z, 2.2, 0xff5a4a, 0.5);
-        if (mine) this.shake = 0.14;
+      case "fire":
+        this.muzzle(e.h, a, e.n, at);
+        if (mine) this.shake = Math.max(this.shake, e.n === Cls.Costaud ? 0.12 : e.n === Cls.Ombre ? 0 : 0.035);
         break;
-      case "beam": {
-        const from = a?.seen && this.people ? this.people.hand(e.h, a, v) : v.set(at.x, at.y + 1.3, at.z);
-        this.people?.gesture(e.h, "shoot");
+      case "shot": {
+        const from = a?.seen && this.people ? this.people.hand(e.h, a, v) : null;
         v2.set(e.x, e.z, -e.y);
-        const color = [0x9fd4ff, 0xff6a4d, 0xffc04a][e.n] ?? 0x9fd4ff;
-        this.fx.beam(from, v2, color);
-        this.fx.burst(e.x, e.z, -e.y, e.n ? 12 : 5, { speed: 2.4, up: 1.6, life: 0.3, size: 0.07, colors: [color, 0xffffff], fall: 6 });
+        const color = [0x9fd4ff, 0xffd98a, 0xffffff, 0xa6ffb8][a?.cls ?? 0]!;
+        if (from && a?.cls !== Cls.Costaud) this.fx.beam(from, v2, color);
+        this.fx.burst(e.x, e.z, -e.y, e.n ? 10 : 6, { speed: 2.2, up: 1.4, life: 0.28, size: 0.07, colors: [color, 0xffffff], fall: 6 });
         break;
       }
-      case "wrong":
-        this.fx.burst(e.x, e.z + 0.6, -e.y, 14, { speed: 2.2, up: 2.4, life: 0.5, size: 0.08, colors: [0xffc04a, 0xfff3c8], fall: 9 });
-        if (mine) this.shake = 0.1;
+      case "swing":
+        if (e.n) puff(e.n === 2 ? 16 : 7);
         break;
-      case "smoke":
-        this.people?.gesture(e.h, "throw");
+      case "hit":
+        this.fx.burst(at.x, at.y + 1.1, at.z, 7, { speed: 2, up: 1.6, life: 0.32, size: 0.09, colors: [0xfff3c8, 0xffc04a], fall: 5 });
+        if (mine) this.shake = 0.16;
+        if (e.h >= 0) this.people?.flinch(e.h);
         break;
-      case "caught":
-        this.fx.ring(at.x, at.y + 0.1, at.z, 2.6, 0xffc04a, 0.7);
-        if (mine) this.shake = 0.18;
+      case "reload":
+        if (e.h >= 0) this.people?.gesture(e.h, "reload");
         break;
-      case "ping":
-        this.fx.ring(at.x, at.y + 0.1, at.z, 9, 0x8fc8ff, 1.1);
+      case "down": {
+        // Frappé dans le dos, on tombe en avant.
+        const by = s.actors[e.n];
+        if (a && e.h >= 0) this.people?.fall(e.h, !!by?.seen && (by.x - a.x) * Math.cos(a.face) + (by.y - a.y) * Math.sin(a.face) < 0);
+        // Des étoiles : on tombe assommé, pas plus.
+        this.fx.burst(at.x, at.y + 1.2, at.z, 14, { speed: 1.7, up: 2.6, life: 0.9, size: 0.12, colors: [0xffe08a, 0xffffff, 0xffc04a], fall: 5 });
+        puff(8);
         break;
-      case "deliver":
+      }
+      case "smash":
+        this.fx.burst(e.x, e.z, -e.y, 20, { speed: 2, up: 0.4, life: 0.8, size: 0.06, colors: [0xffffff, 0xffe9b0, 0xcfe4ee], fall: 11 });
+        break;
+      case "pulse":
+        if (e.h >= 0) this.people?.gesture(e.h, "pulse");
+        this.fx.ring(at.x, at.y + 0.15, at.z, 7.5, 0x8fe0ff, 0.7);
+        this.fx.ring(at.x, at.y + 1.2, at.z, 5, 0x8fe0ff, 0.5);
+        break;
+      case "flare":
+        if (e.h >= 0) this.people?.gesture(e.h, "throw");
+        this.fx.burst(e.x, e.z - 0.4, -e.y, 12, { speed: 1.6, up: 2.4, life: 0.6, size: 0.08, colors: [0xffb060, 0xffe0a0], fall: 6 });
+        break;
+      case "out":
         this.fx.burst(e.x, e.z + 0.8, -e.y, 26, { speed: 2.8, up: 4.4, life: 1.1, size: 0.09, colors: [0xffd98a, 0xffffff, 0xf08a5a], fall: 9 });
         this.fx.ring(e.x, e.z + 0.08, -e.y, 2.4, 0xffd98a, 0.8);
         break;
-      case "loot":
+      case "stolen":
         this.fx.burst(e.x, e.z + 1, -e.y, 14, { speed: 1.6, up: 2.2, life: 0.7, size: 0.07, colors: [0xffe08a, 0xffffff], fall: 7 });
         break;
       case "land":
         if (e.n > 5) this.fx.burst(at.x, at.y + 0.05, at.z, 8, { speed: 1.8, up: 0.5, life: 0.35, size: 0.24, colors: [0xcfc6ba], grow: 0.6, a: 0.4, soft: true });
-        break;
-      case "grab":
-        this.people?.gesture(e.h, "grab");
         break;
       case "slip":
         puff(16);
         if (mine) this.shake = 0.24;
         break;
     }
+  }
+
+  /** Geste de l'arme, et sa flamme. */
+  private muzzle(slot: number, a: ActorPose | undefined, cls: number, at: { x: number; y: number; z: number }): void {
+    if (slot >= 0) this.people?.gesture(slot, "fire");
+    if (cls === Cls.Ombre || !a?.seen || !this.people) return;
+    this.people.hand(slot, a, v);
+    if (Math.hypot(v.x - at.x, v.z - at.z) > 3) return;
+    this.fx.emit({ x: v.x, y: v.y, z: v.z, life: 0.07, size: cls === Cls.Costaud ? 0.8 : 0.4, color: 0xfff0c0, a: 0.95, soft: true });
+    if (cls === Cls.Costaud) this.fx.burst(v.x, v.y, v.z, 8, { speed: 2.6, up: 0.4, life: 0.25, size: 0.3, colors: [0xe8e2d6], grow: 0.8, a: 0.4, soft: true });
   }
 
   /** Position à l'écran (px) d'un point du monde ; `off` : hors champ, ramenée au bord. */
@@ -626,18 +675,19 @@ export class Stage {
     this.people?.dispose();
     this.fx.dispose();
     this.spots.dispose();
-    this.trail3d.dispose();
+    this.gear?.dispose();
+    this.lamps?.dispose();
+    this.dressing?.dispose();
     this.doors.dispose();
     this.scene.traverse((o) => o instanceof THREE.Mesh && o.geometry.dispose());
     this.mark.material.dispose();
-    this.sun.shadow.map?.dispose();
     this.renderer.dispose();
     this.renderer.forceContextLoss();
     this.renderer.domElement.remove();
     stopReporting("lieu");
   }
 }
-const RAIN = new THREE.Color(0x8b98a3);
-/** Points à voler, en alternance. */
-const LOOT_MODELS = ["vitrine", "enregistreuse"] as const;
+/** Écarts de part et d'autre du regard où rien ne doit s'interposer (m). */
+const WHISKERS = [0.34, -0.34];
+const RAIN = new THREE.Color(0x1f2936);
 import { train as loadMapTrain } from "@tripot/shared/theheist";

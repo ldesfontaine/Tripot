@@ -824,15 +824,7 @@ export function buildCasinoDetails(material: THREE.Material): MapDetails {
     rich.cyl(px, py, 0.98, 0.07, 0.09, 0.16, 8, C.walnut);
   }
 
-  for (const [lx, ly, idx] of [[17.2, 14.2, 1], [29.2, 20.8, 2], [17.1, 21.0, 3], [29.1, 14.8, 4]] as const) {
-    core.cyl(lx, ly, 3.95, 0.02, 0.02, 0.85, 6, C.brassDark);
-    core.cyl(lx, ly, 3.45, 0.42, 0.16, 0.22, 12, C.emerald);
-    core.cyl(lx, ly, 3.35, 0.43, 0.43, 0.03, 12, C.brass);
-    addGlow(0, idx, C.warmBulb, C.offBulb, 0.9, () => {
-      glow.ball(lx, ly, 3.36, 0.1, 8, C.warmBulb, 0.9);
-    });
-  }
-
+  // Habillage des 2 tables de roulette (z=0.85) : piles de jetons, râteau de croupier, verres
   for (const [rx, ry] of [[17.2, 14.2], [29.2, 20.8]] as const) {
     chipStack(core, rx - 0.65, ry + 0.25, 0.85, 6, C.chipR);
     chipStack(core, rx - 0.56, ry + 0.34, 0.85, 4, C.chipB);

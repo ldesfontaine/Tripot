@@ -1,41 +1,31 @@
 import "./theheist.css";
 import {
-  CAUGHT_TICKS, DECOY_CD, HeistClient, Key, PROPS, Phase, SCAN_CD, SEARCH_TICKS, SHOTS, SHOT_TICKS, SMOKE_CD, St, TICK_MS, Team, loadMap, before, rayThing, toTurn, worth,
-  type ActorPose, type GameEvent, type HeistView, type Input, type Scene, type Spot, type Thing,
+  CLASSES, HeistClient, Job, Key, PROPS, Phase, Prize, St, TICK_MS, Team, classesOf, loadMap, rayThing, toTurn,
+  type ActorPose, type GameEvent, type HeistView, type Input, type Scene, type Thing,
 } from "@tripot/shared/theheist";
 import type { ClientState } from "../../net/client.js";
 import { segmented, modal } from "../../ui/kit.js";
 import { clear, dot, h, typo } from "../../ui/dom.js";
 import { FAST, qualityPref } from "../common/prefs.js";
+import { BRIGHT, brightness } from "./light/eye.js";
 import type { GameScreen, GameScreenDeps } from "../registry.js";
 import { Controls, type Action } from "./keys.js";
 import { Pulse, hear, say } from "./sounds.js";
 import type { Look, Stage } from "./stage.js";
 
 /*
- * L'écran de TheHeist : regard à la souris, gestes à pas fixe, interface. Les règles se découvrent en
- * jouant : une phrase à la fois, au moment où elle sert, et plus jamais ensuite.
+ * L'écran de TheHeist : regard à la souris, gestes à pas fixe, interface. Peu de texte : on se repère par le lieu,
+ * la lumière et le son. L'objectif tient en une phrase, la sortie ouverte s'annonce par son nom.
  */
 
-const SEEN = "tripot.theheist.appris";
 const SPEED = "tripot.theheist.souris";
 const MAP_NAMES = { rue: "Rue marchande", casino: "Casino", metro: "Station de métro" } as const;
-const EVENT_ON = { averse: "Averse : on voit moins loin, et les pas ne s'entendent plus.", jackpot: "Jackpot : tout vibre, on ne distingue plus ce qui bouge.", rame: "" } as const;
-/** Un point sur deux est un comptoir-caisse : même ordre que les modèles. */
-const lootName = (i: number): string => (i % 2 ? "caisse" : "vitrine");
-/** Au Casse, tout se livre au même endroit : le fourgon dans la rue, une porte de service ailleurs. */
-const place = (s: Scene): string => (s.map.id === "rue" ? "fourgon" : "sortie");
-const toPlace = (s: Scene): string => (s.map.id === "rue" ? "au fourgon" : "à la sortie");
+const EVENT_ON = { averse: "Averse : les pas ne s'entendent plus.", jackpot: "Jackpot : le vacarme couvre les pas.", rame: "" } as const;
+/** Ce qu'on vole, par lieu. */
+const PRIZE = { rue: "le collier", casino: "la caisse de jetons", metro: "la mallette" } as const;
 const norm = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
 
-const read = <T>(key: string, fallback: T): T => {
-  try {
-    return (JSON.parse(localStorage.getItem(key) ?? "null") as T | null) ?? fallback;
-  } catch {
-    return fallback;
-  }
-};
-
+const cap = (s: string): string => s[0]!.toUpperCase() + s.slice(1);
 /** Texte où `[action]` devient une touche dessinée. */
 function rich(el: HTMLElement, text: string, keys: Controls): void {
   clear(el);
@@ -64,6 +54,8 @@ export class TheHeistScreen implements GameScreen {
   private readonly clock = h("strong");
   private readonly pips = h("div", { class: "heist-pips" });
   private readonly role = h("div", { class: "heist-role" });
+  private readonly body = h("div", { class: "heist-body" }, h("b", {}, h("i")), h("span"));
+  private readonly hitmark = h("div", { class: "heist-hit" });
   private readonly crew = h("ul", { class: "heist-crew" });
   private readonly tip = h("p", { class: "heist-tip", attrs: { role: "status", hidden: true } });
   private readonly acts = h("div", { class: "heist-acts" });
@@ -72,7 +64,7 @@ export class TheHeistScreen implements GameScreen {
   private readonly big = h("div", { class: "heist-big", attrs: { hidden: true } });
   private readonly grab = h("button", { class: "heist-grab btn", attrs: { hidden: true } }, "Clique pour jouer");
   private readonly board = h("div", { class: "heist-board", attrs: { hidden: true } });
-  private readonly marks = Array.from({ length: 14 }, () => h("div", { class: "heist-mark", attrs: { hidden: true } }, h("i"), h("span")));
+  private readonly marks = Array.from({ length: 10 }, () => h("div", { class: "heist-mark", attrs: { hidden: true } }, h("i"), h("span")));
   private readonly hud: HTMLElement;
 
   private readonly keys = new Controls();
@@ -101,23 +93,19 @@ export class TheHeistScreen implements GameScreen {
   /** Regard tenu par le film, pas par la marche du robot. */
   private held = false;
 
-  private readonly learned = new Set(read<string[]>(SEEN, []));
-  private readonly shown: Record<string, { at: number; n: number }> = {};
-  private tipKey = "";
   private tipUntil = 0;
-  /** Temps de jeu hors pauses : les conseils ne s'usent pas pendant qu'on attend. */
-  private played = 0;
-  private lastAdvice = { key: "", at: -1e9 };
   private hudKey = "";
   private actsKey = "";
   private round = -1;
-  private caughtBy = "";
-  private backAt = 0;
-  private alarms: { x: number; y: number; z: number; until: number; text: string; cls: string }[] = [];
+  private downBy = "";
+  private hurtAt = -1e9;
+  private hitAt = -1e9;
+  private sounds: { x: number; y: number; z: number; until: number; text: string }[] = [];
   private readonly pulse = new Pulse();
   private readonly strides: number[] = new Array(10).fill(0);
   private boardKey = "";
-  private endsAt = { round: -1, phase: -1, tick: 0 };
+  /** Classe demandée au clavier, envoyée au prochain tick. */
+  private pick = 0;
 
   readonly tools: HTMLElement[] = [
     h("button", { class: "bar-btn", attrs: { title: "Échap" }, on: { click: () => this.openMenu() } }, "Commandes"),
@@ -125,7 +113,7 @@ export class TheHeistScreen implements GameScreen {
   ];
 
   constructor(private readonly deps: GameScreenDeps) {
-    this.hud = h("div", { class: "heist-hud" }, h("div", { class: "heist-top" }, this.clock, this.pips), this.role, this.crew, ...this.marks, this.cross, this.prompt, this.tip, this.acts, this.big);
+    this.hud = h("div", { class: "heist-hud" }, h("div", { class: "heist-top" }, this.clock, this.pips), this.role, this.crew, this.body, ...this.marks, this.cross, this.hitmark, this.prompt, this.tip, this.acts, this.big);
     this.el = h("section", { class: "heist" }, this.host, this.veil, this.hud, this.grab, this.board);
     this.unsub.push(
       deps.client.onGame((v) => this.onView(v as HeistView)),
@@ -194,6 +182,7 @@ export class TheHeistScreen implements GameScreen {
       if (down && !e.repeat) this.closeMenu ? this.closeMenu() : this.openMenu();
       return;
     }
+    if (down && !e.repeat && (e.code === "Digit1" || e.code === "Digit2")) this.pick = e.code === "Digit1" ? Key.One : Key.Two;
     const a = this.keys.actionOf(e.code);
     if (!a || e.ctrlKey || e.metaKey) return;
     // Fenêtre ouverte : le clavier est à elle. On ne retient que les touches relâchées.
@@ -243,6 +232,7 @@ export class TheHeistScreen implements GameScreen {
       b |= this.turn > 0 ? Key.TurnR : Key.TurnL;
       this.turn -= Math.sign(this.turn);
     }
+    if (this.pick) (b |= this.pick), (this.pick = 0);
     this.keys.settle();
     return { b, dir: moving ? Math.round((dir / (2 * Math.PI)) * 256) & 255 : 0, yaw: toTurn(this.aim.yaw), pitch: toTurn(this.aim.pitch) };
   }
@@ -272,8 +262,7 @@ export class TheHeistScreen implements GameScreen {
     const dt = Math.min(250, now - this.last);
     this.last = now;
     const paused = !!this.deps.client.state.room?.paused;
-    if (!paused) this.played += dt;
-    else if (this.tipUntil) this.tipUntil += dt;
+    if (paused && this.tipUntil) this.tipUntil += dt;
     const pad = this.keys.pad();
     if (!this.closeMenu && (pad.look.x || pad.look.y)) this.turnBy((-pad.look.x * dt) / 1000, (pad.look.y * dt) / -1000);
     const { net, stage } = this;
@@ -284,10 +273,9 @@ export class TheHeistScreen implements GameScreen {
     const me = s.actors[this.watching(s)]!;
     if (s.round !== this.round) this.newRound(s, me);
     if (this.auto && !this.held) this.look.yaw += norm(me.face - this.look.yaw) * Math.min(1, dt / 220);
-    const target = this.slot >= 0 && s.phase <= Phase.Play ? net.target(this.input()) : { loot: -1, thing: null };
+    const target = this.slot >= 0 && s.phase <= Phase.Play ? net.target(this.input()) : { job: -1, thing: null };
     const over = s.phase >= Phase.Score && this.view?.results[s.round] ? { won: this.view.results[s.round]!.won } : null;
     const still = paused || !!this.view?.ended;
-    stage.guide = s.phase === Phase.Play && me.team === Team.Thief && me.st !== St.Caught && (me.bag || (s.casse && me.k >= 0)) ? (s.casse ? s.map.exits.slice(0, 1) : s.map.exits) : this.firstLoot(s, me);
     if (!stage.idle(still, now)) {
       stage.frame(s, now, Math.min(250, now - this.painted), this.look, me.slot, target.thing, over, net.serverTick(performance.now()));
       this.painted = now;
@@ -297,13 +285,6 @@ export class TheHeistScreen implements GameScreen {
     for (const e of net.takeEvents(performance.now())) this.onEvent(e, s, me, now);
     this.interface(s, me, target, now, dt);
   };
-
-  /** Tant qu'on n'a jamais sorti de sac, le chemin au sol mène aussi à une vitrine. */
-  private firstLoot(s: Scene, me: ActorPose): Spot[] | null {
-    if (s.phase > Phase.Play || me.team !== Team.Thief || me.st !== St.Free || this.learned.has("issue")) return null;
-    const near = s.map.loots.filter((_, i) => s.loots[i]).sort((a, b) => Math.hypot(a.x - me.x, a.y - me.y) - Math.hypot(b.x - me.x, b.y - me.y));
-    return near.length && Math.hypot(near[0]!.x - me.x, near[0]!.y - me.y) > 2 ? near.slice(0, 3).map(before) : null;
-  }
 
   /** Observateur : on suit le premier voleur. */
   private watching(s: Scene): number {
@@ -334,8 +315,7 @@ export class TheHeistScreen implements GameScreen {
     this.round = s.round;
     this.look.yaw = me.face;
     this.look.pitch = -0.12;
-    this.alarms = [];
-    this.backAt = 0;
+    this.sounds = [];
     this.hudKey = this.actsKey = "";
     this.renderCrew();
   }
@@ -344,175 +324,158 @@ export class TheHeistScreen implements GameScreen {
 
   /** Mes gestes : son et image tout de suite, sans attendre le serveur. */
   private onMine(e: string, n: number, s: Scene, me: ActorPose, now: number): void {
-    this.stage!.play({ e: e as GameEvent["e"], h: this.slot, n, x: me.x, y: me.y, z: me.z, to: 0 }, s, now, true);
-    const f = (say as unknown as Record<string, ((n: number) => void) | undefined>)[e];
-    f?.(n);
-    const taught: Record<string, string> = { swap: "objet", slide: "glisse", smoke: "fumee", decoy: "leurre", scan: "scanner", shot: "tir", search: "vitrine", reveal: "humain" };
-    if (taught[e]) this.learn(taught[e]!);
-    if (e === "empty") this.tell("vide", "Scanner vide : il se recharge.", 1600);
+    this.stage!.play({ e: e as GameEvent["e"], h: this.slot, n: e === "fire" ? me.cls : n, x: me.x, y: me.y, z: me.z, to: 0 }, s, now, true);
+    say.act(e, me.cls);
+    if (e === "nope") this.tell(n === 1 ? "" : n === 2 ? "Impossible en portant la cible." : "Aucun objet à imiter ici.", 1400);
+    if (e === "empty") this.tell("Chargeur vide.", 900);
   }
 
   private onEvent(e: GameEvent, s: Scene, me: ActorPose, now: number): void {
-    const mine = e.h === me.slot || (e.e === "unmask" && e.n === me.slot);
-    this.stage!.play(e, s, now, mine);
-    hear(e, Math.max(0, 1 - Math.hypot(e.x - me.x, e.y - me.y) / 24), mine);
-    const name = (slot: number): string => this.view?.players[slot]?.name ?? "Quelqu'un";
+    const mine = e.h === me.slot || e.n === me.slot;
+    this.stage!.play(e, s, now, e.h === me.slot);
+    hear(e, Math.max(0, 1 - Math.hypot(e.x - me.x, e.y - me.y) / 26), e.h === me.slot);
+    const name = (slot: number): string => this.view?.players[slot]?.name ?? "un adversaire";
     const thief = me.team === Team.Thief;
-    const mark = (text: string, ms: number, cls = ""): void => {
-      this.alarms.push({ x: e.x, y: e.y, z: e.z + 1.2, until: now + ms, text, cls });
-      if (this.alarms.length > 5) this.alarms.shift();
-    };
     switch (e.e) {
-      case "beam":
-        // Chaque tir répond, là où il est tombé.
-        if (e.h === me.slot && e.n !== 1) {
-          const far = Math.hypot(e.x - me.x, e.y - me.y) > 9.6;
-          this.alarms.push({ x: e.x, y: e.y, z: e.z, until: now + (e.n ? 3000 : 1300), text: e.n ? "un vrai" : far ? "trop loin" : "raté", cls: e.n ? "warn plain" : "plain" });
-        }
+      case "hit":
+        if (e.h === me.slot) this.hurtAt = now;
+        else if (e.n === me.slot) (this.hitAt = now), this.hitmark.classList.remove("ko");
         break;
-      case "unmask":
-        if (e.h === me.slot) this.tell("demasque", "Démasqué ! Cours : dans quatre secondes, tu pourras te cacher de nouveau.", 3600, "hot");
-        else if (e.n === me.slot) this.tell("trouve", "C'était un voleur. Rattrape-le et attrape-le avec [use].", 3000, "good");
-        else mark("démasqué", 2600, "hot");
+      case "down":
+        if (e.h === me.slot) this.downBy = e.n >= 0 ? name(e.n) : "";
+        else if (e.n === me.slot) (this.hitAt = now), this.hitmark.classList.add("ko"), this.tell(`${name(e.h)} est assommé.`, 1800, "good");
+        else if (mine || (e.h >= 0 && s.actors[e.h]?.team === me.team)) this.tell(`${name(e.h)} est assommé.`, 1600);
         break;
-      case "wrong":
-        if (e.h === me.slot) this.tell("tort", e.n ? "C'était un leurre. Six secondes offertes aux voleurs, un point perdu." : "Un vrai objet. Six secondes offertes aux voleurs, un point perdu.", 3400, "warn");
+      case "stolen":
+        this.tell(thief && e.h === me.slot ? `Tu as ${PRIZE[s.map.id]}. Sortie ouverte ${s.map.exits[e.n]?.name ?? ""}.` : `${cap(PRIZE[s.map.id])} ${s.map.id === "rue" ? "est volé" : "est volée"} ! Sortie ouverte ${s.map.exits[e.n]?.name ?? ""}.`, 5200, thief ? "good" : "hot");
         break;
-      case "caught":
-        if (e.h === me.slot) (this.caughtBy = name(e.n)), (this.backAt = now + (CAUGHT_TICKS / 60) * 1000);
-        else if (e.n === me.slot) this.tell("prise", `${name(e.h)} est pris. Neuf secondes de moins pour les voleurs.`, 2600, "good");
+      case "taken":
+        this.tell(e.h === me.slot ? `Tu portes ${PRIZE[s.map.id]}.` : `${cap(PRIZE[s.map.id])} repart.`, 2200, thief ? "good" : "warn");
         break;
-      case "loot":
-        if (!thief) mark(`${lootName(e.n)} vidée`, 9000, "hot");
-        else if (e.h === me.slot) this.learn("vitrine"), s.casse && this.tell("sac", `Sac plein : dix de butin à porter ${toPlace(s)}.`, 3200, "good");
+      case "dropped":
+        this.tell(`${cap(PRIZE[s.map.id])} est au sol.`, 2200, thief ? "warn" : "good");
         break;
-      case "refill":
-        if (thief) mark("butin repris", 3000, "warn");
+      case "home":
+        this.tell(e.n ? "Elle revient à sa place dans deux secondes." : `${cap(PRIZE[s.map.id])} est de retour à sa place.`, 2400, thief ? "warn" : "good");
         break;
-      case "deliver":
-        if (e.h === me.slot) this.learn("issue");
-        if (!thief) mark("butin sorti", 3600, "hot");
-        break;
-      case "scanned":
-        this.tell("scanne", "Un vigile a scanné tout près de toi.", 2200, "warn");
-        break;
-      case "ping":
-        if (e.h === me.slot) {
-          const n = e.n & 15;
-          const way = ((e.n >> 4) - 1) * (Math.PI / 4);
-          const side = Math.round(norm(way - this.look.yaw) / (Math.PI / 2));
-          this.tell("scan", n ? `${n} voleur${n > 1 ? "s" : ""} à moins de neuf mètres, ${side === 0 ? "devant toi" : side === 1 ? "à gauche" : side === -1 ? "à droite" : "derrière toi"}.` : "Personne à moins de neuf mètres.", 3200, n ? "good" : "");
-          if (n) this.alarms.push({ x: e.x + Math.cos(way) * 5, y: e.y + Math.sin(way) * 5, z: e.z + 0.9, until: now + 3200, text: "par là", cls: "scan" });
-        }
+      case "cut":
+        this.tell(e.n ? "Courant coupé." : "Le courant est revenu.", 2600, e.n === (thief ? 1 : 0) ? "good" : "warn");
         break;
       case "noise":
-        mark(e.n === 2 ? "vitrine forcée" : "", e.n === 2 ? 1300 : 900, "noise");
-        if (!thief && !this.learned.has("bruit")) this.tell("bruit", "Un cercle : tu entends des pas, ou une vitrine qu'on force.", 3600), this.learn("bruit");
+        this.sounds.push({ x: e.x, y: e.y, z: e.z + 1.1, until: now + 900, text: "" });
+        if (this.sounds.length > 5) this.sounds.shift();
         break;
       case "event":
-        if (e.n) this.tell("evenement", EVENT_ON[s.map.event], 4200);
+        if (e.n) this.tell(EVENT_ON[s.map.event], 3600);
         break;
       case "train":
-        if (e.n === 1) this.tell("rame", me.y > 13.4 && me.y < 17.6 ? "Une rame arrive. Quitte la voie !" : "Une rame arrive.", 2600, me.y > 13.4 && me.y < 17.6 ? "hot" : "");
-        else if (e.n === 3) this.tell("rame2", "À quai : on peut la traverser.", 2600);
-        else if (e.n === 4) this.tell("rame3", "Les portes se ferment.", 1500, "warn");
+        if (e.n === 1) this.tell(me.y > 13.4 && me.y < 17.6 ? "Une rame arrive. Quitte la voie !" : "Une rame arrive.", 2400, me.y > 13.4 && me.y < 17.6 ? "hot" : "");
+        else if (e.n === 4) this.tell("Les portes se ferment.", 1500);
         break;
       case "slip":
-        if (e.h === me.slot) this.tell("choc", "La rame t'a projeté sur le quai.", 2200, "hot");
+        if (e.h === me.slot) this.tell("La rame t'a projeté sur le quai.", 2200, "hot");
         break;
-      case "goal":
-        if (s.casse) this.tell("objectif", "Objectif atteint ! Vingt secondes pour un dernier voyage.", 4200, "good");
+      case "pick":
+        if (s.phase === Phase.Play && me.st !== St.Down) this.tell(`${CLASSES[e.n]!.name} au prochain retour.`, 1800);
         break;
     }
   }
 
   // --- Interface ----------------------------------------------------------------------------------------------
 
-  private learn(what: string): void {
-    if (this.learned.has(what)) return;
-    this.learned.add(what);
-    localStorage.setItem(SEEN, JSON.stringify([...this.learned]));
-  }
-
-  private tell(key: string, text: string, ms: number, cls = ""): void {
-    this.tipUntil = ms ? performance.now() + ms : 0;
-    if (this.tipKey === key && ms === 0) return;
-    this.tipKey = key;
+  private tell(text: string, ms: number, cls = ""): void {
+    if (!text) return;
+    this.tipUntil = performance.now() + ms;
     this.tip.className = `heist-tip ${cls}`;
     rich(this.tip, text, this.keys);
-    this.tip.hidden = !text;
+    this.tip.hidden = false;
   }
 
-  private interface(s: Scene, me: ActorPose, target: { loot: number; thing: Thing | null }, now: number, dt: number): void {
+  private interface(s: Scene, me: ActorPose, target: { job: number; thing: Thing | null }, now: number, dt: number): void {
     const net = this.net!;
     const clock = this.deps.client.state.room?.paused ? net.lastTick : net.serverTick(performance.now());
     const left = Math.max(0, Math.ceil((s.phaseEnd - clock) / 60));
     const thief = me.team === Team.Thief;
     const play = s.phase === Phase.Play;
-    const key = `${s.round}|${s.phase}|${left}|${s.taken}|${s.goal}|${thief}`;
+    const p = s.prize;
+    const key = `${s.round}|${s.phase}|${left}|${s.lives}|${p.st}|${p.by}|${s.exit}|${thief}|${me.cls}`;
     if (key !== this.hudKey) {
       if (play && left <= 10 && left > 0 && !this.hudKey.includes(`|${left}|`)) say.tick();
-      if (s.phase === Phase.Play && this.hudKey.startsWith(`${s.round}|${Phase.Brief}`)) say.go();
+      if (play && this.hudKey.startsWith(`${s.round}|${Phase.Brief}`)) say.go();
       if (s.phase === Phase.Score && !this.hudKey.startsWith(`${s.round}|${Phase.Score}`) && this.hudKey) (this.view?.results[s.round]?.won === me.team ? say.win : say.lose)();
       this.hudKey = key;
       this.clock.textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
       this.clock.classList.toggle("late", play && left <= 20);
-      if (s.casse) this.pips.replaceChildren(h("span", {}, `${s.taken} sur ${s.goal}`), h("b", {}, h("i", {})));
-      else this.pips.replaceChildren(...Array.from({ length: s.goal }, (_, i) => h("i", { class: i < s.taken ? "on" : "" })));
-      const bar = this.pips.querySelector<HTMLElement>("b i");
-      if (bar) bar.style.transform = `scaleX(${Math.min(1, s.taken / s.goal)})`;
-      this.role.replaceChildren(
-        h("strong", { class: thief ? "thief" : "guard" }, thief ? "Voleur" : "Vigile"),
-        h("span", {}, s.casse ? `Rapportez du butin ${toPlace(s)}.` : thief ? `Sortez ${s.goal} sacs avant la fin.` : `Empêchez-les de sortir ${s.goal} sacs.`),
-        h("span", { class: "muted" }, `${MAP_NAMES[s.map.id]}, manche ${s.round + 1} sur ${s.rounds}`),
-      );
+      // Les retours des voleurs : tant qu'il en reste, on revient.
+      this.pips.replaceChildren(h("span", {}, thief ? "Retours" : "Retours des voleurs"), ...Array.from({ length: s.livesMax }, (_, i) => h("i", { class: i < s.lives ? "on" : "" })));
+      const what = PRIZE[s.map.id];
+      const exit = s.exit >= 0 ? s.map.exits[s.exit]!.name : "";
+      const goal =
+        p.st === Prize.Home
+          ? thief ? `Vole ${what}.` : `Protège ${what}.`
+          : p.st === Prize.Ground
+            ? thief ? `Ramasse ${what}, puis sors ${exit}.` : `Touche ${what} pour la renvoyer.`
+            : thief ? (me.bag ? `Sors ${exit}.` : `Couvre le porteur. Sortie ${exit}.`) : `Arrête le porteur. Sortie ${exit}.`;
+      this.role.replaceChildren(h("strong", { class: thief ? "thief" : "guard" }, CLASSES[me.cls]?.name ?? ""), h("span", {}, goal), h("span", { class: "muted" }, `${MAP_NAMES[s.map.id]}, manche ${s.round + 1} sur ${s.rounds}`));
     }
-    // Une prise ou une erreur déplace la fin de la manche : on montre de combien.
-    const shift = Math.round((s.phaseEnd - this.endsAt.tick) / 60);
-    if (play && this.endsAt.round === s.round && this.endsAt.phase === s.phase && Math.abs(shift) >= 2) {
-      const bonus = h("em", { class: `heist-shift ${(shift > 0) === thief ? "good" : "bad"}` }, `${shift > 0 ? "+" : "−"}${Math.abs(shift)} s`);
-      this.clock.parentElement!.append(bonus);
-      setTimeout(() => bonus.remove(), 1900);
-    }
-    this.endsAt = { round: s.round, phase: s.phase, tick: s.phaseEnd };
-    const threat = this.threat(s, me);
-    this.veil.style.opacity = String(threat.chased ? 0.5 + Math.sin(now * 0.012) * 0.14 : threat.near * 0.3);
-    if (play && !document.hidden && !this.deps.client.state.room?.paused) this.pulse.tick(now, threat.chased ? 1 : threat.near);
-    this.cross.hidden = !me.local || s.phase > Phase.Play || (s.phase === Phase.Brief && !thief) || me.st === St.Caught;
-    this.cross.className = `heist-cross${target.thing || target.loot >= 0 ? " on" : net.prey ? " hot" : ""}`;
+    if (!this.tip.hidden && performance.now() > this.tipUntil) this.tip.hidden = true;
+    this.renderBody(s, me, now);
+    if (play && thief && !document.hidden && !this.deps.client.state.room?.paused) this.pulse.tick(now, this.danger(s, me));
+    this.cross.hidden = !me.local || s.phase > Phase.Play || (s.phase === Phase.Brief && !thief) || me.st === St.Down;
+    this.cross.className = `heist-cross${target.job >= 0 ? " on" : ""}`;
+    this.hitmark.style.opacity = String(Math.max(0, 1 - (now - this.hitAt) / 260));
     this.grab.hidden = this.locked || this.slot < 0 || !!this.closeMenu || !!this.auto || s.phase > Phase.Play || this.keys.device === "manette" || !!this.deps.client.state.room?.paused;
     this.renderPrompt(s, me, target);
-    this.renderBig(s, me, left, now);
-    this.renderMarks(s, me, threat, now);
+    this.renderBig(s, me, left);
+    this.renderMarks(s, me, now);
     this.renderActs(s, me);
     this.renderBoard(s, me);
     this.steps(s, me, dt);
-    if (!this.deps.client.state.room?.paused) this.advise(s, me, target, threat);
   }
 
-  /** Vigile proche ou lancé à ma poursuite. */
-  private threat(s: Scene, me: ActorPose): { near: number; chased: boolean; guard: ActorPose | null; d: number } {
-    if (me.team !== Team.Thief || s.phase !== Phase.Play || me.st === St.Caught) return { near: 0, chased: false, guard: null, d: 99 };
-    let d = 99;
-    let guard: ActorPose | null = null;
-    for (const a of s.actors) {
-      if (a.team !== Team.Guard || !a.seen || Math.abs(a.z - me.z) > 3) continue;
-      const k = Math.hypot(a.x - me.x, a.y - me.y);
-      if (k < d) (d = k), (guard = a);
+  /** Santé, et pour un voleur : suis-je dans la lumière ? */
+  private bodyKey = "";
+  private renderBody(s: Scene, me: ActorPose, now: number): void {
+    const m = this.net!.self;
+    const on = me.local && s.phase <= Phase.Play && me.st !== St.Down;
+    this.body.hidden = !on;
+    this.veil.style.opacity = String(Math.max(0, 0.75 - (now - this.hurtAt) / 700) + (on && m.hp < 35 ? 0.25 : 0));
+    if (!on) return;
+    const max = CLASSES[me.cls]!.hp;
+    const lit = me.team === Team.Thief && me.k < 0 ? (me.bag ? "La cible te trahit" : m.lit >= 0.25 ? "Dans la lumière" : "Dans l'ombre") : "";
+    const key = `${m.hp}|${max}|${lit}`;
+    if (key === this.bodyKey) return;
+    this.bodyKey = key;
+    const [bar, text] = [this.body.querySelector<HTMLElement>("b i")!, this.body.querySelector("span")!];
+    bar.style.transform = `scaleX(${Math.max(0, m.hp / max).toFixed(3)})`;
+    this.body.classList.toggle("low", m.hp < max * 0.35);
+    text.textContent = lit;
+    text.className = lit === "Dans l'ombre" ? "dark" : "lit";
+  }
+
+  /** De 0 à 1 : un vigile vu, proche, et tourné vers moi. */
+  private danger(s: Scene, me: ActorPose): number {
+    let out = 0;
+    for (const g of s.actors) {
+      if (g.team !== Team.Guard || !g.seen || g.st === St.Down || Math.abs(g.z - me.z) > 3) continue;
+      const d = Math.hypot(g.x - me.x, g.y - me.y);
+      const facing = Math.abs(norm(Math.atan2(me.y - g.y, me.x - g.x) - g.face)) < 0.7;
+      out = Math.max(out, Math.max(0, Math.min(1, (13 - d) / 10)) * (facing ? 1 : 0.4));
     }
-    const facing = guard && Math.abs(norm(Math.atan2(me.y - guard.y, me.x - guard.x) - guard.face)) < 0.9;
-    return { near: Math.max(0, Math.min(1, (11 - d) / 9)) * (facing ? 1 : 0.55), chased: me.k < 0 && !!facing && d < 9 && guard!.speed > 2, guard, d };
+    return out;
   }
 
-  private renderPrompt(s: Scene, me: ActorPose, target: { loot: number; thing: Thing | null }): void {
+  private renderPrompt(s: Scene, me: ActorPose, target: { job: number; thing: Thing | null }): void {
     let text = "";
-    if (me.local && s.phase <= Phase.Play && me.st !== St.Caught) {
-      if (me.st === St.Search) text = "";
-      else if (target.loot >= 0) text = s.phase === Phase.Brief ? `La ${lootName(target.loot)} s'ouvre à l'entrée des vigiles` : `[use] garder : vider la ${lootName(target.loot)}`;
-      else if (target.thing && !s.casse && target.thing.k === me.k) text = "";
-      else if (target.thing) text = s.casse ? `[use] prendre ${PROPS[target.thing.k]!.the} : +${worth(target.thing.k)}` : `[use] devenir ${PROPS[target.thing.k]!.the}`;
-      else if (me.team === Team.Thief && me.k < 0 && s.map.loots.some((l, i) => !s.loots[i] && Math.hypot(l.x - me.x, l.y - me.y) < 1.4 && Math.abs(l.z - me.z) < 1)) text = "Déjà vidée";
-      else if (this.net!.prey) text = "[use] attraper";
+    if (me.local && s.phase <= Phase.Play && me.st === St.Free) {
+      const thief = me.team === Team.Thief;
+      if (target.job === Job.Target) text = `[use] garder : prendre ${PRIZE[s.map.id]}`;
+      else if (target.job === Job.Breaker) text = thief ? "[use] garder : couper le courant" : "[use] garder : remettre le courant";
+      else if (target.job >= Job.Switch) {
+        const zone = s.map.switches[target.job - Job.Switch]!.zone;
+        const on = s.map.lamps.some((l, i) => l.zone === zone && l.mains && s.light.lamps[i]);
+        text = on ? "[use] éteindre" : "[use] allumer";
+      } else if (target.thing) text = `[alt] ${PROPS[target.thing.k]!.the}`;
     }
     if (this.prompt.dataset.key !== text + this.keys.device) {
       this.prompt.dataset.key = text + this.keys.device;
@@ -521,117 +484,92 @@ export class TheHeistScreen implements GameScreen {
     }
   }
 
-  /** Grand message : briefing, fouille, prise. */
-  private renderBig(s: Scene, me: ActorPose, left: number, now: number): void {
+  /** Grand message : choix de classe, tâche en cours, retour. */
+  private renderBig(s: Scene, me: ActorPose, left: number): void {
+    const m = this.net!.self;
     let key = "";
     let nodes: (Node | string)[] = [];
-    if (this.slot >= 0 && s.phase === Phase.Brief) {
-      key = `brief${left}${me.team}`;
-      nodes = me.team === Team.Guard ? [h("h2", {}, "Retiens le décor"), h("p", {}, `Ce qui aura bougé est peut-être un voleur. Entrée dans ${left} s.`)] : [h("p", {}, `Les vigiles entrent dans ${left} s.`)];
-    } else if (me.st === St.Caught && me.local) {
-      const t = Math.max(1, Math.ceil((this.backAt - now) / 1000));
-      key = `pris${t}${this.caughtBy}`;
-      nodes = [h("h2", {}, `Pris par ${this.caughtBy || "un vigile"}`), h("p", {}, `Tu reviens par une autre entrée dans ${t} s.`)];
-    } else if (me.st === St.Search && me.local) {
-      key = "fouille";
+    const pickOf = m.pick[me.team as 0 | 1];
+    const cards = (): Node => h("div", { class: "heist-classes" }, ...classesOf(me.team).map((c, i) => h("div", { class: c.id === pickOf ? "on" : "" }, h("strong", {}, h("kbd", {}, String(i + 1)), c.name), h("span", {}, c.line), h("span", { class: "muted" }, c.power))));
+    if (me.local && s.phase === Phase.Brief) {
+      key = `brief${left}|${pickOf}`;
+      nodes = [h("h2", {}, me.team === Team.Thief ? `Volez ${PRIZE[s.map.id]}` : `Protégez ${PRIZE[s.map.id]}`), h("p", {}, me.team === Team.Thief ? "Dans le noir, les vigiles ne te voient pas." : "Tu ne vois un voleur que dans la lumière."), cards(), h("p", { class: "muted" }, `${left} s`)];
+    } else if (me.local && me.st === St.Down && s.phase === Phase.Play) {
+      const t = Math.max(1, Math.ceil(m.back / 60));
+      const last = me.team === Team.Thief && s.lives <= 0;
+      key = `bas${last ? "x" : t}|${pickOf}|${this.downBy}`;
+      nodes = [h("h2", {}, this.downBy ? `Assommé par ${this.downBy}` : "Assommé"), h("p", {}, last ? "Plus de retour cette manche." : `Retour dans ${t} s.`), ...(last ? [] : [cards()])];
+    } else if (me.local && me.st === St.Search) {
+      key = "tache";
       nodes = [h("div", { class: "heist-work" }, h("i"))];
     }
     if (this.big.dataset.key !== key) {
       this.big.dataset.key = key;
       this.big.replaceChildren(...nodes);
       this.big.hidden = !key;
-      this.big.classList.toggle("low", key === "fouille" || (key.startsWith("brief") && me.team === Team.Thief));
+      this.big.classList.toggle("low", key === "tache");
     }
-    if (key === "fouille") this.big.querySelector<HTMLElement>("i")!.style.transform = `scaleX(${Math.min(1, this.net!.work / SEARCH_TICKS).toFixed(3)})`;
+    if (key === "tache") this.big.querySelector<HTMLElement>("i")!.style.transform = `scaleX(${m.done.toFixed(3)})`;
   }
 
-  /** Repères : vitrines et issues pour un voleur, alarmes pour un vigile. */
-  private renderMarks(s: Scene, me: ActorPose, threat: { guard: ActorPose | null; d: number }, now: number): void {
-    const list: { x: number; y: number; z: number; text: string; cls: string; color?: number }[] = [];
-    this.alarms = this.alarms.filter((a) => a.until > now);
-    if (s.phase === Phase.Play || (s.phase === Phase.Brief && me.team === Team.Thief)) {
-      for (const a of this.alarms) list.push(a);
-      if (me.team === Team.Thief && me.st !== St.Caught) {
-        const exits = s.casse ? s.map.exits.slice(0, 1) : s.map.exits;
-        if (me.bag || (s.casse && me.k >= 0)) for (const e of exits) list.push({ ...e, z: e.z + 1.3, text: s.casse ? place(s) : "issue", cls: "exit" });
-        else {
-          const full = s.map.loots.map((l, i) => ({ l, i, d: Math.hypot(l.x - me.x, l.y - me.y) + Math.abs(l.z - me.z) * 3 })).filter((x) => s.loots[x.i]).sort((a, b) => a.d - b.d);
-          for (const f of full) if (f.d > 2.4) list.push({ x: f.l.x, y: f.l.y, z: f.l.z + 1.4, text: lootName(f.i), cls: "loot" });
-        }
-      }
-      // Un vigile proche, hors du champ de vision : on le sent venir.
-      if (threat.guard && threat.d < 9 && me.st !== St.Caught) {
-        const g = threat.guard;
-        if (this.stage!.project(g.x, g.y, g.z + 1.2).off) list.push({ x: g.x, y: g.y, z: g.z + 1.2, text: "vigile", cls: "hot" });
-      }
-      for (const a of s.actors) if (a.slot !== me.slot && a.team === me.team && a.seen && a.st !== St.Caught) list.push({ x: a.x, y: a.y, z: a.z + (a.k >= 0 ? PROPS[a.k]!.h : 1.8) + 0.3, text: this.view?.players[a.slot]?.name ?? "", cls: "mate", color: this.view?.players[a.slot]?.color });
-    }
-    // La vitrine la plus proche, et deux autres au plus si on les a sous les yeux, sans se recouvrir.
-    let loots = 0;
-    const taken: { x: number; y: number }[] = [];
-    const kept = list.filter((x) => {
-      const p = this.stage!.project(x.x, x.y, x.z, 78);
-      // Deux équipiers l'un sur l'autre : le plus proche garde son nom.
-      if (x.cls === "mate" && taken.some((o) => Math.abs(o.x - p.x) < 62 && Math.abs(o.y - p.y) < 24)) return false;
-      if (x.cls === "loot") {
-        if (loots && (loots > 2 || p.off || taken.some((o) => Math.abs(o.x - p.x) < 124 && Math.abs(o.y - p.y) < 34))) return false;
-        loots++;
-      }
-      taken.push(p);
-      return true;
-    });
-    this.marks.forEach((el, i) => {
-      const x = kept[i];
-      if (!x) return void (el.hidden = true);
-      const p = this.stage!.project(x.x, x.y, x.z, 78);
-      // Les coins du haut sont au rôle et aux scores.
-      if (p.y < 176 && (p.x < 270 || p.x > this.host.clientWidth - 230)) p.y = 176;
-      // Les équipiers hors champ ne chargent pas les bords de l'écran.
-      el.hidden = x.cls === "mate" && p.off;
-      const text = x.cls === "mate" || x.cls === "noise" || x.cls === "scan" || x.cls.includes("plain") ? x.text : `${x.text} ${Math.round(Math.hypot(x.x - me.x, x.y - me.y))} m${x.z - me.z > 3.2 ? ", à l'étage" : x.z - me.z < -1.6 ? ", en bas" : ""}`;
-      const cls = `heist-mark ${x.cls}`;
-      if (el.className !== cls) el.className = cls;
-      const tint = x.color === undefined ? "" : `#${x.color.toString(16).padStart(6, "0")}`;
+  /** Le nom des équipiers, et les bruits entendus. Rien d'autre : on se repère par le lieu. */
+  private renderMarks(s: Scene, me: ActorPose, now: number): void {
+    this.sounds = this.sounds.filter((a) => a.until > now);
+    let n = 0;
+    const put = (x: number, y: number, z: number, text: string, cls: string, color?: number): void => {
+      const el = this.marks[n];
+      if (!el) return;
+      const p = this.stage!.project(x, y, z, 78);
+      if (p.off && cls === "mate") return;
+      n++;
+      el.hidden = false;
+      const c = `heist-mark ${cls}`;
+      if (el.className !== c) el.className = c;
+      const tint = color === undefined ? "" : `#${color.toString(16).padStart(6, "0")}`;
       if (el.dataset.tint !== tint) (el.dataset.tint = tint), ((el.firstElementChild as HTMLElement).style.background = tint);
       if (el.lastElementChild!.textContent !== text) el.lastElementChild!.textContent = text;
       el.style.transform = `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px)`;
-    });
+    };
+    if (s.phase === Phase.Play) {
+      for (const a of this.sounds) put(a.x, a.y, a.z, a.text, "noise");
+      for (const a of s.actors) if (a.slot !== me.slot && a.team === me.team && a.seen && a.st !== St.Down) put(a.x, a.y, a.z + (a.k >= 0 ? PROPS[a.k]!.h : 1.8) + 0.3, this.view?.players[a.slot]?.name ?? "", "mate", this.view?.players[a.slot]?.color);
+    }
+    for (let i = n; i < this.marks.length; i++) this.marks[i]!.hidden = true;
   }
 
   private renderActs(s: Scene, me: ActorPose): void {
     const b = this.net!.local;
-    const on = !!b && s.phase <= Phase.Play && !(s.phase === Phase.Brief && me.team === Team.Guard) && me.st !== St.Caught;
+    const on = !!b && s.phase <= Phase.Play && !(s.phase === Phase.Brief && me.team === Team.Guard) && me.st !== St.Down;
     this.acts.hidden = !on;
     if (!on || !b) return;
-    const thief = me.team === Team.Thief;
-    const key = `${thief}|${me.k}|${this.keys.device}|${this.keys.label("main")}|${this.learned.size}|${s.casse}`;
+    const def = CLASSES[b.cls]!;
+    const g = def.weapon;
+    const key = `${b.cls}|${this.keys.device}|${this.keys.label("main")}|${this.keys.label("alt")}|${me.bag}|${b.lamp}|${b.k >= 0}`;
     if (key !== this.actsKey) {
       this.actsKey = key;
-      const act = (a: Action, text: string, cool = false): HTMLElement => h("span", { class: `heist-act a-${a}` }, h("kbd", {}, this.keys.label(a)), text, cool ? h("span", { class: "cool" }, h("i")) : null);
+      const act = (a: Action, text: string, extra: Node | null = null): HTMLElement => h("span", { class: `heist-act a-${a}` }, h("kbd", {}, this.keys.label(a)), text, extra);
       this.acts.replaceChildren(
-        ...(thief
-          ? [me.k >= 0 ? act(s.casse ? "use" : "drop", s.casse ? "poser l'objet" : "redevenir humain") : act("duck", "glisser"), act("main", "fumigène", true), act("alt", "leurre", true)]
-          : [act("main", "tirer"), h("span", { class: "heist-shots" }, ...Array.from({ length: SHOTS }, () => h("i"))), act("alt", "scanner", true)]),
+        act("main", g.melee ? "matraque" : "tirer", g.melee ? null : h("span", { class: "heist-shots" }, ...Array.from({ length: g.mag }, () => h("i")))),
+        act("alt", b.k >= 0 ? "redevenir humain" : def.power.toLowerCase(), h("span", { class: "cool" }, h("i"))),
+        ...(def.torch ? [act("drop", b.lamp ? "éteindre la lampe" : "allumer la lampe")] : me.bag ? [act("drop", "lancer la cible")] : []),
       );
     }
-    const cool = (a: Action, left: number, full: number): void => {
-      const bar = this.acts.querySelector<HTMLElement>(`.a-${a} .cool i`);
-      if (!bar) return;
-      bar.style.transform = `scaleX(${(1 - left / full).toFixed(3)})`;
-      bar.parentElement!.parentElement!.classList.toggle("ready", left === 0);
-    };
-    if (thief) cool("main", b.cdMain, SMOKE_CD), cool("alt", b.cdAlt, DECOY_CD);
-    else {
-      cool("alt", b.cdAlt, SCAN_CD);
-      this.acts.querySelectorAll<HTMLElement>(".heist-shots i").forEach((el, i) => el.style.setProperty("--k", String(Math.max(0, Math.min(1, b.charge / SHOT_TICKS - i)))));
+    // Déguisé, la barre se vide avec le temps qui reste ; sinon elle se remplit avec la recharge.
+    const bar = this.acts.querySelector<HTMLElement>(".a-alt .cool i");
+    if (bar) {
+      const k = b.k >= 0 ? b.dis / 600 : 1 - b.cdAlt / def.cd;
+      bar.style.transform = `scaleX(${k.toFixed(3)})`;
+      bar.parentElement!.parentElement!.classList.toggle("ready", b.k >= 0 || b.cdAlt === 0);
     }
+    this.acts.querySelectorAll<HTMLElement>(".heist-shots i").forEach((el, i) => el.style.setProperty("--k", b.reload > 0 ? String(Math.max(0, Math.min(1, (1 - b.reload / g.reload) * g.mag - i))) : i < b.ammo ? "1" : "0"));
+    this.acts.classList.toggle("reload", b.reload > 0);
   }
 
   private renderCrew(): void {
     const v = this.view;
     if (!v) return;
     const row = (p: HeistView["players"][number]): HTMLElement => h("li", { class: p.team === Team.Guard ? "guard" : "" }, dot(p.color), h("span", {}, p.name), h("b", {}, String(p.points)), p.away ? h("em", {}, "absent") : null);
-    this.crew.replaceChildren(...[...v.players].filter((p) => !p.bot || v.mode === "chasse").sort((a, b) => a.team - b.team || b.points - a.points).map(row));
+    this.crew.replaceChildren(...v.players.filter((p) => !p.patrol).sort((a, b) => a.team - b.team || b.points - a.points).map(row));
   }
 
   /** Entre deux manches, et à la fin. */
@@ -646,22 +584,17 @@ export class TheHeistScreen implements GameScreen {
     this.boardKey = key;
     if (this.locked && v.ended) document.exitPointerLock();
     const r = v.results[s.round];
-    const people = [...v.players].filter((p) => !p.bot).sort((a, b) => b.points - a.points);
-    const solo = people.length === 1;
-    // Seul, on se mesure aux robots.
-    const list = solo && v.mode === "chasse" ? [...v.players].sort((a, b) => b.points - a.points) : people;
-    const casse = v.mode === "casse";
-    const title = v.ended
-      ? casse
-        ? v.results.every((x) => x.taken >= x.goal) ? "Casse réussi" : v.results.some((x) => x.taken >= x.goal) ? "Casse partiel" : "Casse raté"
-        : solo ? "Partie finie" : list[1]!.points === list[0]!.points ? "Égalité" : `${list[0]!.name} gagne`
-      : !r ? "" : casse ? (r.taken >= r.goal ? "Objectif atteint" : "Objectif manqué") : r.won === 0 ? "Les voleurs gagnent" : "Les vigiles gagnent";
+    const list = v.players.filter((p) => !p.patrol).sort((a, b) => b.points - a.points);
+    const solo = v.players.filter((p) => !p.bot).length === 1;
+    const title = v.ended ? (solo ? "Partie finie" : list[1]?.points === list[0]!.points ? "Égalité" : `${list[0]!.name} gagne`) : !r ? "" : r.won === 0 ? "Les voleurs gagnent" : "Les vigiles gagnent";
+    const why = r ? [`${cap(PRIZE[r.map])} est ${r.map === "rue" ? "sorti" : "sortie"}.`, `${cap(PRIZE[r.map])} n'est pas ${r.map === "rue" ? "sorti" : "sortie"} à temps.`, "Plus un voleur debout."][r.how]! : "";
+    const won = (team: number): number => v.results.filter((x) => x.won === team).length;
     this.board.replaceChildren(
       h(
         "div",
         { class: `heist-card${v.ended ? " end" : ""}` },
         h("h1", {}, title),
-        r && !v.ended ? h("p", {}, casse ? `${r.taken} de butin pour un objectif de ${r.goal}.` : `${r.taken} sac${r.taken > 1 ? "s" : ""} sorti${r.taken > 1 ? "s" : ""} sur ${r.goal}.`) : h("p", {}, casse ? `${v.results.reduce((n, x) => n + x.taken, 0)} de butin en ${v.results.length} manche${v.results.length > 1 ? "s" : ""}.` : `${v.results.filter((x) => x.won === 0).length} manche${v.results.filter((x) => x.won === 0).length > 1 ? "s" : ""} aux voleurs, ${v.results.filter((x) => x.won === 1).length} aux vigiles.`),
+        h("p", {}, v.ended ? `${won(0)} manche${won(0) > 1 ? "s" : ""} aux voleurs, ${won(1)} aux vigiles.` : why),
         h("ol", { class: "heist-rank" }, ...list.map((p) => h("li", { class: p.slot === me.slot ? "me" : "" }, dot(p.color), h("strong", {}, p.name), h("b", {}, String(p.points)), v.ended ? h("span", {}, v.ended.titles[p.slot] ?? "") : null))),
         v.ended
           ? this.deps.isHost()
@@ -669,7 +602,7 @@ export class TheHeistScreen implements GameScreen {
                 h("button", { class: "btn primary", attrs: { "data-again": true }, on: { click: () => (this.deps.client.act({ t: "room.end" }), this.deps.client.act({ t: "room.start" })) } }, "Rejouer"),
                 h("button", { class: "btn", attrs: { "data-back": true }, on: { click: () => this.deps.client.act({ t: "room.end" }) } }, "Retour à la salle"))
             : h("p", { class: "muted" }, "L'hôte peut relancer une partie depuis la salle.")
-          : h("p", { class: "muted" }, casse ? "On change de lieu." : "Les rôles tournent, on change de lieu."),
+          : h("p", { class: "muted" }, "Les rôles tournent."),
       ),
     );
     this.board.classList.toggle("podium", !!v.ended);
@@ -678,7 +611,7 @@ export class TheHeistScreen implements GameScreen {
   /** Les pas : les miens, et ceux qu'on a le droit d'entendre. */
   private steps(s: Scene, me: ActorPose, dt: number): void {
     for (const a of s.actors) {
-      if (!a.seen || a.air || a.speed < 1.2 || a.st === St.Slide || a.st === St.Caught) continue;
+      if (!a.seen || a.air || a.speed < 1.2 || a.st === St.Slide || a.st === St.Down) continue;
       const d = a.slot === me.slot ? 0 : Math.hypot(a.x - me.x, a.y - me.y);
       if (d > 14) continue;
       this.strides[a.slot]! += (a.speed * dt) / 1000;
@@ -686,57 +619,6 @@ export class TheHeistScreen implements GameScreen {
       this.strides[a.slot] = 0;
       say.step(a.speed > 3, (1 - d / 14) ** 2 * (a.slot === me.slot ? 0.8 : 1.3));
     }
-  }
-
-  /** La bonne phrase au bon moment : une seule, puis un silence. */
-  private advise(s: Scene, me: ActorPose, target: { loot: number; thing: Thing | null }, threat: { near: number; chased: boolean; d: number }): void {
-    if (this.tipUntil && performance.now() < this.tipUntil) return;
-    const now = this.played;
-    if (this.slot < 0 || s.phase > Phase.Play || me.st === St.Caught) return this.tell("", "", 0);
-    const L = this.learned;
-    const once = (key: string, text: string, cls = ""): void => {
-      const seen = (this.shown[key] ??= { at: now, n: 0 });
-      if (key !== this.lastAdvice.key && now < this.lastAdvice.at + 3500 && !cls) return this.tell("", "", 0);
-      if (this.tipKey !== key) (seen.at = now), seen.n++;
-      this.lastAdvice = { key, at: now };
-      if (seen.n > 3) this.learn(key);
-      if (now - seen.at > 8000 && !cls) return this.tell("", "", 0);
-      this.tell(key, text, 0, cls);
-    };
-    // Devant un rideau à demi baissé, on dit comment passer, chaque fois : rien d'autre ne l'explique.
-    const shut = s.map.solids.find((o) => o.look === "rideau" && Math.abs(me.x - o.x) < o.hw + 1.1 && Math.abs(me.y - o.y) < o.hd + 1.1 && Math.abs(me.z + 1.02 - o.z0) < 0.6);
-    if (shut && !me.duck && me.st === St.Free && !threat.chased) {
-      const low = me.k < 0 || PROPS[me.k]!.h < 1;
-      return this.tell("rideau", low ? (me.k < 0 ? "[duck] pour passer sous le rideau." : "") : "Trop haut pour passer sous le rideau.", 0);
-    }
-    if (me.team === Team.Guard) {
-      if (s.phase === Phase.Brief) return this.tell("", "", 0);
-      if (!L.has("tir")) return once("tir", "Un objet te semble louche ? Vise-le et tire avec [main]. À tort, tu offres du temps aux voleurs.");
-      if (!L.has("scanner")) return once("scanner", "[alt] : compte les voleurs à moins de neuf mètres.");
-      return this.tell("", "", 0);
-    }
-    if (threat.chased) return once("fuis", L.has("fumee") ? "On te poursuit. Casse la vue, puis redeviens un objet." : "On te poursuit. [main] lâche un fumigène, [duck] en courant pour glisser.", "hot");
-    if (me.k >= 0 && threat.near > 0.35) {
-      if (me.speed > 0.4) return once("fige", "Un vigile approche. Ne bouge plus.", "warn");
-      return this.tell("", "", 0);
-    }
-    if (!L.has("objet") && me.k < 0) return once("objet", target.thing ? "[use] pour prendre son apparence." : "Approche-toi d'un objet et vise-le.");
-    if (me.k >= 0 && !L.has("immobile")) {
-      if (now - (this.shown.immobile?.at ?? now) > 5000) this.learn("immobile");
-      return once("immobile", `Tu es ${PROPS[me.k]!.the.replace(/^le /, "un ").replace(/^la /, "une ").replace(/^l'(?=ext)/, "un ").replace(/^l'/, "une ")}. Immobile, personne ne te distingue d'un vrai.`);
-    }
-    if (s.casse) {
-      if (me.k >= 0 && !L.has("issue")) return once("issue", `Suis les flèches et rapporte-le ${toPlace(s)}.`);
-    } else {
-      if (me.bag && !L.has("issue")) return once("issue", "Sac plein. Sors-le par une issue.");
-      if (L.has("objet") && !L.has("vitrine") && !me.bag) return once("vitrine", me.k >= 0 ? "Va vers une vitrine, puis redeviens humain avec [drop] pour la vider." : "Vide une vitrine : reste devant et garde [use].");
-    }
-    if (me.k >= 0 && !L.has("tourne")) {
-      if (now - (this.shown.tourne?.at ?? now) > 6000) this.learn("tourne");
-      return once("tourne", "Molette : tourner l'objet.");
-    }
-    if (!L.has("leurre") && L.has("vitrine")) return once("leurre", "[alt] : pose un leurre. Un vigile qui l'accuse perd du temps.");
-    this.tell("", "", 0);
   }
 
   // --- Menu -------------------------------------------------------------------------------------------------------
@@ -754,19 +636,25 @@ export class TheHeistScreen implements GameScreen {
       this.sens = Number(speed.value);
       localStorage.setItem(SPEED, speed.value);
     });
+    const bright = h("input", { attrs: { type: "range", min: BRIGHT.min, max: BRIGHT.max, step: BRIGHT.step, "aria-label": "Luminosité" } });
+    bright.value = String(brightness.get());
+    bright.addEventListener("input", () => brightness.set(Number(bright.value)));
     const info = h("p", { class: "muted small" });
     const quality = (): void => void (info.textContent = `Qualité 3D${qualityPref.get() === "auto" ? " : s'adapte à la machine" : ""}. En ce moment : ${this.stage?.qualityName ?? "haute"}.`);
     quality();
     const close = modal(this.el, "wide", [
       h("h2", {}, "Commandes"),
       h("ul", { class: "heist-how" },
-        h("li", {}, "Voleur : prends l'apparence d'un objet, vide une vitrine en humain, sors le sac par une issue."),
-        h("li", {}, "Vigile : tire sur les objets louches, puis attrape le voleur démasqué. Accuser à tort donne du temps aux voleurs."),
-        h("li", {}, "Points : 1 pour une vitrine vidée, 3 pour un sac sorti ; 1 pour un voleur démasqué, 3 pour une prise ; 2 pour l'équipe qui gagne la manche."),
-        h("li", {}, "Pris, tu reviens trois secondes plus tard par une autre entrée."),
+        h("li", {}, "Voleurs : prenez la cible, puis sortez-la par la seule issue ouverte. L'ombre vous cache."),
+        h("li", {}, "Vigiles : tenez jusqu'au bout. Vous ne voyez un voleur que s'il est éclairé, ou tout près."),
+        h("li", {}, "Lampes, interrupteurs et disjoncteur servent aux deux camps. Une balle casse une lampe."),
+        h("li", {}, "Ombre : un coup dans le dos assomme. Costaud : un coup à moins de trois mètres aussi."),
+        h("li", {}, "[1] et [2] : changer de classe, tout de suite pendant la préparation, sinon au prochain retour.".replace(/[[\]]/g, "")),
       ),
       this.keys.editor(() => (this.actsKey = ""), (why) => this.deps.toast(why)),
       h("label", { class: "heist-speed" }, "Vitesse de la souris", speed),
+      h("label", { class: "heist-speed" }, "Luminosité", bright),
+      h("p", { class: "muted small" }, "Elle éclaircit le lieu. Un joueur caché reste caché."),
       h("div", { class: "row wrap" }, segmented(["auto", "haute", "moyenne", "basse"] as const, qualityPref.get(), (q) => (qualityPref.set(q), this.stage?.applyQuality(), quality()))),
       info,
       h("div", { class: "row end" }, h("button", { class: "btn primary", on: { click: () => (close(), this.lock()) } }, "Reprendre")),
@@ -800,7 +688,8 @@ export class TheHeistScreen implements GameScreen {
         scene: () => this.latest,
         local: () => this.net?.local ?? null,
         net: () => this.net,
-        nav: () => loadMap(this.latest!.map.id).nav,
+        rows: (slot: number) => this.net?.received(slot) ?? [],
+        nav: () => loadMap(this.latest!.map.id, this.latest!.map.small).nav,
         corrections: () => this.net?.corrections.slice() ?? [],
         view: () => this.view,
         stage: () => this.stage,

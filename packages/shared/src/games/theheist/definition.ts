@@ -9,19 +9,18 @@ const int = (min: number, max: number, def: number) => z.number().int().min(min)
 
 export const HeistSettingsSchema = z.strictObject({
   maxPlayers: int(1, 6, 6),
-  mode: z.enum(["chasse", "casse"]).default("chasse"),
-  map: z.enum(["hasard", "rue", "casino", "metro"]).default("hasard"),
+  // Le casino d'abord : le seul lieu fini pour l'essai.
+  map: z.enum(["hasard", "rue", "casino", "metro"]).default("casino"),
   rounds: int(1, 6, 4),
-  roundSec: int(60, 300, 150),
-  guards: z.enum(["faible", "normale", "forte"]).default("normale"),
+  roundSec: int(60, 300, 180),
+  robots: z.enum(["aucun", "peu", "plus"]).default("peu"),
 });
 
 export interface HeistView {
-  mode: HeistSettings["mode"];
   round: number;
   rounds: number;
   /** Joueurs puis robots, par place. Rien ici ne dit où quelqu'un se cache. */
-  players: { id: string; slot: number; name: string; color: number; team: number; bot: boolean; away: boolean; points: number }[];
+  players: { id: string; slot: number; name: string; color: number; team: number; bot: boolean; patrol: boolean; away: boolean; points: number }[];
   results: RoundResult[];
   ended: { titles: string[] } | null;
 }
@@ -36,10 +35,9 @@ const realtime: RealtimeEngine<HeistHost> = {
   view: (h): HeistView => {
     const w = h.world;
     return {
-      mode: w.settings.mode,
       round: w.round,
       rounds: w.settings.rounds,
-      players: w.actors.map((a) => ({ id: a.id, slot: a.slot, name: a.name, color: a.color, team: a.team, bot: a.slot >= w.humans, away: a.away, points: a.points })),
+      players: w.actors.map((a) => ({ id: a.id, slot: a.slot, name: a.name, color: a.color, team: a.team, bot: a.slot >= w.humans, patrol: a.patrol, away: a.away, points: a.points })),
       results: w.results,
       ended: w.phase === Phase.Over ? { titles: titlesOf(w.actors) } : null,
     };
@@ -49,21 +47,21 @@ const realtime: RealtimeEngine<HeistHost> = {
 };
 
 export const theHeistGame = defineGame({
-  meta: { id: "theheist", name: GAME_TITLES.theheist, tagline: "Prends l'apparence d'un objet. Vide les vitrines. Ne te fais pas prendre.", minPlayers: 1, kind: "realtime" },
+  meta: { id: "theheist", name: GAME_TITLES.theheist, tagline: "Des voleurs dans le noir, des vigiles avec une lampe, une seule cible.", minPlayers: 1, kind: "realtime" },
   settings: HeistSettingsSchema,
   fields: [
     { key: "maxPlayers", label: "Joueurs max", type: "int", min: 1, max: 6, step: 1 },
-    {
-      key: "mode", label: "Mode", type: "enum",
-      options: [
-        { value: "chasse", label: "Chasse", hint: "Voleurs contre vigiles, les rôles tournent." },
-        { value: "casse", label: "Casse", hint: "Tous voleurs, contre des vigiles robots." },
-      ],
-    },
     { key: "map", label: "Lieu", type: "enum", options: [{ value: "hasard", label: "Au hasard" }, { value: "rue", label: "Rue" }, { value: "casino", label: "Casino" }, { value: "metro", label: "Métro" }] },
     { key: "rounds", label: "Manches", type: "int", min: 1, max: 6, step: 1 },
     { key: "roundSec", label: "Durée d'une manche", type: "int", min: 60, max: 300, step: 30, unit: "s" },
-    { key: "guards", label: "Robots", type: "enum", options: [{ value: "faible", label: "Faciles" }, { value: "normale", label: "Normaux" }, { value: "forte", label: "Difficiles" }] },
+    {
+      key: "robots", label: "Gardes robots", type: "enum",
+      options: [
+        { value: "aucun", label: "Aucun", hint: "Rien que des joueurs. Seul, un adversaire robot quand même." },
+        { value: "peu", label: "Peu", hint: "Une ronde lente à partir de cinq joueurs." },
+        { value: "plus", label: "Plus", hint: "Une ronde de plus." },
+      ],
+    },
   ],
   realtime,
 });

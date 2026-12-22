@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import type { Clip, Rig } from "./glb.js";
+import type { Anchor, Clip, Rig } from "./glb.js";
 import { skinDepthMaterial, type SkinSource } from "./material.js";
 
 /*
@@ -58,6 +58,25 @@ function sample(clip: Clip, t: number, n: number, out: Float32Array): void {
 
 const sa = new Float32Array(256);
 
+/** `out` = p × q, quaternions rangés à la suite. */
+function times(out: Float32Array, o: number, p: Float32Array, a: number, q: Float32Array, b: number): void {
+  const ax = p[a]!, ay = p[a + 1]!, az = p[a + 2]!, aw = p[a + 3]!;
+  const bx = q[b]!, by = q[b + 1]!, bz = q[b + 2]!, bw = q[b + 3]!;
+  out[o] = aw * bx + ax * bw + ay * bz - az * by;
+  out[o + 1] = aw * by - ax * bz + ay * bw + az * bx;
+  out[o + 2] = aw * bz + ax * by - ay * bx + az * bw;
+  out[o + 3] = aw * bw - ax * bx - ay * by - az * bz;
+}
+/** Vers `to`, d'une part `k`. */
+function toward(q: Float32Array, j: number, to: Float32Array, i: number, k: number): void {
+  const s = q[j]! * to[i]! + q[j + 1]! * to[i + 1]! + q[j + 2]! * to[i + 2]! + q[j + 3]! * to[i + 3]! < 0 ? -k : k;
+  let l = 0;
+  for (let c = 0; c < 4; c++) (q[j + c] = q[j + c]! * (1 - k) + to[i + c]! * s), (l += q[j + c]! ** 2);
+  l = 1 / Math.sqrt(l);
+  for (let c = 0; c < 4; c++) q[j + c]! *= l;
+}
+const qa = new Float32Array(12);
+
 export class Animator {
   /** Pose finale : rotations locales, puis décalage du bassin. */
   readonly pose: Float32Array;
@@ -87,9 +106,15 @@ export class Animator {
   private crouched = false;
   private readonly head: number;
   private readonly bag: number;
+  /** Coup reçu : reste de la secousse, de 1 à 0, et son côté. */
+  private jolt = 0;
+  private joltSide = 1;
   private swing = 0;
   private swingV = 0;
-  /** Regard ajouté à la pose, en radians : gauche, bas. */
+  private readonly spine: [hips: number, back: number, chest: number];
+  /** Bras menés par un geste d'arme : les deux, un seul, ou aucun. */
+  private readonly arms: Record<string, Float32Array>;
+  /** Regard ajouté à la pose, en radians : gauche, bas. Une arme tenue suit `lookPitch`. */
   lookYaw = 0;
   lookPitch = 0;
 
@@ -101,6 +126,8 @@ export class Animator {
     this.masks = Float32Array.from(rig.names, (b) => (UPPER.test(b) ? 1 : UPPER_HALF.test(b) ? 0.5 : 0));
     this.head = rig.names.indexOf("tete");
     this.bag = rig.names.indexOf("sac");
+    this.spine = [rig.names.indexOf("bassin"), rig.names.indexOf("dos"), rig.names.indexOf("torse")];
+    this.arms = Object.fromEntries(["gd", "g", "d", ""].map((k) => [k, Float32Array.from(rig.names, (b) => (UPPER.test(b) && k.includes(b.slice(-1)) ? 1 : /^(cou|tete)$/.test(b) ? 0.6 : 0))]));
     sample(rig.clips.get("idle")!, 0, this.n, this.pose);
     this.plain.set(this.pose);
   }
@@ -180,6 +207,12 @@ export class Animator {
     this.topRate = speed;
   }
 
+  /** Touché : le buste encaisse pendant 0,2 s, par-dessus tout le reste. Les mains gardent ce qu'elles tiennent. */
+  flinch(): void {
+    this.jolt = 1;
+    this.joltSide = -this.joltSide;
+  }
+
   /** À appeler une fois par image. `speed` : vitesse au sol en m/s ; `dt` en secondes. */
   update(dt: number, speed = 0, crouch = false): void {
     const { n, pose } = this;
@@ -203,8 +236,12 @@ export class Animator {
     this.topW += Math.max(-dt / this.topFade, Math.min(dt / this.topFade, this.topTo - this.topW));
     if (this.top && this.topW > 0) {
       this.topT += dt * this.topRate;
-      sample(this.top, this.topT, n, sa);
-      mix(pose, sa, this.topW * this.topW * (3 - 2 * this.topW), this.masks, n);
+      const { info } = this.top;
+      const w = this.topW * this.topW * (3 - 2 * this.topW);
+      // Un ballant avance avec la foulée.
+      sample(this.top, info.pas ? this.gait * info.duration : this.topT, n, sa);
+      mix(pose, sa, w, info.aplomb ? this.arms[String(info.bras)]! : this.masks, n);
+      if (info.aplomb) this.upright(w);
     }
     if (this.blend > 0) {
       this.blend = Math.max(0, this.blend - dt / Math.max(0.001, this.fade));
@@ -212,7 +249,16 @@ export class Animator {
       if (k > 0) mix(pose, this.from, k, null, n);
     }
     this.plain.set(pose);
-    if (this.lookYaw || this.lookPitch) this.turn(this.head, this.lookYaw, this.lookPitch);
+    // Buste d'aplomb : la tête suit déjà la visée avec lui.
+    const nod = this.lookPitch * (this.top?.info.aplomb ? 1 - this.topW : 1);
+    if (this.lookYaw || nod) this.turn(this.head, this.lookYaw, nod);
+    if (this.jolt > 0) {
+      this.jolt = Math.max(0, this.jolt - dt / 0.2);
+      // Monte en 40 ms, redescend en 160.
+      const k = this.jolt > 0.8 ? (1 - this.jolt) * 5 : this.jolt / 0.8;
+      this.turn(this.spine[2], 0.34 * k * this.joltSide, -0.26 * k);
+      this.turn(this.head, -0.2 * k * this.joltSide, 0.34 * k);
+    }
     // Le sac a son poids : il retarde sur les à-coups.
     const push = Math.max(-40, Math.min(40, (speed - this.pace) / Math.max(dt, 0.004)));
     this.pace = speed;
@@ -222,6 +268,25 @@ export class Animator {
       this.swing += this.swingV * h;
     }
     if (Math.abs(this.swing) > 0.002) this.turn(this.bag, 0, Math.max(-0.35, Math.min(0.35, this.swing)));
+  }
+
+  /** Rend au buste l'orientation du geste, inclinée par la visée, quoi que fassent les jambes. `sa` tient encore le geste. */
+  private upright(w: number): void {
+    const [a, b, c] = this.spine;
+    // Buste du geste, dans le repère du personnage.
+    times(qa, 0, sa, a * 4, sa, b * 4);
+    times(qa, 0, qa, 0, sa, c * 4);
+    qa[8] = Math.sin(this.lookPitch / 2);
+    qa[9] = qa[10] = 0;
+    qa[11] = Math.cos(this.lookPitch / 2);
+    times(qa, 0, qa, 8, qa, 0);
+    // Moins le bassin et le dos tels que les mènent les jambes.
+    times(qa, 4, this.pose, a * 4, this.pose, b * 4);
+    qa[4]! *= -1;
+    qa[5]! *= -1;
+    qa[6]! *= -1;
+    times(qa, 0, qa, 4, qa, 0);
+    toward(this.pose, c * 4, qa, 0, w);
   }
 
   /** Attente, marche, trot et course, mêlés selon la vitesse, pieds en phase. */
@@ -272,9 +337,11 @@ export class Animator {
 interface Batch {
   mesh: THREE.InstancedMesh;
   row: THREE.InstancedBufferAttribute;
+  lit: THREE.InstancedBufferAttribute;
   n: number;
 }
 const WHITE = new THREE.Color(1, 1, 1);
+const bone = new THREE.Matrix4();
 
 export class Figures implements SkinSource {
   readonly group = new THREE.Group();
@@ -316,12 +383,15 @@ export class Figures implements SkinSource {
     row.setUsage(THREE.DynamicDrawUsage);
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     geo.setAttribute("row", row);
+    const lit = new THREE.InstancedBufferAttribute(new Float32Array(this.capacity).fill(1), 1);
+    lit.setUsage(THREE.DynamicDrawUsage);
+    geo.setAttribute("allume", lit);
     mesh.setColorAt(0, WHITE);
     mesh.customDepthMaterial = this.depth;
     mesh.castShadow = mesh.receiveShadow = shadow;
     mesh.frustumCulled = false;
     mesh.count = 0;
-    this.batches.set(name, { mesh, row, n: 0 });
+    this.batches.set(name, { mesh, row, lit, n: 0 });
     this.group.add(mesh);
     return mesh;
   }
@@ -349,13 +419,15 @@ export class Figures implements SkinSource {
     }
   }
 
-  /** Dessine un maillage avec la pose d'une ligne. */
-  show(name: string, slot: number, at: THREE.Matrix4, color: THREE.Color = WHITE): void {
+  /** Dessine un maillage avec la pose d'une ligne. `lit` : force de ses lueurs, si la matière sait les éteindre ; `vis` : fondu d'apparition. */
+  show(name: string, slot: number, at: THREE.Matrix4, color: THREE.Color = WHITE, lit = 1, vis = 1): void {
     const b = this.batches.get(name);
     if (!b || b.n >= this.capacity) return;
     b.mesh.setMatrixAt(b.n, at);
     b.mesh.setColorAt(b.n, color);
-    b.row.setX(b.n, slot);
+    // La ligne de pose, et le fondu dans sa partie décimale.
+    b.row.setX(b.n, slot + Math.max(0, Math.min(1, vis)) * 0.99);
+    b.lit.setX(b.n, lit);
     b.n++;
   }
 
@@ -365,8 +437,15 @@ export class Figures implements SkinSource {
       b.mesh.count = b.n;
       b.mesh.visible = b.n > 0;
       if (!b.n) continue;
-      b.mesh.instanceMatrix.needsUpdate = b.row.needsUpdate = b.mesh.instanceColor!.needsUpdate = true;
+      b.mesh.instanceMatrix.needsUpdate = b.row.needsUpdate = b.lit.needsUpdate = b.mesh.instanceColor!.needsUpdate = true;
     }
+  }
+
+  /** Point d'attache d'un modèle (bout d'une arme, d'une lampe), et sa direction, dans le repère du personnage. */
+  point(slot: number, p: Anchor, at: THREE.Vector3, to: THREE.Vector3): void {
+    this.bone(slot, p.bone, bone);
+    at.copy(p.at).applyMatrix4(bone);
+    to.copy(p.to).transformDirection(bone);
   }
 
   /** Matrice d'un os dans le repère du personnage : pour lui mettre un objet en main. */

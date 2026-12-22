@@ -1,5 +1,5 @@
 /*
- * Les objets de TheHeist : à la fois décor, déguisement et, en mode Casse, butin. Les tailles sont celles
+ * Les objets de TheHeist : à la fois décor et déguisement. Les tailles sont celles
  * des collisions ; les modèles s'y adaptent. Mètres, origine au sol, avant vers +Y du plan.
  */
 
@@ -16,7 +16,7 @@ export interface PropDef {
   h: number;
   /** Rond : une collision en cylindre. */
   round: boolean;
-  /** 1 petit, 2 moyen, 3 gros : vitesse sous ce déguisement, et valeur au Casse. */
+  /** 1 petit, 2 moyen, 3 gros : vitesse sous ce déguisement. */
   size: 1 | 2 | 3;
   /** Maps où on le trouve ; vide : partout. */
   maps: readonly MapId[];
@@ -55,8 +55,6 @@ export const PROPS: readonly PropDef[] = [
 ];
 
 export const propIndex = (id: string): number => PROPS.findIndex((p) => p.id === id);
-/** Butin rapporté au fourgon, par taille. */
-export const VALUE = [0, 2, 4, 8] as const;
 /** Rayon du corps d'un voleur déguisé : il passe où l'objet passerait de face. */
 export const propRadius = (k: number): number => Math.max(0.16, Math.min(PROPS[k]!.hw, PROPS[k]!.hd) * 0.95);
 export const kindsOf = (map: MapId): number[] => PROPS.map((_, k) => k).filter((k) => !PROPS[k]!.maps.length || PROPS[k]!.maps.includes(map));

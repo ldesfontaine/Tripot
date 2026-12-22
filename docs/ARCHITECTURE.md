@@ -10,7 +10,7 @@ répartis dans le monde (150 à 300 ms d'aller-retour, gigue, pertes).
 | `monoflop` | **MonoFlop** | « Le Tour du Caillou » : une boucle de 38 cases autour d'une île. On achète, on bâtit, on enchérit, on négocie, on fait la coutume dans les tribus. | Plateau 3D |
 | `jour-de-paie` | **Jour de paie** | Un bloc-calendrier sur la table de la cuisine : trente et un jours de courrier, d'affaires et de tuiles, puis la paie. | Plateau 3D |
 | `thestick` | **TheStick** | Baston de bonshommes bâtons dans un théâtre de papier. | Temps réel 2D |
-| `theheist` | **TheHeist** | Cache-cache et cambriolage : des voleurs prennent l'apparence d'objets, des vigiles les cherchent. Deux modes, trois lieux. | Temps réel 3D |
+| `theheist` | **TheHeist** | Des voleurs dans le noir, des vigiles avec une lampe, une seule cible à sortir. Quatre classes, trois lieux. | Temps réel 3D |
 
 Règles, cartes, plateaux, personnages, textes, sons et visuels sont propres à Tripot : voir
 [`CREDITS.md`](CREDITS.md). Seules les mécaniques générales des genres sont reprises.
@@ -282,43 +282,75 @@ Règles et choix : [`surprise/CONCEPT.md`](surprise/CONCEPT.md). Code commun : `
 
 | Fichier | Rôle |
 |---|---|
-| `props.ts` | Les 26 objets : taille de collision, vitesse sous ce déguisement, valeur, lieux. Les modèles suivent ces tailles. |
-| `maps.ts` | Les trois lieux en volumes simples, leurs lampes, vitrines, issues ; `dress` les meuble d'après une graine. |
+| `classes.ts` | Les quatre classes : armes, lampes, pouvoirs, vision de nuit. Tout leur équilibrage est là. |
+| `props.ts` | Les 26 objets dont on prend l'apparence : tailles de collision, vitesses, lieux. |
+| `maps.ts` | Les trois lieux en volumes simples ; `PLANS` (cible, sorties, départs, rondes, petite et grande zone), `ZONES` et lampes ; `dress` les meuble. |
+| `light.ts` | Quelle lumière reçoit un point : lampes, torches, éclairs, murs compris. Le même calcul décide qui se voit et éclaire l'image. |
+| `light.ts` | Quelle lumière reçoit un point : lampes, torches, éclairs, murs. La même réponse pour les règles et pour l'image. |
 | `space.ts` | Collisions, rayons, regards ; chemins des robots (`Nav`), jamais calculés chez un joueur. |
-| `body.ts` | Un pas de temps d'un corps, fonction commune au serveur et à la prédiction : course, saut, glissade, déguisement, outils. |
-| `sim.ts` | Manches, équipes, fouille, tirs, prises, événements, points. |
-| `bots.ts` | Voleurs et vigiles robots. Un vigile robot ne juge que ce qu'il voit et ce dont il se souvient. |
+| `body.ts` | Un pas de temps d'un corps, fonction commune au serveur et à la prédiction : course, glissade, arme, pouvoir, tâches. |
+| `sim.ts` | Manches, équipes, cible, sorties, lampes, armes, retours, points ; `canSee`, la règle de visibilité. |
+| `bots.ts` | Adversaire quand on joue seul, ronde, et joueur vif pour les mesures. Ils voient par `canSee`, comme tout le monde. |
 | `net.ts` | Codec, hôte et client ; `bench.ts` : banc réseau à temps virtuel. |
 
-**Secret** : la table envoyée à un vigile est construite pour lui (`Viewer`). Un voleur déguisé y est une ligne d'objet
-ordinaire, à une place tirée au sort. Une ligne ne change que si le vigile voit l'objet, de ses yeux ou de sa caméra ;
-un objet parti sans témoin laisse un souvenir à son ancienne place. `net.test.ts` joue deux fois la même scène, avec un vrai
-objet puis avec un voleur, et exige les mêmes octets ; il vérifie aussi, sur une partie entière de robots, qu'aucun
-message n'en dit plus.
+**Secret** : la table envoyée à un joueur est construite pour lui. Un adversaire qu'il ne voit pas n'y a ni place, ni classe, ni geste ; un
+voleur déguisé et éclairé y est une ligne d'objet ordinaire, à une place tirée au sort. L'éclair d'un tir ne part que vers qui l'a en vue,
+et la place de la cible portée n'est jamais dite. `net.test.ts` compare les octets reçus.
 
-**Réseau** : gestes à 60 Hz rejoués à crédit après une perte, instantanés à 20 Hz en delta. Mon personnage est prédit. Un
-tir et une prise se jugent dans le passé, au tick que montrait l'écran du vigile (64 ticks d'historique). Une prise doit
-aussi avoir été possible à l'écran du voleur : sinon, à 300 ms, on serait attrapé par quelqu'un qu'on voyait à cinq mètres.
+**Réseau** : gestes à 60 Hz rejoués à crédit après une perte, instantanés à 20 Hz en delta. Mon personnage est prédit, arme et rechargement
+compris. Un tir se juge au tick que montrait l'écran du tireur, 24 ticks en arrière au plus, et ne porte plus sur qui est à l'abri depuis
+14 ticks. Un adversaire est annoncé un peu avant de déboucher, et apparaît en fondu.
 
-| Aller-retour (gigue ± 20 ms, perte 2 %) | Réaction | Correction médiane | Écarts > 30 cm | Tirs droits qui touchent | Prises injustes à l'écran |
+| Aller-retour (gigue ± 20 ms, perte 2 %) | Réaction | Correction médiane | Écarts > 30 cm | Tirs droits qui touchent | Coups reçus à l'abri |
 |---|---:|---:|---:|---:|---:|
-| 0 ms | même tick | 0,2 cm | 0,3 % | 6 sur 6 | 0 sur 10 |
-| 150 ms | même tick | 0,1 cm | 0 % | 12 sur 13 | 0 sur 10 |
-| 300 ms | même tick | 0,2 cm | 0 % | 10 sur 11 | 0 sur 8 |
-| 400 ms | même tick | 0,1 cm | 0,5 % | 17 sur 18 | 0 sur 9 |
+| 0 ms | même tick | 0,2 cm | 0 % | 6 sur 6 | 0 sur 15 |
+| 150 ms | même tick | 0,1 cm | 0 % | 9 sur 10 | 0 sur 15 |
+| 300 ms | même tick | 0,1 cm | 0,5 % | 6 sur 9 | 0 sur 11 |
+| 400 ms | même tick | 0 cm | 0,5 % | 6 sur 28 | 2 sur 11 |
 
-Quatre minutes de jeu simulé par ligne ; `net.test.ts` échoue si l'un de ces chiffres se dégrade. Un joueur reçoit au plus
-1 ko/s et en envoie 0,9.
+Relevé par `scripts/theheist/latence.ts`. Au-delà de 300 ms, viser devient difficile : c'est le prix de la borne qui protège les autres. Un
+joueur reçoit au plus 1,2 ko/s et en envoie 0,9.
+
+**Lumière** (`light.ts`, puis `apps/client/src/games/theheist/light/`) : on ne voit un adversaire que s'il est éclairé, donc
+l'écran et les règles lisent la même chose. Chaque lampe a sa grille d'octets, tous les 25 cm et sur une douzaine de hauteurs,
+calculée une fois par lieu : murs et sols arrêtent la lumière, un peu de rebond adoucit les ombres. Le serveur lit ces grilles
+(0,3 à 0,6 µs par point, sans allocation, moins de 1 µs avec trois torches et un éclair). La carte graphique reçoit les mêmes octets et
+additionne les lampes allumées dans une petite texture, en un appel de dessin, seulement quand une lampe change ; une surface n'a plus que
+cette somme à lire. Torches et éclairs suivent les mêmes formules des deux côtés.
+
+| Fichier | Rôle |
+|---|---|
+| `lighting.ts` | Les lampes additionnées, les trois torches affichées, le cran de qualité ; `Light.frame` à chaque image, avant le rendu. |
+| `shader.ts` | Ce que chaque surface fait de la lumière, et la pénombre. `RELIEF` et `GLOSS` : deux entrées pour enrichir une matière. |
+| `torches.ts` | Une carte d'ombres par torche : décor, objets et personnages. |
+| `shadows.ts` | L'ombre d'un personnage sous les lampes : sa silhouette projetée au sol et sur le mur. |
+| `air.ts` | Faisceaux, éblouissement, halos, en trois appels de dessin. |
+| `dyn.ts` | Éclairs, fusées, cible qui brille : des lampes de passage. |
+| `eye.ts` | L'œil qui s'habitue, l'éblouissement, le réglage de luminosité (0,7 à 1,6). |
+| `openness.ts` | Coins plus sombres et lune : l'image seulement, sans effet sur les règles. |
+
+Choix mesuré, au casino (24 lampes), en temps de rendu logiciel, donc pour comparer seulement : lire la somme 4,4 ms, une grille par lampe
+21,8 ms, une carte par zone 40,5 ms. Refaire la somme prend 0,3 ms de processeur. Grilles et somme occupent 9,3 Mo de
+mémoire vidéo ; les cartes d'ombres des torches, 15,7, 8,8 ou 3,9 Mo selon le cran.
+
+| Écran contre règles, 16 384 points au hasard | Écart moyen | Décisions différentes |
+|---|---:|---:|
+| Casino | 0,002 | 0,20 % |
+| Rue | 0,005 | 0,51 à 0,53 % |
+| Métro | 0,001 à 0,002 | 0,05 à 0,18 % |
+
+`pnpm exec tsx scripts/theheist/lumiere.ts --ecart` refait cette mesure ; `--cout`, `--options` et `--lisible` les autres.
+
+Un joueur caché n'est pas dessiné, et son fondu vient du réseau : ni la luminosité ni la qualité ne le montrent. Le sol affiche la lumière
+que recevrait un corps debout, et la lumière affichée tombe vite sous le seuil `LIT` : on voit où passer caché.
 
 **Écran** (`apps/client/src/games/theheist/`) : le lieu est fondu en quelques maillages par carrés de 13 m, avec des motifs
-calculés dans le shader. Lampes et soleil sont projetés une fois, au chargement, dans une petite carte de lumière à deux étages
-(murs compris) : l'image ne paie qu'une ou deux lectures de texture, quel que soit le nombre de lampes. Objets et mobilier sont des
-instances, un appel de dessin par modèle ; un voleur déguisé passe par le même chemin que le décor. Un modèle qui
-n'est pas arrivé est remplacé par une forme simple de la même taille, et redemandé.
+calculés dans le shader. Objets et mobilier sont des instances, un appel de dessin par modèle ; un voleur déguisé passe par le même
+chemin que le décor. Un modèle qui n'est pas arrivé est remplacé par une forme simple de la même taille, et redemandé.
 
 **Qualité** : trois crans et le régulateur des plateaux (`pace.ts`), avec un cran gardé à part. Au cran bas : pixels plafonnés, pas de
-post-traitement, ombres peintes au sol au lieu d'une seconde scène vue du soleil, silhouettes allégées. En pause et en fin de partie,
-le jeu ralentit puis cesse de dessiner.
+post-traitement, ombres de torche moins fines, faisceaux en moins de tranches, silhouettes allégées. Les informations de jeu restent les
+mêmes. En pause et en fin de partie, le jeu ralentit puis cesse de dessiner.
 
 **Serveur** : les chemins des trois lieux se calculent au démarrage (`prepare`), pas pendant la partie des autres.
 
@@ -385,8 +417,8 @@ les images par seconde se vérifient sur un vrai PC avec **F2**.
   invariants), protocole, codec, réseau dégradé, salles, serveur WebSocket réel, dés.
 - `pnpm e2e`, `pnpm e2e:jdp`, `pnpm e2e:thestick` : parties jouées par l'interface jusqu'au
   classement, avec coupure du serveur de cinq secondes, échange, et latence simulée.
-- `pnpm e2e:theheist` : seul (touches, menu, manette, déguisement, premier sac, rechargement de page), à deux avec latence,
-  les comptes (autre navigateur, lien de salle, observateur, expulsion), le Casse jusqu'à « Rejouer », et la qualité
+- `pnpm e2e:theheist` : seul (touches, menu, classes, vol, rechargement de page), à deux avec latence et secret de la lumière,
+  les comptes (autre navigateur, lien de salle, observateur, expulsion), une partie entière jusqu'à « Rejouer », et la qualité
   automatique avec le repos.
 - `pnpm e2e:comptes` : la porte, par la vraie page : invitation, connexion au clavier, lien de salle sans
   compte, changement de navigateur en pleine partie, coupure par l'hôte, ancienne invitation.
@@ -425,4 +457,4 @@ Sécurité : [`SECURITY.md`](SECURITY.md). Versions : SemVer, en 0.x tant que ce
 | 0.7.3 | Comptes et page de connexion : invitations à usage unique, une place par compte, sessions coupées à la demande. |
 | 0.8.0-beta.1 | Quatrième jeu, à l'essai : un casse coopératif vu de dessus. |
 | 0.8.0-beta.2 | Le même avec les comptes, la qualité automatique et le repos de la 0.7.3, début de partie allégé. |
-| 0.8.0-beta.3 | TheHeist remplace la première version du quatrième jeu : cache-cache à la troisième personne, deux modes, trois lieux, modèles de l'atelier. |
+| 0.8.0-beta.3 | TheHeist remplace la première version du quatrième jeu : deux équipes à la troisième personne, une cible, la lumière décide de qui se voit ; trois lieux, modèles de l'atelier. |
