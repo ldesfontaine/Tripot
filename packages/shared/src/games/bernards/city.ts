@@ -229,10 +229,10 @@ export const around = (city: City, x: number, y: number): Obstacle[] => city.gri
 
 /**
  * Pousse un cercle hors du décor. `broken` : décor déjà écrasé. `crush` : appelé pour chaque décor
- * fragile touché ; s'il est fourni, le cercle passe au travers. `under` : assez petit pour filer
+ * fragile touché ; s'il répond oui, le cercle passe au travers. `under` : assez petit pour filer
  * sous les tables et les bancs. Retourne vrai s'il a touché quelque chose.
  */
-export function resolve(city: City, p: { x: number; y: number }, r: number, limit: number, broken: Uint8Array, crush?: (o: Obstacle) => void, under = false): boolean {
+export function resolve(city: City, p: { x: number; y: number }, r: number, limit: number, broken: Uint8Array, crush?: (o: Obstacle) => boolean, under = false): boolean {
   let hit = false;
   contact.o = null;
   for (const o of around(city, p.x, p.y)) {
@@ -248,10 +248,7 @@ export function resolve(city: City, p: { x: number; y: number }, r: number, limi
     const d = Math.hypot(dx, dy);
     let push = o.r + r - d;
     if (push <= 0) continue;
-    if (o.soft && crush) {
-      crush(o);
-      continue;
-    }
+    if (o.soft && crush?.(o)) continue;
     if (d > 1e-6) {
       dx /= d;
       dy /= d;

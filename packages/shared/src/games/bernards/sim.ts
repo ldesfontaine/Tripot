@@ -118,7 +118,7 @@ const LEVEL_AT = [0, 0, 8, 26, 68, 150];
 export const crowdFactor = (players: number): number => 1 + (players - 1) * 0.62;
 export const levelAt = (level: number, players: number): number => (level > MAX_LEVEL ? Infinity : Math.round(LEVEL_AT[level]! * crowdFactor(players)));
 /** Objectif de chaque nuit, en familles (seul, nuit de cinq minutes). */
-const GOALS = [30, 58, 112, 140];
+const GOALS = [28, 58, 120, 150];
 
 export interface World {
   seed: number;
@@ -136,7 +136,7 @@ export interface World {
   gained: number;
   goal: number;
   results: { gained: number; goal: number }[];
-  /** Le caprice de Mamie : cet objet compte triple. */
+  /** Le caprice de Mamie : cet objet compte double. */
   whim: number;
   whimDone: boolean;
   alarm: number;
@@ -265,9 +265,9 @@ export function startNight(w: World, night: number): void {
   w.event = night === 0 ? "calme" : EVENTS[1 + ((w.seed >>> 3) + night * 3 + (night > 1 ? w.rng.int(2) : 0)) % 4]!;
   w.limit = LIMITS[zone]!;
   w.gained = 0;
-  // L'objectif suit l'équipe : une première nuit ratée ne condamne pas la suivante.
+  // L'objectif suit l'équipe, dans les deux sens : raté, il s'allège ; largement dépassé, il monte.
   const last = w.results.at(-1);
-  const form = last ? Math.max(0.5, Math.min(1, 0.4 + (0.6 * last.gained) / Math.max(1, last.goal))) : 1;
+  const form = last ? Math.max(0.5, Math.min(1.35, 0.4 + (0.6 * last.gained) / Math.max(1, last.goal))) : 1;
   w.goal = Math.max(3, Math.round((GOALS[Math.min(3, night)]! * crowdFactor(w.crabs.length) * w.settings.nightSec * form) / 300));
   w.alarm = 0;
   w.patrolAt = 0;
@@ -443,7 +443,7 @@ function onCrab(w: World, c: CrabFull, e: CrabEvent): void {
 export const HELP_RANGE = 4;
 
 export function familiesFor(w: Pick<World, "whim" | "whimDone">, k: number, guest: boolean, mues: number): number {
-  let n = FAMILIES[PROPS[k]!.size]! * (k === w.whim && !w.whimDone ? 3 : 1);
+  let n = FAMILIES[PROPS[k]!.size]! * (k === w.whim && !w.whimDone ? 2 : 1);
   if (hasMue(mues, "deco")) n = Math.round(n * 1.34);
   if (guest) n += GUEST_FAMILIES * (hasMue(mues, "guide") ? 3 : 1);
   return n;

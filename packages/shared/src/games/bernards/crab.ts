@@ -120,7 +120,7 @@ export const capacity = (c: Crab, level: number, others: number): number => leve
 export function carrySpeed(size: number, cap: number, wheels: boolean): number {
   const over = size - cap;
   if (over > 1) return 0.8;
-  if (over === 1) return wheels ? 3 : 2.3;
+  if (over === 1) return wheels ? 3.4 : 2.7;
   return [4.1, 4.6, 5][Math.min(2, -over)]! + (wheels ? 1.1 : 0);
 }
 
@@ -271,8 +271,16 @@ export function stepCrab(c: Crab, input: Input, env: CrabEnv): void {
   const y0 = c.y;
   c.x += c.vx * DT;
   c.y += c.vy * DT;
-  const r = def ? def.r * 0.82 : crabRadius(env.level);
-  const crush = def && def.size >= 5 ? (o: Obstacle) => env.emit({ e: "crush", n: o.id }) : undefined;
+  // Tout nu, il se faufile : sa taille à l'écran grandit, pas la place qu'il lui faut.
+  const r = def ? def.r * 0.82 : 0.32;
+  // Une voiture écrase tout le décor fragile ; un frigo, seulement ce qui se renverse.
+  const crush = def && def.size >= 3
+    ? (o: Obstacle): boolean => {
+        if (def.size < 5 && o.k !== "table" && o.k !== "banc") return false;
+        env.emit({ e: "crush", n: o.id });
+        return true;
+      }
+    : undefined;
   const under = !def || def.size <= 2;
   let hit = resolve(env.city, c, r, env.limit, env.broken, crush, under);
   const wall = contact.o;
@@ -299,6 +307,15 @@ export function stepCrab(c: Crab, input: Input, env: CrabEnv): void {
     const d2 = dx * dx + dy * dy;
     if (d2 >= min * min || d2 < 1e-6) continue;
     const d = Math.sqrt(d2);
+    if (def && size <= def.size) {
+      // Plus gros ou égal : on pousse ce qui traîne, au lieu de s'y accrocher.
+      const to = { x: p.x - (dx / d) * (min - d), y: p.y - (dy / d) * (min - d) };
+      if (!resolve(env.city, to, PROPS[p.k]!.r * 0.8, env.limit, env.broken)) {
+        p.x = to.x;
+        p.y = to.y;
+        continue;
+      }
+    }
     c.x += (dx / d) * (min - d);
     c.y += (dy / d) * (min - d);
     hit = true;

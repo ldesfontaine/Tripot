@@ -159,6 +159,17 @@ describe("la coquille", () => {
     expect(w.crabs[0]!.x).toBeCloseTo(w.props[t]!.x, 5);
   });
 
+  it("pousse ce qui traîne quand elle est assez grosse, au lieu de s'y accrocher", () => {
+    const w = empty();
+    w.level = 4;
+    put(w, "frigo", 0.6, 20);
+    settle(w);
+    const t = put(w, "tele", 4, 20);
+    run(w, 100, go(0));
+    expect(w.crabs[0]!.x).toBeGreaterThan(4);
+    expect(w.props[t]!.x).toBeGreaterThan(5);
+  });
+
   it("passe sous les tables tant qu'elle est petite", () => {
     const w = empty();
     const o = w.city.obstacles.find((x) => x.k === "table")!;
@@ -171,8 +182,10 @@ describe("la coquille", () => {
     };
     expect(through(null)).toBe(true);
     expect(through("seau")).toBe(true);
+    // Trop grosse pour passer dessous : la table n'y résiste pas.
     w.level = 3;
-    expect(through("tele")).toBe(false);
+    through("tele");
+    expect(w.broken[o.id]).toBe(1);
   });
 
   it("glisse vers le bord d'un étal au lieu de buter dessus", () => {
@@ -200,7 +213,7 @@ describe("la coquille", () => {
     expect(heard(w, "crush")).toBe(true);
   });
 
-  it("compte triple une fois pour le caprice de Mamie, et cinq familles de plus avec un voisin", () => {
+  it("compte double une fois pour le caprice de Mamie, et cinq familles de plus avec un voisin", () => {
     const w = empty();
     const a = put(w, "chaise", 0.8, 4.4);
     w.whim = propIndex("chaise");
@@ -211,7 +224,7 @@ describe("la coquille", () => {
     w.crabs[0]!.y = 4.4;
     settle(w);
     run(w, 90, go(-Math.PI / 2));
-    expect(w.total).toBe(FAMILIES[2] * 3 + GUEST_FAMILIES);
+    expect(w.total).toBe(FAMILIES[2] * 2 + GUEST_FAMILIES);
     expect(h.st).toBe(Hs.Guest);
     expect(w.whimDone).toBe(true);
   });

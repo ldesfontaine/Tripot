@@ -72,7 +72,7 @@ const AT_PROPS = AT_HUMANS + MAX_HUMANS;
 const AT_PATCHES = AT_PROPS + MAX_PROPS;
 const AT_BROKEN = AT_PATCHES + MAX_PATCHES;
 export const ROWS = AT_BROKEN + 1;
-const widthOf = (row: number): number => (row === 0 ? 13 : row < AT_HUMANS ? 26 : row < AT_PROPS ? 8 : row < AT_PATCHES ? 8 : row < AT_BROKEN ? 4 : BROKEN_WORDS);
+const widthOf = (row: number): number => (row === 0 ? 13 : row < AT_HUMANS ? 27 : row < AT_PROPS ? 8 : row < AT_PATCHES ? 8 : row < AT_BROKEN ? 4 : BROKEN_WORDS);
 const POS = 256;
 const ANG = 128 / Math.PI;
 const q = (v: number, k: number): number => Math.round(v * k);
@@ -88,8 +88,8 @@ function rowsOf(w: World, last: readonly Row[]): Row[] {
   for (let i = 0; i < MAX_CRABS; i++) {
     const c = w.crabs[i];
     put(AT_CRABS + i, c
-      ? [q(c.x, POS), q(c.y, POS), q(c.vx, POS), q(c.vy, POS), q(c.face, 1000), c.st, c.shell, c.duck, c.cd, c.boost, c.boostK, q(c.boostDir, 1000), c.prev, c.mues, c.signal, c.fly, q(c.flyFrom.x, 16), q(c.flyFrom.y, 16), q(c.flyTo.x, 16), q(c.flyTo.y, 16), c.away ? 1 : 0, q(c.wish.x, 100), q(c.wish.y, 100), c.tally.families, c.tally.flung, c.soaped ? 1 : 0]
-      : new Array<number>(26).fill(0));
+      ? [q(c.x, POS), q(c.y, POS), q(c.vx, POS), q(c.vy, POS), q(c.face, 1000), c.st, c.shell, c.duck, c.cd, c.boost, c.boostK, q(c.boostDir, 1000), c.prev, c.mues, c.signal, c.fly, q(c.flyFrom.x, 16), q(c.flyFrom.y, 16), q(c.flyTo.x, 16), q(c.flyTo.y, 16), c.away ? 1 : 0, q(c.wish.x, 100), q(c.wish.y, 100), c.tally.families, c.tally.flung, c.soaped ? 1 : 0, Math.min(20, Math.ceil(c.nap / 10))]
+      : new Array<number>(27).fill(0));
   }
   for (let i = 0; i < MAX_HUMANS; i++) {
     const h = w.humans[i]!;
@@ -301,6 +301,8 @@ export interface CrabPose extends Crab {
   flyTo: { x: number; y: number };
   families: number;
   flung: number;
+  /** Sommeil de fin de nuit, 0 à 1. */
+  nap: number;
 }
 
 export interface PropPose extends Prop {
@@ -609,6 +611,7 @@ export class BernardsClient {
         flyTo: { x: src[18]! / 16, y: src[19]! / 16 },
         families: lr[23]!,
         flung: lr[24]!,
+        nap: Math.min(1, lr[26]! / 10),
       });
     }
 
@@ -696,22 +699,22 @@ export class BernardsClient {
     return shellInReach(c, this.env(() => {}));
   }
 
-  /** Point à viser, `ahead` mètres plus loin sur le chemin qui mène là-bas avec ma coquille. */
-  wayTo(x: number, y: number, ahead: number): { x: number; y: number } {
+  /** Point à viser, `ahead` mètres plus loin sur le chemin qui mène là-bas, et longueur de ce chemin. */
+  wayTo(x: number, y: number, ahead: number, withSize = 0): { x: number; y: number; total: number } {
     const c = this.local;
-    if (!c || !this.latest) return { x, y };
-    const size = c.shell >= 0 ? PROPS[this.props[c.shell]!.k]!.size : 1;
+    if (!c || !this.latest) return { x, y, total: 0 };
+    const size = withSize || (c.shell >= 0 ? PROPS[this.props[c.shell]!.k]!.size : 1);
     const limit = LIMITS[Math.min(2, this.latest.rows[0]![2]!)]!;
     const path = findPath(walkable(this.city, this.broken, size >= 5 ? 1.25 : size >= 3 ? 0.75 : 0.42, size >= 5), c.x, c.y, x, y, limit);
-    let left = ahead;
+    let total = 0;
     let from: { x: number; y: number } = c;
+    let aim: { x: number; y: number } | null = null;
     for (const p of path) {
-      const d = Math.hypot(p.x - from.x, p.y - from.y);
-      if (d >= left) return p;
-      left -= d;
+      total += Math.hypot(p.x - from.x, p.y - from.y);
+      if (!aim && total >= ahead) aim = p;
       from = p;
     }
-    return path.at(-1) ?? { x, y };
+    return { ...(aim ?? path.at(-1) ?? { x, y }), total: total || Math.hypot(x - c.x, y - c.y) };
   }
 
   /** Heure du serveur, sans le retard d'affichage : pour les comptes à rebours. */

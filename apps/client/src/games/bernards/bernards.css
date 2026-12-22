@@ -43,9 +43,10 @@
 .bern-tip { position: absolute; left: 50%; top: 122px; translate: -50% 0; width: max-content; max-width: min(640px, calc(100% - 720px)); text-align: center; font-family: var(--font-display); font-weight: 700; font-size: 1.55rem; line-height: 1.2; text-shadow: 0 2px 0 #1b1026, 0 0 18px rgb(20 8 30 / 0.9); pointer-events: none; animation: rise 0.35s var(--ease); }
 .bern-tip.warn { color: #ffcf6b; }
 .bern-tip.hot { color: #ff8a7a; }
+.bern .keys { white-space: nowrap; }
 .bern kbd { display: inline-block; min-width: 1.7em; padding: 0 0.42em; margin: 0 0.12em; border-radius: 6px; background: #fff6e6; color: #22142a; font: 700 0.86em / 1.55 var(--font-sans); text-align: center; text-shadow: none; box-shadow: 0 3px 0 #b7a58f; }
 
-.bern-acts { position: absolute; left: 50%; bottom: var(--s5); translate: -50% 0; display: flex; gap: var(--s6); align-items: flex-end; font-size: var(--t-s); white-space: nowrap; pointer-events: none; }
+.bern-acts { position: absolute; left: 124px; right: 124px; bottom: var(--s5); justify-content: center; display: flex; gap: clamp(14px, 2.6vw, 40px); align-items: flex-end; font-size: var(--t-s); white-space: nowrap; pointer-events: none; }
 .bern-act { display: flex; align-items: center; gap: var(--s2); transition: opacity 0.2s var(--ease); }
 .bern-act.off { opacity: 0.36; }
 .bern-act.ready { color: #ffd23e; font-weight: 700; }

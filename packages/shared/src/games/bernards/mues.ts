@@ -11,7 +11,7 @@ export const MUES: readonly MueDef[] = [
   { id: "haltere", name: "Haltérophile", text: "Tu portes une taille de plus." },
   { id: "sprint", name: "Mollets d'acier", text: "Tout nu, tu cours un tiers plus vite." },
   { id: "pince", name: "Grosse pince", text: "Ton pincement porte plus loin et fait sauter deux fois plus longtemps." },
-  { id: "savon", name: "Carapace savonnée", text: "La première prise de chaque nuit te glisse entre les mains." },
+  { id: "savon", name: "Carapace savonnée", text: "Une fois par nuit, quand on t'attrape, tu leur glisses des mains." },
   { id: "guide", name: "Guide touristique", text: "Un humain assis ou endormi sur ton objet, ramené avec, compte triple." },
   { id: "melomane", name: "Doigts de fée", text: "Les pouvoirs des objets se rechargent deux fois plus vite." },
   { id: "ricochet", name: "Ricochet", text: "Lancé dans le canal, tu ricoches : te voilà de retour deux fois plus vite, et plus près." },

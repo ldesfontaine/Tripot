@@ -72,12 +72,21 @@ const read = <T>(key: string, fallback: T): T => {
 /** Texte où `[action]` devient une touche dessinée. */
 function rich(el: HTMLElement, text: string, keys: Controls): void {
   clear(el);
+  let last: HTMLElement | null = null;
   for (const bit of typo(text).split(/(\[\w+\])/)) {
     const a = /^\[(\w+)\]$/.exec(bit)?.[1];
-    if (a === "move" && keys.device === "manette") el.append(h("kbd", {}, "Stick"));
-    else if (a === "move") for (const k of ["up", "left", "down", "right"] as const) el.append(h("kbd", {}, keys.label(k)));
-    else if (a) el.append(h("kbd", {}, keys.label(a as Action)));
-    else el.append(bit);
+    if (a) {
+      // Un groupe de touches et la ponctuation qui le suit ne se coupent pas.
+      last = h("span", { class: "keys" });
+      if (a === "move") for (const k of keys.device === "manette" ? (["up"] as const) : (["up", "left", "down", "right"] as const)) last.append(h("kbd", {}, keys.label(k)));
+      else last.append(h("kbd", {}, keys.label(a as Action)));
+      el.append(last);
+      continue;
+    }
+    const mark = last ? /^[\s\u00a0]?[.,:;!?]+/.exec(bit)?.[0] ?? "" : "";
+    if (mark) last!.append(mark);
+    el.append(bit.slice(mark.length));
+    last = null;
   }
 }
 
@@ -364,6 +373,8 @@ export class BernardsScreen implements GameScreen {
         say.home(FAMILIES[PROPS[k]!.size]!);
         if (this.view) this.gain(this.view, k, guest);
         this.learn("retour");
+        const n = familiesFor(s, k, guest, this.net?.local?.mues ?? 0);
+        this.tell(`livre${this.view?.loot.length ?? 0}`, `${PROPS[k]!.name} : ${n} famille${n > 1 ? "s" : ""} au sec${guest ? ", et un voisin de plus" : ""}.`, 2600);
         break;
       }
       case "power":
@@ -432,7 +443,7 @@ export class BernardsScreen implements GameScreen {
 
   private growth(s: Scene): string {
     const n = levelAt(s.level + 1, s.crabs.length);
-    return Number.isFinite(n) ? ((k) => `Encore ${k} famille${k > 1 ? "s" : ""} pour grandir.`)(Math.max(1, n - s.total)) : "";
+    return Number.isFinite(n) ? ((k) => `Prochaine taille dans ${k} famille${k > 1 ? "s" : ""}.`)(Math.max(1, n - s.total)) : "";
   }
 
   /** Dernière coquille portée, pour dire ce qu'on a perdu. */
@@ -479,7 +490,7 @@ export class BernardsScreen implements GameScreen {
       const from = levelAt(s.level, s.crabs.length);
       const to = levelAt(s.level + 1, s.crabs.length);
       this.growBar.style.transform = `scaleX(${Number.isFinite(to) ? Math.min(1, (s.total - from) / (to - from)) : 1})`;
-      this.growText.textContent = this.growth(s) || "Vous portez tout, voitures comprises.";
+      this.growText.textContent = this.growth(s) || (s.crabs.length === 1 ? "Tu portes tout, voitures comprises." : "Vous portez tout, voitures comprises.");
     }
     // En pause, l'horloge du serveur ne bouge plus : la nôtre non plus.
     const clock = this.deps.client.state.room?.paused ? net.lastTick : net.serverTick(performance.now());
@@ -490,7 +501,7 @@ export class BernardsScreen implements GameScreen {
       const done = s.gained >= s.goal;
       const next = MEDALS.find(([, k]) => s.gained < Math.round(s.goal * k));
       this.total.textContent = s.gained.toLocaleString("fr-FR");
-      this.ofGoal.textContent = next ? `sur ${Math.round(s.goal * next[1])}${done ? `, pour l${next[0] === "or" ? "'or" : "'argent"}` : ""}` : "l'or !";
+      this.ofGoal.textContent = next ? `sur ${Math.round(s.goal * next[1])}${done ? ` pour la médaille d'${next[0]}` : ""}` : "médaille d'or !";
       this.ofGoal.classList.toggle("done", done);
       this.nightText.textContent = `familles relogées, nuit ${s.night + 1} sur ${this.view!.nights}${done ? " : réussie" : ""}`;
       this.clock.textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
@@ -539,7 +550,7 @@ export class BernardsScreen implements GameScreen {
   private advise(s: Scene, me: NonNullable<Scene["crabs"][number]>, now: number, doubt: number, chased: boolean, chaser: number): void {
     if (this.tipUntil && now < this.tipUntil) return;
     // Un conseil ne reste pas planté là : sept secondes, puis il laisse voir la rue. Il reviendra, trois fois au plus.
-    const say_ = (key: string, text: string, cls = "") => {
+    const say_ = (key: string, text: string, cls = ""): void => {
       const seen = (this.shown[key] ??= { at: now, n: 0, until: 0 });
       if (key && key !== "objet" && key !== "emporte" && !cls) {
         if (this.tipKey !== key && now > seen.until) (seen.at = now), seen.n++;
@@ -553,7 +564,10 @@ export class BernardsScreen implements GameScreen {
     if (s.phase !== Phase.Night) return say_("", "");
     this.hidFor = me.duck && (doubt > 0.05 || this.hidFor > 0) ? this.hidFor + 1 : 0;
     if (this.hidFor > 50) this.learn("cacher");
-    if (me.st === CrabSt.Carried) return say_("emporte", "On te range. [use] pour sauter.", "warn");
+    if (me.st === CrabSt.Carried) {
+      const by = s.humans.find((x) => x.st === Hs.Carry && x.prop === me.shell);
+      return say_("emporte", `${WHO[by?.k ?? 0]} t'emporte ! [use] pour sauter.`, "warn");
+    }
     if (chased && me.shell >= 0 && !this.learned.has("fuir")) {
       if (chaser > 13) this.learn("fuir");
       const verb = POWERS[PROPS[s.props[me.shell]!.k]!.power].verb;
@@ -573,36 +587,53 @@ export class BernardsScreen implements GameScreen {
     if (me.shell < 0 && !this.learned.has("objet")) return say_("objet", "Tu n'as plus de coquille. Va sur un objet [move] et garde [use].");
     if (me.shell >= 0 && !this.learned.has("retour")) return say_("retour", "Parfait. Rapporte ça à l'égout.");
     if (me.shell >= 0 && me.cd === 0 && !this.learned.has("pouvoir") && this.learned.has("retour")) return say_("pouvoir", `Chaque objet a son pouvoir. ${PROPS[s.props[me.shell]!.k]!.name}, [power] : ${POWERS[PROPS[s.props[me.shell]!.k]!.power].name}.`);
+    if (s.crabs.length > 1 && !this.learned.has("porter")) {
+      const mine = me.shell;
+      if (mine >= 0 && s.crabs.some((c) => c.slot !== this.slot && c.shell === mine)) {
+        this.learn("porter");
+        return this.tell("porter2", "À deux dessous ! Tirez dans le même sens, ça va bien plus vite.", 5000);
+      }
+      if (mine < 0 && s.crabs.some((c) => c.slot !== this.slot && c.shell >= 0 && PROPS[s.props[c.shell]!.k]!.size >= 3 && Math.hypot(c.x - me.x, c.y - me.y) < 6)) return say_("porter", "Colle-toi à lui et appuie sur [use] : à deux, on porte plus lourd et plus vite.");
+    }
     if (me.shell < 0 && this.learned.has("retour") && !this.learned.has("flair")) return say_("flair", "[signal] : flaire les meilleures prises du quartier.");
     if (me.shell < 0 && this.learned.has("flair") && !this.learned.has("pincer") && s.humans.some((x) => x.st < Hs.Down && x.k !== Hk.Chien && Math.hypot(x.x - me.x, x.y - me.y) < 2.6)) return say_("pincer", "Pince-lui la cheville [power] : il saute sur un pied et lâche tout.");
     say_("", "");
   }
+
+  private backFor = { i: -1, at: 0, m: 0 };
 
   private actions(s: Scene, me: Scene["crabs"][number] | undefined, night: boolean, reach: { i: number; big: boolean }): void {
     this.acts.hidden = !night || !me;
     if (!me || !night) return;
     const def = me.shell >= 0 ? PROPS[s.props[me.shell]!.k]! : null;
     const near = reach.i >= 0 ? PROPS[s.props[reach.i]!.k]! : null;
-    const use = def ? "sortir" : near ? (reach.big ? `trop lourd : ${near.the}` : `s'installer dans ${near.the}`) : "s'installer";
+    // Un équipier porte déjà, ou se tient là : à deux, ce qui est lourd devient léger.
+    const carrier = near ? s.crabs.find((c) => c.slot !== this.slot && c.shell === reach.i) : undefined;
+    const mate = near && !carrier && near.size >= 3 ? s.crabs.find((c) => c.slot !== this.slot && !c.away && c.shell < 0 && c.fly < 0 && Math.hypot(c.x - s.props[reach.i]!.x, c.y - s.props[reach.i]!.y) < 4) : undefined;
+    const nameOf = (slot: number) => this.view!.players[slot]!.name;
+    const use = carrier ? `aider ${nameOf(carrier.slot)} à porter ${near!.the}` : def ? "sortir" : near ? (reach.big ? `trop lourd : ${near.the}` : `s'installer dans ${near.the}`) : "s'installer";
     const worth = near ? this.worth(s, reach.i) : 0;
-    const back = near ? this.wayBack(s, me, near.size, !!near.wheels) : 0;
+    if (near && (this.backFor.i !== reach.i || this.backFor.at + 1500 < performance.now())) this.backFor = { i: reach.i, at: performance.now(), m: this.net!.wayTo(NEST.x, NEST.y + 2, 1, near.size).total };
+    const back = near ? Math.round((this.backFor.m * 1.08) / carrySpeed(near.size, capacity(me, s.level, 0), !!near.wheels)) : 0;
     const left = (s.phaseEnd - s.tick) / 60;
     const late = near && !reach.big && back > left;
-    const heavy = !near ? "" : reach.big ? `, vaut ${worth}` : ` (${worth} famille${worth > 1 ? "s" : ""}${s.props[reach.i]!.guest >= 0 ? ", plus le passager" : ""}${near.size > capacity(me, s.level, 0) ? ", lourd" : ""}${late ? `, trop loin pour l'aube` : back > 14 ? `, retour ${back} s` : ""})`;
+    const heavy = !near ? "" : carrier ? ", bien plus vite" : mate && !reach.big ? ` (${worth} familles, plus léger à deux)` : reach.big ? `, vaut ${worth}` : ` (${worth} famille${worth > 1 ? "s" : ""}${s.props[reach.i]!.guest >= 0 ? ", et l'humain dessus" : ""}${near.size > capacity(me, s.level, 0) ? ", lourd" : ""}${late ? `, trop loin pour l'aube` : back > 14 ? `, ${back} s jusqu'à l'égout` : ""})`;
     const chasing = s.humans.some((x) => x.who === this.slot && (x.st === Hs.Chase || x.st === Hs.Grab));
     const verb = def && chasing && me.cd === 0 ? POWERS[def.power].verb : "";
     // Objectif atteint, à l'égout, les mains vides : on peut dormir jusqu'à l'aube.
+    const napping = s.crabs.some((c) => c.nap > 0);
+    const awake = napping ? s.crabs.filter((c) => !c.away && c.nap < 1).map((c) => (c.slot === this.slot ? "toi" : nameOf(c.slot))) : [];
     const nap = !def && s.gained >= s.goal && s.phaseEnd - s.tick > 300 && Math.hypot(me.x - NEST.x, me.y - NEST.y) < NEST.r;
     const power_ = verb || (def ? POWERS[def.power].name.toLowerCase() : "pincer");
     const full = def ? cooldownOf(me, def.power) : 34;
     const cool = me.cd > 0 ? 1 - me.cd / full : 1;
-    const key = [use, heavy, power_, me.duck, nap, this.keys.device, this.keys.label("use"), this.keys.label("duck"), this.keys.label("power")].join("|");
+    const key = [use, heavy, power_, me.duck, nap, me.nap, awake.join(), this.keys.device, this.keys.label("use"), this.keys.label("duck"), this.keys.label("power")].join("|");
     if (this.acts.dataset.key !== key) {
       this.acts.dataset.key = key;
       const act = (a: Action, text: string, cls: string, extra?: HTMLElement) => h("span", { class: `bern-act ${cls}` }, h("kbd", {}, this.keys.label(a)), text, extra ?? null);
       this.acts.replaceChildren(
         act("use", use + heavy, near && !def && !reach.big ? "ready" : def ? "" : "off"),
-        act("duck", nap ? "finir la nuit" : "se cacher", me.duck || nap ? "ready" : ""),
+        act("duck", nap ? (napping && awake.length && s.crabs.length > 1 ? `finir la nuit, on attend ${awake.join(", ")}` : `finir la nuit${me.nap > 0 ? ` : ${Math.round(me.nap * 100)} %` : ""}`) : "se cacher", me.duck || nap ? "ready" : ""),
         act("power", power_, verb ? "ready" : "", h("span", { class: "cool" }, h("i"))),
         def ? act("soft", "doucement", "") : act("signal", "flairer", ""),
       );
@@ -639,7 +670,7 @@ export class BernardsScreen implements GameScreen {
           .filter((x) => x.d > 3)
           .sort((a, b) => b.v / (b.d + 12) - a.v / (a.d + 12))
           .slice(0, this.sniffs.length);
-    if (this.sniffed && !best.length && me) this.tell("rien", "Rien de mieux à flairer d'ici.", 2200);
+    if (this.sniffed && !best.length && me) this.tell("rien", "Rien à flairer que tu puisses rapporter avant l'aube.", 3500);
     this.sniffed = false;
     const taken: { x: number; y: number }[] = [];
     this.sniffs.forEach((el, i) => {
@@ -676,20 +707,27 @@ export class BernardsScreen implements GameScreen {
   }
 
   /** Flèche vers l'égout quand on porte quelque chose et qu'il est hors de l'écran. */
-  private route = { at: 0, p: { x: 0, y: 0 } };
+  private pointing = -Math.PI / 2;
+  private route = { at: 0, p: { x: 0, y: 0, total: 0 } };
   private wayHome(s: Scene, me: Scene["crabs"][number] | undefined, night: boolean): void {
-    const m = me && night && me.shell >= 0 ? this.stage!.project(NEST.x, 0.4, NEST.y, 70, true) : null;
-    this.way.hidden = !m?.off;
-    if (!m?.off || !me) return;
-    // La flèche suit les rues : elle vise le prochain tournant, pas l'égout à travers les murs.
-    if (this.route.at + 500 < performance.now()) this.route = { at: performance.now(), p: this.net!.wayTo(NEST.x, NEST.y + 2, 7) };
+    const at = this.stage!.crabs.at[this.slot];
+    const far = me && night && me.shell >= 0 && at && this.stage!.project(NEST.x, 0.4, NEST.y, 40).off;
+    this.way.hidden = !far;
+    if (!far || !me) return;
+    // La flèche suit les rues : elle vise le prochain tournant, pas l'égout à travers les murs. Elle tourne
+    // autour de mon crabe, là où je regarde déjà.
+    if (this.route.at + 400 < performance.now()) this.route = { at: performance.now(), p: this.net!.wayTo(NEST.x, NEST.y + 2, 6) };
     const angle = Math.atan2(this.route.p.y - me.y, this.route.p.x - me.x);
-    this.way.style.transform = `translate(${m.x.toFixed(1)}px, ${m.y.toFixed(1)}px)`;
-    (this.way.firstElementChild as HTMLElement).style.transform = `rotate(${(-angle).toFixed(3)}rad)`;
-    const text = `l'égout, ${Math.round(Math.hypot(me.x - NEST.x, me.y - NEST.y))} m`;
+    let turn = angle - this.pointing;
+    turn = Math.atan2(Math.sin(turn), Math.cos(turn));
+    this.pointing += turn * 0.18;
+    const c = this.stage!.project(at.x, 0.3, -at.z, 0);
+    const r = 96 + PROPS[s.props[me.shell]!.k]!.r * 26;
+    this.way.style.transform = `translate(${(c.x + Math.cos(this.pointing) * r).toFixed(1)}px, ${(c.y - Math.sin(this.pointing) * r * 0.86).toFixed(1)}px)`;
+    (this.way.firstElementChild as HTMLElement).style.transform = `rotate(${(-this.pointing).toFixed(3)}rad)`;
+    const text = `l'égout, ${Math.round(this.route.p.total)} m`;
     const label = this.way.lastElementChild!;
     if (label.textContent !== text) label.textContent = text;
-    void s;
   }
 
   private nameTags(s: Scene): void {
@@ -735,7 +773,7 @@ export class BernardsScreen implements GameScreen {
     if (!def || this.whim.dataset.key === key) return;
     this.whim.dataset.key = key;
     this.whim.classList.toggle("done", s.whimDone);
-    this.whim.replaceChildren(h("div", {}, "Caprice de Mamie", h("b", {}, def.name), s.whimDone ? "elle est ravie" : "compte triple", s.whimDone ? null : this.whimWay));
+    this.whim.replaceChildren(h("div", {}, "Caprice de Mamie", h("b", {}, def.name), s.whimDone ? "elle est ravie" : "compte double", s.whimDone ? null : this.whimWay));
     const thumb = this.stage?.thumbs[s.whim];
     if (thumb) this.whim.append(copy(thumb));
   }
