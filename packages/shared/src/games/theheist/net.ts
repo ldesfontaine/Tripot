@@ -1,5 +1,5 @@
 import { ByteReader, ByteWriter } from "../../binary.js";
-import { KEYS_MAX, St, TICK_RATE, Team, aimOf, disguiseFrom, eyeOf, fromTurn, jobTicks, nearJob, newBody, stepBody, Job, type Body, type BodyEvent, type Env, type Input } from "./body.js";
+import { KEYS_MAX, St, TICK_RATE, Team, aimOf, aimedThing, disguiseFrom, eyeOf, fromTurn, jobTicks, nearJob, newBody, stepBody, Job, type Body, type BodyEvent, type Env, type Input } from "./body.js";
 import { CLASSES, FLARE } from "./classes.js";
 import { LIT, type Flash, type Torch } from "./light.js";
 import { MAP_IDS, loadMap, type MapDef } from "./maps.js";
@@ -896,12 +896,12 @@ export class HeistClient {
 
   private aim: Input = { b: 0, dir: 0, yaw: 0, pitch: 0 };
   /** Ce que feraient mes touches maintenant : la tâche à portée de main, l'objet dont je prendrais l'apparence. */
-  target(input: Input): { job: number; thing: Thing | null } {
+  target(input: Input): { job: number; thing: Thing | null; aimed: boolean } {
     const b = this.local;
-    if (!b || !this.latest || b.st === St.Down || b.st === St.Stun) return { job: -1, thing: null };
+    if (!b || !this.latest || b.st === St.Down || b.st === St.Stun) return { job: -1, thing: null, aimed: false };
     const env = this.env(() => {});
     const n = this.team === Team.Thief && b.k < 0 && b.cdAlt === 0 && CLASSES[b.cls]!.id === 2 && !env.bag ? disguiseFrom(b, input, env) : -1;
-    return { job: b.st === St.Free && b.ground ? nearJob(b, env) : -1, thing: n >= 0 ? this.things[n]! : null };
+    return { job: b.st === St.Free && b.ground ? nearJob(b, env) : -1, thing: n >= 0 ? this.things[n]! : null, aimed: n >= 0 && aimedThing(b, input, env) === n };
   }
 
   /** Événements arrivés à l'heure de l'écran. */

@@ -486,12 +486,12 @@ export class Stage {
     const roofs = !(brief || this.above);
     this.place!.roofs.visible = roofs;
     if (brief) {
-      // Survol : le vigile apprend le décor avant qu'on n'y touche.
+      // Survol : le vigile voit ce qu'il garde, et ce qui l'entoure.
       const t = CALM.matches ? 0 : this.time * 0.22;
-      const { w, d } = s.map;
-      v.set(w / 2 + Math.cos(t) * w * 0.2, 25, -d / 2 + Math.sin(t) * d * 0.24 + 11);
+      const o = s.map.target;
+      v.set(o.x + Math.cos(t) * 13, o.z + 15, -o.y + Math.sin(t) * 13);
       this.camera.position.lerp(v, Math.min(1, sec * 6));
-      this.camera.lookAt(w / 2 + Math.cos(t) * w * 0.2, 0, -d / 2 + Math.sin(t) * d * 0.24);
+      this.camera.lookAt(o.x, o.z, -o.y);
     } else if (this.shot) {
       const { from, to, fov } = this.shot;
       this.camera.fov = fov;

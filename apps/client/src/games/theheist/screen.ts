@@ -54,7 +54,7 @@ export class TheHeistScreen implements GameScreen {
   private readonly clock = h("strong");
   private readonly pips = h("div", { class: "heist-pips" });
   private readonly role = h("div", { class: "heist-role" });
-  private readonly body = h("div", { class: "heist-body" }, h("b", {}, h("i")), h("span"));
+  private readonly body = h("div", { class: "heist-body" }, h("small", {}, "Santé"), h("b", {}, h("i")), h("span"));
   private readonly hitmark = h("div", { class: "heist-hit" });
   private readonly crew = h("ul", { class: "heist-crew" });
   private readonly tip = h("p", { class: "heist-tip", attrs: { role: "status", hidden: true } });
@@ -273,7 +273,7 @@ export class TheHeistScreen implements GameScreen {
     const me = s.actors[this.watching(s)]!;
     if (s.round !== this.round) this.newRound(s, me);
     if (this.auto && !this.held) this.look.yaw += norm(me.face - this.look.yaw) * Math.min(1, dt / 220);
-    const target = this.slot >= 0 && s.phase <= Phase.Play ? net.target(this.input()) : { job: -1, thing: null };
+    const target = this.slot >= 0 && s.phase <= Phase.Play ? net.target(this.input()) : { job: -1, thing: null, aimed: false };
     const over = s.phase >= Phase.Score && this.view?.results[s.round] ? { won: this.view.results[s.round]!.won } : null;
     const still = paused || !!this.view?.ended;
     if (!stage.idle(still, now)) {
@@ -408,7 +408,7 @@ export class TheHeistScreen implements GameScreen {
     this.tip.hidden = false;
   }
 
-  private interface(s: Scene, me: ActorPose, target: { job: number; thing: Thing | null }, now: number, dt: number): void {
+  private interface(s: Scene, me: ActorPose, target: { job: number; thing: Thing | null; aimed: boolean }, now: number, dt: number): void {
     const net = this.net!;
     const clock = this.deps.client.state.room?.paused ? net.lastTick : net.serverTick(performance.now());
     const left = Math.max(0, Math.ceil((s.phaseEnd - clock) / 60));
@@ -429,7 +429,7 @@ export class TheHeistScreen implements GameScreen {
       const exit = s.exit < 0 ? "" : s.wide ? `${s.map.exits[0]!.name} ou ${s.map.exits[1]!.name}` : s.map.exits[s.exit]!.name;
       const goal =
         p.st === Prize.Home
-          ? thief ? `Vole ${what}.` : `Protège ${what}.`
+          ? `${thief ? "Vole" : "Protège"} ${what}, ${s.map.where}.`
           : p.st === Prize.Ground
             ? thief ? `Ramasse ${what}, puis sors ${exit}.` : `Touche ${what} pour la renvoyer.`
             : thief ? (me.bag ? `Sors ${exit}.` : `Couvre le porteur. Sortie ${exit}.`) : `Arrête le porteur. Sortie ${exit}.`;
@@ -482,9 +482,9 @@ export class TheHeistScreen implements GameScreen {
     return out;
   }
 
-  private renderPrompt(s: Scene, me: ActorPose, target: { job: number; thing: Thing | null }): void {
+  private renderPrompt(s: Scene, me: ActorPose, target: { job: number; thing: Thing | null; aimed: boolean }): void {
     let text = "";
-    if (me.local && s.phase <= Phase.Play && me.st === St.Free) {
+    if (me.local && s.phase === Phase.Play && me.st === St.Free) {
       const thief = me.team === Team.Thief;
       if (target.job === Job.Target) text = `[use] garder : prendre ${PRIZE[s.map.id]}`;
       else if (target.job === Job.Breaker) text = thief ? "[use] garder : couper le courant" : "[use] garder : remettre le courant";
@@ -498,7 +498,7 @@ export class TheHeistScreen implements GameScreen {
           const on = s.map.lamps.some((l, i) => l.zone === zone && l.mains && s.light.lamps[i]);
           text = on ? "[use] éteindre" : "[use] allumer";
         }
-      } else if (target.thing) text = `[alt] ${PROPS[target.thing.k]!.the}`;
+      } else if (target.thing && target.aimed) text = `[alt] ${PROPS[target.thing.k]!.the}`;
     }
     if (this.prompt.dataset.key !== text + this.keys.device) {
       this.prompt.dataset.key = text + this.keys.device;
@@ -516,7 +516,7 @@ export class TheHeistScreen implements GameScreen {
     const cards = (): Node => h("div", { class: "heist-classes" }, ...classesOf(me.team).map((c, i) => h("div", { class: c.id === pickOf ? "on" : "" }, h("strong", {}, h("kbd", {}, String(i + 1)), c.name), h("span", {}, c.line), h("span", { class: "muted" }, c.power))));
     if (me.local && s.phase === Phase.Brief) {
       key = `brief${left}|${pickOf}`;
-      nodes = [h("h2", {}, me.team === Team.Thief ? `Volez ${PRIZE[s.map.id]}` : `Protégez ${PRIZE[s.map.id]}`), h("p", {}, me.team === Team.Thief ? "Dans le noir, les vigiles ne te voient pas." : "Tu ne vois un voleur que dans la lumière."), cards(), h("p", { class: "muted" }, `${left} s`)];
+      nodes = [h("h2", {}, me.team === Team.Thief ? `Volez ${PRIZE[s.map.id]}` : `Protégez ${PRIZE[s.map.id]}`), h("p", {}, `${cap(s.map.where)}. ${me.team === Team.Thief ? "Prends-la, puis sors. Dans le noir, on ne te voit pas." : "Tu ne vois un voleur que dans la lumière."}`.replace("Prends-la", s.map.id === "rue" ? "Prends-le" : "Prends-la")), cards(), h("p", { class: "muted" }, `${left} s`)];
     } else if (me.local && me.st === St.Down && s.phase === Phase.Play) {
       const t = Math.max(1, Math.ceil(m.back / 60));
       const last = me.team === Team.Thief && s.lives <= 0;

@@ -92,8 +92,9 @@ async function serve(): Promise<void> {
       for (const s of seats) await veil(s.page);
     };
     const look = async (s: Seat): Promise<string> => {
+      // En pause, le jeu cesse de dessiner : on le réveille, et on attend une image faite après.
       await blind(s.page, false);
-      await s.page.waitForTimeout(900);
+      for (let k = 0; k < 3; k++) await s.page.evaluate(() => ((window as any).__heist.stage().wake(), new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))))), await s.page.waitForTimeout(250);
       const png = path(folder(s.name), `${String(++s.shots).padStart(3, "0")}.png`);
       await s.page.screenshot({ path: png, timeout: 150_000 });
       await blind(s.page, true);

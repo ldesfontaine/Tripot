@@ -27,7 +27,7 @@ export interface Exit extends Spot {
 }
 export type P2 = readonly [x: number, y: number];
 /** Ce qui change entre la petite et la grande zone. */
-interface Plan extends Pick<MapDef, "thieves" | "guards" | "target" | "exits" | "patrols"> {
+interface Plan extends Pick<MapDef, "thieves" | "guards" | "target" | "where" | "exits" | "patrols"> {
   shut?: (b: Builder) => void;
 }
 
@@ -99,6 +99,8 @@ export interface MapDef {
   zones: Zone[];
   switches: Switch[];
   signs: Sign[];
+  /** Où est la cible, dit en quelques mots : il n'y a pas de flèche. */
+  where: string;
   event: EventId;
   /** Hauteur du plafond ; dehors, l'infini. */
   ceiling: number;
@@ -567,6 +569,7 @@ const PLANS: Record<MapId, { petite: Plan; grande: Plan; breaker: Spot }> = {
     breaker: at(9.6, 23.02, N),
     petite: {
       target: { ...at(7.4, 20.2, S), two: true },
+      where: "dans la bijouterie",
       exits: [way(20.6, 31.8, S, "dans la cour"), way(24.2, 3, N, "sous la galerie")],
       thieves: [at(21.4, 29.4, S), at(24.75, 12.25, W), at(22.4, 25.4, W), at(20.75, 4.25, N)],
       guards: [at(7.6, 15.2, N), at(3, 9, E), at(5, 25.4, E)],
@@ -576,6 +579,7 @@ const PLANS: Record<MapId, { petite: Plan; grande: Plan; breaker: Spot }> = {
     },
     grande: {
       target: { ...at(7.4, 20.2, S), two: true },
+      where: "dans la bijouterie",
       exits: [way(44.8, 29, S, "au fourgon", 1.8), way(31.4, 2.8, N, "sous la galerie")],
       thieves: [at(41.75, 26.25, W), at(46, 26.6, W), at(44.6, 9, W), at(46, 14.5, S)],
       guards: [at(7.6, 15.2, N), at(3, 9, E), at(5, 25.4, E)],
@@ -586,6 +590,7 @@ const PLANS: Record<MapId, { petite: Plan; grande: Plan; breaker: Spot }> = {
     breaker: at(34.17, 26.6, E),
     petite: {
       target: { ...at(23, 13.6, S), two: true },
+      where: "au salon central, sous l'horloge",
       exits: [way(1.9, 26.4, E, "côté machines"), way(44, 26.2, W, "côté bar")],
       thieves: [at(3, 9.6, E), at(10.6, 9.4, S), at(43.4, 10, W), at(36, 9.6, W)],
       guards: [at(20, 22, S), at(26, 22, S), at(23, 10, N)],
@@ -597,6 +602,7 @@ const PLANS: Record<MapId, { petite: Plan; grande: Plan; breaker: Spot }> = {
     },
     grande: {
       target: { ...at(23, 37, S), two: true },
+      where: "dans le coffre, derrière la grande salle",
       exits: [way(9.4, 1.9, N, "à l'entrée ouest"), way(36.8, 1.9, N, "à l'entrée est")],
       thieves: [at(10.4, 5, N), at(36, 5, N), at(5, 4.6, E), at(41, 4.6, W)],
       guards: [at(23, 33.2, S), at(12, 33, E), at(34, 32.6, W)],
@@ -607,6 +613,7 @@ const PLANS: Record<MapId, { petite: Plan; grande: Plan; breaker: Spot }> = {
     breaker: at(20, 24.98, S, PLATFORM),
     petite: {
       target: { ...at(28, 3.2, N, PLATFORM), two: true },
+      where: "à la consigne, dans la salle des billets",
       exits: [way(3, 9, E, "au bout du quai, côté ouest", 1.4, PLATFORM), way(53.2, 8, W, "au bout du quai, côté est", 1.4, PLATFORM)],
       thieves: [at(24, 23, W, PLATFORM), at(6.4, 11.6, E, PLATFORM), at(49.4, 11.6, W, PLATFORM), at(43, 19, W, PLATFORM)],
       guards: [at(24, 4.4, N, PLATFORM), at(32.4, 4.6, N, PLATFORM), at(28, 8.4, N, PLATFORM)],
@@ -618,6 +625,7 @@ const PLANS: Record<MapId, { petite: Plan; grande: Plan; breaker: Spot }> = {
     },
     grande: {
       target: { ...at(37, 30.9, S, PLATFORM), two: true },
+      where: "à la consigne, dans les locaux du fond",
       exits: [way(3, 9, E, "au bout du quai, côté ouest", 1.4, PLATFORM), way(53.2, 8, W, "au bout du quai, côté est", 1.4, PLATFORM)],
       thieves: [at(24, 4.4, N, PLATFORM), at(32.75, 4.25, N, PLATFORM), at(9.25, 1.75, N, PLATFORM), at(45.75, 1.75, N, PLATFORM)],
       guards: [at(38, 26.8, W, PLATFORM), at(22, 26.8, E, PLATFORM), at(33, 30, E, PLATFORM)],
@@ -639,7 +647,9 @@ export function mapDef(id: MapId, small = false): MapDef {
   if (l.two) b.solids.push({ x: l.x, y: l.y, hw: along ? 0.08 : 0.66, hd: along ? 0.66 : 0.08, z0: l.z + 1.12, z1: l.z + 2.1, look: id === "metro" ? "panneau" : "paravent" });
   const zones = ZONES[id];
   const switches = zones.flatMap((q, zone) => (q.switches ?? []).map(([x, y, dir, floor]) => ({ x, y, z: floor ?? (id === "metro" ? PLATFORM : 0), dir, zone })));
-  return { ...base, ...plan, breaker: PLANS[id].breaker, zones, switches, small };
+  // Une enseigne au-dessus de la cible, de chaque côté : elle dépasse des cloisons, on la voit de loin.
+  const signs = [...base.signs, ...[0, Math.PI].map((turn): Sign => ({ x: l.x + Math.cos(l.dir + turn) * 0.1, y: l.y + Math.sin(l.dir + turn) * 0.1, z: l.z + 2.42, dir: l.dir + turn, w: 2.2, text: { rue: "COLLIER", casino: "CAISSE", metro: "CONSIGNE" }[id] }))];
+  return { ...base, ...plan, signs, breaker: PLANS[id].breaker, zones, switches, small };
 }
 /** Où se tenir pour vider une vitrine. */
 export const before = (l: Spot): Spot => ({ ...l, x: l.x + Math.cos(l.dir) * 0.85, y: l.y + Math.sin(l.dir) * 0.85 });
