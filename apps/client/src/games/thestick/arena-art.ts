@@ -403,7 +403,8 @@ function works(b: Brush, solids: readonly Solid[], first: number, rich: boolean,
   }
   const g = solids[first + 2]!;
   const x = g.x + g.w / 2;
-  b.move(x + (800 - x) * 0.35, g.y - 380).line(x, g.y - 104).stroke(5, INK).inked(x, g.y - 98, 9, 0xd9a02c, 4);
+  // Le câble monte jusqu'à la flèche, hors de l'écran même quand on recule.
+  b.move(x + (800 - x) * 1.6, g.y - 1366).line(x, g.y - 104).stroke(5, INK).inked(x, g.y - 98, 9, 0xd9a02c, 4);
   b.move(g.x + 26, g.y).line(x, g.y - 90).line(g.x + g.w - 26, g.y).stroke(4, INK);
   b.box(g.x, g.y, g.w, 9, 2).fill(0xb0482f).stroke(4, INK).rect(g.x + 6, g.y + 9, g.w - 12, 13, 0x82342a).box(g.x, g.y + 20, g.w, 8, 2).fill(0xb0482f).stroke(4, INK);
   b.rect(g.x + 3, g.y + 1, g.w - 6, 3, 0xe08a6a);
@@ -460,7 +461,8 @@ function balloon(b: Brush, s: Solid, k: number, tick: number): void {
 /** Nuage : plein, puis il s'effiloche ; absent, un voile montre où il va revenir. */
 function cloud(b: Brush, x: number, y: number, w: number, k: number, tick: number): void {
   if (k <= 0) {
-    if (k < -0.45) for (let q = 0; q < 4; q++) b.oval(x + (w * (q + 0.5)) / 4, y + 14, w * 0.13, 9, 0xffffff, (-k - 0.45) * 0.45);
+    // Absent : rien. Il se reforme en flocons épars, sans dessus plat qui ferait croire à un appui.
+    if (k < -0.72) for (let q = 0; q < 4; q++) b.oval(x + (w * (q + 0.5)) / 4 + Math.sin(tick / 20 + q) * 9, y + 16 + (q % 2) * 13, w * 0.07, 7, 0xffffff, (-k - 0.72) * 1.6);
     return;
   }
   const n = 5;
@@ -470,12 +472,12 @@ function cloud(b: Brush, x: number, y: number, w: number, k: number, tick: numbe
       const px = x + (w * (q + 0.5)) / n + shiver + (1 - k) * (q - 2) * 13;
       const py = y + 17 + (q % 2 ? 0 : 5) + Math.sin(tick / 46 + q) * 1.6;
       const r = (w / n) * (0.78 + (q === 2 ? 0.16 : 0)) * (0.5 + 0.5 * k);
-      if (pass === 0) b.oval(px, py + 9, r, r * 0.6, 0xd99a8a, 0.55 * k);
+      if (pass === 0) b.oval(px, py + 10, r + 3, r * 0.62, 0xa8606c, 0.75 * k);
       else if (pass === 1) b.oval(px, py, r, r * 0.62, 0xffeedd, 0.4 + 0.6 * k);
       else b.oval(px - 4, py - 6, r * 0.66, r * 0.34, 0xffffff, 0.9 * k);
     }
   // Le dessus, net tant qu'il porte.
-  b.move(x + 8 + shiver, y + 3).line(x + w - 8 + shiver, y + 3).stroke(6, 0xffffff, 0.35 + 0.6 * k);
+  if (k > 0.3) b.move(x + 8 + shiver, y + 3).line(x + w - 8 + shiver, y + 3).stroke(6, 0xffffff, Math.min(0.95, k * 1.2));
 }
 
 /** Pour l'affiche : le décor au repos. */

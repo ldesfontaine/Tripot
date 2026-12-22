@@ -51,6 +51,7 @@ export async function stickStage(browser: Browser, arena: string, names: string[
   await page.addInitScript("globalThis.__name ??= (f) => f");
   await page.addInitScript((q) => localStorage.setItem("tripot.qualite", q), o.quality ?? "haute");
   await installClock(page);
+  page.on("pageerror", (e) => console.error("page :", e.stack ?? e.message));
   const enter = async (link: string, name: string) => {
     await page.goto(link.replace("/#", "/?debug#"));
     await page.fill("#pseudo", name);

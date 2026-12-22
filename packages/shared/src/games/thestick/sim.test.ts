@@ -3,8 +3,8 @@ import { Btn } from "../../binary.js";
 import { theStickGame } from "./definition.js";
 import { ARENAS, ARENA_IDS } from "./arenas.js";
 import { HAZARDS, Hz, WARN, dangersAt, envAt, hazardPhase, hazardsOf, rollerAt } from "./hazards.js";
-import { Item, Proj } from "./items.js";
-import { Act, BOW_MAX, MAX_REWIND_TICKS, TICK_RATE, createWorld, stepWorld, type BrSettings, type World } from "./sim.js";
+import { Item, PUNCH, Proj } from "./items.js";
+import { Act, BOW_MAX, HARD, HUGE, MAX_REWIND_TICKS, RUN, TICK_RATE, createWorld, stepWorld, type BrSettings, type World } from "./sim.js";
 
 const P = (n: number) => Array.from({ length: n }, (_, k) => ({ id: `p${k}`, name: `P${k}`, color: k }));
 
@@ -37,7 +37,7 @@ describe("TheStick : déplacements", () => {
     const w = duel(300);
     const a = w.fighters[0]!;
     run(w, 30, [Btn.Right]);
-    expect(a.vx).toBeLessThanOrEqual(430);
+    expect(a.vx).toBeLessThanOrEqual(RUN);
     expect(a.x).toBeGreaterThan(700);
     stepWorld(w, [Btn.Jump]);
     stepWorld(w, [0]);
@@ -75,7 +75,7 @@ describe("TheStick : frappes", () => {
     const ev = run(w, 12, [0, Btn.Attack]);
     expect(ev.some((e) => e.e === "hit" && e.a === 1 && e.v === 0)).toBe(true);
     expect(w.fighters[0]!.vx).toBeLessThan(0);
-    expect(w.fighters[0]!.dmg).toBe(6);
+    expect(w.fighters[0]!.dmg).toBe(PUNCH.dmg);
   });
 
   it("frappe vers le haut avec Haut + Frapper", () => {
@@ -109,7 +109,7 @@ describe("TheStick : frappes", () => {
       if (!tSword && stepWorld(sword, [k === 1 ? Btn.Attack : 0]).some((e) => e.e === "hit")) tSword = k;
     }
     expect(tFist).toBe(0); // 90 px : hors de portée du poing
-    expect(tSword).toBeGreaterThan(15);
+    expect(tSword).toBeGreaterThan(11);
     expect(sword.fighters[1]!.dmg).toBe(16);
   });
 });
@@ -331,12 +331,12 @@ describe("TheStick : contrôles", () => {
   it("lance et arrête la course net, et se retourne sans patiner", () => {
     const { a, hold } = solo();
     hold(6, Btn.Right);
-    expect(a.vx).toBe(430);
+    expect(a.vx).toBe(RUN);
     hold(6);
     expect(a.vx).toBe(0);
     hold(8, Btn.Right);
     hold(9, Btn.Left);
-    expect(a.vx).toBe(-430);
+    expect(a.vx).toBe(-RUN);
   });
 
   it("saute plus ou moins haut selon la durée de l'appui", () => {
@@ -370,9 +370,9 @@ describe("TheStick : contrôles", () => {
     expect(a.vy).toBeLessThan(0);
     const b = solo();
     b.hold(1, Btn.Attack);
-    b.hold(13);
+    b.hold(10);
     b.hold(1, Btn.Attack); // le premier coup n'est pas fini
-    expect(b.a.actT).toBeGreaterThan(10);
+    expect(b.a.actT).toBeGreaterThan(9);
     b.hold(4);
     expect(b.a.act).toBe(Act.Attack);
     expect(b.a.actT).toBeLessThan(5);
@@ -438,7 +438,7 @@ describe("TheStick : contrôles", () => {
       stuns.push(v.actT);
     }
     expect(stuns[1]).toBeGreaterThanOrEqual(stuns[0]! - 1);
-    expect(stuns[4]).toBeLessThan(stuns[1]! / 2);
+    expect(stuns[4]).toBeLessThan(stuns[1]! * 0.65);
   });
 
   it("montre qu'un coup est sans effet sur une cible protégée", () => {
@@ -521,7 +521,7 @@ describe("TheStick : nouveaux objets", () => {
   it("l'enclume rend lourd : lent, presque impossible à projeter, et terrible de haut", () => {
     const { w, a, b } = armed(Item.Enclume, 300, 1);
     run(w, 30, [Btn.Right]);
-    expect(a.vx).toBeLessThan(240);
+    expect(a.vx).toBeLessThan(RUN * 0.6);
     Object.assign(b, { x: 1240 });
     Object.assign(a, { x: 1248, y: 250, vy: 0, vx: 0, ground: false });
     const ev = run(w, 40, [0]);
@@ -629,5 +629,55 @@ describe("TheStick : événements des arènes", () => {
     expect(ev.some((e) => e.e === "bounce" && e.p === 0)).toBe(true);
     expect(f.y).toBeLessThan(780);
     expect(f.jumps).toBe(1);
+  });
+});
+
+describe("TheStick : la force se lit", () => {
+  /** Un coup de poing sur quelqu'un à `dmg` ; rend l'événement et les ticks d'arrêt de chacun. */
+  const blow = (dmg: number, item = 0, lives = 3) => {
+    const w = duel(44, { lives });
+    const [a, v] = w.fighters as [World["fighters"][0], World["fighters"][0]];
+    Object.assign(a, { item, uses: item ? 9 : 0 });
+    v.dmg = dmg;
+    for (let k = 0; k < 40; k++) {
+      const hit = stepWorld(w, [k === 0 ? Btn.Attack : 0, 0]).find((e) => e.e === "hit");
+      if (hit?.e === "hit") return { hit, stop: a.stop, held: v.stop, w, v };
+    }
+    throw new Error("raté");
+  };
+
+  it("un coup faible, un fort et un qui éjecte ne s'arrêtent pas autant et n'envoient pas aussi loin", () => {
+    const [weak, hard, huge] = [blow(0), blow(45), blow(110)];
+    expect(weak.hit.kb).toBeLessThan(HARD);
+    expect(hard.hit.kb).toBeGreaterThan(HARD);
+    expect(huge.hit.kb).toBeGreaterThan(HUGE);
+    expect(weak.stop).toBeLessThan(hard.stop);
+    expect(hard.stop).toBeLessThan(huge.stop);
+    expect(weak.stop).toBeLessThanOrEqual(6);
+  });
+
+  it("un KO joué d'avance suspend la victime, plus longtemps s'il finit la manche, et elle sort vraiment", () => {
+    expect(blow(0).hit.fatal).toBe(0);
+    for (const lives of [3, 1]) {
+      const { hit, held, w, v } = blow(260, Item.Epee, lives);
+      expect(hit.fatal).toBe(lives === 1 ? 2 : 1);
+      expect(held).toBeGreaterThanOrEqual(lives === 1 ? 25 : 15);
+      const ev = run(w, 160, [0, Btn.Jump | Btn.Left]);
+      expect(ev.some((e) => e.e === "ko" && e.v === v.slot)).toBe(true);
+    }
+  });
+
+  it("Frapper ramasse l'objet à ses pieds, puis frappe avec", () => {
+    const w = duel(300);
+    const a = w.fighters[0]!;
+    w.items.push({ id: 99, kind: Item.Epee, x: a.x + 10, y: a.y, vy: 0, life: 600 });
+    stepWorld(w, [Btn.Attack]);
+    expect(a.item).toBe(Item.Epee);
+    expect(a.act).toBe(Act.Free);
+    run(w, 5, [Btn.Attack]);
+    expect(a.act).toBe(Act.Free); // la touche est restée tenue : ce n'est pas un second appui
+    run(w, 2, [0]);
+    run(w, 2, [Btn.Attack]);
+    expect(a.act).toBe(Act.Attack);
   });
 });

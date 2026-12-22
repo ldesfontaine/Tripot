@@ -333,7 +333,7 @@ const PARTS: Record<string, () => Promise<void>> = {
     const shoot = async (sc: (typeof scenes)[number]) => {
       const s = await stickStage(browser, sc.arena, NAMES, { width: 1120, height: 700, settings: { events: false, items: !sc.items } });
       s.page.setDefaultTimeout(120_000);
-      await s.page.evaluate(() => (document.querySelector<HTMLElement>(".stick-help")!.hidden = true));
+      await s.page.evaluate(() => document.querySelectorAll<HTMLElement>(".stick-keys, .stick-hint").forEach((e) => (e.style.display = "none")));
       await s.play(sc.close ? 60 : 100);
       const frames: Buffer[] = [];
       let given = 0;

@@ -168,7 +168,10 @@ describe("lieux : événements", () => {
   it("l'orage frappe trois nuages différents, chacun annoncé ; les oies traversent tout l'écran", () => {
     for (let roll = 0; roll < 400; roll += 7) {
       const s = strikes(ARENAS.nuages!, at(Hz.Orage, roll));
-      expect(new Set(s.map((x) => x.cloud)).size).toBe(3);
+      expect(new Set(s.map((x) => x.cloud)).size).toBe(s.length);
+      expect(s.length).toBeGreaterThanOrEqual(2);
+      // La foudre vise un nuage présent, de l'annonce à l'éclair.
+      for (const x of s) for (const t of [x.at - 75, x.at]) expect(cloudAt(ARENAS.nuages!.clouds![x.cloud]!, at(Hz.Orage, roll).from + t)).toBeGreaterThan(0);
       expect(Math.max(...s.map((x) => x.at)) + FLASH).toBeLessThan(WARN + 260);
       expect(geese(at(Hz.Oies, roll), WARN).every((o) => o.x < 0 || o.x > 1600)).toBe(true);
       const end = geese(at(Hz.Oies, roll), WARN + 299);

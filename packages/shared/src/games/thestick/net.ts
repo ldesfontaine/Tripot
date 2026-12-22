@@ -1,14 +1,27 @@
-import { BinOp, ByteReader, ByteWriter } from "../../binary.js";
-import { arenaOf, clocked, moving, type ArenaDef } from "./arenas.js";
+import { BinOp, Btn, ByteReader, ByteWriter } from "../../binary.js";
+import { arenaOf, clocked, moving, type ArenaDef, type Solid } from "./arenas.js";
 import { HAZARDS, envAt, wheelAt, type Env, type Hazard } from "./hazards.js";
+import { Proj } from "./items.js";
+import { Objects, type ShownItem, type SnapItem } from "./objects.js";
 import {
   Act,
+  attackDef,
+  attackRect,
+  bodyRect,
+  force,
   notePast,
+  overlap,
+  stopFor,
   DT,
   TICK_RATE,
   createWorld,
+  grab,
+  loose,
+  reaches,
   stepFighter,
   stepWorld,
+  toss,
+  wantsItem,
   type BrEvent,
   type BrSettings,
   type Fighter,
@@ -155,6 +168,10 @@ export function seqNewer(a: number, b: number): boolean {
 export interface InputFrame {
   seq: number;
   buttons: number;
+  /** Chez le client : arrêt à l'impact que ce tick a déclenché à l'écran (jamais envoyé). */
+  stop?: number;
+  /** Et qui il a touché, pour ne pas le retoucher en rejouant. */
+  mask?: number;
 }
 
 export interface InputPacket {
@@ -187,17 +204,6 @@ export function decodeInputPacket(data: Uint8Array): InputPacket | null {
 }
 
 // --- Snapshots -----------------------------------------------------------------
-
-/** Objet visible : objet au sol (kind = Item) ou projectile (kind = 100 + Proj, sub = objet lancé). */
-export interface SnapItem {
-  id: number;
-  kind: number;
-  sub: number;
-  x: number;
-  y: number;
-  /** Angle (pour les flèches), en 1/40 rad. */
-  a: number;
-}
 
 export interface Snapshot {
   id: number;
@@ -249,14 +255,19 @@ export function encodeSnapshot(s: Snapshot, base: QF[] | null): Uint8Array {
     });
   }
   w.u8(Math.min(255, s.items.length));
-  for (const it of s.items.slice(0, 255)) w.varuint(it.id).u8(it.kind).u8(it.sub).svar(it.x * 4).svar(it.y * 4).svar(it.a);
+  for (const it of s.items.slice(0, 255)) {
+    // Un objet au sol n'a ni auteur ni élan de côté : un drapeau suffit à le dire immobile.
+    w.varuint(it.id).u8(it.kind | (it.vy || it.vx ? 0x80 : 0)).svar(it.x * 4).svar(it.y * 4);
+    if (it.vy || it.vx) w.svar(it.vx).svar(it.vy);
+    if (it.kind >= 100) w.u8(it.sub).u8(it.by);
+  }
   const evs = s.events.slice(0, 255);
   w.u8(evs.length);
   for (const e of evs) {
     w.u8(EV[e.e]);
     switch (e.e) {
       case "hit":
-        w.u8(e.a).u8(e.v).svar(e.x).svar(e.y).varuint(e.kb);
+        w.u8(e.a).u8(e.v | (e.fatal << 4)).svar(e.x).svar(e.y).varuint(e.kb);
         break;
       case "ko":
         w.u8(e.v).u8(e.by + 1).u8(e.src).svar(e.x).svar(e.y);
@@ -329,12 +340,23 @@ export function decodeSnapshot(data: Uint8Array, baseOf: (id: number) => QF[] | 
     }
     const items: SnapItem[] = [];
     const ni = r.u8();
-    for (let k = 0; k < ni; k++) items.push({ id: r.varuint(), kind: r.u8(), sub: r.u8(), x: r.svar() / 4, y: r.svar() / 4, a: r.svar() });
+    for (let k = 0; k < ni; k++) {
+      const id = r.varuint();
+      const head = r.u8();
+      const it: SnapItem = { id, kind: head & 0x7f, sub: 0, by: 0, x: r.svar() / 4, y: r.svar() / 4, vx: 0, vy: 0 };
+      if (head & 0x80) (it.vx = r.svar()), (it.vy = r.svar());
+      if (it.kind >= 100) (it.sub = r.u8()), (it.by = r.u8());
+      items.push(it);
+    }
     const events: BrEvent[] = [];
     const ne = r.u8();
     for (let k = 0; k < ne; k++) {
       const t = r.u8();
-      if (t === EV.hit) events.push({ e: "hit", a: r.u8(), v: r.u8(), x: r.svar(), y: r.svar(), kb: r.varuint() });
+      if (t === EV.hit) {
+        const a = r.u8();
+        const v = r.u8();
+        events.push({ e: "hit", a, v: v & 15, x: r.svar(), y: r.svar(), kb: r.varuint(), fatal: Math.min(2, v >> 4) as 0 | 1 | 2 });
+      }
       else if (t === EV.ko) events.push({ e: "ko", v: r.u8(), by: r.u8() - 1, src: r.u8(), x: r.svar(), y: r.svar() });
       else if (t === EV.pick) events.push({ e: "pick", p: r.u8(), kind: r.u8() });
       else if (t === EV.jump) events.push({ e: "jump", p: r.u8() });
@@ -487,8 +509,8 @@ export class BrHost {
       wheel: w.wheel,
       fighters,
       items: [
-        ...w.items.map((i) => ({ id: i.id, kind: i.kind, sub: 0, x: i.x, y: i.y, a: 0 })),
-        ...w.projectiles.map((p) => ({ id: p.id, kind: 100 + p.kind, sub: p.item, x: p.x, y: p.y, a: Math.round(Math.atan2(p.vy, p.vx) * 40) })),
+        ...w.items.map((i) => ({ id: i.id, kind: i.kind, sub: 0, by: 0, x: i.x, y: i.y, vx: 0, vy: Math.round(i.vy) })),
+        ...w.projectiles.map((p) => ({ id: p.id, kind: 100 + p.kind, sub: p.kind === Proj.Fleche ? Math.round(p.power * 100) : p.item, by: p.owner + 1, x: p.x, y: p.y, vx: Math.round(p.vx), vy: Math.round(p.vy) })),
       ],
       events: this.events,
     };
@@ -535,7 +557,7 @@ export interface RenderFighter extends Fighter {
 export interface RenderState {
   tick: number;
   fighters: RenderFighter[];
-  items: SnapItem[];
+  items: readonly ShownItem[];
   ticksLeft: number;
   winner: number;
   hazard: Hazard | null;
@@ -545,6 +567,7 @@ export interface RenderState {
  * Client réseau d'un match : prédiction + réconciliation du bonhomme local, interpolation des
  * autres, horloge serveur estimée. Pur (aucun DOM) : testable sous Node.
  */
+const NOTHING = { ice: undefined, sticky: undefined, doors: undefined };
 /** Événements et corrections gardés en mémoire côté client. */
 const MAX_EVENTS = 64;
 
@@ -562,6 +585,12 @@ export class BrClient {
   private nextTick = 0;
   private lead = 0;
   local: Fighter | null = null;
+  /** Mon bonhomme un pas avant et un pas après : l'image tombe entre deux ticks, rarement dessus. */
+  private readonly prior = { x: 0, y: 0 };
+  private readonly coming = blankFighter(0);
+  /** Instant de mon dernier pas joué. */
+  private steppedAt = 0;
+  private readonly objects: Objects;
   /** Écart visuel restant après une correction (lissé vers 0). */
   private smooth = { x: 0, y: 0 };
   /** Les autres : dernière position reçue, et écart qui se résorbe quand elle a sauté (paquet perdu). */
@@ -571,8 +600,14 @@ export class BrClient {
   private clockReady = false;
   private lastArrival = 0;
   private arrivalJitter = 0;
-  /** Événements reçus non encore consommés par le rendu. */
+  /** Événements à montrer maintenant ; le rendu les consomme. */
   events: BrEvent[] = [];
+  /** Ce qui arrive aux autres attend que l'image, un peu en retard sur eux, en soit là. */
+  private readonly later: { tick: number; e: BrEvent }[] = [];
+  /** Adversaires que je viens de toucher : ils encaissent sur place jusqu'à ce que l'image montre leur envol. */
+  private readonly struck = new Map<number, { x: number; y: number; dir: number; up: number; from: number; until: number; push: number }>();
+  /** Écart restant après cet arrêt. */
+  private readonly catchUp = new Map<number, { x: number; y: number }>();
   /** Corrections de prédiction observées (px), pour les tests et le débogage. */
   corrections: number[] = [];
 
@@ -581,6 +616,7 @@ export class BrClient {
     arenaId: string,
   ) {
     this.arena = arenaOf({ arena: arenaId });
+    this.objects = new Objects(slot, (tick) => this.env(tick));
   }
 
   /** Tick serveur estimé « maintenant » (celui du dernier snapshot reçu, extrapolé). */
@@ -608,6 +644,77 @@ export class BrClient {
     return this.local ? this.serverTick(now) + this.lead : this.renderTick(now);
   }
 
+  /** Coups que je viens de voir porter : l'écran les montre sans attendre le serveur, qui juge avec ce que je voyais. */
+  readonly touches: { v: number; x: number; y: number; kb: number }[] = [];
+  /** Coéquipiers, que mes coups traversent. */
+  friends: (slot: number) => boolean = () => false;
+
+  /** Mon coup touche-t-il quelqu'un à l'écran ? Alors je m'arrête sur l'impact, comme le fera le serveur. */
+  private touch(f: Fighter, frame: InputFrame): void {
+    frame.stop = 0;
+    const box = attackRect(f);
+    if (!box) return;
+    const def = attackDef(f);
+    for (const o of this.shown.fighters) {
+      if (o.slot === this.slot || o.act === Act.Dead || o.lives <= 0 || o.inv > 0 || f.hitMask & (1 << o.slot) || this.friends(o.slot) || !overlap(box, bodyRect(o))) continue;
+      f.hitMask |= 1 << o.slot;
+      frame.mask = f.hitMask;
+      const kb = force(o, def);
+      const wait = this.lead + this.interpTicks() + 9;
+      this.struck.set(o.slot, { x: o.x, y: o.y, dir: f.actDir === 1 ? 0 : f.face, up: f.actDir, from: this.nextTick, until: this.nextTick + wait, push: Math.min(26, 6 + kb / 45) });
+      frame.stop = Math.max(frame.stop, stopFor(kb));
+      if (this.touches.length < 8) this.touches.push({ v: o.slot, x: f.actDir === 1 ? o.x : (o.x + box.x + box.w / 2) / 2, y: box.y + box.h / 2, kb });
+    }
+  }
+
+  private readonly solids: Solid[] = [];
+  private readonly drawn: Env = { solids: [], wind: 0, gravity: 1 };
+
+  /** Le décor entre deux ticks, pour le dessin : une plateforme glisse aussi bien à 60 qu'à 144 Hz. */
+  scene(tick: number): Env {
+    const a = this.env(Math.floor(tick));
+    const b = this.env(Math.floor(tick) + 1);
+    if (a.solids === b.solids || a.solids.length !== b.solids.length) return a;
+    const k = tick - Math.floor(tick);
+    this.solids.length = a.solids.length;
+    a.solids.forEach((s, i) => {
+      const n = b.solids[i]!;
+      if (n === s || Math.abs(n.x - s.x) + Math.abs(n.y - s.y) > 90) this.solids[i] = s;
+      else {
+        const o = (this.between[i] ??= { ...s });
+        Object.assign(o, s);
+        o.x += (n.x - s.x) * k;
+        o.y += (n.y - s.y) * k;
+        this.solids[i] = o;
+      }
+    });
+    Object.assign(this.drawn, NOTHING, a);
+    this.drawn.solids = this.solids;
+    return this.drawn;
+  }
+  private readonly between: Solid[] = [];
+
+  /** Un pas de mon bonhomme, avec ce que ses mains font : ramasser et lancer n'attendent pas le serveur. */
+  private play(f: Fighter, frame: InputFrame): void {
+    const tick = this.nextTick++;
+    const found = wantsItem(f, frame.buttons) ? this.objects.take(f, tick, frame.seq, reaches) : 0;
+    const out = stepFighter(f, found ? frame.buttons & ~Btn.Attack : frame.buttons, this.env(tick));
+    if (found) {
+      f.prevButtons = frame.buttons;
+      grab(f, found);
+    }
+    if (frame.stop === undefined) this.touch(f, frame);
+    else f.hitMask |= frame.mask ?? 0;
+    if (frame.stop) f.stop = frame.stop;
+    if (out.fired >= 0) this.objects.launch(loose(f, out.fired), tick, frame.seq);
+    if (!out.used) return;
+    if (f.item) this.objects.launch(toss(f), tick, frame.seq);
+    else {
+      const kind = this.objects.take(f, tick, frame.seq, reaches);
+      if (kind) grab(f, kind);
+    }
+  }
+
   onSnapshot(data: Uint8Array, now: number): boolean {
     const s = decodeSnapshot(data, (id) => this.snaps.get(id)?.fighters);
     if (s === "nobase") {
@@ -623,7 +730,12 @@ export class BrClient {
     this.snaps.delete((s.id - SNAP_HISTORY) & 0xffff);
     this.buffer.push(s);
     while (this.buffer.length > 40) this.buffer.shift();
-    this.events.push(...s.events);
+    for (const e of s.events) {
+      const who = e.e === "hit" || e.e === "ko" || e.e === "disarm" ? e.v : e.e === "respawn" || e.e === "slip" || e.e === "bounce" ? e.p : this.slot;
+      if (who === this.slot && this.local) this.events.push(e);
+      else this.later.push({ tick: s.tick, e });
+    }
+    if (this.later.length > MAX_EVENTS) this.later.splice(0, this.later.length - MAX_EVENTS);
     // Onglet caché : personne ne consomme les événements, on ne garde que les derniers.
     if (this.events.length > MAX_EVENTS) this.events.splice(0, this.events.length - MAX_EVENTS);
 
@@ -643,6 +755,7 @@ export class BrClient {
     }
 
     // Réconciliation : état serveur au dernier input traité + rejeu des inputs en attente.
+    this.objects.receive(s.items, s.tick, (seq) => !seqNewer(seq, s.ackSeq));
     const q = s.fighters[this.slot];
     if (!q) return true;
     const before = this.local ? { x: this.local.x, y: this.local.y } : null;
@@ -650,7 +763,13 @@ export class BrClient {
     this.pending = this.pending.filter((p) => seqNewer(p.seq, s.ackSeq));
     // Chaque input en attente sera joué par le serveur au tick suivant celui d'avant.
     this.nextTick = s.tick - s.late;
-    for (const p of this.pending) stepFighter(f, p.buttons, this.env(this.nextTick++));
+    this.objects.rewind();
+    for (const p of this.pending) {
+      this.prior.x = f.x;
+      this.prior.y = f.y;
+      this.play(f, p);
+    }
+    this.objects.settle();
     this.lead += (this.pending.length - this.lead) * (this.local ? 0.08 : 1);
     if (before) {
       const dx = before.x - f.x;
@@ -659,22 +778,30 @@ export class BrClient {
       this.corrections.push(err);
       if (this.corrections.length > 200) this.corrections.shift();
       // Gros écart (coup reçu, réapparition) : on accepte tout de suite ; petit : on lisse.
-      if (err < 80) {
+      // Projeté : à l'image, je pars de là où j'étais, et je rattrape en quelques images ce que le réseau m'a caché.
+      if (err < 80 || ((f.act === Act.Stun || q[5] === Act.Stun) && err < 460)) {
         this.smooth.x += dx;
         this.smooth.y += dy;
       } else this.smooth = { x: 0, y: 0 };
     }
+    // On m'a touché avant : mon coup n'a sans doute jamais eu lieu, l'autre reprend sa route.
+    if (q[5] === Act.Stun && this.local?.act !== Act.Stun) for (const h of this.struck.values()) h.until = Math.min(h.until, this.nextTick);
     this.local = f;
     return true;
   }
 
-  /** Un tick d'input local : prédiction immédiate + paquet à envoyer. */
-  tickInput(buttons: number, now: number): Uint8Array {
+  /** Un tick d'input local : prédiction immédiate + paquet à envoyer. `due` : l'instant exact de ce tick. */
+  tickInput(buttons: number, now: number, due = now): Uint8Array {
     this.seq = (this.seq + 1) & 0xffff;
     const frame = { seq: this.seq, buttons };
     this.pending.push(frame);
     if (this.pending.length > 120) this.pending.shift();
-    if (this.local) stepFighter(this.local, buttons, this.env(this.nextTick++));
+    this.steppedAt = due;
+    if (this.local) {
+      this.prior.x = this.local.x;
+      this.prior.y = this.local.y;
+      this.play(this.local, frame);
+    }
     return encodeInputPacket({
       ackSnap: this.needFull ? NO_BASE : this.lastSnapId,
       viewTick: Math.max(0, Math.round(this.renderTick(now))),
@@ -688,6 +815,12 @@ export class BrClient {
     this.smooth.x *= k;
     this.smooth.y *= k;
     const g = Math.pow(0.86, dtMs / TICK_MS);
+    const h = Math.pow(0.905, dtMs / TICK_MS);
+    for (const [slot, c] of this.catchUp) {
+      c.x *= h;
+      c.y *= h;
+      if (Math.abs(c.x) + Math.abs(c.y) < 0.2) this.catchUp.delete(slot);
+    }
     for (const o of this.glide.values()) {
       o.ox *= g;
       o.oy *= g;
@@ -720,8 +853,8 @@ export class BrClient {
     const t = span > 0 ? Math.max(0, Math.min(1, (rt - a.tick) / span)) : 0;
     // Les autres sont vus dans le passé, mais les plateformes mobiles au présent : on les y repose.
     const shifts = moving(this.arena);
-    const then = shifts ? this.env(Math.round(rt)).solids : null;
-    const today = shifts ? this.env(Math.round(this.stageTick(now))).solids : null;
+    const goal = this.stageTick(now);
+    while (this.later.length && this.later[0]!.tick <= rt + 1) this.events.push(this.later.shift()!.e);
     const list = this.shown.fighters;
     list.length = latest.fighters.length;
     for (let slot = 0; slot < list.length; slot++) {
@@ -729,6 +862,7 @@ export class BrClient {
       const f = (list[slot] = s.out);
       if (slot === this.slot && this.local) {
         Object.assign(f, this.local);
+        this.glideOn(f, now);
         f.x += this.smooth.x;
         f.y += this.smooth.y;
         f.local = true;
@@ -740,26 +874,96 @@ export class BrClient {
       const jump = Math.hypot(fb.x - fa.x, fb.y - fa.y) > 300 || fa.act === Act.Dead || fb.act === Act.Dead;
       Object.assign(f, t < 0.5 || jump ? fa : fb);
       f.local = false;
+      // Un objet ramassé ou lancé change de main tout de suite : sinon il serait un instant nulle part, ou deux fois à l'image.
+      const [item, uses] = [latest.fighters[slot]![11]!, latest.fighters[slot]![12]!];
+      if (item !== f.item && (f.item ? !item && this.objects.threw(slot) : true)) (f.item = item), (f.uses = uses);
       if (!jump) {
         f.x = fa.x + (fb.x - fa.x) * t;
         f.y = fa.y + (fb.y - fa.y) * t;
       }
-      if (f.ground && then && today) {
-        const k = then.findIndex((o) => (o.dx || o.dy) && Math.abs(f.y - o.y) < 6 && f.x > o.x - 20 && f.x < o.x + o.w + 20);
-        if (k >= 0) {
-          f.x += today[k]!.x - then[k]!.x;
-          f.y += today[k]!.y - then[k]!.y;
-        }
-      }
+      if (f.ground && shifts) this.board(f, rt, goal);
       this.soften(f, now, jump);
+      this.hold(f, goal);
     }
     const out = this.shown;
     out.tick = rt;
-    out.items = latest.items;
+    out.items = this.objects.show(now / TICK_MS, goal, latest.tick, list);
     out.ticksLeft = latest.ticksLeft;
     out.winner = latest.winner;
     out.hazard = latest.hazard;
     return out;
+  }
+
+  /**
+   * Mon coup a porté à l'écran, le serveur ne l'a pas encore dit : l'autre se plie sur place au lieu de
+   * continuer sa route comme si de rien n'était.
+   */
+  private hold(f: Fighter, goal: number): void {
+    const h = this.struck.get(f.slot);
+    const c = this.catchUp.get(f.slot);
+    if (!h) {
+      if (c) {
+        f.x += c.x;
+        f.y += c.y;
+      }
+      return;
+    }
+    const t = goal - h.from;
+    const k = 1 - Math.exp(-Math.max(0, t) / 5);
+    const x = h.x + h.dir * h.push * k;
+    const y = h.y - h.up * h.push * 0.7 * k;
+    if (f.act !== Act.Stun && f.act !== Act.Dead && goal < h.until) {
+      f.x = x;
+      f.y = y;
+      f.act = Act.Stun;
+      f.actT = 60;
+      f.stop = 3;
+      f.vx = h.dir * 500;
+      f.vy = h.up ? -500 : -120;
+      return;
+    }
+    this.struck.delete(f.slot);
+    if (f.act === Act.Dead || Math.abs(x - f.x) + Math.abs(y - f.y) > 420) return;
+    this.catchUp.set(f.slot, { x: x - f.x, y: y - f.y });
+    f.x = x;
+    f.y = y;
+  }
+
+  /** L'image tombe entre deux ticks : on avance d'autant, collisions comprises, avec les touches tenues. */
+  private glideOn(f: Fighter, now: number): void {
+    const me = this.local!;
+    const k = Math.max(-1, Math.min(1, (now - this.steppedAt) / TICK_MS));
+    let [x, y] = [this.prior.x, this.prior.y];
+    if (k > 0) {
+      if (k < 0.02) return;
+      Object.assign(this.coming, me);
+      stepFighter(this.coming, me.prevButtons, this.env(this.nextTick));
+      x = this.coming.x;
+      y = this.coming.y;
+    }
+    // Un bond d'un tick à l'autre est une porte ou une réapparition, pas un déplacement.
+    if (Math.abs(x - me.x) > 60 || Math.abs(y - me.y) > 60) return;
+    f.x += (x - me.x) * Math.abs(k);
+    f.y += (y - me.y) * Math.abs(k);
+  }
+
+  /** Il est debout sur une plateforme mobile : on l'emmène là où elle est dessinée. */
+  private board(f: Fighter, rt: number, goal: number): void {
+    const a = this.env(Math.floor(rt)).solids;
+    const b = this.env(Math.floor(rt) + 1).solids;
+    const c = this.env(Math.floor(goal)).solids;
+    const d = this.env(Math.floor(goal) + 1).solids;
+    const [p, q] = [rt - Math.floor(rt), goal - Math.floor(goal)];
+    for (let k = 0; k < a.length; k++) {
+      const s = a[k]!;
+      if (!(s.dx || s.dy) || !b[k] || !c[k] || !d[k]) continue;
+      const x = s.x + (b[k]!.x - s.x) * p;
+      const y = s.y + (b[k]!.y - s.y) * p;
+      if (Math.abs(f.y - y) > 6 || f.x < x - 20 || f.x > x + s.w + 20) continue;
+      f.x += c[k]!.x + (d[k]!.x - c[k]!.x) * q - x;
+      f.y += c[k]!.y + (d[k]!.y - c[k]!.y) * q - y;
+      return;
+    }
   }
 
   /** Un bond qui n'est ni un coup ni une réapparition vient du réseau : on le rattrape en glissant. */

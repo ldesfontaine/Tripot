@@ -1,4 +1,4 @@
-import { Act, BOW_MAX, Btn, Item, attackDef, type RenderFighter } from "@tripot/shared";
+import { Act, BOW_MAX, Btn, Item, RUN, attackDef, type RenderFighter } from "@tripot/shared";
 
 /*
  * Le squelette d'un bonhomme bâton. À chaque image, son état (course, chute, frappe, choc…) donne une
@@ -11,8 +11,6 @@ import { Act, BOW_MAX, Btn, Item, attackDef, type RenderFighter } from "@tripot/
  * Repère : origine aux pieds, x vers l'avant, y vers le bas (en pixels du monde).
  */
 
-/** Course à pleine vitesse (px/s), comme dans la simulation. */
-const RUN = 430;
 const HIP = -37;
 const TORSO = 27;
 const NECK = 18;
@@ -91,6 +89,11 @@ export class Puppet {
   /** Frappe en cours : 0 non, 1 armement, 2 coup porté, 3 retour. */
   phase = 0;
 
+  /** Objet tout juste ramassé : ce qu'il lui reste de chemin jusqu'à la main (1 à 0), et d'où il vient. */
+  lift = 0;
+  liftX = 0;
+  liftY = 0;
+
   /** Traînée de l'arme (ou du poing) et du corps projeté, avec l'instant de chaque point. */
   readonly tipX = new Float32Array(TRAIL);
   readonly tipY = new Float32Array(TRAIL);
@@ -105,6 +108,13 @@ export class Puppet {
   bodyFrom = 0;
   bodyCount = 0;
 
+  /** Corps déformé le long d'une direction du monde : négatif écrasé par le coup, positif étiré par le vol. */
+  private dent = 0;
+  private dentX = 1;
+  private dentY = 0;
+  private blow = 0;
+  /** Tremblement sur place pendant l'arrêt à l'impact (px). */
+  private jolt = 0;
   private stretch = 0;
   private fresh = true;
   private time = 0;
@@ -115,7 +125,6 @@ export class Puppet {
   private wasPhase = 0;
   private wasActT = 0;
   private wasJumps = 1;
-  private wasItem = 0;
   private wasX = 0;
   private wasTool = 0;
   private wasHandX = 0;
@@ -158,6 +167,7 @@ export class Puppet {
     this.hurtFor += dt;
     this.heaveFor += dt;
     this.rise *= Math.exp(-dt * 24);
+    this.lift = this.lift < 0.02 ? 0 : this.lift * Math.exp(-dt * 26);
     if (f.ground && !this.wasGround && this.wasY - f.y > 4 && this.wasY - f.y < 24) {
       // Les pieds ont accroché le rebord : il s'y hisse au lieu d'y apparaître.
       this.heaveFor = 0;
@@ -190,7 +200,6 @@ export class Puppet {
       this.vel[NOD] = this.vel[NOD]! + ahead * hard * 14;
       this.hurtFor = 0;
     }
-    if (this.wasItem && !f.item && free && f.cd > 0) this.throwFor = 0;
     this.runFor = f.ground && push && speed > 40 && ahead > 0 ? this.runFor + dt : 0;
     if (this.runFor > 0 && this.runFor <= dt * 1.5 && speed < 330) this.started = 1;
     const turning = f.ground && push !== 0 && speed > 110 && Math.sign(f.vx) !== push;
@@ -242,8 +251,8 @@ export class Puppet {
       g[MBY] = lerp(g[MBY]!, 26, k);
       g[FAY] = g[FAY]! - 12 * k;
     }
-    if (this.throwFor < 0.2 && free) {
-      const k = 1 - this.throwFor / 0.2;
+    if (this.throwFor < 0.24 && free) {
+      const k = 1 - this.throwFor / 0.24;
       g[MAX] = lerp(g[MAX]!, 31, k);
       g[MAY] = lerp(g[MAY]!, 2, k);
       g[LEAN] = g[LEAN]! + 0.26 * k;
@@ -304,6 +313,26 @@ export class Puppet {
     }
     if (calm) this.spin = 0;
 
+    // --- Déformation : écrasé par l'impact, puis étiré dans le sens du vol ------------------------------
+    const real = Math.min(0.1, ms / 1000);
+    const pace = Math.hypot(f.vx, f.vy);
+    let want = 0;
+    if (f.act === Act.Stun && f.stop > 0 && this.blow) {
+      want = -0.16 - 0.26 * this.blow;
+      this.shiver += real;
+      this.jolt = calm ? 0 : Math.sin(this.shiver * 95) * (1.5 + 4.5 * this.blow);
+    } else {
+      this.jolt = 0;
+      if (flung && pace > 420) {
+        want = Math.min(0.34, (pace - 420) / 3600);
+        this.dentX = f.vx / pace;
+        this.dentY = f.vy / pace;
+        this.blow = 0;
+      }
+    }
+    if (calm) want *= 0.4;
+    this.dent += (want - this.dent) * (1 - Math.exp(-real * (want < 0 ? 90 : 30)));
+
     // --- Ressorts ---------------------------------------------------------------------------------------
     for (let i = 0; i < JOINTS; i++) this.spring(i, (i < 4 ? body : i < 8 ? legs : i < 12 ? arms : f.act === Act.Attack ? 70 : 24) * soft, dt);
     this.turn += (f.face - this.turn) * (1 - Math.exp(-dt * (f.act === Act.Attack ? 60 : 26)));
@@ -319,7 +348,6 @@ export class Puppet {
     this.wasAct = f.act;
     this.wasActT = f.actT;
     this.wasJumps = f.jumps;
-    this.wasItem = f.item;
     this.wasX = f.x;
     this.wasY = f.y;
     this.fall = Math.max(0, f.vy);
@@ -339,7 +367,6 @@ export class Puppet {
     this.wasAct = f.act;
     this.wasActT = f.actT;
     this.wasJumps = f.jumps;
-    this.wasItem = f.item;
     this.wasX = f.x;
     this.wasY = f.y;
     this.rise = 0;
@@ -738,12 +765,20 @@ export class Puppet {
 
   /** Point du corps vers le monde : retournement, puis culbute autour du ventre. */
   private world(i: number, x: number, y: number, f: RenderFighter): void {
-    const px = x * this.turn;
+    // En se retournant il garde de l'épaisseur : à plat, il ne serait plus qu'un trait le temps d'une image.
+    const px = x * (this.turn < 0 ? Math.min(-0.45, this.turn) : Math.max(0.45, this.turn));
     const py = y - CORE;
     const c = Math.cos(this.spin);
     const s = Math.sin(this.spin);
-    this.pts[i * 2] = f.x + px * c - py * s;
-    this.pts[i * 2 + 1] = f.y + this.rise + CORE + px * s + py * c;
+    let wx = px * c - py * s;
+    let wy = px * s + py * c;
+    if (this.dent) {
+      const along = (wx * this.dentX + wy * this.dentY) * this.dent * 1.5;
+      wx = wx * (1 - this.dent * 0.5) + this.dentX * along;
+      wy = wy * (1 - this.dent * 0.5) + this.dentY * along;
+    }
+    this.pts[i * 2] = f.x + this.jolt + wx;
+    this.pts[i * 2 + 1] = f.y + this.rise + CORE + wy;
   }
 
   /** Membre à deux os : pose l'articulation du milieu et l'extrémité (ramenée à portée). */
@@ -785,7 +820,7 @@ export class Puppet {
       this.world(k ? Pt.ToeB : Pt.ToeA, ex + Math.cos(tip) * 6.5, this.reachedY + Math.sin(tip) * 6.5, f);
     }
     // Le bras s'allonge un rien au moment du coup ; levé, le coude du fond passe dehors et dégage le visage.
-    const bone = ARM * (1 + this.stretch * 0.22);
+    const bone = ARM * (1 + this.stretch * 0.34);
     this.limb(Pt.ElbowA, Pt.HandA, nx, ny + 2, nx + p[MAX]!, ny + 2 + p[MAY]!, bone, -1, f);
     this.limb(Pt.ElbowB, Pt.HandB, nx, ny + 2, nx + p[MBX]!, ny + 2 + p[MBY]!, bone, clamp(-1 - p[MBY]! / 7, -1, 1), f);
     const a = p[TOOL]!;
@@ -842,6 +877,30 @@ export class Puppet {
       this.bodyY[i] = f.y + CORE;
       this.bodyT[i] = now;
     }
+  }
+
+  /** L'objet posé en (x, y) passe dans sa main. */
+  pick(x: number, y: number): void {
+    this.lift = 1;
+    this.liftX = x - this.x(Pt.HandA);
+    this.liftY = y - this.y(Pt.HandA);
+    this.vel[LEAN] = this.vel[LEAN]! + 3;
+  }
+
+  private shiver = 0;
+  /** Un objet vient de quitter sa main. */
+  fling(): void {
+    this.throwFor = 0;
+    this.vel[LEAN] = this.vel[LEAN]! + 6;
+  }
+
+  /** Il encaisse : direction du coup dans le monde, et force (0 à 1). */
+  struck(dx: number, dy: number, blow: number): void {
+    const l = Math.hypot(dx, dy) || 1;
+    this.dentX = dx / l;
+    this.dentY = dy / l;
+    this.blow = blow;
+    this.shiver = 0;
   }
 
   private drop(which: "tip" | "body"): void {

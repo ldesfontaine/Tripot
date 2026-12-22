@@ -12,11 +12,29 @@
 .stick-lives, .stick-item { display: block; }
 .stick-item:empty { display: none; }
 .stick-timer { position: absolute; top: var(--s4); right: var(--s5); font-family: var(--font-display); font-size: var(--t-xl); font-weight: 800; font-variant-numeric: tabular-nums; color: #fff6e6; text-shadow: 0 1px 0 #22142a, 0 0 8px rgb(34 20 42 / 0.9); }
-/* L'aide tient en bas, sous le sol : elle ne couvre rien de ce qui se joue. */
-.stick-help { position: absolute; left: 50%; bottom: var(--s2); translate: -50% 0; width: max-content; max-width: calc(100% - 240px); padding: var(--s2) var(--s4); display: flex; flex-wrap: wrap; justify-content: center; gap: 0 var(--s5); border-radius: var(--r-ctl); background: rgb(24 19 31 / 0.86); font-size: var(--t-xs); color: var(--text-soft); }
-.stick-help strong { color: var(--text); }
+/* Carte des touches : en bas, le temps de les essayer. Une touche essayée pâlit ; toutes essayées, elle s'en va. */
+.stick-keys { position: absolute; left: 50%; bottom: var(--s4); translate: -50% 0; width: max-content; max-width: calc(100% - 200px); padding: var(--s3) var(--s5); display: flex; flex-wrap: wrap; justify-content: center; gap: var(--s2) var(--s5); border-radius: var(--r-ctl); background: rgb(24 19 31 / 0.9); font-size: var(--t-m); color: var(--text); transition: opacity 0.45s var(--ease), translate 0.45s var(--ease); pointer-events: none; }
+.stick-keys.gone { opacity: 0; translate: -50% 24px; }
+.stick-keys > div { display: flex; align-items: center; gap: var(--s1); transition: opacity 0.3s var(--ease); }
+.stick-keys > div span { margin-left: var(--s1); }
+.stick-keys > div.done { opacity: 0.35; }
+.stick-keys > p { flex-basis: 100%; text-align: center; font-size: var(--t-xs); color: var(--text-soft); }
+.stick kbd { display: inline-block; min-width: 1.9em; padding: 0.16em 0.45em 0.24em; border-radius: 5px; background: #fff6e6; box-shadow: 0 3px 0 #b9a8a0; color: #22142a; font: 800 1em/1.2 var(--font-display); text-align: center; text-shadow: none; }
+/* Rappel d'une touche, au-dessus de mon bonhomme, au moment où elle sert. */
+.stick-hint { position: absolute; left: 0; top: 0; display: flex; align-items: center; gap: 0.3em; white-space: pre; font-size: var(--t-l); font-weight: 700; color: #fff6e6; text-shadow: 0 2px 0 #22142a, 0 0 9px rgb(34 20 42 / 0.95), 0 0 3px #22142a; pointer-events: none; will-change: transform; }
+.stick-hint[hidden] { display: none; }
+/* Entraînement, dans la salle d'attente. */
+.stick.practice { height: 100%; min-height: 0; border-radius: 4px; }
+.stick.practice :is(.stick-hud, .stick-timer, .podium) { display: none; }
+.room-art.training { padding: var(--s4); }
+.room-practice { width: 100%; flex: 1; min-height: 0; max-height: 780px; }
+.room-art-text.row { width: 100%; padding-left: 84px; flex-direction: row; align-items: center; justify-content: space-between; }
+.room-art-text .btn { align-self: flex-start; margin-top: var(--s2); }
+.room-art-text.row .btn { align-self: center; margin-top: 0; }
+.stick.practice .stick-keys { max-width: calc(100% - 24px); padding: var(--s2) var(--s3); gap: var(--s2) var(--s4); font-size: var(--t-s); }
+.stick.practice .stick-tip { max-width: calc(100% - 24px); bottom: auto; top: var(--s3); width: max-content; }
 /* Événement annoncé : en haut, au centre, là où l'on regarde déjà. */
-.stick-alert { position: absolute; left: 50%; top: 104px; translate: -50% 0; display: flex; flex-direction: column; align-items: center; text-align: center; color: #fff6e6; text-shadow: 0 2px 0 #22142a, 0 0 12px rgb(34 20 42 / 0.95); animation: rise 0.25s var(--ease); pointer-events: none; }
+.stick-alert { position: absolute; left: 50%; top: 92px; translate: -50% 0; padding: var(--s2) var(--s5) var(--s3); border-radius: var(--r-ctl); background: rgb(24 19 31 / 0.72); display: flex; flex-direction: column; align-items: center; text-align: center; color: #fff6e6; text-shadow: 0 2px 0 #22142a, 0 0 12px rgb(34 20 42 / 0.95); animation: rise 0.25s var(--ease); pointer-events: none; }
 .stick-alert strong { font-family: var(--font-display); font-weight: 800; font-size: var(--t-xl); line-height: 1.1; color: var(--amber); }
 .stick-tip { position: absolute; left: 50%; bottom: var(--s4); translate: -50% 0; max-width: calc(100% - 240px); padding: var(--s1) var(--s3); border-radius: var(--r-ctl); background: rgb(24 19 31 / 0.88); font-size: var(--t-s); color: var(--text-soft); pointer-events: none; }
 .stick-tip strong { color: var(--amber); }

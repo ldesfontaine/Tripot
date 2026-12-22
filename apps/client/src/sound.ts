@@ -23,7 +23,7 @@ function ac(): AudioContext | null {
   return ctx;
 }
 
-export function tone(freq: number, dur: number, opts: { type?: OscillatorType; gain?: number; slide?: number; delay?: number } = {}): void {
+export function tone(freq: number, dur: number, opts: { type?: OscillatorType; gain?: number; slide?: number; delay?: number; attack?: number } = {}): void {
   const a = ac();
   if (!a) return;
   const t0 = a.currentTime + (opts.delay ?? 0);
@@ -33,7 +33,7 @@ export function tone(freq: number, dur: number, opts: { type?: OscillatorType; g
   o.frequency.setValueAtTime(freq, t0);
   if (opts.slide) o.frequency.exponentialRampToValueAtTime(Math.max(30, freq * opts.slide), t0 + dur);
   g.gain.setValueAtTime(0.0001, t0);
-  g.gain.exponentialRampToValueAtTime(opts.gain ?? 0.12, t0 + 0.01);
+  g.gain.exponentialRampToValueAtTime(opts.gain ?? 0.12, t0 + (opts.attack ?? 0.01));
   g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
   o.connect(g).connect(a.destination);
   o.start(t0);
@@ -94,10 +94,39 @@ export const sfx = {
     [[294, 440], [370, 494], [330, 554, 740]].forEach((chord, i) => chord.forEach((f) => tone(f, i === 2 ? 0.9 : 0.22, { type: "triangle", gain: 0.05, delay: [0, 0.2, 0.46][i]! }))),
   error: () => tone(180, 0.15, { type: "square", gain: 0.04 }),
   // TheStick
-  punch: (kb: number) => {
-    noise(0.06, 0.12);
-    tone(kb > 600 ? 90 : 140, 0.12, { type: "square", gain: 0.07, slide: 0.6 });
+  /** Coup porté : 0 un claquement sec, 1 un choc sourd, 2 une masse qui part. Le grave monte avec la force. */
+  punch: (level: 0 | 1 | 2) => {
+    const v = 1 + (Math.random() - 0.5) * 0.12;
+    if (level === 0) {
+      tone(190 * v, 0.07, { type: "triangle", gain: 0.2, slide: 0.4, attack: 0.002 });
+      noise(0.028, 0.2, 0, 2300);
+      return;
+    }
+    if (level === 1) {
+      tone(118 * v, 0.17, { gain: 0.36, slide: 0.38, attack: 0.002 });
+      tone(240 * v, 0.045, { type: "square", gain: 0.08, slide: 0.5, attack: 0.002 });
+      noise(0.045, 0.3, 0, 1500);
+      noise(0.11, 0.2, 0.005, 320);
+      return;
+    }
+    tone(84 * v, 0.34, { gain: 0.5, slide: 0.36, attack: 0.002 });
+    tone(170 * v, 0.07, { type: "square", gain: 0.13, slide: 0.4, attack: 0.002 });
+    noise(0.035, 0.42, 0, 3000);
+    noise(0.2, 0.34, 0.004, 260);
+    noise(0.3, 0.1, 0.05, 900);
   },
+  /** Il s'envole pour de bon : le souffle du départ. */
+  launch: () => {
+    tone(52, 0.7, { gain: 0.5, slide: 0.55, attack: 0.004 });
+    noise(0.5, 0.26, 0, 420);
+    noise(0.7, 0.1, 0.06, 1500);
+  },
+  /** Un corps qui cogne le décor. */
+  thud: (force: number) => {
+    tone(100, 0.12, { gain: 0.1 + force * 0.18, slide: 0.45, attack: 0.002 });
+    noise(0.07, 0.08 + force * 0.14, 0, 380);
+  },
+  throw: () => noise(0.12, 0.09, 0, 1100),
   /** Un bras qui fend l'air ; plus l'arme est lourde, plus c'est grave. */
   swing: (heavy: boolean) => noise(heavy ? 0.13 : 0.07, heavy ? 0.05 : 0.03, 0, heavy ? 700 : 1500),
   land: (force: number) => noise(0.05, 0.02 + force * 0.05, 0, 420),
