@@ -5,6 +5,7 @@ import { FAST, qualityPref } from "../common/prefs.js";
 import { Pace, firstLevel, pixelRatio } from "../common/three/pace.js";
 import { PostFx } from "../common/three/postfx.js";
 import { AMBIANCES } from "./ambiance.js";
+import { buildDetails, type DetailSet } from "./details.js";
 import { disposeBackdrop, loadBackdrop } from "./fonds.js";
 import { Effects, Spots } from "./fx.js";
 import { Objects, model, pose } from "./objects.js";
@@ -58,6 +59,7 @@ export class Stage {
   private readonly fx = new Effects();
   private place: Place | null = null;
   private objects: Objects | null = null;
+  private details: DetailSet | null = null;
   private people: People | null = null;
   private loots: { full: THREE.Object3D; empty: THREE.Object3D }[] = [];
   private map: MapDef | null = null;
@@ -138,6 +140,9 @@ export class Stage {
     this.objects = new Objects(light);
     this.place = buildPlace(def, space, light, this.objects.material);
     this.scene.add(this.place.group, this.objects.group);
+    this.details = buildDetails(def.id, light, this.objects.material);
+    this.details.setLow(this.quality === LOWEST);
+    this.place.group.add(this.details.group);
     this.scene.background = new THREE.Color(amb.back);
     Object.assign(this.scene.fog as THREE.Fog, { near: amb.fog[1], far: amb.fog[2] });
     (this.scene.fog as THREE.Fog).color.setHex(amb.fog[0]);
@@ -258,6 +263,7 @@ export class Stage {
     }
     this.fx.sparse = level === LOWEST;
     this.people?.setLow(level === LOWEST);
+    this.details?.setLow(level === LOWEST);
     this.resize();
   }
   private watch(dt: number, now: number): void {
