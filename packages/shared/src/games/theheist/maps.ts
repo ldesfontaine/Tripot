@@ -1,4 +1,4 @@
-import { PROPS, kindsOf, type MapId } from "./props.js";
+import { PROPS, type MapId } from "./props.js";
 import { Rng } from "./rng.js";
 import { LightField, bakeField } from "./light.js";
 import { Nav, Space, pushFromThing, thingGap, type Solid, type Thing } from "./space.js";
@@ -106,6 +106,9 @@ const N = Math.PI / 2;
 const W = Math.PI;
 const S = -Math.PI / 2;
 
+/** Un linteau mord un peu sur ses murs : bord à bord, un jour passait entre les deux. */
+const LAP = 0.05;
+
 /** Atelier : pose des boîtes par leurs coins, et des murs percés. */
 class Builder {
   readonly solids: Solid[] = [];
@@ -118,7 +121,7 @@ class Builder {
     let at = x0;
     for (const [a, b] of [...doors].sort((p, q) => p[0] - q[0])) {
       if (a > at) this.box(look, at, y - t / 2, a, y + t / 2, z0, z1);
-      if (z0 + door < z1) this.box(look, a, y - t / 2, b, y + t / 2, z0 + door, z1);
+      if (z0 + door < z1) this.box(look, a - LAP, y - t / 2 - 0.01, b + LAP, y + t / 2 + 0.01, z0 + door, z1);
       at = b;
     }
     if (at < x1) this.box(look, at, y - t / 2, x1, y + t / 2, z0, z1);
@@ -128,7 +131,7 @@ class Builder {
     let at = y0;
     for (const [a, b] of [...doors].sort((p, q) => p[0] - q[0])) {
       if (a > at) this.box(look, x - t / 2, at, x + t / 2, a, z0, z1);
-      if (z0 + door < z1) this.box(look, x - t / 2, a, x + t / 2, b, z0 + door, z1);
+      if (z0 + door < z1) this.box(look, x - t / 2 - 0.01, a - LAP, x + t / 2 + 0.01, b + LAP, z0 + door, z1);
       at = b;
     }
     if (at < y1) this.box(look, x - t / 2, at, x + t / 2, y1, z0, z1);
@@ -520,6 +523,54 @@ export function fieldOf(def: MapDef): LightField {
   return f;
 }
 
+/**
+ * Ce qui a sa place dans chaque pièce ; la première qui contient l'endroit décide, les étages d'abord. Un voleur
+ * déguisé doit pouvoir s'y fondre, et un vigile y remarquer ce qui n'a rien à y faire.
+ */
+type Room = [box: [x0: number, y0: number, x1: number, y1: number, z0?: number], ...kinds: string[]];
+export const ROOMS: Record<MapId, Room[]> = {
+  rue: [
+    [[25, 13, 34.5, 23, 3], "plante", "tabouret", "enceinte", "caisse", "poubelle"],
+    [[3, 13, 12, 23], "plante", "tabouret", "carton", "poubelle", "extincteur"],
+    [[14.5, 13, 23, 23], "enceinte", "carton", "tabouret", "plante", "extincteur"],
+    [[25.5, 13, 34, 23], "frigo", "tabouret", "boissons", "plante", "enceinte", "poubelle"],
+    [[36, 13, 45, 23], "carton", "caisse", "enceinte", "frigo", "tabouret", "scooter"],
+    [[14, 0, 34, 4], "plante", "banc", "poubelle", "chevalet", "boissons"],
+    [[0, 0, 48, 13], "borne", "banc", "poubelle", "scooter", "chevalet", "plante", "cone"],
+    [[0, 13, 48, 27.7], "poubelle", "carton", "caisse", "cone", "scooter"],
+    [[0, 27.7, 48, 34], "caisse", "carton", "cone", "poubelle", "scooter"],
+  ],
+  casino: [
+    [[0, 0, 46, 40, 3], "vase", "statue", "plante", "chaise", "poteau", "banc"],
+    [[12, 8, 34, 28], "chaise", "poteau", "statue", "plante", "vase", "chariot", "poubelle"],
+    [[0, 8, 12, 28], "machine", "tabouret", "poubelle", "plante", "extincteur", "boissons"],
+    [[34, 8, 46, 28], "tabouret", "chaise", "chariot", "vase", "plante", "poubelle"],
+    [[0, 0, 46, 8], "poteau", "plante", "statue", "banc", "vase", "poubelle"],
+    [[0, 28, 46, 31], "chariot", "carton", "extincteur", "caisse", "poubelle", "boissons"],
+    [[17, 31, 29, 40], "coffre", "caisse", "carton", "chariot"],
+    [[0, 31, 46, 40], "caisse", "carton", "coffre", "chariot", "machine", "chaise", "extincteur"],
+  ],
+  metro: [
+    [[0, 0, 56, 33, 4], "banc", "poubelle", "valise"],
+    [[0, 0, 56, 6.1], "billets", "plan", "boissons", "poubelle", "plante", "valise", "banc"],
+    [[0, 6.1, 56, 25.1], "banc", "poubelle", "plan", "boissons", "valise", "extincteur", "menage"],
+    [[0, 25.1, 56, 28.6], "menage", "extincteur", "armoire", "cone", "carton", "caisse"],
+    [[0, 28.6, 56, 33], "armoire", "caisse", "carton", "cone", "menage", "extincteur"],
+  ],
+};
+/** Objets de la pièce où se trouve ce point. */
+export function roomKinds(id: MapId, x: number, y: number, z: number): readonly number[] {
+  let i = ROOMS[id].findIndex(([[x0, y0, x1, y1, z0 = -9]]) => x >= x0 && x <= x1 && y >= y0 && y <= y1 && z >= z0);
+  if (i < 0) i = ROOMS[id].length - 1;
+  return (kindsIn[id] ??= ROOMS[id].map(([, ...names]) => names.map((n) => PROPS.findIndex((p) => p.id === n))))[i]!;
+}
+const kindsIn: Partial<Record<MapId, number[][]>> = {};
+/** Ce qui se range par deux ou trois, et ce qui peut se trouver au milieu d'une pièce. Le reste est seul, contre un mur. */
+const ROWS = new Set(["chaise", "poteau", "carton", "caisse", "cone", "tabouret", "machine", "valise"]);
+const LOOSE = new Set(["chaise", "poteau", "carton", "caisse", "cone", "tabouret", "valise"]);
+/** Un feuillage dépasse de son pot : on l'écarte du mur. */
+const LEAVES = 0.16;
+
 /** Combien d'objets par map : assez pour s'y perdre, pas au point de gêner la course. */
 export const DECOR = 84;
 
@@ -559,8 +610,6 @@ export const warmMaps = (): void => MAP_IDS.forEach((id) => [false, true].forEac
  */
 export function dress(id: MapId, small: boolean, rng: Rng, count = DECOR): Thing[] {
   const { def, space, nav, reach, spots } = stage(id, small);
-  const kinds = kindsOf(id);
-  const own = kinds.filter((k) => PROPS[k]!.maps.length > 0);
   const out: Thing[] = [];
   const inLane = (x: number, y: number): boolean => laned(def, x, y);
   const clear = (t: Thing): boolean => {
@@ -586,11 +635,13 @@ export function dress(id: MapId, small: boolean, rng: Rng, count = DECOR): Thing
   };
   const used = new Map<number, number>();
   for (let guard = 0; out.length < count && guard < count * 40; guard++) {
-    // Deux objets sur trois viennent du lieu ; les gros, plus rares.
-    const pool = rng.chance(0.62) ? own : kinds;
-    const k = pool[rng.weighted(pool.map((q) => (PROPS[q]!.size === 3 ? 0.7 : 1) / (1 + (used.get(q) ?? 0)) ** 1.6))]!;
     const n = nav.nodes[rng.pick(spots)]!;
-    const wall = rng.chance(0.78);
+    // Parmi ceux de la pièce, les plus rares d'abord ; les gros un peu moins.
+    const pool = roomKinds(id, n.x, n.y, n.z);
+    const k = pool[rng.weighted(pool.map((q) => (PROPS[q]!.size === 3 ? 0.7 : 1) / (1 + (used.get(q) ?? 0)) ** 1.6))]!;
+    const name = PROPS[k]!.id;
+    const wall = !LOOSE.has(name) || rng.chance(0.78);
+    const off = PROPS[k]!.hd + (name === "plante" ? LEAVES : 0.06);
     if (wall ? n.room > 0.75 : n.room < 1.25) continue;
     // Dos au mur le plus proche.
     let dir = rng.int(4) * (Math.PI / 2);
@@ -600,15 +651,15 @@ export function dress(id: MapId, small: boolean, rng: Rng, count = DECOR): Thing
       let best = 9;
       for (let a = 0; a < 4; a++) {
         const gap = space.ray(n.x, n.y, n.z + 0.3, n.x + Math.cos(a * N) * 3, n.y + Math.sin(a * N) * 3, n.z + 0.3, false);
-        if (gap < best) (best = gap), (dir = a * N + Math.PI), (x = n.x + Math.cos(a * N) * (gap - PROPS[k]!.hd - 0.06)), (y = n.y + Math.sin(a * N) * (gap - PROPS[k]!.hd - 0.06));
+        if (gap < best) (best = gap), (dir = a * N + Math.PI), (x = n.x + Math.cos(a * N) * (gap - off)), (y = n.y + Math.sin(a * N) * (gap - off));
       }
     }
-    const group = PROPS[k]!.size === 3 ? 1 + rng.int(2) : 1 + rng.int(3);
+    const group = !ROWS.has(name) ? 1 : PROPS[k]!.size === 3 ? 1 + rng.int(2) : 1 + rng.int(3);
     for (let g = 0; g < group && out.length < count; g++) {
       const side = (g % 2 ? -1 : 1) * Math.ceil(g / 2) * (PROPS[k]!.hw * 2 + 0.25);
       const t: Thing = { k, x: x - Math.sin(dir) * side, y: y + Math.cos(dir) * side, z: n.z, dir: dir + (PROPS[k]!.size === 3 ? 0 : rng.range(-0.12, 0.12)) };
       const at = nav.at(t.x, t.y, t.z);
-      if (at < 0 || !reach[at] || Math.abs(nav.nodes[at]!.z - t.z) > 0.05 || inLane(t.x, t.y) || !clear(t)) continue;
+      if (at < 0 || !reach[at] || Math.abs(nav.nodes[at]!.z - t.z) > 0.05 || inLane(t.x, t.y) || !roomKinds(id, t.x, t.y, t.z).includes(k) || !clear(t)) continue;
       out.push(t);
       used.set(k, (used.get(k) ?? 0) + 1);
     }
