@@ -173,7 +173,8 @@ function facades(def: MapDef): Solid[] {
 /** Un étage de façade ou un linteau n'a pas de soubassement. */
 const def3 = (s: Solid): boolean => s.look === "facade" || s.look === "boutique";
 
-function dress(bag: Bag, s: Solid, amb: Ambiance): void {
+/** `lamp` : la lampe la plus proche, pour les volumes qui luisent avec elle. */
+function dress(bag: Bag, s: Solid, amb: Ambiance, lamp?: number): void {
   const skin = s.look === "boutique" ? shopAt(s.x) : (amb.skins[s.look] ?? { color: 0xff00ff, pat: Pat.Plain });
   const [x0, y0, x1, y1] = [s.x - s.hw, s.y - s.hd, s.x + s.hw, s.y + s.hd];
   if (s.ramp) {
@@ -218,7 +219,7 @@ function dress(bag: Bag, s: Solid, amb: Ambiance): void {
     const dark = plain(0x2e3237);
     bag.box(x0, y0, x1, y1, s.z0, s.z0 + 0.95, { ...skin, pat: Pat.Stripes });
     bag.box(x0 - 0.04, y0 - 0.04, x1 + 0.04, y1 + 0.04, s.z0 + 0.95, s.z0 + 1.01, plain(0xe9dcc2), { under: true });
-    bag.box(x0 + 0.16, y0 + 0.16, x1 - 0.16, y1 - 0.16, s.z0 + 1.01, s.z1 - 0.32, { color: 0xf3dfb4, pat: Pat.Glow });
+    bag.box(x0 + 0.16, y0 + 0.16, x1 - 0.16, y1 - 0.16, s.z0 + 1.01, s.z1 - 0.32, { color: 0xc9a86a, pat: Pat.Glow, ...(lamp === undefined ? {} : { lamp }) });
     const rows = [0xb84336, 0x35627a, 0xcfa042, 0x4d7a5e, 0xefe6d5, 0x8a5f3c];
     for (const [a, b, along, at] of [[x0, x1, true, y0 + 0.1], [x0, x1, true, y1 - 0.1], [y0, y1, false, x0 + 0.1], [y0, y1, false, x1 - 0.1]] as const)
       for (let r = 0; r < 2; r++)
@@ -331,6 +332,8 @@ export interface Place {
   dispose(): void;
 }
 
+const nearest = (def: MapDef, s: Solid): number => def.lamps.reduce((best, l, i) => (Math.hypot(l.x - s.x, l.y - s.y) < Math.hypot(def.lamps[best]!.x - s.x, def.lamps[best]!.y - s.y) ? i : best), 0);
+
 const TILE = 13;
 const ROOF = new Set(["dalle"]);
 
@@ -338,7 +341,7 @@ const ROOF = new Set(["dalle"]);
 export function buildPlace(def: MapDef, space: Space, light: Light, furniture: THREE.Material): Place {
   const amb = AMBIANCES[def.id];
   const still = placeMaterial(light, { still: true });
-  const glass = new THREE.MeshBasicMaterial({ color: 0xcfe4ee, transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide });
+  const glass = new THREE.MeshBasicMaterial({ color: 0x6f8ba3, transparent: true, opacity: 0.12, depthWrite: false, side: THREE.DoubleSide });
   const group = new THREE.Group();
   const roofs = new THREE.Group();
   group.add(roofs);
@@ -375,7 +378,7 @@ export function buildPlace(def: MapDef, space: Space, light: Light, furniture: T
     for (let i = 0; i < nx; i++)
       for (let j = 0; j < ny; j++) {
         const part: Solid = nx * ny === 1 ? s : { ...s, x: s.x - s.hw + (s.hw * 2 * (i + 0.5)) / nx, y: s.y - s.hd + (s.hd * 2 * (j + 0.5)) / ny, hw: s.hw / nx, hd: s.hd / ny };
-        dress(into(part.x, part.y, ROOF.has(s.look)), part, amb);
+        dress(into(part.x, part.y, ROOF.has(s.look)), part, amb, s.look === "kiosque" ? nearest(def, s) : undefined);
       }
   }
   details(def, space, (x, y) => into(x, y, false));
@@ -435,7 +438,7 @@ export function buildPlace(def: MapDef, space: Space, light: Light, furniture: T
     group.add(rame);
   }
   group.add(light.air.group, ...signs(def));
-  if (amb.sky) group.add(sky(amb.sky, def, amb.sun.from));
+  if (amb.sky) group.add(sky(amb.sky, def, amb.night.moon));
   return {
     group, roofs, train: rame, light, still, glass,
     dispose() {
@@ -605,12 +608,12 @@ function signs(def: MapDef): THREE.Object3D[] {
   return [new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: t, color: 0x8a8a8a }))];
 }
 
-function sky(k: { top: number; mid: number; low: number }, def: MapDef, sunFrom?: [number, number, number]): THREE.Mesh {
+function sky(k: { top: number; mid: number; low: number }, def: MapDef, moon: Ambiance["night"]["moon"]): THREE.Mesh {
   const geo = new THREE.SphereGeometry(110, 32, 18, 0, Math.PI * 2, 0, Math.PI * 0.56);
   const p = geo.attributes.position!;
   const c = new Float32Array(p.count * 3);
-  const [top, mid, low, glow] = [new THREE.Color(k.top), new THREE.Color(k.mid), new THREE.Color(k.low), new THREE.Color(0xffd28a)];
-  const sun = sunFrom ? three(...sunFrom).normalize() : null;
+  const [top, mid, low, glow] = [new THREE.Color(k.top), new THREE.Color(k.mid), new THREE.Color(k.low), new THREE.Color(moon?.color ?? 0)];
+  const sun = moon ? three(...moon.from).normalize() : null;
   const dir = new THREE.Vector3();
   for (let i = 0; i < p.count; i++) {
     const [px, py, pz] = [p.getX(i), p.getY(i), p.getZ(i)];
@@ -619,7 +622,7 @@ function sky(k: { top: number; mid: number; low: number }, def: MapDef, sunFrom?
     if (sun) {
       dir.set(px, py, pz).normalize();
       const s = Math.max(0, dir.dot(sun));
-      col.lerp(glow, Math.pow(s, 2.2) * (1 - h * 0.65) * 0.72);
+      col.lerp(glow, Math.pow(s, 9) * 0.22);
     }
     c.set([col.r, col.g, col.b], i * 3);
   }

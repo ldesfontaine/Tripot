@@ -223,7 +223,7 @@ export class Light {
     const side = level === "haute" ? 1024 : level === "moyenne" ? 768 : 512;
     this.maps.size(side);
     this.uniforms.uSoft.value = level === "basse" ? 0 : 1.1 / side;
-    this.air.detail(level === "haute" ? 14 : level === "moyenne" ? 9 : 5);
+    this.air.detail(level === "haute" ? 14 : level === "moyenne" ? 9 : 5, level === "basse");
   }
 
   /** Une image : lampes, torches et éclairs du moment, vus de ce personnage. `sec` : temps écoulé. À appeler avant le rendu. */

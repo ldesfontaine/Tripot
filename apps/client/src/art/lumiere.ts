@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { LIT, Rng, dress, fieldOf, gridsOf, loadMap, type Flash, type LightState, type MapDef, type MapId, type Space, type Torch } from "@tripot/shared/theheist";
+import { LIT, Rng, cone, dress, fieldOf, gridsOf, loadMap, type Flash, type LightState, type MapDef, type MapId, type Space, type Torch } from "@tripot/shared/theheist";
 import { Animator, Figures } from "../games/common/models/figures.js";
 import { loadModel, loadRig } from "../games/common/models/glb.js";
 import { dressMaterial } from "../games/common/models/material.js";
@@ -82,6 +82,12 @@ export async function lightStudio(el: HTMLElement): Promise<void> {
       things = objects.group;
       scene.add(lieu, things);
       scene.background = new THREE.Color(amb.back);
+      // Les immeubles du fond, comme dans stage.ts.
+      const { sky, ground, moon } = amb.night;
+      const hemi = new THREE.HemisphereLight(new THREE.Color(sky[0]).multiplyScalar(sky[1]), new THREE.Color(ground[0]).multiplyScalar(ground[1]), Math.PI);
+      const far = new THREE.DirectionalLight(moon?.color ?? 0, (moon?.power ?? 0) * Math.PI);
+      if (moon) far.position.set(moon.from[0], moon.from[2], -moon.from[1]);
+      scene.add(hemi, far);
       scene.fog = new THREE.Fog(amb.fog[0], amb.fog[1], amb.fog[2]);
       await objects.load();
       objects.begin();
@@ -187,7 +193,7 @@ export async function lightStudio(el: HTMLElement): Promise<void> {
     return { image: pts.map((_, i) => out[i * 4]!), rules: pts.map((q) => field.at(...q, state)) };
   };
   /** Points libres tirés au sort, à plus de 28 cm d'un mur, et un état d'éclairage au hasard. */
-  const gap = (runs: number, seed: number, objects: boolean): { n: number; mean: number; p99: number; flips: number; lit: number } => {
+  const gap = (runs: number, seed: number, objects: boolean): { n: number; mean: number; p99: number; flips: number; lit: number; dark: number; seen: number } => {
     const rng = new Rng(seed);
     const between = (a: number, b: number): number => a + rng.next() * (b - a);
     const free = (): [number, number, number] => {
@@ -201,7 +207,7 @@ export async function lightStudio(el: HTMLElement): Promise<void> {
     lieu.visible = true;
     things.visible = objects;
     const gaps: number[] = [];
-    let [flips, lit] = [0, 0];
+    let [flips, lit, dark, seen] = [0, 0, 0, 0];
     for (let r = 0; r < runs; r++) {
       const torches = [0, 1, 2].map((slot) => {
         const [x, y, z] = free();
@@ -224,6 +230,14 @@ export async function lightStudio(el: HTMLElement): Promise<void> {
         }
         return free();
       });
+      // Torches seules : combien de points du cône sont dans l'ombre, pour les règles et à l'image.
+      const bare = { ...state, lamps: new Uint8Array(state.lamps.length), flashes: [] };
+      const only = probe(bare, pts);
+      pts.forEach((q, i) => {
+        if (!torches.some((t) => { const d = Math.hypot(q[0] - t.x, q[1] - t.y, q[2] - t.z); return cone(((q[0] - t.x) * Math.cos(t.yaw) * Math.cos(t.pitch) + (q[1] - t.y) * Math.sin(t.yaw) * Math.cos(t.pitch) + (q[2] - t.z) * Math.sin(t.pitch)) / d, t.cos, d, t.range) > 0.1; })) return;
+        if (only.rules[i]! < 0.01) dark++;
+        if (only.image[i]! < 0.01) seen++;
+      });
       const { image, rules } = probe(state, pts);
       image.forEach((v, i) => {
         gaps.push(Math.abs(v - rules[i]!));
@@ -233,7 +247,7 @@ export async function lightStudio(el: HTMLElement): Promise<void> {
     }
     things.visible = true;
     gaps.sort((a, b) => a - b);
-    return { n: gaps.length, mean: gaps.reduce((a, b) => a + b, 0) / gaps.length, p99: gaps[Math.floor(gaps.length * 0.99)]!, flips, lit };
+    return { n: gaps.length, mean: gaps.reduce((a, b) => a + b, 0) / gaps.length, p99: gaps[Math.floor(gaps.length * 0.99)]!, flips, lit, dark, seen };
   };
   /**
    * Comparaison des façons d'additionner les lampes, au pixel, sur 640 × 360 : la somme déjà faite, une carte par zone, une
@@ -290,7 +304,49 @@ export async function lightStudio(el: HTMLElement): Promise<void> {
     target.dispose();
     return out;
   };
-  Object.assign(api, { gap, options });
+  /** Coût d'une image pour le processeur : six personnages, trois torches qui bougent, une lampe qui change toutes les secondes. */
+  const cost = (frames: number, torches: number): Record<string, number> => {
+    const anim = Array.from({ length: 6 }, () => new Animator(rig));
+    const lamps = new Uint8Array(def.lamps.length).fill(1);
+    const g = def.guards[0]!;
+    const state = { lamps, torches: Array.from({ length: torches }, (_, slot) => ({ slot, x: 0, y: 0, z: 0, yaw: 0, pitch: -0.05, range: slot ? 8.5 : 14, cos: Math.cos(slot ? 0.52 : 0.244), power: 1.1 })), flashes: [] };
+    const own: number[] = [];
+    const all: number[] = [];
+    let [calls, triangles] = [0, 0];
+    camera.position.set(g.x - 2.5, g.z + 2, -g.y);
+    for (let f = 0; f < frames; f++) {
+      const t = f / 60;
+      const which = Math.floor(f / 60) % lamps.length;
+      if (f % 60 === 59) lamps[which] = lamps[which] ? 0 : 1;
+      figs.begin();
+      for (let i = 0; i < 6; i++) {
+        const a = anim[i]!;
+        const [x, y, dir] = [g.x + 2 + (i % 3) * 1.6, g.y + (i > 2 ? 2 : -1) + Math.sin(t + i) * 0.5, t + i];
+        a.update(1 / 60, 3);
+        figs.put(i, a);
+        figs.show(low ? "voleur_bas" : "voleur", i, pose(m, x, y, g.z, dir), color);
+        const torch = state.torches[i];
+        if (torch) (torch.x = x), (torch.y = y), (torch.z = g.z + 1.4), (torch.yaw = Math.sin(t * 0.7 + i) * 1.2);
+      }
+      figs.end();
+      camera.lookAt(g.x + 4, g.z + 1.2, -(g.y + Math.sin(t * 0.5) * 3));
+      camera.updateMatrixWorld();
+      renderer.info.reset();
+      const a = performance.now();
+      light.frame(renderer, scene, camera, state, { x: g.x, y: g.y, z: g.z, night: 0 }, 1 / 60);
+      const b = performance.now();
+      if (post) post.render(scene, camera);
+      else renderer.render(scene, camera);
+      if (f < 30) continue;
+      own.push(b - a);
+      all.push(performance.now() - a);
+      calls = Math.max(calls, renderer.info.render.calls);
+      triangles = Math.max(triangles, renderer.info.render.triangles);
+    }
+    const at = (l: number[], k: number): number => l.sort((p, q) => p - q)[Math.floor(l.length * k)]!;
+    return { eclairage: at(own, 0.5), eclairage95: at(own, 0.95), image: at(all, 0.5), image95: at(all, 0.95), appels: calls, triangles, textures: renderer.info.memory.textures, programmes: renderer.info.programs?.length ?? 0 };
+  };
+  Object.assign(api, { gap, options, cost });
   (window as unknown as { __lumiere: typeof api }).__lumiere = api;
 }
 

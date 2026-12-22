@@ -40,7 +40,8 @@ void main() {
   vec3 d = p - viewPos(vUv - vec2(0.0, px.y));
   vec3 n = normalize(cross(abs(r.z) < abs(l.z) ? r : l, abs(u.z) < abs(d.z) ? u : d));
   float radius = 0.55;
-  float screenR = radius * proj.y / -p.z * 0.5;
+  // Tout près de la caméra, quatorze points ne couvrent plus un grand rayon : on le borne, sinon des rayures paraissent.
+  float screenR = min(0.13, radius * proj.y / -p.z * 0.5);
   float spin = ign(gl_FragCoord.xy) * 6.2831853;
   float occ = 0.0;
   const int N = 14;

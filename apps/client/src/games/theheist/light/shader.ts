@@ -84,6 +84,7 @@ vec3 shadeHere(vec3 albedo) {
   vec3 light = e.rgb * uGains.x * (0.34 + 0.86 * max(0.0, dot(n, to)) + 0.3 * (1.0 - min(1.0, length(to))));
   lampNear = clamp(lum * 2.5, 0.04, 1.0);
   float felt = lum;
+  vec3 beams = vec3(0.0);
   for (int i = 0; i < ${TORCHES}; i++) {
     if (uTorchAt[i].w <= 0.0) continue;
     vec3 l = uTorchAt[i].xyz - p;
@@ -93,9 +94,12 @@ vec3 shadeHere(vec3 albedo) {
     if (c <= 0.0) continue;
     float face = max(0.0, dot(n, l));
     if (face > 0.0) c *= torchShade(i, vPlace, n3, far);
-    light += uTorchGlow[i].rgb * c * (0.12 + 0.88 * face);
+    // Même rasante, au sol, la tache reste franche : pour les règles, l'angle ne compte pas.
+    beams += uTorchGlow[i].rgb * c * smoothstep(0.0, 0.1, face) * (0.42 + 0.58 * face) * (0.75 + 0.5 * c);
     felt += c;
   }
+  // Sous le seuil où un corps se voit, la lumière tombe vite : le bord d'un îlot dit où commence le danger.
+  light = light * mix(0.38, 1.0, smoothstep(${LIT.toFixed(3)} * 0.45, ${LIT.toFixed(3)} * 1.25, felt)) + beams;
   float grey = dot(albedo, vec3(0.3, 0.55, 0.15));
   // La pénombre : ciel et sol, un jour frisant qui distingue les faces, et les coins plus sombres.
   float up = 0.5 + 0.5 * n.z;
