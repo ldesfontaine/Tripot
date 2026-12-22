@@ -76,7 +76,7 @@
 .play:not(.sheeted) .btn:not(.primary) { background: rgb(24 19 31 / 0.9); }
 .play:not(.sheeted) .btn.primary { box-shadow: 0 8px 22px rgb(10 6 14 / 0.5); }
 /* Passer l'animation : présent, sans réclamer l'attention. */
-.actions .btn.pass { justify-content: center; padding: var(--s3); color: var(--text-soft); }
+.actions .btn.pass { align-self: flex-end; padding: var(--s1) var(--s4); color: var(--text-soft); }
 /* L'action principale reste au même endroit, sous la main, quoi qu'il y ait au-dessus. */
 .play:not(.sheeted) .actions { flex-direction: column-reverse; }
 .play.sheeted { width: 312px; flex: 0 1 auto; min-height: 0; overflow-y: auto; padding: var(--s4); border-radius: var(--r-float); background: rgb(24 19 31 / 0.95); box-shadow: 0 16px 40px rgb(10 6 14 / 0.55); scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }

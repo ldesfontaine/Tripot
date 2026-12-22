@@ -58,6 +58,7 @@ function plainPaint(g: THREE.BufferGeometry): THREE.BufferGeometry {
   return g;
 }
 
+const OWNER = new THREE.Color();
 const HIDDEN = new THREE.Matrix4().makeScale(0, 0, 0);
 
 export class TileSet {
@@ -75,6 +76,7 @@ export class TileSet {
   private readonly marks: THREE.BatchedMesh;
   private readonly signs: number[];
   private readonly boards: THREE.InstancedMesh;
+  private readonly plots = new Map<number, { mesh: THREE.InstancedMesh; k: number; base: THREE.Color; tribe: boolean }>();
   private readonly o = new THREE.Object3D();
   private readonly part = new THREE.Object3D();
   /** Vrai quand un objet posé a changé de place : son ombre est à refaire. */
@@ -128,21 +130,25 @@ export class TileSet {
       }
     });
 
-    // Parcelles : jardin à terre, ponton sur le lagon.
-    const lands = TILES.filter((t) => t.kind === "land").map((t) => t.i);
+    // Parcelles : jardin à terre, ponton sur le lagon. Achetées, elles prennent la couleur du propriétaire :
+    // ses maisons se repèrent d'un coup d'œil, sans se confondre avec le décor. Une tribu n'en a une qu'achetée.
+    const lands = TILES.filter((t) => t.price !== undefined).map((t) => t.i);
     for (const [geo, list] of [[gardenGeometry(), lands.filter((i) => TILES[i]!.region !== LAGOON)], [pontoonGeometry(), lands.filter((i) => TILES[i]!.region === LAGOON)]] as const) {
       const m = this.instances(geo, painted.clone(), list.length);
       list.forEach((i, k) => {
         const { x, z } = this.lots[i]!;
-        m.setMatrixAt(k, new THREE.Matrix4().makeTranslation(x, 0, z));
-        m.setColorAt(k, this.c.set(TILES[i]!.region === LAGOON ? 0xffffff : GARDEN[TILES[i]!.region!]!));
+        const tribe = TILES[i]!.kind === "tribe";
+        const base = new THREE.Color(TILES[i]!.region === LAGOON ? 0xffffff : GARDEN[TILES[i]!.region ?? 0]!);
+        m.setMatrixAt(k, tribe ? HIDDEN : new THREE.Matrix4().makeTranslation(x, 0, z));
+        m.setColorAt(k, base);
+        this.plots.set(i, { mesh: m, k, base, tribe });
       });
     }
 
     const plain = (g: THREE.BufferGeometry, color: number) => paint(g, color);
     const emblems = EMBLEMS.map(({ points }) => plain(new THREE.ShapeGeometry(new THREE.Shape(points.map(([x, y]) => new THREE.Vector2(x * 0.105, -y * 0.105)))).rotateX(-Math.PI / 2).translate(0, 0.0185, 0), 0x2a1b2c));
     const [marks, kinds] = batch(
-      [plain(rod(0.165, 0.035, 20), 0xffffff), plain(rod(0.05, 0.05, 9, 0.034), 0xfffaf0), assemble([paint(rod(0.011, 0.5, 6), 0x4a2f27, [0, 0.25, 0]), paint(crate(0.22, 0.14, 0.012), 0xffffff, [0.115, 0.42, 0])]), ...emblems],
+      [plain(rod(0.165, 0.035, 20), 0xffffff), plain(rod(0.05, 0.05, 9, 0.034), 0xfffaf0), assemble([paint(rod(0.014, 0.57, 6), 0x4a2f27, [0, 0.285, 0]), paint(crate(0.3, 0.19, 0.014), 0xffffff, [0.155, 0.46, 0])]), ...emblems],
       n * MARKS,
       new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.48 }),
     );
@@ -248,7 +254,23 @@ export class TileSet {
     const lot = this.lots[i]!;
     // Le drapeau sort de terre et dépasse un peu avant de se caler.
     const f = ease.outBack(span(c, 0.5, 1));
-    show(FLAG, t.owner && c > 0.5 ? at(lot.x - 0.27, GROUND - (1 - f) * 0.5, lot.z - 0.2) : null, t.owner?.color);
+    show(FLAG, t.owner && c > 0.5 ? at(lot.x - 0.27, GROUND - (1 - f) * 0.57, lot.z - 0.22) : null, t.owner?.color);
+    const plot = this.plots.get(i);
+    if (plot) {
+      const taken = t.owner ? ease.inOutSine(span(c, 0.55, 1)) : 0;
+      this.c.copy(plot.base);
+      if (t.owner) this.c.lerp(OWNER.set(t.owner.color), taken * 0.9);
+      plot.mesh.setColorAt(plot.k, this.c);
+      plot.mesh.instanceColor!.needsUpdate = true;
+      // Un peu plus grande une fois prise : elle dépasse tout autour de la maison.
+      const wide = 1 + taken * 0.12;
+      o.position.set(lot.x, 0, lot.z);
+      o.rotation.set(0, 0, 0);
+      o.scale.set(wide, 1, wide);
+      o.updateMatrix();
+      plot.mesh.setMatrixAt(plot.k, plot.tribe && !taken ? HIDDEN : o.matrix);
+      plot.mesh.instanceMatrix.needsUpdate = true;
+    }
     const b = t.pledged ? t.board : 0;
     this.boards.setMatrixAt(i, b > 0 ? at(lot.x + 0.02, GROUND + 0.17 + (1 - ease.drop(b)) * 0.7, lot.z + 0.16, Math.min(1, b * 5), -0.5) : HIDDEN);
     this.boards.instanceMatrix.needsUpdate = true;

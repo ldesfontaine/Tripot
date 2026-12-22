@@ -52,32 +52,40 @@ function mat(): THREE.Mesh {
   const NX = 208;
   const NY = 158;
   const px = 7;
-  const [c, g] = makeCanvas(NX * px, NY * px);
-  const straw = ["#a98457", "#b48f60", "#9c7850"];
-  for (let y = 0; y < NY; y++)
-    for (let x = 0; x < NX; x++) {
-      const edge = Math.min(x, y, NX - 1 - x, NY - 1 - y);
-      const along = edge === y || edge === NY - 1 - y ? x : y;
-      const zig = Math.abs(((along + 600) % 12) - 6);
-      let color = straw[(x * 7 + y * 13 + ((x * y) % 5)) % 3]!;
-      if (edge >= 4 && edge <= 14) {
-        const d = Math.abs(edge - 9 - (zig - 3) * 1.1);
-        if (d < 0.9) color = "#6e3b38";
-        else if (d < 2) color = "#54405a";
-      }
-      g.fillStyle = color;
-      g.fillRect(x * px, y * px, px, px);
-      // Chaque brin passe dessus puis dessous : une ombre d'un côté ou de l'autre.
-      const over = (x + y) % 2 === 0;
-      const s = g.createLinearGradient(x * px, y * px, over ? (x + 1) * px : x * px, over ? y * px : (y + 1) * px);
-      s.addColorStop(0, "rgba(40, 18, 24, 0.42)");
-      s.addColorStop(0.3, "rgba(255, 236, 200, 0.10)");
-      s.addColorStop(0.75, "rgba(255, 236, 200, 0.06)");
-      s.addColorStop(1, "rgba(40, 18, 24, 0.36)");
-      g.fillStyle = s;
-      g.fillRect(x * px, y * px, px, px);
+  const rgb = (h: string) => [1, 3, 5].map((k) => parseInt(h.slice(k, k + 2), 16));
+  const straw = ["#a98457", "#b48f60", "#9c7850"].map(rgb);
+  const red = rgb("#6e3b38");
+  const plum = rgb("#54405a");
+  // Chaque brin passe dessus puis dessous : une ombre d'un côté ou de l'autre. Une couleur par brin, sept nuances en travers.
+  const shade = Array.from({ length: px }, (_, k) => {
+    const t = (k + 0.5) / px;
+    const dark = Math.max(0.42 * (1 - t / 0.3), 0.36 * ((t - 0.75) / 0.25), 0);
+    return { dark, light: dark > 0 ? 0 : 0.08 };
+  });
+  const tone = (x: number, y: number) => {
+    const edge = Math.min(x, y, NX - 1 - x, NY - 1 - y);
+    const along = edge === y || edge === NY - 1 - y ? x : y;
+    const zig = Math.abs(((along + 600) % 12) - 6);
+    if (edge >= 4 && edge <= 14) {
+      const d = Math.abs(edge - 9 - (zig - 3) * 1.1);
+      if (d < 0.9) return red;
+      if (d < 2) return plum;
     }
-  const map = canvasTexture(c);
+    return straw[(x * 7 + y * 13 + ((x * y) % 5)) % 3]!;
+  };
+  const tones = Array.from({ length: NX * NY }, (_, k) => tone(k % NX, Math.floor(k / NX)));
+  const map = pixelTexture(NX * px, NY * px, true, (u, v, out) => {
+    const i = Math.floor(u * NX * px + 0.5);
+    const j = Math.floor(v * NY * px + 0.5);
+    const x = Math.floor(i / px);
+    const y = Math.floor(j / px);
+    const c = tones[y * NX + x]!;
+    const { dark, light } = shade[(x + y) % 2 ? j % px : i % px]!;
+    out[0] = lerp(lerp(c[0]!, 40, dark), 255, light);
+    out[1] = lerp(lerp(c[1]!, 18, dark), 236, light);
+    out[2] = lerp(lerp(c[2]!, 24, dark), 200, light);
+  });
+  map.wrapS = map.wrapT = THREE.ClampToEdgeWrapping;
   map.anisotropy = 8;
   const w = (WATER.a + 1.5) * 2;
   const h = (WATER.b + 1.35) * 2;

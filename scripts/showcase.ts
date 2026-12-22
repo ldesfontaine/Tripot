@@ -13,6 +13,7 @@ import { BotClient } from "./lib/bot-client.ts";
 import { click, createRoom, launchBrowser, ready, start, withTripot } from "./lib/harness.mjs";
 import { jourDePaieStep, monoflopStep } from "./lib/robots.ts";
 import { openPlateau } from "./lib/plateau.ts";
+import { JDP, MONOFLOP, seedTakes, type Hook } from "./lib/takes.ts";
 import { stickStage } from "./lib/stick-stage.ts";
 import { joueur, writeScene, type Scene } from "./lib/stage.ts";
 import { blind, installBlinds, recorder, skip, step } from "./lib/tape.mjs";
@@ -102,6 +103,33 @@ async function shootBoard<S>(tag: "monoflop" | "jour-de-paie", scene: Scene<S>, 
     for (const b of bots) b.close();
   }, { seed });
   if ((await photos) || (await film)) throw new Error(`échec : ${tag}`);
+}
+
+/** Une animation choisie, filmée à sa vraie cadence, dans son GIF. */
+async function clips(game: "monoflop" | "jour-de-paie", list: [take: string, ms: number][]): Promise<void> {
+  const FPS = 12.5;
+  const code = await withTripot(`${game}:animations`, async ({ browser, base, log }) => {
+    const page = await openPlateau(browser, base, { viewport: { width: 1120, height: 700 }, query: "debug" });
+    const play = (v: unknown, e: unknown[]) => page.evaluate(([v, e]) => (window as unknown as Hook).__plateau.play(v, e as unknown[]), [v, e] as const);
+    const first = await page.evaluate(() => (window as unknown as Hook).__plateau.view());
+    for (const [name, ms] of list) {
+      const view = structuredClone(first);
+      const events = (game === "monoflop" ? MONOFLOP : JDP)[name]!.act(view as never);
+      await play(view, events);
+      const frames: Buffer[] = [];
+      for (let t = 0; t < ms; t += 1000 / FPS) {
+        await step(page, 500 / FPS);
+        await step(page, 500 / FPS);
+        frames.push(await page.screenshot({ type: "jpeg", quality: 90 }));
+      }
+      await gif(browser, frames, `${OUT}/${game}-${name}.gif`, 520, FPS);
+      log(name);
+      await skip(page, 9000, 90);
+      await play(first, []);
+      await skip(page, 4000, 90);
+    }
+  }, { seed: (d) => seedTakes(game, d) });
+  if (code) throw new Error(`échec : animations de ${game}`);
 }
 
 const isLand = (i: number) => TILES[i]!.kind === "land";
@@ -261,6 +289,10 @@ const PARTS: Record<string, () => Promise<void>> = {
     );
     await crowded();
   },
+
+  /** Les animations refaites, une par une. */
+  "animations-monoflop": () => clips("monoflop", [["achat", 4600], ["hotel", 3400], ["victoire", 5200]]),
+  "animations-jour-de-paie": () => clips("jour-de-paie", [["mois", 2200], ["courrier", 2600], ["victoire", 5200]]),
 
   /** Les deux planches comparées, à partir des captures déjà prises. */
   planches: compare,

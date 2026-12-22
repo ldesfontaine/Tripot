@@ -53,7 +53,8 @@ export function makeCanvas(w: number, h: number): [HTMLCanvasElement, CanvasRend
   const c = document.createElement("canvas");
   c.width = w;
   c.height = h;
-  return [c, c.getContext("2d")!];
+  // Dessiné par le processeur : des milliers de petits traits y vont plus vite que sur la carte graphique.
+  return [c, c.getContext("2d", { willReadFrequently: true })!];
 }
 
 /**

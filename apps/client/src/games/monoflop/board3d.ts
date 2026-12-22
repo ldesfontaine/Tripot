@@ -208,11 +208,12 @@ export class Board3D extends Stage3D {
     return p ? this.portraitOf(p.mesh) : null;
   }
 
-  /** Place d'un pion sur sa dalle : au fond à droite, pour laisser le nom lisible. */
+  /** Place d'un pion sur sa dalle : au bord du fond, de droite à gauche, pour laisser lisibles le nom et le signe du propriétaire. */
   private standOf(pos: number, k: number, n: number): Stand {
     const { x, y } = SPOTS[pos]!;
-    const right = n === 1 ? 0.38 : 0.44 - (k % 3) * (0.62 / Math.max(1, Math.min(3, n) - 1));
-    return { at: new THREE.Vector3(x + right, this.tiles.topOf(pos), y - 0.27 + Math.floor(k / 3) * 0.24), scale: n > 3 ? 0.68 : n > 1 ? 0.84 : 1 };
+    const back = k > 2;
+    const right = n === 1 ? 0.38 : n === 2 ? 0.45 - k * 0.35 : 0.47 - (k % 3) * 0.29 - (back ? 0.14 : 0);
+    return { at: new THREE.Vector3(x + right, this.tiles.topOf(pos), y - (n === 1 ? 0.27 : back ? 0.5 : 0.3)), scale: n === 1 ? 1.22 : n === 2 ? 1.02 : n === 3 ? 0.88 : 0.78 };
   }
 
   // --- Animations --------------------------------------------------------------------------------

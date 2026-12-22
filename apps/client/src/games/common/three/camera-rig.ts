@@ -75,7 +75,6 @@ export class CameraRig {
   /** Taille de l'image, connue une fois la vue d'ensemble cadrée. */
   private size: { w: number; h: number } | null = null;
   private zoom = 1;
-  private sway = 0;
   private readonly orbit = { yaw: 0, pitch: 0 };
   private readonly look = new THREE.Vector3();
   /** Raideur du mouvement (plus grand = plus vif). */
@@ -169,12 +168,11 @@ export class CameraRig {
     return this.s.aperture.x;
   }
 
-  /** `sway` : léger balancement de la caméra, éteint quand la scène s'endort. */
+  /** `sway` : léger balancement ajouté par-dessus ; il ne compte pas comme un mouvement à finir. */
   update(dt: number, sway = 0): void {
     const { s, goal: g } = this;
     const w = this.stiffness * 1.25;
-    this.sway = sway;
-    const yaw = g.yaw + this.orbit.yaw + sway;
+    const yaw = g.yaw + this.orbit.yaw;
     const pan = this.panGoal;
     const n = Math.max(1, Math.round(dt / TICK));
     const h = dt / n;
@@ -190,7 +188,7 @@ export class CameraRig {
       this.pan.y.step(pan.y, 3.6, h);
     }
     if (this.size) this.camera.setViewOffset(this.size.w, this.size.h, this.pan.x.x, this.pan.y.x, this.size.w, this.size.h);
-    this.place(this.camera, s.dist.x, s.pitch.x, s.yaw.x, this.look.set(s.x.x, s.y.x, s.z.x));
+    this.place(this.camera, s.dist.x, s.pitch.x, s.yaw.x + sway, this.look.set(s.x.x, s.y.x, s.z.x));
   }
 
   private place(cam: THREE.PerspectiveCamera, dist: number, pitch: number, yaw: number, t: THREE.Vector3): void {
@@ -205,7 +203,7 @@ export class CameraRig {
     const pan = this.panGoal;
     return (
       s.x.near(g.target.x, 0.012) && s.y.near(g.target.y, 0.012) && s.z.near(g.target.z, 0.012) && s.dist.near(g.dist * this.zoom, 0.02) &&
-      s.pitch.near(this.pitchGoal, 0.004) && s.yaw.near(g.yaw + this.orbit.yaw + this.sway, 0.005) && this.pan.x.near(pan.x, 0.6) && this.pan.y.near(pan.y, 0.6)
+      s.pitch.near(this.pitchGoal, 0.004) && s.yaw.near(g.yaw + this.orbit.yaw, 0.003) && this.pan.x.near(pan.x, 0.6) && this.pan.y.near(pan.y, 0.6)
     );
   }
 
