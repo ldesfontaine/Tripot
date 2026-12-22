@@ -69,8 +69,10 @@ export interface Actor {
   view: number;
   silent: number;
   away: boolean;
-  /** Parti pour de bon. */
+  /** Hors jeu jusqu'à la fin de la manche : parti, sans robot à sa place. */
   gone: boolean;
+  /** A quitté la partie pour de bon : ni équipe ni tour de garde aux manches suivantes. */
+  left: boolean;
   /** Objets qu'un joueur vigile a sous les yeux : il bute sur ceux-là, et pas sur d'autres. */
   known: Thing[] | null;
   /** Ticks de protection au retour. */
@@ -197,7 +199,7 @@ const BOT_NAMES = ["Nox", "Ruz", "Kit", "Vic"];
 const tally = (): Tally => ({ stolen: 0, out: 0, downs: 0, fell: 0, home: 0, dark: 0, metres: 0 });
 
 function actor(slot: number, id: string, name: string, color: number): Actor {
-  return { slot, id, name, color, team: Team.Thief, bot: null, patrol: false, body: newBody(2), seq: 0, view: 0, silent: 0, away: false, gone: false, known: null, safe: 0, hp: 100, hurt: -1e9, numb: 0, back: 0, pick: [2 + (slot % 2), slot % 2], aim: { b: 0, dir: 0, yaw: 0, pitch: 0 }, points: 0, tally: tally(), bag: false, noise: 0, lit: 0, hold: 0 };
+  return { slot, id, name, color, team: Team.Thief, bot: null, patrol: false, body: newBody(2), seq: 0, view: 0, silent: 0, away: false, gone: false, left: false, known: null, safe: 0, hp: 100, hurt: -1e9, numb: 0, back: 0, pick: [2 + (slot % 2), slot % 2], aim: { b: 0, dir: 0, yaw: 0, pitch: 0 }, points: 0, tally: tally(), bag: false, noise: 0, lit: 0, hold: 0 };
 }
 
 /** Quels joueurs sont vigiles cette manche : chacun son tour, sans repasser avant les autres. */
@@ -241,10 +243,11 @@ export function startRound(w: World, round: number): void {
 
   // Les équipes. Aucun robot ne prend la place d'un joueur dès que chaque camp a le sien.
   w.actors.length = w.humans;
-  const chosen = guardsOf(w.humans, round);
-  for (const a of w.actors) a.team = chosen.includes(a.slot) ? Team.Guard : Team.Thief;
+  const here = w.actors.filter((a) => !a.left);
+  const chosen = guardsOf(here.length, round).map((i) => here[i]?.slot);
+  for (const a of w.actors) (a.team = chosen.includes(a.slot) ? Team.Guard : Team.Thief), (a.gone = a.left), (a.bot = null);
   const plus = w.settings.robots === "plus";
-  if (w.humans === 1) for (let i = 0; i < (chosen.length ? (w.settings.robots === "aucun" ? 1 : 2) : 1); i++) join(w, chosen.length ? Team.Thief : Team.Guard, chosen.length ? BOT_NAMES[i]! : "Vigile", false, i);
+  if (here.length === 1) for (let i = 0; i < (chosen.length ? (w.settings.robots === "aucun" ? 1 : 2) : 1); i++) join(w, chosen.length ? Team.Thief : Team.Guard, chosen.length ? BOT_NAMES[i]! : "Vigile", false, i);
   const rounds = w.settings.robots === "aucun" ? 0 : Math.min(def.patrols.length, (w.small ? 0 : 1) + (plus ? 1 : 0));
   for (let i = 0; i < rounds; i++) join(w, Team.Guard, `Ronde ${i + 1}`, true, i);
   w.lives = w.livesMax = odds(w).lives;
@@ -454,7 +457,7 @@ export function playInput(w: World, slot: number, inp: Input, view: number): voi
   a.view = view;
   a.aim = inp;
   a.silent = 0;
-  if (a.away && !a.gone && !a.bot) (a.away = false), (w.dirty = true);
+  if (a.away && !a.left) (a.away = false), (w.dirty = true);
   const pressed = inp.b & ~a.body.prev;
   if (pressed & (Key.One | Key.Two)) choose(w, a, pressed & Key.One ? 0 : 1);
   const { x, y } = a.body;
@@ -867,7 +870,7 @@ function endRound(w: World, won: number, how: number): void {
 
 /** Il quitte pour de bon. Si son camp n'a plus personne, un robot prend la place : la partie reste jouable. */
 export function leave(w: World, a: Actor): void {
-  a.away = true;
+  a.away = a.left = true;
   if (w.actors.some((o) => o !== a && o.team === a.team && !o.gone && !o.patrol)) {
     if (a.bag) release(w, a, false);
     a.gone = true;
