@@ -65,10 +65,15 @@ export function bakeLight(def: MapDef, space: Space): Light {
         let g = 0;
         let b = 0;
         for (const l of lamps) {
-          const d = Math.hypot(l.x - x, l.y - y, (l.z - z) * 0.8);
-          if (d >= l.r || (layer === 0 ? l.z > floors[1] + 1.2 && l.z < 5.4 : l.z < floors[1] + 0.4)) continue;
+          const tablePool = def.id === "casino" && !layer && l.z > 3.2 && l.z < 4.5 && l.r <= 7.5;
+          const dh = Math.hypot(l.x - x, l.y - y);
+          const d = Math.hypot(dh, (l.z - z) * 0.8);
+          if ((tablePool ? dh >= 3.8 : d >= l.r) || (layer === 0 ? l.z > floors[1] + 1.2 && l.z < 5.4 : l.z < floors[1] + 0.4)) continue;
           if (space.ray(x, y, z + lift, l.x, l.y, l.z, true) < Math.hypot(l.x - x, l.y - y, l.z - z - lift) - 0.35) continue;
-          const f = (1 - d / l.r) ** 1.7 * l.power;
+          const t = tablePool ? Math.max(0, 1 - dh / 3.8) : 0;
+          const f = tablePool
+            ? t * t * (3 - 2 * t) * l.power * 1.45
+            : (1 - d / l.r) ** 1.7 * l.power * (def.id === "casino" && !layer && l.r > 12 ? 0.72 : 1);
           r += l.c.r * f;
           g += l.c.g * f;
           b += l.c.b * f;
@@ -101,7 +106,7 @@ vec2 pattern(float id, vec3 p, vec3 n) {
   if (id < 0.5) return vec2(0.0);
   if (id < 1.5) { vec2 q = uv * vec2(2.6, 4.2); q.x += 0.5 * mod(floor(q.y), 2.0); return vec2(hash2(floor(q)) * 0.7, (1.0 - grid(q, 0.05)) * 0.34 * far); }
   if (id < 2.5) { vec2 q = uv * vec2(3.0, 6.0); q.x += 0.5 * mod(floor(q.y), 2.0); return vec2(hash2(floor(q)) * 0.25, (1.0 - grid(q, 0.04)) * 0.3 * far); }
-  if (id < 3.5) { vec2 q = uv * 0.9; vec2 c = abs(fract(q) - 0.5); float d = abs(c.x + c.y - 0.36); float e = abs(c.x + c.y - 0.12); return vec2((1.0 - smoothstep(0.012, 0.03, d)) * 0.75 + (1.0 - smoothstep(0.01, 0.03, e)) * 0.5, 0.06 * hash2(floor(uv * 24.0))) * far; }
+  if (id < 3.5) { vec2 q = uv * 0.9; vec2 c = abs(fract(q) - 0.5); float d = abs(c.x + c.y - 0.36); float e = abs(c.x + c.y - 0.12); return vec2((1.0 - smoothstep(0.012, 0.03, d)) * 0.48 + (1.0 - smoothstep(0.01, 0.03, e)) * 0.3, 0.05 * hash2(floor(uv * 24.0))) * far; }
   if (id < 4.5) { vec2 q = uv * 0.8; float v = sin((uv.x + uv.y) * 2.2 + 2.4 * sin(uv.x * 1.3) + 1.6 * sin(uv.y * 2.1)); return vec2(smoothstep(0.86, 1.0, v) * 0.7, (1.0 - grid(q, 0.012)) * 0.25 * far); }
   if (id < 5.5) { return vec2(step(0.8, hash2(floor(uv * 16.0))) * 0.55 * far, (1.0 - grid(uv * 0.5, 0.01)) * 0.28 * far); }
   if (id < 6.5) { vec2 q = uv.yx * vec2(5.0, 0.7); q.y += hash2(vec2(floor(q.x), 3.0)); return vec2(hash2(floor(q)) * 0.8, (1.0 - grid(q, 0.03)) * 0.3 * far); }
