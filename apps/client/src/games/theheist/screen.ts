@@ -110,6 +110,7 @@ export class TheHeistScreen implements GameScreen {
   private readonly pulse = new Pulse();
   private readonly strides: number[] = new Array(10).fill(0);
   private boardKey = "";
+  private endsAt = { round: -1, phase: -1, tick: 0 };
 
   readonly tools: HTMLElement[] = [
     h("button", { class: "bar-btn", attrs: { title: "Échap" }, on: { click: () => this.openMenu() } }, "Commandes"),
@@ -352,7 +353,7 @@ export class TheHeistScreen implements GameScreen {
         else mark("démasqué", 2600, "hot");
         break;
       case "wrong":
-        if (e.h === me.slot) this.tell("tort", e.n ? "C'était un leurre : six secondes offertes aux voleurs." : "Un vrai objet : six secondes offertes aux voleurs.", 2600, "warn");
+        if (e.h === me.slot) this.tell("tort", e.n ? "C'était un leurre. Six secondes offertes aux voleurs, un point perdu." : "Un vrai objet. Six secondes offertes aux voleurs, un point perdu.", 3400, "warn");
         break;
       case "caught":
         if (e.h === me.slot) (this.caughtBy = name(e.n)), (this.backAt = now + (CAUGHT_TICKS / 60) * 1000);
@@ -373,10 +374,17 @@ export class TheHeistScreen implements GameScreen {
         this.tell("scanne", "Un vigile a scanné tout près de toi.", 2200, "warn");
         break;
       case "ping":
-        if (e.h === me.slot) this.tell("scan", e.n ? `${e.n} voleur${e.n > 1 ? "s" : ""} à moins de neuf mètres.` : "Personne à moins de neuf mètres.", 2800, e.n ? "good" : "");
+        if (e.h === me.slot) {
+          const n = e.n & 15;
+          const way = ((e.n >> 4) - 1) * (Math.PI / 4);
+          const side = Math.round(norm(way - this.look.yaw) / (Math.PI / 2));
+          this.tell("scan", n ? `${n} voleur${n > 1 ? "s" : ""} à moins de neuf mètres, ${side === 0 ? "devant toi" : side === 1 ? "à gauche" : side === -1 ? "à droite" : "derrière toi"}.` : "Personne à moins de neuf mètres.", 3200, n ? "good" : "");
+          if (n) this.alarms.push({ x: e.x + Math.cos(way) * 5, y: e.y + Math.sin(way) * 5, z: e.z + 0.9, until: now + 3200, text: "par là", cls: "scan" });
+        }
         break;
       case "noise":
-        mark("", 900, "noise");
+        mark(e.n === 2 ? "vitrine forcée" : "", e.n === 2 ? 1300 : 900, "noise");
+        if (!thief && !this.learned.has("bruit")) this.tell("bruit", "Un cercle : tu entends des pas, ou une vitrine qu'on force.", 3600), this.learn("bruit");
         break;
       case "event":
         if (e.n) this.tell("evenement", EVENT_ON[s.map.event], 4200);
@@ -436,6 +444,14 @@ export class TheHeistScreen implements GameScreen {
         h("span", { class: "muted" }, `${MAP_NAMES[s.map.id]}, manche ${s.round + 1} sur ${s.rounds}`),
       );
     }
+    // Une prise ou une erreur déplace la fin de la manche : on montre de combien.
+    const shift = Math.round((s.phaseEnd - this.endsAt.tick) / 60);
+    if (play && this.endsAt.round === s.round && this.endsAt.phase === s.phase && Math.abs(shift) >= 2) {
+      const bonus = h("em", { class: `heist-shift ${(shift > 0) === thief ? "good" : "bad"}` }, `${shift > 0 ? "+" : "−"}${Math.abs(shift)} s`);
+      this.clock.parentElement!.append(bonus);
+      setTimeout(() => bonus.remove(), 1900);
+    }
+    this.endsAt = { round: s.round, phase: s.phase, tick: s.phaseEnd };
     const threat = this.threat(s, me);
     this.veil.style.opacity = String(threat.chased ? 0.5 + Math.sin(now * 0.012) * 0.14 : threat.near * 0.3);
     if (play && !document.hidden && !this.deps.client.state.room?.paused) this.pulse.tick(now, threat.chased ? 1 : threat.near);
@@ -469,7 +485,8 @@ export class TheHeistScreen implements GameScreen {
     let text = "";
     if (me.local && s.phase <= Phase.Play && me.st !== St.Caught) {
       if (me.st === St.Search) text = "";
-      else if (target.loot >= 0) text = "[use] garder : vider la vitrine";
+      else if (target.loot >= 0) text = s.phase === Phase.Brief ? "La vitrine s'ouvre à l'entrée des vigiles" : "[use] garder : vider la vitrine";
+      else if (target.thing && !s.casse && target.thing.k === me.k) text = "";
       else if (target.thing) text = s.casse ? `[use] prendre ${PROPS[target.thing.k]!.the} : +${worth(target.thing.k)}` : `[use] devenir ${PROPS[target.thing.k]!.the}`;
       else if (this.net!.prey) text = "[use] attraper";
     }
@@ -488,7 +505,7 @@ export class TheHeistScreen implements GameScreen {
       key = `brief${left}${me.team}`;
       nodes = me.team === Team.Guard ? [h("h2", {}, "Retiens le décor"), h("p", {}, `Ce qui aura bougé est peut-être un voleur. Entrée dans ${left} s.`)] : [h("p", {}, `Les vigiles entrent dans ${left} s.`)];
     } else if (me.st === St.Caught && me.local) {
-      const t = Math.max(0, Math.ceil((this.backAt - now) / 1000));
+      const t = Math.max(1, Math.ceil((this.backAt - now) / 1000));
       key = `pris${t}${this.caughtBy}`;
       nodes = [h("h2", {}, `Pris par ${this.caughtBy || "un vigile"}`), h("p", {}, `Tu reviens par une autre entrée dans ${t} s.`)];
     } else if (me.st === St.Search && me.local) {
@@ -524,9 +541,9 @@ export class TheHeistScreen implements GameScreen {
     let loots = 0;
     const taken: { x: number; y: number }[] = [];
     const kept = list.filter((x) => {
-      const p = this.stage!.project(x.x, x.y, x.z, 54);
+      const p = this.stage!.project(x.x, x.y, x.z, 78);
       // Deux équipiers l'un sur l'autre : le plus proche garde son nom.
-      if (x.cls === "mate" && taken.some((o) => Math.abs(o.x - p.x) < 40 && Math.abs(o.y - p.y) < 16)) return false;
+      if (x.cls === "mate" && taken.some((o) => Math.abs(o.x - p.x) < 62 && Math.abs(o.y - p.y) < 24)) return false;
       if (x.cls === "loot") {
         if (loots && (loots > 2 || p.off || taken.some((o) => Math.abs(o.x - p.x) < 96 && Math.abs(o.y - p.y) < 34))) return false;
         loots++;
@@ -537,7 +554,7 @@ export class TheHeistScreen implements GameScreen {
     this.marks.forEach((el, i) => {
       const x = kept[i];
       if (!x) return void (el.hidden = true);
-      const p = this.stage!.project(x.x, x.y, x.z, 54);
+      const p = this.stage!.project(x.x, x.y, x.z, 78);
       // Les équipiers hors champ ne chargent pas les bords de l'écran.
       el.hidden = x.cls === "mate" && p.off;
       const text = x.cls === "mate" || x.cls === "noise" ? x.text : `${x.text} ${Math.round(Math.hypot(x.x - me.x, x.y - me.y))} m`;
@@ -598,8 +615,10 @@ export class TheHeistScreen implements GameScreen {
     this.boardKey = key;
     if (this.locked && v.ended) document.exitPointerLock();
     const r = v.results[s.round];
-    const list = [...v.players].filter((p) => !p.bot).sort((a, b) => b.points - a.points);
-    const solo = list.length === 1;
+    const people = [...v.players].filter((p) => !p.bot).sort((a, b) => b.points - a.points);
+    const solo = people.length === 1;
+    // Seul, on se mesure aux robots.
+    const list = solo && v.mode === "chasse" ? [...v.players].sort((a, b) => b.points - a.points) : people;
     const casse = v.mode === "casse";
     const title = v.ended
       ? casse
@@ -669,6 +688,10 @@ export class TheHeistScreen implements GameScreen {
     } else {
       if (me.bag && !L.has("issue")) return once("issue", "Sac plein. Sors-le par une issue.");
       if (L.has("objet") && !L.has("vitrine") && !me.bag) return once("vitrine", me.k >= 0 ? "Va vers une vitrine, puis redeviens humain avec [drop] pour la vider." : "Vide une vitrine : reste devant et garde [use].");
+    }
+    if (me.k >= 0 && !s.casse && !L.has("immobile")) {
+      if (now - (this.shown.immobile?.at ?? now) > 5000) this.learn("immobile");
+      return once("immobile", "Immobile, personne ne te distingue d'un vrai. En marche, si.");
     }
     if (me.k >= 0 && !L.has("tourne")) {
       if (now - (this.shown.tourne?.at ?? now) > 6000) this.learn("tourne");

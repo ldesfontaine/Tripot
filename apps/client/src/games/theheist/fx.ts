@@ -135,12 +135,14 @@ export class Effects {
   }
 
   /** Fumigènes : bouffées réparties dans la boule, stables d'une image à l'autre. */
-  private smoke(clouds: readonly Cloud[], time: number, from: number): number {
+  private smoke(clouds: readonly Cloud[], time: number, from: number, clear: THREE.Vector3 | null): number {
     let n = from;
     for (const k of clouds) {
       const age = (SMOKE_TICKS - k.t) / 60;
       const r = SMOKE_R * Math.min(1, 0.35 + age * 1.6);
       const a = Math.min(1, age * 4) * Math.min(1, k.t / 70);
+      // Le voleur voit à travers sa propre fumée, le vigile non.
+      const veil = clear ? 0.16 + 0.34 * Math.min(1, Math.max(0, Math.hypot(clear.x - k.x, clear.z + k.y) - 2.2) / 3.5) : 0.5;
       const count = this.sparse ? 16 : 28;
       for (let i = 0; i < count && n < MAX; i++, n++) {
         const t = i * 2.399;
@@ -148,15 +150,16 @@ export class Effects {
         const d = r * Math.sqrt((i + 0.5) / count) * 0.85;
         this.at.setXYZW(n, k.x + Math.cos(t + time * 0.12) * d, k.z + 0.2 + h, -(k.y + Math.sin(t + time * 0.12) * d), 1.9 + (i % 4) * 0.35);
         const g = 0.72 + (i % 5) * 0.035;
-        this.look.setXYZW(n, g, g, g * 1.02, 0.5 * a);
+        this.look.setXYZW(n, g, g, g * 1.02, veil * a);
         this.soft.setX(n, 1);
       }
     }
     return n;
   }
 
-  frame(dt: number, clouds: readonly Cloud[], time: number): void {
-    let n = this.smoke(clouds, time, 0);
+  /** `clear` : caméra d'un voleur, pour qui la fumée proche s'éclaircit. */
+  frame(dt: number, clouds: readonly Cloud[], time: number, clear: THREE.Vector3 | null = null): void {
+    let n = this.smoke(clouds, time, 0, clear);
     for (const b of this.bits) {
       if (b.life <= 0) continue;
       b.life -= dt;

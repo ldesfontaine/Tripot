@@ -363,7 +363,7 @@ export class Stage {
 
     const colors = this.colors();
     for (const a of s.actors) this.people?.tint(a.slot, colors[a.slot] ?? 0xffffff);
-    this.people?.draw(s.actors, sec, over, this.dist < 0.75 && !this.above ? me.slot : -1, look, near);
+    this.people?.draw(s.actors, sec, over, this.dist < 0.95 && !this.above ? me.slot : -1, look, near);
     s.loots.forEach((full, i) => {
       const l = this.loots[i];
       if (l) (l.full.visible = full), (l.empty.visible = !full);
@@ -375,7 +375,7 @@ export class Stage {
       this.mark.scale.setScalar(r + Math.sin(now * 0.008) * 0.02);
       this.mark.position.set(target.x, target.z + 0.03, -target.y);
     } else this.mark.visible = false;
-    this.fx.frame(sec, s.clouds, this.time);
+    this.fx.frame(sec, s.clouds, this.time, me.team === Team.Thief ? this.camera.position : null);
 
     if (now - this.activeAt < CALM_AFTER) this.watch(dt, now);
     if (this.pending) this.switchLevel(now, s.actors.some((a) => a.seen && a.k < 0 && a.team !== me.team && Math.hypot(a.x - me.x, a.y - me.y) < 9));
@@ -470,7 +470,7 @@ export class Stage {
       const ax = me.x;
       const ay = me.y;
       const az = me.z + this.lift;
-      const side = Math.min(this.side, Math.max(0, space.ray(ax, ay, az, ax + sy * 1, ay - cy * 1, az, false) - 0.22));
+      const side = Math.min(this.side + Math.max(0, 1.5 - this.dist) * 0.4, Math.max(0, space.ray(ax, ay, az, ax + sy * 1, ay - cy * 1, az, false) - 0.22));
       const bx = ax + sy * side;
       const by = ay - cy * side;
       const free = space.ray(bx, by, az, bx - cy * cp * (wantDist + 0.3), by - sy * cp * (wantDist + 0.3), az - sp * (wantDist + 0.3), false) - 0.28;

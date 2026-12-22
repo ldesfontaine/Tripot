@@ -13,6 +13,10 @@
 .heist-top { position: absolute; left: 50%; top: var(--s3); translate: -50% 0; display: flex; flex-direction: column; align-items: center; gap: var(--s2); }
 .heist-top strong { font-family: var(--font-display); font-weight: 800; font-size: 2.4rem; line-height: 1; font-variant-numeric: tabular-nums; }
 .heist-top strong.late { color: #ffb27a; animation: heist-beat 1s infinite var(--ease); }
+.heist-shift { position: absolute; left: calc(100% + 14px); top: 4px; font-style: normal; font-weight: 800; font-size: 1.35rem; white-space: nowrap; animation: heist-shift 1.9s var(--ease) both; }
+.heist-shift.good { color: #ffd98a; }
+.heist-shift.bad { color: #ff9b8a; }
+@keyframes heist-shift { 0% { opacity: 0; translate: 0 8px; } 12% { opacity: 1; translate: 0; } 75% { opacity: 1; } 100% { opacity: 0; } }
 @keyframes heist-beat { 0% { transform: scale(1.14); } 60% { transform: scale(1); } }
 .heist-pips { display: flex; gap: 7px; align-items: center; font-weight: 700; }
 .heist-pips > i { width: 15px; height: 15px; border-radius: 4px; border: 2px solid rgb(253 247 238 / 0.65); box-shadow: 0 0 6px rgb(20 12 24 / 0.7); }
@@ -64,6 +68,7 @@
 .heist-mark span { position: absolute; translate: -50% 8px; }
 .heist-mark i { position: absolute; left: -5px; top: -5px; width: 10px; height: 10px; border-radius: 3px; rotate: 45deg; background: var(--amber); box-shadow: 0 0 0 2px rgb(20 12 24 / 0.55); }
 .heist-mark.exit i { background: #fff; border-radius: 50%; rotate: none; }
+.heist-mark.scan i { width: 18px; height: 18px; left: -9px; top: -9px; border-radius: 50%; background: #8fc8ff; }
 .heist-mark.hot, .heist-mark.hot i { color: #ff9b8a; }
 .heist-mark.hot i { background: #ff6a55; }
 .heist-mark.warn i { background: #ffd071; }
@@ -88,4 +93,4 @@
 .heist-speed input { flex: 1; max-width: 260px; accent-color: var(--orange); }
 
 @media (max-height: 700px) { .heist-tip { font-size: 1.15rem; bottom: 88px; } .heist-big h2 { font-size: 1.8rem; } }
-@media (prefers-reduced-motion: reduce) { .heist-top strong.late, .heist-tip, .heist-mark.noise i { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .heist-top strong.late, .heist-tip, .heist-mark.noise i, .heist-shift { animation: none; } }

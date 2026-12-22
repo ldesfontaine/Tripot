@@ -416,13 +416,18 @@ function onBody(w: World, a: Actor, e: BodyEvent, n: number): void {
       break;
     case "scan": {
       let near = 0;
-      for (const o of w.actors)
-        if (o.team === Team.Thief && o.body.st !== St.Caught && Math.hypot(o.body.x - b.x, o.body.y - b.y) < 9 && Math.abs(o.body.z - b.z) < 2.6) {
+      let best = 9;
+      let way = 0;
+      for (const o of w.actors) {
+        const d = Math.hypot(o.body.x - b.x, o.body.y - b.y);
+        if (o.team === Team.Thief && o.body.st !== St.Caught && d < 9 && Math.abs(o.body.z - b.z) < 2.6) {
           near++;
+          if (d < best) (best = d), (way = 1 + (Math.round(Math.atan2(o.body.y - b.y, o.body.x - b.x) / (Math.PI / 4)) & 7));
           emit(w, "scanned", a.slot, 0, null, To.One + o.slot);
         }
-      // Un nombre, jamais un nom ni une direction.
-      emit(w, "ping", a.slot, near, b, To.Guards);
+      }
+      // Un nombre, et vers où chercher à un huitième de tour près : jamais un nom ni une distance.
+      emit(w, "ping", a.slot, near + way * 16, b, To.Guards);
       if (a.bot) a.bot.heard(near);
       return;
     }
@@ -645,6 +650,7 @@ function robbery(w: World): void {
     if (a.team !== Team.Thief) continue;
     if (b.st === St.Search && b.loot >= 0) {
       const l = w.loots[b.loot]!;
+      if (l.work % 70 === 20) sound(w, l, 15, 2);
       if (++l.work >= SEARCH_TICKS && l.full) {
         l.full = false;
         const n = b.loot;
@@ -697,13 +703,16 @@ function noises(w: World): void {
     a.noise += v;
     if (a.noise < 150) continue;
     a.noise = 0;
-    for (const g of w.actors) {
-      if (g.team !== Team.Guard) continue;
-      const d = Math.hypot(g.body.x - b.x, g.body.y - b.y);
-      if (d > (b.k >= 0 ? 6 : 9) || Math.abs(g.body.z - b.z) > 2.5) continue;
-      if (g.bot) g.bot.listen(b.x, b.y, b.z, w.tick);
-      else emit(w, "noise", -1, b.k >= 0 ? 1 : 0, b, To.One + g.slot);
-    }
+    sound(w, b, b.k >= 0 ? 6 : 9, b.k >= 0 ? 1 : 0);
+  }
+}
+/** Un bruit parvient aux vigiles assez proches. `kind` : 0 des pas, 1 un objet qui marche, 2 une vitrine qu'on force. */
+function sound(w: World, at: { x: number; y: number; z: number }, reach: number, kind: number): void {
+  if (w.def.event !== "rame" && w.eventOn) return;
+  for (const g of w.actors) {
+    if (g.team !== Team.Guard || Math.hypot(g.body.x - at.x, g.body.y - at.y) > reach || Math.abs(g.body.z - at.z) > 2.5) continue;
+    if (g.bot) g.bot.listen(at.x, at.y, at.z, w.tick);
+    else emit(w, "noise", -1, kind, at, To.One + g.slot);
   }
 }
 
