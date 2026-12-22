@@ -24,10 +24,10 @@ export const ITEMS: Record<number, ItemDef> = {
   4: { name: "Gant à ressort", tip: "Frappe de loin. Long à réarmer.", uses: 6 },
   5: { name: "Banane", tip: "Se lance, puis fait glisser. Toi aussi.", uses: 1 },
   6: { name: "Bombe collante", tip: "Colle à ce qu'elle touche, puis explose. À toi aussi.", uses: 1 },
-  7: { name: "Parapluie", tip: "Tiens Sauter pour planer, renvoie les tirs. Attention au vent.", uses: 8 },
+  7: { name: "Parapluie", tip: "Tiens Sauter pour planer, renvoie les tirs. Attention au vent.", uses: 6 },
   8: { name: "Grappin", tip: "Accroche le décor et t'y tire, ou ramène quelqu'un.", uses: 5 },
   9: { name: "Poisson", tip: "Une gifle rapide. L'autre lâche ce qu'il tient.", uses: 9 },
-  10: { name: "Échasse à ressort", tip: "Saute haut, écrase les têtes. Impossible de s'arrêter.", uses: 14 },
+  10: { name: "Échasse à ressort", tip: "Saute haut, écrase les têtes. Impossible de s'arrêter.", uses: 9 },
   11: { name: "Canon", tip: "Un boulet part, toi aussi, dans l'autre sens.", uses: 3 },
   12: { name: "Chapeau d'échange", tip: "Touche quelqu'un et prends sa place. Où qu'il soit.", uses: 1 },
   13: { name: "Enclume", tip: "Presque impossible à projeter, mais lourde. Tombe sur quelqu'un.", uses: 1 },
@@ -87,9 +87,9 @@ export const PUNCH_UP: AttackDef = { startup: 4, active: 5, total: 15, box: { x:
 
 /** Armes : chaque objet a sa frappe de côté ; la frappe haute réutilise la boîte au-dessus de la tête. */
 export const WEAPONS: Record<number, AttackDef> = {
-  [Item.Epee]: { startup: 12, active: 6, total: 31, box: { x: 10, y: -84, w: 78, h: 52 }, dmg: 17, base: 380, growth: 12.5, angle: 35 },
-  [Item.Poele]: { startup: 7, active: 5, total: 21, box: { x: 12, y: -72, w: 58, h: 44 }, dmg: 12, base: 370, growth: 12, angle: 78 },
+  [Item.Epee]: { startup: 11, active: 6, total: 29, box: { x: 10, y: -84, w: 78, h: 52 }, dmg: 17, base: 380, growth: 12.5, angle: 35 },
+  [Item.Poele]: { startup: 7, active: 5, total: 21, box: { x: 12, y: -72, w: 58, h: 44 }, dmg: 12, base: 430, growth: 12.5, angle: 72 },
   [Item.Gant]: { startup: 9, active: 4, total: 28, box: { x: 20, y: -68, w: 120, h: 34 }, dmg: 10, base: 520, growth: 10.5, angle: 18 },
-  [Item.Parapluie]: { startup: 5, active: 5, total: 18, box: { x: 12, y: -66, w: 64, h: 32 }, dmg: 8, base: 320, growth: 10.5, angle: 42 },
+  [Item.Parapluie]: { startup: 5, active: 5, total: 18, box: { x: 12, y: -66, w: 64, h: 32 }, dmg: 7, base: 310, growth: 9, angle: 42 },
   [Item.Poisson]: { startup: 4, active: 5, total: 15, box: { x: 8, y: -76, w: 74, h: 50 }, dmg: 5, base: 330, growth: 5, angle: 48 },
 };

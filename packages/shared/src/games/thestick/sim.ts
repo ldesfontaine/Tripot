@@ -690,7 +690,7 @@ function scrape(f: Fighter, y: number, speed: number, out: StepOut): void {
   f.act = Act.Stun;
   f.actT = 22;
   f.charge = 0;
-  if (f.inv === 0) f.dmg = Math.min(999, f.dmg + 11);
+  if (f.inv === 0) f.dmg = Math.min(999, f.dmg + 14);
 }
 
 function land(f: Fighter, y: number): void {
@@ -1035,7 +1035,7 @@ function stomps(w: World, movers: Fighter[], ev: BrEvent[]): void {
     const v = w.fighters.find((o) => o !== a && !friendly(a, o) && o.act !== Act.Dead && o.inv === 0 && overlap(feet, { x: o.x - BODY_W / 2, y: o.y - BODY_H - 4, w: BODY_W, h: 34 }));
     if (!v) continue;
     const side = v.x >= a.x ? 1 : -1;
-    const kb = strike(v, a, a.item, anvil ? { dmg: 16, base: 540, growth: 9.5, angle: 35 } : { dmg: 7, base: 360, growth: 7, angle: 40 }, side);
+    const kb = strike(v, a, a.item, anvil ? { dmg: 16, base: 540, growth: 9.5, angle: 35 } : { dmg: 6, base: 270, growth: 5.5, angle: 44 }, side);
     tell(w, ev, a.slot, v, v.x, v.y - BODY_H, kb);
     a.vy = anvil ? -460 : -1070;
     a.stop = 3;
@@ -1317,7 +1317,7 @@ function stepProjectiles(w: World, env: Env, ev: BrEvent[]): void {
       const v = w.fighters.find((f) => f.ground && f.act !== Act.Dead && f.inv === 0 && overlap(bodyRect(f), { x: p.x - 18, y: p.y - 10, w: 36, h: 10 }));
       if (v) {
         v.act = Act.Stun;
-        v.actT = 42;
+        v.actT = 34;
         v.vx = v.face * 520;
         v.vy = -380;
         v.ground = false;
@@ -1380,7 +1380,7 @@ function stepProjectiles(w: World, env: Env, ev: BrEvent[]): void {
       } else {
         const [blow, dirX]: [Blow, number] =
           p.kind === Proj.Fleche
-            ? [{ dmg: 4 + 10 * p.power, base: 150 + 450 * p.power, growth: 7, angle: 20 }, toward]
+            ? [{ dmg: 5 + 14 * p.power, base: 170 + 520 * p.power, growth: 8.5, angle: 20 }, toward]
             : p.kind === Proj.Boulet
               ? [{ dmg: 14, base: 520, growth: 9.5, angle: 24 }, toward]
             : p.kind === Proj.Grappin && owner
@@ -1414,7 +1414,7 @@ function explode(w: World, p: Projectile, ev: BrEvent[]): void {
     const dx = f.x - p.x;
     const dy = f.y - 40 - p.y;
     if (Math.hypot(dx, dy) > 120) continue;
-    const kb = strike(f, owner && owner !== f ? owner : null, Item.Bombe, { dmg: 12, base: 440, growth: 8.5, angle: 55 }, dx >= 0 ? 1 : -1);
+    const kb = strike(f, owner && owner !== f ? owner : null, Item.Bombe, { dmg: 11, base: 380, growth: 7.5, angle: 55 }, dx >= 0 ? 1 : -1);
     tell(w, ev, p.owner, f, p.x, p.y, kb);
   }
 }

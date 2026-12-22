@@ -300,7 +300,7 @@ const PARTS: Record<string, () => Promise<void>> = {
       { name: "hotel", arena: "hotel", seed: 58 },
       { name: "nuages", arena: "nuages", seed: 6 },
       { name: "objets", arena: "usine", seed: 12, ticks: 560, gifts: [Item.Canon, Item.Grappin, Item.Boomerang, Item.Poisson, Item.Bombe, Item.Gant, Item.Pogo, Item.Epee, Item.Arc, Item.Parapluie, Item.Poele, Item.Chapeau] },
-      { name: "evenements", arena: "chantier", seed: 13, ticks: 900, cues: [[10, Hz.Traverse], [230, Hz.Noir], [460, Hz.Ralenti], [680, Hz.Averse]] },
+      { name: "evenements", arena: "chantier", seed: 13, ticks: 660, cues: [[4, Hz.Traverse], [180, Hz.Noir], [360, Hz.Rebond], [510, Hz.Averse]] },
     ];
     const chosen = process.argv.slice(2).filter((x) => x.startsWith("thestick:")).map((x) => x.slice(9));
     const scenes = chosen.length ? all.filter((x) => chosen.includes(x.name)) : all;
@@ -314,7 +314,7 @@ const PARTS: Record<string, () => Promise<void>> = {
       const frames: Buffer[] = [];
       let given = 0;
       for (let t = 0; t < (sc.ticks ?? 300); t += 4) {
-        for (const [at, kind] of sc.cues ?? []) if (Math.abs(t - at) < 2) s.hazard(kind, 4321);
+        for (const [at, kind] of sc.cues ?? []) if (t >= at && t < at + 4) s.hazard(kind, 4321);
         if (sc.gifts && t % 44 === 0) {
           const f = s.world.fighters.find((x) => !x.item && x.act !== Act.Dead);
           const item = sc.gifts[given % sc.gifts.length]!;

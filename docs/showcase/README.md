@@ -16,7 +16,7 @@ des robots.
 | **L'Hôtel** | **Les Nuages** | |
 | ![L'Hôtel](thestick-hotel.gif) | ![Les Nuages](thestick-nuages.gif) | |
 
-| Les objets | Les événements : poutre géante, panne de lumière, ralenti, pluie d'objets |
+| Les objets | Les événements : poutre géante, panne de lumière, sol qui rebondit, pluie d'objets |
 |---|---|
 | ![Les objets](thestick-objets.gif) | ![Les événements](thestick-evenements.gif) |
 

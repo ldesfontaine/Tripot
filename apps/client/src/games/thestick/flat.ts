@@ -162,7 +162,8 @@ const BACKS: Record<string, Paint> = {
   cirque(b, t, cam) {
     // Le chapiteau vu du dedans : de longs pans qui montent vers le mât.
     drift(b, cam, 0.2);
-    for (let k = -7; k < 7; k += 2) quad(b, t.far, 800 + k * 34, TOP, 800 + (k + 1) * 34, TOP, 800 + (k + 1) * 330, 640, 800 + k * 330, 640);
+    // Symétriques, le pan du milieu reste clair : c'est là que tombe la lumière.
+    for (const m of [-1, 1]) for (const k of [0.6, 2.2, 3.8]) quad(b, t.far, 800 + m * k * 40, TOP, 800 + m * (k + 0.8) * 40, TOP, 800 + m * (k + 0.8) * 330, 640, 800 + m * k * 330, 640);
     drift(b, cam, 0.5);
     for (const s of [-1, 1]) {
       // Rideaux tirés.

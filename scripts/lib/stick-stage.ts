@@ -49,7 +49,7 @@ export async function stickStage(browser: Browser, arena: string, names: string[
   await host.act({ t: "room.settings", settings: { arena, lives: 9, ...o.settings } as never });
   const bots = await Promise.all(names.slice(1, o.player ? -1 : undefined).map((n) => BotClient.join(inviteLink(base, invites.create(n).token), n, 0, `${base}/#salon=${host.room!.salon}`)));
   const code = host.room!.code;
-  const page = await (await browser.newContext({ viewport: { width: o.width ?? 1280, height: o.height ?? 720 } })).newPage();
+  const page = await (await browser.newContext({ viewport: { width: o.width ?? 1280, height: o.height ?? 720 }, locale: "fr-FR" })).newPage();
   await page.addInitScript("globalThis.__name ??= (f) => f");
   await page.addInitScript((q) => localStorage.setItem("tripot.qualite", q), o.quality ?? "haute");
   await installClock(page);
