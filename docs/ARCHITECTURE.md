@@ -293,23 +293,33 @@ Règles et choix : [`surprise/CONCEPT.md`](surprise/CONCEPT.md). Code commun : `
 | `bots.ts` | Adversaire quand on joue seul, ronde, et joueur vif pour les mesures. Ils voient par `canSee`, comme tout le monde. |
 | `net.ts` | Codec, hôte et client ; `bench.ts` : banc réseau à temps virtuel. |
 
-**Secret** : la table envoyée à un joueur est construite pour lui. Un adversaire qu'il ne voit pas n'y a ni place, ni classe, ni geste ; un
-voleur déguisé et éclairé y est une ligne d'objet ordinaire, à une place tirée au sort. L'éclair d'un tir ne part que vers qui l'a en vue,
-et la place de la cible portée n'est jamais dite. `net.test.ts` compare les octets reçus.
+**Secret** : la table envoyée à un joueur est construite pour lui, à chaque instantané, sans rien garder du précédent. Un adversaire qu'il ne
+voit pas n'y a ni place, ni classe, ni geste ; un voleur déguisé et éclairé y est une ligne d'objet ordinaire, à une place tirée au sort.
+`net.test.ts` compare les octets reçus.
+
+| Ce qui pourrait trahir | Ce qui part |
+|---|---|
+| Pas, tir, coup, impulsion d'un adversaire caché | Une direction au huitième de tour, une distance par palier, un étage |
+| Charge, coup dans le vide, impact hors de vue | Rien |
+| Faisceau dont le porteur est caché | Il commence à son premier point visible |
+| Éclair d'un tir, place de la cible portée | Seulement en vue directe |
+| Tourner sur soi pour additionner les points de vue | La caméra ne voit que devant elle, et rien ne se cumule |
+
+Reste une limite : deux directions d'un même faisceau, recoupées, situent son porteur.
 
 **Réseau** : gestes à 60 Hz rejoués à crédit après une perte, instantanés à 20 Hz en delta. Mon personnage est prédit, arme et rechargement
 compris. Un tir se juge au tick que montrait l'écran du tireur, 24 ticks en arrière au plus, et ne porte plus sur qui est à l'abri depuis
-14 ticks. Un adversaire est annoncé un peu avant de déboucher, et apparaît en fondu.
+14 ticks. Un adversaire est annoncé avec une avance égale au retard réel du joueur, 0,16 s au plus ; le fondu se fait à l'écran.
 
 | Aller-retour (gigue ± 20 ms, perte 2 %) | Réaction | Correction médiane | Écarts > 30 cm | Tirs droits qui touchent | Coups reçus à l'abri |
 |---|---:|---:|---:|---:|---:|
-| 0 ms | même tick | 0,2 cm | 0 % | 6 sur 6 | 0 sur 15 |
-| 150 ms | même tick | 0,1 cm | 0 % | 9 sur 10 | 0 sur 15 |
-| 300 ms | même tick | 0,1 cm | 0,5 % | 6 sur 9 | 0 sur 11 |
-| 400 ms | même tick | 0 cm | 0,5 % | 6 sur 28 | 2 sur 11 |
+| 0 ms | même tick | 0,2 cm | 0 % | 6 sur 6 | 0 sur 11 |
+| 150 ms | même tick | 0,1 cm | 0 % | 7 sur 8 | 0 sur 12 |
+| 300 ms | même tick | 0 cm | 0 % | 8 sur 11 | 1 sur 13 |
+| 400 ms | même tick | 0 cm | 0,3 % | 3 sur 16 | 1 sur 10 |
 
 Relevé par `scripts/theheist/latence.ts`. Au-delà de 300 ms, viser devient difficile : c'est le prix de la borne qui protège les autres. Un
-joueur reçoit au plus 1,2 ko/s et en envoie 0,9.
+joueur reçoit au plus 1,1 ko/s et en envoie 0,9.
 
 **Lumière** (`light.ts`, puis `apps/client/src/games/theheist/light/`) : on ne voit un adversaire que s'il est éclairé, donc
 l'écran et les règles lisent la même chose. Chaque lampe a sa grille d'octets, tous les 25 cm et sur une douzaine de hauteurs,
@@ -336,10 +346,8 @@ mémoire vidéo ; les cartes d'ombres des torches, 15,7, 8,8 ou 3,9 Mo selon le 
 | Écran contre règles, 16 384 points au hasard | Écart moyen | Décisions différentes |
 |---|---:|---:|
 | Casino | 0,001 | 0,04 % |
-| Rue | 0,006 | 0,65 à 0,74 % |
+| Rue | 0,001 à 0,002 | 0,08 à 0,16 % |
 | Métro | 0,001 | 0,04 à 0,07 % |
-
-Dans la rue, l'excédent vient des barreaux des balustrades : une ombre fine à l'image, que les règles ignorent.
 
 `pnpm exec tsx scripts/theheist/lumiere.ts --ecart` refait cette mesure ; `--cout`, `--options` et `--lisible` les autres.
 

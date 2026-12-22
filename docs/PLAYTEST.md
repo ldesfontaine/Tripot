@@ -136,4 +136,4 @@ Chaque réponse donne le texte de l'interface et le chemin d'une capture. À deu
 `--avec=tom --rtt=300`. Consigne : ne rien expliquer à l'agent, et lui demander à quel moment il a compris chaque règle.
 
 Sans agent : `scripts/theheist/equilibre.ts` (équilibre des camps, robots), `scripts/theheist/photos.ts` (photo d'un moment
-choisi, vrai écran et vrai moteur), `scripts/theheist/gif.ts` (GIF du README).
+choisi, vrai écran et vrai moteur), `scripts/theheist/poids.ts` (triangles par élément du décor), `scripts/theheist/gif.ts` (GIF du README).
