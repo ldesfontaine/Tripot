@@ -6,6 +6,7 @@ import { palette } from "../../theme.js";
 import { sfx } from "../../sound.js";
 import { reportFrame, stopReporting } from "../../perf.js";
 import { clear, dot, h } from "../../ui/dom.js";
+import { modal } from "../../ui/kit.js";
 import { FAST } from "../common/prefs.js";
 import type { GameScreen, GameScreenDeps } from "../registry.js";
 import { ArenaArt } from "./arena-art.js";
@@ -87,6 +88,11 @@ export class TheStickScreen implements GameScreen {
   private readonly timer = h("div", { class: "stick-timer" });
   private readonly help = h("div", { class: "stick-help" });
   private readonly endBox = h("div", { class: "podium wide", attrs: { hidden: true } });
+
+  readonly tools: HTMLElement[] = [
+    h("button", { class: "bar-btn", attrs: { title: "Touche H" }, on: { click: () => (this.help.hidden = !this.help.hidden) } }, "Aide"),
+    h("button", { class: "bar-btn", on: { click: () => this.confirmQuit() } }, "Quitter"),
+  ];
 
   constructor(private readonly deps: GameScreenDeps) {
     this.el = h("section", { class: "stick" }, this.host, this.timer, this.hud, this.help, this.endBox);
@@ -428,11 +434,16 @@ export class TheStickScreen implements GameScreen {
   }
 
   private renderHelp(): void {
-    const row = (k: string, what: string) => h("div", {}, h("dt", {}, k), h("dd", {}, what));
-    this.help.append(
-      h("dl", {}, row("Flèches ou Q D", "bouger"), row("Espace", "sauter, deux fois en l'air"), row("J", "frapper (avec Haut : vers le haut)"), row("K", "ramasser, lancer"), row("Bas", "descendre d'une plateforme"), row("J maintenu", "bander l'arc")),
-      h("p", { class: "muted" }, "Plus ton chiffre monte, plus tu voles loin. H masque cette aide."),
-    );
+    const row = (k: string, what: string) => h("span", {}, h("strong", {}, k), ` ${what}`);
+    this.help.append(row("Flèches ou Q D", "bouger"), row("Espace", "sauter, deux fois en l'air"), row("Bas", "descendre"), row("J", "frapper, avec Haut vers le haut"), row("K", "ramasser, lancer"), row("J maintenu", "bander l'arc"), h("span", {}, "Plus ton chiffre monte, plus tu voles loin."));
+  }
+
+  private confirmQuit(): void {
+    const close = modal(this.el, "", [
+      h("h2", {}, "Quitter le match ?"),
+      h("p", {}, this.view?.ended || this.meSlot < 0 ? "Tu retournes à l'accueil." : "Tu perds tes vies restantes, et les autres continuent sans toi."),
+      h("div", { class: "row end" }, h("button", { class: "btn", on: { click: () => close() } }, "Rester"), h("button", { class: "btn danger", on: { click: () => this.deps.client.act({ t: "room.leave" }) } }, "Quitter")),
+    ]);
   }
 
   private renderEnd(): void {
