@@ -57,14 +57,14 @@ async function heapSnapshot(cdp: CDPSession, file: string): Promise<void> {
 
 const code = await withTripot(
   "soak",
-  async ({ join: enter, hostLink, log, errors, pid }) => {
+  async ({ join: enter, invite, hostLink, log, errors, pid }) => {
     const page = await enter("Ana", hostLink, { viewport: { width: 1440, height: 900 }, query: "debug", before: (p) => installTurbo(p, FACTOR) });
     await page.evaluate(() => {
       localStorage.setItem("tripot.qualite", "haute");
       localStorage.setItem("tripot.anim", "lente");
     });
     const link = await createRoom(page, GAMES[0], "Endurance");
-    const bots = [await BotClient.join(link, "Bob", real ? 900 : 20), await BotClient.join(link, "Cleo", real ? 900 : 20)];
+    const bots = [await BotClient.join(await invite("Bob"), "Bob", real ? 900 : 20, link), await BotClient.join(await invite("Cleo"), "Cleo", real ? 900 : 20, link)];
     const cdp = await page.context().newCDPSession(page);
     await cdp.send("Performance.enable");
     const started = Date.now();

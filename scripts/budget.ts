@@ -42,7 +42,7 @@ async function board(game: "monoflop" | "jour-de-paie", seed: (dir: string) => u
   const code = await withTripot("budget", async ({ browser, base }) => {
     const page = await (await browser.newContext({ viewport: VIEW })).newPage();
     await installBlinds(page);
-    await beJoueur(page, 0, "Ana", { "tripot.qualite": "haute", "tripot.anim": "normale" });
+    await beJoueur(page, base, 0, { "tripot.qualite": "haute", "tripot.anim": "normale" });
     await page.goto(`${base}/`);
     await page.locator(".face canvas").first().waitFor({ timeout: 60_000 });
     await blind(page, true);
@@ -56,10 +56,10 @@ async function board(game: "monoflop" | "jour-de-paie", seed: (dir: string) => u
 
 async function stick(): Promise<Perf> {
   let out!: Perf;
-  const code = await withTripot("budget", async ({ join, hostLink }) => {
+  const code = await withTripot("budget", async ({ join, invite, hostLink }) => {
     const page = await join("Ana", hostLink, { query: "debug", viewport: VIEW, before: installBlinds });
     const link = await createRoom(page, "thestick");
-    const bots = await Promise.all(["Bob", "Cleo", "Dan"].map((n) => BotClient.join(link, n)));
+    const bots = await Promise.all(["Bob", "Cleo", "Dan"].map(async (n) => BotClient.join(await invite(n), n, 0, link)));
     await start(page);
     await page.waitForFunction(() => !!(window as unknown as { __thestick?: { local(): unknown } }).__thestick?.local(), null, { timeout: 30_000 });
     await blind(page, true);

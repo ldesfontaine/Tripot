@@ -13,6 +13,7 @@ import { createTripotServer } from "../../apps/server/src/server.ts";
 import { ARENAS, Act, encodeInputPacket, envAt, type BrHost, type World } from "../../packages/shared/src/index.ts";
 import { robotKeys, type RobotView } from "../../packages/shared/src/games/thestick/robot.ts";
 import { BotClient } from "./bot-client.ts";
+import { PASSWORD } from "./harness.mjs";
 import { freeze, installClock, step } from "./tape.mjs";
 
 export interface StickStage {
@@ -33,7 +34,7 @@ export async function stickStage(browser: Browser, arena: string, names: string[
   const host = await BotClient.join(inviteLink(base, invites.create("scène").token), names[0]!);
   await host.act({ t: "room.create", game: "thestick" });
   await host.act({ t: "room.settings", settings: { arena, lives: 9, ...o.settings } as never });
-  const bots = await Promise.all(names.slice(1).map((n) => BotClient.join(`${base}/#salon=${host.room!.salon}`, n)));
+  const bots = await Promise.all(names.slice(1).map((n) => BotClient.join(inviteLink(base, invites.create(n).token), n, 0, `${base}/#salon=${host.room!.salon}`)));
   const code = host.room!.code;
   const page = await (await browser.newContext({ viewport: { width: o.width ?? 1280, height: o.height ?? 720 } })).newPage();
   await page.addInitScript("globalThis.__name ??= (f) => f");
@@ -41,8 +42,9 @@ export async function stickStage(browser: Browser, arena: string, names: string[
   await host.until(() => host.room!.players.every((p) => p.host || p.ready), 10_000);
   await host.act({ t: "room.start" });
   // La caméra est un observateur : on voit tout le monde de la même façon.
-  await page.goto(inviteLink(base, invites.create("caméra").token).replace("/#", "/?debug#"));
-  await page.fill("input", "Caméra");
+  await page.goto(inviteLink(base, invites.create("caméra", "admin").token).replace("/#", "/?debug#"));
+  await page.fill("#pseudo", "Caméra");
+  await page.fill("#mot-de-passe", PASSWORD);
   await page.keyboard.press("Enter");
   await page.locator("button:has-text(\"C'est parti\")").dispatchEvent("click");
   await page.locator("button:has-text('Administration')").waitFor();

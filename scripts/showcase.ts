@@ -2,7 +2,7 @@
 /*
  * Captures et films du showcase, pris dans Chromium sur la build de production. Les plateaux sont
  * filmés à horloge virtuelle : la cadence du film est celle du jeu, même si le rendu logiciel de
- * cette machine est lent. Usage : pnpm build && pnpm showcase [lobby|monoflop|jour-de-paie|thestick|admin…]
+ * cette machine est lent. Usage : pnpm build && pnpm showcase [porte|lobby|monoflop|jour-de-paie|thestick|admin…]
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -12,7 +12,7 @@ import { BotClient } from "./lib/bot-client.ts";
 import { click, createRoom, launchBrowser, ready, start, withTripot } from "./lib/harness.mjs";
 import { jourDePaieStep, monoflopStep } from "./lib/robots.ts";
 import { stickStage } from "./lib/stick-stage.ts";
-import { SALON, beJoueur, writeScene, type Scene } from "./lib/stage.ts";
+import { beJoueur, joueur, writeScene, type Scene } from "./lib/stage.ts";
 import { blind, freeze, installBlinds, installClock, recorder, skip, step } from "./lib/tape.mjs";
 
 const OUT = "docs/showcase";
@@ -62,7 +62,7 @@ async function openScene(browser: Browser, base: string, viewport = VIEW, speed 
   const page = await (await browser.newContext({ viewport })).newPage();
   await installBlinds(page);
   await installClock(page);
-  await beJoueur(page, 0, "Ana", { "tripot.qualite": "haute", "tripot.anim": speed });
+  await beJoueur(page, base, 0, { "tripot.qualite": "haute", "tripot.anim": speed });
   await page.goto(`${base}/`);
   await page.waitForSelector(".face canvas", { timeout: 60_000 });
   await blind(page, true);
@@ -75,7 +75,7 @@ async function openScene(browser: Browser, base: string, viewport = VIEW, speed 
   return page;
 }
 
-const friends = (base: string) => Promise.all(NAMES.slice(1).map((n, k) => BotClient.join(`${base}/#salon=${SALON}`, n, Infinity, `jeton-de-reprise-de-mise-en-scene-${k + 1}`)));
+const friends = (base: string) => Promise.all(NAMES.slice(1).map((n, k) => BotClient.join(joueur(base, k + 1), n, Infinity)));
 
 async function shootBoard<S>(tag: "monoflop" | "jour-de-paie", scene: Scene<S>, extra: (p: Page, shot: (name: string) => Promise<void>) => Promise<void>): Promise<void> {
   // Deux passages en parallèle : les photos en grand, le film en plus petit.
@@ -121,6 +121,37 @@ async function shootBoard<S>(tag: "monoflop" | "jour-de-paie", scene: Scene<S>, 
 }
 
 const PARTS: Record<string, () => Promise<void>> = {
+  /** La porte (connexion, invitation), « mon compte » et l'administration des comptes. */
+  async porte() {
+    const code = await withTripot("porte", async ({ browser, join, invite, hostLink, base, log }) => {
+      const a = await join("Lucas", hostLink, { viewport: VIEW });
+      for (const n of ["Bob", "Cleo"]) await join(n, base, { query: "fast" });
+      const door = await (await browser.newContext({ viewport: VIEW })).newPage();
+      const shot = async (page: Page, name: string) => {
+        await page.waitForFunction(() => [...document.images].every((i) => i.complete));
+        await page.waitForTimeout(1200);
+        await page.screenshot({ path: `${OUT}/${name}.png` });
+        log(name);
+      };
+      await door.goto(`${base}/`);
+      await door.fill("#pseudo", "Bob");
+      await shot(door, "porte");
+      await door.goto(await invite("Dan"));
+      await door.locator("text=On t'attendait").waitFor();
+      await door.fill("#mot-de-passe", "un mot de passe");
+      await shot(door, "porte-invitation");
+      await click(a, ".bar-btn:has-text('Lucas')");
+      await shot(a, "compte");
+      await click(a, ".account header button");
+      await click(a, ".bar-btn:has-text('Administration')");
+      await a.fill(".admin form input", "Eve");
+      await a.keyboard.press("Enter");
+      await a.locator(".admin-link input").waitFor();
+      await shot(a, "comptes-admin");
+    });
+    if (code) throw new Error("échec : porte");
+  },
+
   async lobby() {
     const code = await withTripot("lobby", async ({ join, hostLink, log }) => {
       const a = await join("Ana", hostLink, { viewport: VIEW });

@@ -106,7 +106,7 @@ const run = (w: number, h: number) => ([tag, [seed, check]]: [string, (typeof CA
     page.on("pageerror", (e) => errors.push(e.message));
     await page.addInitScript("globalThis.__name ??= (f) => f");
     await installBlinds(page);
-    await beJoueur(page, 0, ME);
+    await beJoueur(page, base, 0);
     await page.goto(`${base}/?fast`);
     await page.locator(".pause-veil button").first().waitFor();
     await page.locator(".pause-veil button").first().click();

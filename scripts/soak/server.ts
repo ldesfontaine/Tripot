@@ -33,12 +33,19 @@ try {
   }
   if (!link) throw new Error("le conteneur n'a pas démarré");
 
+  // L'hôte crée son compte avec le lien affiché, puis invite les autres depuis l'administration.
+  const boss = await BotClient.join(link, "Patronne", Infinity);
+  const doors: string[] = [];
+  for (let k = 0; k < 12; k++) doors.push(await boss.invite(`Robot ${k}`));
+  boss.close();
+
   const table = async (k: number, games: GameId[]) => {
-    const host = await BotClient.join(link, `Hote ${k}`, THINK);
+    const [first, ...rest] = doors.slice((k - 1) * 3, k * 3) as [string, string, string];
+    const host = await BotClient.join(first, `Hote ${k}`, THINK);
     await host.act({ t: "room.create", game: games[0]! });
     await host.until(() => host.room !== null);
     const salon = `http://127.0.0.1:${PORT}/#salon=${host.room!.salon}`;
-    const guests = [await BotClient.join(salon, `Bob ${k}`, THINK), await BotClient.join(salon, `Cleo ${k}`, THINK)];
+    const guests = [await BotClient.join(rest[0]!, `Bob ${k}`, THINK, salon), await BotClient.join(rest[1]!, `Cleo ${k}`, THINK, salon)];
     const all = [host, ...guests];
     for (let g = 0; !stop; g++) {
       const game = games[g % games.length]!;

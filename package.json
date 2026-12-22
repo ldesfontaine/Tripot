@@ -23,6 +23,7 @@
     "netcode:stick": "tsx scripts/netcode-thestick.ts",
     "balance:stick": "tsx scripts/balance-thestick.ts",
     "balance:jdp": "tsx scripts/balance-jour-de-paie.ts",
+    "e2e:comptes": "node scripts/e2e-comptes.mjs",
     "e2e:relance": "tsx scripts/e2e-relance.ts",
     "e2e:interface": "tsx scripts/e2e-interface.ts",
     "e2e:jdp": "node scripts/e2e-jour-de-paie.mjs",

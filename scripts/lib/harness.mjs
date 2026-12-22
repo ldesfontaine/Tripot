@@ -1,16 +1,20 @@
 /*
  * Banc commun des parcours headless et du showcase : serveur de production jetable (port libre,
- * données temporaires), Chromium de Playwright, joueurs qui passent par la vraie interface.
+ * données temporaires), Chromium de Playwright, joueurs qui passent par la vraie interface, porte
+ * d'entrée comprise : chacun reçoit une invitation et crée son compte.
  * Prérequis : pnpm build. CHROMIUM_PATH pour forcer un navigateur.
  */
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { promisify } from "node:util";
 import { chromium } from "playwright-core";
 
 export const OUT = "e2e-out";
+/** Mot de passe des comptes d'essai, créés dans un dossier de données jetable. */
+export const PASSWORD = "trois petits cagous";
 
 function findChromium() {
   if (process.env.CHROMIUM_PATH) return process.env.CHROMIUM_PATH;
@@ -41,8 +45,9 @@ const freePort = () =>
  * @typedef {object} Bench Ce que reçoit un parcours.
  * @property {(...a: unknown[]) => void} log
  * @property {string} base
- * @property {string} hostLink Lien d'hôte affiché par le serveur.
- * @property {(name: string, link: string, o?: { query?: string, viewport?: { width: number, height: number }, before?: (p: import("playwright-core").Page) => Promise<unknown> }) => Promise<import("playwright-core").Page>} join
+ * @property {string} hostLink Lien d'hôte affiché par le serveur (usage unique : le premier join s'en sert).
+ * @property {(name: string, o?: { admin?: boolean }) => Promise<string>} invite Nouvelle invitation, par la commande en console.
+ * @property {(name: string, link: string, o?: { admin?: boolean, query?: string, viewport?: { width: number, height: number }, before?: (p: import("playwright-core").Page) => Promise<unknown> }) => Promise<import("playwright-core").Page>} join
  * @property {import("playwright-core").Browser} browser
  * @property {string[]} errors
  * @property {(ms: number) => Promise<void>} restartServer
@@ -109,16 +114,31 @@ export async function withTripot(tag, run, { root = ".", env = {}, launch = {}, 
     });
     browser = await launchBrowser(launch);
 
-    /** Ouvre un navigateur neuf par un lien d'invitation et choisit un pseudo. */
+    const invite = async (name, { admin = false } = {}) => {
+      const args = ["apps/server/dist/invite-cli.js", "create", name, ...(admin ? ["--admin"] : [])];
+      const { stdout } = await promisify(execFile)(process.execPath, args, { cwd: resolve(root), env: { ...process.env, TRIPOT_DATA_DIR: dataDir, TRIPOT_PUBLIC_URL: base } });
+      return /(http:\/\/\S+#invite=[\w-]+)/.exec(stdout)[1];
+    };
+    let hostCame = false;
+
+    /**
+     * Ouvre un navigateur neuf et y crée un compte. `link` : lien d'hôte (le premier s'en sert, les suivants
+     * reçoivent une invitation avec administration) ou lien d'une salle (on y entre dès le compte créé).
+     */
     const join_ = async (name, link, { query = "", viewport = { width: 1280, height: 800 }, before } = {}) => {
+      const own = link === hostLink && !hostCame;
+      if (own) hostCame = true;
+      const door = own ? hostLink : await invite(name, { admin: link === hostLink });
+      const table = /#(salon=[\w-]+)/.exec(link)?.[1];
       const page = await (await browser.newContext({ viewport })).newPage();
       page.on("pageerror", (e) => errors.push(`[${name}] ${e.message}`));
       page.on("console", (m) => m.type() === "error" && errors.push(`[${name}] ${m.text()}`));
       // tsx nomme les fonctions qu'on envoie dans la page avec cette aide : elle doit y exister.
       await page.addInitScript("globalThis.__name ??= (f) => f");
       await before?.(page);
-      await page.goto(link.replace(`${base}/`, `${base}/${query ? `?${query}` : ""}`));
-      await page.fill("input", name);
+      await page.goto(door.replace(`${base}/`, `${base}/${query ? `?${query}` : ""}`) + (table ? `&${table}` : ""));
+      await page.fill("#pseudo", name);
+      await page.fill("#mot-de-passe", PASSWORD);
       await page.keyboard.press("Enter");
       await page.locator("button:has-text(\"C'est parti\")").dispatchEvent("click");
       return page;
@@ -132,9 +152,9 @@ export async function withTripot(tag, run, { root = ".", env = {}, launch = {}, 
       boot();
       // Pendant la coupure, le navigateur signale ses tentatives de connexion : c'est attendu.
       await new Promise((r) => setTimeout(r, 3000));
-      errors.splice(known, errors.length, ...errors.slice(known).filter((e) => !/WebSocket connection/.test(e)));
+      errors.splice(known, errors.length, ...errors.slice(known).filter((e) => !/WebSocket connection|ERR_CONNECTION_REFUSED/.test(e)));
     };
-    await Promise.race([run({ log, base, hostLink, join: join_, browser, errors, restartServer, pid: () => server.pid }), crashed]);
+    await Promise.race([run({ log, base, hostLink, invite, join: join_, browser, errors, restartServer, pid: () => server.pid }), crashed]);
     if (errors.length) failed?.(new Error(`erreur dans la page : ${errors[0]}`));
     code = errors.length ? 1 : 0;
   } catch (e) {

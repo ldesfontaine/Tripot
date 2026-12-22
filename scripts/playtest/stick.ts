@@ -4,7 +4,7 @@
  * Un agent ne peut pas jouer à 60 Hz tour par tour : on lance donc des bots (comportements
  * simples et lisibles) et l'agent maître du jeu observe le match et son journal.
  *
- *   pnpm playtest:stick bot <nom> --invite <lien|jeton> [--style agressif|prudent|aleatoire] [--url …]
+ *   pnpm playtest:stick bot <nom> --invite <invitation> [--salon <lien>] [--style agressif|prudent|aleatoire] [--url …]
  *       [--creer --demarrer <n> --mode ffa|duel|teams --vies <n> --duree <s> --arene hasard|toits|usine|volcan|roue|cave|cirque]
  *       (--creer : le bot crée le salon, affiche son lien et lance le match dès <n> joueurs prêts)
  *   pnpm playtest:stick observe <nom> --invite <invitation admin> --watch <CODE> [--url …]
@@ -12,7 +12,9 @@
  * Le bot ne voit que ce qu'un joueur voit (snapshots publics) et n'envoie que des inputs
  * clavier (gauche, droite, saut, bas, frapper, haut, utiliser) : aucune triche possible.
  */
+import { randomUUID } from "node:crypto";
 import { WebSocket } from "ws";
+import { identify } from "./identity.ts";
 import {
   BrClient,
   HAZARDS,
@@ -39,12 +41,6 @@ function parseArgs(argv: string[]): { pos: string[]; opt: Record<string, string>
   return { pos, opt };
 }
 
-const tokenOf = (s: string | undefined, key: string) => {
-  if (!s) return undefined;
-  const m = new RegExp(`${key}=([A-Za-z0-9_-]+)`).exec(s);
-  return m ? m[1] : /^[A-Za-z0-9_-]{16,128}$/.test(s) ? s : undefined;
-};
-
 const stamp = () => new Date().toISOString().slice(11, 19);
 
 async function main(): Promise<void> {
@@ -52,15 +48,14 @@ async function main(): Promise<void> {
   const { opt } = parseArgs(rest);
   if ((mode !== "bot" && mode !== "observe") || !name) {
     console.log(`Usage :
-  pnpm playtest:stick bot <nom> --invite <lien> [--style agressif|prudent|aleatoire] [--url http://127.0.0.1:8787]
+  pnpm playtest:stick bot <nom> --invite <invitation> [--salon <lien>] [--style agressif|prudent|aleatoire] [--url http://127.0.0.1:8787]
   pnpm playtest:stick observe <nom> --invite <invitation admin> --watch <CODE> [--url …]`);
     return;
   }
   const url = new URL(opt.url ?? "http://127.0.0.1:8787");
-  const invite = tokenOf(opt.invite, "invite");
-  const salon = tokenOf(opt.invite, "salon") ?? tokenOf(opt.salon, "salon");
+  const { who, salon } = await identify(name, url.href, opt);
   const style = (opt.style as Style) ?? "agressif";
-  const ws = new WebSocket(`${url.protocol === "https:" ? "wss" : "ws"}://${url.host}/ws`, { headers: { Origin: url.origin } });
+  const ws = new WebSocket(who.wsUrl, { headers: who.headers });
   let id = 1;
   const act = (a: object) => ws.send(JSON.stringify({ ...a, id: id++ }));
   let me: string | null = null;
@@ -73,7 +68,7 @@ async function main(): Promise<void> {
   const log = (s: string) => console.log(`${stamp()} ${s}`);
   const pname = (slot: number) => view?.players.find((p) => p.slot === slot)?.name ?? `#${slot}`;
 
-  ws.on("open", () => ws.send(JSON.stringify({ t: "hello", v: PROTOCOL_VERSION, ...(invite ? { invite } : {}), ...(salon ? { salon } : {}), name: opt.pseudo ?? name })));
+  ws.on("open", () => ws.send(JSON.stringify({ t: "hello", v: PROTOCOL_VERSION, client: `robot-${randomUUID()}`, ...(salon ? { salon } : {}) })));
   ws.on("close", (c) => {
     log(`[système] connexion fermée (${c})`);
     process.exit(0);
