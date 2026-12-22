@@ -1,4 +1,4 @@
-import { PROPS, VALUE, kindsOf, type MapId } from "./props.js";
+import { PROPS, kindsOf, type MapId } from "./props.js";
 import { Rng } from "./rng.js";
 import { Nav, Space, pushFromThing, thingGap, type Solid, type Thing } from "./space.js";
 
@@ -16,6 +16,17 @@ export interface Spot {
   dir: number;
 }
 
+export interface Exit extends Spot {
+  r: number;
+  /** Dit où elle est : « au parking ». */
+  name: string;
+}
+export type P2 = readonly [x: number, y: number];
+/** Ce qui change entre la petite et la grande zone. */
+interface Plan extends Pick<MapDef, "thieves" | "guards" | "target" | "exits" | "patrols"> {
+  shut?: (b: Builder) => void;
+}
+
 export interface Lamp {
   x: number;
   y: number;
@@ -27,6 +38,9 @@ export interface Lamp {
   /** Du réseau : s'éteint pendant la coupure. */
   mains: boolean;
 }
+
+/** Une map sans son plan de jeu. */
+type Base = Omit<MapDef, keyof Plan | "breaker" | "small">;
 
 export interface Sign {
   x: number;
@@ -46,11 +60,18 @@ export interface MapDef {
   w: number;
   d: number;
   solids: Solid[];
+  /** Petite zone, à deux ou trois joueurs : mêmes murs, des accès fermés, cible et sorties plus proches. */
+  small: boolean;
   thieves: Spot[];
   guards: Spot[];
-  loots: Spot[];
-  /** Les issues par où sort le butin. La première est le fourgon, seule issue du Casse. */
-  exits: (Spot & { r: number })[];
+  /** La cible à voler, dans sa vitrine. */
+  target: Spot;
+  /** Tableau électrique : un voleur coupe la lumière, un vigile la rétablit. */
+  breaker: Spot;
+  /** Rondes des gardes robots, par points de passage. */
+  patrols: P2[][];
+  /** Les deux sorties. Une seule s'ouvre, tirée au sort quand la cible est volée. */
+  exits: readonly [Exit, Exit];
   lamps: Lamp[];
   signs: Sign[];
   event: EventId;
@@ -110,8 +131,7 @@ const lamp = (x: number, y: number, z: number, r: number, color: number, power =
 /** Lampadaires de la rue. */
 export const POSTS = [[13.4, 6.4], [21, 10.6], [27.4, 6], [34.6, 6.4]] as const;
 
-function rue(): MapDef {
-  const b = new Builder();
+function rue(b: Builder): Base {
   const w = 48;
   const d = 34;
   b.box("facade", 0, 0, 14, 4, 0, 6.5).box("facade", 34, 0, w, 4, 0, 6.5).box("facade", 14, 0, 34, 1.8, 0, 6.5).box("facade", 14, 1.8, 34, 4, 3.3, 6.5);
@@ -165,13 +185,6 @@ function rue(): MapDef {
   ];
   return {
     id: "rue", name: "La rue", w, d, solids: b.solids, event: "averse", ceiling: Infinity,
-    thieves: [{ x: 6, y: 25.4, z: 0, dir: E }, { x: 12, y: 32.8, z: 0, dir: S }, { x: 25.5, y: 31, z: 0, dir: S }, { x: 40, y: 25.4, z: 0, dir: W }, { x: 46, y: 28.6, z: 0, dir: S }, { x: 24.2, y: 20, z: 0, dir: S }],
-    guards: [{ x: 3, y: 6, z: 0, dir: E }, { x: 45.5, y: 6, z: 0, dir: W }, { x: 3, y: 9, z: 0, dir: E }, { x: 45.5, y: 9, z: 0, dir: W }],
-    loots: [
-      { x: 6.6, y: 20.6, z: 0, dir: S }, { x: 19.6, y: 15, z: 0, dir: N }, { x: 28.6, y: 15, z: 0, dir: N }, { x: 41.6, y: 20.6, z: 0, dir: S },
-      { x: 24, y: 2.6, z: 0, dir: N }, { x: 32, y: 16.4, z: 3.4, dir: W }, { x: 20.4, y: 32.6, z: 0, dir: S }, { x: 40, y: 32.6, z: 0, dir: S }, { x: 13.2, y: 14.6, z: 0, dir: N },
-    ],
-    exits: [{ x: 44.8, y: 29.2, z: 0, dir: S, r: 1.8 }, { x: 3, y: 28.9, z: 0, dir: S, r: 1.4 }, { x: 31.4, y: 2.8, z: 0, dir: N, r: 1.4 }],
     lamps,
     signs: [
       { x: 7.5, y: 12.95, z: 3.75, dir: S, w: 4.4, text: "BIJOUX" }, { x: 18.75, y: 12.95, z: 3.75, dir: S, w: 4, text: "DISQUES" },
@@ -183,8 +196,7 @@ function rue(): MapDef {
   };
 }
 
-function casino(): MapDef {
-  const b = new Builder();
+function casino(b: Builder): Base {
   const w = 46;
   const d = 40;
   const H = 3.4;
@@ -229,13 +241,6 @@ function casino(): MapDef {
   ];
   return {
     id: "casino", name: "Le casino", w, d, solids: b.solids, event: "jackpot", ceiling: 7.2,
-    thieves: [{ x: 4, y: 37.6, z: 0, dir: S }, { x: 13, y: 37.6, z: 0, dir: S }, { x: 32, y: 38, z: 0, dir: S }, { x: 42, y: 32.6, z: 0, dir: S }, { x: 3, y: 29.5, z: 0, dir: E }, { x: 43, y: 29.5, z: 0, dir: W }],
-    guards: [{ x: 21, y: 6.4, z: 0, dir: N }, { x: 25, y: 6.4, z: 0, dir: N }, { x: 10, y: 4, z: 0, dir: N }, { x: 36, y: 4, z: 0, dir: N }],
-    loots: [
-      { x: 20.4, y: 38, z: 0, dir: S }, { x: 25.6, y: 38, z: 0, dir: S }, { x: 1.4, y: 18.4, z: 0, dir: E }, { x: 44.6, y: 22, z: 0, dir: W }, { x: 23, y: 15.2, z: 0, dir: S },
-      { x: 1.4, y: 16, z: 3.6, dir: E }, { x: 44.6, y: 19.4, z: 3.6, dir: W }, { x: 23, y: 1.4, z: 3.6, dir: N }, { x: 16, y: 1.3, z: 0, dir: N },
-    ],
-    exits: [{ x: 43, y: 37, z: 0, dir: S, r: 1.8 }, { x: 2.6, y: 37.4, z: 0, dir: E, r: 1.4 }, { x: 9.4, y: 1.9, z: 0, dir: N, r: 1.4 }],
     lamps,
     signs: [
       { x: 23, y: 7.82, z: 3.05, dir: S, w: 4, text: "CASINO" }, { x: 12.17, y: 18, z: 2.7, dir: E, w: 4, text: "MACHINES" }, { x: 33.83, y: 18.2, z: 2.7, dir: W, w: 2.6, text: "BAR" },
@@ -251,8 +256,7 @@ export const GATES = [9.9, 41.9] as const;
 /** La fosse, et l'emprise de la rame à quai. */
 export const TRACK = { y0: 14, y1: 17, x0: 3, x1: 53 } as const;
 
-function metro(): MapDef {
-  const b = new Builder();
+function metro(b: Builder): Base {
   const w = 56;
   const d = 33;
   const P = PLATFORM;
@@ -292,13 +296,6 @@ function metro(): MapDef {
   ];
   return {
     id: "metro", name: "Le métro", w, d, solids: b.solids, event: "rame", ceiling: T,
-    thieves: [{ x: 4, y: 30.6, z: P, dir: E }, { x: 17, y: 31, z: P, dir: S }, { x: 38, y: 31, z: P, dir: S }, { x: 53, y: 27, z: P, dir: W }, { x: 28, y: 26.8, z: P, dir: E }, { x: 54.4, y: 8, z: P, dir: W }],
-    guards: [{ x: 24, y: 4.4, z: P, dir: N }, { x: 30.6, y: 4.4, z: P, dir: N }, { x: 5, y: 3.4, z: P, dir: E }, { x: 51, y: 3.4, z: P, dir: W }],
-    loots: [
-      { x: 28, y: 1.4, z: P, dir: N }, { x: 3, y: 12, z: P, dir: E }, { x: 51.6, y: 12.6, z: P, dir: S }, { x: 12, y: 24.2, z: P, dir: S }, { x: 41.6, y: 24.2, z: P, dir: S },
-      { x: 18, y: 32, z: P, dir: S }, { x: 38.6, y: 29.6, z: P, dir: N }, { x: 28, y: 18.6, z: Z, dir: S }, { x: 28.6, y: 7.4, z: P, dir: N },
-    ],
-    exits: [{ x: 53, y: 31, z: P, dir: W, r: 1.8 }, { x: 2.8, y: 31, z: P, dir: E, r: 1.4 }, { x: 53.2, y: 3, z: P, dir: W, r: 1.4 }],
     lamps,
     signs: [
       { x: 28, y: 6.33, z: 4.1, dir: N, w: 5, text: "TERMINUS" }, { x: 11.5, y: 5.98, z: 4.25, dir: S, w: 4, text: "QUAI A" }, { x: 43.5, y: 5.98, z: 4.25, dir: S, w: 4, text: "QUAI B" },
@@ -328,24 +325,95 @@ export function train(): Solid[] {
   return b.solids;
 }
 
-const made = new Map<MapId, { def: MapDef; nav: Nav | null }>();
+const made = new Map<string, { def: MapDef; nav: Nav | null }>();
+const keyOf = (id: MapId, small: boolean): string => `${id}${small ? ":p" : ""}`;
 export const MAP_IDS: readonly MapId[] = ["rue", "casino", "metro"];
-export function mapDef(id: MapId): MapDef {
-  const def = id === "rue" ? rue() : id === "casino" ? casino() : metro();
-  // Vitrines et comptoirs-caisses : 1,20 × 0,60 m, la largeur en travers de leur direction.
-  for (const l of def.loots) {
-    const along = Math.abs(Math.cos(l.dir)) > 0.5;
-    def.solids.push({ x: l.x, y: l.y, hw: along ? 0.3 : 0.6, hd: along ? 0.6 : 0.3, z0: l.z, z1: l.z + 1.1, look: "vitrine" });
-  }
-  return def;
+const at = (x: number, y: number, dir: number, z = 0): Spot => ({ x, y, z, dir });
+const way = (x: number, y: number, dir: number, name: string, r = 1.4, z = 0): Exit => ({ x, y, z, dir, r, name });
+
+/** Cible, sorties, départs et rondes de chaque lieu, en petite et en grande zone. */
+const PLANS: Record<MapId, { petite: Plan; grande: Plan; breaker: Spot }> = {
+  rue: {
+    breaker: at(9.6, 23.02, N),
+    petite: {
+      target: at(7.4, 20.8, S),
+      exits: [way(20.6, 31.8, S, "dans la cour"), way(24.2, 3, N, "sous la galerie")],
+      thieves: [at(21.4, 29.4, S), at(24.4, 10.6, W), at(22.4, 25.4, W), at(16.4, 3, N)],
+      guards: [at(7.6, 15.2, N), at(3, 9, E), at(5, 25.4, E)],
+      patrols: [[[3.4, 12.2], [22, 12.2], [13.2, 12.4], [13.2, 25.6], [22, 25.6], [3.4, 25.6], [13.2, 25.4]]],
+      // Un chantier barre la rue, la ruelle et la cour à l'est.
+      shut: (b) => b.box("grille", 25.95, 1.8, 26.05, 13, 0, 2.6, { clear: true }).box("grille", 25.95, 23, 26.05, 27.5, 0, 2.6, { clear: true }).box("rideau", 23.1, 29.6, 23.3, 31.6, 0, 2.6),
+    },
+    grande: {
+      target: at(7.4, 20.8, S),
+      exits: [way(44.8, 29, S, "au fourgon", 1.8), way(31.4, 2.8, N, "sous la galerie")],
+      thieves: [at(40, 25.4, W), at(46, 26.6, W), at(44.6, 9, W), at(32.4, 29.4, W)],
+      guards: [at(7.6, 15.2, N), at(3, 9, E), at(5, 25.4, E)],
+      patrols: [[[13.2, 12.2], [35, 12.2], [34.9, 25.6], [13.2, 25.6]], [[9, 28.8], [21, 30.6], [26, 30.4], [40.6, 28.8]]],
+    },
+  },
+  casino: {
+    breaker: at(34.17, 26.6, E),
+    petite: {
+      target: at(23, 15.2, S),
+      exits: [way(1.9, 26.4, E, "côté machines"), way(44, 26.2, W, "côté bar")],
+      thieves: [at(3, 9.6, E), at(10.6, 9.4, S), at(43.4, 10, W), at(36, 9.6, W)],
+      guards: [at(20, 22, S), at(26, 22, S), at(23, 10, N)],
+      patrols: [[[13.6, 12.6], [13.6, 22.6], [23, 26.4], [32.4, 23], [32.6, 13.4], [23, 9.6]]],
+      shut: (b) => {
+        for (const [x0, x1] of [[4, 6.5], [20, 26], [39.5, 42]] as const) b.box("rideau", x0, 7.9, x1, 8.1, 0, 2.8);
+        for (const [x0, x1] of [[5, 6.6], [13, 14.6], [31.4, 33], [40, 41.6]] as const) b.box("rideau", x0, 27.9, x1, 28.1, 0, 2.4);
+      },
+    },
+    grande: {
+      target: at(23, 38.6, S),
+      exits: [way(9.4, 1.9, N, "à l'entrée ouest"), way(36.8, 1.9, N, "à l'entrée est")],
+      thieves: [at(10.4, 5, N), at(36, 5, N), at(5, 4.6, E), at(41, 4.6, W)],
+      guards: [at(23, 33.2, S), at(12, 33, E), at(34, 32.6, W)],
+      patrols: [[[3, 29.6], [23, 29.6], [43, 29.6], [23, 29.4]], [[13.6, 12.6], [13.6, 22.6], [23, 26.4], [32.4, 23], [32.6, 13.4], [23, 9.6]]],
+    },
+  },
+  metro: {
+    breaker: at(20, 24.98, S, PLATFORM),
+    petite: {
+      target: at(28, 1.9, N, PLATFORM),
+      exits: [way(3, 9, E, "au bout du quai, côté ouest", 1.4, PLATFORM), way(53.2, 8, W, "au bout du quai, côté est", 1.4, PLATFORM)],
+      thieves: [at(24, 23, W, PLATFORM), at(33, 23.6, E, PLATFORM), at(12.6, 19, E, PLATFORM), at(44, 19, W, PLATFORM)],
+      guards: [at(24, 4.4, N, PLATFORM), at(32.4, 4.6, N, PLATFORM), at(28, 8.4, N, PLATFORM)],
+      patrols: [[[8, 8.2], [28, 8], [48, 8.2], [28, 12.6]]],
+      // Le couloir de service est fermé.
+      shut: (b) => {
+        for (const [x0, x1] of [[4.4, 6.4], [21.6, 23.4], [46.6, 48.6]] as const) b.box("rideau", x0, 25.05, x1, 25.25, PLATFORM, 4.6);
+      },
+    },
+    grande: {
+      target: at(37, 31.9, S, PLATFORM),
+      exits: [way(3, 9, E, "au bout du quai, côté ouest", 1.4, PLATFORM), way(53.2, 8, W, "au bout du quai, côté est", 1.4, PLATFORM)],
+      thieves: [at(24, 4.4, N, PLATFORM), at(30.6, 4.4, N, PLATFORM), at(11.5, 3, N, PLATFORM), at(44, 3, N, PLATFORM)],
+      guards: [at(38, 26.8, W, PLATFORM), at(22, 26.8, E, PLATFORM), at(33, 30, E, PLATFORM)],
+      patrols: [[[4, 26.8], [28, 26.8], [53, 26.8], [28, 26.6]], [[5, 12], [27.6, 13], [50, 12], [27.6, 12.8]]],
+    },
+  },
+};
+
+export function mapDef(id: MapId, small = false): MapDef {
+  const b = new Builder();
+  const base = id === "rue" ? rue(b) : id === "casino" ? casino(b) : metro(b);
+  const { shut, ...plan } = PLANS[id][small ? "petite" : "grande"];
+  shut?.(b);
+  // La vitrine de la cible : 1,20 × 0,60 m, la largeur en travers de sa direction.
+  const l = plan.target;
+  const along = Math.abs(Math.cos(l.dir)) > 0.5;
+  b.solids.push({ x: l.x, y: l.y, hw: along ? 0.3 : 0.6, hd: along ? 0.6 : 0.3, z0: l.z, z1: l.z + 1.1, look: "vitrine" });
+  return { ...base, ...plan, breaker: PLANS[id].breaker, small };
 }
 /** Où se tenir pour vider une vitrine. */
 export const before = (l: Spot): Spot => ({ ...l, x: l.x + Math.cos(l.dir) * 0.85, y: l.y + Math.sin(l.dir) * 0.85 });
 
 /** La map et ses chemins, calculés une fois par processus. L'espace est propre à chaque partie (la rame y entre). */
-export function loadMap(id: MapId): { def: MapDef; space: Space; readonly nav: Nav } {
-  let m = made.get(id);
-  if (!m) made.set(id, (m = { def: mapDef(id), nav: null }));
+export function loadMap(id: MapId, small = false): { def: MapDef; space: Space; readonly nav: Nav } {
+  let m = made.get(keyOf(id, small));
+  if (!m) made.set(keyOf(id, small), (m = { def: mapDef(id, small), nav: null }));
   const own = m;
   const { def } = own;
   return {
@@ -372,31 +440,31 @@ interface Stage {
   reach: Uint8Array;
   spots: number[];
 }
-const stages = new Map<MapId, Stage>();
+const stages = new Map<string, Stage>();
 /** Ce que le mobilier doit savoir d'une map, calculé une fois. */
-function stage(id: MapId): Stage {
-  let s = stages.get(id);
+function stage(id: MapId, small: boolean): Stage {
+  let s = stages.get(keyOf(id, small));
   if (!s) {
-    const { def, space, nav } = loadMap(id);
+    const { def, space, nav } = loadMap(id, small);
     const from = def.guards[0]!;
     const pits = (z: number, y: number): boolean => id === "metro" && z < 0.9 && y > TRACK.y0 - 0.5 && y < TRACK.y1 + 0.5;
     const spots = nav.open.filter((i) => {
       const n = nav.nodes[i]!;
       return !pits(n.z, n.y) && !(id === "metro" && n.y > 9.8 && n.y < 21.2 && n.z > 4) && !laned(def, n.x, n.y);
     });
-    stages.set(id, (s = { def, space, nav, reach: nav.reach(nav.at(from.x, from.y, from.z)), spots }));
+    stages.set(keyOf(id, small), (s = { def, space, nav, reach: nav.reach(nav.at(from.x, from.y, from.z)), spots }));
   }
   return s;
 }
 /** Prépare les trois maps d'avance : la première partie ne doit pas faire attendre les autres. */
-export const warmMaps = (): void => MAP_IDS.forEach(stage);
+export const warmMaps = (): void => MAP_IDS.forEach((id) => (stage(id, false), stage(id, true)));
 
 /**
  * Meuble la map : des objets par petits groupes semblables, surtout contre les murs, jamais dans un passage.
  * Une même graine donne le même décor ; seul le serveur la connaît.
  */
-export function dress(id: MapId, rng: Rng, count = DECOR): Thing[] {
-  const { def, space, nav, reach, spots } = stage(id);
+export function dress(id: MapId, small: boolean, rng: Rng, count = DECOR): Thing[] {
+  const { def, space, nav, reach, spots } = stage(id, small);
   const kinds = kindsOf(id);
   const own = kinds.filter((k) => PROPS[k]!.maps.length > 0);
   const out: Thing[] = [];
@@ -419,7 +487,7 @@ export function dress(id: MapId, rng: Rng, count = DECOR): Thing[] {
     if (!ok) return false;
     if (out.some((o) => Math.abs(o.z - t.z) < 2 && Math.hypot(o.x - t.x, o.y - t.y) < r + 1.4 && (thingGap(o, t.x, t.y) < slim + 0.18 || thingGap(t, o.x, o.y) < Math.min(PROPS[o.k]!.hw, PROPS[o.k]!.hd) + 0.18))) return false;
     for (const s of [...def.thieves, ...def.guards]) if (Math.hypot(s.x - t.x, s.y - t.y) < r + 0.9 && Math.abs(s.z - t.z) < 1) return false;
-    for (const s of def.loots) if (Math.hypot(s.x - t.x, s.y - t.y) < r + 1.5 && Math.abs(s.z - t.z) < 1) return false;
+    for (const s of [def.target, def.breaker]) if (Math.hypot(s.x - t.x, s.y - t.y) < r + 1.5 && Math.abs(s.z - t.z) < 1) return false;
     return def.exits.every((e) => Math.hypot(e.x - t.x, e.y - t.y) > e.r + r || Math.abs(e.z - t.z) > 1);
   };
   const used = new Map<number, number>();
@@ -453,5 +521,4 @@ export function dress(id: MapId, rng: Rng, count = DECOR): Thing[] {
   }
   return out;
 }
-export const worth = (k: number): number => VALUE[PROPS[k]!.size]!;
 export { pushFromThing };
