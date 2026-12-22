@@ -16,7 +16,7 @@
 .bern-score .now { display: flex; align-items: baseline; gap: var(--s2); font-family: var(--font-display); font-weight: 700; font-size: var(--t-m); white-space: nowrap; }
 .bern-score strong { display: block; font-family: var(--font-display); font-weight: 800; font-size: var(--t-xxl); line-height: 0.95; font-variant-numeric: tabular-nums; transition: transform 0.35s var(--ease); transform-origin: left center; }
 .bern-score strong.bump { transform: scale(1.22); color: #ffd23e; }
-.bern-score p { font-size: var(--t-s); }
+.bern-score p { font-size: var(--t-s); white-space: nowrap; }
 .bern-score .grow { margin-top: var(--s2); height: 7px; border-radius: 4px; background: rgb(255 246 230 / 0.2); overflow: hidden; }
 .bern-score .grow i { display: block; height: 100%; width: 100%; background: #ffb23e; transform-origin: left; transition: transform 0.5s var(--ease); }
 .bern-score .goal { color: #d8cbe0; }
@@ -46,7 +46,7 @@
 .bern .keys { white-space: nowrap; }
 .bern kbd { display: inline-block; min-width: 1.7em; padding: 0 0.42em; margin: 0 0.12em; border-radius: 6px; background: #fff6e6; color: #22142a; font: 700 0.86em / 1.55 var(--font-sans); text-align: center; text-shadow: none; box-shadow: 0 3px 0 #b7a58f; }
 
-.bern-acts { position: absolute; left: 124px; right: 124px; bottom: var(--s5); justify-content: center; display: flex; gap: clamp(14px, 2.6vw, 40px); align-items: flex-end; font-size: var(--t-s); white-space: nowrap; pointer-events: none; }
+.bern-acts { position: absolute; left: 124px; right: 124px; bottom: var(--s5); justify-content: center; display: flex; flex-wrap: wrap-reverse; row-gap: var(--s2); column-gap: clamp(14px, 2.6vw, 40px); align-items: flex-end; font-size: var(--t-s); white-space: nowrap; pointer-events: none; }
 .bern-act { display: flex; align-items: center; gap: var(--s2); transition: opacity 0.2s var(--ease); }
 .bern-act.off { opacity: 0.36; }
 .bern-act.ready { color: #ffd23e; font-weight: 700; }
@@ -83,7 +83,7 @@
 
 /* Fin : le bilan à gauche, le village reste visible derrière. */
 .bern .podium { position: absolute; inset: 0; display: flex; align-items: stretch; background: linear-gradient(90deg, rgb(24 12 32 / 0.95) 0, rgb(24 12 32 / 0.86) 470px, rgb(24 12 32 / 0) 760px); animation: fade 0.8s var(--ease); cursor: default; }
-.bern-end { width: 500px; padding: var(--s6); display: flex; flex-direction: column; gap: var(--s4); overflow-y: auto; scrollbar-width: thin; }
+.bern-end { width: 500px; padding: var(--s6) var(--s6) 76px; display: flex; flex-direction: column; gap: var(--s4); overflow-y: auto; scrollbar-width: thin; }
 .bern-end h1 { font-size: 2.75rem; font-weight: 800; }
 .bern-end .big { font-family: var(--font-display); font-size: 5rem; font-weight: 800; line-height: 0.9; color: #ffd23e; font-variant-numeric: tabular-nums; }
 .bern-end ol, .bern-end ul { list-style: none; margin: 0; padding: 0; }
@@ -97,4 +97,4 @@
 
 .bern-how { margin: 0; padding-left: 1.1em; display: flex; flex-direction: column; gap: var(--s1); font-size: var(--t-s); color: var(--text-soft); }
 @media (max-width: 1240px) { .bern-score { width: 250px; } .bern-tip { max-width: calc(100% - 580px); } }
-@media (max-height: 760px) { .bern-end h1 { font-size: 2.1rem; } .bern-end .big { font-size: 4rem; } .bern-tip { top: 108px; font-size: 1.3rem; } .bern-end { padding: var(--s5) var(--s6); } }
+@media (max-height: 760px) { .bern-end h1 { font-size: 2.1rem; } .bern-end .big { font-size: 4rem; } .bern-tip { top: 108px; font-size: 1.3rem; } .bern-end { padding: var(--s5) var(--s6) 76px; } }

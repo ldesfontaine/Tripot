@@ -65,6 +65,8 @@ export interface City {
   lamps: Lamp[];
   /** Emplacements d'objets, par quartier. */
   spots: { x: number; y: number; dir: number }[][];
+  /** Bouches d'égout des quartiers 2 et 3 : on y ressort depuis chez soi, les mains vides. */
+  exits: { x: number; y: number }[];
   /** Passages dans chaque rangée de boutiques (centre en x). */
   gates: number[][];
   grid: Map<number, Obstacle[]>;
@@ -190,6 +192,18 @@ export function makeCity(seed: number): City {
     for (let i = 0; i < 14; i++) place(zone, 0.5, 0.4, (x, y) => poi(rng.chance(0.4) ? "telephone" : "flane", x, y, rng.range(0, 6.28), zone));
   }
 
+  const exits = [1, 2].map((zone) => {
+    // Au plus dégagé, dans le bas du quartier.
+    let best = { x: 0, y: ZONES[zone]![0] + 4, room: -1 };
+    for (let t = 0; t < 60; t++) {
+      const x = rng.range(-9, 9);
+      const y = rng.range(ZONES[zone]![0] + 3, ZONES[zone]![0] + 8);
+      const room = gap(x, y);
+      if (room > best.room) best = { x, y, room };
+    }
+    return { x: best.x, y: best.y };
+  });
+
   // Emplacements d'objets : contre un décor de préférence (un objet a une raison d'être là), sinon en plein passage.
   for (let zone = 0; zone < 3; zone++) {
     const list = spots[zone]!;
@@ -201,7 +215,7 @@ export function makeCity(seed: number): City {
       const wall = rng.chance(0.62);
       const x = wall ? o.x + Math.cos(a) * (o.hw + 1.15) : rng.range(-HALF_W + 1.5, HALF_W - 1.5);
       const y = wall ? o.y + Math.sin(a) * (o.hd + 1.15) : rng.range(lo + 1, hi - 1);
-      if (Math.abs(x) < HALF_W - 1.4 && y > lo && y < hi && gap(x, y) > 0.75 && list.every((s) => Math.hypot(s.x - x, s.y - y) > 1.9)) list.push({ x, y, dir: -Math.PI / 2 + rng.range(-0.75, 0.75) });
+      if (Math.abs(x) < HALF_W - 1.4 && y > lo && y < hi && gap(x, y) > 0.75 && exits.every((e) => Math.hypot(e.x - x, e.y - y) > 3) && list.every((s) => Math.hypot(s.x - x, s.y - y) > 1.9)) list.push({ x, y, dir: -Math.PI / 2 + rng.range(-0.75, 0.75) });
     }
   }
   for (const x of [-7, 7]) {
@@ -218,7 +232,7 @@ export function makeCity(seed: number): City {
         if (list) list.push(o);
         else grid.set(k, [o]);
       }
-  return { seed, obstacles, pois, lamps, spots, gates, grid, blockers: obstacles.filter((o) => o.tall) };
+  return { seed, obstacles, pois, lamps, spots, exits, gates, grid, blockers: obstacles.filter((o) => o.tall) };
 }
 
 /** Dernier décor touché par `resolve`, et de quel côté : pour glisser vers le bord au lieu de buter. */
@@ -230,13 +244,13 @@ export const around = (city: City, x: number, y: number): Obstacle[] => city.gri
 /**
  * Pousse un cercle hors du décor. `broken` : décor déjà écrasé. `crush` : appelé pour chaque décor
  * fragile touché ; s'il répond oui, le cercle passe au travers. `under` : assez petit pour filer
- * sous les tables et les bancs. Retourne vrai s'il a touché quelque chose.
+ * sous les tables et les bancs, et contourner un réverbère sans y penser. Retourne vrai s'il a touché quelque chose.
  */
 export function resolve(city: City, p: { x: number; y: number }, r: number, limit: number, broken: Uint8Array, crush?: (o: Obstacle) => boolean, under = false): boolean {
   let hit = false;
   contact.o = null;
   for (const o of around(city, p.x, p.y)) {
-    if (broken[o.id] || (under && (o.k === "table" || o.k === "banc"))) continue;
+    if (broken[o.id] || (under && (o.k === "table" || o.k === "banc" || o.k === "lampadaire"))) continue;
     const qx = p.x - o.x;
     const qy = p.y - o.y;
     let dx = qx;

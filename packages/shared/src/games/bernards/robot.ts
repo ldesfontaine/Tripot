@@ -128,6 +128,11 @@ export class Robot {
       return this.unstick(c, out);
     }
     const p = v.props[this.target]!;
+    // Raccourci : par les égouts jusqu'au dernier quartier.
+    if (v.limit > 40 && p.y > 40 && Math.hypot(c.x - NEST.x, c.y - NEST.y) < NEST.r && this.tick % 30 === 0) {
+      out.b |= edge(Key.Use);
+      return out;
+    }
     const d = Math.hypot(p.x - c.x, p.y - c.y) - PROPS[p.k]!.r - crabRadius(v.level);
     out.dir = this.steer(v, p.x, p.y, this.target);
     if (d < REACH * 0.7) {

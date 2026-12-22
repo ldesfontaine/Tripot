@@ -170,6 +170,22 @@ describe("la coquille", () => {
     expect(w.props[t]!.x).toBeGreaterThan(5);
   });
 
+  it("ressort, les mains vides, par la bouche d'égout du dernier quartier ouvert", () => {
+    const w = empty();
+    w.crabs[0]!.y = 0.5;
+    run(w, 1, press(Key.Use));
+    expect(w.crabs[0]!.y).toBeLessThan(2); // première nuit : pas encore
+    startNight(w, 2);
+    w.props.forEach((p) => (p.st = PropSt.Home));
+    run(w, 2);
+    run(w, 1, press(Key.Use));
+    expect(w.crabs[0]!.y).toBeGreaterThan(66);
+    for (let seed = 0; seed < 40; seed++) {
+      const city = makeCity(seed);
+      for (const e of city.exits) expect(city.obstacles.every((o) => Math.hypot(Math.max(0, Math.abs(e.x - o.x) - o.hw), Math.max(0, Math.abs(e.y - o.y) - o.hd)) > 0.6), `ville ${seed}`).toBe(true);
+    }
+  });
+
   it("passe sous les tables tant qu'elle est petite", () => {
     const w = empty();
     const o = w.city.obstacles.find((x) => x.k === "table")!;

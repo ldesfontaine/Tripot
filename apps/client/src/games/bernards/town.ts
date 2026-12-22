@@ -230,6 +230,12 @@ function quay(s: G[], rng: Rng): void {
   for (let i = 0; i < 10; i++) s.push(part(box(rng.range(0.3, 0.7), 0.05, rng.range(0.3, 0.6), 0.02), 0x4a3f5c, [rng.range(-20, 20), 0.02, rng.range(-6, 2)], [0, rng.range(0, 3), 0]));
 }
 
+/** Bouche d'égout d'un quartier : la même lueur que chez nous, en petit. */
+function manhole(s: G[], x: number, y: number): void {
+  s.push(part(new THREE.CircleGeometry(0.85, 28), 0x120b16, [x, 0.03, -y], [-Math.PI / 2, 0, 0]), part(new THREE.TorusGeometry(0.92, 0.09, 6, 32), 0x6e6480, [x, 0.04, -y], [Math.PI / 2, 0, 0]), part(new THREE.TorusGeometry(1.12, 0.045, 6, 36), 0xff9a4a, [x, 0.04, -y], [Math.PI / 2, 0, 0], undefined, 1.6));
+  s.push(part(rod(0.86, 0.07, 28), 0x6e6480, [x + 1.55, 0.05, -y - 0.5], [0.04, 0, 0.05]));
+}
+
 /** Peinture au sol : pavés, dalles, tapis rouge, passages piétons, taches. */
 function groundTexture(city: City): THREE.CanvasTexture {
   const PX = 26;
@@ -364,6 +370,7 @@ export function buildTown(city: City, light: CityLight): Town {
   }
   edges(bags, rng);
   quay(bags[0]!.solid, rng);
+  city.exits.forEach((e, i) => manhole(bags[i + 1]!.solid, e.x, e.y));
 
   // Guirlandes d'ampoules au-dessus du marché.
   for (let i = 0; i < 3; i++) {

@@ -8,8 +8,10 @@ import { FAMILIES, Hk, Hs, KINDS, clearRay, sees, type City, type HumanPose, typ
 
 export const Icon = { Doubt: 0, Alert: 1, Note: 2, Heart: 3, Sleep: 4, Star: 5, Swirl: 6, Eye: 7, Lock: 8, Bark: 9, Hop: 10, Arrow: 11, Scream: 12, Shrug: 13, Call: 14, Bin: 15,
   /** Familles logées, par taille d'objet : 16 + taille. */
-  Worth: 16 } as const;
-const ROWS = 6;
+  Worth: 16,
+  /** Les mêmes, avec la mue Décoratrice. */
+  WorthDeco: 24 } as const;
+const ROWS = 8;
 
 function iconAtlas(): THREE.CanvasTexture {
   const S = 128;
@@ -87,7 +89,11 @@ function iconAtlas(): THREE.CanvasTexture {
   cell(Icon.Shrug, glyph("…", 110));
   cell(Icon.Call, glyph("Hé !", 50));
   cell(Icon.Bin, path("M-34 -26 H34 V-38 H-34 Z M-28 -16 L-20 46 H20 L28 -16 Z"));
-  FAMILIES.forEach((n, size) => size && cell(Icon.Worth + size, glyph(String(n), 84)));
+  FAMILIES.forEach((n, size) => {
+    if (!size) return;
+    cell(Icon.Worth + size, glyph(String(n), 84));
+    cell(Icon.WorthDeco + size, glyph(String(Math.round(n * 1.34)), 84));
+  });
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   return t;

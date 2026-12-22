@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { CrabSt, DAWN_TICKS, Hk, Hs, MAX_HUMANS, NEST, POWERS, PROPS, Phase, PropSt, capacity, crabRadius, type City, type GameEvent, type Loot, type Scene } from "@tripot/shared/bernards";
+import { CrabSt, DAWN_TICKS, Hk, Hs, MAX_HUMANS, NEST, POWERS, PROPS, Phase, PropSt, capacity, crabRadius, hasMue, type City, type GameEvent, type Loot, type Scene } from "@tripot/shared/bernards";
 import { reportFrame, stopReporting } from "../../perf.js";
 import { FAST, qualityPref } from "../common/prefs.js";
 import { PostFx } from "../common/three/postfx.js";
@@ -291,7 +291,7 @@ export class Stage {
     const f = this.flash * (0.75 + Math.sin(now * 0.05) * 0.25);
     this.hemi.color.copy(NIGHT.sky).lerp(DAWN.sky, k);
     this.hemi.groundColor.copy(NIGHT.soil).lerp(DAWN.soil, k);
-    this.hemi.intensity = 1.58 + k * 0.75 + f * 3.4;
+    this.hemi.intensity = (s.event === "panne" && s.phase === Phase.Night ? 1.95 : 1.58) + k * 0.75 + f * 3.4;
     this.moon.color.copy(NIGHT.moon).lerp(DAWN.moon, k);
     this.moon.intensity = 1.25 + k * 1.2 + f * 2.5;
     const flicker = s.event === "panne" ? (Math.sin(now * 0.002) > 0.96 || Math.sin(now * 0.0171) > 0.985 ? 0.5 : 0.06) : 1;
@@ -438,6 +438,7 @@ export class Stage {
 
   private drawBubbles(s: Scene, now: number, near: (x: number, y: number) => boolean): void {
     const bob = Math.sin(now * 0.006) * 0.05;
+    const me = s.crabs[this.mySlot];
     s.humans.forEach((h, i) => {
       if (h.st === Hs.Gone || !near(h.x, h.y)) return;
       const y = (this.crowd.top[i] ?? 1.9) + 0.32 + bob;
@@ -477,8 +478,9 @@ export class Stage {
       if (p.guest >= 0 && def.cabin) this.fx.bubble(Icon.Lock, p.x, def.h + 0.6 + bob, -p.y, 0.6, 0xffffff);
       if (p.k === s.whim && !s.whimDone && s.phase === Phase.Night) this.fx.bubble(Icon.Star, p.x + (p.guest >= 0 ? 0.75 : 0), def.h + (this.crabs.shells.has(i) ? 0.9 : 0.62) + bob, -p.y, 0.62, 0xffd23e);
     });
-    for (const o of this.worth) this.fx.bubble(Icon.Worth + o.size, o.x, o.y + bob, o.z, 0.62, o.heavy ? 0xffb85a : 0xfff3dc);
-    for (const c of s.crabs) if (c.signal > 0 && s.crabs.length > 1) this.fx.bubble(Icon.Call, this.crabs.at[c.slot]!.x, this.crabs.at[c.slot]!.y + 0.8, this.crabs.at[c.slot]!.z, 1.3, 0xffffff);
+    for (const o of this.worth) this.fx.bubble((me && hasMue(me.mues, "deco") ? Icon.WorthDeco : Icon.Worth) + o.size, o.x, o.y + bob, o.z, 0.62, o.heavy ? 0xffb85a : 0xfff3dc);
+    // « Hé ! » : un équipier appelle à l'aide devant quelque chose de trop lourd pour lui.
+    for (const c of s.crabs) if (c.signal > 0 && c.slot !== this.mySlot && c.shell < 0 && s.props.some((p) => p.st === PropSt.Rest && PROPS[p.k]!.size > capacity(c, s.level, 0) && PROPS[p.k]!.size >= 3 && Math.hypot(p.x - c.x, p.y - c.y) < 3.5)) this.fx.bubble(Icon.Call, this.crabs.at[c.slot]!.x, this.crabs.at[c.slot]!.y + 0.8, this.crabs.at[c.slot]!.z, 1.3, 0xffffff);
   }
 
   /** Vie continue : traînées, notes, étincelles d'essorage, pas dans les flaques. */
@@ -549,6 +551,11 @@ export class Stage {
           this.fx.burst(x, 0.5, z, 22, { speed: 4, up: 1, life: 900, size: 0.8, grow: 1.4, colors: [0xf3f0ff], a: 0.75 });
           if (mine) this.shake = Math.max(this.shake, 0.2);
         } else this.fx.ring(x, 0.12, z, range, def.power === "danse" ? 0xff6fa8 : 0x7fe6ff, 620);
+        break;
+      }
+      case "dive": {
+        const out = this.city.exits[Math.min(2, s.night) - 1];
+        for (const p2 of [NEST, ...(out ? [out] : [])]) this.fx.burst(p2.x, 0.2, -p2.y, 16, { speed: 2.4, up: 3.4, life: 620, size: 0.24, colors: [0xffb27a, 0xcdbfe0], a: 0.7, fall: 9 });
         break;
       }
       case "pinch":
@@ -653,7 +660,7 @@ export class Stage {
       want = 17;
     }
     // Au bord du canal, on regarde la ville plutôt que l'eau.
-    if (s.phase === Phase.Night && c.fly < 0) tz = Math.min(tz, -2.6);
+    if (s.phase === Phase.Night && c.fly < 0) tz = Math.max(Math.min(tz, -2.6), at.z - 2);
     want *= this.zoom;
     const far = Math.hypot(tx - this.look.x, tz - this.look.z) > 30;
     const k = far ? 1 : 1 - Math.exp(-dt * 8);

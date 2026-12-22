@@ -16,7 +16,7 @@ export const MUES: readonly MueDef[] = [
   { id: "melomane", name: "Doigts de fée", text: "Les pouvoirs des objets se rechargent deux fois plus vite." },
   { id: "ricochet", name: "Ricochet", text: "Lancé dans le canal, tu ricoches : te voilà de retour deux fois plus vite, et plus près." },
   { id: "deco", name: "Décoratrice", text: "Chaque objet que tu rapportes loge un tiers de familles en plus." },
-  { id: "ninja", name: "Sang-froid", text: "Rentré dans ta coquille hors de vue, le poursuivant t'oublie aussitôt." },
+  { id: "ninja", name: "Sang-froid", text: "À l'abri dans ta coquille et hors de vue, on t'oublie aussitôt." },
 ];
 
 export const mueIndex = (id: string): number => MUES.findIndex((m) => m.id === id);

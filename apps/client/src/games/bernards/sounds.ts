@@ -66,6 +66,11 @@ export const say = {
     tone(130, 0.14, { type: "square", gain: 0.09, slide: 0.6 });
     noise(0.05, 0.16, 0, 1400);
   },
+  dive: () => {
+    tone(420, 0.28, { type: "sine", gain: 0.08, slide: 0.35 });
+    noise(0.12, 0.07, 0.05, 500);
+    tone(180, 0.22, { type: "sine", gain: 0.08, slide: 2.6, delay: 0.3 });
+  },
   signal: () => [0, 0.09, 0.18].forEach((d) => noise(0.03, 0.2, d, 3800)),
   step: (size: number, soft: boolean) => noise(0.02, soft ? 0.018 : 0.03 + size * 0.008, 0, 2400 / (1 + size * 0.5)),
   /** « Hein ? » : une voix sans mots, montante. */

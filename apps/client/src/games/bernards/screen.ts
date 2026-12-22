@@ -358,6 +358,7 @@ export class BernardsScreen implements GameScreen {
     const k = s.props[e.n]?.k ?? 0;
     switch (e.e) {
       case "enter":
+        this.sniffUntil = 0;
         say.enter(k);
         this.learn("objet");
         break;
@@ -366,7 +367,7 @@ export class BernardsScreen implements GameScreen {
         break;
       case "toobig":
         say.tooBig();
-        this.tell("gros", s.crabs.length > 1 && PROPS[k]!.size <= capacity(s.crabs[this.slot]!, s.level, 1) + 1 ? `Trop lourd seul : à deux, ça passe. Appelle avec [signal].` : `Trop lourd : ${PROPS[k]!.the}. ${this.growth(s)}`, 3200);
+        this.tell("gros", s.crabs.length > 1 && PROPS[k]!.size <= capacity(s.crabs[this.slot]!, s.level, 1) + 1 ? `Trop lourd seul : à deux, ça passe. Appelle avec [signal], puis gardez [use] tous les deux.` : `Trop lourd : ${PROPS[k]!.the}. ${this.growth(s)}`, 3200);
         break;
       case "home": {
         const guest = (s.props[e.n]?.guest ?? -1) >= 0;
@@ -388,9 +389,13 @@ export class BernardsScreen implements GameScreen {
       case "bump":
         say.bump();
         break;
+      case "dive":
+        say.dive();
+        this.learn("egout");
+        break;
       case "signal":
         say.signal();
-        this.sniffUntil = now + 6000;
+        this.sniffUntil = now + 12_000;
         this.sniffed = true;
         this.learn("flair");
         break;
@@ -400,7 +405,7 @@ export class BernardsScreen implements GameScreen {
   private onEvent(e: GameEvent, s: Scene, now: number): void {
     this.stage!.play(e, s, now);
     const me = s.crabs[this.slot] ?? s.crabs[0]!;
-    const byCrab = ["enter", "leave", "home", "power", "pinch", "bump", "signal", "crush", "splash", "toobig"].includes(e.e);
+    const byCrab = ["enter", "leave", "home", "power", "pinch", "bump", "signal", "crush", "splash", "toobig", "dive"].includes(e.e);
     const src = byCrab ? s.crabs[e.h] : s.humans[e.h];
     const near = src ? Math.max(0, 1 - Math.hypot(src.x - me.x, src.y - me.y) / 22) : 1;
     if (byCrab && e.h !== this.slot) {
@@ -412,7 +417,10 @@ export class BernardsScreen implements GameScreen {
     if (e.e !== "splash") hear(e, near);
     const mine = e.n === this.slot;
     if (e.e === "caught" && mine) this.tell("pris", `${WHO[s.humans[e.h]?.k ?? 0]} t'a attrapé${this.lost ? ` : ${this.lost[0]!.toLowerCase()}${this.lost.slice(1)} t'échappe` : ""} !`, 9000, "hot");
-    else if (e.e === "splash" && e.h === this.slot) this.tell("retour-eau", this.lost ? `Plouf. ${this.lost} est resté${this.lostFem ? "e" : ""} en ville.` : "Plouf. Et on repart.", 5000);
+    else if (e.e === "splash" && e.h === this.slot) {
+      if (this.lost) this.lostUntil = now + 12_000;
+      this.tell("retour-eau", this.lost ? `Plouf. ${this.lost} est resté${this.lostFem ? "e" : ""} en ville.` : "Plouf. Et on repart.", 5000);
+    }
     else if (e.e === "miss" && mine) this.tell("rate", "Raté.", 1100);
     else if (e.e === "slippery" && mine) this.tell("savon", "Ça glisse !", 1500);
     else if (e.e === "grow") {
@@ -443,13 +451,15 @@ export class BernardsScreen implements GameScreen {
 
   private growth(s: Scene): string {
     const n = levelAt(s.level + 1, s.crabs.length);
-    return Number.isFinite(n) ? ((k) => `Prochaine taille dans ${k} famille${k > 1 ? "s" : ""}.`)(Math.max(1, n - s.total)) : "";
+    return Number.isFinite(n) ? ((k) => `Encore ${k} famille${k > 1 ? "s" : ""}, et ${s.crabs.length > 1 ? "vous portez" : "tu portes"} plus gros.`)(Math.max(1, n - s.total)) : "";
   }
 
   /** Dernière coquille portée, pour dire ce qu'on a perdu. */
   private lost = "";
   private dawnLost = "";
   private lostFem = false;
+  private lostProp = -1;
+  private lostUntil = 0;
 
   private learn(what: string): void {
     if (this.learned.has(what)) return;
@@ -534,6 +544,7 @@ export class BernardsScreen implements GameScreen {
     if (me && me.shell >= 0) {
       const the = PROPS[s.props[me.shell]!.k]!.the;
       this.lost = the[0]!.toUpperCase() + the.slice(1);
+      this.lostProp = me.shell;
       this.lostFem = the.startsWith("la ") || the === "l'enseigne" || the === "l'enceinte";
     } else if (me && me.st === CrabSt.Free && me.cd === 0) this.lost = "";
     this.watchers(s, me, night);
@@ -584,6 +595,7 @@ export class BernardsScreen implements GameScreen {
     }
     if (chased && me.shell < 0 && chaser < 3.2) return say_("pince", "Pince-le ! [power]", "hot");
     if (s.gained >= s.goal && me.shell < 0 && Math.hypot(me.x - NEST.x, me.y - NEST.y) < NEST.r && s.phaseEnd - s.tick > 1200) return say_(`dormir${s.night}`, "Nuit réussie. Repars pour une médaille, ou garde [duck] pour finir la nuit.");
+    if (s.night > 0 && me.shell < 0 && !this.learned.has("egout") && Math.hypot(me.x - NEST.x, me.y - NEST.y) < NEST.r) return say_("egout", "[use] ici : l'égout te mène droit au nouveau quartier.");
     if (me.shell < 0 && !this.learned.has("objet")) return say_("objet", "Tu n'as plus de coquille. Va sur un objet [move] et garde [use].");
     if (me.shell >= 0 && !this.learned.has("retour")) return say_("retour", "Parfait. Rapporte ça à l'égout.");
     if (me.shell >= 0 && me.cd === 0 && !this.learned.has("pouvoir") && this.learned.has("retour")) return say_("pouvoir", `Chaque objet a son pouvoir. ${PROPS[s.props[me.shell]!.k]!.name}, [power] : ${POWERS[PROPS[s.props[me.shell]!.k]!.power].name}.`);
@@ -607,23 +619,24 @@ export class BernardsScreen implements GameScreen {
     if (!me || !night) return;
     const def = me.shell >= 0 ? PROPS[s.props[me.shell]!.k]! : null;
     const near = reach.i >= 0 ? PROPS[s.props[reach.i]!.k]! : null;
+    const home = !def && Math.hypot(me.x - NEST.x, me.y - NEST.y) < NEST.r + 0.5;
     // Un équipier porte déjà, ou se tient là : à deux, ce qui est lourd devient léger.
     const carrier = near ? s.crabs.find((c) => c.slot !== this.slot && c.shell === reach.i) : undefined;
     const mate = near && !carrier && near.size >= 3 ? s.crabs.find((c) => c.slot !== this.slot && !c.away && c.shell < 0 && c.fly < 0 && Math.hypot(c.x - s.props[reach.i]!.x, c.y - s.props[reach.i]!.y) < 4) : undefined;
     const nameOf = (slot: number) => this.view!.players[slot]!.name;
-    const use = carrier ? `aider ${nameOf(carrier.slot)} à porter ${near!.the}` : def ? "sortir" : near ? (reach.big ? `trop lourd : ${near.the}` : `s'installer dans ${near.the}`) : "s'installer";
+    const use = carrier ? `aider ${nameOf(carrier.slot)} à porter ${near!.the}` : def ? "sortir" : near ? (reach.big ? (s.crabs.length > 1 && near.size <= capacity(me, s.level, 1) + 1 ? `trop lourd seul, à deux ça passe : ${near.the}` : `trop lourd : ${near.the}`) : `s'installer dans ${near.the}`) : home && s.night > 0 ? `prendre l'égout jusqu'${["", "à la place", "au casino"][Math.min(2, s.night)]}` : "s'installer";
     const worth = near ? this.worth(s, reach.i) : 0;
     if (near && (this.backFor.i !== reach.i || this.backFor.at + 1500 < performance.now())) this.backFor = { i: reach.i, at: performance.now(), m: this.net!.wayTo(NEST.x, NEST.y + 2, 1, near.size).total };
     const back = near ? Math.round((this.backFor.m * 1.08) / carrySpeed(near.size, capacity(me, s.level, 0), !!near.wheels)) : 0;
     const left = (s.phaseEnd - s.tick) / 60;
     const late = near && !reach.big && back > left;
-    const heavy = !near ? "" : carrier ? ", bien plus vite" : mate && !reach.big ? ` (${worth} familles, plus léger à deux)` : reach.big ? `, vaut ${worth}` : ` (${worth} famille${worth > 1 ? "s" : ""}${s.props[reach.i]!.guest >= 0 ? ", et l'humain dessus" : ""}${near.size > capacity(me, s.level, 0) ? ", lourd" : ""}${late ? `, trop loin pour l'aube` : back > 14 ? `, ${back} s jusqu'à l'égout` : ""})`;
+    const heavy = !near ? "" : carrier ? ", bien plus vite" : mate && !reach.big ? ` (${worth} familles, plus léger à deux)` : reach.big ? `, vaut ${worth}` : ` (${worth} famille${worth > 1 ? "s" : ""}${s.props[reach.i]!.guest >= 0 ? ", et l'humain dessus" : ""}${near.size > capacity(me, s.level, 0) ? ", lourd" : ""}${late ? `, trop loin pour l'aube` : back > 14 ? `, ${back} s de route` : ""})`;
     const chasing = s.humans.some((x) => x.who === this.slot && (x.st === Hs.Chase || x.st === Hs.Grab));
     const verb = def && chasing && me.cd === 0 ? POWERS[def.power].verb : "";
     // Objectif atteint, à l'égout, les mains vides : on peut dormir jusqu'à l'aube.
     const napping = s.crabs.some((c) => c.nap > 0);
     const awake = napping ? s.crabs.filter((c) => !c.away && c.nap < 1).map((c) => (c.slot === this.slot ? "toi" : nameOf(c.slot))) : [];
-    const nap = !def && s.gained >= s.goal && s.phaseEnd - s.tick > 300 && Math.hypot(me.x - NEST.x, me.y - NEST.y) < NEST.r;
+    const nap = !def && (s.gained >= s.goal || s.phaseEnd - s.tick < 2700) && s.phaseEnd - s.tick > 200 && Math.hypot(me.x - NEST.x, me.y - NEST.y) < NEST.r + 1.5;
     const power_ = verb || (def ? POWERS[def.power].name.toLowerCase() : "pincer");
     const full = def ? cooldownOf(me, def.power) : 34;
     const cool = me.cd > 0 ? 1 - me.cd / full : 1;
@@ -632,7 +645,7 @@ export class BernardsScreen implements GameScreen {
       this.acts.dataset.key = key;
       const act = (a: Action, text: string, cls: string, extra?: HTMLElement) => h("span", { class: `bern-act ${cls}` }, h("kbd", {}, this.keys.label(a)), text, extra ?? null);
       this.acts.replaceChildren(
-        act("use", use + heavy, near && !def && !reach.big ? "ready" : def ? "" : "off"),
+        act("use", use + heavy, (near && !def && !reach.big) || (home && !near && s.night > 0) ? "ready" : def ? "" : "off"),
         act("duck", nap ? (napping && awake.length && s.crabs.length > 1 ? `finir la nuit, on attend ${awake.join(", ")}` : `finir la nuit${me.nap > 0 ? ` : ${Math.round(me.nap * 100)} %` : ""}`) : "se cacher", me.duck || nap ? "ready" : ""),
         act("power", power_, verb ? "ready" : "", h("span", { class: "cool" }, h("i"))),
         def ? act("soft", "doucement", "") : act("signal", "flairer", ""),
@@ -660,6 +673,8 @@ export class BernardsScreen implements GameScreen {
   }
 
   private sniff(s: Scene, me: Scene["crabs"][number] | undefined, now: number): void {
+    const gone = me && me.shell < 0 && now < this.lostUntil ? s.props[this.lostProp] : undefined;
+    const lostOne = gone && gone.st !== PropSt.Home ? [{ p: gone, i: this.lostProp, d: Math.hypot(gone.x - me!.x, gone.y - me!.y), v: 0 }] : [];
     const best = !me || now > this.sniffUntil || s.phase !== Phase.Night
       ? []
       : s.props
@@ -672,9 +687,10 @@ export class BernardsScreen implements GameScreen {
           .slice(0, this.sniffs.length);
     if (this.sniffed && !best.length && me) this.tell("rien", "Rien à flairer que tu puisses rapporter avant l'aube.", 3500);
     this.sniffed = false;
+    const shown = [...lostOne, ...best.filter((x) => x.i !== this.lostProp || !lostOne.length)].slice(0, this.sniffs.length);
     const taken: { x: number; y: number }[] = [];
     this.sniffs.forEach((el, i) => {
-      const x = best[i];
+      const x = shown[i];
       el.hidden = !x;
       if (!x || !me) return;
       const def = PROPS[x.p.k]!;
@@ -683,7 +699,7 @@ export class BernardsScreen implements GameScreen {
       taken.push(m);
       el.style.transform = `translate(${m.x.toFixed(1)}px, ${m.y.toFixed(1)}px)`;
       (el.firstElementChild as HTMLElement).style.transform = `rotate(${(m.off ? -Math.atan2(x.p.y - me.y, x.p.x - me.x) : Math.PI / 2).toFixed(2)}rad)`;
-      const text = typo(`${def.name} : ${x.v}, à ${Math.round(x.d)} m`);
+      const text = typo(x.v ? `${def.name} : ${x.v}, à ${Math.round(x.d)} m` : `${def.name}, perdu${this.lostFem ? "e" : ""} à ${Math.round(x.d)} m`);
       if (el.lastElementChild!.textContent !== text) el.lastElementChild!.textContent = text;
     });
   }

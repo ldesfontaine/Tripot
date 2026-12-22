@@ -43,6 +43,7 @@ export function cityLight(city: City): CityLight {
   for (const l of city.lamps) pool(l.x, l.y, l.r, l.color);
   // Le quai : la bouche d'égout luit, les façades des côtés débordent sur la rue.
   pool(0, 1.5, 7, 0xff8a4a, 0.9);
+  for (const e of city.exits) pool(e.x, e.y, 3.2, 0xff8a4a, 0.8);
   for (let y = 4; y < NORTH; y += 9) {
     pool(-HALF_W - 1, y + ((y * 7) % 5), 6, [0xff4f7b, 0x36c8ff, 0xffb23e][(y * 3) % 3]!, 0.55);
     pool(HALF_W + 1, y + ((y * 11) % 5), 6, [0x5b8cff, 0xffb23e, 0xa46bff][(y * 5) % 3]!, 0.55);

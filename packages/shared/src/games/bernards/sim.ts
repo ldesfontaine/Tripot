@@ -118,7 +118,7 @@ const LEVEL_AT = [0, 0, 8, 26, 68, 150];
 export const crowdFactor = (players: number): number => 1 + (players - 1) * 0.62;
 export const levelAt = (level: number, players: number): number => (level > MAX_LEVEL ? Infinity : Math.round(LEVEL_AT[level]! * crowdFactor(players)));
 /** Objectif de chaque nuit, en familles (seul, nuit de cinq minutes). */
-const GOALS = [28, 58, 120, 150];
+const GOALS = [28, 58, 105, 135];
 
 export interface World {
   seed: number;
@@ -346,6 +346,7 @@ function envFor(w: World, c: CrabFull): CrabEnv {
     limit: w.limit,
     level: w.level,
     props: w.props,
+    exit: w.night > 0 ? w.city.exits[Math.min(2, w.night) - 1]! : null,
     resting: w.phase !== Phase.Night,
     others: (slot, prop) => w.crabs.reduce((n, o) => n + (o.slot !== slot && o.shell === prop && !o.away ? 1 : 0), 0),
     helpers: (slot, x, y) => w.crabs.reduce((n, o) => n + (o.slot !== slot && !o.away && o.st === CrabSt.Free && o.shell < 0 && Math.hypot(o.x - x, o.y - y) < HELP_RANGE ? 1 : 0), 0),
@@ -385,7 +386,7 @@ export function playInput(w: World, slot: number, inp: Input, view: number): voi
     if (c.boost > 0 && c.boostK === 2) knockAround(w, c, 1.5);
   }
   c.peak = Math.max(c.peak, Math.hypot(c.vx, c.vy));
-  c.nap = w.phase === Phase.Night && w.gained >= w.goal && c.duck && c.shell < 0 && Math.hypot(c.x - NEST.x, c.y - NEST.y) < NEST.r ? c.nap + 1 : 0;
+  c.nap = w.phase === Phase.Night && (w.gained >= w.goal || w.phaseEnd - w.tick < 45 * TICK_RATE) && c.duck && c.shell < 0 && Math.hypot(c.x - NEST.x, c.y - NEST.y) < NEST.r + 1.5 ? c.nap + 1 : 0;
 }
 
 function knockAround(w: World, c: CrabFull, range: number): void {
@@ -398,7 +399,7 @@ function knockAround(w: World, c: CrabFull, range: number): void {
 }
 
 function onCrab(w: World, c: CrabFull, e: CrabEvent): void {
-  const p = e.e === "crush" || e.e === "pinch" || e.e === "bump" || e.e === "signal" ? null : w.props[e.n];
+  const p = e.e === "dive" || e.e === "crush" || e.e === "pinch" || e.e === "bump" || e.e === "signal" ? null : w.props[e.n];
   switch (e.e) {
     case "enter":
       if (!p) return;
@@ -857,7 +858,7 @@ export function titlesOf(crabs: readonly { slot: number; tally: Tally }[]): stri
   award((t) => t.pinched, (t) => `${t.pinched} chevilles pincées`, 3);
   award((t) => t.carried, (t) => `Rangé ${t.carried} fois à sa place`, 2);
   award((t) => t.families, (t) => `${t.families} familles relogées`);
-  award((t) => t.metres, (t) => `${Math.round(t.metres)} mètres de travers`, 300);
+  award((t) => t.metres, (t) => `${Math.round(t.metres)} mètres parcourus en crabe`, 300);
   crabs.forEach((c) => (out[c.slot] ||= `${c.tally.objects} objet${c.tally.objects > 1 ? "s" : ""} rapporté${c.tally.objects > 1 ? "s" : ""}`));
   return out;
 }

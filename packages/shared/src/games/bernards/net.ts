@@ -22,7 +22,7 @@ const OP_INPUT = 1;
 const OP_SNAPSHOT = 2;
 
 export const EVENT_NAMES: readonly GameEvent["e"][] = [
-  "enter", "leave", "toobig", "home", "power", "pinch", "bump", "signal", "crush",
+  "enter", "leave", "toobig", "home", "power", "pinch", "bump", "signal", "crush", "dive",
   "scream", "bark", "love", "spotted", "reach", "trip", "slip", "dumped", "shrug", "putback", "taken", "sat", "locked", "saved",
   "caught", "splash", "miss", "slippery", "pinched", "kick", "grow", "thunder", "music", "dawn", "patrol", "knock", "missing", "startled",
 ];
@@ -338,7 +338,7 @@ const MAX_EVENTS = 80;
 /** Événements qui me concernent : montrés dès leur arrivée. */
 const NOW = new Set<GameEvent["e"]>(["caught", "slippery", "splash", "grow", "dawn", "miss"]);
 /** Mes propres gestes : déjà montrés par la prédiction. */
-const MINE = new Set<GameEvent["e"]>(["enter", "leave", "toobig", "home", "power", "pinch", "bump", "signal"]);
+const MINE = new Set<GameEvent["e"]>(["enter", "leave", "toobig", "home", "power", "pinch", "bump", "signal", "dive"]);
 const FLIGHT = 170;
 
 /** Client réseau d'une partie : pur, sans DOM, testable sous Node. */
@@ -466,6 +466,7 @@ export class BernardsClient {
       limit: LIMITS[Math.min(2, s.rows[0]![2]!)]!,
       level: s.rows[0]![3]!,
       props: this.props,
+      exit: s.rows[0]![2]! > 0 ? this.city.exits[Math.min(2, s.rows[0]![2]!) - 1]! : null,
       resting: s.rows[0]![0] !== Phase.Night,
       others: (slot, prop) => {
         let n = 0;

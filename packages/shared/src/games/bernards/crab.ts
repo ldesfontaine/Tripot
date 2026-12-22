@@ -78,7 +78,7 @@ export interface Prop {
 }
 
 export interface CrabEvent {
-  e: "enter" | "leave" | "toobig" | "home" | "power" | "pinch" | "bump" | "signal" | "crush";
+  e: "enter" | "leave" | "toobig" | "home" | "power" | "pinch" | "bump" | "signal" | "crush" | "dive";
   /** Objet concerné, ou décor écrasé. */
   n: number;
 }
@@ -89,6 +89,8 @@ export interface CrabEnv {
   limit: number;
   level: number;
   props: readonly Prop[];
+  /** Bouche d'égout où ressortir, s'il y en a une d'ouverte. */
+  exit: { x: number; y: number } | null;
   /** Entre deux nuits : on se promène, on ne vole plus rien. */
   resting: boolean;
   /** Combien d'autres crabes sous cet objet. */
@@ -138,7 +140,8 @@ export function shellInReach(c: Crab, env: CrabEnv): { i: number; big: boolean }
     if (p.st !== PropSt.Rest && p.st !== PropSt.Worn) continue;
     const def = PROPS[p.k]!;
     const d = Math.hypot(p.x - c.x, p.y - c.y) - def.r - me;
-    if (d > REACH || d >= bestD) continue;
+    // Un équipier qui porte avance : on l'attrape d'un peu plus loin.
+    if (d > (p.st === PropSt.Worn ? REACH + 1.4 : REACH) || d >= bestD) continue;
     const inside = p.st === PropSt.Worn ? env.others(c.slot, i) : 0;
     // On ne se serre qu'à partir d'une télé : une casserole n'a qu'une place.
     if (p.st === PropSt.Worn && (def.size < 3 || inside >= MAX_RIDERS || inside === 0)) continue;
@@ -199,6 +202,14 @@ export function stepCrab(c: Crab, input: Input, env: CrabEnv): void {
         c.cd = Math.max(p.cool, 12);
         env.emit({ e: "enter", n: i });
       } else if (i >= 0 && pressed & Key.Use) env.emit({ e: "toobig", n: i });
+      else if (i < 0 && pressed & Key.Use && env.exit && Math.hypot(c.x - NEST.x, c.y - NEST.y) < NEST.r + 0.5) {
+        // Par les égouts, jusqu'au dernier quartier ouvert.
+        c.x = env.exit.x;
+        c.y = env.exit.y;
+        c.vx = c.vy = 0;
+        c.prev |= LATCH;
+        env.emit({ e: "dive", n: 0 });
+      }
     }
   }
 
@@ -276,7 +287,7 @@ export function stepCrab(c: Crab, input: Input, env: CrabEnv): void {
   // Une voiture écrase tout le décor fragile ; un frigo, seulement ce qui se renverse.
   const crush = def && def.size >= 3
     ? (o: Obstacle): boolean => {
-        if (def.size < 5 && o.k !== "table" && o.k !== "banc") return false;
+        if (def.size < 5 && o.k !== "table" && o.k !== "banc" && o.k !== "lampadaire") return false;
         env.emit({ e: "crush", n: o.id });
         return true;
       }
@@ -339,7 +350,7 @@ export function stepCrab(c: Crab, input: Input, env: CrabEnv): void {
     }
   }
 
-  if (def && Math.hypot(c.x - NEST.x, c.y - NEST.y) < NEST.r) {
+  if (def && Math.hypot(c.x - NEST.x, c.y - NEST.y) < NEST.r + 0.9) {
     const n = c.shell;
     c.shell = -1;
     c.boost = 0;

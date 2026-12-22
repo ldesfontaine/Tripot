@@ -139,7 +139,7 @@ export function perceive(w: World, every: number): void {
     // À quel point ce que je fais est voyant.
     let shown = 0;
     if (!hidden) {
-      if (!def) shown = c.duck ? 0.2 : speed < 0.4 ? 0.55 : speed < 2.8 ? 0.6 : 0.95;
+      if (!def) shown = c.duck && speed < 0.35 ? 0 : speed < 0.4 ? 0.55 : speed < 2.8 ? 0.6 : 0.95;
       else if (c.st === CrabSt.Carried) shown = 0;
       else shown = speed < 0.35 ? 0 : speed < 2.3 ? 0.42 : 1;
       if (def?.trust) shown *= 0.45;
@@ -177,7 +177,8 @@ export function perceive(w: World, every: number): void {
       } else g = Math.max(0, g - dt * 0.4);
       h.gauge[c.slot] = g;
       if (h.st === Hs.Chase && h.target === c.slot) {
-        const visible = !hidden && d < 14 && clearView(w, h.x, h.y, c.x, c.y);
+        // Tassé dans un coin, un crabe tout nu se fait oublier, sauf sous le nez du poursuivant.
+        const visible = !hidden && !(!def && c.duck && d > 2.5) && d < 14 && clearView(w, h.x, h.y, c.x, c.y);
         h.lost = visible ? 0 : h.lost + every;
         if (visible) h.last = { x: c.x, y: c.y };
       }
