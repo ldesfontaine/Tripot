@@ -37,6 +37,8 @@ export class Guide {
   private readonly known = read();
   private readonly rows: { row: HTMLElement; bit: number }[] = [];
   private readonly started = performance.now();
+  /** Un grand moment se joue : aucun rappel par-dessus. */
+  quiet = false;
   private gone = false;
   private shownFor = "";
   private side = -1;
@@ -97,7 +99,7 @@ export class Guide {
     }
     if (!me) return;
     this.watch(me, now);
-    const hint = me.act === Act.Dead || me.lives <= 0 ? "" : this.pick(rs, me, env, now);
+    const hint = this.quiet || me.act === Act.Dead || me.act === Act.Stun || me.act === Act.Attack || me.stop > 0 || me.lives <= 0 ? "" : this.pick(rs, me, env, now);
     if (hint !== this.shownFor) {
       this.shownFor = hint;
       this.bubble.hidden = !hint;

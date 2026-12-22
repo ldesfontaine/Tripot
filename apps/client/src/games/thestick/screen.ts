@@ -205,7 +205,8 @@ export class TheStickScreen implements GameScreen {
     this.net.friends = (slot) => v.mode === "teams" && v.players.find((p) => p.slot === slot)?.team === v.players.find((p) => p.slot === this.meSlot)?.team;
     if (first && this.app) this.setArena(v.arena);
     this.renderEnd();
-    if (DEBUG) {
+    // L'entraînement, sans salle, ne se fait pas passer pour le match auprès des robots.
+    if (DEBUG && this.deps.client.state.room) {
       (window as unknown as { __thestick: unknown }).__thestick = {
         slot: () => this.meSlot,
         local: () => (this.net?.local ? { x: this.net.local.x, y: this.net.local.y, dmg: this.net.local.dmg } : null),
@@ -434,6 +435,7 @@ export class TheStickScreen implements GameScreen {
     this.moveWords(dt);
     const me = rs.fighters[this.meSlot];
     const [scale, at] = [this.world.scale.x, this.world.position];
+    this.guide.quiet = !this.moment.gone;
     this.guide.update(rs, me?.local ? me : undefined, env, now, (me?.x ?? 0) * scale + at.x, ((me?.y ?? 0) - 164) * scale + at.y);
   }
 
@@ -558,7 +560,7 @@ export class TheStickScreen implements GameScreen {
     sfx.punch(level);
     if (level && performance.now() - this.lastWord > 420) {
       this.lastWord = performance.now();
-      this.pop(ONOMATO[Math.floor(Math.random() * ONOMATO.length)]!, x - ux * 120, y - 132, level === 2 ? palette.orange : palette.text, level === 2 ? 44 : 27);
+      this.pop(ONOMATO[Math.floor(Math.random() * ONOMATO.length)]!, x + (Math.abs(ux) < 0.35 ? 150 : -Math.sign(ux) * 170), y - 72, level === 2 ? palette.orange : palette.text, level === 2 ? 44 : 27);
     }
   }
 
@@ -791,6 +793,8 @@ export class TheStickScreen implements GameScreen {
       const uses = f.item === Item.Arc ? f.uses : f.item === Item.Extincteur ? Math.ceil((f.uses / ITEMS[f.item]!.uses) * 10) * 10 : 0;
       const was = c.shown;
       if (was.dmg === dmg && was.lives === f.lives && was.item === f.item && was.uses === uses && was.charge === charge) continue;
+      // Le chiffre encaisse aussi.
+      if (dmg > was.dmg && was.dmg >= 0 && !this.calm) c.dmg.animate([{ scale: 1 + Math.min(0.7, 0.2 + (dmg - was.dmg) / 30), rotate: "-6deg" }, { scale: 1, rotate: "0deg" }], { duration: 260, easing: "cubic-bezier(.2,.8,.3,1)" });
       was.dmg = dmg;
       was.lives = f.lives;
       was.item = f.item;

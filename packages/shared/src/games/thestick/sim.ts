@@ -501,7 +501,7 @@ function moveAndCollide(f: Fighter, env: Env, buttons: number, down: boolean, ou
     if (f.vx > 0) f.x = s.x - BODY_W / 2;
     else if (f.vx < 0) f.x = s.x + s.w + BODY_W / 2;
     // Projeté contre un mur, on ricoche.
-    f.vx = f.act === Act.Stun ? -f.vx * 0.62 : 0;
+    f.vx = f.act === Act.Stun ? -f.vx * 0.72 : 0;
   }
   if (env.doors) cross(f, env.doors);
   f.y += f.vy * DT;
@@ -629,7 +629,7 @@ function strike(v: Fighter, from: Fighter | null, src: number, b: Blow, dirX: nu
   // Personne ne reste enfermé dans une série : dès le troisième coup, il part plus loin et se reprend plus vite.
   v.combo++;
   const spree = Math.max(0, v.combo - 2);
-  const kb = raw + spree * 130 * (heavy(v) ? 0.35 : 1);
+  const kb = raw + spree * 150 * (heavy(v) ? 0.35 : 1);
   const rad = (b.angle * Math.PI) / 180;
   v.vx = Math.cos(rad) * kb * dirX;
   v.vy = -Math.sin(rad) * kb;

@@ -1,4 +1,5 @@
 import { GAMES, GAME_IDS, SETTINGS_FIELDS, type AnySettings, type RoomView } from "@tripot/shared";
+import { FAST } from "../games/common/prefs.js";
 import { PRACTICE } from "../games/registry.js";
 import type { ClientState } from "../net/client.js";
 import { clear, dot, h } from "./dom.js";
@@ -112,7 +113,7 @@ export function roomScreen(shell: Shell): Screen {
       if (artFor !== shown) {
         artFor = shown;
         // La première fois, l'entraînement s'ouvre tout seul : on découvre les touches avant le combat.
-        train(PRACTICE[shown]?.ready() === false);
+        train(!FAST && PRACTICE[shown]?.ready() === false);
       }
       picker.replaceChildren(
         ...GAME_IDS.map((id) => h("button", { class: id === shown ? "seg active" : "seg", attrs: { disabled: !isHost, "data-game": id }, on: { click: () => shell.act({ t: "room.game", game: id }) } }, GAMES[id].name)),

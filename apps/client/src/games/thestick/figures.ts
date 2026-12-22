@@ -180,6 +180,9 @@ function held(b: Brush, f: RenderFighter, p: Puppet, now: number, behind: boolea
       b.start().arc(-9, 0, 27, -1.15, 1.15, 10).stroke(4, 0xa06a4c);
       b.move(2, -24.6).line(-2 - pull, 0).line(2, 24.6).stroke(1.8, 0xf2e6d8);
       if (f.act === Act.Charge) {
+        // La pointe chauffe avec la charge : blanche et vibrante, le tir est au plus fort.
+        const full = f.charge >= BOW_MAX;
+        b.halo(26 - pull * 0.5, 0, 14 + pull * 1.5 + (full ? Math.sin(now / 34) * 7 : 0), full ? 0xfff2c8 : 0xffa040, 0.2 + (pull / 24) * 0.75);
         b.move(-2 - pull, 0).line(26 - pull * 0.5, 0).stroke(3.4, 0xded6e0);
         b.points(HEAD_ARROW[Math.min(3, Math.floor(pull / 7))]!).fill(0xd96542);
       }

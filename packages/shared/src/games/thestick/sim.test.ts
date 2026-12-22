@@ -3,7 +3,7 @@ import { Btn } from "../../binary.js";
 import { theStickGame } from "./definition.js";
 import { ARENAS, ARENA_IDS } from "./arenas.js";
 import { HAZARDS, Hz, WARN, dangersAt, envAt, hazardPhase, hazardsOf, rollerAt } from "./hazards.js";
-import { Item, Proj } from "./items.js";
+import { Item, PUNCH, Proj } from "./items.js";
 import { Act, BOW_MAX, HARD, HUGE, MAX_REWIND_TICKS, RUN, TICK_RATE, createWorld, stepWorld, type BrSettings, type World } from "./sim.js";
 
 const P = (n: number) => Array.from({ length: n }, (_, k) => ({ id: `p${k}`, name: `P${k}`, color: k }));
@@ -75,7 +75,7 @@ describe("TheStick : frappes", () => {
     const ev = run(w, 12, [0, Btn.Attack]);
     expect(ev.some((e) => e.e === "hit" && e.a === 1 && e.v === 0)).toBe(true);
     expect(w.fighters[0]!.vx).toBeLessThan(0);
-    expect(w.fighters[0]!.dmg).toBe(6);
+    expect(w.fighters[0]!.dmg).toBe(PUNCH.dmg);
   });
 
   it("frappe vers le haut avec Haut + Frapper", () => {
