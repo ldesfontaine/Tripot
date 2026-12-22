@@ -20,8 +20,8 @@ function clonk(k: number, gain = 1): void {
 const POWER: Record<Power, (k: number) => void> = {
   clang: (k) => {
     const f = 1500 / (PROPS[k]!.size + 1);
-    for (const [r, g] of [[1, 0.13], [2.76, 0.07], [5.4, 0.04]] as const) tone(f * r, 0.75, { type: "triangle", gain: g, slide: 0.985 });
-    noise(0.06, 0.18, 0, 3000);
+    for (const [r, g] of [[1, 0.082], [2.76, 0.045], [5.4, 0.025]] as const) tone(f * r, 0.75, { type: "triangle", gain: g, slide: 0.985 });
+    noise(0.06, 0.12, 0, 3000);
   },
   danse: () => [0, 0.16, 0.32, 0.48, 0.64, 0.8, 0.96, 1.12].forEach((d, i) => (tone([523, 659, 784, 659, 587, 740, 880, 740][i]!, 0.13, { type: "square", gain: 0.035, delay: d }), i % 2 === 0 && tone(110, 0.12, { type: "triangle", gain: 0.1, delay: d, slide: 0.6 }))),
   charme: () => [784, 988, 1175, 1568].forEach((f, i) => tone(f, 0.5, { type: "sine", gain: 0.05, delay: i * 0.09 })),
@@ -111,7 +111,7 @@ export function hear(e: GameEvent, near: number): void {
     case "slippery":
       tone(980, 0.34, { type: "sine", gain: 0.07 * g, slide: 0.3 });
       noise(0.12, 0.26 * g, 0.3, 420);
-      tone(82, 0.16, { type: "triangle", gain: 0.2 * g, delay: 0.3, slide: 0.6 });
+      tone(82, 0.16, { type: "triangle", gain: 0.15 * g, delay: 0.3, slide: 0.6 });
       voice(230, 0.6, 0.3, 0.45);
       break;
     case "pinched":
@@ -123,11 +123,11 @@ export function hear(e: GameEvent, near: number): void {
       noise(0.04, 0.2 * g, 0, 1600);
       break;
     case "caught":
-      tone(300, 1.3, { type: "sine", gain: 0.09 * g, slide: 3.2 });
+      tone(300, 1.3, { type: "sine", gain: 0.066 * g, slide: 3.2 });
       break;
     case "splash":
-      noise(0.5, 0.3 * g, 0, 1100);
-      noise(0.35, 0.18 * g, 0.12, 2600);
+      noise(0.5, 0.2 * g, 0, 1100);
+      noise(0.35, 0.12 * g, 0.12, 2600);
       break;
     case "crush":
       for (let i = 0; i < 6; i++) noise(0.05, 0.22 * g, i * 0.045, 700 + at() * 1800);
@@ -185,7 +185,7 @@ export class Sneak {
     const n = line[this.step % 8]!;
     if (n >= 0) tone(root * 2 ** (n / 12), 0.16, { type: "triangle", gain: 0.055, slide: 0.94 });
     if (danger > 0 && this.step % 2) noise(0.02, 0.028, 0, 7000);
-    if (danger > 1 && this.step % 4 === 0) tone(62, 0.12, { type: "sine", gain: 0.13, slide: 0.6 });
+    if (danger > 1 && this.step % 4 === 0) tone(62, 0.12, { type: "sine", gain: 0.09, slide: 0.6 });
     if (danger === 0 && this.step % 16 === 12) tone(root * 8 * 2 ** (((this.bar * 5) % 12) / 12), 0.1, { type: "sine", gain: 0.014 });
     if (++this.step % 8 === 0) this.bar++;
   }

@@ -5,6 +5,7 @@
  */
 import type { Page } from "playwright-core";
 import { OUT, click, createRoom, ready, start, withTripot } from "./lib/harness.mjs";
+import { lagProxy } from "./lib/lag-proxy.ts";
 import { installBlinds } from "./lib/tape.mjs";
 
 declare global {
@@ -34,19 +35,29 @@ async function alone(): Promise<number> {
 
     // 2. Menu : la nuit se met en pause, une touche se change, elle est gardée.
     await key(a, "keydown", "Escape");
-    await a.locator(".bern-keys").waitFor();
+    await a.locator(".bern .keymap").waitFor();
     await a.locator(".pause-veil:not([hidden])").waitFor();
-    const duck = a.locator(".bern-keys button").nth(4);
+    const duck = a.locator('[data-key="duck0"]');
     await duck.dispatchEvent("click");
     await a.waitForTimeout(150);
     await key(a, "keydown", "KeyR");
-    if ((await a.locator(".bern-keys button").nth(4).textContent()) !== "R") throw new Error("la touche n'a pas changé");
+    if ((await a.locator('[data-key="duck0"]').textContent()) !== "R") throw new Error("la touche n'a pas changé");
     await key(a, "keydown", "Escape");
     await a.locator(".pause-veil").waitFor({ state: "hidden" });
     await key(a, "keydown", "KeyR");
     await a.waitForFunction(() => window.__bernards.local().duck === 1, null, { timeout: 5000 });
     await key(a, "keyup", "KeyR");
     log("menu, pause et touches modifiables");
+
+    // Manette : elle est reconnue seule, et le stick donne une direction libre.
+    await a.evaluate(() => {
+      const pad = { id: "Manette d'essai (standard)", connected: true, mapping: "standard", axes: [0.7, -0.7, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false })) };
+      navigator.getGamepads = () => [pad] as never;
+    });
+    const p0 = await a.evaluate(() => ({ x: window.__bernards.local().x as number, y: window.__bernards.local().y as number }));
+    await a.waitForFunction((p) => window.__bernards.local().x > p.x + 0.4 && window.__bernards.local().y > p.y + 0.3, p0, { timeout: 6000 });
+    await a.evaluate(() => void (navigator.getGamepads = () => []));
+    log("manette");
 
     // 3. Un robot joue par l'écran : des familles sont relogées, la prédiction reste fidèle.
     await pilot(a, true);
@@ -69,10 +80,12 @@ async function alone(): Promise<number> {
 }
 
 async function pair(): Promise<number> {
-  return withTripot("surprise:deux", async ({ join, hostLink, log }) => {
+  return withTripot("surprise:deux", async ({ join, hostLink, log, base }) => {
     const a = await join("Ana", hostLink, { query: "debug&fast", before: installBlinds });
     const link = await createRoom(a, "bernards");
-    const b = await join("Bob", link, { query: "debug&fast", before: installBlinds });
+    // Bob est loin : 300 ms, gigue et pertes. Ana joue chez elle, sans rien.
+    const far = await lagProxy(base, 300);
+    const b = await join("Bob", link.replace(`${base}/`, `${far.base}/?debug&fast`), { query: "debug&fast", before: installBlinds });
     await ready(b);
     await start(a);
     await inGame(a);
@@ -108,7 +121,8 @@ async function pair(): Promise<number> {
     await a.screenshot({ path: `${OUT}/surprise-deux.png` });
     await click(a, ".bar-btn:has-text('Pause')");
     await a.locator(".pause-veil:not([hidden])").waitFor();
-  }, { env: { TRIPOT_LAG_MS: "75", TRIPOT_JITTER_MS: "15", TRIPOT_LOSS: "0.02" } });
+    far.close();
+  });
 }
 
 const only = process.argv[2];

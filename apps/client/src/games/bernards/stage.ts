@@ -7,9 +7,9 @@ import { Crabs } from "./crabs.js";
 import { Crowd } from "./crowd.js";
 import { Effects, Icon } from "./fx.js";
 import { Batch, pose } from "./instances.js";
-import { cityLight, cityMaterial, screen, type CityLight } from "./light.js";
+import { cityLight, cityMaterial, type CityLight } from "./light.js";
 import { shellGeometry } from "./models.js";
-import { buildTown, type Town } from "./town.js";
+import { buildTown, type Screen, type Town } from "./town.js";
 
 /*
  * La scène 3D. Elle ne décide de rien : elle montre l'image que lui donne le client réseau. Tout est
@@ -32,6 +32,7 @@ const DAWN = { sky: new THREE.Color(0xffc9a0), soil: new THREE.Color(0x7a4a60), 
 
 const m = new THREE.Matrix4();
 const v3 = new THREE.Vector3();
+const buffer = new THREE.Vector2();
 const tone = new THREE.Color();
 
 export interface Marker {
@@ -69,6 +70,9 @@ export class Stage {
   private villageFor = -1;
   private readonly worth: { size: number; x: number; y: number; z: number; heavy: boolean }[] = [];
   private pop = new Map<number, number>();
+  /** Matériaux transparents, prêtés au décor qui cache mon crabe. D'abord la profondeur, puis la couleur :
+   *  on voit au travers du bâtiment, pas l'intérieur de ses murs. */
+  private readonly ghosts: { mat: THREE.MeshLambertMaterial; depth: THREE.Mesh; of: Screen | null }[] = [];
   private readonly babies: THREE.Color[] = [0xffb199, 0xffd48a, 0xb9a4ff, 0x9fd8ff, 0xff9dbb].map((c) => new THREE.Color(c));
   zoom = 1;
   /** Cadrage imposé (affiche, film) ; null en jeu. */
@@ -106,6 +110,16 @@ export class Stage {
     this.moon.shadow.normalBias = 0.03;
     this.moon.shadow.radius = 4;
     this.scene.add(this.town.group, this.crowd.group, this.crabs.group, this.fx.group, this.rings, this.hemi, this.moon, this.moon.target, ...this.shells.map((b) => b.mesh));
+    const depthOnly = new THREE.MeshBasicMaterial({ colorWrite: false, transparent: true });
+    for (let i = 0; i < 5; i++) {
+      const mat = cityMaterial(this.light);
+      mat.transparent = true;
+      const depth = new THREE.Mesh(new THREE.BufferGeometry(), depthOnly);
+      depth.renderOrder = 4;
+      depth.visible = false;
+      this.scene.add(depth);
+      this.ghosts.push({ mat, depth, of: null });
+    }
     this.applyQuality();
     if (!FAST) this.thumbs = this.portraits();
     this.ro = new ResizeObserver(() => this.resize());
@@ -158,10 +172,9 @@ export class Stage {
     this.renderer.setSize(w, h, false);
     this.renderer.domElement.style.width = `${w}px`;
     this.renderer.domElement.style.height = `${h}px`;
-    this.renderer.getDrawingBufferSize(screen.value);
-    this.post?.setSize(screen.value.x, screen.value.y);
+    this.renderer.getDrawingBufferSize(buffer);
+    this.post?.setSize(buffer.x, buffer.y);
     this.camera.aspect = w / h;
-    this.light.aspect.value = w / h;
     this.camera.updateProjectionMatrix();
   }
 
@@ -314,6 +327,7 @@ export class Stage {
     this.ambient(s, dt, near);
     this.fx.end(dt);
 
+    this.unveil(s, me.slot, sec);
     this.moveCamera(s, me.slot, sec);
     this.renderer.shadowMap.autoUpdate = true;
     this.renderer.info.reset();
@@ -559,6 +573,44 @@ export class Stage {
     }
   }
 
+  /** Ce qui se dresse entre la caméra et mon crabe s'efface en douceur, d'un bloc. */
+  private unveil(s: Scene, slot: number, dt: number): void {
+    const c = s.crabs[slot]!;
+    const def = c.shell >= 0 && s.props[c.shell] ? PROPS[s.props[c.shell]!.k]! : null;
+    const r = def ? def.r : 0.5;
+    const hide = s.phase === Phase.Night && !this.cinema && c.fly < 0;
+    for (const o of this.town.screens) {
+      // La caméra regarde vers le nord, d'en haut : un décor de hauteur h cache ce qui le suit sur 0,75 h environ.
+      const behind = c.y - (o.y - o.hd);
+      const over = hide && o.mesh.visible && Math.abs(c.x - o.x) < o.hw + r + 0.25 && behind > -0.2 && c.y - r - (o.y + o.hd) < o.h * 0.75;
+      const want = over ? 0.2 : 1;
+      let g = this.ghosts.find((x) => x.of === o);
+      if (!g && want === 1) continue;
+      if (!g) {
+        g = this.ghosts.find((x) => !x.of);
+        if (!g) continue;
+        g.of = o;
+        o.mesh.material = g.mat;
+        o.mesh.renderOrder = 5;
+        g.depth.geometry = o.mesh.geometry;
+        g.depth.visible = true;
+      }
+      o.alpha += (want - o.alpha) * Math.min(1, dt * 9);
+      if (want === 1 && o.alpha > 0.985) {
+        o.alpha = 1;
+        o.mesh.material = this.town.solid;
+        o.mesh.renderOrder = 0;
+        g.depth.visible = false;
+        g.of = null;
+        continue;
+      }
+      g.mat.opacity = o.alpha;
+      g.depth.position.copy(o.mesh.position);
+      g.depth.scale.copy(o.mesh.scale);
+      g.depth.visible = o.mesh.visible;
+    }
+  }
+
   private moveCamera(s: Scene, slot: number, dt: number): void {
     const c = s.crabs[slot]!;
     const at = this.crabs.at[slot]!;
@@ -599,13 +651,6 @@ export class Stage {
     const lz = Math.round(this.look.z / step) * step;
     this.moon.position.set(lx - 7, 17, lz + 7);
     this.moon.target.position.set(lx, 0, lz);
-    // Découpe du décor devant mon crabe.
-    v3.set(at.x, 0.7, at.z).project(this.camera);
-    const x = v3.x;
-    const y = v3.y;
-    v3.set(at.x, 0.7, at.z).sub(this.camera.position);
-    v3.multiplyScalar(1 - 1.6 / v3.length()).add(this.camera.position).project(this.camera);
-    this.light.cut.value.set(x, y, v3.z * 0.5 + 0.5, s.phase === Phase.Night && !film ? 0.36 : 0);
   }
 
   /** Point du sol sous la souris, en coordonnées de jeu. */
@@ -639,6 +684,11 @@ export class Stage {
   destroy(): void {
     this.ro.disconnect();
     this.post?.dispose();
+    for (const g of this.ghosts) {
+      if (g.of) g.of.mesh.material = this.town.solid;
+      g.mat.dispose();
+    }
+    (this.ghosts[0]?.depth.material as THREE.Material | undefined)?.dispose();
     this.town.dispose();
     this.crowd.dispose();
     this.crabs.dispose();

@@ -109,7 +109,7 @@ const LEVEL_AT = [0, 0, 8, 32, 90, 200];
 export const crowdFactor = (players: number): number => 1 + (players - 1) * 0.62;
 export const levelAt = (level: number, players: number): number => (level > MAX_LEVEL ? Infinity : Math.round(LEVEL_AT[level]! * crowdFactor(players)));
 /** Objectif de chaque nuit, en familles (seul, nuit de cinq minutes). */
-const GOALS = [30, 85, 145, 170];
+const GOALS = [30, 58, 112, 140];
 
 export interface World {
   seed: number;
@@ -247,7 +247,7 @@ export function startNight(w: World, night: number): void {
   w.gained = 0;
   // L'objectif suit l'équipe : une première nuit ratée ne condamne pas la suivante.
   const last = w.results.at(-1);
-  const form = last ? Math.max(0.5, Math.min(1.1, 0.4 + (0.6 * last.gained) / Math.max(1, last.goal))) : 1;
+  const form = last ? Math.max(0.5, Math.min(1, 0.4 + (0.6 * last.gained) / Math.max(1, last.goal))) : 1;
   w.goal = Math.max(3, Math.round((GOALS[Math.min(3, night)]! * crowdFactor(w.crabs.length) * w.settings.nightSec * form) / 300));
   w.alarm = 0;
   w.patrolAt = 0;

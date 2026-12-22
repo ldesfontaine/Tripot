@@ -35,7 +35,7 @@ import { modal } from "../../ui/kit.js";
 import { clear, dot, h, typo } from "../../ui/dom.js";
 import { FAST, qualityPref } from "../common/prefs.js";
 import type { GameScreen, GameScreenDeps } from "../registry.js";
-import { ACTIONS, ACTION_NAMES, Keys, type Action } from "./keys.js";
+import { Controls, type Action } from "./keys.js";
 import { Sneak, hear, say } from "./sounds.js";
 import type { Stage } from "./stage.js";
 
@@ -64,11 +64,12 @@ const read = <T>(key: string, fallback: T): T => {
 };
 
 /** Texte où `[action]` devient une touche dessinée. */
-function rich(el: HTMLElement, text: string, keys: Keys): void {
+function rich(el: HTMLElement, text: string, keys: Controls): void {
   clear(el);
   for (const bit of typo(text).split(/(\[\w+\])/)) {
     const a = /^\[(\w+)\]$/.exec(bit)?.[1];
-    if (a === "move") for (const k of ["up", "left", "down", "right"] as const) el.append(h("kbd", {}, keys.label(k)));
+    if (a === "move" && keys.device === "manette") el.append(h("kbd", {}, "Stick"));
+    else if (a === "move") for (const k of ["up", "left", "down", "right"] as const) el.append(h("kbd", {}, keys.label(k)));
     else if (a) el.append(h("kbd", {}, keys.label(a as Action)));
     else el.append(bit);
   }
@@ -101,10 +102,7 @@ export class BernardsScreen implements GameScreen {
   private readonly tags = new Map<number, HTMLElement>();
   private readonly hud: HTMLElement;
 
-  private readonly keys = new Keys();
-  private readonly held = new Set<Action>();
-  /** Touches enfoncées depuis le dernier tick : un appui très bref compte quand même. */
-  private readonly tapped = new Set<Action>();
+  private readonly keys = new Controls();
   private readonly mouse = { x: 0, y: 0, walk: false, seen: false };
   private aim = 64;
   private choice = 0;
@@ -123,7 +121,6 @@ export class BernardsScreen implements GameScreen {
   private destroyed = false;
   private readonly sneak = new Sneak();
   private closeMenu: (() => void) | null = null;
-  private capture: ((code: string) => void) | null = null;
   private robot: Robot | null = null;
 
   private readonly learned = new Set(read<string[]>(SEEN, []));
@@ -137,6 +134,11 @@ export class BernardsScreen implements GameScreen {
   private shownTotal = -1;
   private album: Set<string> | null = null;
 
+  readonly tools: HTMLElement[] = [
+    h("button", { class: "bar-btn", attrs: { title: "Échap" }, on: { click: () => this.openMenu() } }, "Commandes"),
+    h("button", { class: "bar-btn", on: { click: () => this.confirmQuit() } }, "Quitter"),
+  ];
+
   constructor(private readonly deps: GameScreenDeps) {
     this.hud = h(
       "div",
@@ -144,7 +146,6 @@ export class BernardsScreen implements GameScreen {
       h("div", { class: "bern-score" }, this.total, h("p", {}, "familles relogées"), h("div", { class: "grow" }, this.growBar), this.growText, this.goalText),
       h("div", { class: "bern-clock" }, this.clock, this.clockText),
       this.whim,
-      h("button", { class: "bern-menu-btn", on: { click: () => this.openMenu() } }, "Menu (Échap)"),
       this.crew,
       this.tip,
       this.acts,
@@ -158,6 +159,8 @@ export class BernardsScreen implements GameScreen {
       deps.client.onGame((v) => this.onView(v as BernardsView)),
       deps.client.onBinary((data) => this.net?.onSnapshot(data, performance.now())),
     );
+    this.keys.onPad = (name) => deps.toast(`Manette reconnue : ${name}. Bouton du bas pour s'installer, celui de droite pour se cacher.`);
+    this.keys.onMenu = () => (this.closeMenu ? this.closeMenu() : this.openMenu());
     window.addEventListener("keydown", this.onKey);
     window.addEventListener("keyup", this.onKey);
     window.addEventListener("blur", this.release);
@@ -212,24 +215,10 @@ export class BernardsScreen implements GameScreen {
 
   // --- Entrées --------------------------------------------------------------------------------------------
 
-  private press(a: Action, down: boolean): void {
-    if (down) {
-      if (!this.held.has(a)) this.tapped.add(a);
-      this.held.add(a);
-    } else this.held.delete(a);
-  }
-
   private readonly onKey = (e: KeyboardEvent): void => {
     if (e.target instanceof HTMLInputElement) return;
     const down = e.type === "keydown";
-    if (this.capture) {
-      if (down) {
-        e.preventDefault();
-        e.stopPropagation();
-        this.capture(e.code);
-      }
-      return;
-    }
+    this.keys.learn(e);
     if (e.code === "Escape") {
       if (down && !e.repeat) this.closeMenu ? this.closeMenu() : this.openMenu();
       return;
@@ -237,19 +226,17 @@ export class BernardsScreen implements GameScreen {
     if (down && !this.moult.hidden && /^(Digit|Numpad)[123]$/.test(e.code)) return this.pick(Number(e.code.slice(-1)));
     const a = this.keys.actionOf(e.code);
     if (!a || e.ctrlKey || e.metaKey) return;
+    // Fenêtre ouverte : le clavier est à elle. On ne retient que les touches relâchées.
+    if (down && document.querySelector(".veil")) return;
     e.preventDefault();
-    this.press(a, down);
+    this.keys.press(a, down);
   };
 
   private readonly onMouse = (e: MouseEvent): void => {
     const down = e.type === "mousedown";
     const code = `Mouse${e.button}`;
-    if (down && this.capture) {
-      this.capture(code);
-      return;
-    }
     const a = this.keys.actionOf(code);
-    if (a) this.press(a, down);
+    if (a) this.keys.press(a, down);
     else if (e.button === 2) this.mouse.walk = down;
   };
 
@@ -264,13 +251,13 @@ export class BernardsScreen implements GameScreen {
     if (this.stage) this.stage.zoom = Math.max(0.72, Math.min(1.35, this.stage.zoom * (e.deltaY > 0 ? 1.07 : 0.935)));
   };
   private readonly release = (): void => {
-    this.held.clear();
-    this.tapped.clear();
+    this.keys.release();
     this.mouse.walk = false;
   };
 
   private readInput(): Input {
-    const on = (a: Action) => this.held.has(a) || this.tapped.has(a);
+    const on = (a: Action) => this.keys.on(a);
+    const pad = this.keys.pads;
     let dx = (on("right") ? 1 : 0) - (on("left") ? 1 : 0);
     let dy = (on("up") ? 1 : 0) - (on("down") ? 1 : 0);
     const me = this.net?.local;
@@ -284,15 +271,20 @@ export class BernardsScreen implements GameScreen {
         }
       }
     }
+    if (pad.move && !dx && !dy) {
+      dx = Math.cos(pad.move.angle);
+      dy = Math.sin(pad.move.angle);
+    }
     const moving = dx !== 0 || dy !== 0;
+    const byPad = this.keys.device === "manette";
     const dir = moving ? toTurn(Math.atan2(dy, dx)) : 0;
     const input: Input = {
       b: (moving ? Key.Move : 0) | (on("soft") ? Key.Soft : 0) | (on("duck") ? Key.Duck : 0) | (on("use") ? Key.Use : 0) | (on("power") ? Key.Power : 0) | (on("signal") ? Key.Signal : 0),
       dir,
-      aim: this.mouse.seen ? this.aim : moving ? dir : toTurn(me?.face ?? 0),
+      aim: byPad && pad.aim !== null ? toTurn(pad.aim) : this.mouse.seen && !byPad ? this.aim : moving ? dir : toTurn(me?.face ?? 0),
       choice: this.choice,
     };
-    this.tapped.clear();
+    this.keys.settle();
     return input;
   }
 
@@ -319,6 +311,9 @@ export class BernardsScreen implements GameScreen {
     if (FAST && now - this.last < 200) return;
     const dt = Math.min(250, now - this.last);
     this.last = now;
+    const pad = this.keys.pad();
+    // Manette, entre deux nuits : les trois boutons du bas choisissent les trois cartes.
+    if (!this.moult.hidden && !this.choice) for (const [a, n] of [["power", 1], ["use", 2], ["duck", 3]] as const) if (pad.held.has(a)) this.pick(n);
     const net = this.net;
     const stage = this.stage;
     if (!net || !stage) return;
@@ -533,7 +528,7 @@ export class BernardsScreen implements GameScreen {
     const power = def ? POWERS[def.power].name.toLowerCase() : "pincer";
     const full = def ? cooldownOf(me, def.power) : 34;
     const cool = me.cd > 0 ? 1 - me.cd / full : 1;
-    const key = [use, heavy, power, me.duck, this.keys.label("use"), this.keys.label("duck"), this.keys.label("power")].join("|");
+    const key = [use, heavy, power, me.duck, this.keys.device, this.keys.label("use"), this.keys.label("duck"), this.keys.label("power")].join("|");
     if (this.acts.dataset.key !== key) {
       this.acts.dataset.key = key;
       const act = (a: Action, text: string, cls: string, extra?: HTMLElement) => h("span", { class: `bern-act ${cls}` }, h("kbd", {}, this.keys.label(a)), text, extra ?? null);
@@ -701,7 +696,7 @@ export class BernardsScreen implements GameScreen {
     }
     const picked = this.choice || (this.slot >= 0 ? v.picks[this.slot]! : 0);
     const waiting = v.players.filter((p) => !p.away && !v.picks[p.slot] && !(p.slot === this.slot && picked)).map((p) => p.name);
-    const key = `${v.night}|${picked}|${waiting.join()}|${v.offers.join()}`;
+    const key = `${v.night}|${picked}|${waiting.join()}|${v.offers.join()}|${this.keys.device}`;
     if (this.moult.dataset.key === key) return;
     this.moult.dataset.key = key;
     const ok = last.gained >= last.goal;
@@ -711,7 +706,7 @@ export class BernardsScreen implements GameScreen {
       h(
         "div",
         { class: "bern-cards" },
-        ...v.offers.map((m, i) => h("button", { class: `bern-card${picked === i + 1 ? " picked" : ""}`, attrs: { disabled: !!picked }, on: { click: () => this.pick(i + 1) } }, h("strong", {}, MUES[m]!.name), h("span", {}, MUES[m]!.text), h("kbd", {}, String(i + 1)))),
+        ...v.offers.map((m, i) => h("button", { class: `bern-card${picked === i + 1 ? " picked" : ""}`, attrs: { disabled: !!picked }, on: { click: () => this.pick(i + 1) } }, h("strong", {}, MUES[m]!.name), h("span", {}, MUES[m]!.text), h("kbd", {}, this.keys.device === "manette" ? ["X", "A", "B"][i]! : String(i + 1)))),
       ),
       h("p", { class: "count" }),
       h("p", {}, picked && waiting.length ? `On attend ${waiting.join(", ")}.` : "\u00a0"),
@@ -772,41 +767,10 @@ export class BernardsScreen implements GameScreen {
     const solo = this.view?.players.length === 1;
     // Seul, ouvrir le menu met la nuit en pause. À plusieurs, elle continue.
     if (solo && !this.deps.client.state.room?.paused) this.deps.client.act({ t: "room.pause", paused: true });
-    const grid = h("div", { class: "bern-keys" });
-    const draw = () => {
-      grid.replaceChildren(
-        ...ACTIONS.flatMap((a) => {
-          const b = h("button", { class: "btn", attrs: { type: "button" } }, this.keys.label(a));
-          b.addEventListener("click", () => {
-            b.textContent = "Appuie…";
-            b.classList.add("wait");
-            // Le clic qui vient d'ouvrir la saisie ne doit pas la remplir.
-            window.setTimeout(() => {
-              this.capture = (code) => {
-                this.capture = null;
-                const no = code === "Escape" ? null : this.keys.set(a, code);
-                if (no) this.deps.toast(no);
-                delete this.acts.dataset.key;
-                draw();
-              };
-            }, 60);
-          });
-          return [h("span", {}, ACTION_NAMES[a]), b];
-        }),
-      );
-    };
-    draw();
     const music = h("button", { class: "btn", attrs: { type: "button" } }, this.sneak.on ? "Musique activée" : "Musique coupée");
     music.addEventListener("click", () => (music.textContent = this.sneak.toggle() ? "Musique activée" : "Musique coupée"));
-    let sure = false;
-    const quit = h("button", { class: "btn danger", attrs: { type: "button" } }, "Quitter la partie");
-    quit.addEventListener("click", () => {
-      if (sure) return void this.deps.client.act({ t: "room.leave" });
-      sure = true;
-      quit.textContent = "Sûr ? Clique encore";
-    });
     const close = modal(this.el, "wide", [
-      h("h2", {}, "Menu"),
+      h("h2", {}, "Commandes"),
       h(
         "ul",
         { class: "bern-how" },
@@ -816,19 +780,29 @@ export class BernardsScreen implements GameScreen {
         h("li", {}, "À partir d'une télé, on peut porter à plusieurs : chacun compte pour une taille de plus."),
         h("li", {}, "À l'aube, ce qui n'est pas rentré est perdu."),
       ),
-      grid,
-      h("p", { class: "muted small" }, "Clique une action, puis la touche ou le bouton de souris voulu. Clic droit maintenu : marcher vers la souris. Molette : zoom."),
-      h("div", { class: "row wrap" }, segmented(["auto", "haute", "moyenne", "basse"] as const, qualityPref.get(), (q) => (qualityPref.set(q), this.stage?.applyQuality())), music, h("button", { class: "btn", attrs: { type: "button" }, on: { click: () => (this.keys.reset(), draw()) } }, "Touches d'origine")),
-      h("div", { class: "row end" }, quit, h("button", { class: "btn primary", on: { click: () => close() } }, "Reprendre")),
+      this.keys.editor(() => delete this.acts.dataset.key, (why) => this.deps.toast(why)),
+      h("p", { class: "muted small" }, "Clique une case, puis presse la touche ou le bouton de souris voulu. Clic droit maintenu : marcher vers la souris. Molette : zoom."),
+      h("div", { class: "row wrap" }, segmented(["auto", "haute", "moyenne", "basse"] as const, qualityPref.get(), (q) => (qualityPref.set(q), this.stage?.applyQuality())), music),
+      h("div", { class: "row end" }, h("button", { class: "btn primary", on: { click: () => close() } }, "Reprendre")),
     ], () => {
       this.closeMenu = null;
-      this.capture = null;
       if (solo && this.deps.client.state.room?.paused) this.deps.client.act({ t: "room.pause", paused: false });
     });
     this.closeMenu = close;
     // Le bouton principal prend le focus en bas : on rouvre la fenêtre par le haut.
     this.el.querySelector(".modal-card")?.scrollTo(0, 0);
   }
+
+  private confirmQuit(): void {
+    if (this.quitting) return;
+    this.quitting = true;
+    const close = modal(this.el, "", [
+      h("h2", {}, "Quitter la partie ?"),
+      h("p", {}, this.view?.ended || this.slot < 0 ? "Tu retournes à l'accueil." : this.view?.players.length === 1 ? "La nuit s'arrête là, et le village avec." : "Les autres continuent sans toi."),
+      h("div", { class: "row end" }, h("button", { class: "btn", on: { click: () => close() } }, "Rester"), h("button", { class: "btn danger", on: { click: () => this.deps.client.act({ t: "room.leave" }) } }, "Quitter")),
+    ], () => (this.quitting = false));
+  }
+  private quitting = false;
 
   // --- Divers ---------------------------------------------------------------------------------------------------------
 

@@ -401,7 +401,8 @@ export function stepHuman(w: World, i: number): void {
     const g = h.gauge[slot]!;
     const riding = h.st === Hs.Sit && h.prop >= 0;
     if (g >= 1 && !(riding && w.crabs[slot]!.shell === h.prop)) return react(w, i, slot);
-    if (g > 0.3 && (h.st <= Hs.Walk || h.st === Hs.Search) && h.k !== Hk.Livreur) {
+    // Un joueur loin verra ce geste plus tard : l'humain commence donc à se tourner un peu plus tôt.
+    if (g > 0.3 - Math.min(0.2, leadOf(w, w.crabs[slot]!) * 0.45) && (h.st <= Hs.Walk || h.st === Hs.Search) && h.k !== Hk.Livreur) {
       setState(h, Hs.Doubt, 80);
       h.target = slot;
       h.prop = -1;
@@ -471,7 +472,8 @@ export function stepHuman(w: World, i: number): void {
 
     case Hs.Doubt: {
       const c = w.crabs[h.target]!;
-      h.dir += wrap(Math.atan2(c.y - h.y, c.x - h.x) - h.dir) * 0.09;
+      const at = aheadOf(w, c);
+      h.dir += wrap(Math.atan2(at.y - h.y, at.x - h.x) - h.dir) * 0.09;
       if (h.t < h.until || h.gauge[h.target]! > 0.45) break;
       // « Hmm. » Un objet posé là ? Il va voir de plus près.
       const near = c.shell >= 0 && c.st === CrabSt.Free && dist(h, c) < 9 && clearView(w, h.x, h.y, c.x, c.y);
@@ -636,12 +638,15 @@ export function stepHuman(w: World, i: number): void {
   }
 }
 
+/** Retard (s) entre le monde et ce que ce joueur en voit. */
+const leadOf = (w: World, c: CrabFull): number => (c.st === CrabSt.Free && !c.away ? Math.max(0, Math.min(45, w.tick - c.view)) * DT : 0);
+
 /**
  * Où viser un crabe : là où il sera sur l'écran de son joueur quand ce geste s'y affichera. Sans cette
  * avance, un joueur à 300 ms aurait toujours une seconde d'avance sur ses poursuivants.
  */
 function aheadOf(w: World, c: CrabFull): Point {
-  const lead = c.st === CrabSt.Free && !c.away ? Math.max(0, Math.min(45, w.tick - c.view)) * DT : 0;
+  const lead = leadOf(w, c);
   return { x: c.x + c.vx * lead, y: c.y + c.vy * lead };
 }
 

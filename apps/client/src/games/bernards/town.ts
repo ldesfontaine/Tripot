@@ -106,7 +106,7 @@ function shop(bag: Bag, o: Obstacle, rng: Rng, height: number, front: "sud" | "d
     const n = Math.max(3, Math.round(hw * 2.4));
     for (let i = 0; i < n; i++) s.push(part(box((hw * 1.9) / n, 0.06, 0.95, 0.02), i % 2 ? 0xf3e6cf : awning, [x + (i - (n - 1) / 2) * ((hw * 1.9) / n), 1.98, f + dir * 0.42], [dir * 0.42, 0, 0], undefined, 0.05));
     if (height > 3.4) windows(s, rng, x, f, hw * 1.8, 2.75, height - 0.3, turn, 0.55);
-    if (dir > 0) bag.signs.push({ i: o.v % 8, x, y: 2.62, z: f + 0.12, w: Math.min(3.4, hw * 1.5), tilt: 0 });
+    if (dir > 0) bag.signs.push({ i: [0, 2, 3, 4, 6, 7, 10, 11][o.v % 8]!, x, y: 2.62, z: f + 0.12, w: Math.min(3.4, hw * 1.5), tilt: 0 });
   }
 }
 
@@ -297,7 +297,22 @@ function groundTexture(city: City): THREE.CanvasTexture {
   return t;
 }
 
+/** Un décor assez haut pour cacher un crabe : on le rend transparent quand il le fait. */
+export interface Screen {
+  mesh: THREE.Mesh;
+  /** Emprise au sol (coordonnées de jeu) et hauteur. */
+  x: number;
+  y: number;
+  hw: number;
+  hd: number;
+  h: number;
+  alpha: number;
+}
+
 export interface Town {
+  screens: Screen[];
+  /** Matériau opaque commun à tout le décor. */
+  solid: THREE.Material;
   group: THREE.Group;
   /** Décor fragile : un groupe d'instances n'aurait pas la même forme deux fois, donc un maillage chacun. */
   soft: Map<number, THREE.Mesh>;
@@ -311,13 +326,24 @@ export function buildTown(city: City, light: CityLight): Town {
   const group = new THREE.Group();
   const rng = new Rng(city.seed ^ 4242);
   const bags: Bag[] = [0, 1, 2].map(() => ({ solid: [], signs: [] }));
-  const mat = cityMaterial(light, { cut: true });
+  const mat = cityMaterial(light);
   const soft = new Map<number, THREE.Mesh>();
+  const screens: Screen[] = [];
+  const HEIGHTS: Partial<Record<Obstacle["k"], number>> = { etal: 2.7, bac: 1.5, caisses: 1.5, kiosque: 3.2, table: 1 };
+  /** Un bâtiment à lui seul, pour pouvoir s'effacer. */
+  const building = (o: Obstacle, bag: Bag, height: number) => {
+    const own: Bag = { solid: [], signs: bag.signs };
+    shop(own, o, rng, height, "deux");
+    const m = new THREE.Mesh(fuse(own.solid), mat);
+    m.castShadow = m.receiveShadow = true;
+    group.add(m);
+    screens.push({ mesh: m, x: o.x, y: o.y, hw: o.hw, hd: o.hd, h: height + 0.6, alpha: 1 });
+  };
   const zone = (o: Obstacle) => bags[zoneAt(o.y)]!;
   for (const o of city.obstacles) {
-    if (o.k === "boutique") shop(o.y < 50 ? bags[0]! : bags[1]!, o, rng, 3.2 + (o.v % 3) * 0.7, "deux");
+    if (o.k === "boutique") building(o, o.y < 50 ? bags[0]! : bags[1]!, 3.2 + (o.v % 3) * 0.7);
     else if (o.k === "laverie" || o.k === "salle") {
-      shop(zone(o), o, rng, 4.2, "deux");
+      building(o, zone(o), 4.2);
       bags[1]!.signs.at(-1)!.i = o.k === "laverie" ? 1 : 5;
     } else if (o.k === "casino") casino(bags[2]!, o);
     else if (o.soft) {
@@ -331,6 +357,8 @@ export function buildTown(city: City, light: CityLight): Town {
       m.position.set(o.x, 0, -o.y);
       m.castShadow = m.receiveShadow = true;
       soft.set(o.id, m);
+      const h = HEIGHTS[o.k];
+      if (h) screens.push({ mesh: m, x: o.x, y: o.y, hw: o.hw + (o.k === "etal" ? 0.4 : 0), hd: o.hd + (o.k === "etal" ? 0.6 : 0), h, alpha: 1 });
       group.add(m);
     } else furniture(zone(o).solid, o, rng);
   }
@@ -442,6 +470,8 @@ export function buildTown(city: City, light: CityLight): Town {
 
   return {
     group,
+    solid: mat,
+    screens,
     soft,
     gates,
     water,

@@ -59,7 +59,7 @@ export const bernardsGame = defineGame({
   meta: {
     id: "bernards",
     name: GAME_TITLES.bernards,
-    tagline: "Des crabes sans coquille, une ville sans méfiance.",
+    tagline: "Ce frigo n'était pas là tout à l'heure.",
     minPlayers: 1,
     kind: "realtime",
   },

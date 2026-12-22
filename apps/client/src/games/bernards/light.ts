@@ -17,9 +17,6 @@ export interface CityLight {
   power: { value: number };
   box: { value: THREE.Vector4 };
   time: { value: number };
-  /** Découpe : position du crabe à l'écran (NDC), profondeur, rayon. */
-  cut: { value: THREE.Vector4 };
-  aspect: { value: number };
 }
 
 const hexOf = (c: number): string => `#${c.toString(16).padStart(6, "0")}`;
@@ -55,12 +52,10 @@ export function cityLight(city: City): CityLight {
   t.flipY = false;
   t.generateMipmaps = false;
   t.minFilter = THREE.LinearFilter;
-  return { pools: { value: t }, power: { value: 1 }, box: { value: new THREE.Vector4(MAP.x, MAP.z, MAP.w, MAP.h) }, time: { value: 0 }, cut: { value: new THREE.Vector4(0, 0, 0, 0) }, aspect: { value: 1 } };
+  return { pools: { value: t }, power: { value: 1 }, box: { value: new THREE.Vector4(MAP.x, MAP.z, MAP.w, MAP.h) }, time: { value: 0 } };
 }
 
 export interface MaterialOptions {
-  /** S'efface en tramé quand il cache mon crabe. */
-  cut?: boolean;
   /** Reflets mouillés (sol). */
   wet?: boolean;
   /** Géométrie portant l'attribut `glow`. */
@@ -74,7 +69,7 @@ export interface MaterialOptions {
 export function cityMaterial(light: CityLight, o: MaterialOptions = {}): THREE.MeshLambertMaterial {
   const m = new THREE.MeshLambertMaterial({ vertexColors: o.glow !== false, color: o.color ?? 0xffffff, map: o.map ?? null, side: o.side ?? THREE.FrontSide });
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, { uPools: light.pools, uPower: light.power, uBox: light.box, uTime: light.time, uCut: light.cut, uAspect: light.aspect });
+    Object.assign(s.uniforms, { uPools: light.pools, uPower: light.power, uBox: light.box, uTime: light.time });
     s.vertexShader = s.vertexShader
       .replace("#include <common>", `#include <common>\n${o.glow === false ? "" : "attribute float glow;"}\nvarying float vGlow;\nvarying vec3 vCity;`)
       .replace(
@@ -91,25 +86,12 @@ export function cityMaterial(light: CityLight, o: MaterialOptions = {}): THREE.M
       .replace(
         "#include <common>",
         `#include <common>
-        uniform sampler2D uPools; uniform float uPower; uniform vec4 uBox; uniform float uTime; uniform vec4 uCut; uniform float uAspect;
+        uniform sampler2D uPools; uniform float uPower; uniform vec4 uBox; uniform float uTime;
         varying float vGlow; varying vec3 vCity;
         vec3 poolAt(vec2 p) { vec3 c = texture2D(uPools, (p - uBox.xy) / uBox.zw).rgb; return c * uPower; }
         float cHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         float cNoise(vec2 p) { vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
           return mix(mix(cHash(i), cHash(i + vec2(1.0, 0.0)), f.x), mix(cHash(i + vec2(0.0, 1.0)), cHash(i + vec2(1.0, 1.0)), f.x), f.y); }`,
-      )
-      .replace(
-        "#include <clipping_planes_fragment>",
-        `#include <clipping_planes_fragment>
-        ${
-          o.cut
-            ? `if (uCut.w > 0.0 && gl_FragCoord.z < uCut.z) {
-          vec2 dc = (gl_FragCoord.xy / vec2(textureScreen) * 2.0 - 1.0 - uCut.xy) * vec2(uAspect, 1.0);
-          float keep = smoothstep(uCut.w * 0.62, uCut.w, length(dc));
-          if (keep < 0.99 * fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715))))) discard;
-        }`
-            : ""
-        }`,
       )
       .replace(
         "#include <opaque_fragment>",
@@ -132,14 +114,7 @@ export function cityMaterial(light: CityLight, o: MaterialOptions = {}): THREE.M
         outgoingLight += diffuseColor.rgb * vGlow * (0.35 + 0.65 * uPower);
         #include <opaque_fragment>`,
       );
-    if (o.cut) {
-      s.uniforms.textureScreen = screen;
-      s.fragmentShader = `uniform vec2 textureScreen;\n${s.fragmentShader}`;
-    }
   };
-  m.customProgramCacheKey = () => `city:${!!o.cut}:${!!o.wet}:${o.glow !== false}`;
+  m.customProgramCacheKey = () => `city:${!!o.wet}:${o.glow !== false}`;
   return m;
 }
-
-/** Taille du tampon de rendu (px), pour situer un fragment à l'écran. */
-export const screen = { value: new THREE.Vector2(1, 1) };

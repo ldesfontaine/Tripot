@@ -11,6 +11,23 @@ import { launchBrowser } from "../lib/harness.mjs";
 
 /** Mises en scène : tout le casting face caméra, toutes les coquilles rangées, le village plein. */
 const SCENES: Record<string, () => void> = {
+  /** Mon crabe juste derrière un étal, puis derrière une boutique. */
+  auvent: () => {
+    const st = (window as any).__still;
+    const w = st.host.world;
+    const o = w.city.obstacles.find((x: any) => x.k === "etal" && Math.abs(x.x) < 12);
+    st.still.on = true;
+    Object.assign(w.crabs[0], { x: o.x + 0.3, y: o.y + 1.5, vx: 0, vy: 0, shell: -1, st: 0 });
+    for (let k = 0; k < 16; k++) st.step(40);
+  },
+  facade: () => {
+    const st = (window as any).__still;
+    const w = st.host.world;
+    const o = w.city.obstacles.find((x: any) => x.k === "boutique" && Math.abs(x.x) < 12);
+    st.still.on = true;
+    Object.assign(w.crabs[0], { x: o.x, y: o.y + 2.6, vx: 0, vy: 0, shell: -1, st: 0 });
+    for (let k = 0; k < 16; k++) st.step(40);
+  },
   casting: () => {
     const st = (window as any).__still;
     const w = st.host.world;

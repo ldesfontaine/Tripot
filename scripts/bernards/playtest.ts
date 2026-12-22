@@ -4,12 +4,15 @@
  * temps ne coule que pendant les gestes ; entre deux, la nuit est en pause et l'agent regarde la capture.
  * Il ne voit que l'écran : ni l'état du serveur, ni le code, ni les réponses.
  *
- *   tsx scripts/bernards/playtest.ts serve <nom> [--nuits=2] [--duree=180] [--gens=Normaux]
+ *   tsx scripts/bernards/playtest.ts serve <nom> [--nuits=3] [--duree=90] [--gens=Normaux]
  *   tsx scripts/bernards/playtest.ts do <nom> "Z 800 ; Z+D 400 ; E ; Espace 1500 ; clic 600 300 ; attends 500"
  *   tsx scripts/bernards/playtest.ts stop <nom>
  *
+ * À deux : `serve lea --avec=tom --rtt=300`. Tom joue avec 300 ms d'aller-retour, gigue et pertes. Le temps
+ * coule quand les deux ont donné leurs gestes (ou après une minute et demie : l'autre joue seul).
+ *
  * Un geste : des touches jointes par +, puis une durée en millisecondes (120 par défaut).
- * `clic x y` et `clicdroit x y durée` visent un point de la capture. Au plus 6 s par commande.
+ * `clic x y` et `clicdroit x y durée` visent un point de la capture. Au plus 8 s par commande.
  */
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -17,7 +20,8 @@ import { tmpdir } from "node:os";
 import { join as path } from "node:path";
 import type { AddressInfo } from "node:net";
 import type { Page } from "playwright-core";
-import { click, createRoom, setToLimit, start, withTripot } from "../lib/harness.mjs";
+import { click, createRoom, ready, setToLimit, start, withTripot } from "../lib/harness.mjs";
+import { lagProxy } from "../lib/lag-proxy.ts";
 import { blind, installBlinds } from "../lib/tape.mjs";
 
 const [mode, name = "joueur", ...rest] = process.argv.slice(2);
@@ -26,101 +30,158 @@ const file = path(dir, "session.json");
 const opt = (k: string, d: string) => rest.find((a) => a.startsWith(`--${k}=`))?.split("=")[1] ?? d;
 const CODES: Record<string, string> = { z: "KeyW", q: "KeyA", s: "KeyS", d: "KeyD", e: "KeyE", c: "KeyC", f: "KeyF", espace: "Space", maj: "ShiftLeft", "échap": "Escape", echap: "Escape", "1": "Digit1", "2": "Digit2", "3": "Digit3", haut: "ArrowUp", bas: "ArrowDown", gauche: "ArrowLeft", droite: "ArrowRight" };
 
+interface Seat {
+  name: string;
+  page: Page;
+  shots: number;
+  waiting: { line: string; reply: (t: string) => void } | null;
+}
+
+const folder = (who: string) => path(tmpdir(), "tripot-surprise-playtest", who);
+
 async function serve(): Promise<void> {
-  mkdirSync(dir, { recursive: true });
-  const code = await withTripot(`playtest:${name}`, async ({ join, hostLink, log }) => {
-    const page: Page = await join(name.slice(0, 16), hostLink, { query: "debug", viewport: { width: 1100, height: 700 }, before: async (p) => { await installBlinds(p); await p.addInitScript(() => localStorage.setItem("tripot.qualite", "moyenne")); } });
-    await createRoom(page, "bernards");
-    for (const [label, want] of [["Nuits", Number(opt("nuits", "2"))], ["Durée d'une nuit", Number(opt("duree", "180"))]] as const) {
-      await setToLimit(page, label);
+  const mate = opt("avec", "");
+  const names = [name, ...(mate ? [mate] : [])];
+  for (const n of names) {
+    rmSync(folder(n), { recursive: true, force: true });
+    mkdirSync(folder(n), { recursive: true });
+  }
+  const code = await withTripot(`playtest:${name}`, async ({ join, hostLink, log, base }) => {
+    const enter = (who: string, link: string): Promise<Page> =>
+      join(who.slice(0, 16), link, { query: "debug", viewport: { width: 1100, height: 700 }, before: async (p: Page) => { await installBlinds(p); await p.addInitScript(() => localStorage.setItem("tripot.qualite", "moyenne")); } });
+    const host = await enter(name, hostLink);
+    const link = await createRoom(host, "bernards");
+    for (const [label, want] of [["Nuits", Number(opt("nuits", "3"))], ["Durée d'une nuit", Number(opt("duree", "90"))]] as const) {
+      await setToLimit(host, label);
       const [min, step] = label === "Nuits" ? [2, 1] : [60, 30];
       for (let k = 0; k < (want - min) / step; k++) {
-        await click(page.locator(".field", { hasText: label }) as never, "button[aria-label=plus]");
-        await page.waitForTimeout(40);
+        await click(host.locator(".field", { hasText: label }) as never, "button[aria-label=plus]");
+        await host.waitForTimeout(40);
       }
     }
-    await click(page, ".seg", { hasText: opt("gens", "Normaux") } as never);
-    await start(page);
-    await page.waitForFunction(() => !!(window as any).__bernards?.local?.(), null, { timeout: 60_000 });
-    const paused = (on: boolean) => page.evaluate(async (want) => {
-      const veil = document.querySelector<HTMLElement>(".pause-veil")!;
-      veil.style.opacity = "0";
-      veil.style.pointerEvents = "none";
-      const is = () => !veil.hidden;
-      if (is() === want || document.querySelector(".podium:not([hidden])")) return;
-      [...document.querySelectorAll<HTMLButtonElement>(".bar-btn")].find((b) => b.textContent === (want ? "Pause" : "Reprendre"))!.click();
-      while (is() !== want) await new Promise((r) => setTimeout(r, 5));
-    }, on);
-    const key = (type: "keydown" | "keyup", codes: string[]) => page.evaluate(([t, list]) => (list as string[]).forEach((c) => window.dispatchEvent(new KeyboardEvent(t as string, { code: c }))), [type, codes] as const);
-    let shots = 0;
-    const look = async (): Promise<string> => {
-      await blind(page, false);
-      await page.waitForTimeout(900);
-      const png = path(dir, `${String(++shots).padStart(3, "0")}.png`);
-      await page.screenshot({ path: png });
-      await blind(page, true);
-      const text = await page.evaluate(() => [...document.querySelectorAll(".bern-score, .bern-clock, .bern-whim, .bern-tip:not([hidden]), .bern-acts, .bern-way:not([hidden]) span, .bern-moult:not([hidden]), .podium:not([hidden]), .toast")].map((e) => (e as HTMLElement).innerText.replace(/\s*\n+\s*/g, " | ")).filter(Boolean).join("\n"));
+    await click(host, ".seg", { hasText: opt("gens", "Normaux") } as never);
+    const seats: Seat[] = [{ name, page: host, shots: 0, waiting: null }];
+    let relay: { close: () => void } | null = null;
+    if (mate) {
+      const far = await lagProxy(base, Number(opt("rtt", "300")));
+      relay = far;
+      // `join` attend l'adresse du serveur : la page passe ensuite par le relais.
+      const page = await enter(mate, link.replace(`${base}/`, `${far.base}/?debug`));
+      await ready(page);
+      seats.push({ name: mate, page, shots: 0, waiting: null });
+    }
+    await start(host);
+    for (const s of seats) await s.page.waitForFunction(() => !!(window as any).__bernards?.local?.(), null, { timeout: 60_000 });
+    const veil = (p: Page) => p.evaluate(() => {
+      const v = document.querySelector<HTMLElement>(".pause-veil")!;
+      v.style.opacity = "0";
+      v.style.pointerEvents = "none";
+    });
+    const ended = () => host.evaluate(() => !!document.querySelector(".podium:not([hidden])"));
+    const paused = async (on: boolean): Promise<void> => {
+      if (await ended()) return;
+      await host.evaluate((want) => {
+        const is = !document.querySelector<HTMLElement>(".pause-veil")!.hidden;
+        if (is !== want) [...document.querySelectorAll<HTMLButtonElement>(".bar-btn")].find((b) => b.textContent === (want ? "Pause" : "Reprendre"))?.click();
+      }, on);
+      for (const s of seats) await s.page.waitForFunction((want) => !document.querySelector<HTMLElement>(".pause-veil")!.hidden === want || !!document.querySelector(".podium:not([hidden])"), on, { timeout: 8000 }).catch(() => {});
+      for (const s of seats) await veil(s.page);
+    };
+    const look = async (s: Seat): Promise<string> => {
+      await blind(s.page, false);
+      await s.page.waitForTimeout(900);
+      const png = path(folder(s.name), `${String(++s.shots).padStart(3, "0")}.png`);
+      await s.page.screenshot({ path: png });
+      await blind(s.page, true);
+      const text = await s.page.evaluate(() => [...document.querySelectorAll(".bern-score, .bern-clock, .bern-whim, .bern-crew, .bern-tip:not([hidden]), .bern-acts, .bern-way:not([hidden]) span, .bern-moult:not([hidden]), .podium:not([hidden]), .toast")].filter((e) => (e as HTMLElement).offsetParent !== null || e.className === "toast").map((e) => (e as HTMLElement).innerText.replace(/\s*\n+\s*/g, " | ")).filter(Boolean).join("\n"));
       return `${text}\ncapture : ${png}`;
     };
-    await page.waitForTimeout(1200);
-    await paused(true);
-    let done: () => void = () => {};
-    const over = new Promise<void>((r) => (done = r));
-    const run = async (line: string): Promise<string> => {
-      let budget = 6000;
-      const steps = line.split(";").map((x) => x.trim()).filter(Boolean);
-      await paused(false);
-      for (const s of steps) {
-        const [what = "", ...args] = s.toLowerCase().split(/\s+/);
+    /** Joue une ligne de gestes. Retourne une erreur de saisie, ou null. */
+    const play = async (p: Page, line: string): Promise<string | null> => {
+      let budget = 8000;
+      const key = (type: "keydown" | "keyup", codes: string[]) => p.evaluate(([t, list]) => (list as string[]).forEach((c) => window.dispatchEvent(new KeyboardEvent(t as string, { code: c }))), [type, codes] as const);
+      for (const step of line.split(";").map((x) => x.trim()).filter(Boolean)) {
+        const [what = "", ...args] = step.toLowerCase().split(/\s+/);
         if (what === "clic" || what === "clicdroit") {
           const [x = 550, y = 350, ms = 120] = args.map(Number);
-          await page.mouse.move(x, y);
-          await page.waitForTimeout(40);
+          await p.mouse.move(x, y);
+          await p.waitForTimeout(40);
           const button = what === "clic" ? "left" : "right";
-          await page.mouse.down({ button });
-          await page.waitForTimeout(Math.min(ms, budget));
-          await page.mouse.up({ button });
+          await p.mouse.down({ button });
+          await p.waitForTimeout(Math.min(ms, budget));
+          await p.mouse.up({ button });
           budget -= ms;
           continue;
         }
         const ms = Math.max(30, Math.min(budget, Number(args[0] ?? 120)));
         budget -= ms;
-        if (what === "attends") await page.waitForTimeout(ms);
-        else {
-          const codes = what.split("+").map((k) => CODES[k]);
-          if (codes.some((c) => !c)) {
-            await paused(true);
-            return `Touche inconnue dans « ${s} ». Connues : ${Object.keys(CODES).join(", ")}, clic, clicdroit, attends.`;
-          }
-          await key("keydown", codes as string[]);
-          await page.waitForTimeout(ms);
-          await key("keyup", codes as string[]);
+        if (what === "attends") {
+          await p.waitForTimeout(ms);
+          continue;
         }
+        const codes = what.split("+").map((k) => CODES[k]);
+        if (codes.some((c) => !c)) return `Touche inconnue dans « ${step} ». Connues : ${Object.keys(CODES).join(", ")}, clic, clicdroit, attends.`;
+        await key("keydown", codes as string[]);
+        await p.waitForTimeout(ms);
+        await key("keyup", codes as string[]);
       }
-      await paused(true);
-      return look();
+      return null;
     };
+    await host.waitForTimeout(1200);
+    await paused(true);
+    let busy = false;
+    let alone: NodeJS.Timeout | null = null;
+    const flush = async (): Promise<void> => {
+      if (busy) return;
+      busy = true;
+      if (alone) clearTimeout(alone);
+      alone = null;
+      const acting = seats.filter((s) => s.waiting);
+      try {
+        await paused(false);
+        const errors = await Promise.all(acting.map((s) => play(s.page, s.waiting!.line)));
+        await paused(true);
+        for (const [i, s] of acting.entries()) {
+          const text = await look(s);
+          s.waiting!.reply(errors[i] ? `${errors[i]}\n${text}` : text);
+          s.waiting = null;
+        }
+      } catch (e) {
+        for (const s of acting) (s.waiting?.reply(`erreur du banc : ${(e as Error).message}`), (s.waiting = null));
+      }
+      busy = false;
+    };
+    let done: () => void = () => {};
+    const over = new Promise<void>((r) => (done = r));
     const http = createServer((req, res) => {
       let body = "";
       req.on("data", (d) => (body += d));
       req.on("end", () => {
         if (body === "stop") return void (res.end("fini"), done());
-        run(body).then((t) => res.end(t), (e) => res.end(`erreur du banc : ${(e as Error).message}`));
+        const s = seats.find((x) => x.name === decodeURIComponent((req.url ?? "/").slice(1))) ?? seats[0]!;
+        s.waiting = { line: body, reply: (t) => res.end(t) };
+        if (seats.every((x) => x.waiting)) void flush();
+        else alone ??= setTimeout(() => void flush(), 90_000);
       });
     });
+    http.requestTimeout = 0;
     await new Promise<void>((r) => http.listen(0, "127.0.0.1", r));
-    writeFileSync(file, JSON.stringify({ port: (http.address() as AddressInfo).port, pid: process.pid }));
-    await look();
+    for (const s of seats) {
+      writeFileSync(path(folder(s.name), "session.json"), JSON.stringify({ port: (http.address() as AddressInfo).port, pid: process.pid }));
+      await look(s);
+    }
     log("prêt");
     await over;
     http.close();
+    http.closeAllConnections();
+    relay?.close();
   });
-  rmSync(file, { force: true });
+  for (const n of names) rmSync(path(folder(n), "session.json"), { force: true });
   process.exit(code);
 }
 
 if (mode === "serve") await serve();
 else {
   const { port } = JSON.parse(readFileSync(file, "utf8")) as { port: number };
-  console.log(await (await fetch(`http://127.0.0.1:${port}`, { method: "POST", body: mode === "stop" ? "stop" : rest.join(" ") })).text());
+  console.log(await (await fetch(`http://127.0.0.1:${port}/${encodeURIComponent(name)}`, { method: "POST", body: mode === "stop" ? "stop" : rest.join(" ") })).text());
 }
