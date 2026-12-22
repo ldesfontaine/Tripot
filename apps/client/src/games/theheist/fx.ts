@@ -13,6 +13,45 @@ interface Bit {
 }
 const c = new THREE.Color();
 
+const flat = new THREE.Matrix4();
+/** Ombres peintes au sol, pour le cran bas : un appel de dessin au lieu d'une seconde scène vue du soleil. */
+export class Spots {
+  readonly mesh: THREE.InstancedMesh;
+  private n = 0;
+  constructor(private readonly max = 110) {
+    const mat = new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+      vertexShader: "varying vec2 vP; void main() { vP = position.xz * 2.0; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0); }",
+      fragmentShader: "varying vec2 vP; void main() { float a = 1.0 - smoothstep(0.25, 1.0, length(vP)); gl_FragColor = vec4(0.03, 0.02, 0.03, a * 0.5); }",
+    });
+    this.mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), mat, max);
+    this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = 1;
+    this.mesh.visible = false;
+  }
+  begin(): void {
+    this.n = 0;
+  }
+  /** Repère de l'image : y vers le haut. */
+  add(x: number, y: number, z: number, width: number, depth: number, turn: number): void {
+    if (this.n >= this.max) return;
+    const c0 = Math.cos(turn);
+    const s0 = Math.sin(turn);
+    this.mesh.setMatrixAt(this.n++, flat.set(c0 * width, 0, s0 * depth, x, 0, 1, 0, y + 0.015, -s0 * width, 0, c0 * depth, z, 0, 0, 0, 1));
+  }
+  end(): void {
+    this.mesh.count = this.n;
+    this.mesh.visible = this.n > 0;
+    if (this.n) this.mesh.instanceMatrix.needsUpdate = true;
+  }
+  dispose(): void {
+    this.mesh.geometry.dispose();
+    (this.mesh.material as THREE.Material).dispose();
+    this.mesh.dispose();
+  }
+}
+
 export class Effects {
   readonly group = new THREE.Group();
   private readonly bits: Bit[] = Array.from({ length: MAX }, () => ({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, life: 0, max: 1, size: 0, grow: 0, r: 0, g: 0, b: 0, a: 0, fall: 0, soft: 0 }));

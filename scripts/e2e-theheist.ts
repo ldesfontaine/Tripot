@@ -1,0 +1,312 @@
+#!/usr/bin/env tsx
+/*
+ * Parcours réels de TheHeist, par l'interface : seul (touches, menu, déguisement, premier sac, rechargement),
+ * à deux avec un joueur loin, les comptes (autre navigateur, lien de salle, observateur, expulsion), le Casse,
+ * et la qualité automatique avec la mise au repos.
+ * Prérequis : pnpm build. Usage : pnpm e2e:theheist [seul|deux|comptes|casse|qualite]
+ */
+import type { Page } from "playwright-core";
+import { OUT, PASSWORD, click, createRoom, ready, start, withTripot } from "./lib/harness.mjs";
+import { lagProxy } from "./lib/lag-proxy.ts";
+import { blind, installBlinds } from "./lib/tape.mjs";
+import { autopilot } from "./theheist/pilote.ts";
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+declare global {
+  interface Window {
+    __heist: any;
+    __moved: Promise<number>;
+  }
+}
+const QUERY = "debug&fast";
+const inGame = (p: Page) => p.waitForFunction(() => !!window.__heist?.scene() && !!window.__heist.local(), null, { timeout: 40_000 });
+const key = (p: Page, type: "keydown" | "keyup", code: string) => p.evaluate(([t, c]) => void window.dispatchEvent(new KeyboardEvent(t as string, { code: c as string })), [type, code]);
+const pilot = (p: Page, on: boolean) => (on ? p.evaluate(autopilot) : p.evaluate(() => void window.__heist.auto(null)));
+const at = (p: Page) => p.evaluate(() => { const c = window.__heist.local(); return { x: c.x as number, y: c.y as number, k: c.k as number }; });
+const moves = async (p: Page, code: string) => {
+  const from = await at(p);
+  await key(p, "keydown", code);
+  await p.waitForFunction((o) => { const c = window.__heist.local(); return Math.hypot(c.x - o.x, c.y - o.y) > 0.4; }, from, { timeout: 8000 });
+  await key(p, "keyup", code);
+};
+const pick = (p: Page, option: string) => click(p, `.seg:text-is("${option}")`);
+const sane = async (p: Page) => {
+  if (await p.locator(".modal-card", { hasText: "Bienvenue" }).count()) throw new Error("le mot de bienvenue s'ouvre par-dessus la partie");
+};
+
+async function alone(): Promise<number> {
+  return withTripot("theheist:seul", async ({ join, hostLink, log }) => {
+    const a = await join("Ana", hostLink, { query: QUERY, before: installBlinds });
+    await createRoom(a, "theheist");
+    await pick(a, "Rue");
+    await pick(a, "Faciles");
+    await start(a); // un seul joueur suffit, les robots complètent
+    await inGame(a);
+    const teams = (await a.evaluate(() => window.__heist.view().players.map((p: any) => p.team))) as number[];
+    if (teams.filter((t) => t === 0).length !== 4 || teams.filter((t) => t === 1).length !== 2) throw new Error(`équipes : ${teams}`);
+
+    // 1. Touches physiques : Z (KeyW) avance tout de suite.
+    await moves(a, "KeyW");
+    log("ZQSD répond");
+
+    // 2. Menu : la partie se met en pause, une touche se change, elle est gardée.
+    await key(a, "keydown", "Escape");
+    await a.locator(".heist .keymap").waitFor();
+    await a.locator(".pause-veil:not([hidden])").waitFor();
+    await a.locator('[data-key="duck0"]').dispatchEvent("click");
+    await a.waitForTimeout(150);
+    await key(a, "keydown", "KeyR");
+    if ((await a.locator('[data-key="duck0"]').textContent()) !== "R") throw new Error("la touche n'a pas changé");
+    await key(a, "keydown", "Escape");
+    await a.locator(".pause-veil").waitFor({ state: "hidden" });
+    await key(a, "keydown", "KeyR");
+    await a.waitForFunction(() => window.__heist.local().duck === 1, null, { timeout: 5000 });
+    await key(a, "keyup", "KeyR");
+    log("menu, pause et touches modifiables");
+
+    // Manette : reconnue seule, le stick donne une direction libre et le second tourne le regard.
+    await a.evaluate(() => {
+      const pad = { id: "Manette d'essai (standard)", connected: true, mapping: "standard", axes: [0.7, -0.7, 0.8, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false })) };
+      navigator.getGamepads = () => [pad] as never;
+    });
+    const p0 = { ...(await at(a)), yaw: await a.evaluate(() => window.__heist.look.yaw as number) };
+    await a.waitForFunction((p) => Math.hypot(window.__heist.local().x - p.x, window.__heist.local().y - p.y) > 0.4 && Math.abs(window.__heist.look.yaw - p.yaw) > 0.2, p0, { timeout: 6000 });
+    await a.evaluate(() => void (navigator.getGamepads = () => []));
+    log("manette");
+
+    // 3. Un robot joue par l'écran : il se déguise, vide une vitrine, et l'équipe sort un sac.
+    await pilot(a, true);
+    await a.waitForFunction(() => window.__heist.local().k >= 0, null, { timeout: 40_000 });
+    log("déguisé");
+    await a.waitForFunction(() => window.__heist.scene().taken > 0 || window.__heist.view().results.length > 0, null, { timeout: 110_000 });
+    const c = ((await a.evaluate(() => window.__heist.corrections())) as number[]).sort((x, y) => x - y);
+    log(`premier sac sorti, correction médiane ${((c[c.length >> 1] ?? 0) * 100).toFixed(1)} cm`);
+    await pilot(a, false);
+
+    // 4. Rechargement de page en pleine manche : on retrouve la même partie, sans fenêtre par-dessus.
+    const before = await a.evaluate(() => ({ round: window.__heist.scene().round as number, points: window.__heist.view().players[0].points as number }));
+    await a.evaluate(() => localStorage.removeItem("tripot.onboarded"));
+    await a.reload();
+    await inGame(a);
+    const after = await a.evaluate(() => ({ round: window.__heist.scene().round as number, points: window.__heist.view().players[0].points as number }));
+    if (after.round < before.round || after.points < before.points) throw new Error("la partie a été perdue au rechargement");
+    await sane(a);
+    log("rechargement : même partie, rien par-dessus");
+    await a.screenshot({ path: `${OUT}/theheist-seul.png` });
+  });
+}
+
+async function pair(): Promise<number> {
+  return withTripot("theheist:deux", async ({ join, hostLink, log, base }) => {
+    const a = await join("Ana", hostLink, { query: QUERY, before: installBlinds });
+    const link = await createRoom(a, "theheist");
+    await pick(a, "Casino");
+    // Bob est loin : 300 ms, gigue et pertes. Ana joue chez elle, sans rien.
+    const far = await lagProxy(base, 300);
+    const b = await join("Bob", link, { query: QUERY, via: far.base, before: installBlinds });
+    await ready(b);
+    await start(a);
+    await Promise.all([inGame(a), inGame(b)]);
+    await sane(b);
+    const roles = await Promise.all([a, b].map((p) => p.evaluate(() => window.__heist.net().team as number)));
+    if (roles[0] === roles[1]) throw new Error("à deux, un joueur doit être vigile et l'autre voleur");
+    const thief = roles[0] === 0 ? a : b;
+    const guard = roles[0] === 0 ? b : a;
+
+    // Mon geste se voit chez moi sans attendre l'aller-retour, même à 300 ms.
+    const reaction = await thief.evaluate(async () => {
+      const h = window.__heist;
+      const x0 = h.local().x;
+      const y0 = h.local().y;
+      const t0 = performance.now();
+      window.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyW" }));
+      while (Math.hypot(h.local().x - x0, h.local().y - y0) < 0.02 && performance.now() - t0 < 3000) await new Promise((r) => setTimeout(r, 2));
+      window.dispatchEvent(new KeyboardEvent("keyup", { code: "KeyW" }));
+      return performance.now() - t0;
+    });
+    log(`voleur : premier mouvement ${reaction.toFixed(0)} ms après l'appui`);
+    if (reaction > 200) throw new Error("mon personnage attend le réseau");
+
+    // Le vigile ne reçoit rien qui désigne un voleur caché.
+    await pilot(thief, true);
+    await thief.waitForFunction(() => window.__heist.local().k >= 0, null, { timeout: 60_000 });
+    const leak = await guard.evaluate(() => {
+      const s = window.__heist.scene();
+      return s.actors.filter((x: any) => x.team === 0 && x.seen && x.k >= 0).length + s.things.filter((t: any) => t.fake || t.slot === undefined).length;
+    });
+    if (leak) throw new Error("l'écran du vigile connaît un voleur déguisé");
+    log("un voleur déguisé n'est qu'un objet parmi d'autres chez le vigile");
+
+    // Bob ferme sa page : Ana continue, un robot prend le relais.
+    const tick = () => a.evaluate(() => window.__heist.scene().tick as number);
+    await b.close();
+    const from = await tick();
+    await a.waitForTimeout(4000);
+    if ((await tick()) - from < 160) throw new Error("la partie s'est arrêtée avec le départ de Bob");
+    log("un joueur coupé ne retient personne");
+    await a.screenshot({ path: `${OUT}/theheist-deux.png` });
+    await click(a, ".bar-btn:has-text('Pause')");
+    await a.locator(".pause-veil:not([hidden])").waitFor();
+    far.close();
+  });
+}
+
+/** Une place par compte : la partie suit la personne, pas le navigateur. */
+async function accounts(): Promise<number> {
+  return withTripot("theheist:comptes", async ({ join, hostLink, log, base, browser, errors }) => {
+    const view = { width: 1280, height: 800 };
+    const a = await join("Ana", hostLink, { query: QUERY, viewport: view, before: installBlinds });
+    const link = await createRoom(a, "theheist");
+    const b = await join("Bob", link, { query: QUERY, before: installBlinds });
+    await ready(b);
+    await start(a);
+    await Promise.all([inGame(a), inGame(b)]);
+    const slot = (p: Page) => p.evaluate(() => window.__heist.slot() as number);
+    await a.waitForFunction(() => window.__heist.scene().phase === 1, null, { timeout: 30_000 });
+
+    // 1. Bob arrive depuis un autre navigateur, neuf : même personnage, une seule place, aucun message par-dessus.
+    const c = await (await browser.newContext({ viewport: view })).newPage();
+    c.on("pageerror", (e) => errors.push(`[Bob ailleurs] ${e.message}`));
+    await c.addInitScript("globalThis.__name ??= (f) => f");
+    await installBlinds(c);
+    await c.goto(`${base}/?${QUERY}`);
+    await c.fill("#pseudo", "Bob");
+    await c.fill("#mot-de-passe", PASSWORD);
+    await c.keyboard.press("Enter");
+    await inGame(c);
+    await c.waitForTimeout(800);
+    await sane(c);
+    await b.locator(".note", { hasText: "Tu joues ailleurs" }).waitFor();
+    if ((await slot(c)) !== 1) throw new Error("Bob n'a pas retrouvé son personnage");
+    await moves(c, "KeyD");
+    if ((await a.evaluate(() => window.__heist.view().players.filter((p: any) => !p.bot).length)) !== 2) throw new Error("un compte a pris deux places");
+    log("autre navigateur : même personnage, une seule place, partie dégagée");
+
+    // 2. Retour au premier : la partie revient, et l'autre page rend la main.
+    await click(b, "button:has-text('Jouer ici')");
+    await inGame(b);
+    await c.locator(".note", { hasText: "Tu joues ailleurs" }).waitFor();
+    await moves(b, "KeyA");
+    log("« Jouer ici » : la partie revient");
+
+    // 3. Le lien de la salle en pleine partie : un autre compte n'y prend pas de place, un administrateur regarde.
+    const d = await join("Cleo", link, { query: QUERY, before: installBlinds });
+    await d.locator(".den .counter").waitFor();
+    await d.locator(".toast", { hasText: "commencé" }).waitFor();
+    const e = await join("Dan", hostLink, { query: QUERY, before: installBlinds });
+    await click(e, ".bar-btn:has-text('Administration')");
+    await e.locator(".admin button", { hasText: "Observer" }).first().dispatchEvent("click");
+    await e.waitForFunction(() => !!window.__heist?.scene(), null, { timeout: 40_000 });
+    if ((await slot(e)) !== -1) throw new Error("un observateur a pris une place");
+    if (await e.locator(".heist-acts:not([hidden]) .heist-act").count()) throw new Error("un observateur voit des commandes");
+    log("lien de salle en pleine partie : refusé avec une explication ; un administrateur observe");
+
+    // 4. L'hôte expulse Bob : il sort tout de suite, la partie continue, et le lien ne le ramène pas.
+    await click(a, ".bar-btn:has-text('Administration')");
+    await a.locator(".admin").getByText("Expulser").first().waitFor();
+    const out = a.locator(".admin li li", { hasText: "Bob" }).locator("button", { hasText: "Expulser" });
+    await out.first().dispatchEvent("click");
+    await a.locator(".modal-card button.danger").first().dispatchEvent("click");
+    await b.locator(".den .counter").waitFor({ timeout: 15_000 });
+    const from = await a.evaluate(() => window.__heist.scene().tick as number);
+    await a.waitForFunction((t) => window.__heist.scene().tick > t + 120, from, { timeout: 10_000 });
+    if (!(await a.evaluate(() => window.__heist.view().players[1].away))) throw new Error("Bob, expulsé, compte encore dans la partie");
+    await b.goto("about:blank");
+    await b.goto(link.replace("/#", `/?${QUERY}#`));
+    await b.locator(".den .counter").waitFor({ timeout: 15_000 });
+    await b.waitForTimeout(1500);
+    if (await b.evaluate(() => !!window.__heist)) throw new Error("Bob est revenu malgré l'expulsion");
+    log("expulsion : immédiate, la partie continue, pas de retour par le lien");
+  });
+}
+
+/** Casse, seul : un objet pris est un objet vendu ; la partie va jusqu'au tableau de fin, puis se rejoue. */
+async function casse(): Promise<number> {
+  return withTripot("theheist:casse", async ({ join, hostLink, log }) => {
+    const a = await join("Ana", hostLink, { query: QUERY, before: installBlinds });
+    await createRoom(a, "theheist");
+    await pick(a, "Casse");
+    await pick(a, "Métro");
+    await pick(a, "Faciles");
+    for (const [label, n] of [["Manches", 3], ["Durée", 5]] as const) for (let i = 0; i < n; i++) await a.locator(".field", { hasText: label }).locator("button[aria-label=moins]").first().dispatchEvent("click"), await a.waitForTimeout(60);
+    await start(a);
+    await inGame(a);
+    await pilot(a, true);
+    await a.waitForFunction(() => window.__heist.scene().taken > 0, null, { timeout: 90_000 });
+    log("un objet vendu au fourgon");
+    await a.locator(".heist-board.podium .heist-card").waitFor({ timeout: 120_000 });
+    await a.screenshot({ path: `${OUT}/theheist-fin.png` });
+    await click(a, "[data-again]");
+    await a.waitForFunction(() => window.__heist?.scene() && !window.__heist.view().ended && window.__heist.scene().phase === 0, null, { timeout: 30_000 });
+    log("tableau de fin, puis « Rejouer »");
+  });
+}
+
+/** Images ralenties exprès : la qualité descend. En pause : plus une image, et le jeu se réveille. */
+async function quality(): Promise<number> {
+  return withTripot("theheist:qualité", async ({ join, hostLink, log }) => {
+    const p = await join("Ana", hostLink, {
+      query: "debug",
+      viewport: { width: 1366, height: 768 },
+      before: async (page) => {
+        await installBlinds(page);
+        await page.addInitScript(() => {
+          const w = window as unknown as { __slow: number; __drawn: number };
+          w.__slow = w.__drawn = 0;
+          const clear = WebGL2RenderingContext.prototype.clear;
+          WebGL2RenderingContext.prototype.clear = function (m) {
+            w.__drawn++;
+            clear.call(this, m);
+          };
+          const raf = window.requestAnimationFrame.bind(window);
+          window.requestAnimationFrame = (f) => raf((t) => {
+            const until = performance.now() + w.__slow;
+            while (performance.now() < until);
+            f(t);
+          });
+          // Pas de carte graphique ici : on part du haut, comme si la machine en avait une.
+          if (!localStorage.getItem("tripot.theheist.cran")) localStorage.setItem("tripot.theheist.cran", "0");
+        });
+      },
+    });
+    await createRoom(p, "theheist");
+    await pick(p, "Rue");
+    await start(p);
+    await inGame(p);
+    await blind(p, true);
+    type Perf = { level?: string; triangles: number };
+    const level = (name: string) => p.waitForFunction((n) => (window as unknown as { tripotPerf(): Perf }).tripotPerf().level === n, name, { timeout: 60_000, polling: 100 });
+    const cost = () => p.evaluate(() => (window as unknown as { tripotPerf(): Perf }).tripotPerf().triangles);
+    await level("haute");
+    const full = await cost();
+    await p.evaluate(() => ((window as unknown as { __slow: number }).__slow = 60));
+    await level("moyenne");
+    await level("basse");
+    await p.evaluate(() => ((window as unknown as { __slow: number }).__slow = 0));
+    if ((await p.evaluate(() => localStorage.getItem("tripot.theheist.cran"))) !== "2") throw new Error("le cran trouvé n'est pas gardé");
+    await p.waitForTimeout(500);
+    const light = await cost();
+    if (light > full * 0.75) throw new Error(`le cran bas n'allège rien : ${light} triangles contre ${full}`);
+    log(`images ralenties : haute, moyenne, puis basse ; ${full} puis ${light} triangles`);
+
+    const drawn = () => p.evaluate(() => (window as unknown as { __drawn: number }).__drawn);
+    await click(p, ".bar-btn:has-text('Pause')");
+    await p.locator(".pause-veil:not([hidden])").waitFor({ state: "attached" });
+    await p.waitForTimeout(9000);
+    const before = await drawn();
+    await p.waitForTimeout(3000);
+    if ((await drawn()) !== before) throw new Error("en pause, le jeu dessine encore");
+    await click(p, ".pause-veil button");
+    await p.waitForTimeout(1500);
+    if ((await drawn()) === before) throw new Error("le jeu ne se réveille pas à la reprise");
+    log("en pause : plus une image ; à la reprise, tout repart");
+  });
+}
+
+const only = process.argv[2];
+const want = (name: string) => !only || only === name;
+// Deux par deux : chaque parcours a son serveur et ses navigateurs.
+const first = await Promise.all([want("seul") ? alone() : 0, want("deux") ? pair() : 0]);
+const second = await Promise.all([want("comptes") ? accounts() : 0, want("casse") ? casse() : 0]);
+const third = want("qualite") ? await quality() : 0;
+process.exit([...first, ...second, third].some(Boolean) ? 1 : 0);

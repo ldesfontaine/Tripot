@@ -163,8 +163,8 @@ export const WRONG_GIFT = 5 * TICK_RATE;
 const WRONG_STUN = 84;
 const SAFE_TICKS = 150;
 export const SHOT_RANGE = 10;
-/** Sacs à sortir pour gagner une Chasse, sur neuf vitrines. */
-export const BAGS = 6;
+/** Sacs à sortir pendant une manche de Chasse : la rue et la station ont plus d'issues à couvert que le casino. */
+export const BAGS: Record<MapId, number> = { rue: 7, casino: 5, metro: 7 };
 /** Valeur d'un sac au Casse. */
 export const BAG = 10;
 /** Effectif d'une Chasse, robots compris. */
@@ -222,7 +222,7 @@ export function startRound(w: World, round: number): void {
   w.things = decor.map((t) => ({ ...t, fake: 0 }));
   while (w.things.length < MAX_THINGS) w.things.push({ k: -1, x: 0, y: 0, z: 0, dir: 0, fake: 0 });
   w.loots = def.loots.map((l) => ({ ...l, full: true, work: 0 }));
-  w.goal = casse ? Math.round((HAUL[w.humans - 1]! * w.settings.roundSec) / 210) : BAGS;
+  w.goal = casse ? Math.round((HAUL[w.humans - 1]! * w.settings.roundSec) / 210) : BAGS[id];
 
   // Les équipes. Les robots complètent ; ils repartent de zéro à chaque manche.
   w.actors.length = w.humans;

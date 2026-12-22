@@ -328,19 +328,24 @@ export function train(): Solid[] {
   return b.solids;
 }
 
-const made = new Map<MapId, { def: MapDef; space: Space; nav: Nav }>();
+const made = new Map<MapId, { def: MapDef; nav: Nav | null }>();
 export const MAP_IDS: readonly MapId[] = ["rue", "casino", "metro"];
 export const mapDef = (id: MapId): MapDef => (id === "rue" ? rue() : id === "casino" ? casino() : metro());
 
 /** La map et ses chemins, calculés une fois par processus. L'espace est propre à chaque partie (la rame y entre). */
-export function loadMap(id: MapId): { def: MapDef; space: Space; nav: Nav } {
+export function loadMap(id: MapId): { def: MapDef; space: Space; readonly nav: Nav } {
   let m = made.get(id);
-  if (!m) {
-    const def = mapDef(id);
-    const space = new Space(def.w, def.d, def.solids);
-    made.set(id, (m = { def, space, nav: new Nav(space, def.guards[0]!) }));
-  }
-  return { ...m, space: new Space(m.def.w, m.def.d, m.def.solids) };
+  if (!m) made.set(id, (m = { def: mapDef(id), nav: null }));
+  const own = m;
+  const { def } = own;
+  return {
+    def,
+    space: new Space(def.w, def.d, def.solids),
+    // Seuls les robots marchent par ces chemins : le navigateur d'un joueur ne les calcule jamais.
+    get nav() {
+      return (own.nav ??= new Nav(new Space(def.w, def.d, def.solids), def.guards[0]!));
+    },
+  };
 }
 
 /** Combien d'objets par map : assez pour s'y perdre, pas au point de gêner la course. */

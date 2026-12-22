@@ -6,7 +6,7 @@ import { Pace, firstLevel, pixelRatio } from "../common/three/pace.js";
 import { PostFx } from "../common/three/postfx.js";
 import { AMBIANCES } from "./ambiance.js";
 import { disposeBackdrop, loadBackdrop } from "./fonds.js";
-import { Effects } from "./fx.js";
+import { Effects, Spots } from "./fx.js";
 import { Objects, model, pose } from "./objects.js";
 import { People } from "./people.js";
 import { bakeLight, buildPlace, soft, type Place } from "./place.js";
@@ -18,13 +18,13 @@ import { bakeLight, buildPlace, soft, type Place } from "./place.js";
 
 /**
  * Mêmes crans et même régulateur que les plateaux. Le dernier vise un laptop à puce graphique intégrée :
- * pixels plafonnés, pas de post-traitement, motifs simples. `rest` : temps sans rien qui bouge après lequel on
+ * pixels plafonnés, pas de post-traitement, ombres peintes au sol, silhouettes allégées. `rest` : temps sans rien qui bouge après lequel on
  * ne dessine plus.
  */
 const LEVELS = [
   { name: "haute", post: true, ratio: 1.5, pixels: 9_000_000, shadow: 2048, rest: 60_000 },
   { name: "moyenne", post: true, ratio: 1, pixels: 2_100_000, shadow: 1024, rest: 60_000 },
-  { name: "basse", post: false, ratio: 1, pixels: 1_300_000, shadow: 1024, rest: 6_000 },
+  { name: "basse", post: false, ratio: 1, pixels: 1_300_000, shadow: 0, rest: 6_000 },
 ] as const;
 const LOWEST = LEVELS.length - 1;
 const LEVEL_OF = { auto: 0, haute: 0, moyenne: 1, basse: 2 } as const;
@@ -58,6 +58,7 @@ export class Stage {
   private loots: { full: THREE.Object3D; empty: THREE.Object3D }[] = [];
   private map: MapDef | null = null;
   private space: Space | null = null;
+  private readonly spots = new Spots();
   private building = 0;
   private post: PostFx | null = null;
   private quality = 0;
@@ -101,7 +102,7 @@ export class Stage {
     this.mark = new THREE.Mesh(ring, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, depthWrite: false }));
     this.mark.visible = false;
     this.mark.renderOrder = 6;
-    this.scene.add(this.hemi, this.sun, this.sun.target, this.fx.group, this.mark);
+    this.scene.add(this.hemi, this.sun, this.sun.target, this.fx.group, this.spots.mesh, this.mark);
     this.scene.fog = new THREE.Fog(0, 10, 100);
     this.applyQuality();
     this.ro = new ResizeObserver(() => this.resize());
@@ -237,7 +238,8 @@ export class Stage {
       this.post = null;
     }
     this.renderer.shadowMap.enabled = !FAST;
-    if (this.sun.shadow.mapSize.x !== l.shadow) {
+    this.sun.castShadow = l.shadow > 0;
+    if (l.shadow && this.sun.shadow.mapSize.x !== l.shadow) {
       this.sun.shadow.mapSize.set(l.shadow, l.shadow);
       this.sun.shadow.map?.dispose();
       this.sun.shadow.map = null;
@@ -257,10 +259,13 @@ export class Stage {
   private warmUp(level: number): void {
     const post = LEVELS[level]!.post;
     if (post === !!this.post) return;
+    const cast = this.sun.castShadow;
+    this.sun.castShadow = LEVELS[level]!.shadow > 0;
     const target = post ? new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }) : null;
     this.renderer.setRenderTarget(target);
     this.renderer.compile(this.scene, this.camera);
     this.renderer.setRenderTarget(null);
+    this.sun.castShadow = cast;
     target?.dispose();
   }
   /** Change de cran sous un court fondu, hors du feu de l'action. */
@@ -326,6 +331,9 @@ export class Stage {
     const near = (x: number, y: number, z: number): boolean => this.frustum.intersectsSphere((this.sphere.center.set(x, z + 0.8, -y), (this.sphere.radius = 1.8), this.sphere));
 
     objects.begin();
+    const { spots } = this;
+    const painted = !this.sun.castShadow;
+    spots.begin();
     // Vibration du jackpot : tout tremble pareil, vrai ou faux.
     const buzz = s.map.event === "jackpot" && s.eventOn ? 0.018 : 0;
     const put = (key: string, k: number, x: number, y: number, z: number, dir: number): void => {
@@ -340,10 +348,13 @@ export class Stage {
       }
       const j = buzz ? Math.sin(now * 0.09 + x * 7 + y * 3) * buzz : 0;
       objects.add(k, pose(m, x + j, y, z, dir, sx, sy));
+      if (painted) spots.add(x, z, -y, PROPS[k]!.hw * 3, PROPS[k]!.hd * 3, dir + Math.PI / 2);
     };
     for (const t of s.things) put(`t${t.slot}`, t.k, t.x, t.y, t.z, t.dir);
     for (const a of s.actors) if (a.seen && a.k >= 0 && !(a.slot === watch && this.dist < 0.7 && !this.above)) put(`a${a.slot}`, a.k, a.x, a.y, a.z, a.pdir);
     objects.end();
+    if (painted) for (const a of s.actors) if (a.seen && a.k < 0 && near(a.x, a.y, a.z)) spots.add(a.x, a.air ? this.space!.groundAt(a.x, a.y, a.z, 0.2) : a.z, -a.y, 1.05, 1.05, 0);
+    spots.end();
 
     const colors = this.colors();
     for (const a of s.actors) this.people?.tint(a.slot, colors[a.slot] ?? 0xffffff);
@@ -590,6 +601,7 @@ export class Stage {
     this.objects?.dispose();
     this.people?.dispose();
     this.fx.dispose();
+    this.spots.dispose();
     this.scene.traverse((o) => o instanceof THREE.Mesh && o.geometry.dispose());
     this.mark.material.dispose();
     this.sun.shadow.map?.dispose();

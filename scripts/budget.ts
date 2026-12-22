@@ -14,6 +14,7 @@ import { createRoom, start, withTripot } from "./lib/harness.mjs";
 import { jourDePaieStep, monoflopStep } from "./lib/robots.ts";
 import { beJoueur, writeScene } from "./lib/stage.ts";
 import { blind, installBlinds } from "./lib/tape.mjs";
+import { autopilot } from "./theheist/pilote.ts";
 
 interface Perf { fps: number; cpu: number; cpuMax: number; calls: number; triangles: number; geometries: number; textures: number }
 type Quality = "haute" | "moyenne" | "basse";
@@ -75,22 +76,33 @@ async function stick(): Promise<Perf> {
   return out;
 }
 
-async function theheist(quality: Quality): Promise<Perf> {
-  let out!: Perf;
+const LEVELS = ["haute", "moyenne", "basse"] as const;
+const WHERE = { rue: "Rue", casino: "Casino", metro: "Métro" } as const;
+/** Un lieu de TheHeist aux trois crans, à six joueurs, pendant que le personnage parcourt la map. */
+async function theheist(map: keyof typeof WHERE): Promise<Perf[]> {
+  const out: Perf[] = [];
   const code = await withTripot("budget", async ({ join, invite, hostLink }) => {
-    const page = await join("Ana", hostLink, { query: "debug", viewport: VIEW, before: async (p) => { await installBlinds(p); await p.addInitScript((q) => localStorage.setItem("tripot.qualite", q), quality); } });
+    const page = await join("Ana", hostLink, { query: "debug", viewport: VIEW, before: async (p) => { await installBlinds(p); await p.addInitScript(() => localStorage.setItem("tripot.qualite", "haute")); } });
     const link = await createRoom(page, "theheist");
+    await page.locator(`.seg:text-is("${WHERE[map]}")`).first().dispatchEvent("click");
     const bots = await Promise.all(["Bob", "Cleo", "Dan", "Eve", "Fred"].map(async (n) => BotClient.join(await invite(n), n, 0, link)));
+    const at = await page.evaluate(() => performance.now());
     await start(page);
     await page.waitForFunction(() => !!(window as unknown as { __heist?: { local(): unknown } }).__heist?.local(), null, { timeout: 60_000 });
     await blind(page, true);
-    await page.evaluate(() => (window as unknown as { __heist: { press(a: string, d: boolean): void } }).__heist.press("up", true));
-    out = await sample(page, () => page.waitForTimeout(2000));
+    await page.evaluate(autopilot);
+    await page.waitForTimeout(2500);
+    weight[map] = await page.evaluate((t) => performance.getEntriesByType("resource").filter((r) => r.startTime >= t).reduce((n, r) => n + (r as PerformanceResourceTiming).encodedBodySize, 0), at);
+    for (const q of LEVELS) {
+      await page.evaluate((v) => (localStorage.setItem("tripot.qualite", v), (window as unknown as { __heist: { stage(): { applyQuality(): void } } }).__heist.stage().applyQuality()), q);
+      out.push(await sample(page, () => page.waitForTimeout(400)));
+    }
     for (const b of bots) b.close();
   });
   if (code) throw new Error("échec : TheHeist");
   return out;
 }
+const weight: Record<string, number> = {};
 
 const SCENES = {
   monoflop: (d: string) => writeScene<MonoFlop.MState>(d, { game: "monoflop", names, seed: 7, settings: { idleSec: 0 }, step: monoflopStep, until: (s) => s.round >= 22 && s.players[s.turn]!.name === "Ana" && s.stage.k === "roll" }),
@@ -102,7 +114,8 @@ const rows: [string, Budget, Perf][] = [];
 for (const game of ["monoflop", "jour-de-paie"] as const)
   if (wanted(game)) for (const q of ["haute", "moyenne", "basse"] as const) rows.push([`${GAME_TITLES[game]}, ${q}`, q === "basse" ? BUDGET[game].low : BUDGET[game].full, await board(game, q, SCENES[game])]);
 if (wanted("thestick")) rows.push([GAME_TITLES.thestick, BUDGET.thestick, await stick()]);
-if (wanted("theheist")) for (const q of ["haute", "moyenne", "basse"] as const) rows.push([`${GAME_TITLES.theheist}, ${q}`, q === "basse" ? BUDGET.theheist.low : BUDGET.theheist.full, await theheist(q)]);
+if (wanted("theheist"))
+  for (const map of Object.keys(WHERE) as (keyof typeof WHERE)[]) (await theheist(map)).forEach((p, i) => rows.push([`${GAME_TITLES.theheist}, ${WHERE[map].toLowerCase()}, ${LEVELS[i]}`, i === 2 ? BUDGET.theheist.low : BUDGET.theheist.full, p]));
 let ok = true;
 const n = (v: number, d = 0) => v.toLocaleString("fr-FR", { minimumFractionDigits: d, maximumFractionDigits: d });
 console.log("| Jeu, qualité | CPU par image (budget) | Appels de dessin (budget) | Triangles (budget) | Géométries | Textures |\n|---|---:|---:|---:|---:|---:|");
@@ -110,4 +123,5 @@ for (const [name, b, p] of rows) {
   ok &&= p.cpu <= b.cpu && p.calls <= b.calls && p.triangles <= b.triangles;
   console.log(`| ${name} | ${n(p.cpu, 1)} ms (${b.cpu}) | ${n(p.calls)} (${b.calls}) | ${n(p.triangles)} (${n(b.triangles)}) | ${n(p.geometries)} | ${n(p.textures)} |`);
 }
+for (const [map, b] of Object.entries(weight)) console.log(`${GAME_TITLES.theheist}, ${map} : ${n(b / 1024)} Ko à télécharger en entrant en partie.`);
 process.exit(ok ? 0 : 1);

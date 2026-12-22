@@ -141,7 +141,8 @@ export async function withTripot(tag, run, { root = ".", env = {}, nodeArgs = []
       await page.fill("#pseudo", name);
       await page.fill("#mot-de-passe", PASSWORD);
       await page.keyboard.press("Enter");
-      await page.locator("button:has-text(\"C'est parti\")").dispatchEvent("click");
+      // Le mot de bienvenue ne s'ouvre qu'à l'accueil, jamais par-dessus une salle.
+      if (!table) await page.locator("button:has-text(\"C'est parti\")").dispatchEvent("click");
       return page;
     };
 

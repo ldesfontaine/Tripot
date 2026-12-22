@@ -1,6 +1,6 @@
 import "./theheist.css";
 import {
-  CAUGHT_TICKS, DECOY_CD, HeistClient, Key, PROPS, Phase, SCAN_CD, SEARCH_TICKS, SHOTS, SHOT_TICKS, SMOKE_CD, St, TICK_MS, Team, rayThing, toTurn, worth,
+  CAUGHT_TICKS, DECOY_CD, HeistClient, Key, PROPS, Phase, SCAN_CD, SEARCH_TICKS, SHOTS, SHOT_TICKS, SMOKE_CD, St, TICK_MS, Team, loadMap, rayThing, toTurn, worth,
   type ActorPose, type GameEvent, type HeistView, type Input, type Scene, type Thing,
 } from "@tripot/shared/theheist";
 import type { ClientState } from "../../net/client.js";
@@ -92,6 +92,9 @@ export class TheHeistScreen implements GameScreen {
   private closeMenu: (() => void) | null = null;
   private quitting = false;
   private auto: ((s: Scene, me: ActorPose, net: HeistClient) => Input) | null = null;
+
+  /** Regard tenu par le film, pas par la marche du robot. */
+  private held = false;
 
   private readonly learned = new Set(read<string[]>(SEEN, []));
   private readonly shown: Record<string, { at: number; n: number }> = {};
@@ -271,7 +274,7 @@ export class TheHeistScreen implements GameScreen {
     this.latest = s;
     const me = s.actors[this.watching(s)]!;
     if (s.round !== this.round) this.newRound(s, me);
-    if (this.auto) this.look.yaw += norm(me.face - this.look.yaw) * Math.min(1, dt / 220);
+    if (this.auto && !this.held) this.look.yaw += norm(me.face - this.look.yaw) * Math.min(1, dt / 220);
     const target = this.slot >= 0 && s.phase <= Phase.Play ? net.target(this.input()) : { loot: -1, thing: null };
     const over = s.phase >= Phase.Score && this.view?.results[s.round] ? { won: this.view.results[s.round]!.won } : null;
     const still = paused || !!this.view?.ended;
@@ -282,7 +285,7 @@ export class TheHeistScreen implements GameScreen {
     }
     for (const e of net.mine.splice(0)) this.onMine(e.e, e.n, s, me, now);
     for (const e of net.takeEvents(performance.now())) this.onEvent(e, s, me, now);
-    this.interface(s, me, target, now);
+    this.interface(s, me, target, now, dt);
   };
 
   /** Observateur : on suit le premier voleur. */
@@ -409,7 +412,7 @@ export class TheHeistScreen implements GameScreen {
     this.tip.hidden = !text;
   }
 
-  private interface(s: Scene, me: ActorPose, target: { loot: number; thing: Thing | null }, now: number): void {
+  private interface(s: Scene, me: ActorPose, target: { loot: number; thing: Thing | null }, now: number, dt: number): void {
     const net = this.net!;
     const clock = this.deps.client.state.room?.paused ? net.lastTick : net.serverTick(performance.now());
     const left = Math.max(0, Math.ceil((s.phaseEnd - clock) / 60));
@@ -444,7 +447,7 @@ export class TheHeistScreen implements GameScreen {
     this.renderMarks(s, me, now);
     this.renderActs(s, me);
     this.renderBoard(s, me);
-    this.steps(s, me);
+    this.steps(s, me, dt);
     this.advise(s, me, target, threat, now);
   }
 
@@ -619,12 +622,12 @@ export class TheHeistScreen implements GameScreen {
   }
 
   /** Les pas : les miens, et ceux qu'on a le droit d'entendre. */
-  private steps(s: Scene, me: ActorPose): void {
+  private steps(s: Scene, me: ActorPose, dt: number): void {
     for (const a of s.actors) {
       if (!a.seen || a.air || a.speed < 1.2 || a.st === St.Slide || a.st === St.Caught) continue;
       const d = a.slot === me.slot ? 0 : Math.hypot(a.x - me.x, a.y - me.y);
       if (d > 14) continue;
-      this.strides[a.slot]! += a.speed / 60;
+      this.strides[a.slot]! += (a.speed * dt) / 1000;
       if (this.strides[a.slot]! < (a.speed > 3 ? 1.35 : 0.8)) continue;
       this.strides[a.slot] = 0;
       say.step(a.speed > 3, (1 - d / 14) ** 2 * (a.slot === me.slot ? 0.8 : 1.3));
@@ -731,12 +734,14 @@ export class TheHeistScreen implements GameScreen {
         scene: () => this.latest,
         local: () => this.net?.local ?? null,
         net: () => this.net,
+        nav: () => loadMap(this.latest!.map.id).nav,
         corrections: () => this.net?.corrections.slice() ?? [],
         view: () => this.view,
         stage: () => this.stage,
         look: this.look,
         aim: () => this.aim,
         auto: (f: ((s: Scene, me: ActorPose, net: HeistClient) => Input) | null) => (this.auto = f),
+        hold: (v: boolean) => (this.held = v),
         press: (a: Action, down: boolean) => this.keys.press(a, down),
         turn: (yaw: number, pitch: number) => this.turnBy(yaw, pitch),
       },
