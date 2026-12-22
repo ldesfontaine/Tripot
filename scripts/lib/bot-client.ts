@@ -4,7 +4,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { WebSocket } from "ws";
-import { Bernards, BrClient, PROTOCOL_VERSION, TICK_MS, sameMatch, type ActionInput, type JView, type MView, type RoomView, type ServerMessage, type StickView } from "../../packages/shared/src/index.ts";
+import { BrClient, TheHeist, PROTOCOL_VERSION, TICK_MS, sameMatch, type ActionInput, type JView, type MView, type RoomView, type ServerMessage, type StickView } from "../../packages/shared/src/index.ts";
 import { robotKeys } from "../../packages/shared/src/games/thestick/robot.ts";
 import { Visitor, signup } from "./account.ts";
 import { jourDePaieMove, monoflopMove } from "./robots.ts";
@@ -22,7 +22,7 @@ export class BotClient {
   private game: unknown = null;
   private stick: BrClient | null = null;
   private stickTimer: NodeJS.Timeout | null = null;
-  private bernards: Bernards.BernardsClient | null = null;
+  private heist: TheHeist.HeistClient | null = null;
   /** Réflexion en cours avant un coup (un seul à la fois). */
   private thinking: NodeJS.Timeout | null = null;
   /** Dernier lien d'invitation reçu (robot administrateur). */
@@ -45,7 +45,7 @@ export class BotClient {
     bot.ws.binaryType = "arraybuffer";
     bot.ws.on("open", () => bot.raw({ t: "hello", v: PROTOCOL_VERSION, client: `robot-${randomUUID()}`, ...(salon ? { salon } : {}) }));
     bot.ws.on("message", (data, binary) => {
-      if (binary) (bot.stick ?? bot.bernards)?.onSnapshot(new Uint8Array(data as ArrayBuffer), performance.now());
+      if (binary) (bot.stick ?? bot.heist)?.onSnapshot(new Uint8Array(data as ArrayBuffer), performance.now());
       else bot.onMessage(JSON.parse(Buffer.from(data as ArrayBuffer).toString()) as ServerMessage);
     });
     bot.ws.on("error", () => bot.close());
@@ -106,7 +106,7 @@ export class BotClient {
       this.game = m.state;
       if (!over && (m.state as { ended?: unknown }).ended) this.finished++;
       if (this.room?.game === "thestick") this.playStick(m.state as StickView);
-      if (this.room?.game === "bernards") this.playBernards(m.state as Bernards.BernardsView);
+      if (this.room?.game === "theheist") this.playHeist(m.state as TheHeist.HeistView);
     }
     this.settle();
     this.consider();
@@ -121,7 +121,7 @@ export class BotClient {
   }
 
   private get realtime(): boolean {
-    return this.room!.game === "thestick" || this.room!.game === "bernards";
+    return this.room!.game === "thestick" || this.room!.game === "theheist";
   }
 
   /** Joue si la partie m'attend ; un seul coup en vol à la fois. */
@@ -145,9 +145,11 @@ export class BotClient {
   /** TheStick : 60 paquets par seconde, joués par le robot de combat. */
   private playStick(v: StickView): void {
     if (v.ended) return this.stopStick();
-    if (this.stickTimer) return;
+    // Nouvelle manche : autre arène, nouveau client de match.
+    if (this.stickTimer && this.stick?.round === v.round) return;
+    this.stopStick();
     const slot = v.players.find((p) => p.id === this.id)?.slot ?? 0;
-    const net = (this.stick = new BrClient(slot, v.arena));
+    const net = (this.stick = new BrClient(slot, v.arena, v.round));
     const team = (k: number) => v.players.find((p) => p.slot === k)?.team;
     const mind = { random: Math.random, greed: Math.random(), caution: 0.7 };
     let keys = 0;
@@ -163,32 +165,28 @@ export class BotClient {
     }, TICK_MS);
   }
 
-  /** Les Bernards : le robot du jeu, qui ne lit que l'écran de ce client. */
-  private playBernards(v: Bernards.BernardsView): void {
+  /** TheHeist : il court, saute et appuie un peu partout, en ne lisant que son écran. */
+  private playHeist(v: TheHeist.HeistView): void {
     if (v.ended) return this.stopStick();
-    const slot = v.players.find((p) => p.id === this.id)?.slot ?? 0;
-    this.offers = v.picks[slot] ? 0 : v.offers.length;
     if (this.stickTimer) return;
-    const net = (this.bernards = new Bernards.BernardsClient(slot, v.seed));
-    const robot = new Bernards.Robot(new Bernards.Rng(Math.floor(Math.random() * 1e9)));
+    const net = (this.heist = new TheHeist.HeistClient(v.players.find((p) => p.id === this.id)?.slot ?? 0));
+    let dir = rng(256);
     this.stickTimer = setInterval(() => {
       const now = performance.now();
-      const s = net.scene(now, 1);
+      if (!net.scene(now, 1) || this.room?.paused || this.ws.readyState !== WebSocket.OPEN) return;
       net.takeEvents(now);
       net.mine.length = 0;
-      const me = net.local;
-      if (!s || !me || this.room?.paused || this.ws.readyState !== WebSocket.OPEN) return;
-      const input = robot.think({ city: net.city, broken: s.broken, limit: s.limit, level: s.level, me, props: s.props, humans: s.humans, left: s.phaseEnd - s.tick, whim: s.whim, mates: s.crabs, offers: this.offers });
-      this.ws.send(net.tickInput(input, now));
+      if (Math.random() < 0.02) dir = rng(256);
+      const tap = Math.random() < 0.04 ? [TheHeist.Key.Use, TheHeist.Key.Jump, TheHeist.Key.Main, TheHeist.Key.Drop][rng(4)]! : 0;
+      this.ws.send(net.tickInput({ b: TheHeist.Key.Move | tap, dir, yaw: dir * 16, pitch: 4050 }, now));
     }, TICK_MS);
   }
-  private offers = 0;
 
   private stopStick(): void {
     if (this.stickTimer) clearInterval(this.stickTimer);
     this.stickTimer = null;
     this.stick = null;
-    this.bernards = null;
+    this.heist = null;
   }
 
   /** La partie n'est plus celle qu'on jouait : son état, et le coup qu'on y préparait, sont périmés. */

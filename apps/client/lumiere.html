@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <title>Studio de lumière</title>
+    <style>html, body { margin: 0; height: 100%; background: #000; } #stage { width: 100vw; height: 100vh; }</style>
+  </head>
+  <body>
+    <div id="stage"></div>
+    <script type="module">
+      import { lightStudio } from "/src/art/lumiere.ts";
+      await lightStudio(document.getElementById("stage"));
+      window.__ready = true;
+    </script>
+  </body>
+</html>

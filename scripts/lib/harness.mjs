@@ -133,7 +133,8 @@ export async function withTripot(tag, run, { root = ".", env = {}, nodeArgs = []
       const table = /#(salon=[\w-]+)/.exec(link)?.[1];
       const page = await (await browser.newContext({ viewport })).newPage();
       page.on("pageerror", (e) => errors.push(`[${name}] ${e.message}`));
-      page.on("console", (m) => m.type() === "error" && errors.push(`[${name}] ${m.text()}`));
+      // Une interface réseau qui apparaît sur la machine (Docker) coupe les chargements en cours : la page doit s'en remettre seule.
+      page.on("console", (m) => m.type() === "error" && !m.text().includes("ERR_NETWORK_CHANGED") && errors.push(`[${name}] ${m.text()}`));
       // tsx nomme les fonctions qu'on envoie dans la page avec cette aide : elle doit y exister.
       await page.addInitScript("globalThis.__name ??= (f) => f");
       await before?.(page);
@@ -141,7 +142,8 @@ export async function withTripot(tag, run, { root = ".", env = {}, nodeArgs = []
       await page.fill("#pseudo", name);
       await page.fill("#mot-de-passe", PASSWORD);
       await page.keyboard.press("Enter");
-      await page.locator("button:has-text(\"C'est parti\")").dispatchEvent("click");
+      // Le mot de bienvenue ne s'ouvre qu'à l'accueil, jamais par-dessus une salle.
+      if (!table) await page.locator("button:has-text(\"C'est parti\")").dispatchEvent("click");
       return page;
     };
 

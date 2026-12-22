@@ -3,6 +3,7 @@
  * Rend les images de la porte et du lobby (salle et affiches) avec les scènes des jeux, puis les écrit en WebP dans
  * apps/client/public/art. À relancer quand un décor change : pnpm art [scene…]
  */
+import { poster } from "../theheist/affiche.ts";
 import { writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
@@ -20,7 +21,7 @@ declare global {
   }
 }
 
-const SIZES = { den: [2400, 1350], porte: [2400, 1350], judas: [2400, 1350], monoflop: [900, 1200], "jour-de-paie": [900, 1200], thestick: [900, 1200], bernards: [900, 1200] } as const;
+const SIZES = { den: [2400, 1350], porte: [2400, 1350], judas: [2400, 1350], monoflop: [900, 1200], "jour-de-paie": [900, 1200], thestick: [900, 1200], theheist: [900, 1200] } as const;
 type SceneName = keyof typeof SIZES;
 const wanted = (process.argv.slice(2) as SceneName[]).length ? (process.argv.slice(2) as SceneName[]) : (Object.keys(SIZES) as SceneName[]);
 
@@ -49,12 +50,14 @@ try {
         (window as unknown as { __views: unknown }).__views = v;
         localStorage.setItem("tripot.qualite", "haute");
       }, views);
-      await page.goto(`${base}art.html?scene=${scene}`);
+      // TheHeist se photographie en jeu, avec son vrai moteur.
+      if (scene === "theheist") await page.goto(`${base}art.html`);
+      else await page.goto(`${base}art.html?scene=${scene}`);
       await page.waitForFunction(() => (window as unknown as { __ready?: boolean }).__ready, null, { timeout: 60_000 });
       // Horloge figée, puis quelques images : flou, ombres et reflets sont posés, et plus rien ne tourne.
       await freeze(page);
       for (let k = 0; k < 3; k++) await step(page, 60);
-      const png = await page.screenshot({ type: "png" });
+      const png = scene === "theheist" ? await poster() : await page.screenshot({ type: "png" });
       const webp = await page.evaluate(async (b64) => {
         const bmp = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob());
         const { x, y, w, h } = window.__crop ?? { x: 0.5, y: 0.5, w: 1, h: 1 };

@@ -32,6 +32,7 @@ class Glb:
         self.meshes, self.noeuds, self.racines, self.anims, self.skins = [], [], [], [], []
         self.stats = {}
         self.mats = []
+        self.points = {}
 
     def donnees(self, a, comp, norm=False, cible=None, bornes=False, pas=0):
         a = np.ascontiguousarray(a)
@@ -107,6 +108,11 @@ class Glb:
         self.racines.append(len(self.noeuds) - 1)
         self.stats[nom] = {"triangles": len(tri), "taille": [round(float(x), 3) for x in hi - lo], "bas": round(float(lo[1]), 3), "rayon": round(float(np.hypot(pos[:, 0], pos[:, 2]).max()), 3)}
 
+    def point(self, nom, os, at, vers):
+        """Point d'attache nommé, dans le repère de son os : le jeu en fait partir un tir ou un faisceau."""
+        l = lambda v: [round(float(x), 4) for x in jeu(v)]
+        self.points[nom] = {"os": os, "at": l(at), "vers": l(vers)}
+
     def matiere(self, nom):
         if nom not in self.mats:
             self.mats.append(nom)
@@ -180,6 +186,8 @@ class Glb:
         for cle, v in (("meshes", self.meshes), ("skins", self.skins), ("animations", self.anims)):
             if v:
                 g[cle] = v
+        if self.points:
+            g["extras"] = {"points": self.points}
         if not self.meshes:
             del g["materials"], g["extensionsUsed"], g["extensionsRequired"]
         j = json.dumps(g, separators=(",", ":")).encode()

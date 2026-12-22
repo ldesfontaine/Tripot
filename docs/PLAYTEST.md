@@ -121,19 +121,19 @@ serveur de test avec `TRIPOT_LAG_MS=75 TRIPOT_JITTER_MS=20`.
 Ce que le maître du jeu note : coups qui « ne passent pas » alors qu'ils semblaient toucher,
 téléportations, objets incompréhensibles ou déséquilibrés, morts injustes, temps morts.
 
-## Shell Heist (temps réel, au ralenti)
+## TheHeist (temps réel, au ralenti)
 
 Le jeu se lit à l'écran : l'agent joue donc dans un vrai navigateur, avec de vraies touches. Le temps ne
-coule que pendant ses gestes ; entre deux, la nuit est en pause et il regarde la capture.
+coule que pendant ses gestes ; entre deux, la partie est en pause et il regarde la capture.
 
 ```sh
-tsx scripts/bernards/playtest.ts serve lea --nuits=2 --duree=150     # garde la main : à lancer à part
-tsx scripts/bernards/playtest.ts do lea "Z 800 ; Z+D 400 ; E ; Espace 1500 ; clic 600 300"
-tsx scripts/bernards/playtest.ts stop lea
+tsx scripts/theheist/playtest.ts serve lea --lieu=Casino --manches=2      # garde la main : à lancer à part
+tsx scripts/theheist/playtest.ts do lea "Z 800 ; souris 40 -5 ; Z+D 400 90 ; E ; clic"
+tsx scripts/theheist/playtest.ts stop lea
 ```
 
-Chaque réponse donne le texte de l'interface et le chemin d'une capture. Consigne : ne rien expliquer à
-l'agent, et lui demander à quel moment il a compris chaque règle.
+Chaque réponse donne le texte de l'interface et le chemin d'une capture. À deux, l'un des joueurs peut être loin :
+`--avec=tom --rtt=300`. Consigne : ne rien expliquer à l'agent, et lui demander à quel moment il a compris chaque règle.
 
-Sans agent : `scripts/bernards/pace.ts` (rythme et équilibrage, robots), `scripts/bernards/latence.ts`
-(ressenti réseau), `scripts/bernards/atelier.ts` (photo d'un moment choisi), `scripts/bernards/gif.ts` (GIF du README).
+Sans agent : `scripts/theheist/equilibre.ts` (équilibre des camps, robots), `scripts/theheist/photos.ts` (photo d'un moment
+choisi, vrai écran et vrai moteur), `scripts/theheist/gif.ts` (GIF du README).

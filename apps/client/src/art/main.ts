@@ -29,11 +29,6 @@ if (scene === "judas") {
 if (scene === "monoflop") await posterMonoflop(host, window.__views!.monoflop);
 if (scene === "jour-de-paie") await posterJourDePaie(host, window.__views!.jdp);
 if (scene === "thestick") await posterTheStick(host);
-if (scene === "bernards") {
-  const { openAtelier, posterBernards } = await import("../games/bernards/still.js");
-  const q = new URLSearchParams(location.search);
-  if (q.has("seed") || q.has("t")) await openAtelier(host, q);
-  else posterBernards(host);
-}
 if (scene === "modeles") await (await import("./modeles.js")).reviewModels(host, new URLSearchParams(location.search));
+if (scene === "classes") await (await import("./classes.js")).reviewClasses(host, new URLSearchParams(location.search));
 window.__ready = true;

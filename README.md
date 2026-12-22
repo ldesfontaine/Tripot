@@ -5,7 +5,7 @@ Plateforme privée de jeux multijoueur, sur invitation, **sur PC uniquement**. Q
 - **MonoFlop** : le tour du Caillou, terrain par terrain. Plateau 3D, 2 à 6 joueurs.
 - **Jour de paie** : un mois de courrier, d'affaires et de tuiles sur la table de la cuisine. 2 à 6 joueurs.
 - **TheStick** : baston de bonshommes bâtons en temps réel. 2 à 4 joueurs.
-- **Shell Heist** : cambriolage nocturne en temps réel, l'objet volé sert de cachette. Coopératif, 1 à 6 joueurs.
+- **TheHeist** : cambriolage en 3D, dans le noir. Des voleurs sortent une cible, des vigiles les cherchent à la lampe torche. 1 à 6 joueurs.
 
 ## En images
 
@@ -27,27 +27,33 @@ Plateforme privée de jeux multijoueur, sur invitation, **sur PC uniquement**. Q
 
 ### TheStick
 
-| La Grande Roue | La Cave |
+Onze arènes, chacune avec sa façon de circuler et ses deux événements.
+
+| Le Train | Les Pistes |
 |---|---|
-| ![La Grande Roue](docs/showcase/thestick-roue.gif) | ![La Cave](docs/showcase/thestick-cave.gif) |
-| **Le Cirque** | **Les objets** |
-| ![Le Cirque](docs/showcase/thestick-cirque.gif) | ![Les objets](docs/showcase/thestick-objets.gif) |
+| ![Le Train](docs/showcase/thestick-train.gif) | ![Les Pistes](docs/showcase/thestick-pistes.gif) |
+| **Le Chantier** | **L'Hôtel** |
+| ![Le Chantier](docs/showcase/thestick-chantier.gif) | ![L'Hôtel](docs/showcase/thestick-hotel.gif) |
+| **Les Nuages** | **La Grande Roue** |
+| ![Les Nuages](docs/showcase/thestick-nuages.gif) | ![La Grande Roue](docs/showcase/thestick-roue.gif) |
+| **La mêlée de près** | **Les objets** |
+| ![La mêlée](docs/showcase/thestick-melee.gif) | ![Les objets](docs/showcase/thestick-objets.gif) |
 
-### Shell Heist (bêta)
+### TheHeist (bêta)
 
-Un casse la nuit, seul ou jusqu'à six. L'objet volé sert de cachette : immobile, on passe pour un meuble.
+Des voleurs dans le noir, des vigiles avec une lampe, une seule cible. On ne voit que ce qui est éclairé.
 
-Voler une télé, se cacher dessous, la rapporter à la planque :
+Voleur : passer dans le dos du vigile, puis prendre la caisse de jetons.
 
-![Une télé volée, un passant qui regarde, la télé qui ne bouge plus, puis la livraison](docs/showcase/shell-heist-vol.gif)
+![Un voleur assomme un vigile par derrière et prend la caisse du casino](docs/showcase/theheist-dos.gif)
 
-Semer un vigile :
+Vigile : la torche trouve le porteur dans la ruelle.
 
-![Un vigile court derrière le voleur et glisse sur la flaque](docs/showcase/shell-heist-poursuite.gif)
+![La lampe d'un vigile balaie une ruelle sombre et révèle un voleur, qui s'enfuit](docs/showcase/theheist-torche.gif)
 
-À trois : l'un pince le vigile, les deux autres portent le distributeur de billets.
+Une valise de plus parmi les valises, le temps que le faisceau passe.
 
-![Un équipier pince le vigile, les deux autres rapportent un distributeur de billets](docs/showcase/shell-heist-casse.gif)
+![Un voleur se change en valise sur le quai, un vigile l'éclaire et s'éloigne](docs/showcase/theheist-valise.gif)
 
 Toutes les captures : [`docs/showcase/`](docs/showcase/README.md).
 
@@ -123,7 +129,7 @@ pnpm dev                      # serveur et Vite (http://127.0.0.1:5173)
 pnpm typecheck && pnpm test
 pnpm e2e:comptes              # la porte : invitation, connexion, coupure, migration
 pnpm e2e:proxy                # l'image Docker derrière un vrai proxy HTTPS
-pnpm e2e; pnpm e2e:jdp; pnpm e2e:thestick; pnpm e2e:bernards    # parties complètes dans Chromium, après pnpm build
+pnpm e2e; pnpm e2e:jdp; pnpm e2e:thestick; pnpm e2e:theheist    # parties complètes dans Chromium, après pnpm build
 pnpm soak                     # endurance : trois heures de jeu accélérées
 pnpm soak:server              # endurance du serveur, dans Docker et sous limite mémoire
 pnpm balance; pnpm balance:jdp               # équilibrage mesuré

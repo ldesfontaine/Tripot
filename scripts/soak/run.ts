@@ -7,7 +7,7 @@
  *
  *   pnpm soak              l'équivalent de 3 h de jeu (temps accéléré, une quinzaine de minutes)
  *   pnpm soak --hours=0.5  version courte
- *   pnpm soak --jeux=bernards,thestick   seulement ces jeux
+ *   pnpm soak --jeux=theheist,thestick   seulement ces jeux
  *   pnpm soak --real       en durée réelle ; pour la nuit, voir scripts/soak/detached.sh
  */
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -29,7 +29,7 @@ const FACTOR = real ? 1 : 24;
 /** Les jeux en temps réel sont menés par le serveur : leur page ne peut pas aller plus vite que lui. */
 const STICK_FACTOR = 1;
 
-const ALL = ["monoflop", "jour-de-paie", "thestick", "bernards"] as const;
+const ALL = ["monoflop", "jour-de-paie", "thestick", "theheist"] as const;
 const GAMES = ALL.filter((g) => !arg("jeux") || arg("jeux")!.split(",").includes(g));
 const PREFS = { monoflop: MONOFLOP, "jour-de-paie": JOUR_DE_PAIE } as const;
 
@@ -85,15 +85,15 @@ const code = await withTripot(
       if (game === "monoflop") for (let i = 0; i < 2; i++) await click(page.locator(".field", { hasText: "Limite de tours" }), "button[aria-label=plus]");
       if (game === "jour-de-paie") await setToLimit(page, "Nombre de mois");
       if (game === "thestick") await setToLimit(page, "Durée de manche");
-      if (game === "bernards") for (const label of ["Nuits", "Durée d'une nuit"]) await setToLimit(page, label);
-      if (game === "thestick" || game === "bernards") await page.evaluate((f: number) => (window as any).__turbo.setFactor(f), STICK_FACTOR);
+      if (game === "theheist") for (const label of ["Manches", "Durée d'une manche"]) await setToLimit(page, label);
+      if (game === "thestick" || game === "theheist") await page.evaluate((f: number) => (window as any).__turbo.setFactor(f), STICK_FACTOR);
       await start(page);
       if (game === "thestick") {
         await page.waitForFunction(() => !!(window as any).__thestick?.local?.(), null, { timeout: 60_000 });
         await pilotFight(page);
-      } else if (game === "bernards") {
-        await page.waitForFunction(() => !!(window as any).__bernards?.local?.(), null, { timeout: 60_000 });
-        await page.evaluate(() => (window as any).__bernards.autopilot(true));
+      } else if (game === "theheist") {
+        await page.waitForFunction(() => !!(window as any).__heist?.local?.(), null, { timeout: 60_000 });
+        await page.evaluate(() => (window as any).__heist.press("up", true));
       } else {
         await page.locator(".seat:nth-child(3)").first().waitFor({ timeout: 60_000 });
         await page.evaluate(autoplay, PREFS[game].map((r: RegExp) => [r.source, r.flags]));
@@ -101,7 +101,7 @@ const code = await withTripot(
       await page.locator(".podium:not([hidden])").first().waitFor({ timeout: real ? 3_600_000 : 300_000 });
       const gpu = await page.evaluate(() => (window as any).tripotPerf());
       await page.evaluate((f: number) => (window as any).__turbo.setFactor(f), FACTOR);
-      await click(page, game === "bernards" ? ".podium [data-back]" : ".podium button");
+      await click(page, game === "theheist" ? ".podium [data-back]" : ".podium button");
       await page.locator(".room").first().waitFor();
       await page.waitForTimeout(400);
 

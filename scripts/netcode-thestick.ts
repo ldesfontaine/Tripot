@@ -11,10 +11,11 @@ const LINKS: Link[] = [
   { rtt: 80, jitter: 8, loss: 0.01 },
   { rtt: 150, jitter: 15, loss: 0.02 },
   { rtt: 250, jitter: 25, loss: 0.02 },
+  { rtt: 300, jitter: 20, loss: 0.02 },
 ];
 const f = (n: number, d = 1) => n.toFixed(d).replace(".", ",").padStart(7);
 console.log(`corrections en pixels, hors projections ; images qui reculent ou qui sautent, par minute (${SEC} s par arène et par ligne)`);
-for (const l of LINKS.slice(Number(process.argv[3] ?? 0))) {
+for (const l of LINKS.slice(Number(process.argv[3] ?? 0), Number(process.argv[4] ?? 9))) {
   console.log(`\naller-retour ${l.rtt} ms, gigue ${l.jitter} ms, pertes ${l.loss * 100} %\n  arène             médiane     p95    pire  reculs/min  sauts de l'autre/min`);
   for (const id of ARENA_IDS) {
     const q = measure(l, id, SEC, 3);

@@ -14,7 +14,7 @@ import numpy as np
 from mathutils import Euler, Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
-from .squelette import VERS_REPOS
+from .squelette import VERS_REPOS, ZERO
 
 TAU = math.tau
 
@@ -158,6 +158,7 @@ class Modele:
         self.os = None
         # Force de l'ombre de contact : baisse sur un visage, qui doit rester lisible.
         self.creux = 1.0
+        self.points = {}
 
     # --- Repères ---------------------------------------------------------------------------------------
 
@@ -173,6 +174,11 @@ class Modele:
         avant, self.os = self.os, os
         yield self
         self.os = avant
+
+    def repere(self, nom, at, vers=(1, 0, 0)):
+        """Nomme un point du repère courant, attaché à l'os courant : bout d'une arme, d'une lampe."""
+        m = self.pile[-1]
+        self.points[nom] = (self.os, m @ Vector(at) - ZERO[self.os], (m.to_3x3() @ Vector(vers)).normalized())
 
     @contextmanager
     def eclaire(self, k):
@@ -199,7 +205,7 @@ class Modele:
             k = haut if haut and v.co.z > 0 else (1, 1)
             v.co = Vector((v.co.x * dx * k[0], v.co.y * dy * k[1], v.co.z * dz + (dz / 2 if pied else 0)))
         b = min(dx, dy, dz) * 0.16 if b is None else min(b, min(dx, dy, dz) * 0.49)
-        if not self.fin and min(dx, dy, dz) < 0.07:
+        if not self.fin and min(dx, dy, dz) < 0.12:
             b = 0
         use = biseaute(bm, b, seg or 1) if b > 0 else set()
         if bombe:
@@ -418,9 +424,10 @@ class Modele:
 
     # --- Assemblage ------------------------------------------------------------------------------------
 
-    def ajoute(self, bm, p, at=(0, 0, 0), rot=(0, 0, 0), ech=1.0, lisse=38, use=frozenset(), ouvert=False, normale=None):
+    def ajoute(self, bm, p, at=(0, 0, 0), rot=(0, 0, 0), ech=1.0, lisse=38, use=frozenset(), ouvert=False, normale=None, nuance=None):
         """`p` : une Peinture, ou une fonction (centre de la face, dans le repère de la pièce) -> Peinture.
-        `normale` : fonction (point) -> normale exacte, pour les formes lisses."""
+        `normale` : fonction (point) -> normale exacte, pour les formes lisses.
+        `nuance` : fonction (point) -> couleur linéaire, sommet par sommet, pour un dégradé."""
         m = self.pile[-1] @ matrice(at, rot, ech)
         if not ouvert and bm.calc_volume(signed=True) * m.determinant() < 0:
             bmesh.ops.reverse_faces(bm, faces=list(bm.faces))
@@ -431,6 +438,7 @@ class Modele:
         bm.verts.index_update()
         poids = [self.os if isinstance(self.os, str) else self.os(self.pile[-1] @ (local @ v.co)) if self.os else None for v in bm.verts]
         exacte = [(m.to_3x3().inverted().transposed() @ normale(v.co)).normalized() for v in bm.verts] if normale else None
+        teintes = [np.array(nuance(v.co)) for v in bm.verts] if nuance else None
         bm.transform(m)
         if self.os:
             for v, w in zip(bm.verts, poids):
@@ -462,6 +470,8 @@ class Modele:
                 if p.bas is not None:
                     t = (v.co.z - z0) / max(1e-6, z1 - z0)
                     c = p.bas * (1 - t) + c * t
+                if teintes:
+                    c = teintes[v.index]
                 pos.append(v.co[:]), nor.append(n[:]), col.append(c), fx.append((p.lueur, p.teinte, p.brille)), vi.append(v.index), mats.append(p.matiere)
         k = 0
         rangs = {}

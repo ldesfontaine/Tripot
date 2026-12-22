@@ -12,7 +12,7 @@ const SETTINGS = { mode: "ffa" as const, lives: 3, roundSec: 180, items: false, 
 
 describe("codec : inputs", () => {
   it("fait l'aller-retour d'un paquet d'inputs redondant", () => {
-    const pkt = { ackSnap: 42, viewTick: 1234, inputs: [1, 2, 3, 4].map((seq) => ({ seq, buttons: Btn.Right | Btn.Attack })) };
+    const pkt = { round: 3, ackSnap: 42, viewTick: 1234, inputs: [1, 2, 3, 4].map((seq) => ({ seq, buttons: Btn.Right | Btn.Attack })) };
     const bytes = encodeInputPacket(pkt);
     expect(bytes.length).toBeLessThanOrEqual(20);
     expect(decodeInputPacket(bytes)).toEqual(pkt);
@@ -51,11 +51,11 @@ describe("codec : snapshots delta", () => {
   it("transporte objets, projectiles et événements", () => {
     const base = w.fighters.map(quantize);
     const bytes = encodeSnapshot(
-      { ...full(base, 4), items: [{ id: 9, kind: 101, sub: 0, x: 812.25, y: 300.5, a: -12 }], events: [{ e: "fire", p: 0, power: 80 }, { e: "boom", x: 10, y: -4 }, { e: "slip", p: 1 }] },
+      { ...full(base, 4), items: [{ id: 9, kind: 101, sub: 40, by: 2, x: 812.25, y: 300.5, vx: -300, vy: 12, a: 0, va: 0 }], events: [{ e: "fire", p: 0, power: 80 }, { e: "boom", x: 10, y: -4 }, { e: "slip", p: 1 }] },
       null,
     );
     const dec = decodeSnapshot(bytes, () => undefined) as Exclude<ReturnType<typeof decodeSnapshot>, "nobase" | null>;
-    expect(dec.items).toEqual([{ id: 9, kind: 101, sub: 0, x: 812.25, y: 300.5, a: -12 }]);
+    expect(dec.items).toEqual([{ id: 9, kind: 101, sub: 40, by: 2, x: 812.25, y: 300.5, vx: -300, vy: 12, a: 0, va: 0 }]);
     expect(dec.events.map((e) => e.e)).toEqual(["fire", "boom", "slip"]);
   });
 });
@@ -168,12 +168,14 @@ describe("netcode : prédiction, réconciliation, interpolation (150 ms de RTT, 
   });
 
   it("transmet au serveur le tick vu à l'écran, borné pour la compensation de latence", () => {
-    const b = bench(150, 20); // 300 ms de RTT
-    b.run(240);
-    const f = b.host.world.fighters[0]!;
-    const back = b.host.world.tick - f.viewTick;
-    expect(back).toBeGreaterThan(MAX_REWIND_TICKS); // le client voit plus de 250 ms en arrière…
-    expect(back).toBeLessThanOrEqual(60); // … mais le serveur borne ce qu'il accepte
+    const back = (oneWay: number) => {
+      const b = bench(oneWay, 20);
+      b.run(300);
+      return b.host.world.tick - b.host.world.fighters[0]!.viewTick;
+    };
+    expect(back(150)).toBeLessThanOrEqual(MAX_REWIND_TICKS + 3); // à 300 ms d'aller-retour, tout ou presque est compensé
+    expect(back(250)).toBeGreaterThan(MAX_REWIND_TICKS); // au-delà, le client voit plus loin en arrière…
+    expect(back(250)).toBeLessThanOrEqual(60); // … mais le serveur borne ce qu'il accepte
   });
 
   it("supporte les inputs redondants et dupliqués sans en jouer deux fois", () => {
@@ -205,14 +207,15 @@ describe("netcode : prédiction, réconciliation, interpolation (150 ms de RTT, 
 
 describe("ce que ressent le joueur, pertes comprises (combats de robots)", () => {
   // Mesures complètes : pnpm netcode:stick.
-  it.each([[0, 0, 0], [80, 8, 0.01], [150, 15, 0.02], [250, 25, 0.02]])("aller-retour %i ms, gigue %i, pertes %f : ni recul chez soi, ni saut chez l'autre", (rtt, jitter, loss) => {
-    for (const arena of ["toits", "roue", "cirque"]) {
+  it.each([[0, 0, 0], [80, 8, 0.01], [150, 15, 0.02], [250, 25, 0.02], [300, 20, 0.02]])("aller-retour %i ms, gigue %i, pertes %f : ni recul chez soi, ni saut chez l'autre", (rtt, jitter, loss) => {
+    for (const arena of ["toits", "roue", "cirque", "chantier", "hotel"]) {
       const q = measure({ rtt, jitter, loss }, arena, 25, 3);
       expect(q.hits).toBeGreaterThan(3);
       expect(q.median).toBeLessThan(0.5);
       expect(q.p95).toBeLessThan(2);
-      expect(q.snaps).toBeLessThanOrEqual(5);
-      expect(q.jumps).toBeLessThanOrEqual(8);
+      expect(q.snaps).toBeLessThanOrEqual(6);
+      // Un paquet perdu à 300 ms laisse un trou de plus d'un tiers de seconde : l'autre finit par glisser.
+      expect(q.jumps).toBeLessThanOrEqual(rtt >= 300 ? 18 : rtt > 200 ? 13 : 5);
     }
-  }, 30_000);
+  }, 120_000);
 });

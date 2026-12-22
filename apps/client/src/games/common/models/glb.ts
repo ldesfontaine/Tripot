@@ -33,6 +33,7 @@ interface Gltf {
   skins?: { joints: number[]; inverseBindMatrices: number }[];
   accessors: Accessor[];
   bufferViews: { byteOffset?: number; byteLength: number; byteStride?: number }[];
+  extras?: { points?: Record<string, { os: string; at: [number, number, number]; vers: [number, number, number] }> };
   animations?: { name: string; extras: ClipInfo; channels: { sampler: number; target: { node: number; path: string } }[]; samplers: { input: number; output: number }[] }[];
 }
 
@@ -66,7 +67,15 @@ export interface Rig {
   clips: Map<string, Clip>;
 }
 
+/** Point d'attache, dans le repère de son os au repos zéro : `to` est la direction du tir ou du faisceau. */
+export interface Anchor {
+  bone: string;
+  at: THREE.Vector3;
+  to: THREE.Vector3;
+}
+
 export interface Model {
+  points: Map<string, Anchor>;
   /** Une géométrie par nœud, sous son nom. */
   parts: Map<string, THREE.BufferGeometry>;
 }
@@ -106,11 +115,23 @@ class File {
 
 const url = (path: string): string => `/models/${path}.glb${typeof __MODELES__ === "string" ? `?v=${__MODELES__}` : ""}`;
 
+/** Une coupure réseau ne doit pas laisser un modèle manquant : on réessaie, de plus en plus tard. */
 async function open(path: string): Promise<File> {
-  const r = await fetch(url(path));
-  if (!r.ok) throw new Error(`Modèle ${path} : ${r.status}`);
-  return new File(await r.arrayBuffer());
+  for (let wait = 400; ; wait *= 2) {
+    try {
+      const r = await fetch(url(path));
+      if (r.ok) return new File(await r.arrayBuffer());
+      if (r.status < 500) throw new Gone(`Modèle ${path} : ${r.status}`);
+    } catch (e) {
+      if (e instanceof Gone || wait > 30_000) throw e;
+    }
+    await new Promise((ok) => setTimeout(ok, wait));
+  }
 }
+/** Range un modèle dans le cache du navigateur, sans le lire. */
+export const fetchModel = async (path: string): Promise<void> => void (await (await fetch(url(path), { priority: "low" } as RequestInit)).arrayBuffer());
+/** Le serveur répond que ce modèle n'existe pas : inutile d'insister. */
+class Gone extends Error {}
 
 const local = (n: GltfNode): THREE.Matrix4 =>
   new THREE.Matrix4().compose(new THREE.Vector3(...(n.translation ?? [0, 0, 0])), new THREE.Quaternion(...(n.rotation ?? [0, 0, 0, 1])), new THREE.Vector3(...(n.scale ?? [1, 1, 1])));
@@ -164,7 +185,8 @@ export async function loadModel(path: string): Promise<Model> {
     geo.computeBoundingSphere();
     parts.set(node.name, geo);
   }
-  return { parts };
+  const points = new Map(Object.entries(f.g.extras?.points ?? {}).map(([k, p]) => [k, { bone: p.os, at: new THREE.Vector3(...p.at), to: new THREE.Vector3(...p.vers) }]));
+  return { parts, points };
 }
 
 function world(g: Gltf, i: number): THREE.Matrix4 {

@@ -71,6 +71,59 @@ describe("modèles de l'atelier", () => {
     }
   });
 
+  it("une arme tenue pointe devant, main gauche dessus, à toutes les allures ; elle suit la visée", async () => {
+    const rig = await loadRig("theheist/animations");
+    const figs = new Figures(rig, 1);
+    const [at, to, left] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+    const m = new THREE.Matrix4();
+    for (const [who, hold, two] of [["tireur", "long", true], ["costaud", "court", true], ["technicien", "pistolet", false]] as const) {
+      const { points } = await loadModel(`theheist/${who}`);
+      for (const [clip, speed] of [["tenu", 0], ["marche", 2.2], ["course", 5.6]] as const) for (const pitch of [0, -0.5]) {
+        const a = new Animator(rig);
+        a.lookPitch = pitch;
+        let reach = 0;
+        for (let k = 0; k < 90; k++) {
+          a.upper(`${hold}_${clip}`);
+          a.update(1 / 60, speed);
+          if (k < 40) continue;
+          figs.put(0, a);
+          figs.point(0, points.get("bout_arme")!, at, to);
+          expect(Math.abs(Math.atan2(to.x, to.z)), `${who} ${clip} cap`).toBeLessThan(0.1);
+          expect(Math.abs(Math.asin(to.y) + pitch), `${who} ${clip} hausse`).toBeLessThan(0.12);
+          left.setFromMatrixPosition(figs.bone(0, "main_g", m)).sub(at);
+          // La main gauche reste à distance constante de la bouche.
+          const d = left.length();
+          if (two && reach) expect(Math.abs(d - reach), `${who} ${clip} main gauche`).toBeLessThan(0.02);
+          reach = d;
+        }
+      }
+    }
+  });
+
+  it("assommé, on reste au sol ; relevé, on est debout", async () => {
+    const rig = await loadRig("theheist/animations");
+    const figs = new Figures(rig, 1);
+    const m = new THREE.Matrix4();
+    const y = (clip: string, t: number, bone: string) => {
+      const a = new Animator(rig);
+      a.play(clip, { fade: 0, at: t });
+      a.update(0);
+      figs.put(0, a);
+      return figs.bone(0, bone, m).elements[13]!;
+    };
+    for (const c of ["avant", "arriere"]) {
+      expect(rig.clips.get(`tombe_${c}`)!.info.hold).toBe(true);
+      for (const b of ["tete", "bassin", "torse"]) {
+        const h = y(`tombe_${c}`, 0.7, b);
+        expect(h, `${c} ${b}`).toBeGreaterThan(0.1);
+        expect(h, `${c} ${b}`).toBeLessThan(0.32);
+        expect(Math.abs(h - y(`releve_${c}`, 0, b)), "enchaînement").toBeLessThan(0.02);
+      }
+      for (let t = 0; t <= 0.7; t += 0.05) for (const b of rig.names) if (b !== "racine") expect(y(`tombe_${c}`, t, b), `${c} ${b} ${t}`).toBeGreaterThan(0);
+      expect(y(`releve_${c}`, 0.6, "tete")).toBeGreaterThan(1.25);
+    }
+  });
+
   it("un tir va au bout même si la lampe est redemandée à chaque image, puis elle reprend", async () => {
     const rig = await loadRig("theheist/animations");
     const figs = new Figures(rig, 1);

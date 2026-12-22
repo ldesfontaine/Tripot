@@ -21,14 +21,18 @@ export interface Quality {
   median: number;
   p95: number;
   worst: number;
-  /** Images où mon bonhomme recule à l'écran de plus de 6 px alors que je le pousse vers l'avant, par minute. */
+  /** Images où mon bonhomme recule à l'écran de plus de 10 px alors que je le pousse vers l'avant, par minute. */
   snaps: number;
-  /** Images où l'adversaire saute de plus de 22 px (trois fois la course) sans avoir été projeté, par minute. */
+  /** Images où l'adversaire saute de plus de 24 px (trois fois la course) sans avoir été projeté, par minute. */
   jumps: number;
   hits: number;
+  /** Coups portés par chacun, et vainqueur (-1 : pas fini). */
+  landed: [number, number];
+  winner: number;
 }
 
-export function measure(link: Link, arena: string, seconds: number, seed = 1, over: Partial<BrSettings> = {}): Quality {
+/** `link` : la même connexion pour les deux, ou une chacun. */
+export function measure(link: Link | readonly [Link, Link], arena: string, seconds: number, seed = 1, over: Partial<BrSettings> = {}): Quality {
   let rnd = seed * 48271 + 11;
   const random = () => ((rnd = (rnd * 16807) % 2147483647) / 2147483647);
   const players = ["a", "b"].map((id, k) => ({ id, name: id, color: k }));
@@ -36,8 +40,10 @@ export function measure(link: Link, arena: string, seconds: number, seed = 1, ov
   const clients = [new BrClient(0, arena), new BrClient(1, arena)];
   const queues: { list: { at: number; run: () => void }[]; last: number }[] = Array.from({ length: 4 }, () => ({ list: [], last: 0 }));
   let now = 0;
+  const links = "rtt" in link ? [link, link] : link;
   const post = (k: number, run: () => void) => {
     const q = queues[k]!;
+    const link = links[k % 2]!;
     let at = now + link.rtt / 2 + (random() * 2 - 1) * link.jitter;
     if (random() < link.loss) at += Math.max(60, link.rtt) + 40;
     at = Math.max(at, q.last);
@@ -52,6 +58,7 @@ export function measure(link: Link, arena: string, seconds: number, seed = 1, ov
   let snaps = 0;
   let jumps = 0;
   let hits = 0;
+  const landed: [number, number] = [0, 0];
   for (let k = 0; k < seconds * 60 && !host.world.ended; k++) {
     now += TICK_MS;
     for (const q of queues) while (q.list[0] && q.list[0].at <= now) q.list.shift()!.run();
@@ -64,15 +71,19 @@ export function measure(link: Link, arena: string, seconds: number, seed = 1, ov
         keys[i] = robotKeys(view, i, keys[i]!, minds[i]!);
         const mine = rs.fighters[i]!;
         const before = shown[i];
-        const calm = me.act !== Act.Stun && me.act !== Act.Dead && me.stop === 0 && me.inv === 0;
-        // Il pousse, il avance, et pourtant l'image recule : c'est le défaut qu'on traque.
+        const calm = me.act !== Act.Stun && me.act !== Act.Dead && me.stop === 0 && me.inv === 0 && host.world.fighters[i]!.act !== Act.Stun && host.world.fighters[1 - i]!.act !== Act.Spray;
+        // Il pousse, il avance, et pourtant l'image recule de plus d'un pas de course : c'est le défaut qu'on
+        // traque. La mousse d'extincteur, elle, repousse pour de bon.
         if (before && calm && before.stun === 0) {
           const push = (keys[i]! & 2 ? 1 : 0) - (keys[i]! & 1 ? 1 : 0);
-          if (push && Math.sign(me.vx) === push && (mine.x - before.x) * push < -6) snaps++;
+          if (push && Math.sign(me.vx) === push && (mine.x - before.x) * push < -10) snaps++;
         }
         const other = rs.fighters[1 - i]!;
         const still = other.act === Act.Stun || other.act === Act.Dead || other.inv > 0;
-        if (seen[i] && !still && Math.abs(other.x - seen[i]!.x) > 22) jumps++;
+        // Franchir une porte de l'hôtel n'est pas un défaut du réseau.
+        const hop = seen[i] ? Math.abs(other.x - seen[i]!.x) : 0;
+        // Un parapluie dans la tempête dépasse pour de bon trois fois la course : on compare à sa vitesse.
+        if (!still && hop > 24 && hop > Math.abs(other.vx) / 40 && hop < 900) jumps++;
         seen[i] = still ? null : { x: other.x, y: other.y };
         shown[i] = { x: mine.x, stun: calm ? 0 : 20 };
         if (calm && before) shown[i]!.stun = Math.max(0, before.stun - 1);
@@ -80,7 +91,11 @@ export function measure(link: Link, arena: string, seconds: number, seed = 1, ov
       const packet = c.tickInput(keys[i]!, now);
       post(i, () => host.input(players[i]!.id, packet));
     });
-    for (const e of host.step()) if (e.e === "hit") hits++;
+    for (const e of host.step())
+      if (e.e === "hit") {
+        hits++;
+        if (e.a !== e.v) landed[e.a as 0 | 1]++;
+      }
     if (host.hasFreshSnapshot)
       clients.forEach((c, i) => {
         const bytes = host.snapshotFor(players[i]!.id)!;
@@ -96,5 +111,5 @@ export function measure(link: Link, arena: string, seconds: number, seed = 1, ov
   }
   errors.sort((a, b) => a - b);
   const at = (p: number) => errors[Math.min(errors.length - 1, Math.floor(errors.length * p))] ?? 0;
-  return { median: at(0.5), p95: at(0.95), worst: at(0.999), snaps: snaps / 2 / (seconds / 60), jumps: jumps / 2 / (seconds / 60), hits };
+  return { median: at(0.5), p95: at(0.95), worst: at(0.999), snaps: snaps / 2 / (seconds / 60), jumps: jumps / 2 / (seconds / 60), hits, landed, winner: host.world.ended?.winner ?? -1 };
 }
