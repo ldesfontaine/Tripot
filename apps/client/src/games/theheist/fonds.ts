@@ -57,7 +57,18 @@ const CASINO: Record<string, Spot[]> = (() => {
   };
 })();
 
-const SPOTS: Record<MapId, Record<string, Spot[]>> = { rue: RUE, casino: CASINO, metro: {} };
+const METRO: Record<string, Spot[]> = {
+  // Dix travées de voûte, du mur des billets (y = 6,3) au couloir technique (y = 25). Elle tient sous les poutres, à 8 m.
+  fond_voute: Array.from({ length: 10 }, (_, k): Spot => [0.6 + 5.48 * (k + 0.5), 15.65, 4.6, E]),
+  fond_tympan: [[0.72, 15.65, 4.6, E], [55.28, 15.65, 4.6, W]],
+  fond_chapiteau: [...[6, 14.6, 41.4, 50].map((x): Spot => [x, 9.75, 5.75, E]), ...[8, 15, 41, 49].map((x): Spot => [x, 20.95, 5.75, E])],
+  fond_tunnel_vert: [[0.7, 15.5, 0, E]],
+  fond_tunnel_rouge: [[55.3, 15.5, 0, W]],
+  fond_tuyaux: Array.from({ length: 10 }, (_, k): Spot => [0.6 + 5.48 * (k + 0.5), 28.28, 3.62, S]),
+  fond_direction: [[11, 11.5, 4.4, E], [45, 11.5, 4.4, E], [11, 19.8, 4.4, E], [45, 19.8, 4.4, E]],
+};
+
+const SPOTS: Record<MapId, Record<string, Spot[]>> = { rue: RUE, casino: CASINO, metro: METRO };
 /** Ce qui couvre le lieu : à cacher avec les plafonds pour les vues d'en haut. */
 const ROOF = new Set(["fond_caisson", "fond_verriere", "fond_voute"]);
 
