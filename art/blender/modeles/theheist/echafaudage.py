@@ -59,7 +59,8 @@ def nappe(m, x, y0, y1, z0, z1, plis=12, e=0.008):
 
 def harnais(m, s, x, y0, y1, z0, z1, sangles, graine, sali=True):
     """Sur la face de la bâche tournée vers s·x : sangles verticales à boucle, un accroc et son lambeau, une traînée."""
-    X = x + s * 0.040
+    # Les sangles restent dans l'emprise : à peine devant les plis.
+    X = x + s * (0.042 if s > 0 else 0.026)
     large = y1 - y0
     for k in range(sangles):
         y = y0 + large * (k + 0.5) / sangles + 0.04 * ((graine + k) % 3 - 1)
@@ -72,7 +73,7 @@ def harnais(m, s, x, y0, y1, z0, z1, sangles, graine, sali=True):
     k, e = 1 if graine % 2 else -1, (1.0, 1.35, 0.75)[graine % 3]
     accroc = [(-0.03, 0.15), (0.015, 0.03), (0.11, -0.05), (0.01, -0.03), (-0.02, -0.16), (-0.05, -0.02)]
     m.plaque([(k * u * e, v * e) for u, v in accroc][::k], 0.003, DECHIRE, at=(X + s * 0.002, y, z), rot=rot, b=0)
-    m.plaque([(k * u * e, v * e) for u, v in ((-0.05, 0.02), (0.11, -0.05), (0.035, -0.23))][::k], 0.004, BACHE, at=(X + s * 0.012, y, z - 0.01), rot=rot, b=0)
+    m.plaque([(k * u * e, v * e) for u, v in ((-0.05, 0.02), (0.11, -0.05), (0.035, -0.23))][::k], 0.004, BACHE, at=(X + s * 0.006, y, z - 0.01), rot=rot, b=0)
     if sali:
         m.plaque([(-0.22, -0.04), (0.20, -0.02), (0.09, 0.05), (-0.02, 0.20), (-0.08, 0.04)], 0.002, SALI, at=(X, y0 + large * (0.72 if graine % 2 else 0.25), z0 + 0.10), rot=rot, b=0)
 
@@ -122,8 +123,8 @@ def escalier(m):
         for z in (h + 0.50, h + 0.95):
             tube(m, (xs, ya, z), (xs, yb, z))
         tube(m, (-xs - 0.005, ya, 0.20), (-xs - 0.005, yb, h - 0.20), ACIER_SOMBRE, 0.014, 5)
-        nappe(m, xs + 0.012, y0 + 0.04, y1 - 0.04, 0.14, h - 0.14, plis=5)
-        harnais(m, 1, xs + 0.012, y0 + 0.04, y1 - 0.04, 0.14, h - 0.14, 1, int(h), sali=False)
+        nappe(m, xs - 0.040, y0 + 0.04, y1 - 0.04, 0.14, h - 0.14, plis=5)
+        harnais(m, 1, xs - 0.040, y0 + 0.04, y1 - 0.04, 0.14, h - 0.14, 1, int(h), sali=False)
 
 
 def noeuds():
@@ -137,8 +138,8 @@ def noeuds():
                 m.boite(0.05 * 2.0, 0.05, 0.016, ACIER_SOMBRE, at=(x * 0.956, y * 0.983, 0), b=0, pied=True)
         for i in range(n):
             etage(m, 2.0 * i, i == n - 1)
-            nappe(m, -X - 0.036, -Y, Y, 2.0 * i + 0.14, 2.0 * i + 1.90, plis=9)
-            harnais(m, -1, -X - 0.036, -Y, Y, 2.0 * i + 0.14, 2.0 * i + 1.90, 3, i)
+            nappe(m, -X + 0.012, -Y, Y, 2.0 * i + 0.14, 2.0 * i + 1.90, plis=9)
+            harnais(m, -1, -X + 0.012, -Y, Y, 2.0 * i + 0.14, 2.0 * i + 1.90, 3, i)
     m = out["rue"] = Modele(ombre=0.4)
     escalier(m)
     return out
