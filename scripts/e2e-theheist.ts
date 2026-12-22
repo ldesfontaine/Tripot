@@ -331,6 +331,8 @@ async function quality(): Promise<number> {
     const p = await join("Ana", hostLink, {
       query: "debug",
       viewport: { width: 1366, height: 768 },
+      // Un écran de portable : à densité 1, les deux crans dessinent autant de pixels.
+      density: 1.5,
       before: async (page) => {
         await installBlinds(page);
         await page.addInitScript(() => {

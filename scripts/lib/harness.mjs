@@ -47,7 +47,7 @@ const freePort = () =>
  * @property {string} base
  * @property {string} hostLink Lien d'hôte affiché par le serveur (usage unique : le premier join s'en sert).
  * @property {(name: string, o?: { admin?: boolean }) => Promise<string>} invite Nouvelle invitation, par la commande en console.
- * @property {(name: string, link: string, o?: { admin?: boolean, query?: string, via?: string, viewport?: { width: number, height: number }, before?: (p: import("playwright-core").Page) => Promise<unknown> }) => Promise<import("playwright-core").Page>} join
+ * @property {(name: string, link: string, o?: { admin?: boolean, query?: string, via?: string, viewport?: { width: number, height: number }, density?: number, before?: (p: import("playwright-core").Page) => Promise<unknown> }) => Promise<import("playwright-core").Page>} join
  * @property {import("playwright-core").Browser} browser
  * @property {string[]} errors
  * @property {(ms: number) => Promise<void>} restartServer
@@ -126,12 +126,12 @@ export async function withTripot(tag, run, { root = ".", env = {}, nodeArgs = []
      * reçoivent une invitation avec administration) ou lien d'une salle (on y entre dès le compte créé).
      * `via` : adresse d'un relais par où passer, pour un joueur loin.
      */
-    const join_ = async (name, link, { query = "", via = base, viewport = { width: 1280, height: 800 }, before } = {}) => {
+    const join_ = async (name, link, { query = "", via = base, viewport = { width: 1280, height: 800 }, density = 1, before } = {}) => {
       const own = link === hostLink && !hostCame;
       if (own) hostCame = true;
       const door = own ? hostLink : await invite(name, { admin: link === hostLink });
       const table = /#(salon=[\w-]+)/.exec(link)?.[1];
-      const page = await (await browser.newContext({ viewport })).newPage();
+      const page = await (await browser.newContext({ viewport, deviceScaleFactor: density })).newPage();
       page.on("pageerror", (e) => errors.push(`[${name}] ${e.message}`));
       // Une interface réseau qui apparaît sur la machine (Docker) coupe les chargements en cours : la page doit s'en remettre seule.
       page.on("console", (m) => m.type() === "error" && !m.text().includes("ERR_NETWORK_CHANGED") && errors.push(`[${name}] ${m.text()}`));
