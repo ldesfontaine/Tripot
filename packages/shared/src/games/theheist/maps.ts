@@ -207,6 +207,7 @@ function casino(): MapDef {
   // Les machines, à l'ouest ; le bar, à l'est.
   for (const y of [12, 16.4, 20.8, 25]) b.box("rangee", 3.6, y - 0.2, 8.6, y + 0.2, 0, 1.3);
   b.box("comptoir", 42.4, 12, 43.2, 24, 0, 1.1).box("comptoir", 43.2, 12, 45.4, 12.7, 0, 1.1);
+  b.box("bar", 45.05, 12.7, 45.4, 20.3, 0, 3.2);
   b.box("sofa", 36, 17, 36.9, 19.4, 0, 0.8).box("sofa", 36, 20.4, 36.9, 22.8, 0, 0.8).box("tapis", 38.45, 18.6, 39.55, 20.6, 0, 0.85);
   // L'entrée.
   b.box("comptoir", 14, 2.6, 18, 3.4, 0, 1.1).box("comptoir", 28, 2.6, 32, 3.4, 0, 1.1).box("jardiniere", 22, 3.6, 24, 5, 0, 0.6);
@@ -345,39 +346,63 @@ export function loadMap(id: MapId): { def: MapDef; space: Space; nav: Nav } {
 /** Combien d'objets par map : assez pour s'y perdre, pas au point de gêner la course. */
 export const DECOR = 84;
 
+const NINE = [[1, 1], [1, -1], [-1, 1], [-1, -1], [0, 0], [0, 1], [0, -1], [1, 0], [-1, 0]] as const;
+const laned = (def: MapDef, x: number, y: number): boolean => def.lanes.some(([x0, y0, x1, y1]) => x > x0 && x < x1 && y > y0 && y < y1);
+
+interface Stage {
+  def: MapDef;
+  space: Space;
+  nav: Nav;
+  /** Nœuds d'où l'on revient, et ceux où un objet peut se poser. */
+  reach: Uint8Array;
+  spots: number[];
+}
+const stages = new Map<MapId, Stage>();
+/** Ce que le mobilier doit savoir d'une map, calculé une fois. */
+function stage(id: MapId): Stage {
+  let s = stages.get(id);
+  if (!s) {
+    const { def, space, nav } = loadMap(id);
+    const from = def.guards[0]!;
+    const pits = (z: number, y: number): boolean => id === "metro" && z < 0.9 && y > TRACK.y0 - 0.5 && y < TRACK.y1 + 0.5;
+    const spots = nav.open.filter((i) => {
+      const n = nav.nodes[i]!;
+      return !pits(n.z, n.y) && !(id === "metro" && n.y > 9.8 && n.y < 21.2 && n.z > 4) && !laned(def, n.x, n.y);
+    });
+    stages.set(id, (s = { def, space, nav, reach: nav.reach(nav.at(from.x, from.y, from.z)), spots }));
+  }
+  return s;
+}
+/** Prépare les trois maps d'avance : la première partie ne doit pas faire attendre les autres. */
+export const warmMaps = (): void => MAP_IDS.forEach(stage);
+
 /**
  * Meuble la map : des objets par petits groupes semblables, surtout contre les murs, jamais dans un passage.
  * Une même graine donne le même décor ; seul le serveur la connaît.
  */
 export function dress(id: MapId, rng: Rng, count = DECOR): Thing[] {
-  const { def, nav } = loadMap(id);
+  const { def, space, nav, reach, spots } = stage(id);
   const kinds = kindsOf(id);
   const own = kinds.filter((k) => PROPS[k]!.maps.length > 0);
   const out: Thing[] = [];
-  const reach = nav.reach(nav.at(def.guards[0]!.x, def.guards[0]!.y, def.guards[0]!.z));
-  const inLane = (x: number, y: number): boolean => def.lanes.some(([x0, y0, x1, y1]) => x > x0 && x < x1 && y > y0 && y < y1);
-  const pits = (z: number, y: number): boolean => id === "metro" && z < 0.9 && y > TRACK.y0 - 0.5 && y < TRACK.y1 + 0.5;
-  const spots = nav.open.filter((i) => {
-    const n = nav.nodes[i]!;
-    return !pits(n.z, n.y) && !(id === "metro" && n.y > 9.8 && n.y < 21.2 && n.z > 4) && !inLane(n.x, n.y);
-  });
+  const inLane = (x: number, y: number): boolean => laned(def, x, y);
   const clear = (t: Thing): boolean => {
     const r = PROPS[t.k]!.round ? PROPS[t.k]!.hw : Math.max(PROPS[t.k]!.hw, PROPS[t.k]!.hd);
     const slim = Math.min(PROPS[t.k]!.hw, PROPS[t.k]!.hd);
     let ok = true;
-    def.solids.forEach((s) => {
+    const c = Math.cos(t.dir);
+    const q = Math.sin(t.dir);
+    space.near(t.x, t.y, r + 0.1, (s) => {
       if (!ok || s.z0 >= t.z + PROPS[t.k]!.h || s.z1 <= t.z + 0.05) return;
-      // Quatre coins et le centre suffisent : les objets sont petits devant les murs.
-      const c = Math.cos(t.dir);
-      const q = Math.sin(t.dir);
-      for (const [f, l] of [[1, 1], [1, -1], [-1, 1], [-1, -1], [0, 0], [0, 1], [0, -1], [1, 0], [-1, 0]] as const) {
+      // Neuf points suffisent : les objets sont petits devant les murs.
+      for (const [f, l] of NINE) {
         const x = t.x + f * PROPS[t.k]!.hd * c - l * PROPS[t.k]!.hw * q;
         const y = t.y + f * PROPS[t.k]!.hd * q + l * PROPS[t.k]!.hw * c;
         if (Math.abs(x - s.x) < s.hw + 0.02 && Math.abs(y - s.y) < s.hd + 0.02) ok = false;
       }
     });
     if (!ok) return false;
-    if (out.some((o) => Math.abs(o.z - t.z) < 2 && thingGap(o, t.x, t.y) < slim + 0.18 && Math.hypot(o.x - t.x, o.y - t.y) < r + 1.4)) return false;
+    if (out.some((o) => Math.abs(o.z - t.z) < 2 && Math.hypot(o.x - t.x, o.y - t.y) < r + 1.4 && (thingGap(o, t.x, t.y) < slim + 0.18 || thingGap(t, o.x, o.y) < Math.min(PROPS[o.k]!.hw, PROPS[o.k]!.hd) + 0.18))) return false;
     for (const s of [...def.thieves, ...def.guards]) if (Math.hypot(s.x - t.x, s.y - t.y) < r + 0.9 && Math.abs(s.z - t.z) < 1) return false;
     for (const s of def.loots) if (Math.hypot(s.x - t.x, s.y - t.y) < r + 1.5 && Math.abs(s.z - t.z) < 1) return false;
     return def.exits.every((e) => Math.hypot(e.x - t.x, e.y - t.y) > e.r + r || Math.abs(e.z - t.z) > 1);
@@ -397,7 +422,7 @@ export function dress(id: MapId, rng: Rng, count = DECOR): Thing[] {
     if (wall) {
       let best = 9;
       for (let a = 0; a < 4; a++) {
-        const gap = loadedSpace(id).ray(n.x, n.y, n.z + 0.3, n.x + Math.cos(a * N) * 3, n.y + Math.sin(a * N) * 3, n.z + 0.3, false);
+        const gap = space.ray(n.x, n.y, n.z + 0.3, n.x + Math.cos(a * N) * 3, n.y + Math.sin(a * N) * 3, n.z + 0.3, false);
         if (gap < best) (best = gap), (dir = a * N + Math.PI), (x = n.x + Math.cos(a * N) * (gap - PROPS[k]!.hd - 0.06)), (y = n.y + Math.sin(a * N) * (gap - PROPS[k]!.hd - 0.06));
       }
     }
@@ -413,7 +438,5 @@ export function dress(id: MapId, rng: Rng, count = DECOR): Thing[] {
   }
   return out;
 }
-const loadedSpace = (id: MapId): Space => (loadMap(id), made.get(id)!.space);
-
 export const worth = (k: number): number => VALUE[PROPS[k]!.size]!;
 export { pushFromThing };

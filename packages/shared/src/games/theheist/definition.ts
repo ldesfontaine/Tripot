@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { GAME_TITLES } from "../titles.js";
 import { defineGame, type RealtimeEngine } from "../types.js";
+import { warmMaps } from "./maps.js";
 import { HeistHost } from "./net.js";
 import { Phase, titlesOf, type HeistSettings, type RoundResult } from "./sim.js";
 
@@ -27,6 +28,7 @@ export interface HeistView {
 
 const realtime: RealtimeEngine<HeistHost> = {
   tickRate: 60,
+  prepare: warmMaps,
   create: (players, settings, ctx) => new HeistHost(players, settings as HeistSettings, ctx.rng(2 ** 31)),
   input: (h, pid, data) => h.input(pid, data),
   step: (h) => ({ viewChanged: h.step() }),
