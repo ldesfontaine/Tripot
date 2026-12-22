@@ -208,9 +208,14 @@ function dress(bag: Bag, s: Solid, amb: Ambiance, lamp?: number): void {
     return;
   }
   if (s.look === "grille") {
-    const n = Math.round((s.hw * 2) / 0.16);
-    for (let k = 0; k <= n; k++) bag.box(x0 + ((x1 - x0) * k) / n - 0.012, s.y - 0.012, x0 + ((x1 - x0) * k) / n + 0.012, s.y + 0.012, s.z0, s.z1, skin);
-    bag.box(x0, s.y - 0.03, x1, s.y + 0.03, s.z1 - 0.08, s.z1, skin, { under: true });
+    // Barreaux et deux lisses, dans un sens ou dans l'autre.
+    const along = s.hw > s.hd;
+    const [a0, a1] = along ? [x0, x1] : [y0, y1];
+    const bar = (a: number, b: number, half: number, z0: number, z1: number): void => (along ? bag.box(a, s.y - half, b, s.y + half, z0, z1, skin, { under: true }) : bag.box(s.x - half, a, s.x + half, b, z0, z1, skin, { under: true }));
+    const n = Math.max(1, Math.round((a1 - a0) / 0.16));
+    for (let k = 0; k <= n; k++) bar(a0 + ((a1 - a0) * k) / n - 0.012, a0 + ((a1 - a0) * k) / n + 0.012, 0.012, s.z0, s.z1);
+    bar(a0, a1, 0.03, s.z1 - 0.08, s.z1);
+    bar(a0, a1, 0.025, s.z0 + 1.05, s.z0 + 1.13);
     return;
   }
   const plain = (color: number): Skin => ({ color, pat: Pat.Plain });

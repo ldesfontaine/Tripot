@@ -75,7 +75,7 @@ export const AMBIANCES: Record<MapId, Ambiance> = {
       facade: s(0xe4d8c4, Pat.Plaster, 0xd8b07c, 0x7d766d), boutique: s(0xd8b07c, Pat.Plaster, 0xc99b66, 0x5c6773), mur: s(0xb98a66, Pat.Brick, 0xa47555),
       dalle: s(0x8f8a82, Pat.Terrazzo, 0x7a756e), pilier: s(0xd9cdb8, Pat.Plaster), vitre: s(0xbfd8e2), comptoir: s(0x7a4f35, Pat.Wood, 0x633d28), rayon: s(0x6b5a48, Pat.Wood, 0x574838),
       auvent: s(0xb84336, Pat.Stripe, 0xefe6d5), escalier: s(0xa9a196, Pat.Terrazzo, 0x938b80), rail: s(0x363a40), edicule: s(0x8ba0a8, Pat.Plaster), conteneur: s(0x35627a, Pat.Metal, 0x2c5267), palette: s(0xb08a5a, Pat.Wood, 0x92704a),
-      voiture: s(0x4d7a5e), fourgon: s(0xefe6d5), kiosque: s(0x4d7a5e, Pat.Wood, 0x416a50), jardiniere: s(0xa8a093, Pat.Terrazzo, 0x958d81), rideau: s(0x8b949b, Pat.Metal, 0x727b82), lampadaire: s(0x363a40), front1: s(0xe4d8c4, Pat.Plaster, 0xd8b07c, 0x7d766d), front2: s(0xd8b07c, Pat.Plaster, 0xc99b66, 0xa85d44), front3: s(0x8ba0a8, Pat.Plaster, 0x7a9099, 0x35627a),
+      voiture: s(0x4d7a5e), fourgon: s(0xefe6d5), kiosque: s(0x4d7a5e, Pat.Wood, 0x416a50), jardiniere: s(0xa8a093, Pat.Terrazzo, 0x958d81), rideau: s(0x8b949b, Pat.Metal, 0x727b82), grille: s(0x7d6a3c), lampadaire: s(0x363a40), front1: s(0xe4d8c4, Pat.Plaster, 0xd8b07c, 0x7d766d), front2: s(0xd8b07c, Pat.Plaster, 0xc99b66, 0xa85d44), front3: s(0x8ba0a8, Pat.Plaster, 0x7a9099, 0x35627a),
     },
     torch: 0xfff0cc,
     night: { sky: [0x7f9fd0, 0.45], ground: [0x8a7f78, 0.26], fill: { color: 0x9db8e8, power: 0.3, from: [0.8, -0.45, 0.3] }, moon: { color: 0xa9c4ff, power: 0.5, from: [0.5, 0.42, 0.76] }, lamps: 3.2, torch: { color: 0xfff1d6, power: 4.2 }, sight: 1.4, haze: 0.03 },

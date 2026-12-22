@@ -33,7 +33,7 @@ const TOOLS = `({
 const FILMS: Record<string, Film> = {
   /** Voleur : arriver dans le dos du vigile, l'assommer, prendre la cible. */
   dos: {
-    map: "casino", round: 0, seconds: 9.6, calm: true, act: (w, B, T) => {
+    map: "casino", round: 0, seconds: 8.2, calm: true, act: (w, B, T) => {
       const K = B.Key;
       const h = (window as any).__heist;
       const me = w.actors[0];
@@ -60,7 +60,7 @@ const FILMS: Record<string, Film> = {
         const f = { x: l.x, y: l.y - 0.85 };
         if (me.bag) {
           const e = w.def.exits[w.exit];
-          const to = { x: e.x < 23 ? 14 : 32, y: 12.9 };
+          const to = { x: e.x < 23 ? 8 : 38, y: 13.7 };
           look(T.dir(b, to), 0.05);
           return T.act(K.Move, T.dir(b, to));
         }
@@ -81,12 +81,12 @@ const FILMS: Record<string, Film> = {
       T.cls(me, B.Cls.Tireur);
       T.cls(th, B.Cls.Ombre);
       T.put(me, 5.2, 25.7, 0.5);
-      T.put(th, 13.4, 26.3, 0);
+      T.put(th, 15.6, 26.2, 0);
       w.zoneOn[4] = 0;
       w.def.lamps.forEach((l: any, i: number) => l.zone === 4 && l.mains && (w.light.lamps[i] = 0));
       h.look.yaw = 0.75;
       th.bot = { listen() {}, think: () => {
-        const run = T.t() > 1.9;
+        const run = T.t() > 1.5;
         return T.act(run ? K.Move : 0, run ? Math.sin(T.t() * 5) * 0.35 : 0, run ? 0 : Math.PI);
       } };
       h.hold(true);
@@ -99,13 +99,13 @@ const FILMS: Record<string, Film> = {
         h.look.yaw += Math.atan2(Math.sin(to - h.look.yaw), Math.cos(to - h.look.yaw)) * (t < 1.4 ? 0.2 : 0.16);
         if (o.st === B.St.Down) return T.act(K.Move | (t > 6.4 ? K.Walk : 0), yaw, yaw, -0.12);
         const d = Math.hypot(o.x - b.x, o.y - b.y);
-        return T.act((t > 0.3 ? K.Move : 0) | (t > 2.5 && w.tick % 12 < 6 ? K.Main : 0), 0, t < 1.4 ? h.look.yaw : yaw, Math.atan2(o.z + 1 - b.z - 1.5, d));
+        return T.act((t > 1.7 ? K.Move : 0) | (t > 2.3 && w.tick % 12 < 6 ? K.Main : 0), 0, t < 1.4 ? h.look.yaw : yaw, Math.atan2(o.z + 1 - b.z - 1.5, d));
       });
     },
   },
   /** Voleur : le faisceau approche, une valise de plus parmi les valises, il passe. */
   valise: {
-    map: "metro", round: 0, seconds: 9.4, calm: true, act: (w, B, T) => {
+    map: "metro", round: 0, seconds: 8.8, calm: true, act: (w, B, T) => {
       const K = B.Key;
       const h = (window as any).__heist;
       const me = w.actors[0];
