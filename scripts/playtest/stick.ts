@@ -114,8 +114,8 @@ async function main(): Promise<void> {
     } else if (m.t === "game") {
       view = m.state as StickView;
       const slot = view.players.find((p) => p.id === me)?.slot;
-      if (!net) {
-        net = new BrClient(slot ?? 99, view.arena);
+      if (!net || net.round !== view.round) {
+        net = new BrClient(slot ?? 99, view.arena, view.round);
         log(`match : arène ${view.arena}, mode ${view.mode}, joueurs ${view.players.map((p) => `${p.name}${view!.mode === "teams" ? `(équipe ${p.team + 1})` : ""}`).join(", ")}`);
       }
       if (view.ended && !ending) {

@@ -2,25 +2,43 @@
 .stick { position: relative; width: 100%; height: calc(100vh - var(--bar)); min-height: 520px; overflow: hidden; }
 .stick-stage { position: absolute; inset: 0; }
 .stick-stage canvas { display: block; }
-.stick-hud { position: absolute; left: var(--s5); top: var(--s4); display: flex; gap: var(--s6); }
-.stick-card { display: flex; align-items: center; gap: var(--s3); font-size: var(--t-xs); line-height: 1.35; color: #fff6e6; text-shadow: 0 1px 0 #22142a, 0 0 8px rgb(34 20 42 / 0.9); transition: opacity 0.4s var(--ease); }
-.stick-card.out { opacity: 0.4; }
-.stick-name { display: flex; align-items: center; gap: var(--s2); font-size: var(--t-m); font-weight: 700; }
-.stick-dmg { min-width: 2.1ch; text-align: right; font-family: var(--font-display); font-size: var(--t-xxl); font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
-.stick-dmg.warm { color: var(--amber); }
-.stick-dmg.hot { color: #ff8a5c; }
-.stick-lives, .stick-item { display: block; }
-.stick-item:empty { display: none; }
-.stick-timer { position: absolute; top: var(--s4); right: var(--s5); font-family: var(--font-display); font-size: var(--t-xl); font-weight: 800; font-variant-numeric: tabular-nums; color: #fff6e6; text-shadow: 0 1px 0 #22142a, 0 0 8px rgb(34 20 42 / 0.9); }
-/* L'aide tient en bas, sous le sol : elle ne couvre rien de ce qui se joue. */
-.stick-help { position: absolute; left: 50%; bottom: var(--s2); translate: -50% 0; width: max-content; max-width: calc(100% - 240px); padding: var(--s2) var(--s4); display: flex; flex-wrap: wrap; justify-content: center; gap: 0 var(--s5); border-radius: var(--r-ctl); background: rgb(24 19 31 / 0.86); font-size: var(--t-xs); color: var(--text-soft); }
-.stick-help strong { color: var(--text); }
-/* Événement annoncé : en haut, au centre, là où l'on regarde déjà. */
-.stick-alert { position: absolute; left: 50%; top: 104px; translate: -50% 0; display: flex; flex-direction: column; align-items: center; text-align: center; color: #fff6e6; text-shadow: 0 2px 0 #22142a, 0 0 12px rgb(34 20 42 / 0.95); animation: rise 0.25s var(--ease); pointer-events: none; }
-.stick-alert strong { font-family: var(--font-display); font-weight: 800; font-size: var(--t-xl); line-height: 1.1; color: var(--amber); }
-.stick-tip { position: absolute; left: 50%; bottom: var(--s4); translate: -50% 0; max-width: calc(100% - 240px); padding: var(--s1) var(--s3); border-radius: var(--r-ctl); background: rgb(24 19 31 / 0.88); font-size: var(--t-s); color: var(--text-soft); pointer-events: none; }
-.stick-tip strong { color: var(--amber); }
-
+/* Manches gagnées : un chiffre par coin, à la couleur du joueur. Rien d'autre pendant la manche. */
+.stick-hud { position: absolute; inset: 0; pointer-events: none; }
+.stick-score { position: absolute; display: flex; align-items: baseline; gap: 0.45em; font-size: var(--t-s); opacity: 0.92; }
+.stick-score strong { font: 800 1.9rem/1 var(--font-display); font-variant-numeric: tabular-nums; }
+.stick-score em { font-style: normal; font-weight: 600; }
+.stick-score.won strong { animation: stick-won 0.45s var(--ease); }
+.corner-0 { left: 26px; top: 20px; }
+.corner-1 { right: 26px; top: 20px; flex-direction: row-reverse; }
+.corner-2 { left: 26px; bottom: 74px; }
+.corner-3 { right: 26px; bottom: 22px; flex-direction: row-reverse; }
+@keyframes stick-won { 0% { scale: 1; } 30% { scale: 1.8; } 100% { scale: 1; } }
+.stick-timer { position: absolute; top: 18px; left: 50%; translate: -50% 0; font: 800 2.4rem/1 var(--font-display); font-variant-numeric: tabular-nums; color: #fff; }
+/* Le mot de la fin : il arrive de loin, d'un coup. */
+.stick-word { position: absolute; left: 50%; top: 27%; translate: -50% -50%; max-width: 92%; text-align: center; white-space: nowrap; font: 800 10vw/0.92 var(--font-display); letter-spacing: -0.035em; pointer-events: none; animation: stick-word 0.22s cubic-bezier(0.2, 0.9, 0.3, 1); }
+.stick-word[hidden], .stick-timer[hidden] { display: none; }
+@keyframes stick-word { from { scale: 0.25; } 70% { scale: 1.06; } to { scale: 1; } }
+@media (prefers-reduced-motion: reduce) { .stick-word, .stick-score.won strong { animation: none; } }
+/* Carte des touches : en bas, le temps de les essayer. Une touche essayée pâlit ; toutes essayées, elle s'en va. */
+.stick-keys { position: absolute; left: 50%; bottom: var(--s4); translate: -50% 0; width: max-content; max-width: calc(100% - 200px); padding: var(--s3) var(--s5); display: flex; flex-wrap: wrap; justify-content: center; gap: var(--s2) var(--s5); border-radius: var(--r-ctl); background: rgb(24 19 31 / 0.9); font-size: var(--t-m); color: var(--text); transition: opacity 0.45s var(--ease), translate 0.45s var(--ease); pointer-events: none; }
+.stick-keys.gone { opacity: 0; translate: -50% 24px; }
+.stick-keys > div { display: flex; align-items: center; gap: var(--s1); transition: opacity 0.3s var(--ease); }
+.stick-keys > div span { margin-left: var(--s1); }
+.stick-keys > div.done { opacity: 0.35; }
+.stick-keys > p { flex-basis: 100%; text-align: center; font-size: var(--t-xs); color: var(--text-soft); }
+.stick kbd { display: inline-block; min-width: 1.9em; padding: 0.16em 0.45em 0.24em; border-radius: 5px; background: #fff6e6; box-shadow: 0 3px 0 #b9a8a0; color: #22142a; font: 800 1em/1.2 var(--font-display); text-align: center; text-shadow: none; }
+/* Rappel d'une touche, au-dessus de mon bonhomme, au moment où elle sert. */
+.stick-hint { position: absolute; left: 0; top: 0; display: flex; align-items: center; gap: 0.3em; white-space: pre; font-size: var(--t-l); font-weight: 700; color: #fff6e6; text-shadow: 0 2px 0 #22142a, 0 0 9px rgb(34 20 42 / 0.95), 0 0 3px #22142a; pointer-events: none; will-change: transform; }
+.stick-hint[hidden] { display: none; }
+/* Entraînement, dans la salle d'attente. */
+.stick.practice { height: 100%; min-height: 0; border-radius: 4px; }
+.stick.practice :is(.stick-hud, .stick-timer, .stick-word, .podium) { display: none; }
+.room-art.training { padding: var(--s4); }
+.room-practice { width: 100%; flex: 1; min-height: 0; max-height: 780px; }
+.room-art-text.row { width: 100%; padding-left: 84px; flex-direction: row; align-items: center; justify-content: space-between; }
+.room-art-text .btn { align-self: flex-start; margin-top: var(--s2); }
+.room-art-text.row .btn { align-self: center; margin-top: 0; }
+.stick.practice .stick-keys { max-width: calc(100% - 24px); padding: var(--s2) var(--s3); gap: var(--s2) var(--s4); font-size: var(--t-s); }
 .keymap { width: 100%; border-collapse: collapse; font-size: var(--t-s); }
 .keymap th { text-align: left; font-weight: 500; color: var(--muted); font-size: var(--t-xs); padding: var(--s1) var(--s2); }
 .keymap td { padding: 3px var(--s2); }

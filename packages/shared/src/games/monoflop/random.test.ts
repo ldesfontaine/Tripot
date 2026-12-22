@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { defaultSettings } from "../../games.js";
 import { seeded } from "../test-utils.js";
-import { MAX_LEVEL, SIZE, TILES } from "./board.js";
+import { MAX_LEVEL, REGIONS, SIZE, TILES, regionTiles } from "./board.js";
 import { CARDS } from "./cards.js";
 import { applyMove, createGame, forfeit, nextBid, ownedBy, tick, type Ctx, type MState } from "./engine.js";
 import type { MonoFlopMove, Offer } from "./moves.js";
@@ -22,7 +22,7 @@ function tries(s: MState, rng: Ctx["rng"]): [string, MonoFlopMove][] {
     out.push([any.id, { k: "redeem", tile: rng(SIZE) }], [any.id, { k: "build", tile: rng(SIZE) }]);
   }
   if (st.k === "roll") out.push([cur.id, rng(3) ? { k: "roll" } : { k: "bail" }], [cur.id, { k: "roll" }]);
-  if (st.k === "buy") out.push([cur.id, rng(4) ? { k: "buy", level: rng(3) } : { k: "decline" }], [cur.id, { k: "decline" }]);
+  if (st.k === "buy") out.push([cur.id, rng(4) ? { k: "buy" } : { k: "decline" }], [cur.id, { k: "decline" }]);
   if (st.k === "bus") out.push([cur.id, rng(2) ? { k: "bus", tile: st.options[rng(st.options.length)]! } : { k: "stay" }]);
   if (st.k === "auction") out.push([st.active[rng(st.active.length)]!, rng(2) ? { k: "bid", amount: nextBid(st) } : { k: "pass" }]);
   if (st.k === "debt") {
@@ -30,7 +30,7 @@ function tries(s: MState, rng: Ctx["rng"]): [string, MonoFlopMove][] {
     if (rng(2)) out.push([cur.id, { k: "cover" }]);
     out.push([cur.id, { k: "pay" }], ...mine.map((tile): [string, MonoFlopMove] => [cur.id, { k: s.tiles[tile]!.level ? "sell" : "pledge", tile }]), [cur.id, { k: "bankrupt" }]);
   }
-  if (st.k === "done") out.push([cur.id, { k: "build", tile: cur.pos }], [cur.id, { k: "end" }]);
+  if (st.k === "done") out.push([cur.id, { k: "build", tile: rng(SIZE) }], [cur.id, { k: "end" }]);
   return out;
 }
 
@@ -42,6 +42,7 @@ function must(ok: boolean, what: string): void {
 describe("MonoFlop : parties aléatoires complètes", () => {
   it("30 parties gardent leurs invariants jusqu'à la fin", () => {
     let ended = 0;
+    let built = false;
     for (let seed = 1; seed <= 30; seed++) {
       const rng = seeded(seed);
       let now = 0;
@@ -72,11 +73,21 @@ describe("MonoFlop : parties aléatoires complètes", () => {
           must(!o.level || (o.owner !== null && !o.pledged && TILES[i]!.kind === "land"), `graine ${seed} : bâtiment case ${i}`);
           must(!o.owner || TILES[i]!.price !== undefined, `graine ${seed} : propriétaire case ${i}`);
         });
+        // Une région bâtie appartient à un seul joueur, sans gage, à un niveau d'écart au plus.
+        REGIONS.forEach((_, r) => {
+          const region = regionTiles(r).map((i) => s.tiles[i]!);
+          const levels = region.map((o) => o.level);
+          if (Math.max(...levels) === 0) return;
+          must(new Set(region.map((o) => o.owner)).size === 1 && region.every((o) => !o.pledged), `graine ${seed} : région ${r} bâtie sans être réunie`);
+          must(Math.max(...levels) - Math.min(...levels) <= 1, `graine ${seed} : région ${r} bâtie de travers`);
+          built = true;
+        });
         must(s.settings.jackpot || s.pot === 0, `graine ${seed} : cagnotte coupée`);
         for (const d of ["event", "custom"] as const) must(new Set(s.decks[d]).size === CARDS[d].length, `graine ${seed} : paquet ${d}`);
       }
       if (s.ended) ended++;
     }
     expect(ended).toBeGreaterThanOrEqual(20);
+    expect(built).toBe(true);
   }, 60_000);
 });

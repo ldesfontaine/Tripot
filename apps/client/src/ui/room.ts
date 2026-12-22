@@ -1,4 +1,6 @@
 import { GAMES, GAME_IDS, SETTINGS_FIELDS, type AnySettings, type RoomView } from "@tripot/shared";
+import { FAST } from "../games/common/prefs.js";
+import { PRACTICE } from "../games/registry.js";
 import type { ClientState } from "../net/client.js";
 import { clear, dot, h } from "./dom.js";
 import { settingControl } from "./fields.js";
@@ -11,6 +13,23 @@ export function roomScreen(shell: Shell): Screen {
   let room: RoomView | null = null;
   let fieldsFor = "";
   let artFor = "";
+  /** Entraînement ouvert à la place de l'affiche. */
+  let training: { el: HTMLElement; destroy: () => void } | null = null;
+  const train = (on: boolean) => {
+    training?.destroy();
+    training = null;
+    const me = room?.players.find((p) => p.id === shell.me()?.id);
+    const game = PRACTICE[artFor as keyof typeof PRACTICE];
+    if (on && me && game) training = game.open({ name: me.name, color: me.color });
+    drawArt();
+  };
+  const drawArt = () => {
+    const g = GAMES[artFor as keyof typeof GAMES];
+    art.classList.toggle("training", !!training);
+    const toggle = (text: string, on: boolean) => h("button", { class: "btn", on: { click: () => train(on) } }, text);
+    if (training) return art.replaceChildren(h("div", { class: "room-practice" }, training.el), h("div", { class: "room-art-text row" }, h("span", {}, "Entraînement, en attendant les autres."), toggle("Fermer", false)));
+    art.replaceChildren(poster(g.id), h("div", { class: "room-art-text" }, h("strong", {}, g.name), h("span", {}, g.tagline), ...(PRACTICE[g.id] ? [toggle("S'entraîner en attendant", true)] : [])));
+  };
   const controls = new Map<string, (v: unknown, enabled: boolean) => void>();
 
   const art = h("div", { class: "room-art" });
@@ -73,7 +92,7 @@ export function roomScreen(shell: Shell): Screen {
         h("footer", {}, leave, waiting, readyBtn, startBtn),
       ),
     ),
-    destroy: () => clearTimeout(restore),
+    destroy: () => (clearTimeout(restore), training?.destroy()),
     update: (s) => {
       room = s.room;
       if (!room) return;
@@ -95,7 +114,8 @@ export function roomScreen(shell: Shell): Screen {
         artFor = shown;
         // Le jeu le plus lourd arrive pendant qu'on attend les autres.
         if (shown === "theheist") void import("../games/theheist/preload.js").then((m) => m.preload()).catch(() => {});
-        art.replaceChildren(poster(shown), h("div", { class: "room-art-text" }, h("strong", {}, GAMES[shown].name), h("span", {}, GAMES[shown].tagline)));
+        // La première fois, l'entraînement s'ouvre tout seul : on découvre les touches avant le combat.
+        train(!FAST && PRACTICE[shown]?.ready() === false);
       }
       picker.replaceChildren(
         ...GAME_IDS.map((id) => h("button", { class: id === shown ? "seg active" : "seg", attrs: { disabled: !isHost, "data-game": id }, on: { click: () => shell.act({ t: "room.game", game: id }) } }, GAMES[id].name)),

@@ -11,8 +11,10 @@ export const TheStickSettingsSchema = z.strictObject({
   /** ffa : chacun pour soi (2 à 4) · duel : 1v1 · teams : 2v2 (sans tir ami). */
   mode: z.enum(["ffa", "duel", "teams"]).default("ffa"),
   maxPlayers: int(2, 4, 4),
-  lives: int(1, 9, 3),
-  roundSec: int(60, 600, 180),
+  /** Manches à gagner. Une vie par manche et une autre arène à chaque fois : le match va vite. */
+  rounds: int(1, 15, 5),
+  lives: int(1, 9, 1),
+  roundSec: int(30, 600, 60),
   items: z.boolean().default(true),
   /** Événements propres à chaque arène (vent, engrenage, éléphant…). */
   events: z.boolean().default(true),
@@ -25,6 +27,14 @@ export interface StickView {
   mode: TheStickSettings["mode"];
   roundSec: number;
   players: { id: string; slot: number; name: string; color: number; team: number }[];
+  /** Manche en cours, manches gagnées par chacun, et combien il en faut. */
+  round: number;
+  wins: number[];
+  goal: number;
+  /** Gagnant de la manche qui vient de finir (-1 : on joue). */
+  last: number;
+  /** Comment le dernier est tombé : par qui (-1 : tout seul), avec quoi (voir HAZARD_SRC). */
+  how: { by: number; src: number };
   ended: { winner: number; team: number; ranking: number[]; kos: number[]; lives: number[] } | null;
 }
 
@@ -32,11 +42,11 @@ const realtime: RealtimeEngine<BrHost> = {
   tickRate: TICK_RATE,
   create: (players, settings, ctx) => {
     const s = settings as TheStickSettings;
-    const arena = s.arena === "hasard" ? ARENA_IDS[ctx.rng(ARENA_IDS.length)]! : s.arena;
-    return new BrHost(players, { mode: s.mode, lives: s.lives, roundSec: s.roundSec, items: s.items, events: s.events, arena }, ctx.rng(2 ** 31));
+    const any = s.arena === "hasard";
+    return new BrHost(players, { mode: s.mode, lives: s.lives, roundSec: s.roundSec, items: s.items, events: s.events, rounds: s.rounds, arena: any ? ARENA_IDS[0]! : s.arena, ...(any ? { pool: ARENA_IDS } : {}) }, ctx.rng(2 ** 31));
   },
   input: (h, pid, data) => h.input(pid, data),
-  step: (h) => ({ viewChanged: h.step().some((e) => e.e === "end") }),
+  step: (h) => (h.step(), { viewChanged: h.turned }),
   snapshotFor: (h, pid) => (h.hasFreshSnapshot ? h.snapshotFor(pid) : null),
   view: (h): StickView => {
     const w = h.world;
@@ -45,11 +55,16 @@ const realtime: RealtimeEngine<BrHost> = {
       mode: w.settings.mode,
       roundSec: w.settings.roundSec,
       players: w.fighters.map((f) => ({ id: f.id, slot: f.slot, name: f.name, color: f.color, team: f.team })),
-      ended: w.ended ? { ...w.ended, kos: w.fighters.map((f) => f.kos), lives: w.fighters.map((f) => f.lives) } : null,
+      round: h.round,
+      wins: [...h.wins],
+      goal: w.settings.rounds ?? 1,
+      last: w.ended ? w.ended.winner : -1,
+      how: h.how,
+      ended: h.over && w.ended ? { ...w.ended, kos: w.fighters.map((f) => f.kos), lives: w.fighters.map((f) => f.lives) } : null,
     };
   },
   forfeit: (h, pid) => h.forfeit(pid),
-  isOver: (h) => h.world.ended !== null,
+  isOver: (h) => h.done,
 };
 
 /** Jalon 0.4 : brawler 2D de profil, stickmen, objets à la con, netcode tolérant à la latence. */
@@ -75,8 +90,9 @@ export const theStickGame = defineGame({
       hint: "2 contre 2 : équipes par ordre d'arrivée (1 et 3 contre 2 et 4), pas de coups entre coéquipiers.",
     },
     { key: "maxPlayers", label: "Joueurs max", type: "int", min: 2, max: 4, step: 1 },
-    { key: "lives", label: "Vies", type: "int", min: 1, max: 9, step: 1 },
-    { key: "roundSec", label: "Durée de manche", type: "int", min: 60, max: 600, step: 30, unit: "s" },
+    { key: "rounds", label: "Manches à gagner", type: "int", min: 1, max: 15, step: 1 },
+    { key: "lives", label: "Vies par manche", type: "int", min: 1, max: 9, step: 1 },
+    { key: "roundSec", label: "Durée d'une manche, au plus", type: "int", min: 30, max: 600, step: 30, unit: "s" },
     { key: "items", label: "Objets à ramasser", type: "bool", hint: "Épée, banane, parapluie, enclume… treize en tout, chacun avec son défaut." },
     { key: "events", label: "Événements de l'arène", type: "bool", hint: "Annoncés une seconde et demie avant, courts, et toujours évitables." },
     {

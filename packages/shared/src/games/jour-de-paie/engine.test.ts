@@ -49,7 +49,7 @@ describe("pack de cartes et calendrier", () => {
 
   it("a un calendrier de 31 jours, cases spéciales sur leur jour, salaire le dernier jour", () => {
     expect(DAYS).toHaveLength(32);
-    expect(DAYS[4]!.name).toBe("Loterie de quartier");
+    expect(DAYS[4]!.name).toBe("Loterie");
     expect(DAYS[7]!.kind).toBe("dimanche");
     expect(DAYS[31]!.kind).toBe("paie");
     expect(DAYS.filter((d) => d.kind === "paie")).toHaveLength(1);
@@ -196,7 +196,7 @@ describe("corrections de la 0.6.1", () => {
     give(s, "a", "Lampe lava des années 70");
     at(s, "a", 14);
     s = play(s, "a", { k: "roll" }, ctx(2)); // passe le 15, arrive au 16 (courrier)
-    expect(s.stage.k === "choice" && s.stage.title).toBe("En passant : Vide-grenier");
+    expect(s.stage.k === "choice" && s.stage.title).toBe("En passant : Faites vos ventes");
     s = play(s, "a", { k: "choose", option: "0" });
     // Au prix du 15 (90, pas 45), une seule vente, puis les deux lettres du 16.
     expect(P(s, "a")).toMatchObject({ pos: 16, cash: 3000 + 90 + 50 + 50 });
@@ -223,7 +223,7 @@ describe("corrections de la 0.6.1", () => {
     s.decks.affaires = [topOf(DEALS, "Guitare de collection")];
     at(s, "a", 2);
     s = play(s, "a", { k: "roll" }, ctx(4));
-    expect(s.stage).toMatchObject({ title: "Petites annonces : Guitare de collection", text: expect.stringContaining("225 au lieu de 250") });
+    expect(s.stage).toMatchObject({ title: "Vendez ! : Guitare de collection", text: expect.stringContaining("225 au lieu de 250") });
   });
 });
 

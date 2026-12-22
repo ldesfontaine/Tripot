@@ -51,3 +51,30 @@ Les durées sont à la vitesse « normale » ; la vitesse par défaut, « lente 
 - onglet caché puis repris, rafale de vingt coups : tout est à sa place, sans vieux effet ;
 - « réduire les animations » : caméra immobile, le résultat est montré ;
 - plus rien ne bouge : plus une image dessinée.
+
+## Ce que ça coûte
+
+`pnpm mesures:plateaux` sur les deux constructions, 1920 × 1080, sans carte graphique : ce sont des coûts de calcul, pas
+des images par seconde. La machine était partagée : les temps de processeur varient d'un passage à l'autre et ne donnent
+qu'un ordre de grandeur ; les autres colonnes sont stables.
+
+| Pendant un trajet | Appels de dessin (pire) | Triangles (pire) | Processeur par image | Mémoire allouée par image |
+|---|---:|---:|---:|---:|
+| MonoFlop, haute, avant | 149 (192) | 500 000 (608 000) | 2,7 ms | 52 Ko |
+| MonoFlop, haute, après | 38 (64) | 275 000 (331 000) | 2,2 ms | 30 Ko |
+| MonoFlop, basse, avant | 100 (144) | 197 000 (313 000) | 1,8 ms | 37 Ko |
+| MonoFlop, basse, après | 31 (57) | 171 000 (205 000) | 1,7 ms | 29 Ko |
+| Jour de paie, haute, avant | 186 (198) | 101 000 (113 000) | 2,7 ms | 25 Ko |
+| Jour de paie, haute, après | 34 (40) | 50 000 (62 000) | 1,4 ms | 25 Ko |
+| Jour de paie, basse, avant | 181 (193) | 101 000 (113 000) | 2,5 ms | 23 Ko |
+| Jour de paie, basse, après | 29 (35) | 40 000 (52 000) | 1,3 ms | 24 Ko |
+
+| | MonoFlop avant | MonoFlop après | Jour de paie avant | Jour de paie après |
+|---|---:|---:|---:|---:|
+| Copies de textures gardées en mémoire | 61 Mo | 0,5 Mo | 31 Mo | 1,1 Mo |
+| Textures sur la carte graphique | 81 Mo | 73 Mo | 41 Mo | 37 Mo |
+| Ouverture du plateau, machine de test | 22 s | 5 s | 1,7 à 2,7 s | 1,6 s |
+| Le dessin s'arrête après la dernière action, cran haut | 60 s | 20 s | 60 s | 1 s |
+
+L'ouverture lente venait surtout de l'écume du lagon : un flou recalculé pour chaque goutte. Un chantier redessine toutes
+les ombres au départ et à l'arrivée : c'est le pire cas de MonoFlop, 502 000 triangles sur ces images-là.
