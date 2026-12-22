@@ -102,7 +102,7 @@ export class Objects {
   readonly material: THREE.Material;
 
   constructor(light: Light) {
-    this.material = dressMaterial(placeMaterial(light));
+    this.material = dressMaterial(placeMaterial(light, { bulbs: true }));
     this.batches = PROPS.map((p) => {
       const b = new Batch(assemble(SHAPES[p.id]!().map((g) => g)), this.material, 40);
       this.group.add(b.mesh);

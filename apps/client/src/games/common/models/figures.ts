@@ -419,13 +419,14 @@ export class Figures implements SkinSource {
     }
   }
 
-  /** Dessine un maillage avec la pose d'une ligne. `lit` : force de ses lueurs, si la matière sait les éteindre. */
-  show(name: string, slot: number, at: THREE.Matrix4, color: THREE.Color = WHITE, lit = 1): void {
+  /** Dessine un maillage avec la pose d'une ligne. `lit` : force de ses lueurs, si la matière sait les éteindre ; `vis` : fondu d'apparition. */
+  show(name: string, slot: number, at: THREE.Matrix4, color: THREE.Color = WHITE, lit = 1, vis = 1): void {
     const b = this.batches.get(name);
     if (!b || b.n >= this.capacity) return;
     b.mesh.setMatrixAt(b.n, at);
     b.mesh.setColorAt(b.n, color);
-    b.row.setX(b.n, slot);
+    // La ligne de pose, et le fondu dans sa partie décimale.
+    b.row.setX(b.n, slot + Math.max(0, Math.min(1, vis)) * 0.99);
     b.lit.setX(b.n, lit);
     b.n++;
   }
