@@ -20,12 +20,13 @@ un lien vers sa source. Aucun chiffre d'images par seconde ne vient de nous.
 
 Trois preuves, de la plus directe à la plus large.
 
-1. **Même moteur, autre image.** Les deux premières vignettes sortent de Three.js, avec la même lumière du jeu, la même caméra, les mêmes
-   meubles. Entre les deux, seules changent les matières : du relief, une rugosité qui varie, des reflets, une ombre sous les meubles.
+1. **Même moteur, autre image.** Les deux premières vignettes sortent de Three.js, avec la même lumière du jeu et la même caméra. Entre les deux
+   changent les matières (relief, rugosité, reflets, ombre sous les meubles) et l'habillage : moulures, lambris, décalques, un coffret.
    Aujourd'hui, le décor de TheHeist n'a **aucun reflet** : son matériau ne calcule que de la lumière diffuse.
-2. **Autre moteur, même image.** La troisième vignette sort de PlayCanvas, avec le même programme GLSL et les mêmes textures.
+2. **Autre moteur, même image.** La troisième vignette sort de PlayCanvas, avec le même programme GLSL et les mêmes textures. L'image suit donc
+   ce programme, pas le moteur ; les matières et les ombres d'origine de PlayCanvas n'ont pas été essayées.
    Écart moyen entre les deux moteurs : **3,9 sur 255** aux lampes, 1,0 à la torche, un tiers de point sur le pixel médian. Il vient des halos et des
-   décalques, que je n'ai pas portés. Entre l'ancienne et la nouvelle matière, dans le même moteur : **13,8 sur 255**, et 6,7 sur le pixel médian.
+   décalques, que je n'ai pas portés. Entre les deux premières vignettes, dans le même moteur : **13,8 sur 255**, et 6,7 sur le pixel médian.
 3. **Ailleurs, même moteur.** *Standing Rain*, le jeu de tir le plus proche du niveau que Lucas demande, tourne sur Three.js r188 en WebGL 2 :
    exactement notre version. *Claude of Duty* aussi est en Three.js et WebGL 2.
 
@@ -43,7 +44,7 @@ Le même coin de 6 × 6 m, cran bas, 1520 × 855. Compteurs posés à la porte d
 | Matières et modèles à télécharger | 1,0 Mo | 2,6 Mo | 2,6 Mo |
 | Lignes propres au moteur | | 306 | 415 |
 
-- **Calcul** : égalité, à la précision de la mesure. Deux passages par version ; la première colonne a été relevée à un moment plus chargé.
+- **Calcul** : égalité, à la précision de la mesure. Notre code et celui du moteur seulement : le travail du pilote graphique n'y est pas, faute de carte. Deux passages par version ; la première colonne a été relevée à un moment plus chargé.
 - **Dessins** : PlayCanvas en a quatre de moins aux lampes parce que je n'y ai porté ni les halos ni les décalques.
   À la torche, mon portage met les meubles entiers dans la carte d'ombre, d'où ses triangles en plus.
 - **Mémoire** : PlayCanvas ne connaît pas le format BC5 ; il garde les textures à plat.
@@ -71,7 +72,7 @@ PlayCanvas est meilleur ici : environ un quart de calcul en moins. Nous n'en avo
 
 ## 3. Les moteurs, notés
 
-Note de 0 à 5, multipliée par le poids du critère. Total sur 100.
+Note de 0 à 5, multipliée par le poids du critère. Total sur 100. Babylon.js, Godot et Unity sont notés sur documents et mesures publiées : je n'y ai pas refait le coin.
 
 | Critère | Poids | Three.js WebGL | Three.js WebGPU | PlayCanvas | Babylon.js | Godot web | Unity web |
 |---|---:|---:|---:|---:|---:|---:|---:|
@@ -97,7 +98,10 @@ Les notes qui se discutent :
   (Three.js r187, Mac M1 Pro, 2026) retrouve le même rapport : 9 100 contre 2 500.
   La [documentation de Three.js](https://threejs.org/manual/pages/webgpurenderer.html) dit elle-même ce rendu « encore expérimental », et recommande WebGLRenderer
   pour une application WebGL 2.
-- **PlayCanvas, fluidité : 5.** Dans ce même banc, il mène 9 400 objets séparés en WebGPU quand Three.js en mène 2 500.
+- **PlayCanvas, fluidité : 5.** Dans ce même banc, il mène 9 400 objets séparés en WebGPU quand Three.js en mène 2 500. Dans le palais de Sponza avec 31 lampes
+  et des ombres, il met 5,1 ms par image, Three.js WebGPU 46 ms. C'est le cas qui ressemble le plus à TheHeist, et il nous concerne peu pour une raison précise :
+  nous n'employons pas les lampes de Three.js. Notre éclairage lit une grille déjà calculée, au même prix pour une lampe ou pour trente.
+- **Si la fluidité ne départageait personne** (4 partout) : Three.js WebGL 91, Three.js WebGPU 85, PlayCanvas 80. Le premier rang ne change pas.
 - **Godot et Unity, partage : 1.** Nos règles sont en TypeScript, exécutées par le serveur et par la page. Godot 4
   [ne sait pas exporter C# vers le web](https://docs.godotengine.org/en/stable/tutorials/export/exporting_for_web.html) et n'y offre que son rendu
   simplifié, en WebGL 2. Il faudrait récrire la simulation et la tenir en double.
@@ -112,11 +116,11 @@ mesuré un pas de 1/60 s et un retour en arrière de 24 pas, dans l'arène du ci
 | | Un pas | Retour de 24 pas | Poids | Remarque |
 |---|---:|---:|---:|---|
 | **Le nôtre** | 33 µs | **65 µs** | 0 | règles, coups et objets compris ; ne rejoue que son bonhomme |
-| Matter | 30 µs | 508 µs | 26 Ko | sans les règles ; version de juin 2024 |
+| Matter | 30 µs | 508 µs | 26 Ko | sans les règles ; rejoue tout le lieu ; version de juin 2024 |
 | Planck (Box2D) | 76 µs | 2 257 µs | 41 Ko | sans les règles ; contacts perdus au retour |
 | Rapier | 79 µs | 1 311 µs | 1 068 Ko | sans les règles ; WebAssembly, donc interdit |
 
-Un moteur physique coûterait plus et ferait moins. Il ne redevient utile que pour un vrai besoin de corps empilés ou articulés.
+À pas égal, Matter fait jeu égal ; le retour en arrière départage, parce que nous n'y rejouons qu'un bonhomme. Un moteur physique coûterait plus et ferait moins. Il ne redevient utile que pour un vrai besoin de corps empilés ou articulés.
 
 ## 5. Assouplir la CSP : ce que cela achète, ce que cela coûte
 
@@ -126,7 +130,7 @@ Essayé dans Chromium, avec l'en-tête exact du serveur (`scripts/etude/csp.ts`)
 |---|---|---|
 | `script-src 'wasm-unsafe-eval'` | Rapier, Basis, Meshopt, Draco ; `eval` reste interdit | Faible : il faut déjà pouvoir exécuter un script du site. Mais du code compilé, opaque, entre dans la page. |
 | `worker-src blob:` | Les chargeurs KTX2 et Draco de Three.js, tels quels | Faible à moyen : un script déjà présent peut lancer un ouvrier fabriqué à la volée. |
-| `script-src blob:` (Unity) | Unity | **Élevé** : tout texte devient exécutable. La CSP ne protège plus. |
+| `script-src blob:` (Unity) | Unity, avec WebAssembly en plus | Moyen : un script déjà présent peut en fabriquer d'autres, et la CSP ne sait plus dire d'où vient le code. |
 
 **On ne touche à rien.** Le seul gain sérieux serait les textures compressées pour la carte graphique, et nous l'avons sans assouplissement : la page
 télécharge du WebP et fabrique elle-même les blocs BC5, en JavaScript. Détail et chiffres dans le volet 2.
@@ -144,14 +148,14 @@ Three.js reste : il n'y a donc pas de grand basculement, mais une rénovation, u
 | 5. Porte et affiches | Refaites avec les nouvelles matières (images fixes) | les fichiers d'avant |
 | Plus tard : WebGPU | Récrire en TSL environ 520 lignes de GLSL d'aujourd'hui, et la matière commune : Three.js n'accepte plus le GLSL maison en WebGPU | WebGL reste derrière |
 
-**Ce qui ne bouge pas** : les règles et le réseau (21 700 lignes partagées avec le serveur), le calcul de la lumière, les maps, les animations, les modèles.
+**Ce qui ne bouge pas** : les règles et le réseau (environ 17 000 lignes partagées avec le serveur, tests compris), le calcul de la lumière, les maps, les animations, les modèles.
 Les modèles reçoivent un mot de plus par peinture, le nom de leur matière ; aucun n'est à redessiner pour cette étape.
 
 **Ce qu'aurait coûté un changement** : 14 600 lignes du client parlent à Three.js. Le coin d'essai, 6 × 6 m, a demandé 415 lignes pour PlayCanvas, à image égale.
 
 ## 7. Budgets fermes
 
-Pour TheHeist, dans le lieu le plus chargé, six joueurs. Les plateaux gardent les budgets d'[ARCHITECTURE.md](ARCHITECTURE.md) et reçoivent les mêmes
+Pour TheHeist, dans le lieu le plus chargé, six joueurs. Dessins et triangles : au cran bas et au cran moyen, ce sont les plafonds que `pnpm budget` vérifie déjà ; rien n'est assoupli. Les plateaux gardent les budgets d'[ARCHITECTURE.md](ARCHITECTURE.md) et reçoivent les mêmes
 plafonds de textures.
 
 | | Cran bas (portable, puce intégrée) | Cran moyen | Cran haut (carte dédiée) |
@@ -159,11 +163,11 @@ plafonds de textures.
 | Images par seconde visées | 60 | 60 | 60 et plus |
 | Pixels au plus | 1,3 million | 2,1 millions | 9 millions |
 | Calcul par image | 4 ms | 5 ms | 6 ms |
-| Appels de dessin | 160 | 220 | 260 |
-| Triangles | 260 000 | 450 000 | 600 000 |
+| Appels de dessin | 100 | 130 | 180 |
+| Triangles | 200 000 | 280 000 | 400 000 |
 | Textures en mémoire vidéo | 24 Mo | 48 Mo | 96 Mo |
 | Cibles de rendu | 8 Mo | 90 Mo | selon l'écran |
-| À télécharger en plus par lieu | 2 Mo | 2 Mo | 6 Mo |
+| À télécharger en plus, une fois pour tous les lieux | 2 Mo | 2 Mo | 7 Mo |
 
 ## 8. Ce qui nous ferait changer d'avis
 

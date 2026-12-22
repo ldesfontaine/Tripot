@@ -47,14 +47,13 @@ function textures(f: Feuilles): [THREE.Texture, THREE.Texture] {
     else {
       const d = new THREE.DataArrayTexture(f.etages[0]![k], f.cote, f.cote, f.couches);
       d.format = THREE.RGFormat;
-      d.mipmaps = mips;
       d.unpackAlignment = 1;
       t = d;
     }
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     t.magFilter = THREE.LinearFilter;
     t.minFilter = THREE.LinearMipmapLinearFilter;
-    t.generateMipmaps = false;
+    t.generateMipmaps = !f.compressees;
     t.needsUpdate = true;
     return t;
   }) as [THREE.Texture, THREE.Texture];

@@ -44,7 +44,7 @@ const FICHES = import.meta.glob<Record<string, { bas: number[]; haut: number[] }
 
 export function tables(bois?: Bois): Tables {
   const n = MATIERES.length;
-  const t: Tables = { m0: new Float32Array(n * 4), m1: new Float32Array(n * 4), bas: new Float32Array(n * 3), haut: new Float32Array(n * 3) };
+  const t: Tables = { m0: new Float32Array(n * 4), m1: new Float32Array(n * 4), bas: new Float32Array(n * 4), haut: new Float32Array(n * 3) };
   MATIERES.forEach((id, i) => {
     const r = R[id];
     const f = r.c === "noyer" && bois ? { ...infos[r.c], ...FICHES["./essais/essais.json"]![bois]! } : infos[r.c];
@@ -52,7 +52,7 @@ export function tables(bois?: Bois): Tables {
     t.m0.set([COUCHES.indexOf(r.c), k / f.cote[0]!, k / f.cote[1]!, r.relief ?? 1], i * 4);
     t.m1.set([r.metal ?? 0, r.rug ?? 0, r.duvet ?? 0, r.peau ?? 0], i * 4);
     const mix = (v: number): number => 1 + (v - 1) * (1 - (r.uni ?? 0));
-    t.bas.set(f.bas.map(mix), i * 3);
+    t.bas.set([...f.bas.map(mix), (1 - f.bas[1]!) / Math.max(1e-3, f.haut[1]! - f.bas[1]!)], i * 4);
     t.haut.set(f.haut.map(mix), i * 3);
   });
   return t;

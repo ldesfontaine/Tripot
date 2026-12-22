@@ -11,6 +11,7 @@ const CAS: Record<string, string> = {
   "aujourd'hui": CSP,
   "+ 'wasm-unsafe-eval'": CSP.replace("script-src 'self'", "script-src 'self' 'wasm-unsafe-eval'"),
   "+ worker-src blob:": `${CSP}; worker-src 'self' blob:`,
+  "+ script-src blob:": CSP.replace("script-src 'self'", "script-src 'self' blob:"),
   "+ img-src blob:": CSP.replace("img-src 'self'", "img-src 'self' blob:"),
 };
 const PAGE = `<!doctype html><title>csp</title><canvas></canvas><script type="module" src="/essai.js"></script>`;
@@ -24,6 +25,7 @@ const gl = document.querySelector("canvas").getContext("webgl2");
 window.r = {
   "WebAssembly": await oui(() => WebAssembly.compile(VIDE)),
   "eval": await oui(() => (0, eval)("1")),
+  "script depuis blob: (Unity)": await oui(() => import(URL.createObjectURL(new Blob(["export default 1"], { type: "text/javascript" })))),
   "image depuis blob: (GLTFLoader)": await oui(() => charge(URL.createObjectURL(new Blob([png], { type: "image/png" })))),
   "ouvrier depuis blob: (KTX2Loader, Draco)": await oui(() => ouvrier(URL.createObjectURL(new Blob(["postMessage(1)"], { type: "text/javascript" })))),
   "ouvrier depuis un fichier du site": await oui(() => ouvrier("/ouvrier.js", { type: "module" })),

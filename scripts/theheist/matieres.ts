@@ -5,7 +5,7 @@
  *   tsx scripts/theheist/matieres.ts --marche=<fichier.gif>     le même trajet à la torche, avant puis après
  * Chaque ligne donne appels de dessin et triangles. x est, y nord, z haut.
  */
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { gif } from "../lib/gif.ts";
 import { blind } from "../lib/tape.mjs";
 import { studio } from "./plateau.ts";
@@ -19,7 +19,21 @@ const VUES: Record<string, { moi: [number, number, number, number, number]; gens
   bar: { moi: [36.4, 13.4, 0, 0.35, -0.05], gens: [[41, 15.4, 0, 3.2]] },
   machines: { moi: [9.6, 16, 0, PI - 0.2, -0.05] },
   mur: { moi: [31.6, 25.4, 0, 0.6, -0.12] },
+  roulette: { moi: [32, 19, 0, 2.57, -0.16], gens: [[27.2, 22.2, 0, -0.8]] },
+  cartes: { moi: [31.8, 13, 0, 2.55, -0.16], gens: [[27.6, 13.2, 0, 0.8]] },
+  /** Contre le mur du fond, la torche presque à plat sur le papier et le lambris. */
+  rasante: { moi: [30, 27, 0, PI - 0.22, -0.14] },
 };
+/** Clarté moyenne d'une image, de 0 à 255 : l'œil doit retrouver la même pièce. */
+const clarity = (page: { evaluate: Function }, file: string): Promise<number> => page.evaluate(async (src: string) => {
+  const i = await createImageBitmap(await (await fetch(src)).blob());
+  const c = new OffscreenCanvas(i.width, i.height).getContext("2d")!;
+  c.drawImage(i, 0, 0);
+  const d = c.getImageData(0, 100, i.width, i.height - 200).data;
+  let n = 0;
+  for (let k = 0; k < d.length; k += 4) n += d[k]! * 0.3 + d[k + 1]! * 0.55 + d[k + 2]! * 0.15;
+  return n / (d.length / 4);
+}, `data:image/png;base64,${readFileSync(file).toString("base64")}`);
 const out = arg("out", "e2e-out/matieres");
 mkdirSync(out, { recursive: true });
 const st = await studio();
@@ -40,7 +54,7 @@ const film = arg("marche");
 if (film) {
   const s = await st.open({ map: "casino", names: ["Ana"], play: true, calm: true, quality: arg("q", "haute") as "haute", width: 800, height: 450, learned: ["objet", "vitrine", "issue", "leurre", "tourne", "tir", "scanner", "fumee"] });
   const frames: Buffer[] = [];
-  const [x0, y0, cap] = arg("de", "31.2,25.9,3.14").split(",").map(Number) as [number, number, number];
+  const [x0, y0, cap] = arg("de", "31.4,26.5,3.14").split(",").map(Number) as [number, number, number];
   for (const mode of ["avant", "nouvelles"]) {
     await matter(s, mode);
     await s.page.evaluate(([x, y, cap, mode]) => {
@@ -89,9 +103,10 @@ try {
         }, [v, etat === "coupe"] as const);
         await s.look(v.moi[3], v.moi[4]);
         await s.run(1400, 100);
-        await s.photo(`${out}/${nom}-${etat}-${q}-${mode}.png`);
+        const file = `${out}/${nom}-${etat}-${q}-${mode}.png`;
+        await s.photo(file);
         const p = await s.page.evaluate(async () => (await (Function("return import('/src/perf.ts')")() as Promise<any>)).readPerf());
-        console.log(`${nom} ${etat} ${q} ${mode}`.padEnd(34), `${p.calls} appels, ${p.triangles} triangles, ${p.textures} textures`);
+        console.log(`${nom} ${etat} ${q} ${mode}`.padEnd(34), `${p.calls} appels, ${p.triangles} triangles, ${p.textures} textures, clarté ${(await clarity(s.page, file)).toFixed(1)}`);
       }
     }
     await s.page.context().close();

@@ -34,11 +34,11 @@ jouet est voulu, et il se lit bien : on n'y touche que par petites touches.
 | **Feuilles partagées** | Une couche par matière, commune à tous les lieux. Quatre valeurs : relief en x et y, rugosité, mélange de deux teintes. | 1,5 Mo à télécharger en 512, 6,3 Mo en 1024 |
 | **Couleurs gardées** | La couleur reste dans les sommets ; la feuille la fait varier autour de 1. La direction artistique et la couleur des joueurs ne bougent pas. | rien |
 | **Pas de dépliage** | La feuille se lit sur le plan qui regarde la face, en mètres. Aucun modèle à déplier. | deux lectures de texture par pixel |
-| **Numéro de matière** | Un octet par sommet, déjà libre dans nos fichiers. 38 modèles réécrits en 17 s. | un octet |
-| **Sonde de reflets** | Un cube pris une fois par lieu, ramené à la boîte de la pièce ([Lagarde, 2012](https://seblagarde.wordpress.com/2012/09/29/image-based-lighting-approaches-and-parallax-corrected-cubemap/)) et à la lumière reçue ici ([Lazarov, 2013](https://blog.selfshadow.com/publications/s2013-shading-course/lazarov/s2013_pbs_black_ops_2_notes.pdf)). | 1 Mo, une lecture |
+| **Numéro de matière** | Un octet par sommet, déjà libre dans nos fichiers. 42 modèles réécrits en moins d'une minute. | un octet au téléchargement, quatre en mémoire |
+| **Sonde de reflets** | Un cube pris une fois par lieu, ramené à la boîte de la pièce ([Lagarde, 2012](https://seblagarde.wordpress.com/2012/09/29/image-based-lighting-approaches-and-parallax-corrected-cubemap/)) et à la lumière reçue ici ([Lazarov, 2013](https://blog.selfshadow.com/publications/s2013-shading-course/lazarov/s2013_pbs_black_ops_2_notes.pdf)). | 1 Mo, deux lectures |
 | **Ombre des meubles** | Un rectangle par objet : contact, et ombre du plateau sous ses deux lampes. | un appel de dessin |
 | **Décalques** | Gravures, taches, crasse : ils multiplient ce qu'ils couvrent, sans calcul de lumière. | un appel de dessin |
-| **Anti-répétition** | Une tache lente à l'échelle de la pièce. | calcul seul |
+| **Anti-répétition** | Une tache lente à l'échelle de la pièce : elle nuance la teinte et efface le motif par endroits. | deux bruits calculés par pixel |
 | **Anti-scintillement** | Le relief trop fin devient de la rugosité ([Tokuyoshi et Kaplanyan, 2019](https://www.jp.square-enix.com/tech/library/pdf/ImprovedGeometricSpecularAA(slides).pdf)). | calcul seul |
 
 **La lumière reste la règle.** Un reflet est toujours rapporté à la lumière reçue à cet endroit : dans le noir, il s'éteint avec elle. Mesuré ici, courant coupé, le mur vaut
@@ -64,7 +64,7 @@ La page télécharge du WebP, le décode, et range elle-même les pixels en bloc
 | **Nos feuilles en 512 (cran bas)** | **1,5 Mo** | **7,7 Mo** |
 
 Les blocs BC sont conseillés par [Intel](https://www.intel.com/content/www/us/en/developer/articles/guide/lp-api-developer-optimization-guide.html) pour ses puces intégrées, contre le manque de débit mémoire.
-Sans l'extension, la page garde deux canaux nus : le double de mémoire, la même image.
+Sans l'extension, la page garde deux canaux nus : le double de mémoire, et une image presque identique (essayé en la retirant).
 
 ## 4. Un même noyer, par trois voies
 
@@ -100,6 +100,19 @@ Sans l'extension, la page garde deux canaux nus : le double de mémoire, la mêm
 - **Dans le vrai casino**, au cran haut, au même endroit : 76 dessins et 163 000 triangles, avant comme après.
 
 **Page d'essai** : `tsx scripts/etude/page.ts` donne un seul fichier HTML, à ouvrir d'un double clic. Un bouton mesure tout en trois minutes et le relevé se copie.
+
+### Le lointain
+
+Travail de Gemini Neon, détaillé dans `LOINTAIN-RUE.md` (branche `tripot-decors`) ; chiffres relevés par lui, dans la rue de nuit.
+
+| | Avant | Nouveau, cran bas | Nouveau, cran haut |
+|---|---:|---:|---:|
+| Dessins pour le lointain | | 2 | 6 |
+| Triangles, scène entière | 140 400 | 121 800 | 128 300 |
+| À télécharger | 0 | 35 Ko | 155 Ko |
+
+La triche : une ville entière cuite dans Blender sur des plans courbes, de vrais immeubles devant, et derrière les fenêtres de fausses pièces calculées sans texture.
+**L'image gagne et les triangles baissent.** C'est la règle à retenir : ce qu'on n'atteint jamais se cuit à plat, ce qu'on touche garde matière et relief.
 
 ## 6. Le mouvement
 
@@ -148,7 +161,7 @@ Ce que nous en retenons :
    La plus belle des trois démos emploie des photos.
 2. **Ce qui change l'image et tient sur une puce intégrée** : matières, éclat des lampes, sonde, ombre de contact, étalonnage. Nous l'avons.
 3. **Ce qui change l'image et demande une vraie carte** : reflets dans l'image, anticrénelage temporel, ombres douces partout, faisceaux fins. À garder pour un cran « film ».
-4. **Compiler d'avance.** Claude of Duty se figeait jusqu'à 1,2 s en pleine partie : un programme compilé à la première apparition. Nous compilons déjà à l'ouverture.
+4. **Compiler d'avance.** Claude of Duty se figeait jusqu'à 1,2 s en pleine partie : un programme compilé à la première apparition. Chez nous aussi, tout doit être compilé avant de jouer, sonde comprise.
 5. **La méthode.** Trois passes de six agents, un dossier chacun, ont rapporté 0,46 point sur 10 ; une passe d'un seul agent sur la lumière et les tons, 1 point. Chez nous : un seul
    responsable pour lumière, matières et image finale.
 
@@ -160,7 +173,7 @@ Ce que nous en retenons :
 |---:|---|---|---|---|
 | 1 | Matière commune et feuilles, casino puis rue et métro | très fort | deux lectures par pixel | puce intégrée, à confirmer sur les PC de Lucas |
 | 2 | Ombre sous les meubles | fort | un dessin | faible |
-| 3 | Sonde de reflets | fort sur laiton, marbre, vernis | une lecture | une sonde par grande pièce, pas plus |
+| 3 | Sonde de reflets | fort sur laiton, marbre, vernis | deux lectures | une sonde par grande pièce, pas plus |
 | 4 | Poids des mouvements | fort | 0,1 ms par personnage | rester sous le rythme des tirs |
 | 5 | Moulures : plinthe, cimaise, corniche | moyen | quelques milliers de triangles | aucun effet sur les collisions |
 | 6 | Personnages remodelés : tête, mains, plis | fort de près | mêmes triangles | silhouettes à garder distinctes |
@@ -182,6 +195,6 @@ annoncer des images par seconde sans mesure.
 
 ## 9. Ce qui reste incertain
 
-- **La fluidité sur une vraie puce intégrée.** Deux lectures de texture et une sonde par pixel : c'est peu, mais ce n'est pas mesuré. La page d'essai le dira.
+- **La fluidité sur une vraie puce intégrée.** Quatre lectures de texture et deux bruits calculés de plus par pixel : c'est peu, mais ce n'est pas mesuré. La page d'essai le dira.
 - **L'écart avec les plus belles images.** Notre coin tient de près sur le bois, le cuir et le laiton. Il reste en dessous sur les personnages, et sur la lumière indirecte, qui est
   approchée.
