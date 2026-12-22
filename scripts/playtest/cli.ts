@@ -179,9 +179,15 @@ class PlaytestPlayer {
         done?.(m.ok ? "ok" : `refusé : ${m.msg ?? m.code}`);
         break;
       }
-      case "error":
-        this.log(`[erreur] ${m.code}`);
+      case "error": {
+        // Action jetée avant d'être lue (trop rapide) : aucun accusé ne viendra, c'est la plus ancienne en attente.
+        const [id, done] = m.code === "rate_limited" ? ([...this.pending][0] ?? []) : [];
+        if (id !== undefined) {
+          this.pending.delete(id);
+          done!("trop rapide : attends une seconde, puis recommence");
+        } else this.log(`[erreur] ${m.code}`);
         break;
+      }
       case "bye":
         this.log(`[système] le serveur ferme la session (${m.reason})`);
         break;
@@ -215,6 +221,7 @@ class PlaytestPlayer {
   }
 
   myTurnToAct(): boolean {
+    if (this.room?.paused) return false;
     if (this.jview && this.me) return jdpMyTurn(this.jview, this.me);
     return !!this.view && !!this.me && monoMyTurn(this.view, this.me);
   }
@@ -224,7 +231,7 @@ class PlaytestPlayer {
   stateText(): string {
     const r = this.room;
     if (!r) return "Tu n'es dans aucun salon. Commandes : salon creer [nom] · salon rejoindre <CODE> · observer <CODE> (admin).";
-    const head = `Salon « ${r.name} » (${r.code}) · ${r.game} · ${r.phase === "playing" ? (r.paused ? "partie en pause" : "partie en cours") : "en attente"} · joueurs : ${r.players.map((p) => `${p.name}${p.host ? "*" : ""}${p.ready ? "✓" : ""}${p.connected ? "" : "(absent)"}`).join(", ")}${r.spectators.length ? ` · observateurs : ${r.spectators.map((s) => s.name).join(", ")}` : ""}`;
+    const head = `Salon « ${r.name} » (${r.code}) · ${r.game} · ${r.phase === "playing" ? (r.paused ? "partie en pause" : (this.view ?? this.jview)?.ended ? "partie terminée" : "partie en cours") : "en attente"} · joueurs : ${r.players.map((p) => `${p.name}${p.host ? "*" : ""}${p.ready ? "✓" : ""}${p.connected ? "" : "(absent)"}`).join(", ")}${r.spectators.length ? ` · observateurs : ${r.spectators.map((s) => s.name).join(", ")}` : ""}`;
     if (this.jview && r.phase === "playing") return jdpState(this.jview, this.me, head) + this.deadlines(r);
     if (this.view && r.phase === "playing") return monoState(this.view, this.me, head) + this.deadlines(r);
     return `${head}\n(* = hôte, ✓ = prêt) · lien d'invitation du salon : ${new URL(this.url).origin}/#salon=${r.salon}`;
@@ -247,6 +254,8 @@ class PlaytestPlayer {
     if (!r) return "salon creer [jeu] [nom] · salon rejoindre <CODE>" + (this.admin ? " · observer <CODE>" : "");
     if (r.spectators.some((x) => x.id === this.me)) return "Observateur : etat · journal [n] · attendre [s] · dire <texte> · salon quitter";
     const host = r.players.find((p) => p.id === this.me)?.host ?? false;
+    if (r.phase === "playing" && r.paused)
+      return [host ? "Partie en pause. reprendre (quand tout le monde est là)" : `Partie en pause : ${r.players.find((p) => p.host)?.name ?? "l'hôte"} peut la reprendre`, `etat · journal [n] · attendre [s] · dire <texte>${host ? " · salon retour" : ""} · salon quitter`].join("\n");
     if (r.phase === "playing" && this.me) {
       if (this.jview) return jdpActions(this.jview, this.me, host);
       if (this.view) return monoActions(this.view, this.me, host);
@@ -283,6 +292,9 @@ class PlaytestPlayer {
         return this.act({ t: "room.ready", ready: false });
       case "lancer-partie":
         return this.act({ t: "room.start" });
+      case "pause":
+      case "reprendre":
+        return this.act({ t: "room.pause", paused: cmd === "pause" });
       case "observer":
         return this.act({ t: "room.watch", code: rest[0] ?? "" });
       case "regles":
@@ -335,6 +347,7 @@ const HELP = `Commandes (une par appel) :
   dire <texte>              message dans le chat du salon
   salon creer [jeu] [nom]   salon rejoindre <CODE>   salon quitter
   salon retour              fin de partie : tout le monde revient au salon (hôte)
+  pause / reprendre         suspendre ou relancer la partie (hôte) ; elle est en pause après un redémarrage
   pret / non-pret           lancer-partie (hôte)     regle <clé> <valeur> (hôte)   regles
   observer <CODE>           mode maître du jeu (invitation admin) : voir sans agir
   case <nom|numéro>         fiche d'une case (MonoFlop : prix, loyers, région ; calendrier : règle du jour)

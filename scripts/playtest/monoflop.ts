@@ -10,20 +10,24 @@ import {
   TILES,
   buildRefusal,
   builtValue,
+  coverPlan,
   levelCost,
+  manageRefusal,
   minBid,
+  ownsRegion,
   netWorth,
   nextBid,
   ownedBy,
   pledgeOf,
   redeemOf,
   regionTiles,
+  tradeRefusal,
   type MonoFlopMove,
   type MView,
   type Offer,
 } from "../../packages/shared/src/index.ts";
 
-const { money, nameOf, offerText } = MonoFlop;
+const { coverText, money, nameOf, offerText, pledgeText, specialText } = MonoFlop;
 const T = (i: number) => TILES[i]!.name;
 
 export function monoMyTurn(v: MView, me: string): boolean {
@@ -36,14 +40,16 @@ export function monoMyTurn(v: MView, me: string): boolean {
 export function tileSheet(v: MView, i: number): string {
   const t = TILES[i]!;
   const o = v.tiles[i]!;
-  if (!t.price) return `${i} ${t.name}`;
+  if (!t.price) return `${i} ${t.name} : ${specialText(t, v)}`;
   const lines = [`${i} ${t.name} · ${money(t.price)} · ${o.owner ? `à ${nameOf(v, o.owner)} (${LEVEL_NAMES[o.level]}${o.pledged ? ", en gage" : ""})` : "libre"} · gage ${money(pledgeOf(i))}, rachat ${money(redeemOf(i))}`];
   if (t.kind === "tribe") lines.push("  coutume : 4 % de l'argent du visiteur par tribu possédée (100 au minimum)");
   else {
-    lines.push(`  loyers : ${t.rents!.map((r, k) => `${LEVEL_NAMES[k]} ${r}`).join(" · ")}`);
+    const full = v.settings.regionBonus && !!o.owner && ownsRegion(v, o.owner, t.region!);
+    lines.push(`  loyers${full ? " (région complète, +50 %)" : ""} : ${t.rents!.map((r, k) => `${LEVEL_NAMES[k]} ${full ? Math.round((r * 1.5) / 10) * 10 : r}`).join(" · ")}`);
     lines.push(`  chantiers : ${t.costs!.slice(1).map((c, k) => `${LEVEL_NAMES[k + 1]} ${c}`).join(" · ")}`);
     lines.push(`  région ${REGIONS[t.region!]!.name} : ${regionTiles(t.region!).map((r) => `${T(r)} (${v.tiles[r]!.owner ? nameOf(v, v.tiles[r]!.owner) : "libre"})`).join(", ")}`);
   }
+  if (o.pledged) lines.push(`  ${pledgeText(i)}`);
   return lines.join("\n");
 }
 
@@ -73,8 +79,8 @@ export function monoState(v: MView, me: string | null, head: string): string {
   const goal = S.maxRounds || S.timeLimitMin ? `le plus gros patrimoine ${S.maxRounds ? `au bout de ${S.maxRounds} tours` : `après ${S.timeLimitMin} min`}` : "le dernier debout";
   const lines = [
     head,
-    `Tour ${v.round} · à ${cur.name}${cur.id === me ? " (TOI)" : ""} · étape : ${stageText(v)}`,
-    `Gagne : ${goal} (patrimoine = argent + prix des biens + bâtiments) · ${S.jackpot ? `cagnotte de la Place des Cocotiers : ${money(v.pot)}` : "pas de cagnotte"}`,
+    v.ended ? `Tour ${v.round}, partie terminée` : `Tour ${v.round}${S.maxRounds ? ` sur ${S.maxRounds}` : ""} · à ${cur.name}${cur.id === me ? " (TOI)" : ""} · étape : ${stageText(v)}`,
+    `Gagne : ${goal} (patrimoine = argent + prix des biens + bâtiments ; un bien en gage compte pour 25 % de son prix) · ${S.jackpot ? `cagnotte de la Place des Cocotiers : ${money(v.pot)}` : "pas de cagnotte"}`,
     `Règles : enchères ${S.auctions ? "oui" : "non"} · région complète +50 % ${S.regionBonus ? "oui" : "non"} · construire en s'arrêtant ${S.buildOnLanding ? "oui" : "non"} · retour à Tontouta +${S.lapBonus}`,
   ];
   const rank = [...v.players].filter((p) => !p.bankrupt).sort((a, b) => netWorth(v, b) - netWorth(v, a));
@@ -84,13 +90,13 @@ export function monoState(v: MView, me: string | null, head: string): string {
     lines.push(
       p.bankrupt
         ? `- ${p.name} : FAILLITE`
-        : `- ${rank.indexOf(p) + 1}. ${p.name}${p.id === me ? " (toi)" : ""} : ${money(p.cash)} · patrimoine ${money(netWorth(v, p))} · case ${p.pos} ${T(p.pos)}${p.held ? ` · AU CAMP EST (caution ${BAIL[p.nights]}, bonne conduite à partir de ${PAROLE[p.nights]})` : ""}${bons.length ? ` · ${bons.join(", ")}` : ""}${biens.length ? ` · biens : ${biens.join(", ")}` : ""}`,
+        : `- ${rank.indexOf(p) + 1}. ${p.name}${p.id === me ? " (toi)" : ""} : ${money(p.cash)} · patrimoine ${money(netWorth(v, p))} · case ${p.pos} ${T(p.pos)}${p.held ? ` · AU CAMP EST (caution ${BAIL[p.nights]}, ${p.nights === PAROLE.length - 1 ? "sortie libre au prochain lancer" : `bonne conduite à partir de ${PAROLE[p.nights]}`})` : ""}${bons.length ? ` · ${bons.join(", ")}` : ""}${biens.length ? ` · biens : ${biens.join(", ")}` : ""}`,
     );
   }
   if (v.stage.k === "buy" || v.stage.k === "auction") lines.push(tileSheet(v, v.stage.tile));
   for (const t of v.trades) {
-    if (t.to === me) lines.push(`Offre #${t.id} de ${nameOf(v, t.from)} : tu reçois ${offerText(t.give)}, tu donnes ${offerText(t.get)}`);
-    else lines.push(`Offre #${t.id} de ${nameOf(v, t.from)} à ${nameOf(v, t.to)} : ${nameOf(v, t.from)} donne ${offerText(t.give)} et reçoit ${offerText(t.get)}`);
+    if (t.to === me) lines.push(`Offre #${t.id} de ${nameOf(v, t.from)} : tu reçois ${offerText(t.give, t.pledged)}, tu donnes ${offerText(t.get, t.pledged)}${tradeRefusal(v, t) ? ` (${tradeRefusal(v, t)})` : ""}`);
+    else lines.push(`Offre #${t.id} de ${nameOf(v, t.from)} à ${nameOf(v, t.to)} : ${nameOf(v, t.from)} donne ${offerText(t.give, t.pledged)} et reçoit ${offerText(t.get, t.pledged)}`);
   }
   if (v.ended) lines.push(`PARTIE TERMINÉE · ${nameOf(v, v.ended.winner)} gagne · patrimoines : ${v.ended.ranking.map((id, k) => `${k + 1}. ${nameOf(v, id)} ${money(netWorth(v, v.players.find((p) => p.id === id)!))}`).join(", ")}`);
   return lines.join("\n");
@@ -117,16 +123,19 @@ export function monoActions(v: MView, meId: string, host: boolean): string {
       out.push(`jouer passer${v.settings.auctions ? ` (enchère à partir de ${minBid(st.tile)})` : ""}`);
     }
     if (st.k === "bus") out.push(`jouer bus <case> (${st.options.map((i) => `${i}:${T(i)}`).join(", ")}) · jouer rester`);
+    const plan = coverPlan(v);
+    if (plan?.steps.length) out.push(plan.missing ? `même en gageant et en vendant tout, il manquera ${plan.missing} : négocie ou jouer faillite` : `jouer couvrir (${coverText(plan.steps)}, puis payer)`);
     if (st.k === "debt") out.push(`jouer payer${missing(st.debts.reduce((a, d) => a + d.amount, 0))} · jouer vendre <case> · jouer gager <case> · jouer faillite`);
     if (st.k === "done") out.push("jouer fin");
   }
-  const sites = ownedBy(v, me.id).filter((i) => !buildRefusal(v, me.id, i));
+  const busy = manageRefusal(v, me.id) !== null;
+  const sites = busy ? [] : ownedBy(v, me.id).filter((i) => !buildRefusal(v, me.id, i));
   if (sites.length) out.push(`chantiers possibles : ${sites.map((i) => `jouer construire ${i} (${T(i)}, ${LEVEL_NAMES[v.tiles[i]!.level + 1]}, ${me.vouchers.build ? "offert" : levelCost(TILES[i]!, v.tiles[i]!.level + 1)})`).join(" · ")}`);
   const mine = ownedBy(v, me.id);
-  if (mine.some((i) => v.tiles[i]!.level)) out.push(`revendre : ${mine.filter((i) => v.tiles[i]!.level).map((i) => `jouer vendre ${i}`).join(" · ")}`);
-  if (mine.some((i) => v.tiles[i]!.pledged)) out.push(`racheter un gage : ${mine.filter((i) => v.tiles[i]!.pledged).map((i) => `jouer racheter ${i} (${redeemOf(i)})`).join(" · ")}`);
+  if (st.k !== "auction" && mine.some((i) => v.tiles[i]!.level)) out.push(`revendre : ${mine.filter((i) => v.tiles[i]!.level).map((i) => `jouer vendre ${i}`).join(" · ")}`);
+  if (!busy && mine.some((i) => v.tiles[i]!.pledged)) out.push(`racheter un gage : ${mine.filter((i) => v.tiles[i]!.pledged).map((i) => `jouer racheter ${i} (${redeemOf(i)})`).join(" · ")}`);
   for (const t of v.trades) {
-    if (t.to === me.id) out.push(`offre #${t.id} de ${nameOf(v, t.from)} (tu reçois ${offerText(t.give)}, tu donnes ${offerText(t.get)}) : jouer accepter ${t.id} · jouer refuser ${t.id}`);
+    if (t.to === me.id) out.push(`offre #${t.id} de ${nameOf(v, t.from)} (tu reçois ${offerText(t.give, t.pledged)}, tu donnes ${offerText(t.get, t.pledged)}) : jouer accepter ${t.id} · jouer refuser ${t.id}`);
     if (t.from === me.id) out.push(`ton offre #${t.id} : jouer annuler ${t.id}`);
   }
   out.push("échanger : jouer echanger <joueur> donne=argent:500,cases:3+5,bons:1 recoit=cases:6");
@@ -173,6 +182,7 @@ export function monoParse(args: string[], v: MView): MonoFlopMove | string {
     retirer: { k: "pass" },
     fin: { k: "end" },
     payer: { k: "pay" },
+    couvrir: { k: "cover" },
     faillite: { k: "bankrupt" },
     caution: { k: "bail" },
     "bon-sortie": { k: "exit" },
@@ -214,7 +224,7 @@ export function monoParse(args: string[], v: MView): MonoFlopMove | string {
 }
 
 export const MONO_HELP = `jouer <coup> (MonoFlop) :
-    lancer · acheter [1|2] · passer · encherir <n> · retirer · fin · payer · faillite
+    lancer · acheter [1|2] · passer · encherir <n> · retirer · fin · payer · couvrir (gage et vend le nécessaire, puis paie) · faillite
     caution · bon-sortie · bus <case> · rester · construire|vendre|gager|racheter <case>
     echanger <joueur> donne=argent:500,cases:3+5 recoit=cases:6 · accepter|refuser|annuler <id>
   <case> = numéro (0-${TILES.length - 1}) ou morceau du nom ; niveaux : ${LEVEL_NAMES.slice(1, MAX_LEVEL + 1).join(", ")} ; monnaie : ${CURRENCY}`;

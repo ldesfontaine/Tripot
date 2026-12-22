@@ -48,6 +48,11 @@ describe("client de playtest", () => {
     await cli("do", "bob", "pret");
     expect(await cli("do", "requin", "lancer-partie", "--url", one.url)).toBe("ok");
     expect(await cli("do", "requin", "case citrons", "--url", one.url)).toMatch(/Baie des Citrons.*\n.*loyers.*\n.*chantiers.*\n.*région Les Baies/);
+    expect(await cli("do", "requin", "case cafat", "--url", one.url)).toMatch(/Paie 150 F par bien possédé/);
+    // Un maître du jeu observe, avec sa propre invitation.
+    await cli("serve", "mj", "--invite", inviteLink(one.url, one.invites.create("mj").token), "--url", one.url);
+    const code = [...one.srv.lobby.rooms][0]![0];
+    expect(await cli("do", "mj", `observer ${code}`)).toBe("ok");
 
     // Serveur arrêté puis relancé sur le même port : la session revient seule, à la même place.
     const port = Number(new URL(one.url).port);
@@ -56,6 +61,14 @@ describe("client de playtest", () => {
     const back = await server(port, one.dir);
     await expect.poll(() => cli("do", "bob", "etat"), { timeout: 15_000, interval: 300 }).toMatch(/partie en pause/);
     expect(await cli("do", "bob", "journal 5")).toMatch(/reconnecté/);
+    // En pause : on le dit, et l'hôte relance. L'observateur a gardé sa place et suit la suite.
+    expect(await cli("do", "bob", "actions")).toMatch(/^Partie en pause : requin peut la reprendre/);
+    await expect.poll(() => cli("do", "requin", "actions", "--url", one.url), { timeout: 15_000, interval: 300 }).toMatch(/reprendre/);
+    await expect.poll(() => cli("do", "mj", "etat"), { timeout: 15_000, interval: 300 }).toMatch(/observateurs : mj/);
+    expect(await cli("do", "requin", "reprendre", "--url", one.url)).toBe("ok");
+    const turn = /\(TOI\)/.test(await cli("do", "bob", "etat")) ? "bob" : "requin";
+    expect(await cli("do", turn, "jouer lancer", "--url", one.url)).toBe("ok");
+    expect(await cli("do", "mj", "journal 5")).toMatch(new RegExp(`${turn} (fait|arrive)`));
 
     // Fin de partie : retour au salon, puis une deuxième partie avec les mêmes joueurs.
     expect(await cli("do", "requin", "salon retour", "--url", one.url)).toBe("ok");
@@ -80,7 +93,7 @@ describe("client de playtest", () => {
     await cli("do", first, "jouer lancer", "--url", one.url);
     expect(await Promise.race([wait, new Promise((r) => setTimeout(() => r("attend encore"), 1500))])).toBe("attend encore");
 
-    await Promise.all([cli("stop", "bob"), cli("stop", "requin", "--url", one.url), cli("stop", "requin", "--url", two.url)]);
+    await Promise.all([cli("stop", "mj"), cli("stop", "bob"), cli("stop", "requin", "--url", one.url), cli("stop", "requin", "--url", two.url)]);
     await Promise.all([back.srv.close(), two.srv.close()]);
   }, 60_000);
 });

@@ -10,7 +10,7 @@ TAG="${1:?usage : scripts/soak/detached.sh <version> [heures]}"
 HOURS="${2:-3}"
 DEST="${TRIPOT_SOAK_DIR:-$HOME/tripot-endurance}/$TAG"
 UNIT="tripot-endurance-${TAG//./-}"
-SRC="$(git rev-parse --path-format=absolute --git-common-dir)"
+SRC="$(git -C "$(dirname "$0")" rev-parse --path-format=absolute --git-common-dir)"
 
 if [ ! -d "$DEST/.git" ]; then
   mkdir -p "$(dirname "$DEST")"

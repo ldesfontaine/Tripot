@@ -5,11 +5,11 @@
 # Variables : TRIPOT_PORT (8790 par défaut), TRIPOT_TRY_DIR (~/tripot-try par défaut).
 set -euo pipefail
 
-TAG="${1:-$(git describe --tags --abbrev=0)}"
+TAG="${1:-$(git -C "$(dirname "$0")" describe --tags --abbrev=0)}"
 PORT="${TRIPOT_PORT:-8790}"
 ROOT="${TRIPOT_TRY_DIR:-$HOME/tripot-try}"
 DEST="$ROOT/$TAG"
-SRC="$(git rev-parse --path-format=absolute --git-common-dir)"
+SRC="$(git -C "$(dirname "$0")" rev-parse --path-format=absolute --git-common-dir)"
 
 if [ ! -d "$DEST/.git" ]; then
   echo "→ Copie de $TAG dans $DEST"
