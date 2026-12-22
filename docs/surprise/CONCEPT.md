@@ -5,7 +5,7 @@ vigiles observent, tirent sur ce qui leur paraît louche et courent après ceux 
 
 ## D'où il vient
 
-Les bêtas 1 et 2 (Shell Heist) étaient un casse coopératif vu de dessus, avec des crabes. Lucas a gardé l'idée de
+Les bêtas 1 et 2 étaient un casse coopératif vu de dessus, avec des crabes. Lucas a gardé l'idée de
 l'objet qui sert de cachette et demandé un vrai jeu de cache-cache : plus de mouvement, des humains, plus de crabes, des
 lieux vraiment différents. Tout a été refait, sauf ce qui avait fait ses preuves : prédiction locale, instantanés en
 delta, jugement avec ce que le joueur voyait, qualité automatique.

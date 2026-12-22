@@ -35,6 +35,9 @@ const HOLD_MS = 4000;
 const COMPILE_MS = 800;
 const FADE_MS = 450;
 
+/** « Réduire les animations » : ni secousse, ni survol tournant, ni lumière qui bat. */
+const CALM = matchMedia("(prefers-reduced-motion: reduce)");
+
 const v = new THREE.Vector3();
 const v2 = new THREE.Vector3();
 const m = new THREE.Matrix4();
@@ -337,7 +340,7 @@ export class Stage {
     const painted = !this.sun.castShadow;
     spots.begin();
     // Vibration du jackpot : tout tremble pareil, vrai ou faux.
-    const buzz = s.map.event === "jackpot" && s.eventOn ? 0.018 : 0;
+    const buzz = s.map.event === "jackpot" && s.eventOn ? (CALM.matches ? 0.006 : 0.018) : 0;
     const put = (key: string, k: number, x: number, y: number, z: number, dir: number): void => {
       if (!near(x, y, z)) return;
       const born = this.pops.get(key);
@@ -409,7 +412,7 @@ export class Stage {
       this.hemi.intensity = amb.hemi[2] * (1 - k * 0.35);
       if (on && !FAST) for (let i = 0; i < 9; i++) this.fx.emit({ x: this.eye.x + (Math.random() - 0.5) * 16, y: this.eye.y + 4 + Math.random() * 2, z: this.eye.z + (Math.random() - 0.5) * 16, vy: -17, vx: 1.6, life: 0.42, size: 0.045, color: 0xcfe0ee, a: 0.7 });
     } else if (s.map.event === "jackpot") {
-      light.power.value = on ? base * (1.15 + 0.55 * Math.max(0, Math.sin(this.time * 9))) : base;
+      light.power.value = on ? base * (1.15 + 0.55 * (CALM.matches ? 0.5 : Math.max(0, Math.sin(this.time * 9)))) : base;
       if (on && !FAST && Math.random() < sec * 26) this.fx.emit({ x: this.eye.x + (Math.random() - 0.5) * 12, y: this.eye.y + 3.4, z: this.eye.z + (Math.random() - 0.5) * 12, vy: -1.1, vx: Math.random() - 0.5, vz: Math.random() - 0.5, life: 2.6, size: 0.07, color: [0xffd98a, 0xe8b04a, 0xfff3c8][Math.floor(Math.random() * 3)]! });
     }
     if (!train) return;
@@ -434,7 +437,7 @@ export class Stage {
     this.place!.roofs.visible = roofs;
     if (brief) {
       // Survol : le vigile apprend le décor avant qu'on n'y touche.
-      const t = this.time * 0.22;
+      const t = CALM.matches ? 0 : this.time * 0.22;
       const { w, d } = s.map;
       v.set(w / 2 + Math.cos(t) * w * 0.2, 25, -d / 2 + Math.sin(t) * d * 0.24 + 11);
       this.camera.position.lerp(v, Math.min(1, sec * 6));
@@ -472,7 +475,7 @@ export class Stage {
       const d = Math.max(0.25, Math.min(wantDist, free));
       // On se rapproche d'un coup, on recule en douceur.
       this.dist = d < this.dist ? d : this.dist + (d - this.dist) * Math.min(1, sec * 7);
-      this.shake *= Math.pow(0.002, sec);
+      this.shake = CALM.matches ? 0 : this.shake * Math.pow(0.002, sec);
       const shx = this.shake * Math.sin(this.time * 71);
       const shy = this.shake * Math.cos(this.time * 83);
       this.camera.position.set(bx - cy * cp * this.dist + shx, Math.min(s.map.ceiling - 0.45, Math.max(me.z + 0.16, az - sp * this.dist)) + shy, -(by - sy * cp * this.dist));

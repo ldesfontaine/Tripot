@@ -5,7 +5,7 @@ Plateforme privée de jeux multijoueur, sur invitation, **sur PC uniquement**. Q
 - **MonoFlop** : le tour du Caillou, terrain par terrain. Plateau 3D, 2 à 6 joueurs.
 - **Jour de paie** : un mois de courrier, d'affaires et de tuiles sur la table de la cuisine. 2 à 6 joueurs.
 - **TheStick** : baston de bonshommes bâtons en temps réel. 2 à 4 joueurs.
-- **Shell Heist** : cambriolage nocturne en temps réel, l'objet volé sert de cachette. Coopératif, 1 à 6 joueurs.
+- **TheHeist** : cache-cache et cambriolage en 3D. Des voleurs prennent l'apparence d'objets, des vigiles les cherchent. 1 à 6 joueurs, robots compris.
 
 ## En images
 
@@ -33,21 +33,21 @@ Plateforme privée de jeux multijoueur, sur invitation, **sur PC uniquement**. Q
 | **Le Cirque** | **Les objets** |
 | ![Le Cirque](docs/showcase/thestick-cirque.gif) | ![Les objets](docs/showcase/thestick-objets.gif) |
 
-### Shell Heist (bêta)
+### TheHeist (bêta)
 
-Un casse la nuit, seul ou jusqu'à six. L'objet volé sert de cachette : immobile, on passe pour un meuble.
+Deviens un frigo, vide les vitrines, sors les sacs. Ou garde les lieux et trouve ce qui a bougé.
 
-Voler une télé, se cacher dessous, la rapporter à la planque :
+Se déguiser sous le nez d'un vigile :
 
-![Une télé volée, un passant qui regarde, la télé qui ne bouge plus, puis la livraison](docs/showcase/shell-heist-vol.gif)
+![Un voleur devient un frigo, un vigile s'arrête devant et repart](docs/showcase/theheist-cachette.gif)
 
-Semer un vigile :
+Côté vigile : un tir juste, et la poursuite commence.
 
-![Un vigile court derrière le voleur et glisse sur la flaque](docs/showcase/shell-heist-poursuite.gif)
+![Un vigile démasque une poubelle et court après le voleur sous un rideau à demi baissé](docs/showcase/theheist-poursuite.gif)
 
-À trois : l'un pince le vigile, les deux autres portent le distributeur de billets.
+La rame à quai sert de passage, tant que les portes sont ouvertes :
 
-![Un équipier pince le vigile, les deux autres rapportent un distributeur de billets](docs/showcase/shell-heist-casse.gif)
+![Un voleur traverse la rame, elle repart et laisse le vigile sur l'autre quai](docs/showcase/theheist-rame.gif)
 
 Toutes les captures : [`docs/showcase/`](docs/showcase/README.md).
 
@@ -123,7 +123,7 @@ pnpm dev                      # serveur et Vite (http://127.0.0.1:5173)
 pnpm typecheck && pnpm test
 pnpm e2e:comptes              # la porte : invitation, connexion, coupure, migration
 pnpm e2e:proxy                # l'image Docker derrière un vrai proxy HTTPS
-pnpm e2e; pnpm e2e:jdp; pnpm e2e:thestick; pnpm e2e:bernards    # parties complètes dans Chromium, après pnpm build
+pnpm e2e; pnpm e2e:jdp; pnpm e2e:thestick; pnpm e2e:theheist    # parties complètes dans Chromium, après pnpm build
 pnpm soak                     # endurance : trois heures de jeu accélérées
 pnpm soak:server              # endurance du serveur, dans Docker et sous limite mémoire
 pnpm balance; pnpm balance:jdp               # équilibrage mesuré

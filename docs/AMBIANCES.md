@@ -3,7 +3,7 @@
 Direction artistique et paramètres de rendu des trois maps de **TheHeist** (vue 3D derrière le personnage).
 Chaque map pose un lieu, une heure et une température franchement distincts : plein air doré pour la **Rue marchande**, intérieur feutré ambre et émeraude pour le **Casino**, souterrain frais et contrasté pour la **Station de métro**. Aucune map ne reprend la nuit violette ni les néons roses de l'ancienne Basse-Ville.
 
-Le rendu s'appuie sur le pipeline existant (`apps/client/src/games/bernards/light.ts`, `stage.ts` et `apps/client/src/games/common/three/postfx.ts`) : aucune lumière ponctuelle dynamique, mais une `HemisphereLight`, une `DirectionalLight` porteuse d'ombres douces, la carte 2D des halos (`pools`) et les faisceaux de torches des vigiles. Les modèles GLB n'embarquent aucune texture (CSP sans `blob:`) : toutes les surfaces utilisent des couleurs par sommet (`COLOR_0`) avec deux matériaux, `mat` et `neon` (réservé aux vraies sources de lumière).
+Le rendu s'appuie sur le pipeline existant (`apps/client/src/games/theheist/place.ts`, `stage.ts` et `apps/client/src/games/common/three/postfx.ts`) : aucune lumière ponctuelle dynamique, mais une `HemisphereLight`, une `DirectionalLight` porteuse d'ombres douces, la carte 2D des halos (`pools`) et les faisceaux de torches des vigiles. Les modèles GLB n'embarquent aucune texture (CSP sans `blob:`) : toutes les surfaces utilisent des couleurs par sommet (`COLOR_0`) avec deux matériaux, `mat` et `neon` (réservé aux vraies sources de lumière).
 
 ---
 
@@ -211,7 +211,6 @@ Les objets-déguisements doivent rester **immédiatement identifiables comme for
 | Teinte `rim` (`light.ts`) | `#4A3C2A` (très doux) | `#402E18` (laiton) | `#1C2A36` (acier froid) |
 | Teinte AO (`postfx.ts`) | `#3B4A62` | `#2E181A` | `#28323B` |
 
-### Points d'attention hérités de Shell Heist
-- Dans `apps/client/src/games/common/three/postfx.ts`, la teinte d'occlusion ambiante (`vec3(0.30, 0.20, 0.30)`) est actuellement codée en dur en violet : la passer en uniforme par map pour ne pas salir la Rue ni le Métro.
-- Dans `apps/client/src/games/bernards/light.ts`, le liseré de contre-jour (`vec3(0.10, 0.09, 0.2)`) et le reflet mouillé (`vec3(0.1, 0.12, 0.3)`) sont aussi violets : les paramétrer par map (et couper le reflet sol sur Rue et Métro, ce qui économise du temps fragment sur iGPU).
+### Points d'attention
+- La teinte d'occlusion (`common/three/postfx.ts`) et le liseré (`theheist/place.ts`) sont des réglages par lieu : `theheist/ambiance.ts`.
 - **Budget cran bas (laptop iGPU)** : `PostFx` désactivé, `rich = 0`, 1 seule `DirectionalLight` à carte d'ombres `1024`, 0 lumière ponctuelle, et 1 seule passe de texture au sol (`CanvasTexture` générée une fois au chargement de la map).
