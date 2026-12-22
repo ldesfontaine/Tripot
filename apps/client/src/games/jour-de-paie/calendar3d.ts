@@ -27,9 +27,9 @@ const TOP = PAD.top + TILE.top;
 
 const DECK_LOOKS: Record<DeckName, Omit<DeckLook, "motif"> & { icon: "courrier" | "affaire" | "malus" | "bonus" }> = {
   courrier: { title: "Courrier", back: "#c6cbee", ink: "#2a1b2c", icon: "courrier" },
-  affaires: { title: "Affaires", back: "#f0c465", ink: "#2a1b2c", icon: "affaire" },
-  malus: { title: "Tuiles", back: "#d3506a", ink: "#fdf4e3", icon: "malus" },
-  bonus: { title: "Chance", back: "#7486dc", ink: "#fdf4e3", icon: "bonus" },
+  affaires: { title: "Acquisition", back: "#f0c465", ink: "#2a1b2c", icon: "affaire" },
+  malus: { title: "Évènement", back: "#d3506a", ink: "#fdf4e3", icon: "malus" },
+  bonus: { title: "Évènement", back: "#7486dc", ink: "#fdf4e3", icon: "bonus" },
 };
 
 export class Calendar3D extends Stage3D {

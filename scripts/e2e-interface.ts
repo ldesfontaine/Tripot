@@ -4,7 +4,7 @@
  *   pnpm build && pnpm e2e:interface
  */
 import type { Page } from "playwright-core";
-import type { GameId, JourDePaie, MonoFlop } from "../packages/shared/src/index.ts";
+import { TILES, regionTiles, type GameId, type JourDePaie, type MonoFlop } from "../packages/shared/src/index.ts";
 import { withTripot } from "./lib/harness.mjs";
 import { jourDePaieStep, monoflopStep } from "./lib/robots.ts";
 import { beJoueur, playScene, writeScene, type Scene } from "./lib/stage.ts";
@@ -34,6 +34,10 @@ function scene<S extends State>(game: GameId, n: number, step: Scene<S>["step"],
 const mono = (n: number, until: (s: MonoFlop.MState, me: string) => boolean) => scene<MonoFlop.MState>("monoflop", n, monoflopStep, until);
 const jdp = (n: number, until: (s: JourDePaie.JState, me: string) => boolean) => scene<JourDePaie.JState>("jour-de-paie", n, jourDePaieStep, until);
 const turnOf = (s: State, me: string) => s.players[s.turn]!.id === me;
+
+/** Un de mes terrains dont ce qui manque à la région est à un autre joueur. */
+const wish = (s: MonoFlop.MState, me: string) =>
+  s.tiles.findIndex((o, i) => o.owner === me && TILES[i]!.region !== undefined && regionTiles(TILES[i]!.region!).some((r) => s.tiles[r]!.owner && s.tiles[r]!.owner !== me)) + 1;
 
 const visible = (page: Page, sel: string) => page.locator(sel).first().isVisible();
 async function must(ok: boolean | Promise<boolean>, what: string): Promise<void> {
@@ -79,6 +83,29 @@ const CASES: Record<string, [(dir: string) => unknown, (page: Page) => Promise<v
       if (open.length) throw new Error(`journal ouvert, ${open.join(" ; ")}`);
       await page.keyboard.press("Escape");
       await must(!(await visible(page, ".journal-panel")), "Échap ne ferme pas le journal");
+    },
+  ],
+  "MonoFlop à 4, région incomplète": [
+    mono(4, (s, me) => turnOf(s, me) && s.stage.k === "roll" && !!wish(s, me)),
+    async (page) => {
+      // Un de mes terrains dont la région tient à un voisin : la fiche dit ce qui manque, l'échange est à un clic.
+      await page.hover(".seat.me .chip");
+      await page.locator(".seat.me .estate", { hasText: / sur / }).first().waitFor({ state: "attached" });
+      const n = await page.locator(".seat.me .estate").count();
+      let found = false;
+      for (let k = 0; k < n && !found; k++) {
+        await page.locator(".seat.me .estate").nth(k).dispatchEvent("click");
+        found = (await page.locator(".sheet button", { hasText: /^Demander/ }).count()) > 0;
+        if (!found) await page.keyboard.press("Escape");
+      }
+      await must(found, "aucune fiche ne propose de demander le terrain manquant");
+      await must(/Il te manque/.test((await page.locator(".sheet").textContent()) ?? ""), "la fiche ne dit pas ce qui manque pour construire");
+      const bad = await faults(page);
+      if (bad.length) throw new Error(`fiche ouverte, ${bad.join(" ; ")}`);
+      await page.locator(".sheet button", { hasText: /^Demander/ }).first().click();
+      await must((await page.locator(".trade-side:nth-child(2) .chip-btn.on").count()) === 1, "le terrain demandé n'est pas déjà coché");
+      await must(page.locator(".modal-card .btn.primary").isEnabled(), "l'offre ne peut pas partir");
+      await page.keyboard.press("Escape");
     },
   ],
   "MonoFlop à 6, achat": [
