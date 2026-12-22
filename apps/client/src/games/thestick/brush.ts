@@ -168,27 +168,53 @@ export class Brush {
     if (this.full(n * 40, n * 60)) return this;
     // Un trait transparent ne doit pas se recouvrir lui-même : bande continue, sans pastilles aux angles.
     if (alpha < 1) return this.ribbon(r, c);
+    // Écrit à plat, sans appel par segment : c'est la boucle la plus chaude du jeu.
+    const { path: p, floats, colors, indices } = this;
+    let v = this.verts;
+    let q = this.count;
     for (let k = 0; k < last; k++) {
       const i = k * 2;
-      const j = ((k + 1) % n) * 2;
-      this.quad(this.path[i]!, this.path[i + 1]!, this.path[j]!, this.path[j + 1]!, r, c);
+      const j = k + 1 === n ? 0 : i + 2;
+      const dx = p[j]! - p[i]!;
+      const dy = p[j + 1]! - p[i + 1]!;
+      const l = r / (Math.sqrt(dx * dx + dy * dy) || 1);
+      const nx = -dy * l;
+      const ny = dx * l;
+      for (let e = 0; e < 4; e++) {
+        const o = (v + e) * 3;
+        const at = e === 1 || e === 2 ? j : i;
+        floats[o] = p[at]! + (e < 2 ? nx : -nx);
+        floats[o + 1] = p[at + 1]! + (e < 2 ? ny : -ny);
+        colors[o + 2] = c;
+      }
+      indices[q++] = v;
+      indices[q++] = v + 1;
+      indices[q++] = v + 2;
+      indices[q++] = v;
+      indices[q++] = v + 2;
+      indices[q++] = v + 3;
+      v += 4;
     }
-    for (let k = 0; k < n; k++) this.dot(this.path[k * 2]!, this.path[k * 2 + 1]!, r, c);
+    const t = circleFor(r);
+    const m = t.length / 2 - 1;
+    for (let k = 0; k < n; k++) {
+      const x = p[k * 2]!;
+      const y = p[k * 2 + 1]!;
+      for (let e = 0; e < m; e++) {
+        const o = (v + e) * 3;
+        floats[o] = x + t[e * 2]! * r;
+        floats[o + 1] = y + t[e * 2 + 1]! * r;
+        colors[o + 2] = c;
+        if (e < 2) continue;
+        indices[q++] = v;
+        indices[q++] = v + e - 1;
+        indices[q++] = v + e;
+      }
+      v += m;
+    }
+    this.verts = v;
+    this.count = q;
     return this;
-  }
-
-  private quad(x0: number, y0: number, x1: number, y1: number, r: number, c: number): void {
-    const dx = x1 - x0;
-    const dy = y1 - y0;
-    const l = Math.hypot(dx, dy) || 1;
-    const nx = (-dy / l) * r;
-    const ny = (dx / l) * r;
-    const a = this.put(x0 + nx, y0 + ny, c);
-    this.put(x1 + nx, y1 + ny, c);
-    this.put(x1 - nx, y1 - ny, c);
-    this.put(x0 - nx, y0 - ny, c);
-    this.tri(a, a + 1, a + 2);
-    this.tri(a, a + 2, a + 3);
   }
 
   /** Bande d'épaisseur constante le long du tracé, sans recouvrement. */
@@ -201,7 +227,7 @@ export class Brush {
       const j = Math.min(n - 1, k + 1) * 2;
       const dx = p[j]! - p[i]!;
       const dy = p[j + 1]! - p[i + 1]!;
-      const l = Math.hypot(dx, dy) || 1;
+      const l = Math.sqrt(dx * dx + dy * dy) || 1;
       const nx = (-dy / l) * r;
       const ny = (dx / l) * r;
       this.put(p[k * 2]! + nx, p[k * 2 + 1]! + ny, c);
@@ -267,7 +293,8 @@ export class Brush {
       const u = ((bx - ax) * (y - ay) - (by - ay) * (x - ax)) * sign;
       const v = ((cx - bx) * (y - by) - (cy - by) * (x - bx)) * sign;
       const w = ((ax - cx) * (y - cy) - (ay - cy) * (x - cx)) * sign;
-      if (u > 0 && v > 0 && w > 0) return false;
+      // Un point posé sur le bord compte aussi : la couper laisserait un pli.
+      if (u >= 0 && v >= 0 && w >= 0) return false;
     }
     return true;
   }
@@ -370,7 +397,7 @@ export class Brush {
     if (this.full(6, 12)) return this;
     const ax = this.ma * x0 + this.mc * y0 + this.mx, ay = this.mb * x0 + this.md * y0 + this.my;
     const bx = this.ma * x1 + this.mc * y1 + this.mx, by = this.mb * x1 + this.md * y1 + this.my;
-    const l = Math.hypot(bx - ax, by - ay) || 1;
+    const l = Math.sqrt((bx - ax) ** 2 + (by - ay) ** 2) || 1;
     const tx = (bx - ax) / l, ty = (by - ay) / l;
     const nx = -ty * spread, ny = tx * spread;
     const c = glow(color, strength);
@@ -399,7 +426,7 @@ export class Brush {
       const b = (from + Math.min(n - 1, k + 1)) % size;
       const dx = xs[b]! - xs[a]!;
       const dy = ys[b]! - ys[a]!;
-      const l = Math.hypot(dx, dy) || 1;
+      const l = Math.sqrt(dx * dx + dy * dy) || 1;
       const q = k / (n - 1);
       const w = (width / 2) * q;
       const c = light ? glow(color, alpha * q) : pack(color, alpha * q);

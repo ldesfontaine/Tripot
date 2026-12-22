@@ -1,6 +1,6 @@
 import "pixi.js/unsafe-eval";
 import { Application, Container, Sprite, Text, type Texture } from "pixi.js";
-import { Act, ARENA_H, ARENA_W, BOW_MAX, BrClient, HAZARDS, ITEMS, ITEM_NAMES, Item, TICK_MS, WARN, hazardPhase, type BrEvent, type Env, type RenderFighter, type RenderState, type StickView } from "@tripot/shared";
+import { Act, ARENA_H, ARENA_W, BOW_MAX, BrClient, HAZARDS, ITEMS, ITEM_NAMES, Item, TICK_MS, WARN, attackRect, bodyRect, hazardPhase, overlap, type BrEvent, type Env, type RenderFighter, type RenderState, type StickView } from "@tripot/shared";
 import type { ClientState } from "../../net/client.js";
 import { palette } from "../../theme.js";
 import { sfx } from "../../sound.js";
@@ -74,7 +74,8 @@ interface Card {
   dmg: HTMLElement;
   lives: HTMLElement;
   item: HTMLElement;
-  key: string;
+  /** Dernières valeurs affichées : rien n'est écrit tant qu'elles ne bougent pas. */
+  shown: { dmg: number; lives: number; item: number; uses: number; charge: number };
 }
 
 const mood = (dmg: number) => (dmg > 120 ? "en miettes" : dmg > 60 ? "sonné" : dmg > 0 ? "cabossé" : "intact");
@@ -92,6 +93,8 @@ export class TheStickScreen implements GameScreen {
   private readonly wordTextures = new Map<string, Texture>();
   private readonly words: Word[] = [];
   private nextWord = 0;
+  /** Tick du dernier mot de coup : jamais deux l'un sur l'autre. */
+  private lastWord = 0;
   private quality = 0;
   private pace: Pace | null = null;
   private calm = calmMotion();
@@ -106,6 +109,10 @@ export class TheStickScreen implements GameScreen {
   private inputTimer = 0;
   private lastInput = performance.now();
   private endTimer = 0;
+  private clock = -1;
+  /** Ma frappe en cours a déjà touché à l'écran ; et à quel tick la dernière l'a fait. */
+  private struck = false;
+  private touched = -999;
   private cam = { x: ARENA_W / 2, y: ARENA_H / 2, z: 1 };
   private destroyed = false;
   private latest: RenderState | null = null;
@@ -416,6 +423,27 @@ export class TheStickScreen implements GameScreen {
     if (puppet.leapt) sfx.step();
     if (puppet.landed > 0.45) sfx.land(puppet.landed);
     if (puppet.swung) sfx.swing(f.item === Item.Epee || f.item === Item.Poele);
+    if (puppet.phase !== 2) this.struck = false;
+    else if (!this.struck) this.contact(f);
+  }
+
+  /**
+   * Mon coup touche quelqu'un à l'écran : l'éclat part tout de suite, sans attendre l'aller-retour. Rien
+   * que de l'image : le serveur, qui juge avec ce que je voyais, décide des dégâts.
+   */
+  private contact(f: RenderFighter): void {
+    const box = attackRect(f);
+    if (!box) return;
+    const team = this.view!.players[f.slot]?.team;
+    for (const o of this.latest!.fighters) {
+      if (o.slot === f.slot || o.act === Act.Dead || o.inv > 0 || this.view!.players[o.slot]?.team === team || !overlap(box, bodyRect(o))) continue;
+      this.struck = true;
+      this.touched = this.latest!.tick;
+      this.fx.hit(f.actDir === 1 ? o.x : (o.x + box.x + box.w / 2) / 2, box.y + box.h / 2, f.face, 320, palette.amber);
+      this.shaker.add(0.16);
+      sfx.punch(260);
+      return;
+    }
   }
 
   private figure(slot: number): Figure {
@@ -482,11 +510,17 @@ export class TheStickScreen implements GameScreen {
         const v = who(e.v);
         const a = who(e.a);
         const side = e.a === e.v ? Math.sign(v?.vx ?? 1) || 1 : (v?.x ?? e.x) >= (a?.x ?? e.x) ? 1 : -1;
-        this.fx.hit(e.x, e.y, side, e.kb, palette.amber);
+        // Mon coup a déjà fait son éclat quand je l'ai vu toucher ; le serveur ne fait que confirmer.
+        const seen = a?.local === true && a !== v && rs.tick - this.touched < 60;
+        if (seen) this.touched = -999;
+        else this.fx.hit(e.x, e.y, side, e.kb, palette.amber);
         // Un mot seulement pour les coups qui comptent : en mêlée, ils cacheraient les bonshommes.
-        if (e.kb > 520) this.pop(ONOMATO[Math.floor(Math.random() * ONOMATO.length)]!, e.x, e.y - 78, e.kb > 800 ? palette.orange : palette.text, e.kb > 800 ? 38 : 26);
+        if (e.kb > 520 && rs.tick - this.lastWord > 22) {
+          this.lastWord = rs.tick;
+          this.pop(ONOMATO[Math.floor(Math.random() * ONOMATO.length)]!, e.x, e.y - 78, e.kb > 800 ? palette.orange : palette.text, e.kb > 800 ? 38 : 26);
+        }
         this.shaker.add(Math.min(0.75, 0.14 + e.kb / 1500));
-        sfx.punch(e.kb);
+        if (!seen || e.kb > 520) sfx.punch(e.kb);
         break;
       }
       case "ko": {
@@ -561,23 +595,31 @@ export class TheStickScreen implements GameScreen {
     const v = this.view;
     if (!v) return;
     const sec = Math.max(0, Math.ceil(rs.ticksLeft / 60));
-    const clock = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
-    if (this.timer.textContent !== clock) this.timer.textContent = clock;
+    if (sec !== this.clock) {
+      this.clock = sec;
+      this.timer.textContent = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
+    }
     for (const f of rs.fighters) {
-      const p = v.players.find((x) => x.slot === f.slot);
-      if (!p) continue;
       let c = this.cards.get(f.slot);
       if (!c) {
-        c = { el: h("div", { class: "stick-card" }), dmg: h("span", { class: "stick-dmg" }), lives: h("span", { class: "stick-lives" }), item: h("span", { class: "stick-item" }), key: "" };
+        const p = v.players.find((x) => x.slot === f.slot);
+        if (!p) continue;
+        c = { el: h("div", { class: "stick-card" }), dmg: h("span", { class: "stick-dmg" }), lives: h("span", { class: "stick-lives" }), item: h("span", { class: "stick-item" }), shown: { dmg: -1, lives: -1, item: -1, uses: -1, charge: -1 } };
         c.el.append(c.dmg, h("div", {}, h("p", { class: "stick-name" }, dot(p.color), `${p.name}${v.mode === "teams" ? `, équipe ${p.team + 1}` : ""}`), c.lives, c.item));
         this.hud.append(c.el);
         this.cards.set(f.slot, c);
       }
       const dmg = Math.round(f.dmg);
-      const item = f.item ? `${ITEM_NAMES[f.item]}${f.item === Item.Arc ? `, ${f.uses} flèches` : f.item === Item.Extincteur ? `, ${Math.ceil((f.uses / ITEMS[f.item]!.uses) * 10) * 10} %` : ""}${f.charge ? `, tendu à ${Math.round((f.charge / BOW_MAX) * 10) * 10} %` : ""}` : "";
-      const key = `${dmg}|${f.lives}|${item}`;
-      if (key === c.key) continue;
-      c.key = key;
+      const charge = f.charge ? Math.round((f.charge / BOW_MAX) * 10) * 10 : 0;
+      const uses = f.item === Item.Arc ? f.uses : f.item === Item.Extincteur ? Math.ceil((f.uses / ITEMS[f.item]!.uses) * 10) * 10 : 0;
+      const was = c.shown;
+      if (was.dmg === dmg && was.lives === f.lives && was.item === f.item && was.uses === uses && was.charge === charge) continue;
+      was.dmg = dmg;
+      was.lives = f.lives;
+      was.item = f.item;
+      was.uses = uses;
+      was.charge = charge;
+      const item = f.item ? `${ITEM_NAMES[f.item]}${f.item === Item.Arc ? `, ${uses} flèches` : f.item === Item.Extincteur ? `, ${uses} %` : ""}${charge ? `, tendu à ${charge} %` : ""}` : "";
       c.el.classList.toggle("out", f.lives <= 0);
       c.dmg.textContent = String(dmg);
       c.dmg.className = `stick-dmg${dmg > 120 ? " hot" : dmg > 60 ? " warm" : ""}`;

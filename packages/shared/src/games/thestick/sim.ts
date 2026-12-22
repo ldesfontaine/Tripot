@@ -46,9 +46,12 @@ const RESPAWN_INV = 120;
 const ITEM_LIFE = 14 * TICK_RATE;
 /** Arc : charge maximale (1,5 s). */
 export const BOW_MAX = 90;
-/** Compensation de latence : on ne remonte jamais plus loin que 250 ms. */
-export const MAX_REWIND_TICKS = 15;
-const HISTORY = 24;
+/**
+ * Compensation de latence : on ne remonte jamais plus loin que 400 ms. C'est ce qu'il faut à 300 ms
+ * d'aller-retour, affichage compris ; à 250 ms de plafond, un joueur lointain perdait neuf duels sur dix.
+ */
+export const MAX_REWIND_TICKS = 24;
+const HISTORY = 36;
 
 export const Act = { Free: 0, Attack: 1, Charge: 2, Stun: 3, Dead: 4, Spray: 5 } as const;
 export type ActKind = (typeof Act)[keyof typeof Act];
@@ -540,11 +543,12 @@ function spring(f: Fighter, y: number, v: number, out: StepOut): void {
 /** Toucher un sol qui file à toute allure : ça râpe, et ça renvoie en arrière. Joué aussi par la prédiction. */
 function scrape(f: Fighter, y: number, speed: number, out: StepOut): void {
   spring(f, y, 940, out);
-  f.vx = speed * 0.62;
+  // D'autant plus loin qu'on est amoché : on ne rebondit pas indéfiniment derrière le train.
+  f.vx = speed * (0.5 + f.dmg * 0.007);
   f.act = Act.Stun;
-  f.actT = 20;
+  f.actT = 25;
   f.charge = 0;
-  if (f.inv === 0) f.dmg = Math.min(999, f.dmg + 6);
+  if (f.inv === 0) f.dmg = Math.min(999, f.dmg + 7);
 }
 
 function land(f: Fighter, y: number): void {

@@ -101,9 +101,10 @@ export function robotKeys(v: RobotView, slot: number, prev: number, mind: RobotM
   const reach = me.item === Item.Gant ? 125 : (WEAPONS[me.item]?.box.w ?? 52) + 14;
   const ledge = me.ground && Math.abs(me.vx) > 200 && !solids.some((s) => top(s, me.x + Math.sign(me.vx) * 130) && s.y >= me.y - 90);
   if (dist < reach && level && foe.inv === 0 && !ledge && mind.random() < 0.55) return face | tap(Btn.Attack);
-  if (dist < 46 && dy < -50 && dy > -150 && mind.random() < 0.5) return Btn.Up | tap(Btn.Attack);
+  if (dist < 46 && dy < -50 && dy > -150 && foe.inv === 0 && mind.random() < 0.5) return Btn.Up | tap(Btn.Attack);
   let keys = dist > reach * 0.7 ? face : 0;
-  if (dy < -70 && (me.ground || me.vy > 0) && dist < 320) keys |= climb();
+  // Le saut reste tenu tant qu'il monte : relâché, il serait écourté.
+  if (dy < -70 && (me.ground || me.vy > 0 || prev & Btn.Jump) && dist < 320) keys |= climb();
   else if (me.ground && mind.random() < 0.012) keys |= tap(Btn.Jump);
   if (dy > 70 && me.ground && dist < 240 && floor) keys |= tap(Btn.Down);
   // Ne pas courir dans le vide en poursuivant quelqu'un.

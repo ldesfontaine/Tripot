@@ -32,6 +32,18 @@ async function one(arena: string): Promise<void> {
         await installBlinds(p);
         await p.addInitScript((q) => {
           localStorage.setItem("tripot.qualite", q);
+          // Cadence tenue à 60 Hz : sans carte graphique, le navigateur ne se cale sur rien.
+          const raf = window.requestAnimationFrame.bind(window);
+          let due = 0;
+          let queue: FrameRequestCallback[] = [];
+          const turn = (t: number) => {
+            if (t < due - 2) return void raf(turn);
+            due = Math.max(due + 1000 / 60, t);
+            const run = queue;
+            queue = [];
+            for (const f of run) f(t);
+          };
+          window.requestAnimationFrame = (f) => (queue.push(f) === 1 && raf(turn), 1);
           // Octets envoyés à la carte graphique en textures.
           const w = window as unknown as { __tex: number };
           w.__tex = 0;

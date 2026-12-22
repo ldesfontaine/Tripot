@@ -103,7 +103,7 @@ function fight(arena: string, seats: number, seed: number, over: Partial<BrSetti
 const places = (f: Fight[], seats: number): string => ARENAS[CHOSEN[0]!]!.spawns.map((_, p) => {
   const here = f.filter((x) => x.starts.includes(p));
   return here.length ? pc(here.filter((x) => x.starts[x.winner] === p).length, here.length) : "";
-}).filter(Boolean).slice(0, seats).join(" ");
+}).filter(Boolean).join(" ");
 const pc = (x: number, n: number): string => `${Math.round((100 * x) / Math.max(1, n))} %`;
 const med = (a: number[]): number => [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)] ?? 0;
 const nameOf = (src: number): string => (src < 0 ? "chute seul" : src === 0 ? "poings" : src >= HAZARD_SRC ? HAZARDS[src - HAZARD_SRC]!.name : ITEMS[src]!.name);

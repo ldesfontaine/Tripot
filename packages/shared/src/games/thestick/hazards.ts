@@ -43,7 +43,7 @@ export const HAZARDS: Record<number, HazardDef> = {
   10: { arena: "cave", name: "Qui a éteint ?", tip: "On n'y voit plus rien.", active: 5 * TICK },
   11: { arena: "cirque", name: "L'éléphant est en retard", tip: "Laisse-le passer.", active: 8 * TICK },
   12: { arena: "cirque", name: "Poids plume", tip: "Plus rien ne pèse.", active: 6 * TICK },
-  13: { arena: "train", name: "Pont bas", tip: "Descends sur le wagon plat.", active: 5 * TICK },
+  13: { arena: "train", name: "Pont bas", tip: "Descends sur le wagon plat.", active: 5.6 * TICK },
   14: { arena: "train", name: "Coup de frein", tip: "Tout part vers l'avant.", active: 200 },
   15: { arena: "pistes", name: "Boule de neige", tip: "Elle grossit en roulant.", active: 190 },
   16: { arena: "pistes", name: "Verglas", tip: "Plus rien n'accroche.", active: 6 * TICK },
@@ -154,8 +154,34 @@ export const fallingSolid = (a: ArenaDef, hz: Hazard): number => {
 
 const still = new Map<string, Env>();
 
-/** Le décor à ce tick : solides (roue, tapis, plateforme tombée), vent, gravité. */
+/**
+ * Derniers décors calculés. Rejouer vingt pas après chaque paquet redemande vingt fois les mêmes ticks :
+ * à arène, événement et compteur égaux, la réponse est la même, autant la garder.
+ */
+interface Kept {
+  a: ArenaDef;
+  tick: number;
+  wheel: number;
+  kind: number;
+  from: number;
+  roll: number;
+  env: Env;
+}
+const KEPT = 128;
+const kept: (Kept | undefined)[] = Array.from({ length: KEPT });
+
+/** Le décor à ce tick : solides (roue, tapis, plateforme tombée), vent, gravité. À ne pas modifier : il est partagé. */
 export function envAt(a: ArenaDef, hz: Hazard | null, tick: number, wheel: number): Env {
+  const i = ((tick % KEPT) + KEPT) % KEPT;
+  const k = kept[i];
+  const [kind, from, roll] = hz ? [hz.kind, hz.from, hz.roll] : [0, 0, 0];
+  if (k && k.a === a && k.tick === tick && k.wheel === wheel && k.kind === kind && k.from === from && k.roll === roll) return k.env;
+  const env = compute(a, hz, tick, wheel);
+  kept[i] = { a, tick, wheel, kind, from, roll, env };
+  return env;
+}
+
+function compute(a: ArenaDef, hz: Hazard | null, tick: number, wheel: number): Env {
   const { on } = hazardPhase(hz, tick);
   let base = still.get(a.id);
   if (!base) still.set(a.id, (base = { solids: a.solids, wind: 0, gravity: 1, ...(a.solids.some((s) => s.ice) ? { ice: "sol" as const } : {}), ...(a.doors ? { doors: a.doors } : {}) }));
@@ -307,7 +333,8 @@ export function geese(hz: Hazard, tick: number): Goose[] {
 export function strikes(a: ArenaDef, hz: Hazard): { cloud: number; at: number }[] {
   const n = a.clouds!.length;
   const first = Math.floor(pick(hz, 1) * n);
-  const step = 1 + Math.floor(pick(hz, 2) * (n - 1));
+  // Un pas de 1 ou 2 dans la liste : trois nuages, jamais deux fois le même.
+  const step = pick(hz, 2) < 0.5 ? 1 : 2;
   return [0, 1, 2].map((k) => ({ cloud: (first + k * step) % n, at: WARN + 40 + k * 75 }));
 }
 /** Durée de l'éclair (ticks). */

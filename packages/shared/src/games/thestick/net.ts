@@ -25,7 +25,7 @@ import {
  *  - Client : prédiction de son bonhomme (même stepFighter que le serveur), réconciliation à
  *    chaque snapshot (rejeu des inputs non acquittés), correction lissée ; les autres sont
  *    interpolés dans le passé avec un tampon adaptatif à la gigue.
- *  - Serveur : rewind des boîtes de coups jusqu'au tick que le tireur voyait (max 250 ms).
+ *  - Serveur : rewind des boîtes de coups jusqu'au tick que le tireur voyait (max 400 ms).
  */
 
 export const SNAPSHOT_EVERY = 2;
@@ -358,8 +358,8 @@ export function decodeSnapshot(data: Uint8Array, baseOf: (id: number) => QF[] | 
 
 // --- Côté serveur ----------------------------------------------------------------
 
-/** Trou de réseau couvert sans deviner (ticks, 330 ms : un paquet perdu puis renvoyé à 250 ms) ; au-delà, le bonhomme s'arrête et joue la suite. */
-const PATIENCE = 20;
+/** Trou de réseau couvert sans deviner (ticks, 430 ms : un paquet perdu puis renvoyé à 300 ms) ; au-delà, le bonhomme s'arrête et joue la suite. */
+const PATIENCE = 26;
 
 interface Remote {
   slot: number;
@@ -694,7 +694,14 @@ export class BrClient {
     }
   }
 
-  /** État à afficher : soi prédit (+ lissage), les autres interpolés dans le passé. */
+  /** Bonshommes affichés, et leurs deux instants d'interpolation : créés une fois, réécrits à chaque image. */
+  private readonly stage: { out: RenderFighter; from: Fighter; to: Fighter }[] = [];
+  private readonly shown: RenderState = { tick: 0, fighters: [], items: [], ticksLeft: 0, winner: -1, hazard: null };
+
+  /**
+   * État à afficher : soi prédit (+ lissage), les autres interpolés dans le passé. L'objet rendu est le
+   * même à chaque appel ; qui veut comparer deux images en copie ce dont il a besoin.
+   */
   render(now: number): RenderState | null {
     const latest = this.buffer[this.buffer.length - 1];
     if (!latest) return null;
@@ -712,36 +719,53 @@ export class BrClient {
     const span = b.tick - a.tick;
     const t = span > 0 ? Math.max(0, Math.min(1, (rt - a.tick) / span)) : 0;
     // Les autres sont vus dans le passé, mais les plateformes mobiles au présent : on les y repose.
-    const [then, today] = moving(this.arena) ? [this.env(Math.round(rt)).solids, this.env(Math.round(this.stageTick(now))).solids] : [[], []];
-    const fighters: RenderFighter[] = latest.fighters.map((_, slot) => {
+    const shifts = moving(this.arena);
+    const then = shifts ? this.env(Math.round(rt)).solids : null;
+    const today = shifts ? this.env(Math.round(this.stageTick(now))).solids : null;
+    const list = this.shown.fighters;
+    list.length = latest.fighters.length;
+    for (let slot = 0; slot < list.length; slot++) {
+      const s = (this.stage[slot] ??= { out: { ...blankFighter(slot), local: false }, from: blankFighter(slot), to: blankFighter(slot) });
+      const f = (list[slot] = s.out);
       if (slot === this.slot && this.local) {
-        return { ...this.local, x: this.local.x + this.smooth.x, y: this.local.y + this.smooth.y, local: true };
+        Object.assign(f, this.local);
+        f.x += this.smooth.x;
+        f.y += this.smooth.y;
+        f.local = true;
+        continue;
       }
-      const fa = applyQF(blankFighter(slot), a.fighters[slot] ?? latest.fighters[slot]!);
-      const fb = applyQF(blankFighter(slot), b.fighters[slot] ?? latest.fighters[slot]!);
-      // Pas d'interpolation à travers une réapparition ou une mort (téléportation légitime).
+      const fa = applyQF(s.from, a.fighters[slot] ?? latest.fighters[slot]!);
+      const fb = applyQF(s.to, b.fighters[slot] ?? latest.fighters[slot]!);
+      // Pas d'interpolation à travers une réapparition, une porte ou une mort (téléportation légitime).
       const jump = Math.hypot(fb.x - fa.x, fb.y - fa.y) > 300 || fa.act === Act.Dead || fb.act === Act.Dead;
-      const f = t < 0.5 || jump ? { ...fa } : { ...fb };
+      Object.assign(f, t < 0.5 || jump ? fa : fb);
+      f.local = false;
       if (!jump) {
         f.x = fa.x + (fb.x - fa.x) * t;
         f.y = fa.y + (fb.y - fa.y) * t;
       }
-      if (f.ground) {
-        const k = then.findIndex((s) => (s.dx || s.dy) && Math.abs(f.y - s.y) < 6 && f.x > s.x - 20 && f.x < s.x + s.w + 20);
+      if (f.ground && then && today) {
+        const k = then.findIndex((o) => (o.dx || o.dy) && Math.abs(f.y - o.y) < 6 && f.x > o.x - 20 && f.x < o.x + o.w + 20);
         if (k >= 0) {
           f.x += today[k]!.x - then[k]!.x;
           f.y += today[k]!.y - then[k]!.y;
         }
       }
       this.soften(f, now, jump);
-      return { ...f, local: false };
-    });
-    return { tick: rt, fighters, items: latest.items, ticksLeft: latest.ticksLeft, winner: latest.winner, hazard: latest.hazard };
+    }
+    const out = this.shown;
+    out.tick = rt;
+    out.items = latest.items;
+    out.ticksLeft = latest.ticksLeft;
+    out.winner = latest.winner;
+    out.hazard = latest.hazard;
+    return out;
   }
 
   /** Un bond qui n'est ni un coup ni une réapparition vient du réseau : on le rattrape en glissant. */
   private soften(f: Fighter, now: number, jump: boolean): void {
-    const o = this.glide.get(f.slot) ?? { x: f.x, y: f.y, ox: 0, oy: 0, at: now };
+    let o = this.glide.get(f.slot);
+    if (!o) this.glide.set(f.slot, (o = { x: f.x, y: f.y, ox: 0, oy: 0, at: now }));
     const ticks = Math.max(0.2, Math.min(4, (now - o.at) / TICK_MS));
     const free = !jump && f.act !== Act.Stun && f.act !== Act.Dead;
     if (!free) o.ox = o.oy = 0;
@@ -751,8 +775,9 @@ export class BrClient {
       if (Math.abs(dx) > 9 * ticks && Math.abs(dx) < 260) o.ox -= dx;
       if (Math.abs(dy) > 24 * ticks && Math.abs(dy) < 260) o.oy -= dy;
     }
-    Object.assign(o, { x: f.x, y: f.y, at: now });
-    this.glide.set(f.slot, o);
+    o.x = f.x;
+    o.y = f.y;
+    o.at = now;
     f.x += o.ox;
     f.y += o.oy;
   }

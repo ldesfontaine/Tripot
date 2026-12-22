@@ -143,7 +143,7 @@ export const ARENAS: Record<string, ArenaDef> = {
     solids: [
       { x: 190, y: 560, w: 370, h: 290 }, { x: 1040, y: 560, w: 370, h: 290 }, { x: 640, y: 650, w: 320, h: 200 },
       thin(690, 480, 220), thin(270, 410, 190), thin(1140, 410, 190),
-      { x: -900, y: 850, w: 3400, h: 120, drag: -900 },
+      { x: -900, y: 850, w: 3400, h: 120, drag: -1150 },
     ],
     spawns: [{ x: 300, y: 560 }, { x: 1300, y: 560 }, { x: 740, y: 650 }, { x: 860, y: 650 }],
     itemSpawns: [{ x: 800, y: 440 }, { x: 330, y: 370 }, { x: 1270, y: 370 }, { x: 800, y: 610 }],
@@ -184,7 +184,7 @@ export const ARENAS: Record<string, ArenaDef> = {
     ],
     doors: { left: 70, right: 1530, top: 500, bottom: 724 },
     lustre: true,
-    spawns: [{ x: 280, y: 720 }, { x: 1320, y: 720 }, { x: 740, y: 720 }, { x: 860, y: 720 }],
+    spawns: [{ x: 330, y: 720 }, { x: 1270, y: 720 }, { x: 215, y: 440 }, { x: 1385, y: 440 }],
     itemSpawns: [{ x: 800, y: 260 }, { x: 215, y: 400 }, { x: 1385, y: 400 }, { x: 800, y: 680 }],
   },
   nuages: {

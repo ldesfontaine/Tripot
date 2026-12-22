@@ -412,7 +412,7 @@ export class Puppet {
 
   /** Projeté : bras et jambes traînent derrière le mouvement ; sonné au sol, il titube. */
   private tumble(f: RenderFighter, t: number, speed: number, ahead: number): void {
-    const total = Math.hypot(f.vx, f.vy);
+    const total = Math.sqrt((f.vx) ** 2 + (f.vy) ** 2);
     if (total < 330 || (f.ground && speed < 260)) {
       this.set(-6 * ahead, 5, -0.42 * ahead, 13, 0, -9, 0);
       this.goal[NOD] = -0.3 * ahead;
@@ -726,7 +726,7 @@ export class Puppet {
   private limb(mid: number, end: number, ox: number, oy: number, x: number, y: number, bone: number, bend: number, f: RenderFighter): void {
     let dx = x - ox;
     let dy = y - oy;
-    let l = Math.hypot(dx, dy) || 0.001;
+    let l = Math.sqrt((dx) ** 2 + (dy) ** 2) || 0.001;
     const max = bone * 2 * 0.995;
     if (l > max) {
       dx *= max / l;
@@ -770,7 +770,7 @@ export class Puppet {
 
   private reachedY = 0;
   private reached(ox: number, oy: number, x: number, y: number): number {
-    const l = Math.hypot(x - ox, y - oy) || 0.001;
+    const l = Math.sqrt((x - ox) ** 2 + (y - oy) ** 2) || 0.001;
     const k = Math.min(1, (LEG * 2 * 0.995) / l);
     this.reachedY = oy + (y - oy) * k;
     return ox + (x - ox) * k;
