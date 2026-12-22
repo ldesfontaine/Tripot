@@ -99,8 +99,8 @@ export class Mouvement {
 
   /** Un tir vient de partir : l'image le montre tout de suite. `force` : 1 pour un fusil, 2 pour le canon. */
   tir(force = 1): void {
-    this.recul.v += 5.2 * force;
-    this.tete.v += 3.6 * force;
+    this.recul.v += 15 * force;
+    this.tete.v += 8 * force;
   }
 
   private lit(pose: Float32Array, b: number): Q {

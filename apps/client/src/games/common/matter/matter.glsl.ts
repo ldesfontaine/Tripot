@@ -51,7 +51,9 @@ Matter matterAt(vec3 base, float kind, vec3 at, vec3 facing, vec3 local, vec3 ba
   m.n = tiltBy(facing, px, py, gx, gy, relief * A.w);
   // Une tache lente, à l'échelle de la pièce : l'œil ne retrouve plus la tuile.
   float slow = noise3(at * 1.7) * 0.65 + noise3(at * 5.3) * 0.35 - 0.5;
-  m.color = base * mix(uKindLow[id], uKindHigh[id], grain.y) * (1.0 + 0.16 * slow);
+  // Le motif lui-même passe par endroits, comme une étoffe ou un papier qui a vieilli : la répétition se perd.
+  float tone = mix(0.5, grain.y, clamp(0.85 + 0.9 * slow, 0.45, 1.1));
+  m.color = base * mix(uKindLow[id], uKindHigh[id], tone) * (1.0 + 0.16 * slow);
   m.rough = clamp(grain.x + B.y + 0.10 * slow, 0.05, 1.0);
   // Un relief trop fin pour le pixel devient de la rugosité, pas un scintillement (Tokuyoshi et Kaplanyan, 2019).
   vec3 jx = dFdx(m.n); vec3 jy = dFdy(m.n);

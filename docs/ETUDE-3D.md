@@ -66,13 +66,66 @@ La page télécharge du WebP, le décode, et range elle-même les pixels en bloc
 Les blocs BC sont conseillés par [Intel](https://www.intel.com/content/www/us/en/developer/articles/guide/lp-api-developer-optimization-guide.html) pour ses puces intégrées, contre le manque de débit mémoire.
 Sans l'extension, la page garde deux canaux nus : le double de mémoire, la même image.
 
-@@TROISVOIES@@
+## 4. Un même noyer, par trois voies
+
+![Le même coffret : noyer calculé en code, noyer fabriqué dans Blender, photo de placage CC0](etude-3d/bois.jpg)
+
+| | Calculé en code | Fabriqué et cuit dans Blender | Photo CC0 |
+|---|---|---|---|
+| Source | la formule déjà présente dans `textures.ts` | nœuds de Blender, cuits à plat | [Black Walnut Veneer 01](https://polyhaven.com/a/black_walnut_veneer_01), Poly Haven, [CC0](https://polyhaven.com/license) |
+| De loin | bien | bien | bien |
+| De près | taches floues, pas de fibre | fibre régulière, un peu mécanique | **vraie fibre, vrais pores** |
+| Poids en 1024 | 76 Ko une fois enregistré, 0 si la page le calcule | 117 Ko | 771 Ko |
+| Fabrication, mesurée ici | 2,7 s | 2,4 s | 2,6 s, téléchargement à part |
+| Mise au point | longue pour chaque matière | longue pour chaque matière | courte : choisir, régler la brillance |
+| Cohérence | parfaite, tout se ressemble | bonne | bonne, car la photo ne donne que ses variations, pas sa couleur |
+
+**Choix** : la photo CC0 pour ce qui est organique (bois, cuir, étoffe, velours), Blender pour ce qui a une forme (lambris, moulures, gravures), le code pour les motifs et l'usure
+(tapis, papier peint, marbre, laiton). Tout passe par le même script, qui n'en garde que quatre valeurs grises.
 
 ## 5. Le coin de casino, mesuré ici
 
-@@TABLEAU@@
+| | Actuel, bas | Nouveau, bas | Actuel, haut | Nouveau, haut |
+|---|---:|---:|---:|---:|
+| Calcul par image, lampes | 0,3 à 0,5 ms | 0,3 à 0,4 ms | 0,5 à 1,1 ms | 0,4 à 0,6 ms |
+| Appels de dessin, lampes / torche | 10 / 13 | 14 / 17 | 15 / 18 | 19 / 22 |
+| Triangles, lampes / torche | 12 800 / 10 600 | 11 900 / 12 100 | 15 100 / 15 000 | 32 900 / 35 900 |
+| Textures en mémoire vidéo | 4,4 Mo | 18,7 Mo | 30,0 Mo | 70,5 Mo |
+| Cibles de rendu, en 1280 × 720 | 0 | 0,4 Mo | 44 Mo | 46 Mo |
+| À télécharger | 1,0 Mo | 2,6 Mo | 1,0 Mo | 7,3 Mo |
+| Images décodées puis compressées | | 1,3 s | | 2,8 à 4,3 s |
 
-@@GESTES@@
+- Le coffret vedette compte pour 19 400 des triangles du cran haut.
+- Le temps de décodage vient de cette machine chargée. Dans le jeu il se passe dans un ouvrier, pendant qu'on joue déjà.
+- **Dans le vrai casino**, au cran haut, au même endroit : 76 dessins et 163 000 triangles, avant comme après.
+
+**Page d'essai** : `tsx scripts/etude/page.ts` donne un seul fichier HTML, à ouvrir d'un double clic. Un bouton mesure tout en trois minutes et le relevé se copie.
+
+## 6. Le mouvement
+
+![Départ, course, quart de tour, arrêt : avant en haut, après en bas](etude-3d/geste-virage.jpg)
+
+![Un tir et son recul : avant en haut, après en bas](etude-3d/geste-tir.jpg)
+
+Quatre règles, ajoutées par-dessus nos animations sans en refaire une seule (`art/etude/mouvement.ts`) :
+
+1. **Le poids** : le corps penche où il pousse, et s'abaisse quand il freine.
+2. **Les appuis** : un pied posé reste où il s'est posé ; la jambe suit par le calcul.
+3. **Le regard** : la tête tourne avant le buste.
+4. **Le recul** : l'épaule, puis le buste, puis la tête, chacun à son rythme.
+
+| Glissement de la cheville pendant un appui, mesuré ici | Avant | Après |
+|---|---:|---:|
+| Course droite | 10,2 cm | 5,8 cm |
+| Départ | 7,7 cm | 3,0 cm |
+| Virage à 90°, au pire | 23,7 cm | 6,5 cm |
+| Arrêt, au pire | 24,0 cm | 12,0 cm |
+| Marche | 13,2 cm | 0,9 cm |
+
+Une part est normale : la cheville avance quand le talon se lève. **Coût : 0,12 ms par personnage et par image.** Pas d'anticipation avant un tir : il doit partir au clic.
+
+**Une vraie capture ?** [100STYLE](https://zenodo.org/records/8127870) (Ian Mason, CC BY 4.0) se reporte bien sur notre squelette (`scripts/etude/capture.ts`). Mais sur les six courses
+essayées, la plus rapide va à 2,4 m/s, et la nôtre à 5,6. Elle peut servir pour la marche et le trot, pas pour le sprint. Notre course reste donc la nôtre.
 
 ## 7. Ce que font les plus belles démos
 

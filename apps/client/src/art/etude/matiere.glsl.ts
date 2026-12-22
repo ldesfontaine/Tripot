@@ -105,7 +105,7 @@ void main() {
   // vTaille : demi-largeur, demi-profondeur, hauteur du plateau, plein (1) ou sur pieds (0).
   float s0 = boite(dans(vSol.xy), vTaille.xy);
   float h = mix(vTaille.z, 0.10, vTaille.w);
-  float contact = mix(0.50, 0.85, vTaille.w) * exp(-max(0.0, s0) / (0.05 + 0.22 * h)) * (1.0 - smoothstep(0.0, 1.0, max(0.0, s0) / 0.8));
+  float contact = mix(0.34, 0.58, vTaille.w) * exp(-max(0.0, s0) / (0.05 + 0.22 * h)) * (1.0 - smoothstep(0.0, 1.0, max(0.0, s0) / 0.8));
   vec4 e; vec4 d; lampsAt(vSol + vec3(0.0, 0.0, 0.5), e, d);
   float tout = dot(e.rgb, vec3(0.3, 0.55, 0.15)) * uGains.x + dot(uSky, vec3(0.33)) * uGains.y * 0.8;
   float porte = 0.0;
@@ -120,6 +120,6 @@ void main() {
     porte += (1.0 - smoothstep(-w, w, s)) * min(1.0, q * q * uForce[i] * uGains.x / max(tout, 1e-3));
   }
   float bord = 1.0 - smoothstep(0.7, 1.25, max(abs(dans(vSol.xy).x) - vTaille.x, abs(dans(vSol.xy).y) - vTaille.y));
-  float k = 1.0 - (1.0 - contact) * (1.0 - min(0.82, porte * 0.82) * bord);
+  float k = 1.0 - max(0.34, (1.0 - contact) * (1.0 - min(0.5, porte * 0.5) * bord));
   SORTIE = vec4(vec3(1.0 - k), 1.0);
 }`;

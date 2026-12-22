@@ -16,7 +16,9 @@ libre de droits.
 | Règles, cases et histoires de MonoFlop | Lucas et ses amis (projet d'origine), puis règles propres à Tripot. Les noms de lieux sont de vrais lieux de Nouvelle-Calédonie. |
 | Pack de cartes de Jour de paie | Fourni par Lucas, effets et prix ajustés pour les 0.6.0 et 0.6.1. |
 
-Aucune image générée par un modèle d'images, aucun asset téléchargé hors le tracé des côtes.
+| Matières de TheHeist : noyer, cuir, velours, étoffe, fil du tapis | Tirées de photos de [Poly Haven](https://polyhaven.com), [CC0](https://polyhaven.com/license) : [Black Walnut Veneer 01](https://polyhaven.com/a/black_walnut_veneer_01) et [02](https://polyhaven.com/a/black_walnut_veneer_02) (Jenelle van Heerden), [Leather White](https://polyhaven.com/a/leather_white) (Rob Tuytel), [Denim Fabric 04](https://polyhaven.com/a/denim_fabric_04), [Velour Velvet](https://polyhaven.com/a/velour_velvet) (colormass, Rico Cilliers), [Dirty Carpet](https://polyhaven.com/a/dirty_carpet) (Rohit Seervi). Le jeu n'en garde que le relief, la rugosité et les variations de clarté. |
+
+Aucune image générée par un modèle d'images ; hors ces photos et le tracé des côtes, aucun asset téléchargé.
 
 ## Logiciels et polices
 

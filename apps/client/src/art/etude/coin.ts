@@ -42,13 +42,14 @@ export const VUES: Record<string, { de: [number, number, number]; vers: [number,
   coffret: { de: [3.36, 3.80, 1.16], vers: [3.86, 4.44, 0.86], fov: 40 },
   mur: { de: [5.1, 5.3, 1.35], vers: [6.6, 6.7, 0.70], fov: 50 },
   perso: { de: [2.0, 3.55, 1.45], vers: [3.15, 2.75, 1.12], fov: 46 },
+  rasant: { de: [4.6, 5.2, 1.5], vers: [6.2, 6.8, 0.75], fov: 62 },
   sol: { de: [2.9, 2.1, 0.75], vers: [2.1, 4.6, 0.05], fov: 50 },
 };
 export const JOUEUR = { x: 3.15, y: 2.75, dir: 0.98, couleur: 0x4f8fd6 };
 
 /** La même caméra pour toutes les photos : derrière l'épaule, à la distance du jeu. */
 export const VUE = { de: [1.45, 1.35, 1.95], vers: [4.6, 4.9, 0.75], fov: 60 } as const;
-export type Etat = "allumee" | "eteinte" | "torche";
+export type Etat = "allumee" | "eteinte" | "torche" | "rasante";
 export const ETATS: Etat[] = ["allumee", "eteinte", "torche"];
 
 /** La torche du personnage, comme celle d'un vigile du jeu (portée 14 m, demi-angle 14°). */
@@ -56,7 +57,9 @@ export function torche(yaw = JOUEUR.dir, pitch = -0.13): Torch {
   const { x, y } = JOUEUR;
   return { slot: 0, x: x + Math.cos(yaw) * 0.45 + Math.sin(yaw) * 0.22, y: y + Math.sin(yaw) * 0.45 - Math.cos(yaw) * 0.22, z: 1.25, yaw, pitch, range: 14, cos: Math.cos((14 * Math.PI) / 180), power: 1.1 };
 }
-export const lumiere = (e: Etat, balaie = 0): LightState => ({ lamps: new Uint8Array(LAMPES.length).fill(e === "allumee" ? 1 : 0), torches: e === "torche" ? [torche(JOUEUR.dir + balaie)] : [], flashes: [] });
+/** Une torche qui longe le mur et le tapis : c'est là qu'un relief se voit, ou manque. */
+const RASANTE: Torch = { slot: 0, x: 4.5, y: 6.1, z: 1.25, yaw: 0.36, pitch: -0.2, range: 14, cos: Math.cos((30 * Math.PI) / 180), power: 1.1 };
+export const lumiere = (e: Etat, balaie = 0): LightState => ({ lamps: new Uint8Array(LAMPES.length).fill(e === "allumee" ? 1 : 0), torches: e === "torche" ? [torche(JOUEUR.dir + balaie)] : e === "rasante" ? [RASANTE] : [], flashes: [] });
 
 // --- Le lieu d'aujourd'hui : boîtes nues et motif dessiné par place.ts ------------------------------------------------
 

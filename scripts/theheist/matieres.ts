@@ -2,9 +2,11 @@
 /*
  * Les matières travaillées du casino, à côté de celles d'avant : mêmes places, même lumière, dans le vrai jeu.
  *   tsx scripts/theheist/matieres.ts --out=<dossier> [--q=haute,basse] [--vues=scene,bar] [--etats=lampes,coupe] [--grande]
+ *   tsx scripts/theheist/matieres.ts --marche=<fichier.gif>     le même trajet à la torche, avant puis après
  * Chaque ligne donne appels de dessin et triangles. x est, y nord, z haut.
  */
 import { mkdirSync } from "node:fs";
+import { gif } from "../lib/gif.ts";
 import { blind } from "../lib/tape.mjs";
 import { studio } from "./plateau.ts";
 
@@ -21,21 +23,61 @@ const VUES: Record<string, { moi: [number, number, number, number, number]; gens
 const out = arg("out", "e2e-out/matieres");
 mkdirSync(out, { recursive: true });
 const st = await studio();
+/** Passe à l'autre jeu de matières, et prend la sonde quand les feuilles sont là. */
+async function matter(s: Awaited<ReturnType<typeof st.open>>, mode: string): Promise<void> {
+  await s.page.evaluate((m) => (m === "avant" ? localStorage.setItem("tripot.theheist.matieres", "avant") : localStorage.removeItem("tripot.theheist.matieres"), (window as any).__heist.stage().applyMatter()), mode);
+  await s.run(200, 50);
+  if (mode === "avant") return void (await s.page.waitForTimeout(1200));
+  // Les feuilles se décodent en temps réel, dans un ouvrier ; puis la sonde a besoin de vraies images.
+  await s.page.waitForFunction(() => (window as any).__heist.stage().surface?.sheets.ready, null, { timeout: 60_000, polling: 200 });
+  await s.page.waitForTimeout(1500);
+  await s.run(100, 50);
+  await blind(s.page, false);
+  await s.page.evaluate(() => { const g = (window as any).__heist; g.stage().probeAt = 0; g.stage().probe(g.scene()); });
+  await blind(s.page, true);
+}
+const film = arg("marche");
+if (film) {
+  const s = await st.open({ map: "casino", names: ["Ana"], play: true, calm: true, quality: arg("q", "haute") as "haute", width: 800, height: 450, learned: ["objet", "vitrine", "issue", "leurre", "tourne", "tir", "scanner", "fumee"] });
+  const frames: Buffer[] = [];
+  const [x0, y0, cap] = arg("de", "31.2,25.9,3.14").split(",").map(Number) as [number, number, number];
+  for (const mode of ["avant", "nouvelles"]) {
+    await matter(s, mode);
+    await s.page.evaluate(([x, y, cap, mode]) => {
+      const w = (window as any).__world;
+      const B = (window as any).__B;
+      const h = (window as any).__heist;
+      w.cut = true;
+      Object.assign(w.actors[0].body, { x, y, z: 0, vx: 0, vy: 0, vz: 0, yaw: cap, face: cap, k: -1, lamp: 1, st: 0, t: 0 });
+      Object.assign(h.look, { yaw: cap, pitch: -0.12 });
+      const t0 = w.tick;
+      h.hold(true);
+      h.auto(() => {
+        const t = (w.tick - t0) / 60;
+        // Il longe le mur, et sa torche balaie du lambris au tapis.
+        const yaw = (cap as number) + Math.sin(t * 1.3) * 0.45;
+        Object.assign(h.look, { yaw, pitch: -0.16 + Math.sin(t * 0.9) * 0.12 });
+        return { b: B.Key.Move | B.Key.Walk, dir: Math.round(((cap as number) / 6.283185) * 256) & 255, yaw: B.toTurn(yaw), pitch: B.toTurn(h.look.pitch) };
+      });
+      const e = document.getElementById("mode") ?? document.body.appendChild(Object.assign(document.createElement("div"), { id: "mode" }));
+      e.textContent = mode === "avant" ? "Matières d'avant" : "Nouvelles matières";
+      const css = new CSSStyleSheet();
+      css.replaceSync("#mode { position: fixed; left: 0; top: 0; z-index: 99; padding: 7px 14px; font: 600 17px system-ui, sans-serif; color: #fff; background: #17120fdd; border-radius: 0 0 10px 0 } .heist-hud, .heist-keys, .heist-top { opacity: 0 }");
+      document.adoptedStyleSheets = [...document.adoptedStyleSheets, css];
+    }, [x0, y0, cap, mode] as const);
+    await s.run(300, 50);
+    for (let i = 0; i < Number(arg("images", "42")); i++) await s.run(100, 50), frames.push(await s.page.screenshot({ type: "jpeg", quality: 92 }));
+    console.log(mode, frames.length, "images");
+  }
+  await gif(st.browser, frames, film, 800);
+  await st.close();
+  process.exit(0);
+}
 try {
   for (const q of arg("q", "haute").split(",")) {
     const s = await st.open({ map: "casino", names: process.argv.includes("--grande") ? ["Ana", "Bo", "Cléo", "Dan"] : ["Ana", "Bo", "Cléo"], play: true, calm: true, quality: q as "haute", learned: ["objet", "vitrine", "issue", "leurre", "tourne", "tir", "scanner", "fumee"] });
     for (const mode of ["avant", "nouvelles"]) {
-      await s.page.evaluate((m) => (m === "avant" ? localStorage.setItem("tripot.theheist.matieres", "avant") : localStorage.removeItem("tripot.theheist.matieres"), (window as any).__heist.stage().applyMatter()), mode);
-      await s.run(200, 50);
-      if (mode === "nouvelles") {
-        // Les feuilles se décodent en temps réel, dans un ouvrier ; puis la sonde a besoin de vraies images.
-        await s.page.waitForFunction(() => (window as any).__heist.stage().surface?.sheets.ready, null, { timeout: 60_000, polling: 200 });
-        await s.page.waitForTimeout(1500);
-        await s.run(100, 50);
-        await blind(s.page, false);
-        await s.page.evaluate(() => { const g = (window as any).__heist; g.stage().probe(g.scene()); });
-        await blind(s.page, true);
-      } else await s.page.waitForTimeout(1200);
+      await matter(s, mode);
       for (const nom of arg("vues", Object.keys(VUES).join(",")).split(",")) for (const etat of arg("etats", "lampes").split(",")) {
         const v = VUES[nom]!;
         await s.page.evaluate(([v, coupe]) => {

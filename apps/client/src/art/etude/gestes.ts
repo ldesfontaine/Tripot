@@ -70,7 +70,7 @@ export async function gestes(el: HTMLElement, geste: Geste): Promise<void> {
       figs.show("corps", slot, M, blanc);
       figs.show("fusil", slot, M, blanc);
     };
-    const rang = apres ? -3.4 : 0;
+    const rang = apres ? -5.8 : 0;
     if (geste === "virage") {
       for (let i = 0; i < 30; i++) a.upper("long_tenu"), a.update(DT, 0), apres && g.applique(a, DT, trajet[0]!);
       trajet.forEach((t, i) => {
@@ -96,6 +96,6 @@ export async function gestes(el: HTMLElement, geste: Geste): Promise<void> {
   figs.end();
   const camera = new THREE.OrthographicCamera(-9.9, 9.9, (9.9 * H) / W, (-9.9 * H) / W, 0.1, 60);
   camera.position.set(0, 7, 16);
-  camera.lookAt(0, 0.55, 1.7);
+  camera.lookAt(0, 0.85, 2.9);
   renderer.render(scene, camera);
 }

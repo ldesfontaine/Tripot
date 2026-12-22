@@ -39,12 +39,13 @@ void main() {
   vec2 at = inside(vOn.xy);
   float gap = max(0.0, box2(at, vSize.xy));
   float h = mix(vSize.z, 0.10, vSize.w);
-  float touch = mix(0.50, 0.85, vSize.w) * exp(-gap / (0.05 + 0.22 * h)) * (1.0 - smoothstep(0.0, 0.85, gap));
+  float touch = mix(0.34, 0.58, vSize.w) * exp(-gap / (0.05 + 0.22 * h)) * (1.0 - smoothstep(0.0, 0.85, gap));
   vec4 e; vec4 d; lampsAt(vOn + vec3(0.0, 0.0, 0.5), e, d);
   float all = dot(e.rgb, vec3(0.3, 0.55, 0.15)) * uGains.x + dot(uSky, vec3(0.33)) * uGains.y * 0.8;
   float dark = castBy(vLampA, vPower.x, all) + castBy(vLampB, vPower.y, all);
   float rim = 1.0 - smoothstep(0.45, 0.88, max(abs(at.x) - vSize.x, abs(at.y) - vSize.y));
-  gl_FragColor = vec4(vec3((1.0 - touch) * (1.0 - min(0.82, dark * 0.82) * rim)), 1.0);
+  // Un plancher : on devine toujours le tapis dans l'ombre.
+  gl_FragColor = vec4(vec3(max(0.34, (1.0 - touch) * (1.0 - min(0.5, dark * 0.5) * rim))), 1.0);
 }`;
 
 /** Un point s'éclaire de ses deux plus fortes lampes : elles ne changent pas tant qu'il ne bouge pas. */

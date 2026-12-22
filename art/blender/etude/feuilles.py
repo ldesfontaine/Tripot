@@ -344,9 +344,9 @@ def papier():
     og = np.minimum(np.abs((U - 0.25 + 0.115 * np.sin(TAU * V) + 0.5) % 1 - 0.5), np.abs((U - 0.75 - 0.115 * np.sin(TAU * V) + 0.5) % 1 - 0.5))
     m = np.maximum(m, trace(np.abs(og - 0.012), 0.0035))
     fibre = bruit(90, 3, 31, (1, 0.35))
-    rel = relief(0.00016 * flou(m, 1.6) + 0.000012 * fibre, cote)
-    rug = 0.78 - 0.26 * m + 0.025 * fibre
-    return rel, rug, np.clip(0.24 + 0.48 * m + 0.035 * fibre + 0.03 * bruit(2, 3, 32), 0, 1), dict(cote=[cote, cote], bas=[0.86, 0.87, 0.88], haut=[1.22, 1.19, 1.12])
+    rel = relief(0.00030 * flou(m, 1.6) + 0.000012 * fibre, cote)
+    rug = 0.80 - 0.36 * m + 0.025 * fibre
+    return rel, rug, np.clip(0.24 + 0.48 * m + 0.035 * fibre + 0.03 * bruit(2, 3, 32), 0, 1), dict(cote=[cote, cote], bas=[0.93, 0.935, 0.94], haut=[1.12, 1.10, 1.07])
 
 
 def feutre():

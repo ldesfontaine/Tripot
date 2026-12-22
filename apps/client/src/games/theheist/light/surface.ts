@@ -47,14 +47,17 @@ vec3 surfaceHere(vec3 base) {
     l /= max(far, 1e-3);
     float c = coneOf(dot(-l, uTorchTo[i].xyz), uTorchTo[i].w, far, uTorchAt[i].w);
     if (c <= 0.0) continue;
-    float face = max(0.0, dot(n, l));
-    if (dot(flatN, l) > 0.0) c *= torchShade(i, vPlace, ng, far);
-    beams += uTorchGlow[i].rgb * c * smoothstep(0.0, 0.1, face) * (0.42 + 0.58 * face) * (0.75 + 0.5 * c);
+    float face = max(0.0, dot(flatN, l));
+    if (face > 0.0) c *= torchShade(i, vPlace, ng, far);
+    // Tenue près de l'œil, une torche efface les creux : on compte la pente du relief par rapport à la face, donc sans changer sa clarté moyenne.
+    float slope = clamp((0.10 + 0.90 * max(0.0, dot(n, l))) / (0.10 + 0.90 * face), 0.35, 1.9);
+    beams += uTorchGlow[i].rgb * c * smoothstep(0.0, 0.1, face) * (0.42 + 0.58 * face) * (0.75 + 0.5 * c) * slope * slope;
     shine += min(uTorchGlow[i].rgb, vec3(3.0)) * c * glint(n, v, l, min(1.0, m.a2 + 0.0015), m.f0);
     felt += c;
   }
   light = light * mix(0.38, 1.0, smoothstep(${LIT.toFixed(3)} * 0.45, ${LIT.toFixed(3)} * 1.25, felt)) + beams;
-  float most = 0.78 / max(0.08, dot(base, LUMA));
+  // Plafond un peu plus bas que celui des matières d'avant : au-dessus, la courbe de tons mangerait motif et relief.
+  float most = 0.60 / max(0.08, dot(base, LUMA));
   float top = max(light.r, max(light.g, light.b));
   light *= most * (1.0 - exp(-top / most)) / max(top, 1e-4);
   float up = 0.5 + 0.5 * n.z;
