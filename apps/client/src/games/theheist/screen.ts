@@ -508,6 +508,7 @@ export class TheHeistScreen implements GameScreen {
       else if (target.loot >= 0) text = s.phase === Phase.Brief ? `La ${lootName(target.loot)} s'ouvre à l'entrée des vigiles` : `[use] garder : vider la ${lootName(target.loot)}`;
       else if (target.thing && !s.casse && target.thing.k === me.k) text = "";
       else if (target.thing) text = s.casse ? `[use] prendre ${PROPS[target.thing.k]!.the} : +${worth(target.thing.k)}` : `[use] devenir ${PROPS[target.thing.k]!.the}`;
+      else if (me.team === Team.Thief && me.k < 0 && s.map.loots.some((l, i) => !s.loots[i] && Math.hypot(l.x - me.x, l.y - me.y) < 1.4 && Math.abs(l.z - me.z) < 1)) text = "Déjà vidée";
       else if (this.net!.prey) text = "[use] attraper";
     }
     if (this.prompt.dataset.key !== text + this.keys.device) {
@@ -584,7 +585,7 @@ export class TheHeistScreen implements GameScreen {
       if (p.y < 176 && (p.x < 270 || p.x > this.host.clientWidth - 230)) p.y = 176;
       // Les équipiers hors champ ne chargent pas les bords de l'écran.
       el.hidden = x.cls === "mate" && p.off;
-      const text = x.cls === "mate" || x.cls === "noise" || x.cls === "scan" || x.cls.includes("plain") ? x.text : `${x.text} ${Math.round(Math.hypot(x.x - me.x, x.y - me.y))} m`;
+      const text = x.cls === "mate" || x.cls === "noise" || x.cls === "scan" || x.cls.includes("plain") ? x.text : `${x.text} ${Math.round(Math.hypot(x.x - me.x, x.y - me.y))} m${x.z - me.z > 3.2 ? ", à l'étage" : x.z - me.z < -1.6 ? ", en bas" : ""}`;
       const cls = `heist-mark ${x.cls}`;
       if (el.className !== cls) el.className = cls;
       const tint = x.color === undefined ? "" : `#${x.color.toString(16).padStart(6, "0")}`;

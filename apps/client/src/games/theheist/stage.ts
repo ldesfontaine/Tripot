@@ -78,6 +78,7 @@ export class Stage {
   private dist = 3.4;
   private lift = 1.5;
   private side = 0.5;
+  private crowd = 0;
   private readonly eye = new THREE.Vector3();
   private shake = 0;
   private time = 0;
@@ -367,7 +368,7 @@ export class Stage {
 
     const colors = this.colors();
     for (const a of s.actors) this.people?.tint(a.slot, colors[a.slot] ?? 0xffffff);
-    this.people?.draw(s.actors, sec, over, this.dist < 0.95 && !this.above ? me.slot : -1, look, near);
+    this.people?.draw(s.actors, sec, over, this.dist < 0.6 && !this.above ? me.slot : -1, look, near);
     s.loots.forEach((full, i) => {
       const l = this.loots[i];
       if (l) (l.full.visible = full), (l.empty.visible = !full);
@@ -461,6 +462,8 @@ export class Stage {
     } else {
       const disguised = me.k >= 0;
       const h = disguised ? PROPS[me.k]!.h : me.duck || me.st === St.Slide ? 0.95 : TALL;
+      // Dos au mur, la caméra monte au lieu de coller à la nuque.
+      this.crowd += (Math.max(0, Math.min(1, 1.7 - this.dist)) * 0.75 - this.crowd) * Math.min(1, sec * 6);
       const wantLift = disguised ? Math.min(1.75, h + 0.35) : me.duck || me.st === St.Slide ? 1.05 : 1.62;
       const wantDist = disguised ? 2.5 + propRadius(me.k) * 1.6 : me.team === Team.Guard ? 2.7 : 3.1;
       this.lift += (wantLift - this.lift) * Math.min(1, sec * 10);
@@ -474,7 +477,7 @@ export class Stage {
       // Épaule d'abord, puis recul : la caméra ne traverse ni mur ni plafond.
       const ax = me.x;
       const ay = me.y;
-      const az = me.z + this.lift;
+      const az = me.z + Math.min(this.lift + this.crowd, Math.max(this.lift, space.ray(ax, ay, me.z + 1, ax, ay, me.z + 4, false) + 1 - 0.3));
       const side = Math.min(this.side + Math.max(0, 1.5 - this.dist) * 0.4, Math.max(0, space.ray(ax, ay, az, ax + sy * 1, ay - cy * 1, az, false) - 0.22));
       const bx = ax + sy * side;
       const by = ay - cy * side;

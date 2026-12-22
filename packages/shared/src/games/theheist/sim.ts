@@ -513,6 +513,7 @@ export function unmask(w: World, o: Actor, by: Actor): void {
   o.hunted = 6 * TICK_RATE;
   by.tally.unmasked++;
   by.points += 1;
+  w.dirty = true;
   emit(w, "unmask", o.slot, by.slot, o.body);
 }
 
@@ -526,6 +527,7 @@ function wrong(w: World, a: Actor, thing: number): void {
   a.points = Math.max(0, a.points - 1);
   if (t.fake) t.k = -1;
   if (w.settings.mode === "chasse") w.phaseEnd = Math.min(w.phaseEnd + WRONG_GIFT, w.tick + w.settings.roundSec * TICK_RATE);
+  w.dirty = true;
   emit(w, "wrong", a.slot, t.fake ? 1 : 0, t);
 }
 
