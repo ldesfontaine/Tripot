@@ -287,6 +287,7 @@ function dress(bag: Bag, s: Solid, amb: Ambiance, lamp?: number): void {
       const z = s.z0 + 0.06 + ((h - 0.06) * k) / n;
       bag.box(x0, y0, x1, y1, z - 0.05, z, plain(skin.color), { under: true });
       if (k === n) break;
+      if (s.look === "rayon") continue; // garni par le décor
       const len = (wide ? s.hw : s.hd) * 2;
       for (const side of [-1, 1]) for (let u = 0.14, j = k * 3 + side; u < len - 0.4; u += 0.34 + ((j * 5) % 3) * 0.08, j++) {
         const w2 = 0.2 + ((j * 7 + 14) % 3) * 0.05;

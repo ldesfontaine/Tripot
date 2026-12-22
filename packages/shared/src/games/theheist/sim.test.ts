@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { Key, St, Team, newBody, stepBody, toTurn, type Env, type Input } from "./body.js";
 import { CLASSES, Cls, DISGUISE_TICKS } from "./classes.js";
 import { LIT } from "./light.js";
-import { DECOR, MAP_IDS, before, dress, loadMap } from "./maps.js";
+import { DECOR, MAP_IDS, ROOMS, before, dress, loadMap, roomKinds } from "./maps.js";
 import { PROPS, propIndex } from "./props.js";
 import { Rng } from "./rng.js";
 import { How, Phase, Prize, Train, canSee, createWorld, guardsOf, leave, playInput, record, startRound, stepWorld, titlesOf, type HeistSettings, type World } from "./sim.js";
@@ -503,5 +503,24 @@ describe("un joueur s'en va", () => {
           expect(w.actors[out]).toMatchObject({ away: true, gone: true });
         }
       }
+  });
+});
+
+describe("les objets ont leur place", () => {
+  it("chaque pièce n'a que les siens, et assez pour s'y fondre", () => {
+    for (const id of MAP_IDS)
+      for (const small of [true, false])
+        for (const seed of [1, 2, 3]) {
+          const things = dress(id, small, new Rng(seed));
+          expect(things.length, id).toBeGreaterThan(DECOR * 0.8);
+          for (const t of things) expect(roomKinds(id, t.x, t.y, t.z), `${PROPS[t.k]!.id} en ${t.x.toFixed(1)}, ${t.y.toFixed(1)}`).toContain(t.k);
+        }
+  });
+  it("les listes ne citent que des objets de leur lieu, et n'en oublient aucun", () => {
+    for (const id of MAP_IDS) {
+      const listed = new Set(ROOMS[id].flatMap(([, ...names]) => names));
+      for (const n of listed) expect(PROPS.some((p) => p.id === n && (!p.maps.length || p.maps.includes(id))), `${n}, ${id}`).toBe(true);
+      for (const p of PROPS) if (p.maps.includes(id)) expect(listed, `${p.id}, ${id}`).toContain(p.id);
+    }
   });
 });
