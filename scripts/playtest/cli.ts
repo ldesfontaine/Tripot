@@ -26,6 +26,7 @@ import {
   JourDePaie,
   MonoFlop,
   PROTOCOL_VERSION,
+  sameMatch,
   type ActionInput,
   type GameId,
   type JEvent,
@@ -147,11 +148,11 @@ class PlaytestPlayer {
         this.nextId = Math.max(this.nextId, m.lastAck + 1);
         break;
       case "room":
-        this.room = m.room;
-        if (!m.room || m.room.phase !== "playing") {
+        if (!sameMatch(this.room, m.room)) {
           this.view = null;
           this.jview = null;
         }
+        this.room = m.room;
         for (const c of m.room?.chat ?? []) {
           if (c.at > this.chatSeen) {
             this.chatSeen = c.at;

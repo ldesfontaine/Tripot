@@ -474,7 +474,12 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, l
       clearInterval(saver);
       persist();
       for (const c of conns) c.ws.terminate();
-      return new Promise((r) => http.close(() => r()));
+      return new Promise((r) => {
+        http.close(() => r());
+        // close() attend les connexions ouvertes, y compris celles que les navigateurs ouvrent d'avance
+        // sans rien y envoyer : l'arrêt n'en finirait pas.
+        http.closeAllConnections();
+      });
     },
   };
 }

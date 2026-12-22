@@ -21,6 +21,7 @@
     "playtest:stick": "tsx scripts/playtest/stick.ts",
     "balance": "tsx scripts/balance-monoflop.ts",
     "balance:jdp": "tsx scripts/balance-jour-de-paie.ts",
+    "e2e:relance": "tsx scripts/e2e-relance.ts",
     "e2e:jdp": "node scripts/e2e-jour-de-paie.mjs",
     "art": "tsx scripts/art/render.ts",
     "soak": "tsx scripts/soak/run.ts",

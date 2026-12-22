@@ -124,6 +124,8 @@ export interface RoomView {
   game: GameId;
   settings: AnySettings;
   phase: "lobby" | "playing";
+  /** Numéro de la partie, qui change à chaque lancement : voir sameMatch. */
+  match: number;
   paused: boolean;
   /** Joueurs absents attendus par la partie → heure serveur du tour automatique. */
   afk: Record<string, number>;
@@ -131,6 +133,14 @@ export interface RoomView {
   /** Révision monotone : le client ignore un état plus ancien que celui affiché. */
   rev: number;
 }
+
+/**
+ * Même partie qu'avant ? Sinon, tout ce qu'on savait de la précédente est périmé : vue, écran, coups
+ * en préparation. On peut passer d'une partie à la suivante sans avoir vu la salle entre les deux,
+ * par exemple un observateur dont la connexion tombe à ce moment-là.
+ */
+export const sameMatch = (a: RoomView | null, b: RoomView | null): boolean =>
+  a?.phase === "playing" && b?.phase === "playing" && a.code === b.code && a.match === b.match;
 
 export type ServerMessage =
   | { t: "welcome"; playerId: string; name: string; resume: string; lastAck: number; serverTime: number; admin: boolean }

@@ -1,4 +1,5 @@
 import { mkdtempSync, rmSync } from "node:fs";
+import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PROTOCOL_VERSION, type MView, type ServerMessage } from "@tripot/shared";
@@ -231,6 +232,19 @@ describe("serveur WebSocket", () => {
     expect(wb2.playerId).toBe(wb.playerId);
     a2.ws.close();
     b2.ws.close();
+  });
+
+  it("s'arrête tout de suite, même si un navigateur garde une connexion ouverte sans rien y envoyer", async () => {
+    const d = mkdtempSync(join(tmpdir(), "tripot-"));
+    const srv = createTripotServer(loadConfig({ TRIPOT_PORT: "0", TRIPOT_DATA_DIR: d, TRIPOT_STATIC_DIR: "none" }, d), new InviteStore(d));
+    const idle = connect((await srv.listen()).port, "127.0.0.1");
+    await new Promise((r) => idle.once("connect", r));
+    idle.on("error", () => {});
+    await new Promise((r) => setTimeout(r, 50));
+    const stopped = srv.close().then(() => "arrêté");
+    expect(await Promise.race([stopped, new Promise((r) => setTimeout(() => r("bloqué"), 1000))])).toBe("arrêté");
+    idle.destroy();
+    rmSync(d, { recursive: true, force: true });
   });
 
   it("refuse l'ancien lien après régénération, mais laisse revenir un invité déjà admis", async () => {

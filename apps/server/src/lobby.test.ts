@@ -1,6 +1,6 @@
 import type { Action, ActionInput } from "@tripot/shared";
 import { describe, expect, it, vi } from "vitest";
-import type { MState } from "@tripot/shared";
+import { sameMatch, type MState } from "@tripot/shared";
 import { Lobby, salonInviteId, type Session } from "./lobby.js";
 
 function setup(now = () => 0) {
@@ -528,6 +528,38 @@ describe("Lobby : chat et observateurs", () => {
     lobby.admin("delete", code);
     expect(mj.roomCode).toBeNull();
     expect(lobby.apply(mj, { t: "room.create", id: 5, game: "monoflop" })).toBeNull();
+  });
+});
+
+describe("Lobby : numéro de partie", () => {
+  it("change à chaque lancement, même pour le même jeu, et survit à un redémarrage", () => {
+    const { lobby, mk, act } = setup();
+    const [a, b] = [mk("Ana"), mk("Bob")];
+    act(a, { t: "room.create", game: "monoflop" });
+    act(b, { t: "room.join", code: a.roomCode! });
+    const view = (l = lobby) => l.view(l.rooms.get(a.roomCode!)!);
+    const launch = () => {
+      act(b, { t: "room.ready", ready: true });
+      expect(act(a, { t: "room.start" })).toBeNull();
+      return view();
+    };
+    const first = launch();
+    act(a, { t: "room.pause", paused: true });
+    expect(sameMatch(first, view())).toBe(true);
+    act(a, { t: "room.end" });
+    expect(sameMatch(first, view())).toBe(false);
+    // Celui qui n'a pas vu la salle entre les deux doit quand même savoir que tout a changé.
+    const second = launch();
+    expect(sameMatch(first, second)).toBe(false);
+
+    const saved = JSON.parse(JSON.stringify(lobby.snapshot()));
+    const back = setup().lobby;
+    back.restore(structuredClone(saved));
+    expect(sameMatch(second, view(back))).toBe(true);
+    for (const r of saved.rooms) delete r.match;
+    const old = setup().lobby;
+    old.restore(saved);
+    expect(view(old).match).toBe(0);
   });
 });
 

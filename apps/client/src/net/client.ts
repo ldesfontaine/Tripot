@@ -3,6 +3,7 @@ import {
   NO_LAG,
   PING_INTERVAL_MS,
   PROTOCOL_VERSION,
+  sameMatch,
   type ActionInput,
   type AdminView,
   type ErrorCode,
@@ -271,7 +272,7 @@ export class GameClient {
       }
       case "room":
         if (msg.room && this.state.room && msg.room.code === this.state.room.code && msg.room.rev < this.state.room.rev) return;
-        this.emit({ room: msg.room, ...(msg.room?.phase === "playing" ? {} : { game: null }) });
+        this.emit({ room: msg.room, ...(sameMatch(this.state.room, msg.room) ? {} : { game: null }) });
         break;
       case "game": {
         const cur = this.state.game;

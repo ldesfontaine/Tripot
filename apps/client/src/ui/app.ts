@@ -154,7 +154,7 @@ export class App implements Shell {
     if (s.fatal === "replaced") return "replaced";
     if (s.fatal === "bad_version") return "version";
     if (!s.room) return "home";
-    return s.room.phase === "lobby" ? "room" : `game:${s.room.code}:${s.room.game}`;
+    return s.room.phase === "lobby" ? "room" : `game:${s.room.code}:${s.room.game}:${s.room.match}`;
   }
 
   private render(): void {

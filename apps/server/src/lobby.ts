@@ -60,6 +60,8 @@ export interface Room {
   game: GameId;
   settings: AnySettings;
   phase: "lobby" | "playing";
+  /** Numéro de la partie, augmenté à chaque lancement. */
+  match: number;
   hostId: string;
   players: string[];
   ready: Set<string>;
@@ -389,6 +391,7 @@ export class Lobby {
         const refusal = def.canStart?.(room.settings as never, room.players.length);
         if (refusal) return r("not_ready", refusal);
         room.phase = "playing";
+        room.match++;
         room.state = null;
         room.paused = false;
         room.departed.clear();
@@ -457,6 +460,7 @@ export class Lobby {
       game,
       settings: defaultSettings(game),
       phase: "lobby",
+      match: 0,
       hostId: s.id,
       players: [],
       ready: new Set(),
@@ -687,6 +691,7 @@ export class Lobby {
       game: room.game,
       settings: room.settings,
       phase: room.phase,
+      match: room.match,
       paused: room.paused,
       afk: this.afkDeadlines(room),
       rev: room.rev,
@@ -724,6 +729,7 @@ export class Lobby {
         game: r.game,
         settings: r.settings,
         phase: r.phase,
+        match: r.match,
         hostId: r.hostId,
         players: r.players,
         ready: [...r.ready],
@@ -787,6 +793,7 @@ export class Lobby {
       ...x,
       settings: settings.ok ? settings.value : defaultSettings(x.game),
       state,
+      match: x.match ?? 0,
       phase: x.state !== null && state === null ? "lobby" : x.phase,
       // Absent des sauvegardes d'avant la 0.6.1 : ces observateurs-là sortent du salon (voir restore).
       spectators: new Set(x.spectators ?? []),
@@ -814,10 +821,12 @@ export class Lobby {
 export interface LobbySnapshot {
   v: 1;
   sessions: (Omit<Session, "recentAcks" | "connected" | "disconnectedAt" | "chatBucket"> & { recentAcks: [number, Rejection][] })[];
-  rooms: (Omit<Room, "ready" | "colors" | "awaitSince" | "asleep" | "lastAuto" | "departed" | "spectators"> & {
+  rooms: (Omit<Room, "ready" | "colors" | "awaitSince" | "asleep" | "lastAuto" | "departed" | "spectators" | "match"> & {
     ready: string[];
     colors: [string, number][];
     departed: string[];
     spectators?: string[];
+    /** Absent des sauvegardes d'avant la 0.6.2. */
+    match?: number;
   })[];
 }
