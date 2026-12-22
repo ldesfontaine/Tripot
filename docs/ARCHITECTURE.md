@@ -139,16 +139,20 @@ ignore un état plus ancien que celui affiché. Pas de delta côté plateau : pl
 propre (la Brousse rapporte tôt, les Baies une fois bâties), quatre tribus, quatre taxes,
 Gendarmerie, Camp Est, Place des Cocotiers. Prix, loyers et coûts sont calculés par formule.
 
-**Règles propres** : on achète un terrain nu ou déjà bâti ; on construit en s'arrêtant chez soi, ou
-partout avec une région complète, un seul niveau par terrain et par tour ; le bâtiment se transforme
-(case, maison, villa, hôtel) ; un double
+**Construction, règles classiques** (`buildRefusal`, `sellRefusal`) : on achète nu ; il faut toute la région, sans
+gage ; on bâtit pendant son tour, un niveau d'écart au plus, et on revend dans l'ordre inverse. Région complète :
+loyer doublé sur un terrain nu. Une région bâtie ne se gage ni ne s'échange. L'écran dit en une phrase ce qui
+manque, avec un bouton pour demander le terrain à son propriétaire. Une partie sauvegardée sous l'ancienne règle
+reprend sous celle-ci (`upgradeState`) : ce qui est bâti reste et se revend.
+
+**Règles propres** : le bâtiment se transforme (case, maison, villa, hôtel) ; un double
 rapporte une bonne pêche au lieu de rejouer ; la coutume est une part de l'argent du visiteur ; la
 gendarmerie contrôle au dé ; la caution du Camp Est baisse chaque nuit ; les Cocotiers donnent la
 cagnotte (taxes et amendes, rien d'autre) puis un bus vers un de ses biens. Mise en gage à 60 % du
 prix, rachat à 75 %. Enchères : 20 s, 8 s de plus par offre, départ à 10 % et paliers de 5 % du prix.
-Fin à 30 tours par défaut, au patrimoine ; à la limite de temps, la dette ou l'enchère en cours se règle
+Fin à 40 tours par défaut, au patrimoine ; à la limite de temps, la dette ou l'enchère en cours se règle
 d'abord. Le créancier d'un failli est remboursé, sans plus ; ses autres biens redeviennent libres.
-Équilibrage : `pnpm balance`, chiffres dans `playtests/2026-12-22-monoflop-equilibrage-v0.6.1.md`.
+Équilibrage : `pnpm balance`, chiffres dans `playtests/2026-12-22-monoflop-regles-classiques.md`.
 
 **Offres d'échange** : après chaque coup, une offre dont un bien a changé de mains ou d'état est retirée,
 avec une ligne au journal ; l'acceptation revérifie tout. **Dettes** : `coverPlan` choisit le moins cher
@@ -182,9 +186,11 @@ instances pour le décor. Dés : lancer physique simulé, puis rotation fixe qui
 disent exactement ce que fait le moteur. Ce qui se jouait « en vrai » passe par des votes, des dés ou
 un pierre-feuille-ciseaux à choix secrets. Pas de faillite : la banque prête d'office par 100.
 
+Noms des cases et des cartes, avec leurs sources : [`JOUR-DE-PAIE.md`](JOUR-DE-PAIE.md).
+
 **Règles notables** : on vend en s'arrêtant sur une case de vente, ou une seule affaire en passant
-devant ; petites annonces utiles même sans rien à vendre (une affaire à 10 % de moins) ; pari
-facultatif, mise au choix, égalité remboursée ; cadeau empoisonné à vrai choix ; 1000 d'emprunt
+devant ; « Vendez ! » utile même sans rien à vendre (une acquisition à 10 % de moins) ; partie de dé
+facultative, mise au choix, égalité remboursée ; cadeau empoisonné à vrai choix ; 1000 d'emprunt
 volontaire au plus, prêt à taux zéro remboursable ; score estimé visible à tout moment, où une affaire
 gardée vaut la moitié du plus bas de ses deux prix ; quand un joueur a fini, les autres ont trois tours,
 puis chacun touche sa dernière paie ; un joueur qui a fini ne tire plus rien ; le plus endetté ouvre le

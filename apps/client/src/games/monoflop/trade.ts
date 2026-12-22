@@ -1,25 +1,46 @@
-import { MonoFlop, TILES, tradeRefusal, type MPlayer, type MView, type Offer, type Trade } from "@tripot/shared";
-import { h } from "../../ui/dom.js";
+import { MonoFlop, REGIONS, TILES, regionBuilt, regionTiles, tradeRefusal, type MPlayer, type MView, type Offer, type Trade } from "@tripot/shared";
+import { dot, h } from "../../ui/dom.js";
 
-/* Échanges : fenêtre de composition et offres reçues, toujours lues du côté du joueur. */
+/*
+ * Échanges : fenêtre de composition et offres reçues, toujours lues du côté du joueur. C'est par eux qu'on
+ * réunit une région : la fenêtre montre ce qui la complète, pour l'un comme pour l'autre.
+ */
 
 const { money, offerText } = MonoFlop;
 
-function side(v: MView, p: MPlayer, label: string): { el: HTMLElement; read: () => Offer } {
+/** Ce terrain est-il le dernier qui manque à ce joueur pour réunir sa région ? */
+const completes = (v: MView, i: number, pid: string): boolean => {
+  const { region } = TILES[i]!;
+  return region !== undefined && v.tiles[i]!.owner !== pid && regionTiles(region).every((r) => r === i || v.tiles[r]!.owner === pid);
+};
+
+function side(v: MView, p: MPlayer, to: MPlayer, label: string, me: MPlayer, wanted: number | undefined, changed: () => void): { el: HTMLElement; read: () => Offer } {
   const picked = new Set<number>();
-  const number = (max: number, step: number) => h("input", { attrs: { type: "number", min: 0, max, step, value: 0, "aria-label": label } });
+  const number = (max: number, step: number) => h("input", { attrs: { type: "number", min: 0, max, step, value: 0, "aria-label": label }, on: { input: changed } });
   const cash = number(p.cash, 50);
   const exits = number(p.vouchers.exit, 1);
   const list = h("div", { class: "trade-tiles" });
-  v.tiles.forEach((o, i) => {
-    if (o.owner !== p.id) return;
-    const b = h("button", { class: "chip-btn", attrs: { disabled: o.level > 0, title: o.level > 0 ? "Vends d'abord le bâtiment" : "" } }, `${TILES[i]!.name}${o.pledged ? " (en gage)" : ""}`);
-    b.addEventListener("click", () => {
+  const mine = v.tiles.flatMap((o, i) => (o.owner === p.id ? [i] : [])).sort((a, b) => (TILES[a]!.region ?? 99) - (TILES[b]!.region ?? 99) || a - b);
+  for (const i of mine) {
+    const built = regionBuilt(v, i);
+    const { region } = TILES[i]!;
+    const last = completes(v, i, to.id);
+    const b = h(
+      "button",
+      { class: `chip-btn${last ? " last" : ""}`, attrs: { disabled: built, title: built ? "Vends d'abord les bâtiments de la région" : `Prix ${money(TILES[i]!.price!)}` } },
+      region === undefined ? null : dot(REGIONS[region]!.color),
+      `${TILES[i]!.name}${v.tiles[i]!.pledged ? " (en gage)" : ""}`,
+      last ? h("span", { class: "chip-note" }, to === me ? "complète ta région" : "complète la sienne") : null,
+    );
+    const toggle = () => {
       if (!picked.delete(i)) picked.add(i);
       b.classList.toggle("on", picked.has(i));
-    });
+      changed();
+    };
+    b.addEventListener("click", toggle);
+    if (i === wanted && !built) toggle();
     list.append(b);
-  });
+  }
   const built = list.querySelector("button:disabled") !== null;
   if (!list.childElementCount) list.append(h("p", { class: "muted small" }, "Aucun bien."));
   const int = (i: HTMLInputElement, max: number) => Math.min(max, Math.max(0, Math.floor(Number(i.value) || 0)));
@@ -29,7 +50,7 @@ function side(v: MView, p: MPlayer, label: string): { el: HTMLElement; read: () 
       { class: "trade-side" },
       h("h3", {}, label),
       list,
-      built ? h("p", { class: "muted small" }, "Les terrains bâtis ne s'échangent qu'une fois leur bâtiment vendu.") : null,
+      built ? h("p", { class: "muted small" }, "Une région bâtie ne s'échange qu'une fois ses bâtiments vendus.") : null,
       h("label", { class: "field" }, h("span", { class: "field-label" }, `Argent (max ${money(p.cash)})`), cash),
       p.vouchers.exit ? h("label", { class: "field" }, h("span", { class: "field-label" }, "Bons de sortie"), exits) : null,
     ),
@@ -37,13 +58,28 @@ function side(v: MView, p: MPlayer, label: string): { el: HTMLElement; read: () 
   };
 }
 
-export function tradeForm(v: MView, me: MPlayer, other: MPlayer, send: (give: Offer, get: Offer) => void, close: () => void): HTMLElement[] {
-  const give = side(v, me, "Tu donnes");
-  const get = side(v, other, "Tu reçois");
+/** `wanted` : terrain de l'autre joueur, déjà coché à l'ouverture. */
+export function tradeForm(v: MView, me: MPlayer, other: MPlayer, wanted: number | undefined, send: (give: Offer, get: Offer) => void, close: () => void): HTMLElement[] {
+  const sum = h("p", { class: "muted small" });
+  const go = h("button", { class: "btn primary", on: { click: () => send(give.read(), get.read()) } }, "Proposer");
+  const worth = (o: Offer) => o.cash + o.tiles.reduce((a, i) => a + TILES[i]!.price!, 0);
+  let ready = false;
+  const update = () => {
+    if (!ready) return;
+    const [a, b] = [give.read(), get.read()];
+    const empty = (o: Offer) => !o.cash && !o.tiles.length && !o.exits;
+    sum.textContent = `Au prix du plateau, tu donnes ${money(worth(a))} et tu reçois ${money(worth(b))}.`;
+    go.disabled = empty(a) && empty(b);
+  };
+  const give = side(v, me, other, "Tu donnes", me, undefined, update);
+  const get = side(v, other, me, "Tu reçois", me, wanted, update);
+  ready = true;
+  update();
   return [
     h("h2", {}, `Échange avec ${other.name}`),
     h("div", { class: "trade-grid" }, give.el, get.el),
-    h("div", { class: "row end" }, h("button", { class: "btn ghost", on: { click: close } }, "Annuler"), h("button", { class: "btn primary", on: { click: () => send(give.read(), get.read()) } }, "Proposer")),
+    sum,
+    h("div", { class: "row end" }, h("button", { class: "btn ghost", on: { click: close } }, "Annuler"), go),
   ];
 }
 
