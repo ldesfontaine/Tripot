@@ -28,7 +28,8 @@ export function autopilot(): void {
           const n = nav.at(x, y, o.z);
           if (n >= 0 && Math.hypot(nav.nodes[n].x - o.x, nav.nodes[n].y - o.y) < 0.9) heavy[n] = 12;
         }
-      return (n) => heavy[n]!;
+      // Il ne rampe pas : les grilles sont pour les joueurs.
+      return (n) => heavy[n]! + (nav.nodes[n].low ? 1e4 : 0);
     };
     if (b.st === 2) return out(K.Use, b.face);
     if (b.st > 2) return idle;

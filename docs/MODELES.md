@@ -170,6 +170,30 @@ a.flinch();                                                 // touché : 0,2 s, 
 
 Une arme tenue garde le buste d'aplomb : elle vise à 6° près de `lookPitch` quoi que fassent les jambes.
 
+### Franchissements
+
+`games/common/models/passages.ts` montre un personnage qui franchit, à partir de deux distances que calculent les règles :
+`rise`, le dessus de l'obstacle moins les pieds, et `ahead`, du corps au bord. L'image jouée dépend de la hauteur, pas de l'horloge : le
+même geste sert à toutes les hauteurs, et suit un déplacement plus lent ou corrigé par le réseau. Les paumes et la semelle sont ensuite
+posées exactement sur le bord (`Animator.touch`).
+
+| Clip | Durée | Appel | Repère utile |
+|---|---:|---|---|
+| `enjambe` | 0,45 s | `vault(a, rise, ahead, past)` | 0,45 à 1,15 m, main gauche ; `past` : 0 en montant, puis 0 à 1 du sommet à la réception |
+| `agrippe`, `hisse` | 0,50 s en tout | `climb(a, rise, ahead)` | 1,15 à 2,15 m ; les bras tendus atteignent 1,60 m |
+| `echelle` | 0,55 s, boucle | `ladder(a, z)` | barreaux tous les 30 cm, à 24 cm de l'axe du corps ; un cycle fait 1,20 m |
+| `rampe` | 0,5 s, boucle | `play` | 1,8 m/s, 0,94 m au plus haut |
+| `degage_grille` | 0,65 s | `play` | `loose` à 0,28 s, `down` à 0,52 s : la grille est posée à gauche |
+| `ouvre_porte` | 0,2 s | `upper` | main gauche, `push` à 0,06 s ; l'autre garde l'arme |
+| `epaule_porte` | 0,35 s | `upper` | épaule droite, `hit` à 0,18 s |
+| `lance_jeton` | 0,25 s | `upper` | main gauche, `release` à 0,14 s |
+| `tete_balaie` | 1,2 s | `add` | la tête part, le buste suit ; s'ajoute à tout le reste |
+
+`info.range` : les deux mains sont prises, l'arme ne se montre pas. `letGo(a)` rend mains et pieds en sortant d'un franchissement.
+Déplacements conseillés, u de 0 à 1 : `vaultPath(h, u)` et `climbPath(h, u)`. Écarts mesurés par `passages.test.ts` : main qui enjambe
+0,4 cm à 0,45 comme à 1,15 m ; mains et pied qui se hissent moins de 0,1 cm à 1,15 comme à 2,15 m ; échelle 0,1 cm aux mains, 1,2 cm aux pieds ;
+main qui rampe à 0,4 cm du sol, glisse 0,17 m/s.
+
 ### Cibles, sorties, lumières
 
 | Fichier | Nœuds | Origine et taille |

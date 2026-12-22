@@ -55,7 +55,7 @@ export class TheHeistScreen implements GameScreen {
   private readonly clock = h("strong");
   private readonly pips = h("div", { class: "heist-pips" });
   private readonly role = h("div", { class: "heist-role" });
-  private readonly body = h("div", { class: "heist-body" }, h("b", {}, h("i")), h("span"));
+  private readonly body = h("div", { class: "heist-body" }, h("small", {}, "Santé"), h("b", {}, h("i")), h("span"));
   private readonly hitmark = h("div", { class: "heist-hit" });
   private readonly crew = h("ul", { class: "heist-crew" });
   private readonly tip = h("p", { class: "heist-tip", attrs: { role: "status", hidden: true } });
@@ -274,7 +274,7 @@ export class TheHeistScreen implements GameScreen {
     const me = s.actors[this.watching(s)]!;
     if (s.round !== this.round) this.newRound(s, me);
     if (this.auto && !this.held) this.look.yaw += norm(me.face - this.look.yaw) * Math.min(1, dt / 220);
-    const target = this.slot >= 0 && s.phase <= Phase.Play ? net.target(this.input()) : { job: -1, thing: null };
+    const target = this.slot >= 0 && s.phase <= Phase.Play ? net.target(this.input()) : { job: -1, thing: null, aimed: false };
     const over = s.phase >= Phase.Score && this.view?.results[s.round] ? { won: this.view.results[s.round]!.won } : null;
     const still = paused || !!this.view?.ended;
     if (!stage.idle(still, now)) {
@@ -331,7 +331,9 @@ export class TheHeistScreen implements GameScreen {
       if (this.pushed.gate === n >> 1 && now - this.pushed.at < 1500) return;
       this.pushed = { gate: n >> 1, at: now };
       const g = s.map.gates[n >> 1]!;
-      return hear({ e: "gate", h: this.slot, n: (n >> 1) * 8 + (g.kind === "volet" ? Gate.Broken : Gate.Open) * 2 + (n & 1), x: g.x, y: g.y, z: g.z0, to: 0 }, 1, true);
+      const ev: GameEvent = { e: "gate", h: this.slot, n: (n >> 1) * 8 + (g.kind === "volet" || g.kind === "fenetre" ? Gate.Broken : Gate.Open) * 2 + (n & 1), x: g.x, y: g.y, z: g.z0, to: 0 };
+      this.stage!.play(ev, s, now, true);
+      return hear(ev, 1, true);
     }
     this.stage!.play({ e: e as GameEvent["e"], h: this.slot, n: e === "fire" ? me.cls : n, x: me.x, y: me.y, z: me.z, to: 0 }, s, now, true);
     say.act(e, me.cls);
@@ -340,7 +342,7 @@ export class TheHeistScreen implements GameScreen {
   }
 
   private onEvent(e: GameEvent, s: Scene, me: ActorPose, now: number): void {
-    if (e.e === "gate" && e.h === me.slot && e.n >> 3 === this.pushed.gate && now - this.pushed.at < 1500) return this.stage!.play(e, s, now, true);
+    if (e.e === "gate" && e.h === me.slot && e.n >> 3 === this.pushed.gate && now - this.pushed.at < 1500) return;
     const mine = e.h === me.slot || e.n === me.slot;
     this.stage!.play(e, s, now, e.h === me.slot);
     hear(e, Math.max(0, 1 - Math.hypot(e.x - me.x, e.y - me.y) / 26), e.h === me.slot);
@@ -370,6 +372,9 @@ export class TheHeistScreen implements GameScreen {
         break;
       case "cut":
         this.tell(e.n ? "Courant coupé." : "Le courant est revenu.", 2600, e.n === (thief ? 1 : 0) ? "good" : "warn");
+        break;
+      case "wide":
+        this.tell(`L'autre sortie s'ouvre aussi, ${s.map.exits[e.n]?.name ?? ""}.`, 4200, thief ? "good" : "hot");
         break;
       case "alert":
         if (!thief) this.tell("Un garde a vu quelqu'un.", 2200, "good"), this.sounds.push({ x: e.x, y: e.y, z: e.z + 1.1, until: now + 3200, text: "Vu ici" });
@@ -404,14 +409,14 @@ export class TheHeistScreen implements GameScreen {
     this.tip.hidden = false;
   }
 
-  private interface(s: Scene, me: ActorPose, target: { job: number; thing: Thing | null }, now: number, dt: number): void {
+  private interface(s: Scene, me: ActorPose, target: { job: number; thing: Thing | null; aimed: boolean }, now: number, dt: number): void {
     const net = this.net!;
     const clock = this.deps.client.state.room?.paused ? net.lastTick : net.serverTick(performance.now());
     const left = Math.max(0, Math.ceil((s.phaseEnd - clock) / 60));
     const thief = me.team === Team.Thief;
     const play = s.phase === Phase.Play;
     const p = s.prize;
-    const key = `${s.round}|${s.phase}|${left}|${s.lives}|${p.st}|${p.by}|${s.exit}|${thief}|${me.cls}`;
+    const key = `${s.round}|${s.phase}|${left}|${s.lives}|${p.st}|${p.by}|${s.exit}${s.wide}|${thief}|${me.cls}`;
     if (key !== this.hudKey) {
       if (play && left <= 10 && left > 0 && !this.hudKey.includes(`|${left}|`)) say.tick();
       if (play && this.hudKey.startsWith(`${s.round}|${Phase.Brief}`)) say.go();
@@ -422,10 +427,10 @@ export class TheHeistScreen implements GameScreen {
       // Les retours des voleurs : tant qu'il en reste, on revient.
       this.pips.replaceChildren(h("span", {}, thief ? "Retours" : "Retours des voleurs"), ...Array.from({ length: s.livesMax }, (_, i) => h("i", { class: i < s.lives ? "on" : "" })));
       const what = PRIZE[s.map.id];
-      const exit = s.exit >= 0 ? s.map.exits[s.exit]!.name : "";
+      const exit = s.exit < 0 ? "" : s.wide ? `${s.map.exits[0]!.name} ou ${s.map.exits[1]!.name}` : s.map.exits[s.exit]!.name;
       const goal =
         p.st === Prize.Home
-          ? thief ? `Vole ${what}.` : `Protège ${what}.`
+          ? `${thief ? "Vole" : "Protège"} ${what}, ${s.map.where}.`
           : p.st === Prize.Ground
             ? thief ? `Ramasse ${what}, puis sors ${exit}.` : `Touche ${what} pour la renvoyer.`
             : thief ? (me.bag ? `Sors ${exit}.` : `Couvre le porteur. Sortie ${exit}.`) : `Arrête le porteur. Sortie ${exit}.`;
@@ -478,9 +483,9 @@ export class TheHeistScreen implements GameScreen {
     return out;
   }
 
-  private renderPrompt(s: Scene, me: ActorPose, target: { job: number; thing: Thing | null }): void {
+  private renderPrompt(s: Scene, me: ActorPose, target: { job: number; thing: Thing | null; aimed: boolean }): void {
     let text = "";
-    if (me.local && s.phase <= Phase.Play && me.st === St.Free) {
+    if (me.local && s.phase === Phase.Play && me.st === St.Free) {
       const thief = me.team === Team.Thief;
       if (target.job === Job.Target) text = `[use] garder : prendre ${PRIZE[s.map.id]}`;
       else if (target.job === Job.Breaker) text = thief ? "[use] garder : couper le courant" : "[use] garder : remettre le courant";
@@ -494,7 +499,7 @@ export class TheHeistScreen implements GameScreen {
           const on = s.map.lamps.some((l, i) => l.zone === zone && l.mains && s.light.lamps[i]);
           text = on ? "[use] éteindre" : "[use] allumer";
         }
-      } else if (target.thing) text = `[alt] ${PROPS[target.thing.k]!.the}`;
+      } else if (target.thing && target.aimed) text = `[alt] ${PROPS[target.thing.k]!.the}`;
     }
     if (this.prompt.dataset.key !== text + this.keys.device) {
       this.prompt.dataset.key = text + this.keys.device;
@@ -512,7 +517,7 @@ export class TheHeistScreen implements GameScreen {
     const cards = (): Node => h("div", { class: "heist-classes" }, ...classesOf(me.team).map((c, i) => h("div", { class: c.id === pickOf ? "on" : "" }, h("strong", {}, h("kbd", {}, String(i + 1)), c.name), h("span", {}, c.line), h("span", { class: "muted" }, c.power))));
     if (me.local && s.phase === Phase.Brief) {
       key = `brief${left}|${pickOf}`;
-      nodes = [h("h2", {}, me.team === Team.Thief ? `Volez ${PRIZE[s.map.id]}` : `Protégez ${PRIZE[s.map.id]}`), h("p", {}, me.team === Team.Thief ? "Dans le noir, les vigiles ne te voient pas." : "Tu ne vois un voleur que dans la lumière."), cards(), h("p", { class: "muted" }, `${left} s`)];
+      nodes = [h("h2", {}, me.team === Team.Thief ? `Volez ${PRIZE[s.map.id]}` : `Protégez ${PRIZE[s.map.id]}`), h("p", {}, `${cap(s.map.where)}. ${me.team === Team.Thief ? "Prends-la, puis sors. Dans le noir, on ne te voit pas." : "Tu ne vois un voleur que dans la lumière."}`.replace("Prends-la", s.map.id === "rue" ? "Prends-le" : "Prends-la")), cards(), h("p", { class: "muted" }, `${left} s`)];
     } else if (me.local && me.st === St.Down && s.phase === Phase.Play) {
       const t = Math.max(1, Math.ceil(m.back / 60));
       const last = me.team === Team.Thief && s.lives <= 0;
@@ -636,7 +641,7 @@ export class TheHeistScreen implements GameScreen {
       const d = a.slot === me.slot ? 0 : Math.hypot(a.x - me.x, a.y - me.y);
       if (d > 14) continue;
       this.strides[a.slot]! += (a.speed * dt) / 1000;
-      if (this.strides[a.slot]! < (a.speed > 3 ? 1.35 : 0.8)) continue;
+      if (this.strides[a.slot]! < (a.speed > 4.5 ? 1.62 : a.speed > 3 ? 1.22 : 0.77)) continue;
       this.strides[a.slot] = 0;
       say.step(a.speed > 3, (1 - d / 14) ** 2 * (a.slot === me.slot ? 0.8 : 1.3));
     }

@@ -9,13 +9,13 @@ import { Batch, model, part } from "./objects.js";
  */
 
 /** Fichier et nœud de chaque état : fermé, ouvert, cassé, verrouillé. */
-const FILES: Partial<Record<GateKind, { file: string; nodes: readonly (string | null)[] }>> = {
+const FILES: Partial<Record<GateKind, { file: string; nodes: readonly (string | null)[]; /** Pas encore livré : la forme simple suffit. */ later?: boolean }>> = {
   porte: { file: "porte", nodes: ["fermee", "ouverte", "enfoncee", "verrouillee"] },
   grille: { file: "grille_aeration", nodes: ["fermee", "ouverte", null, null] },
-  volet: { file: "passe_plat", nodes: ["ferme", "ouvert", "casse", null] },
+  volet: { file: "passe_plat", nodes: ["ferme", "ouvert", "casse", null], later: true },
 };
 /** Fichiers à charger d'avance. */
-export const passageModels = (): string[] => Object.values(FILES).map((f) => f.file);
+export const passageModels = (): string[] => Object.values(FILES).filter((f) => !f.later).map((f) => f.file);
 
 type G = THREE.BufferGeometry;
 const flat = (g: G): G => (g.index ? g.toNonIndexed() : g);
@@ -86,7 +86,7 @@ export class Passages {
   }
   private async dress(kind: GateKind, lots: readonly (Batch | null)[]): Promise<void> {
     const f = FILES[kind];
-    if (!f) return;
+    if (!f || f.later) return;
     const parts = await model(f.file);
     f.nodes.forEach((node, st) => {
       const geo = node ? parts?.get(node) : null;

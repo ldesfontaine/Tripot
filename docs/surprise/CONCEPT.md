@@ -14,8 +14,9 @@ Le corps, le réseau, le secret, les lieux et les modèles ont servi à nouveau 
 
 1. **Neuf secondes de préparation.** On choisit sa classe. Les vigiles survolent le lieu.
 2. **Voler** la cible, dans sa vitrine : trois secondes de travail, deux pour un Technicien.
-3. **Sortir.** Une des deux issues s'ouvre, tirée au sort, annoncée à tout le monde. Le porteur est plus lent, la cible brille : il se
-   voit, et ne peut plus se métamorphoser. Il peut la lancer à un équipier.
+3. **Sortir.** Une des deux issues s'ouvre, tirée au sort, annoncée à tout le monde. Vingt secondes plus tard, l'autre s'ouvre aussi, à
+   l'opposé : camper devant la première ne suffit pas. Le porteur est plus lent, et la cible brille : on le voit à moins de huit
+   mètres, même dans le noir. Il ne peut plus se métamorphoser, mais il peut la lancer à un équipier.
 4. Un vigile qui touche la cible au sol la renvoie à sa place deux secondes plus tard.
 
 Les vigiles gagnent au temps, ou quand il ne reste ni voleur debout ni retour. Assommé, on revient vite et loin de l'adversaire ; seuls
@@ -31,6 +32,30 @@ les retours des voleurs sont comptés. Personne n'attend plus de quinze secondes
 Tout se joue là-dessus : interrupteurs, disjoncteur, lampes qu'une balle casse, impulsion du Technicien, fusée du Tireur. Un tir éclaire
 celui qui tire. Une lampe torche trouve les voleurs et trahit son porteur ; on peut l'éteindre. Ce qui paraît sombre l'est
 vraiment : l'image et les règles font le même calcul.
+
+## Se cacher, passer, laisser des traces
+
+Lucas : « j'ai peur qu'on puisse pas se cacher ou se déplacer plus de deux secondes en discret ». Les lieux ont été redessinés pour cela :
+au moins trois routes vers chaque cible, qui ne se touchent pas, et aucun endroit d'où un vigile immobile les voit toutes. La cible est
+prise dans une cloison et se sert des deux côtés : on ne peut en garder qu'un.
+
+| Passage | Pour | Contre |
+|---|---|---|
+| **Grille** | Réservée aux voleurs, à plat ventre, hors de vue | Il faut la dégager ; elle reste ouverte, et cela se voit |
+| **Porte** | Fermée, elle cache ; la pousser l'ouvre | En courant, elle claque ; un vigile peut en verrouiller une |
+| **Volet, vitrine** | On passe au travers en sautant | Tout le monde l'entend |
+| **Toits, balcons, combles** | On voit de haut, on tombe où l'on veut | On se découpe, et on ne remonte pas toujours |
+
+**Bouger** : on enjambe en courant ce qui arrive à la taille, on grimpe un rebord de deux mètres avec Espace, on rampe sous un mètre. Rien
+de tout cela n'attend le serveur. Un jeton lancé tinte où il tombe.
+
+**Les vigiles sont forts parce qu'ils lisent les traces**, pas parce qu'ils voient tout : une porte ouverte, une grille déplacée, un pas, un
+bruit. Ce qu'ils n'ont pas revu, ils ne le savent pas : leur écran garde le dernier état vu.
+
+**Les gardes robots gênent, ils ne gagnent pas la manche** : une ronde connue, des arrêts où la tête balaie avant le corps, un détour vers un
+bruit, quelques secondes de recherche, et un coup de sifflet plutôt qu'un tir juste.
+
+`scripts/theheist/discretion.ts` mesure tout cela : routes distinctes, et part des voleurs qui prennent la cible sans avoir été vus.
 
 ## Quatre classes
 

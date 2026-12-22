@@ -1,12 +1,12 @@
 import { ByteReader, ByteWriter } from "../../binary.js";
-import { KEYS_MAX, St, TICK_RATE, Team, aimOf, disguiseFrom, eyeOf, fromTurn, jobTicks, nearJob, newBody, stepBody, Job, type Body, type BodyEvent, type Env, type Input } from "./body.js";
+import { KEYS_MAX, St, TICK_RATE, Team, aimOf, aimedThing, disguiseFrom, eyeOf, fromTurn, jobTicks, nearJob, newBody, stepBody, Job, type Body, type BodyEvent, type Env, type Input } from "./body.js";
 import { CLASSES, FLARE } from "./classes.js";
 import { LIT, type Flash, type Torch } from "./light.js";
 import { MAP_IDS, loadMap, type MapDef } from "./maps.js";
 import { PROPS } from "./props.js";
 import { Rng } from "./rng.js";
 import type { Space, Thing } from "./space.js";
-import { FEEL, MAX_ACTORS, MAX_THINGS, Phase, Prize, To, canSee, createWorld, eyed, leave, gateTasks, litOf, movingOf, playInput, pointsOfView, stepWorld, techie, type Actor, type GameEvent, type HeistSettings, type World } from "./sim.js";
+import { FEEL, MAX_ACTORS, MAX_THINGS, Phase, Prize, SPARK, To, canSee, createWorld, eyed, leave, gateTasks, litOf, movingOf, playInput, pointsOfView, stepWorld, techie, type Actor, type GameEvent, type HeistSettings, type World } from "./sim.js";
 
 /*
  * Netcode de TheHeist, pour 300 ms d'aller-retour, de la gigue et des pertes (TCP : une perte retarde tout
@@ -28,7 +28,7 @@ const OP_SNAPSHOT = 2;
 
 export const EVENT_NAMES: readonly GameEvent["e"][] = [
   "jump", "land", "slide", "swap", "reveal", "nope", "fire", "empty", "reload", "work", "flare", "charge", "pulse", "torch", "drop",
-  "vault", "climb", "push", "toss", "gate", "alert", "shot", "swing", "hit", "down", "back", "stolen", "taken", "dropped", "home", "out", "noise", "switch", "cut", "smash", "event", "train", "slip", "pick",
+  "vault", "climb", "push", "toss", "gate", "alert", "wide", "shot", "swing", "hit", "down", "back", "stolen", "taken", "dropped", "home", "out", "noise", "switch", "cut", "smash", "event", "train", "slip", "pick",
 ];
 
 export const seqNewer = (a: number, b: number): boolean => {
@@ -545,7 +545,7 @@ function rowsFor(w: World, slot: number, viewer: Viewer): Row[] {
   // Où est la cible portée ne se dit pas : on le voit, ou pas.
   const known = p.st === Prize.Ground;
   out[0] = [
-    w.phase, w.phaseEnd, w.round, MAP_IDS.indexOf(w.def.id) * 2 + (w.small ? 1 : 0), w.exit + 1, w.lives, w.eventOn, w.eventEnd, p.st, w.actors.length, w.cut ? 1 : 0, w.settings.rounds, w.humans,
+    w.phase, w.phaseEnd, w.round, MAP_IDS.indexOf(w.def.id) * 2 + (w.small ? 1 : 0), w.exit + 1 + (w.wide ? 4 : 0), w.lives, w.eventOn, w.eventEnd, p.st, w.actors.length, w.cut ? 1 : 0, w.settings.rounds, w.humans,
     known ? q(p.x, LOW) : 0, known ? q(p.y, LOW) : 0, known ? q(p.z, LOW) : 0, by && (slot < 0 || me.team === Team.Thief) ? by.slot + 1 : 0, p.st === Prize.Ground && p.t ? 1 : 0, w.livesMax, w.tick >= w.cutAt ? 1 : 0,
   ];
   out[AT_SELF] = slot >= 0 ? selfRow(me) : zeros(SELF_W);
@@ -634,6 +634,8 @@ export interface Scene {
   map: MapDef;
   /** Sortie ouverte, -1 sinon. */
   exit: number;
+  /** L'autre sortie est ouverte aussi. */
+  wide: boolean;
   lives: number;
   livesMax: number;
   cut: boolean;
@@ -768,7 +770,9 @@ export class HeistClient {
     this.clock(s.tick, now);
     for (const ev of s.events) {
       if (ev.h === this.slot && MINE.has(ev.e)) continue;
-      this.queue.push({ at: NOW.has(ev.e) ? 0 : s.tick, ev });
+      // Le coup que je reçois se montre tout de suite : attendre l'heure du décor ferait croire qu'on tombe une fois caché.
+      const mine = ev.h === this.slot && (ev.e === "hit" || ev.e === "down");
+      this.queue.push({ at: NOW.has(ev.e) || mine ? 0 : s.tick, ev });
     }
     if (this.queue.length > 80) this.queue.splice(0, this.queue.length - 80);
     this.reconcile(s);
@@ -892,12 +896,12 @@ export class HeistClient {
 
   private aim: Input = { b: 0, dir: 0, yaw: 0, pitch: 0 };
   /** Ce que feraient mes touches maintenant : la tâche à portée de main, l'objet dont je prendrais l'apparence. */
-  target(input: Input): { job: number; thing: Thing | null } {
+  target(input: Input): { job: number; thing: Thing | null; aimed: boolean } {
     const b = this.local;
-    if (!b || !this.latest || b.st === St.Down || b.st === St.Stun) return { job: -1, thing: null };
+    if (!b || !this.latest || b.st === St.Down || b.st === St.Stun) return { job: -1, thing: null, aimed: false };
     const env = this.env(() => {});
     const n = this.team === Team.Thief && b.k < 0 && b.cdAlt === 0 && CLASSES[b.cls]!.id === 2 && !env.bag ? disguiseFrom(b, input, env) : -1;
-    return { job: b.st === St.Free && b.ground ? nearJob(b, env) : -1, thing: n >= 0 ? this.things[n]! : null };
+    return { job: b.st === St.Free && b.ground ? nearJob(b, env) : -1, thing: n >= 0 ? this.things[n]! : null, aimed: n >= 0 && aimedThing(b, input, env) === n };
   }
 
   /** Événements arrivés à l'heure de l'écran. */
@@ -913,7 +917,7 @@ export class HeistClient {
   private readonly thingPoses: ThingPose[] = [];
   private readonly glowPoses: GlowPose[] = [];
   private readonly beams: Torch[] = [];
-  private readonly spark: Flash = { x: 0, y: 0, z: 0, r: 2.6, power: 0.8 };
+  private readonly spark: Flash = { x: 0, y: 0, z: 0, ...SPARK };
   private readonly vis = new Float32Array(MAX_ACTORS);
   /** Dernière vitesse vue de chacun (m/s) : il s'efface en continuant sur sa lancée, sans rien savoir de sa vraie place. */
   private readonly drift = new Float32Array(MAX_ACTORS * 2);
@@ -946,7 +950,7 @@ export class HeistClient {
     const t = b.tick > a.tick ? Math.max(0, Math.min(1, (rt - a.tick) / (b.tick - a.tick))) : 0;
     const g = latest.rows[0]!;
     const image = (this.image ??= {
-      tick: 0, phase: 0, phaseEnd: 0, round: 0, rounds: 0, map: this.map.def, exit: -1, lives: 0, livesMax: 0, cut: false, cuttable: true, prize: { st: 0, x: 0, y: 0, z: 0, by: -1, back: false }, eventOn: 0, eventEnd: 0, humans: 0,
+      tick: 0, phase: 0, phaseEnd: 0, round: 0, rounds: 0, map: this.map.def, exit: -1, wide: false, lives: 0, livesMax: 0, cut: false, cuttable: true, prize: { st: 0, x: 0, y: 0, z: 0, by: -1, back: false }, eventOn: 0, eventEnd: 0, humans: 0,
       actors: [], things: [], glows: [], light: { lamps: new Uint8Array(0), torches: [], flashes: [] }, broken: new Uint8Array(0), gates: this.gates,
     });
     const { actors, things, glows, light, prize } = image;
@@ -1095,7 +1099,8 @@ export class HeistClient {
     image.phaseEnd = g[1]!;
     image.round = g[2]!;
     image.rounds = g[11]!;
-    image.exit = g[4]! - 1;
+    image.exit = (g[4]! & 3) - 1;
+    image.wide = g[4]! >= 4;
     image.lives = g[5]!;
     image.livesMax = g[18]!;
     image.cut = g[10] === 1;

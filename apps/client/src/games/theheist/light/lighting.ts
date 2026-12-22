@@ -105,6 +105,8 @@ export class Light {
   matter: { relief?: string; gloss?: string } = {};
   /** Feuilles de matières et reflets (light/surface.ts) ; rien : les matières d'avant. À fixer avant de bâtir le lieu. */
   surface: Record<string, { value: unknown }> | null = null;
+  /** Corps de cette image, qui peuvent cacher l'éclat d'une torche : place, hauteur, rayon. */
+  readonly crowd: { x: number; y: number; z: number; h: number; r: number }[] = [];
   /** Force des lampes à l'image seulement (le jackpot la fait battre). */
   gain = 1;
   private readonly target: THREE.WebGLRenderTarget;
@@ -197,7 +199,7 @@ export class Light {
     ground.frustumCulled = sum.frustumCulled = false;
     this.ground.add(ground);
     this.stage.add(sum);
-    this.dyn = new Dyn(def, VERT, FRAG, add, new THREE.Vector2(W, H), ACROSS, MAX_LAMPS, even(new THREE.Vector4(), amb.night.torch.color));
+    this.dyn = new Dyn(def, VERT, FRAG, add, new THREE.Vector2(W, H), ACROSS, MAX_LAMPS, even(new THREE.Vector4(), amb.night.torch.color), even(new THREE.Vector4(), 0xff6a3c, 0.12));
     this.stage.add(this.dyn.mesh);
 
     const moon = night.moon ? dirOf(night.moon.from) : [0, 0, 1];
@@ -247,7 +249,7 @@ export class Light {
       glow[i]!.w = v.uLevel.value[i] = level[i]!;
       this.stale = true;
     }
-    if (this.dyn.frame(s.flashes)) this.stale = true;
+    if (this.dyn.frame(s.flashes, this.time.value)) this.stale = true;
     v.uGains.value.x = AMBIANCES[this.def.id].night.lamps * this.gain;
     v.uNight.value.set(me.x, me.y, me.z + 1, me.night);
     this.torches(s.torches, me, sec);
@@ -258,7 +260,7 @@ export class Light {
     for (let i = 0; i < TORCHES; i++) if (this.shown[i] && this.visible(this.shown[i]!)) this.maps.draw(renderer, i, this.shown[i]!);
     this.maps.done();
     this.shadows.frame(renderer, camera, level);
-    this.eye.frame(s, me, camera, this.shown, this.air.glare, sec);
+    this.eye.frame(s, me, camera, this.shown, this.air.glare, sec, v.uLens.value, this.crowd);
     v.uGains.value.y = this.eye.dusk;
     renderer.toneMappingExposure = this.eye.exposure;
   }

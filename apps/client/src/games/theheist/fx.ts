@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import type { GlowPose } from "@tripot/shared/theheist";
+import { gentle } from "../common/prefs.js";
 
 /*
  * Effets : particules, tirs, fusées, anneaux. Des panneaux face caméra dans un seul appel de dessin, tirés
@@ -56,6 +57,8 @@ export class Effects {
   readonly group = new THREE.Group();
   private readonly bits: Bit[] = Array.from({ length: MAX }, () => ({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, life: 0, max: 1, size: 0, grow: 0, r: 0, g: 0, b: 0, a: 0, fall: 0, soft: 0 }));
   private next = 0;
+  /** Temps depuis la dernière bouffée de fumée. */
+  private puff = 0;
   private readonly mesh: THREE.InstancedMesh;
   private readonly at: THREE.InstancedBufferAttribute;
   private readonly look: THREE.InstancedBufferAttribute;
@@ -135,14 +138,21 @@ export class Effects {
   }
 
   /** Fusées éclairantes au sol, éclairs de tir : un cœur vif et un halo. */
-  private shine(glows: readonly GlowPose[], time: number): number {
+  private shine(glows: readonly GlowPose[], time: number, dt: number): number {
     let n = 0;
+    this.puff += dt;
+    const smoke = this.puff > 0.13;
+    if (smoke) this.puff = 0;
     for (const k of glows) {
       const flare = k.kind === 1;
-      const a = Math.min(1, k.left / 6) * (flare ? 0.85 + 0.15 * Math.sin(time * 31 + k.x) : 1);
-      for (const [size, alpha, soft] of flare ? ([[0.16, 1, 0], [0.9, 0.55, 1], [2.6, 0.16, 1]] as const) : ([[0.5, 0.8, 1], [1.6, 0.22, 1]] as const)) {
+      const a = Math.min(1, k.left / 6) * (flare && !gentle() ? 0.88 + 0.12 * Math.sin(time * 31 + k.x) * Math.sin(time * 19) : 1);
+      if (flare && smoke) {
+        this.emit({ x: k.x, y: k.z - 0.4, z: -k.y, vx: 0.16 * Math.sin(time * 3), vy: 0.62, vz: 0.16 * Math.cos(time * 2.3), life: 2.4, size: 0.3, grow: 0.55, color: 0xc98a78, a: 0.17, soft: true });
+        if (!gentle()) this.emit({ x: k.x, y: k.z - 0.5, z: -k.y, vx: 1.6 * Math.sin(time * 97), vy: 1.5 + 0.8 * Math.sin(time * 53), vz: 1.6 * Math.cos(time * 71), life: 0.45, size: 0.05, color: 0xffc890, fall: 6 });
+      }
+      for (const [size, alpha, soft] of flare ? ([[0.2, 1, 0], [0.7, 0.9, 1], [1.8, 0.5, 1], [5.5, 0.2, 1]] as const) : ([[0.5, 0.8, 1], [1.6, 0.22, 1]] as const)) {
         this.at.setXYZW(n, k.x, k.z - (flare ? 0.55 : 0), -k.y, size);
-        this.look.setXYZW(n, 1, flare ? 0.62 : 0.86, flare ? 0.36 : 0.6, alpha * a);
+        this.look.setXYZW(n, 1, flare ? (size < 0.5 ? 0.86 : 0.42) : 0.86, flare ? (size < 0.5 ? 0.7 : 0.2) : 0.6, alpha * a);
         this.soft.setX(n++, soft);
       }
     }
@@ -150,7 +160,7 @@ export class Effects {
   }
 
   frame(dt: number, glows: readonly GlowPose[], time: number): void {
-    let n = this.shine(glows, time);
+    let n = this.shine(glows, time, dt);
     for (const b of this.bits) {
       if (b.life <= 0) continue;
       b.life -= dt;

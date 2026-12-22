@@ -238,6 +238,7 @@ export class Stage {
     void People.load(this.place.light).then((p) => {
       if (id !== this.building) return p.dispose();
       this.people = p;
+      p.at(def, space);
       p.setLow(this.quality === LOWEST);
       this.scene.add(p.group);
     });
@@ -500,12 +501,12 @@ export class Stage {
     this.people?.draw(s.actors, sec, over, this.dist < 0.6 && !this.above ? me.slot : -1, look, nearby);
     const kept = s.prize.st === Prize.Home;
     for (const l of this.loots) (l.full.visible = kept), (l.empty.visible = !kept);
-    this.gear?.frame(s, this.dist < 0.6 && !this.above ? me.slot : -1, CALM.matches ? 0 : this.time);
+    this.gear?.frame(s, this.dist < (this.lift < 0.9 ? 1.7 : 0.6) && !this.above ? me.slot : -1, CALM.matches ? 0 : this.time);
     this.lamps?.frame(s);
     this.passages?.frame(s.gates);
     this.details?.setLamps(s.light.lamps, !s.cut);
     this.trail(s, sec);
-    this.doors.frame(s.phase <= Phase.Play ? s.exit : -1, CALM.matches ? 0 : this.time);
+    this.doors.frame(s.phase <= Phase.Play ? s.exit : -1, s.wide, CALM.matches ? 0 : this.time);
     if (target) {
       const r = Math.max(PROPS[target.k]!.hw, PROPS[target.k]!.hd) + 0.16;
       this.mark.visible = true;
@@ -522,6 +523,9 @@ export class Stage {
       const a = s.actors[t.slot];
       if (a?.seen && this.people?.tip(a, "bout_lampe", v)) place.light.lens(t.slot, v);
     }
+    const { crowd } = place.light;
+    crowd.length = 0;
+    for (const a of s.actors) if (a.seen && a.k < 0) crowd.push({ x: a.x, y: a.y, z: a.z, h: 1.62, r: a.cls === Cls.Costaud ? 0.3 : 0.2 });
     if (!this.lit) (this.lit = true), place.light.settle(s.light);
     // Les feuilles arrivées, une image de plus pour les modèles, puis la sonde.
     if (this.probeAt > 0 && !this.probeWarm && this.surface?.sheets.ready && this.people) {
@@ -599,12 +603,12 @@ export class Stage {
     const roofs = !(brief || this.above);
     this.place!.roofs.visible = roofs;
     if (brief) {
-      // Survol : le vigile apprend le décor avant qu'on n'y touche.
+      // Survol : le vigile voit ce qu'il garde, et ce qui l'entoure.
       const t = CALM.matches ? 0 : this.time * 0.22;
-      const { w, d } = s.map;
-      v.set(w / 2 + Math.cos(t) * w * 0.2, 25, -d / 2 + Math.sin(t) * d * 0.24 + 11);
+      const o = s.map.target;
+      v.set(o.x + Math.cos(t) * 13, o.z + 15, -o.y + Math.sin(t) * 13);
       this.camera.position.lerp(v, Math.min(1, sec * 6));
-      this.camera.lookAt(w / 2 + Math.cos(t) * w * 0.2, 0, -d / 2 + Math.sin(t) * d * 0.24);
+      this.camera.lookAt(o.x, o.z, -o.y);
     } else if (this.shot) {
       const { from, to, fov } = this.shot;
       this.camera.fov = fov;
@@ -619,10 +623,13 @@ export class Stage {
       const h = disguised ? PROPS[me.k]!.h : me.duck || me.st === St.Slide ? 0.95 : TALL;
       // Dos au mur, la caméra monte au lieu de coller à la nuque.
       this.crowd += (Math.max(0, Math.min(1, 1.7 - this.dist)) * 0.75 - this.crowd) * Math.min(1, sec * 6);
-      const wantLift = disguised ? Math.min(1.75, h + 0.35) : me.duck || me.st === St.Slide ? 1.05 : 1.62;
-      const wantDist = disguised ? 2.5 + propRadius(me.k) * 1.6 : me.team === Team.Guard ? 2.7 : 3.1;
+      // Dans un conduit ou sous la scène : la caméra descend avec le corps, juste derrière lui.
+      const roof = this.space!.ray(me.x, me.y, me.z + 0.4, me.x, me.y, me.z + 4.4, false) + 0.4;
+      const crawl = !disguised && roof < 1.35;
+      const wantLift = disguised ? Math.min(1.75, h + 0.35) : crawl ? 0.72 : me.duck || me.st === St.Slide ? 1.05 : 1.62;
+      const wantDist = disguised ? 2.5 + propRadius(me.k) * 1.6 : crawl ? 1.5 : me.team === Team.Guard ? 2.7 : 3.1;
       this.lift += (wantLift - this.lift) * Math.min(1, sec * 10);
-      this.side += ((disguised ? 0.25 : 0.52) - this.side) * Math.min(1, sec * 8);
+      this.side += ((disguised ? 0.25 : crawl ? 0.16 : 0.52) - this.side) * Math.min(1, sec * 8);
       const cy = Math.cos(look.yaw);
       const sy = Math.sin(look.yaw);
       const cp = Math.cos(look.pitch);
@@ -632,7 +639,7 @@ export class Stage {
       // Épaule d'abord, puis recul : la caméra ne traverse ni mur ni plafond.
       const ax = me.x;
       const ay = me.y;
-      const az = me.z + Math.min(this.lift + this.crowd, Math.max(this.lift, space.ray(ax, ay, me.z + 1, ax, ay, me.z + 4, false) + 1 - 0.3));
+      const az = me.z + Math.min(this.lift + (crawl ? 0 : this.crowd), Math.max(0.5, roof - 0.2));
       const side = Math.min(this.side + Math.max(0, 1.5 - this.dist) * 0.4, Math.max(0, space.ray(ax, ay, az, ax + sy * 1, ay - cy * 1, az, false) - 0.22));
       const bx = ax + sy * side;
       const by = ay - cy * side;
@@ -752,12 +759,18 @@ export class Stage {
         this.fx.ring(at.x, at.y + 0.15, at.z, 7.5, 0x8fe0ff, 0.7);
         this.fx.ring(at.x, at.y + 1.2, at.z, 5, 0x8fe0ff, 0.5);
         break;
+      case "vault":
+      case "climb":
+        if (a?.seen) this.people?.cross(e.h, a, e.e === "vault" ? 1 : 2);
+        break;
       case "gate":
+        if (e.h >= 0 && s.map.gates[e.n >> 3]?.kind === "porte") this.people?.gesture(e.h, e.n & 1 ? "shoulder" : "door");
         // Un volet qui casse, une porte enfoncée : des éclats, un peu de poussière.
         if (((e.n >> 1) & 3) === Gate.Broken) this.fx.burst(e.x, e.z + 0.5, -e.y, 18, { speed: 2.4, up: 1.2, life: 0.6, size: 0.09, colors: [0x8a5a34, 0xb98d5c, 0x5e3b22], fall: 9 });
         else if (e.n & 1) this.fx.burst(e.x, e.z + 1, -e.y, 8, { speed: 1.4, up: 0.6, life: 0.4, size: 0.34, colors: [0xefe9e0, 0xd8cfc4], grow: 0.8, a: 0.4, soft: true });
         break;
       case "toss":
+        if (e.h >= 0) this.people?.gesture(e.h, "coin");
         this.fx.burst(e.x, e.z + 0.05, -e.y, 5, { speed: 1.2, up: 1.6, life: 0.35, size: 0.05, colors: [0xffd23f, 0xfff3c8], fall: 9 });
         break;
       case "flare":

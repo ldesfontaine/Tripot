@@ -14,7 +14,7 @@ interface Accessor {
   bufferView: number;
   componentType: number;
   count: number;
-  type: "SCALAR" | "VEC3" | "VEC4" | "MAT4";
+  type: "SCALAR" | "VEC2" | "VEC3" | "VEC4" | "MAT4";
   normalized?: boolean;
 }
 interface GltfNode {
@@ -66,6 +66,8 @@ export interface Rig {
   offset: Float32Array;
   rest: Float32Array;
   clips: Map<string, Clip>;
+  /** Ce qui touche le décor, depuis l'os qui le porte, quand le corps n'a pas les proportions habituelles. */
+  palms?: Map<string, THREE.Vector3>;
 }
 
 /** Point d'attache, dans le repère de son os au repos zéro : `to` est la direction du tir ou du faisceau. */
@@ -81,7 +83,7 @@ export interface Model {
   parts: Map<string, THREE.BufferGeometry>;
 }
 
-const SIZE = { SCALAR: 1, VEC3: 3, VEC4: 4, MAT4: 16 } as const;
+const SIZE = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT4: 16 } as const;
 const READ: Record<number, { bytes: number; max: number; get(d: DataView, o: number): number }> = {
   5120: { bytes: 1, max: 127, get: (d, o) => d.getInt8(o) },
   5121: { bytes: 1, max: 255, get: (d, o) => d.getUint8(o) },
@@ -147,13 +149,17 @@ export async function loadModel(path: string): Promise<Model> {
     const total = prims.reduce((s, p) => s + f.g.accessors[p.attributes.POSITION!]!.count, 0);
     const skinned = node.skin !== undefined;
     const col = { position: new Float32Array(total * 3), normal: new Float32Array(total * 3), color: new Float32Array(total * 3), glow: new Float32Array(total), tint: new Float32Array(total), kind: new Float32Array(total) };
+    const uv = prims[0]!.attributes.TEXCOORD_0 !== undefined ? new Float32Array(total * 2) : null;
     const bones = skinned ? { index: new Uint8Array(total * 4), weight: new Float32Array(total * 4) } : null;
     const index: number[] = [];
     let at = 0;
     for (const p of prims) {
       col.position.set(f.read(p.attributes.POSITION!), at * 3);
       col.normal.set(f.read(p.attributes.NORMAL!), at * 3);
-      col.color.set(f.read(p.attributes.COLOR_0!), at * 3);
+      // Un modèle à images n'a pas de couleur par sommet : blanc.
+      if (p.attributes.COLOR_0 === undefined) col.color.fill(1);
+      else col.color.set(f.read(p.attributes.COLOR_0), at * 3);
+      uv?.set(f.read(p.attributes.TEXCOORD_0!), at * 2);
       const fx = f.read(p.attributes._EFFET!);
       // Pièces de plateau : la matière dit ce qui prend la couleur du joueur, pleine ou assombrie.
       const own = f.g.materials![p.material]!.name.startsWith("joueur");
@@ -170,6 +176,7 @@ export async function loadModel(path: string): Promise<Model> {
     }
     const geo = new THREE.BufferGeometry();
     for (const [k, a] of Object.entries(col)) geo.setAttribute(k, new THREE.BufferAttribute(a, a.length / total));
+    if (uv) geo.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
     if (bones) {
       geo.setAttribute("skinIndex", new THREE.BufferAttribute(bones.index, 4));
       geo.setAttribute("skinWeight", new THREE.BufferAttribute(bones.weight, 4));
@@ -208,6 +215,7 @@ export async function loadRig(path: string): Promise<Rig> {
     rig.offset.set(x.translation ?? [0, 0, 0], i * 3);
     rig.rest.set(x.rotation ?? [0, 0, 0, 1], i * 4);
   });
+  if (f.g.extras?.points) rig.palms = new Map(Object.values(f.g.extras.points).map((p) => [p.os, new THREE.Vector3(...p.at)]));
   const hips = rig.names.indexOf("bassin");
   for (const a of f.g.animations ?? []) {
     const frames = Math.max(...a.samplers.map((s) => f.g.accessors[s.output]!.count));

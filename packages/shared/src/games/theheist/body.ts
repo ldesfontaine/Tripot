@@ -358,7 +358,8 @@ function reachUp(b: Body, i: Input, dir: number, env: Env): void {
   env.space.near(x, y, 0.06, (s) => {
     // Un linteau n'est pas un appui : on passera dessous.
     if (s.soft || s.ramp || s.z0 > foot + 1.4) return;
-    top = Math.max(top, s.z1);
+    // La vitrine de la cible ne s'escalade pas : on vient s'y servir.
+    top = Math.max(top, s.look === "vitrine" ? 99 : s.z1);
   });
   for (const t of env.things) if (t.k >= 0 && Math.abs(t.x - x) < 1.4 && Math.abs(t.y - y) < 1.4 && thingGap(t, x, y) < 0.04 && t.z < b.z + TALL) top = Math.max(top, t.z + PROPS[t.k]!.h);
   // Compté depuis le sol : sauter d'abord ne fait pas grimper plus haut.

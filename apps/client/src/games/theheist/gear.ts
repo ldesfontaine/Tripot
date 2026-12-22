@@ -90,13 +90,13 @@ export class Gear {
     const { switches, lamps, breaker } = this.def;
     let on = 0;
     for (let i = 0; i < switches.length; i++) for (let n = 0; n < lamps.length; n++) if (lamps[n]!.zone === switches[i]!.zone && lamps[n]!.mains && s.light.lamps[n]) on |= 1 << i;
-    const key = on * 8 + (s.exit + 1) * 2 + (s.cut ? 1 : 0);
+    const key = on * 16 + (s.wide ? 8 : 0) + (s.exit + 1) * 2 + (s.cut ? 1 : 0);
     if (key === this.shown) return;
     this.shown = key;
     for (const b of [...this.switches, ...this.breaker, ...this.doors]) b.n = 0;
     this.places.forEach((at, i) => this.switches[on & (1 << i) ? 0 : 1].add(at));
     this.breaker[s.cut ? 1 : 0].add(pose(m, breaker.x, breaker.y, breaker.z, breaker.dir));
-    this.thresholds.forEach((at, i) => this.doors[i === s.exit ? 1 : 0].add(at));
+    this.thresholds.forEach((at, i) => this.doors[s.exit >= 0 && (s.wide || i === s.exit) ? 1 : 0].add(at));
     for (const b of [...this.switches, ...this.breaker, ...this.doors]) b.end();
   }
 

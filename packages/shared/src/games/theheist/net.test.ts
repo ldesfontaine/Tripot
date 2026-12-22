@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { runBench } from "./bench.js";
+import { beforeAll, describe, expect, it } from "vitest";
+import { bareStreet, behind, peeker, postedAt, runBench, sniper } from "./bench.js";
 import { Key, Team, newBody, toTurn, type Input } from "./body.js";
 import { Brain } from "./bots.js";
 import { Cls } from "./classes.js";
@@ -267,6 +267,7 @@ describe("codec", () => {
 });
 
 describe("à 0, 150, 300 et 400 ms, gigue 20 ms et 2 % de perte", () => {
+  beforeAll(bareStreet);
   for (const rtt of [0, 150, 300, 400])
     it(`${rtt} ms : réaction immédiate, prédiction fidèle, tirs justes des deux côtés`, () => {
       const link = { rtt, jitter: rtt ? 20 : 0, loss: rtt ? 0.02 : 0 };
@@ -285,6 +286,31 @@ describe("à 0, 150, 300 et 400 ms, gigue 20 ms et 2 % de perte", () => {
       expect(sum((r) => r.taken)).toBeGreaterThan(5);
       expect(sum((r) => r.unfair)).toBeLessThanOrEqual(rtt > 300 ? 3 : 1);
     }, 30_000);
+});
+describe("se recacher au dernier moment", () => {
+  beforeAll(bareStreet);
+  for (const cover of ["muret", "pilier"] as const)
+    for (const [rtt, loss] of [[0, 0], [150, 0], [300, 0], [300, 0.02]] as const)
+      it(`${cover}, ${rtt} ms${loss ? ", 2 % de perte" : ""} : on est touché quand on se montre, jamais une fois recaché`, () => {
+        const link = { rtt, jitter: rtt ? 20 : 0, loss };
+        const all = [1, 2, 3].map((seed) =>
+          behind(cover, () => runBench([link, link], {
+            seconds: 30, seed: rtt + seed, players: [sniper(), peeker(cover)],
+            setup: ({ world: w }) => {
+              open(w);
+              const [g, v] = [w.actors[0]!, w.actors[1]!];
+              Object.assign(g.body, postedAt.guard);
+              Object.assign(v.body, postedAt.thief);
+              // Il encaisse sans tomber : on compte les coups, pas les chutes.
+              v.hp = 1e9;
+            },
+          }).reports[1]!),
+        );
+        const sum = (f: (r: (typeof all)[0]) => number): number => all.reduce((n, r) => n + f(r), 0);
+        expect(sum((r) => r.taken), "coups reçus").toBeGreaterThan(8);
+        // Avec des pertes, « je me baisse » peut arriver en retard au serveur : rare, et aucune règle n'y peut rien.
+        expect(sum((r) => r.unfair), "coups reçus une fois recaché").toBeLessThanOrEqual(loss ? sum((r) => r.taken) * 0.1 : 0);
+      }, 30_000);
 });
 /** La grande rue, sans objets dans les jambes. */
 function open(w: World): void {

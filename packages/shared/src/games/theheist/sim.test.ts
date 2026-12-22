@@ -6,7 +6,7 @@ import { LIT } from "./light.js";
 import { DECOR, MAP_IDS, ROOMS, before, dress, loadMap, roomKinds } from "./maps.js";
 import { PROPS, propIndex } from "./props.js";
 import { Rng } from "./rng.js";
-import { How, Phase, Prize, Train, canSee, createWorld, guardsOf, leave, playInput, record, startRound, stepWorld, titlesOf, type HeistSettings, type World } from "./sim.js";
+import { How, Phase, Prize, Train, canSee, createWorld, guardsOf, hurt, leave, playInput, record, startRound, stepWorld, titlesOf, type HeistSettings, type World } from "./sim.js";
 import { Space, thingGap, type Thing } from "./space.js";
 
 const SET: HeistSettings = { maxPlayers: 6, map: "casino", rounds: 4, roundSec: 180, robots: "aucun" };
@@ -253,10 +253,13 @@ describe("la manche", () => {
     expect(w.prize.st).toBe(Prize.Carried);
     expect(w.actors[1]!.bag).toBe(true);
     expect([0, 1]).toContain(w.exit);
-    // Porter la cible éclaire : on ne se cache plus.
+    // La cible brille : dans le noir, son porteur se voit à moins de huit mètres, pas de l'autre bout de la salle.
     lamps(w, false);
-    run(w, 6, {});
-    expect(w.actors[1]!.lit).toBeGreaterThan(LIT);
+    w.actors[0]!.body.lamp = 0;
+    put(w, 1, 24, 8.8);
+    const seenFrom = (d: number): boolean => (put(w, 0, 24 - d, 8.8), run(w, 4, {}), canSee(w, w.actors[0]!, w.actors[1]!));
+    expect(seenFrom(7)).toBe(true);
+    expect(seenFrom(10)).toBe(false);
     const shut = w.def.exits[1 - w.exit]!;
     put(w, 1, shut.x, shut.y);
     run(w, 5, {});
@@ -629,5 +632,43 @@ describe("portes, grilles, volets", () => {
     run(w, 3, {});
     run(w, 1, { 1: aim(0, Key.Drop, -0.1) });
     expect(heard(w, "noise")).toBe(false);
+  });
+});
+
+describe("les sorties", () => {
+  it("une seule s'ouvre au vol ; vingt secondes après, l'autre aussi : camper devant la première ne suffit pas", () => {
+    const w = world(2);
+    const v = w.actors[1]!;
+    const go2 = before(w.def.target);
+    w.things.forEach((t) => (t.k = -1));
+    put(w, 1, go2.x, go2.y, Math.PI / 2);
+    put(w, 0, 23, 30);
+    run(w, 190, { 1: aim(Math.PI / 2, Key.Use) });
+    expect(v.bag).toBe(true);
+    const other = w.def.exits[1 - w.exit]!;
+    put(w, 1, other.x, other.y);
+    run(w, 5, {});
+    expect(w.results).toHaveLength(0);
+    put(w, 1, 23, 20.8);
+    run(w, 20 * 60, {});
+    expect(w.wide).toBe(true);
+    put(w, 1, other.x, other.y);
+    run(w, 2, {});
+    expect(w.results[0]).toMatchObject({ won: 0, how: How.Out });
+  });
+});
+
+describe("le retour", () => {
+  it("personne n'attend plus de quinze secondes, quels que soient le lieu, la zone et le nombre de joueurs", () => {
+    for (const map of MAP_IDS)
+      for (const humans of [2, 3, 4, 5, 6]) {
+        const w = world(humans, { map });
+        for (const a of w.actors) a.bot = null;
+        const all = w.actors.filter((a) => !a.patrol);
+        for (const a of all) (a.safe = 0), hurt(w, a, null, 999);
+        expect(all.every((a) => a.body.st === St.Down)).toBe(true);
+        run(w, 15 * 60 + 1, {});
+        expect(all.map((a) => a.body.st === St.Down), `${map}, ${humans} joueurs`).toEqual(all.map(() => false));
+      }
   });
 });

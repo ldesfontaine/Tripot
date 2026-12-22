@@ -33,7 +33,7 @@ export interface HeistSettings {
 }
 
 export type GameEvent = {
-  e: BodyEvent | "shot" | "swing" | "hit" | "down" | "back" | "stolen" | "taken" | "dropped" | "home" | "out" | "noise" | "switch" | "cut" | "smash" | "event" | "train" | "slip" | "pick" | "gate" | "alert";
+  e: BodyEvent | "shot" | "swing" | "hit" | "down" | "back" | "stolen" | "taken" | "dropped" | "home" | "out" | "noise" | "switch" | "cut" | "smash" | "event" | "train" | "slip" | "pick" | "gate" | "alert" | "wide";
   /** Joueur concerné, -1 si cela n'a pas à se savoir. */
   h: number;
   n: number;
@@ -133,6 +133,9 @@ export interface World {
   prize: { st: number; x: number; y: number; z: number; by: number; t: number; work: number };
   /** Sortie ouverte, -1 tant que rien n'est volé. */
   exit: number;
+  /** Tick où l'autre sortie s'ouvre aussi : camper devant la première ne suffit pas. */
+  wideAt: number;
+  wide: boolean;
   lives: number;
   livesMax: number;
   /** Courant coupé, et tick avant lequel on ne peut plus le recouper. */
@@ -170,6 +173,8 @@ const HOME_TICKS = 2 * TICK_RATE;
 const LOST_TICKS = 25 * TICK_RATE;
 /** Après le vol, il reste toujours au moins ce temps. */
 const GETAWAY = 50 * TICK_RATE;
+/** La seconde sortie s'ouvre à son tour, à l'autre bout du lieu. */
+const WIDE = 20 * TICK_RATE;
 const CUT_AGAIN = 30 * TICK_RATE;
 const HIT_SLOW = 26;
 const HIT_REST = 100;
@@ -177,25 +182,35 @@ const HIT_REST = 100;
 const HEAL_AFTER = 6 * TICK_RATE;
 /** Un vigile distingue une silhouette d'aussi près même dans le noir. */
 export const FEEL = 2.6;
+/** La cible brille : son porteur se voit d'aussi loin, même dans le noir. */
+export const GLINT = 8;
+interface Odds {
+  lives: number;
+  thief: number;
+  guard: number;
+  /** Durée du vol, en proportion : à deux contre un, l'un occupe le vigile, la vitrine résiste plus longtemps. */
+  work?: number;
+}
 /**
  * L'équilibre selon les effectifs, voleurs contre vigiles : retours des voleurs, et attente (s) de chaque camp
  * après un coup. À un contre un, un vigile assommé laisse le temps d'agir ; seul contre deux, il revient vite.
  */
-const ODDS: Record<string, { lives: number; thief: number; guard: number }> = {
-  "1:1": { lives: 5, thief: 4, guard: 10 },
-  "2:1": { lives: 5, thief: 7, guard: 5 },
-  "2:2": { lives: 11, thief: 4, guard: 12 },
+const ODDS: Record<string, Odds> = {
+  "1:1": { lives: 5, thief: 5, guard: 8 },
+  "2:1": { lives: 4, thief: 9, guard: 3, work: 1.5 },
+  "2:2": { lives: 10, thief: 4, guard: 10 },
   "3:2": { lives: 11, thief: 5, guard: 11 },
   "4:2": { lives: 11, thief: 6, guard: 8 },
+  "3:3": { lives: 12, thief: 4, guard: 12 },
 };
 /** Ce que le lieu coûte aux voleurs, en petite et en grande zone : distances, recoins, lampes. */
-const HARD: Record<MapId, [petite: number, grande: number]> = { rue: [0, -0.5], casino: [0, 1], metro: [1, 1] };
-const odds = (w: World): { lives: number; thief: number; guard: number } => {
+const HARD: Record<MapId, [petite: number, grande: number]> = { rue: [-0.3, -0.5], casino: [-0.2, 0.8], metro: [1, 0.1] };
+const odds = (w: World): Required<Odds> => {
   const n = [0, 0];
   for (const a of w.actors) if (!a.patrol && !a.gone) n[a.team]!++;
   const o = ODDS[`${n[0]}:${n[1]}`] ?? ODDS[n[0]! > n[1]! ? "4:2" : "2:2"]!;
   const hard = HARD[w.def.id][w.small ? 0 : 1];
-  return { lives: Math.round(o.lives * (1 + 0.3 * hard)), thief: Math.max(3, o.thief - hard), guard: Math.max(4, Math.min(15, o.guard + 3 * hard)) };
+  return { work: o.work ?? 1, lives: Math.round(o.lives * (1 + 0.3 * hard)), thief: Math.max(3, o.thief - hard), guard: Math.max(3, Math.min(15, o.guard + 3 * hard)) };
 };
 const BOT_NAMES = ["Nox", "Ruz", "Kit", "Vic"];
 
@@ -220,7 +235,7 @@ export function createWorld(players: { id: string; name: string; color: number }
   const first = loadMap(maps[0]!, small);
   const w: World = {
     seed, rng, settings, tick: 0, phase: Phase.Brief, phaseEnd: 0, round: 0, maps, small, def: first.def, space: first.space, nav: first.nav, things: [], heavy: new Float32Array(0),
-    actors: players.map((p, i) => actor(i, p.id, p.name, p.color)), humans: players.length, prize: { st: 0, x: 0, y: 0, z: 0, by: -1, t: 0, work: 0 }, exit: -1, lives: 0, livesMax: 0,
+    actors: players.map((p, i) => actor(i, p.id, p.name, p.color)), humans: players.length, prize: { st: 0, x: 0, y: 0, z: 0, by: -1, t: 0, work: 0 }, exit: -1, wideAt: 0, wide: false, lives: 0, livesMax: 0,
     cut: false, cutAt: 0, zoneOn: new Uint8Array(0), broken: new Uint8Array(0), gates: new Uint8Array(0), dead: new Int32Array(0), light: { lamps: new Uint8Array(0), torches: [], flashes: [] }, glows: [], lampRev: 0, jobs: [[], []],
     eventOn: 0, eventEnd: 0, eventAt: 0, hist: new Float32Array(HIST * MAX_ACTORS * HW), events: [], results: [], dirty: true,
   };
@@ -232,7 +247,7 @@ export function startRound(w: World, round: number): void {
   w.round = round;
   const id = w.maps[round]!;
   const { def, space, nav } = loadMap(id, w.small);
-  Object.assign(w, { def, space, nav, phase: Phase.Brief, phaseEnd: w.tick + BRIEF_TICKS, exit: -1, eventOn: 0, eventAt: w.tick + BRIEF_TICKS + (22 + w.rng.int(10)) * TICK_RATE });
+  Object.assign(w, { def, space, nav, phase: Phase.Brief, phaseEnd: w.tick + BRIEF_TICKS, exit: -1, wide: false, wideAt: 0, eventOn: 0, eventAt: w.tick + BRIEF_TICKS + (22 + w.rng.int(10)) * TICK_RATE });
   w.things = dress(id, w.small, w.rng, DECOR);
   while (w.things.length < MAX_THINGS) w.things.push({ k: -1, x: 0, y: 0, z: 0, dir: 0 });
   Object.assign(w.prize, { st: Prize.Home, x: def.target.x, y: def.target.y, z: def.target.z, by: -1, t: 0, work: 0 });
@@ -367,7 +382,9 @@ function shine(w: World): void {
   // La cible brille : son porteur se voit, où qu'il aille.
   if (w.prize.st !== Prize.Home) flashes.push(glint(w));
 }
-const spark: Flash = { x: 0, y: 0, z: 0, r: 2.6, power: 0.8 };
+/** Une lueur, pas une lampe : c'est `GLINT` qui dit d'où l'on voit son porteur. */
+export const SPARK = { r: 2.6, power: 0.2 } as const;
+const spark: Flash = { x: 0, y: 0, z: 0, ...SPARK };
 function glint(w: World): Flash {
   spark.x = w.prize.x;
   spark.y = w.prize.y;
@@ -451,7 +468,7 @@ export function canSee(w: World, a: Actor, o: Actor, eyes: Eye[] = pointsOfView(
     const d = Math.hypot(x - a.body.x, y - a.body.y, o.body.z - a.body.z);
     const clear = eyes.some((p) => eyed(w, p, x, y, o.body.z + h * 0.85) || eyed(w, p, x, y, o.body.z + h * 0.3));
     if (!clear) continue;
-    if (d < FEEL) return true;
+    if (d < (o.bag ? GLINT : FEEL)) return true;
     const night = CLASSES[a.body.cls]!.night;
     if (night && (d < night || (o.body.lamp && CLASSES[o.body.cls]!.torch && o.body.st !== St.Down))) return true;
     if ((k ? litOf(w, x, y, o.body.z, h) : o.lit) >= LIT) return true;
@@ -668,7 +685,8 @@ function down(w: World, o: Actor, by: Actor | null): void {
   b.vx = b.vy = 0;
   b.loot = -1;
   release(w, o, false);
-  o.back = (o.team === Team.Thief ? odds(w).thief : odds(w).guard) * TICK_RATE;
+  // Un nombre entier de ticks : le compte à rebours doit tomber sur zéro.
+  o.back = Math.round((o.team === Team.Thief ? odds(w).thief : odds(w).guard) * TICK_RATE);
   o.tally.fell++;
   if (by && by !== o) (by.tally.downs++, (by.points += o.patrol ? 0 : 1));
   emit(w, "down", o.slot, by?.slot ?? -1, b);
@@ -742,13 +760,13 @@ function handwork(w: World): void {
       if (p.st !== Prize.Home) continue;
       // Le travail reste acquis si l'on est dérangé ; à deux, on va deux fois plus vite.
       if ((w.tick + a.slot) % 60 === 0) sound(w, w.def.target, 13, 2);
-      p.work += 1 / jobTicks(Job.Target, b.cls);
+      p.work += 1 / (jobTicks(Job.Target, b.cls) * odds(w).work);
       if (p.work < 1) continue;
       for (const o of w.actors) if (o.body.st === St.Search && o.body.loot === Job.Target) (o.body.st = St.Free), (o.body.loot = -1);
       a.tally.stolen++;
       a.points += 2;
       take(w, a);
-      if (w.exit < 0) w.exit = w.rng.int(2);
+      if (w.exit < 0) (w.exit = w.rng.int(2)), (w.wideAt = w.tick + WIDE);
       w.phaseEnd = Math.max(w.phaseEnd, w.tick + GETAWAY);
       emit(w, "stolen", a.slot, w.exit, w.def.target);
       continue;
@@ -782,18 +800,21 @@ function handwork(w: World): void {
   }
 }
 
+/** Les sorties ouvertes en ce moment. */
+export const exitsOf = (w: World): number[] => (w.exit < 0 ? [] : w.wide ? [w.exit, 1 - w.exit] : [w.exit]);
+
 /** La cible au sol : un voleur la ramasse en passant, un vigile qui la touche la fait revenir. */
 function carry(w: World): void {
   const p = w.prize;
   if (p.st === Prize.Carried) {
     const a = w.actors[p.by]!;
     (p.x = a.body.x), (p.y = a.body.y), (p.z = a.body.z);
-    const e = w.def.exits[w.exit]!;
-    if (Math.hypot(a.body.x - e.x, a.body.y - e.y) < e.r && Math.abs(a.body.z - e.z) < 1) {
+    const at = exitsOf(w).find((i) => Math.hypot(a.body.x - w.def.exits[i]!.x, a.body.y - w.def.exits[i]!.y) < w.def.exits[i]!.r && Math.abs(a.body.z - w.def.exits[i]!.z) < 1);
+    if (at !== undefined) {
       a.points += 3;
       a.tally.out++;
       a.bag = false;
-      emit(w, "out", a.slot, w.exit, e);
+      emit(w, "out", a.slot, at, w.def.exits[at]!);
       endRound(w, 0, How.Out);
     }
     return;
@@ -821,7 +842,8 @@ function noises(w: World): void {
     const v = Math.hypot(b.vx, b.vy);
     if (!b.ground || v < 3 || b.st === St.Slide || b.st === St.Down) continue;
     a.noise += v;
-    if (a.noise < 150) continue;
+    // Un bruit toutes les deux foulées de course (1,62 m chacune) : l'autre les fait entendre toutes les deux.
+    if (a.noise < 2 * 1.62 * TICK_RATE) continue;
     a.noise = 0;
     sound(w, b, b.k >= 0 ? 6 : 9, 0, a.team);
   }
@@ -916,13 +938,14 @@ export function stepWorld(w: World): void {
   }
   for (const a of w.actors) {
     if (a.safe > 0) a.safe--;
-    if (a.back > 0 && --a.back === 0) comeBack(w, a);
+    if (a.back > 0 && (a.back = Math.max(0, a.back - 1)) === 0) comeBack(w, a);
     const max = CLASSES[a.body.cls]!.hp;
     if (a.hp > 0 && a.hp < max && w.tick - a.hurt > HEAL_AFTER) a.hp = Math.min(max, a.hp + 0.25);
   }
   if (w.phase === Phase.Play) {
     handwork(w);
     carry(w);
+    if (w.exit >= 0 && !w.wide && w.tick >= w.wideAt) (w.wide = true), emit(w, "wide", -1, 1 - w.exit, w.def.exits[1 - w.exit]!);
     charges(w);
     noises(w);
   }
