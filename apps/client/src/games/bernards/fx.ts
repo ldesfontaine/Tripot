@@ -305,7 +305,8 @@ export class Effects {
       const mine = h.who === mySlot || h.who < 0;
       const g = hot ? 1 : h.gauge;
       tint.setHex(hot ? 0xff3b3b : g > 0.02 ? 0xffab2e : h.k === Hk.Vigile ? 0xfff0b0 : 0xcfd6ff);
-      const alpha = (hot ? 0.36 : g > 0.02 ? 0.2 + g * 0.22 : h.k === Hk.Vigile ? 0.26 : 0.13) * (mine ? 1 : 0.7);
+      // Sans post-traitement, les couleurs se mélangent autrement et le cône pâlit : on compense.
+      const alpha = (this.sparse ? 1.7 : 1) * ((hot ? 0.36 : g > 0.02 ? 0.2 + g * 0.22 : h.k === Hk.Vigile ? 0.26 : 0.13) * (mine ? 1 : 0.7));
       const half = Math.min(Math.PI, k.half);
       let px = 0;
       let py = 0;
@@ -365,7 +366,7 @@ export class Effects {
   // --- Particules --------------------------------------------------------------------------------------
 
   emit(o: { x: number; y: number; z: number; vx?: number; vy?: number; vz?: number; life: number; size: number; grow?: number; color: number; a?: number; kind?: number; spin?: number; fall?: number }): void {
-    if (this.live.length >= MAX_BITS) return;
+    if (this.live.length >= MAX_BITS || (this.sparse && Math.random() < 0.5)) return;
     const b = this.pool.pop() ?? ({} as Bit);
     tint.setHex(o.color);
     Object.assign(b, { x: o.x, y: o.y, z: o.z, vx: o.vx ?? 0, vy: o.vy ?? 0, vz: o.vz ?? 0, life: o.life, max: o.life, size: o.size, grow: o.grow ?? 0, r: tint.r, g: tint.g, b: tint.b, a: o.a ?? 1, kind: o.kind ?? 0, turn: Math.random() * 6.28, spin: o.spin ?? 0, fall: o.fall ?? 0 });
@@ -384,6 +385,9 @@ export class Effects {
   ring(x: number, y: number, z: number, radius: number, color: number, life = 500): void {
     this.emit({ x, y, z, life, size: 0.4, grow: (radius * 2) / (life / 1000), color, kind: 3, a: 0.7 });
   }
+
+  /** Cran bas : sans post-traitement, et moitié moins de particules. */
+  sparse = false;
 
   rain(cx: number, cz: number, n: number): void {
     for (let i = 0; i < n; i++) this.emit({ x: cx + (Math.random() - 0.5) * 34, y: 9 + Math.random() * 3, z: cz + (Math.random() - 0.5) * 26, vy: -19, vx: -1.5, life: 480, size: 0.07, color: 0xa9c4ff, a: 0.75, kind: 1 });

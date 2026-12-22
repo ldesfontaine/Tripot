@@ -66,6 +66,10 @@ const starsOf = (r: { gained: number; goal: number }): number => STARS.filter((k
 const stars = (n: number): string => `${n} étoile${n > 1 ? "s" : ""}`;
 /** Alerte générale : trois crans. Au troisième, un vigile de plus arrive. */
 const ALERT = [12, 34, 55] as const;
+/** Silence entre deux conseils. */
+const QUIET_MS = 5000;
+/** Les consignes sans lesquelles on ne joue pas : elles n'attendent jamais. */
+const CORE = new Set(["objet", "retour", "emporte"]);
 
 const read = <T>(key: string, fallback: T): T => {
   try {
@@ -103,6 +107,7 @@ export class BernardsScreen implements GameScreen {
   private readonly total = h("strong", {}, "0");
   private readonly growBar = h("i");
   private readonly growText = h("p");
+  private readonly growLine: HTMLElement;
   private readonly ofGoal = h("span", { class: "goal" });
   private readonly nightText = h("p");
   private readonly clock = h("strong");
@@ -143,6 +148,7 @@ export class BernardsScreen implements GameScreen {
   private acc = 0;
   private lastTick = performance.now();
   private last = performance.now();
+  private painted = performance.now();
   private readonly unsub: (() => void)[] = [];
   private destroyed = false;
   private readonly sneak = new Sneak();
@@ -154,6 +160,7 @@ export class BernardsScreen implements GameScreen {
   private tipUntil = 0;
   private hidFor = 0;
   private readonly shown: Record<string, { at: number; n: number; until: number }> = {};
+  private advice = { key: "", at: -1e9 };
   private stepAt = 0;
   private wasDuck = 0;
   private lastDoubt = 0;
@@ -171,7 +178,7 @@ export class BernardsScreen implements GameScreen {
     this.hud = h(
       "div",
       {},
-      h("div", { class: "bern-score" }, h("div", { class: "now" }, this.total, this.ofGoal), this.nightText, h("div", { class: "grow" }, this.growBar), this.growText),
+      h("div", { class: "bern-score" }, h("div", { class: "now" }, this.total, this.ofGoal), this.nightText, (this.growLine = h("div", { class: "bern-grow" }, h("div", { class: "grow" }, this.growBar), this.growText))),
       h("div", { class: "bern-clock" }, this.clock, this.clockText, h("p", { class: "watch" }, this.shade, this.alert)),
       this.whim,
       this.crew,
@@ -251,6 +258,7 @@ export class BernardsScreen implements GameScreen {
   private readonly onKey = (e: KeyboardEvent): void => {
     if (e.target instanceof HTMLInputElement) return;
     const down = e.type === "keydown";
+    this.stage?.wake();
     this.keys.learn(e);
     if (e.code === "Escape") {
       if (down && !e.repeat) this.closeMenu ? this.closeMenu() : this.openMenu();
@@ -277,6 +285,7 @@ export class BernardsScreen implements GameScreen {
     this.mouse.x = e.clientX;
     this.mouse.y = e.clientY;
     this.mouse.seen = true;
+    this.stage?.wake();
   };
   private readonly noMenu = (e: Event): void => e.preventDefault();
   private readonly onWheel = (e: WheelEvent): void => {
@@ -362,7 +371,12 @@ export class BernardsScreen implements GameScreen {
     if (!s) return;
     this.latest = s;
     const reach = net.reachable();
-    stage.frame(s, now, dt, reach, net.serverTick(performance.now()));
+    // Pause, fin de partie, entre deux nuits sans personne qui marche : la carte graphique se repose.
+    const still = !!this.deps.client.state.room?.paused || !!this.view?.ended || (s.phase !== Phase.Night && s.crabs.every((c) => Math.hypot(c.vx, c.vy) < 0.1));
+    if (!stage.idle(still, now)) {
+      stage.frame(s, now, Math.min(250, now - this.painted), reach, net.serverTick(performance.now()));
+      this.painted = now;
+    }
     for (const e of net.mine.splice(0)) this.onMine({ e: e.e, h: this.slot, n: e.n }, s, now);
     for (const e of net.takeEvents(performance.now())) this.onEvent(e, s, now);
     this.interface(s, now, reach);
@@ -484,6 +498,11 @@ export class BernardsScreen implements GameScreen {
   private lostUntil = 0;
   private catcher = "un passant";
 
+  /** Déjà appris, ou simple observateur : on peut lui montrer. */
+  private knows(what: string): boolean {
+    return this.slot < 0 || this.learned.has(what);
+  }
+
   private learn(what: string): void {
     if (this.learned.has(what)) return;
     this.learned.add(what);
@@ -550,10 +569,12 @@ export class BernardsScreen implements GameScreen {
     this.dark = this.dark ? light < SHADE + 0.06 : light < SHADE;
     this.stage!.lit = light;
     const level = night ? ALERT.filter((k) => s.alarm >= k).length : 0;
-    const watch = `${night && !!me}|${this.dark}|${level}`;
+    // L'ombre ne compte que pour qui porte quelque chose ; l'alerte ne s'affiche que lorsqu'elle monte.
+    const watch = `${night && !!me && me.shell >= 0 && this.knows("retour")}|${this.dark}|${level}`;
     if (this.shade.dataset.key !== watch) {
       this.shade.dataset.key = watch;
-      this.shade.parentElement!.hidden = !night || !me;
+      this.shade.hidden = !watch.startsWith("true");
+      this.alert.hidden = !level;
       this.shade.textContent = this.dark ? "Dans l'ombre" : "Éclairé";
       this.shade.classList.toggle("dark", this.dark);
       this.alert.dataset.level = String(level);
@@ -562,6 +583,9 @@ export class BernardsScreen implements GameScreen {
         this.tell("alerte", "Le bruit et les poursuites font monter l'alerte. À trois barres, un vigile de plus arrive.", 6000, "warn");
       }
     }
+
+    // Au premier vol, l'écran ne montre que l'objectif et la consigne. Le reste vient quand il sert.
+    this.growLine.hidden = this.whim.hidden = !this.knows("retour");
 
     // Danger : ce que les autres pensent de moi.
     let doubt = 0;
@@ -604,8 +628,14 @@ export class BernardsScreen implements GameScreen {
     // Un conseil ne reste pas planté là : sept secondes, puis il laisse voir la rue. Il reviendra, trois fois au plus.
     const say_ = (key: string, text: string, cls = ""): void => {
       const seen = (this.shown[key] ??= { at: now, n: 0, until: 0 });
+      // Un conseil à la fois : le suivant attend que la rue ait repris la parole quelques secondes.
+      const plain = key && !cls && !CORE.has(key);
+      if (plain && (now < this.sniffUntil || (key !== this.advice.key && now < this.advice.at + QUIET_MS))) return this.tell("", "", 0);
+      if (key && !cls) this.advice = { key, at: now };
       if (key && key !== "objet" && key !== "emporte" && !cls) {
         if (this.tipKey !== key && now > seen.until) (seen.at = now), seen.n++;
+        // Dit trois fois : on n'insiste plus, et le conseil suivant peut venir.
+        if (seen.n > 3 && plain) this.learn(key);
         if (now - seen.at > 7000 || seen.n > 3) {
           if (seen.until < now && this.tipKey === key) seen.until = now + 20_000;
           return this.tell("", "", 0);
@@ -650,6 +680,10 @@ export class BernardsScreen implements GameScreen {
       }
       if (mine < 0 && s.crabs.some((c) => c.slot !== this.slot && c.shell >= 0 && PROPS[s.props[c.shell]!.k]!.size >= 3 && Math.hypot(c.x - me.x, c.y - me.y) < 6)) return say_("porter", "Va contre l'objet et appuie sur [use] : à deux, on porte plus lourd et plus vite.");
     }
+    if (me.shell < 0 && this.learned.has("retour") && !this.learned.has("cible") && !s.whimDone) {
+      if (now - (this.shown.cible?.at ?? now) > 6000) this.learn("cible");
+      return say_("cible", `Cible prioritaire : ${PROPS[s.whim]!.the}, butin double. Suis la flèche en haut à droite.`);
+    }
     if (me.shell < 0 && this.learned.has("retour") && !this.learned.has("flair")) return say_("flair", "[signal] : repère les objets les plus rentables.");
     if (me.shell < 0 && this.learned.has("flair") && !this.learned.has("pincer") && s.humans.some((x) => x.st < Hs.Down && x.k !== Hk.Chien && Math.hypot(x.x - me.x, x.y - me.y) < 2.6)) return say_("pincer", "Quelqu'un est à portée. [power] : pince-le, il tombera.");
     say_("", "");
@@ -675,7 +709,7 @@ export class BernardsScreen implements GameScreen {
     const back = near ? Math.round((this.backFor.m * 1.08) / carrySpeed(near.size, capacity(me, s.level, 0), !!near.wheels)) : 0;
     const left = (s.phaseEnd - s.tick) / 60;
     const late = near && !reach.big && back > left;
-    const heavy = !near ? "" : carrier ? "" : ` : ${worth}${s.props[reach.i]!.guest >= 0 ? `, +${this.rider()} avec le passager` : ""}${reach.big ? "" : mate ? ", plus rapide à deux" : `${near.size > capacity(me, s.level, 0) ? ", lourd" : ""}${late ? ", trop loin avant l'aube" : back > 14 ? `, retour en ${back} s` : ""}`}`;
+    const heavy = !near || carrier || reach.big ? "" : ` : ${worth}${s.props[reach.i]!.guest >= 0 ? `, +${this.rider()} avec le passager` : ""}${mate ? ", plus rapide à deux" : `${near.size > capacity(me, s.level, 0) ? ", lourd" : ""}${late ? ", trop loin avant l'aube" : back > 14 ? `, retour en ${back} s` : ""}`}`;
     const chasing = s.humans.some((x) => x.who === this.slot && (x.st === Hs.Chase || x.st === Hs.Grab));
     const verb = def && chasing && me.cd === 0 ? POWERS[def.power].verb : "";
     // Objectif atteint, à la planque, les mains vides : on peut finir la nuit tout de suite.
@@ -685,15 +719,18 @@ export class BernardsScreen implements GameScreen {
     const power_ = def ? POWERS[def.power].name : "pincer";
     const full = def ? cooldownOf(me, def.power) : 34;
     const cool = me.cd > 0 ? 1 - me.cd / full : 1;
-    const key = [use, heavy, power_, me.duck, nap, s.gained >= s.goal, me.nap, awake.join(), this.keys.device, this.keys.label("use"), this.keys.label("duck"), this.keys.label("power")].join("|");
+    // Seules les touches utiles à cet instant ; toutes sont dans « Commandes ».
+    const later = this.knows("retour");
+    const close = !def && s.humans.some((x) => x.st !== Hs.Gone && x.st !== Hs.Guest && x.k !== Hk.Chien && Math.hypot(x.x - me.x, x.y - me.y) < 3);
+    const key = [use, heavy, power_, me.duck, nap, s.gained >= s.goal, me.nap, close, this.learned.size, awake.join(), this.keys.device, this.keys.label("use"), this.keys.label("duck"), this.keys.label("power")].join("|");
     if (this.acts.dataset.key !== key) {
       this.acts.dataset.key = key;
       const act = (a: Action, text: string, cls: string, extra?: HTMLElement) => h("span", { class: `bern-act ${cls}` }, h("kbd", {}, this.keys.label(a)), text, extra ?? null);
       this.acts.replaceChildren(
-        act("use", use + heavy, (near && !def && !reach.big) || (home && !near && s.night > 0 && !loaded) ? "ready" : def ? "" : "off"),
-        act("duck", nap ? (napping && awake.length && s.crabs.length > 1 ? `finir la nuit, ${awake.includes("") ? "on t'attend" : `on attend ${awake.join(", ")}`}` : `${s.gained >= s.goal ? "finir la nuit" : "finir la nuit, objectif manqué"}${me.nap > 0 ? ` : ${Math.round(me.nap * 100)} %` : ""}`) : "se cacher", me.duck || nap ? "ready" : ""),
-        act("power", power_, verb ? "ready" : "", h("span", { class: "cool" }, h("i"))),
-        def ? act("soft", "sans bruit", "") : act("signal", "repérer", ""),
+        near || def || (home && s.night > 0 && !loaded) ? act("use", use + heavy, !def && !(near && reach.big) ? "ready" : "") : "",
+        !(def || nap || me.duck) ? "" : act("duck", nap ? (napping && awake.length && s.crabs.length > 1 ? `finir la nuit, ${awake.includes("") ? "on t'attend" : `on attend ${awake.join(", ")}`}` : `${s.gained >= s.goal ? "finir la nuit" : "finir la nuit, objectif manqué"}${me.nap > 0 ? ` : ${Math.round(me.nap * 100)} %` : ""}`) : "se cacher", me.duck || nap ? "ready" : ""),
+        !(later && (def || close)) ? "" : act("power", power_, verb ? "ready" : "", h("span", { class: "cool" }, h("i"))),
+        def ? (this.knows("cacher") ? act("soft", "sans bruit", "") : "") : later ? act("signal", "repérer", "") : "",
       );
     }
     const bar = this.acts.querySelector<HTMLElement>(".cool i");
@@ -705,7 +742,8 @@ export class BernardsScreen implements GameScreen {
     let best = Infinity;
     let angle = 0;
     const at = this.stage!.crabs.at[this.slot];
-    if (me && at && night && !s.whimDone)
+    // Une flèche à la fois : chargé, c'est celle de la planque ; en repérage, celles des objets.
+    if (me && at && night && !s.whimDone && me.shell < 0 && performance.now() > this.sniffUntil)
       for (const p of s.props) {
         if (!p || p.k !== s.whim || p.st === PropSt.Home) continue;
         const d = Math.hypot(p.x - at.x, p.y + at.z);
@@ -959,6 +997,9 @@ export class BernardsScreen implements GameScreen {
     if (solo && !this.deps.client.state.room?.paused) this.deps.client.act({ t: "room.pause", paused: true });
     const music = h("button", { class: "btn", attrs: { type: "button" } }, this.sneak.on ? "Musique activée" : "Musique coupée");
     music.addEventListener("click", () => (music.textContent = this.sneak.toggle() ? "Musique activée" : "Musique coupée"));
+    const now = h("p", { class: "muted small" });
+    const quality = () => (now.textContent = `Qualité 3D${qualityPref.get() === "auto" ? " : s'adapte à la machine" : ""}. En ce moment : ${this.stage?.qualityName ?? "haute"}.`);
+    quality();
     const close = modal(this.el, "wide", [
       h("h2", {}, "Commandes"),
       h(
@@ -973,7 +1014,8 @@ export class BernardsScreen implements GameScreen {
       ),
       this.keys.editor(() => delete this.acts.dataset.key, (why) => this.deps.toast(why)),
       h("p", { class: "muted small" }, "Clique une case, puis presse la touche ou le bouton de souris voulu. Clic droit maintenu : marcher vers la souris. Molette : zoom."),
-      h("div", { class: "row wrap" }, segmented(["auto", "haute", "moyenne", "basse"] as const, qualityPref.get(), (q) => (qualityPref.set(q), this.stage?.applyQuality())), music),
+      h("div", { class: "row wrap" }, segmented(["auto", "haute", "moyenne", "basse"] as const, qualityPref.get(), (q) => (qualityPref.set(q), this.stage?.applyQuality(), quality())), music),
+      now,
       h("div", { class: "row end" }, h("button", { class: "btn primary", on: { click: () => close() } }, "Reprendre")),
     ], () => {
       this.closeMenu = null;

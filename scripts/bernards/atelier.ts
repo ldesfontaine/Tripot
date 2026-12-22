@@ -35,6 +35,18 @@ const SCENES: Record<string, () => void> = {
     }
     document.title = JSON.stringify(out);
   },
+  /** Ce qui pèse le plus dans l'image, en triangles, ombres comprises (à lire dans la console). */
+  poids: () => {
+    const rows: { n: number; what: string }[] = [];
+    (window as any).__still.stage.scene.traverse((o: any) => {
+      if (!o.isMesh || !o.visible) return;
+      const tris = (o.geometry.index?.count ?? o.geometry.attributes.position?.count ?? 0) / 3;
+      const n = tris * (o.isInstancedMesh ? o.count : 1) * (o.castShadow ? 2 : 1);
+      rows.push({ n: Math.round(n), what: `${Math.round(tris)}x${o.isInstancedMesh ? o.count : 1}${o.castShadow ? " ombre" : ""}` });
+    });
+    rows.sort((x, y) => y.n - x.n);
+    document.title = JSON.stringify([rows.reduce((s, r) => s + r.n, 0), ...rows.slice(0, 14).map((r) => `${r.n} (${r.what})`)]);
+  },
   /** Mon crabe juste derrière un étal, puis derrière une boutique. */
   auvent: () => {
     const st = (window as any).__still;
@@ -130,9 +142,9 @@ try {
       await page.waitForTimeout(1500);
     }
     // La mesure n'a pas besoin de pixels.
-    if (o.do === "vue") await blind(page, true);
+    if (o.do === "vue" || o.do === "poids") await blind(page, true);
     if (o.do) await page.evaluate(SCENES[o.do]!);
-    if (o.do === "vue") return void console.log("devant soi :", await page.title());
+    if (o.do === "vue" || o.do === "poids") return void console.log(o.do, await page.title());
     await page.screenshot({ path: `${out}/${name}.png` });
     console.log(name, JSON.stringify(await page.evaluate(() => { const w = (window as any).__still.host.world; return { shell: w.crabs[0].shell, x: w.crabs[0].x | 0, y: w.crabs[0].y | 0, level: w.level, loot: w.loot.length }; })));
   }));

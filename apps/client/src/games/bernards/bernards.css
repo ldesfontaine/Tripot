@@ -17,6 +17,7 @@
 .bern-score strong { display: block; font-family: var(--font-display); font-weight: 800; font-size: var(--t-xxl); line-height: 0.95; font-variant-numeric: tabular-nums; transition: transform 0.35s var(--ease); transform-origin: left center; }
 .bern-score strong.bump { transform: scale(1.22); color: #ffd23e; }
 .bern-score p { font-size: var(--t-s); white-space: nowrap; }
+.bern-grow, .bern-whim { animation: rise 0.5s var(--ease); }
 .bern-score .grow { margin-top: var(--s2); height: 7px; border-radius: 4px; background: rgb(255 246 230 / 0.2); overflow: hidden; }
 .bern-score .grow i { display: block; height: 100%; width: 100%; background: #ffb23e; transform-origin: left; transition: transform 0.5s var(--ease); }
 .bern-score .goal { color: #d8cbe0; }

@@ -85,6 +85,8 @@ export class Crowd {
   private readonly phone: Batch;
   private readonly torch: Batch;
   private readonly all: Batch[];
+  /** Pièces dont l'ombre se remarque à peine : sans ombre au cran bas. */
+  readonly details: THREE.Object3D[];
   private readonly memory: Memory[] = [];
   private readonly skins = SKIN.map((c) => new THREE.Color(c));
   private readonly coats = COATS.map((c) => new THREE.Color(c));
@@ -105,6 +107,7 @@ export class Crowd {
     this.torch = new Batch(fuse([part(rod(0.03, 0.2, 8), 0x1b1622, [0, 0, 0], [0, 0, Math.PI / 2]), part(ball(0.05, 8), 0xfff3c8, [0.11, 0, 0], undefined, [0.5, 1, 1], 3.5)]), mat, max);
     for (const [k, c] of Object.entries(UNIFORM)) this.uniforms.set(Number(k), new THREE.Color(c));
     this.all = [this.torso, this.head, this.arm, this.leg, ...this.hats.values(), this.dog, this.paw, this.phone, this.torch];
+    this.details = [this.arm, this.leg, this.paw, this.phone, this.torch, ...this.hats.values()].map((b) => b.mesh);
     this.group.add(...this.all.map((b) => b.mesh));
   }
 

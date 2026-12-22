@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { CrabSt, DAWN_TICKS, SHADE, Hk, Hs, MAX_HUMANS, NEST, POWERS, PROPS, Phase, PropSt, capacity, crabRadius, hasMue, sees, type City, type GameEvent, type Loot, type Scene } from "@tripot/shared/bernards";
 import { reportFrame, stopReporting } from "../../perf.js";
 import { FAST, qualityPref } from "../common/prefs.js";
+import { Pace, firstLevel, pixelRatio } from "../common/three/pace.js";
 import { PostFx } from "../common/three/postfx.js";
 import { Crabs } from "./crabs.js";
 import { Crowd } from "./crowd.js";
@@ -16,16 +17,26 @@ import { buildTown, type Screen, type Town } from "./town.js";
  * créé à l'ouverture ; en jeu on ne fait que remplir des stocks.
  */
 
-/** Du plus beau au plus léger ; l'automatique descend d'un cran quand la machine ne suit pas. */
+/**
+ * Mêmes crans et même régulateur que les plateaux. Le dernier vise un laptop à puce graphique intégrée :
+ * pixels plafonnés, pas de post-traitement, sol sec, et seuls les corps, les crabes et les objets portent ombre.
+ * `rest` : temps sans rien qui bouge (pause, fin de partie) après lequel on ne dessine plus.
+ */
 const LEVELS = [
-  { post: true, ratio: 1.5, shadow: 2048 },
-  { post: true, ratio: 1, shadow: 1024 },
-  { post: false, ratio: 1, shadow: 1024 },
-  { post: false, ratio: 0.75, shadow: 0 },
+  { name: "haute", post: true, ratio: 1.5, pixels: 9_000_000, shadow: 2048, rest: 60_000 },
+  { name: "moyenne", post: true, ratio: 1, pixels: 2_100_000, shadow: 1024, rest: 60_000 },
+  { name: "basse", post: false, ratio: 1, pixels: 1_300_000, shadow: 1024, rest: 6_000 },
 ] as const;
+const LOWEST = LEVELS.length - 1;
 const LEVEL_OF = { auto: 0, haute: 0, moyenne: 1, basse: 2 } as const;
-const AUTO_KEY = "tripot.bernards.niveau";
-const SLOW_FRAME_MS = 20;
+/** Cran trouvé en automatique. À part de celui des plateaux : la charge n'est pas la même. */
+const AUTO_KEY = "tripot.bernards.cran";
+const CALM_AFTER = 1500;
+const CALM_FRAME = 1000 / 24;
+/** Un changement de cran attend un moment sans poursuite, mais pas indéfiniment si l'image rame. */
+const HOLD_MS = 4000;
+const COMPILE_MS = 800;
+const FADE_MS = 450;
 
 const NIGHT = { sky: new THREE.Color(0x8d86dc), soil: new THREE.Color(0x4a2f52), moon: new THREE.Color(0xb4c2ff), back: new THREE.Color(0x140d22) };
 const DAWN = { sky: new THREE.Color(0xffc9a0), soil: new THREE.Color(0x7a4a60), moon: new THREE.Color(0xffb27a), back: new THREE.Color(0x8a4a5a) };
@@ -62,7 +73,13 @@ export class Stage {
   private readonly moon = new THREE.DirectionalLight(NIGHT.moon, 1.25);
   private post: PostFx | null = null;
   private quality = 0;
-  private slow = { ms: 0, frames: 0 };
+  /** Régulateur du mode automatique ; null si le joueur a choisi un cran. */
+  private pace: Pace | null = null;
+  private pending: { level: number; urgent: boolean; since: number } | null = null;
+  private activeAt = performance.now();
+  private drawnAt = 0;
+  /** Ce qui porte ombre, sauf au cran bas : le décor, et les détails des gens. */
+  private readonly casters: THREE.Object3D[] = [];
   private readonly ro: ResizeObserver;
   private readonly look = new THREE.Vector3(0, 0, -2);
   private dist = 15;
@@ -135,6 +152,8 @@ export class Stage {
       this.scene.add(depth);
       this.ghosts.push({ mat, depth, of: null });
     }
+    this.town.group.traverse((o) => o.castShadow && this.casters.push(o));
+    this.casters.push(...this.crowd.details);
     this.applyQuality();
     if (!FAST) this.thumbs = this.portraits();
     this.ro = new ResizeObserver(() => this.resize());
@@ -146,8 +165,27 @@ export class Stage {
 
   applyQuality(): void {
     const q = qualityPref.get();
-    const known = Number(sessionStorage.getItem(AUTO_KEY) ?? 0);
-    this.setLevel(FAST ? 3 : q === "auto" ? Math.min(LEVELS.length - 1, known) : LEVEL_OF[q]);
+    this.pending = null;
+    let level = LEVEL_OF[q] as number;
+    if (q === "auto") {
+      const known = localStorage.getItem(AUTO_KEY);
+      level = known !== null && Number(known) in LEVELS ? Number(known) : firstLevel(this.gpuName(), LOWEST);
+    }
+    if (FAST) level = LOWEST;
+    this.pace = q === "auto" && !FAST ? new Pace(level, LOWEST) : null;
+    this.setLevel(level);
+    this.wake();
+  }
+
+  /** Cran en cours, pour le menu et le panneau F2. */
+  get qualityName(): string {
+    return LEVELS[this.quality]!.name;
+  }
+
+  private gpuName(): string {
+    const gl = this.renderer.getContext();
+    const info = gl.getExtension("WEBGL_debug_renderer_info");
+    return String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER) ?? "");
   }
 
   private setLevel(level: number): void {
@@ -158,33 +196,81 @@ export class Stage {
       this.post?.dispose();
       this.post = null;
     }
-    this.renderer.shadowMap.enabled = l.shadow > 0;
-    this.moon.castShadow = l.shadow > 0;
-    if (l.shadow && this.moon.shadow.mapSize.x !== l.shadow) {
+    this.renderer.shadowMap.enabled = !FAST;
+    if (this.moon.shadow.mapSize.x !== l.shadow) {
       this.moon.shadow.mapSize.set(l.shadow, l.shadow);
       this.moon.shadow.map?.dispose();
       this.moon.shadow.map = null;
     }
-    this.renderer.setPixelRatio(FAST ? 0.2 : Math.min(window.devicePixelRatio || 1, l.ratio) * (level === 3 ? 0.75 : 1));
-    this.slow = { ms: 0, frames: 0 };
+    const low = level === LOWEST;
+    for (const o of this.casters) o.castShadow = !low;
+    this.light.rich.value = low ? 0 : 1;
+    this.fx.sparse = low;
     this.resize();
   }
 
-  private watch(dt: number): void {
-    if (FAST || qualityPref.get() !== "auto" || this.quality >= LEVELS.length - 1 || dt > 400) return;
-    this.slow.ms += dt;
-    if (++this.slow.frames < 150) return;
-    if (this.slow.ms / this.slow.frames > SLOW_FRAME_MS) {
-      sessionStorage.setItem(AUTO_KEY, String(this.quality + 1));
-      this.setLevel(this.quality + 1);
-    }
-    this.slow = { ms: 0, frames: 0 };
+  /** Mesure une image en jeu et prépare un éventuel changement de cran. */
+  private watch(dt: number, now: number): void {
+    if (!this.pace || this.pending || dt > 400) return;
+    const next = this.pace.frame(dt);
+    if (!next) return;
+    this.pending = { ...next, since: now };
+    this.warmUp(next.level);
+  }
+
+  /** Compile les programmes du cran voulu sans rien afficher : la carte s'en charge entre les images. */
+  private warmUp(level: number): void {
+    const post = LEVELS[level]!.post;
+    if (post === !!this.post) return;
+    const target = post ? new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }) : null;
+    this.renderer.setRenderTarget(target);
+    this.renderer.compile(this.scene, this.camera);
+    this.renderer.setRenderTarget(null);
+    target?.dispose();
+  }
+
+  /** Change de cran sous un court fondu, hors d'une poursuite. */
+  private switchLevel(now: number, chased: boolean): void {
+    const p = this.pending;
+    if (!p || !this.pace || now - p.since < COMPILE_MS) return;
+    if (chased && !(p.level > this.quality && (p.urgent || now - p.since > HOLD_MS))) return;
+    this.pending = null;
+    const live = this.renderer.domElement;
+    this.render();
+    const still = document.createElement("canvas");
+    still.width = live.width;
+    still.height = live.height;
+    still.getContext("2d")!.drawImage(live, 0, 0);
+    Object.assign(still.style, { position: "absolute", inset: "0", width: "100%", height: "100%", pointerEvents: "none" });
+    live.after(still);
+    void still.animate([{ opacity: 1 }, { opacity: 0 }], { duration: FADE_MS, easing: "ease-out" }).finished.finally(() => still.remove());
+    this.setLevel(p.level);
+    this.pace.moved(p.level);
+    localStorage.setItem(AUTO_KEY, String(p.level));
+  }
+
+  /** Quelque chose vient de changer : on redessine à pleine cadence. */
+  wake(): void {
+    this.activeAt = performance.now();
+  }
+
+  /**
+   * Faut-il sauter cette image ? `still` : plus rien ne bouge (pause, fin de partie). On ralentit d'abord,
+   * puis la dernière image reste affichée et la carte graphique se repose.
+   */
+  idle(still: boolean, now: number): boolean {
+    if (!still) this.wake();
+    const calm = now - this.activeAt;
+    if (FAST || calm < CALM_AFTER) return false;
+    return calm > LEVELS[this.quality]!.rest || now - this.drawnAt < CALM_FRAME - 4;
   }
 
   private resize(): void {
     const w = Math.max(1, this.host.clientWidth);
     const h = Math.max(1, this.host.clientHeight);
+    this.renderer.setPixelRatio(FAST ? 0.2 : pixelRatio(w, h, window.devicePixelRatio || 1, LEVELS[this.quality]!));
     this.renderer.setSize(w, h, false);
+    this.wake();
     this.renderer.domElement.style.width = `${w}px`;
     this.renderer.domElement.style.height = `${h}px`;
     this.renderer.getDrawingBufferSize(buffer);
@@ -283,7 +369,7 @@ export class Stage {
 
   frame(s: Scene, now: number, dt: number, reach: { i: number; big: boolean }, serverTick: number): void {
     const started = performance.now();
-    this.watch(dt);
+    this.drawnAt = now;
     const sec = Math.min(0.1, dt / 1000);
     const me = s.crabs[this.mySlot] ?? s.crabs[0]!;
     this.light.time.value = now / 1000;
@@ -360,15 +446,20 @@ export class Stage {
 
     this.unveil(s, me.slot, sec);
     this.moveCamera(s, me.slot, sec);
-    this.renderer.shadowMap.autoUpdate = true;
+    if (now - this.activeAt < CALM_AFTER) this.watch(dt, now);
+    if (this.pending) this.switchLevel(now, s.humans.some((x) => x.who === this.mySlot && (x.st === Hs.Chase || x.st === Hs.Grab)));
+    this.render();
+    const { render, memory } = this.renderer.info;
+    reportFrame("ville", started, { calls: render.calls, triangles: render.triangles, geometries: memory.geometries, textures: memory.textures, level: this.qualityName });
+  }
+
+  private render(): void {
     this.renderer.info.reset();
     if (this.post) {
       this.post.focus = this.dist;
       this.post.aperture = 0.42;
       this.post.render(this.scene, this.camera);
     } else this.renderer.render(this.scene, this.camera);
-    const { render, memory } = this.renderer.info;
-    reportFrame("ville", started, { calls: render.calls, triangles: render.triangles, geometries: memory.geometries, textures: memory.textures });
   }
 
   private drawShells(s: Scene, now: number, near: (x: number, y: number) => boolean): void {
