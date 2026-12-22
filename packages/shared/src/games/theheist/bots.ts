@@ -1,6 +1,6 @@
 import { Job, Key, St, Team, disguiseFrom, eyeOf, heightOf, nearJob, toTurn, type Input } from "./body.js";
 import { CLASSES, Cls } from "./classes.js";
-import { Gate, blocks } from "./gates.js";
+import { Gate, blocks, boxOf } from "./gates.js";
 import { LIT } from "./light.js";
 import { PLATFORM, TRACK, before, fieldOf, type Spot } from "./maps.js";
 import type { Rng } from "./rng.js";
@@ -17,6 +17,22 @@ interface P3 {
   x: number;
   y: number;
   z: number;
+}
+
+/** Vitrines et volets fermés ne sont pas des portes : on n'y passe que faute de mieux. */
+const panes = new WeakMap<object, Int16Array>();
+function paned(w: World, k: number): number {
+  let at = panes.get(w.nav);
+  if (!at) {
+    at = new Int16Array(w.nav.nodes.length).fill(-1);
+    w.def.gates.forEach((g, i) => {
+      if (g.kind !== "volet" && g.kind !== "fenetre") return;
+      const { hw, hd } = boxOf(g);
+      w.nav.nodes.forEach((n, j) => Math.abs(n.x - g.x) < hw + 0.3 && Math.abs(n.y - g.y) < hd + 0.3 && n.z < g.z1 && n.z > g.z0 - 0.6 && (at![j] = i));
+    });
+    panes.set(w.nav, at);
+  }
+  return at[k]! >= 0 && w.gates[at[k]!] === Gate.Shut ? 25 : 0;
 }
 
 /** Suit un chemin jusqu'à un lieu, saute quand il faut, se dégage s'il coince. */
@@ -39,7 +55,7 @@ class Walker {
     if (n < 0) return null;
     if (n !== this.to || --this.again <= 0 || this.at >= this.path.length) {
       const here = nav.at(b.x, b.y, b.z);
-      const p = here < 0 ? null : nav.path(here, n, (k) => w.heavy[k]! + (nav.nodes[k]!.low && a.team === Team.Guard ? 1e4 : 0) + (danger ? danger(k) : 0) + (w.eventOn && w.def.event === "rame" && onRail(nav.nodes[k]!) ? 40 : 0));
+      const p = here < 0 ? null : nav.path(here, n, (k) => w.heavy[k]! + paned(w, k) + (nav.nodes[k]!.low && a.team === Team.Guard ? 1e4 : 0) + (danger ? danger(k) : 0) + (w.eventOn && w.def.event === "rame" && onRail(nav.nodes[k]!) ? 40 : 0));
       if (!p) return null;
       this.path = p;
       this.at = 0;
@@ -113,6 +129,8 @@ const SKILLS: Record<"ronde" | "normal" | "vif" | "prudent", Skill> = {
   // Un voleur qui ne cherche qu'à ne pas être vu : pour mesurer ce que les lieux permettent.
   prudent: { react: 11, wobble: 0.012, turn: 0.24, wit: 1 },
 };
+/** Un voleur prudent décide toutes les quatre images ; ses attentes se comptent en images. */
+const PACE = 4;
 export type Role = keyof typeof SKILLS;
 
 interface Sight extends P3 {
@@ -166,7 +184,7 @@ export class Brain {
     const b = a.body;
     if (b.st === St.Down || b.st === St.Stun) return this.press(0, b.face);
     this.watch(w, a);
-    const i = this.role === "ronde" ? this.round(w, a) : this.role === "prudent" && a.team === Team.Thief ? ((w.tick + a.slot) % 4 && this.kept ? this.kept : (this.kept = this.sneak(w, a))) : a.team === Team.Guard ? this.guard(w, a) : this.thief(w, a);
+    const i = this.role === "ronde" ? this.round(w, a) : this.role === "prudent" && a.team === Team.Thief ? ((w.tick + a.slot) % PACE && this.kept ? this.kept : (this.kept = this.sneak(w, a))) : a.team === Team.Guard ? this.guard(w, a) : this.thief(w, a);
     // Une touche brève n'agit qu'à l'appui : le robot relâche un tick sur deux.
     const pulses = Key.Alt | Key.Jump | Key.Drop | (b.st === St.Search ? 0 : Key.Use);
     const out = { ...i, b: i.b & ~(this.was & pulses) };
@@ -542,7 +560,7 @@ export class Brain {
     const mates = w.actors.filter((o) => o.team === Team.Thief && !o.gone).length;
     const ready = mates > 1 && !w.cut && w.tick >= w.cutAt;
     const errand = ready && a.slot === w.actors.find((o) => o.team === Team.Thief && !o.gone && o.body.st !== St.Down)?.slot && !a.bag && this.patience < 2400;
-    if (errand) this.patience += 4;
+    if (errand) this.patience += PACE;
     const goal = errand ? before(w.def.breaker) : sides.reduce((p, q) => (flat(b, q) + (bare(q) ? 12 : 0) < flat(b, p) + (bare(p) ? 12 : 0) ? q : p));
     const hide = (): Input | null => {
       if (!this.flee || w.tick > this.until || flat(b, this.flee) < 0.6) {
@@ -561,7 +579,7 @@ export class Brain {
     }
     // Le complice est au tableau : on attend le noir, à couvert, pas trop loin.
     if (ready && !errand && !a.bag && this.waited < 1500 && flat(b, goal) < 11) {
-      this.waited++;
+      (this.waited += PACE);
       const i = hide();
       if (i) return i;
     }
@@ -572,7 +590,7 @@ export class Brain {
     }
     // Tout près du but, on guette le bon moment ; au bout d'une demi-minute, on tente.
     if (!a.bag && flat(b, goal) < 8 && bare(goal) && this.waited < 1800) {
-      this.waited++;
+      (this.waited += PACE);
       // Un vigile garde l'endroit : un jeton de l'autre côté, et on attend qu'il aille voir.
       const g = near.find((q) => flat(q.s, goal) < 9 && !this.faced(w, q.s, q.face, b));
       if (g && b.cdToss === 0 && this.waited > 24) {
@@ -594,8 +612,8 @@ export class Brain {
     if (this.waited < 1800 && flat(b, goal) > 1.5) {
       if (naked(b)) {
         const h = hide();
-        if (h) return this.waited++, h;
-      } else if (naked(ahead)) return this.waited++, this.press(Key.Duck, b.face);
+        if (h) return (this.waited += PACE), h;
+      } else if (naked(ahead)) return (this.waited += PACE), this.press(Key.Duck, b.face);
     }
     // Accroupi là où cela suffit à disparaître : derrière un couvert bas, ou sous la scène.
     const tall = near.some((g) => w.space.sees(g.s.x, g.s.y, g.s.z + 1.55, b.x, b.y, b.z + 1.46));

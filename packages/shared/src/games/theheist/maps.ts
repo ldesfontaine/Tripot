@@ -183,8 +183,8 @@ function rue(b: Builder): Base {
     const back: [number, number] = i === 2 ? [x0 + 0.6, x0 + 2.4] : flip ? [x1 - 2.8, x1 - 1] : [x0 + 1, x0 + 2.8];
     // Des bouches d'aération donnent sur les passages, entre les boutiques.
     const vent = [18.75, 19.75, CRAWL] as const;
-    b.wallX("boutique", x0, x1, 22.85, 0, 3.2, [back]).wallY("boutique", 13, 23, x0 + 0.15, 0, 3.2, i ? [[...vent]] : []).wallY("boutique", 13, 23, x1 - 0.15, 0, 3.2, i < 3 ? [[...vent]] : []);
-    if (i) gates.push(grate(x0 + 0.15, 19.25, "y"));
+    b.wallX("boutique", x0, x1, 22.85, 0, 3.2, [back]).wallY("boutique", 13, 23, x0 + 0.15, 0, 3.2, i ? [[...vent]] : [[16.75, 17.75, CRAWL]]).wallY("boutique", 13, 23, x1 - 0.15, 0, 3.2, i < 3 ? [[...vent]] : []);
+    gates.push(grate(x0 + 0.15, i ? 19.25 : 17.25, "y"));
     if (i < 3) gates.push(grate(x1 - 0.15, 19.25, "y"));
     // La verrière de la bijouterie est ouverte : on y tombe du toit, dans le dos de la cible.
     if (i) b.box("dalle", x0, 13, x1, 23, 3.2, 3.4);
@@ -230,6 +230,8 @@ function rue(b: Builder): Base {
   low(37.4, 28.6, 38, 30);
   low(19.4, 28.6, 20, 30);
   low(24.6, 31.4, 26.2, 32);
+  // Dans la bijouterie, deux présentoirs hauts : le vigile n'y voit jamais tout d'un coup.
+  b.box("paravent", 5.7, 14.4, 5.86, 16.6, 0, 2.1).box("paravent", 8.5, 17.8, 8.66, 19.6, 0, 2.1);
   // La cible, prise dans une cloison de la bijouterie : deux faces.
   b.box("paravent", 4.8, 20.12, 6.78, 20.28, 0, 2.1).box("paravent", 8.02, 20.12, 9.3, 20.28, 0, 2.1);
   // La ruelle et les cours.
@@ -256,7 +258,7 @@ function rue(b: Builder): Base {
     { x: 24.2, y: 2.8, z: 2.9, r: 3.4, color: 0xa8d8b0, power: 0.38, zone: 1, mains: false, solid: true },
     { x: 31.4, y: 2.8, z: 2.9, r: 3.4, color: 0xa8d8b0, power: 0.38, zone: 1, mains: false, solid: true },
     { x: 6.2, y: 12.4, z: 2.9, r: 4.4, color: 0xffe4b0, power: 0.85, zone: 2, mains: true, solid: false },
-    { x: 7.5, y: 19.2, z: 2.9, r: 5.2, color: 0xffe8bc, power: 0.95, zone: 2, mains: true, solid: false },
+    { x: 7.5, y: 19.2, z: 2.9, r: 4.2, color: 0xffe8bc, power: 0.7, zone: 2, mains: true, solid: false },
     { x: 19.8, y: 12.4, z: 2.9, r: 3.2, color: 0xffcf86, power: 0.45, zone: 2, mains: true, solid: false },
     { x: 18.8, y: 18.2, z: 2.9, r: 4.8, color: 0xffd596, power: 0.72, zone: 2, mains: true, solid: false },
     { x: 28.8, y: 12.4, z: 2.9, r: 4.4, color: 0xffc878, power: 0.82, zone: 3, mains: true, solid: false },
