@@ -49,7 +49,7 @@ async function serve(): Promise<void> {
   }
   const code = await withTripot(`playtest:${name}`, async ({ join, hostLink, log, base }) => {
     const enter = (who: string, link: string, via = base): Promise<Page> =>
-      join(who.slice(0, 16), link, { query: "debug", via, viewport: { width: 1100, height: 700 }, before: async (p: Page) => { await installBlinds(p); await p.addInitScript(() => { localStorage.setItem("tripot.qualite", "moyenne"); Object.defineProperty(navigator, "language", { get: () => "fr-FR" }); Object.defineProperty(navigator, "keyboard", { get: () => undefined }); }); } });
+      join(who.slice(0, 16), link, { query: "debug", via, viewport: { width: 960, height: 600 }, before: async (p: Page) => { await installBlinds(p); await p.addInitScript(() => { localStorage.setItem("tripot.qualite", "basse"); Object.defineProperty(navigator, "language", { get: () => "fr-FR" }); Object.defineProperty(navigator, "keyboard", { get: () => undefined }); }); } });
     const host = await enter(name, hostLink);
     const link = await createRoom(host, "theheist");
     for (const [label, want, min, step] of [["Manches", Number(opt("manches", "2")), 1, 1], ["Durée d'une manche", Number(opt("duree", "180")), 60, 30]] as const) {
@@ -90,7 +90,7 @@ async function serve(): Promise<void> {
       await blind(s.page, false);
       await s.page.waitForTimeout(900);
       const png = path(folder(s.name), `${String(++s.shots).padStart(3, "0")}.png`);
-      await s.page.screenshot({ path: png });
+      await s.page.screenshot({ path: png, timeout: 150_000 });
       await blind(s.page, true);
       const text = await s.page.evaluate(() => [...document.querySelectorAll(".heist-role, .heist-top, .heist-body:not([hidden]), .heist-crew, .heist-big:not([hidden]), .heist-tip:not([hidden]), .heist-prompt:not([hidden]), .heist-acts:not([hidden]), .heist-mark:not([hidden]) span, .heist-board:not([hidden]) .heist-card, .toast")].filter((e) => (e as HTMLElement).offsetParent !== null || e.className === "toast").map((e) => (e as HTMLElement).innerText.replace(/\s*\n+\s*/g, " | ")).filter(Boolean).join("\n"));
       return `${text}\ncapture : ${png}`;

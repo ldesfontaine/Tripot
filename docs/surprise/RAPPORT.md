@@ -23,7 +23,42 @@ Joueur loin, pour essayer : `TRIPOT_LAG_MS=75 TRIPOT_JITTER_MS=15 TRIPOT_LOSS=0.
 
 ## Équilibre, mesuré par des robots
 
-EQUILIBRE
+Des robots vifs à toutes les places : réaction de 180 ms, visée sûre. Trente-deux manches par case, part gagnée par les voleurs.
+
+| Joueurs | Casino | Rue | Métro |
+|---|---:|---:|---:|
+| 2 (un contre un) | 66 % | 59 % | 34 % |
+| 3 (deux contre un) | 47 % | 59 % | 53 % |
+| 4 (deux contre deux) | 53 % | 50 % | 44 % |
+| 5 (trois contre deux) | 53 % | 53 % | 41 % |
+| 6 (quatre contre deux) | 56 % | 59 % | 69 % |
+
+L'objectif était de 40 à 60 %. À cet effectif de manches, une case se lit à neuf points près. Trois contre trois donne 13 à 16 % aux voleurs :
+à six, le jeu reste à quatre contre deux.
+
+## Peut-on se cacher ?
+
+Un voleur simulé qui ne cherche qu'à ne pas être vu, contre des vigiles vifs. `scripts/theheist/discretion.ts`.
+
+| Joueurs | Casino | Rue | Métro |
+|---|---|---|---|
+| 2 | 26 s ; 29 % | 24 s ; 22 % | 27 s ; 17 % |
+| 3 | 30 s ; 10 % | 33 s ; 6 % | 33 s ; 6 % |
+| 4 | 26 s ; 5 % | 29 s ; 0 % | 33 s ; 0 % |
+| 5 | 41 s ; 5 % | 57 s ; 4 % | 71 s ; 4 % |
+| 6 | 44 s ; 4 % | 58 s ; 0 % | 61 s ; 0 % |
+
+Temps médian sans être vu depuis le départ, puis part des voleurs qui prennent la cible sans l'avoir jamais été. Avant les nouveaux lieux, un
+seul voleur sur plus de trois cents y arrivait, tous lieux confondus. Face à deux vigiles, cela reste rare : il faut s'y mettre à plusieurs,
+ou accepter d'être vu et courir.
+
+| Lieu | Routes vers la cible, petite et grande zone | Qu'un vigile immobile tient au plus |
+|---|---:|---:|
+| Casino | 5 et 4 | 3 et 3 |
+| Rue | 4 et 4 | 2 et 2 |
+| Métro | 4 et 3 | 3 et 2 |
+
+Plans vus de dessus : [`plans/`](plans/).
 
 ## Coût par image (6 joueurs, 1920 × 1080, build de production)
 
@@ -46,7 +81,9 @@ Pas de carte graphique ici : le temps est celui du code, pas de l'image. Au cran
 
 ## Latence
 
-Tableau dans [`ARCHITECTURE.md`](../ARCHITECTURE.md). À 300 ms : réaction immédiate, 0 prise injuste sur 8, 10 tirs droits sur 11.
+Tableau dans [`ARCHITECTURE.md`](../ARCHITECTURE.md). La réaction est immédiate à toute distance. Un banc fait sortir un joueur de derrière un
+muret ou un pilier, puis le recache : à 0, 150 et 300 ms, aucun coup ne le touche une fois caché. Avec 2 % de paquets perdus, cela arrive encore,
+rarement : le serveur apprend trop tard qu'il s'est baissé.
 
 ## Agents joueurs
 
