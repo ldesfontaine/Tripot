@@ -22,6 +22,7 @@ MODELS = Path("/atelier/models")
 
 from tripot.forme import Modele  # noqa: E402
 from tripot.glb import Glb  # noqa: E402
+from tripot.squelette import VRAI  # noqa: E402
 
 voulu = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
 tous = sorted(p.relative_to(ICI / "modeles").with_suffix("") for p in (ICI / "modeles").glob("*/*.py") if p.stem != "__init__")
@@ -49,7 +50,7 @@ for p in choix:
                 g.point(point, attache, at, vers)
     octets = g.octets()
     (MODELS / p.parent).mkdir(parents=True, exist_ok=True)
-    (MODELS / p).with_suffix(".glb").write_bytes(octets)
+    (MODELS / p.parent / f"{p.stem}{'_vrai' if VRAI else ''}.glb").write_bytes(octets)
     notes = []
     for nom, s in g.stats.items():
         l, h, d = s["taille"]

@@ -157,7 +157,7 @@ export class Animator {
       const up: number[] = [];
       for (let b = rig.parent[bones[0]]!; b >= 0; b = rig.parent[b]!) up.unshift(b);
       const len = (b: number): number => Math.hypot(rig.offset[b * 3]!, rig.offset[b * 3 + 1]!, rig.offset[b * 3 + 2]!);
-      return { bones, up, l1: len(bones[1]), l2: len(bones[2]), palm: PALM[limb], at: new THREE.Vector3(), k: 0 };
+      return { bones, up, l1: len(bones[1]), l2: len(bones[2]), palm: rig.palms?.get(limb) ?? PALM[limb], at: new THREE.Vector3(), k: 0 };
     };
     this.touches = { main_g: touch("main_g", ["bras", "avantbras"]), main_d: touch("main_d", ["bras", "avantbras"]), pied_g: touch("pied_g", ["cuisse", "tibia"]), pied_d: touch("pied_d", ["cuisse", "tibia"]) };
     sample(rig.clips.get("idle")!, 0, this.n, this.pose);

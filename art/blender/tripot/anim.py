@@ -6,7 +6,7 @@ mouvements (la tête suit le torse, la main finit après le bras).
 
 import math
 
-from .squelette import CHEVILLE, rotations
+from .squelette import CHEVILLE, ORTEILS, rotations
 
 TAU = math.tau
 CLIPS = {}
@@ -116,10 +116,10 @@ def pas(phi, vitesse, duree, appui, avant, leve, talon=45.0, pointe=-18.0, repli
         pl += talon * k
         a = math.radians(pl)
         if pl > 0:
-            r = math.hypot(0.115, CHEVILLE - 0.035)
-            b = math.atan2(CHEVILLE - 0.035, 0.115)
-            x += 0.115 - r * math.cos(a + b) + 0  # pivot sur la boule du pied
-            z = r * math.sin(a + b) - (CHEVILLE - 0.035)
+            r = math.hypot(ORTEILS[0], CHEVILLE - ORTEILS[1])
+            b = math.atan2(CHEVILLE - ORTEILS[1], ORTEILS[0])
+            x += ORTEILS[0] - r * math.cos(a + b)  # pivot sur la boule du pied
+            z = r * math.sin(a + b) - (CHEVILLE - ORTEILS[1])
         else:
             z = 0.05 * math.sin(-a)
         return x, z, pl, -max(0.0, pl) * 0.85

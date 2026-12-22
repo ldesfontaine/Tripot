@@ -12,52 +12,66 @@ le bas, .la ouvre vers l'extérieur ; genou_g.ec écarte le genou. bassin.x/.y/.
 """
 
 import math
+import os
 
 from mathutils import Matrix, Quaternion, Vector
 
 R = math.radians
 X, Y, Z = Vector((1, 0, 0)), Vector((0, 1, 0)), Vector((0, 0, 1))
 
-HANCHE = 0.80
-CUISSE, TIBIA, CHEVILLE = 0.37, 0.35, 0.085
-BRAS, AVANTBRAS = 0.255, 0.235
+# ATELIER_CORPS=vrai : les mêmes os, aux proportions d'un vrai corps (tête 1/7,5). Tout le reste se recale dessus.
+VRAI = os.environ.get("ATELIER_CORPS") == "vrai"
+JOUET = {
+    "hanche": 0.80, "cuisse": 0.37, "tibia": 0.35, "cheville": 0.085, "bras": 0.255, "avantbras": 0.235, "orteils": (0.115, 0.035), "aine": 0.092,
+    "tronc": ((0, 0, 0.84), (0, 0, 0.93), (0, 0, 1.07), (-0.005, 0, 1.30), (0.0, 0, 1.365), (-0.13, 0, 1.24)), "epaule": (0, 0.05, 1.235), "bras_": (-0.005, 0.175, 1.235),
+}
+HUMAIN = {
+    "hanche": 0.892, "cuisse": 0.398, "tibia": 0.402, "cheville": 0.098, "bras": 0.250, "avantbras": 0.228, "orteils": (0.120, 0.037), "aine": 0.092,
+    "tronc": ((0, 0, 0.935), (-0.012, 0, 1.040), (-0.018, 0, 1.190), (-0.022, 0, 1.460), (0.002, 0, 1.535), (-0.15, 0, 1.36)), "epaule": (0, 0.035, 1.385), "bras_": (-0.004, 0.162, 1.375),
+}
 
-# nom, parent, articulation dans la pose zéro
-OS = [
-    ("racine", None, (0, 0, 0)),
-    ("bassin", "racine", (0, 0, 0.84)),
-    ("dos", "bassin", (0, 0, 0.93)),
-    ("torse", "dos", (0, 0, 1.07)),
-    ("cou", "torse", (-0.005, 0, 1.30)),
-    ("tete", "cou", (0.0, 0, 1.365)),
-    ("sac", "torse", (-0.13, 0, 1.24)),
-]
-for c, s in (("g", 1), ("d", -1)):
-    OS += [
-        (f"epaule_{c}", "torse", (0, 0.05 * s, 1.235)),
-        (f"bras_{c}", f"epaule_{c}", (-0.005, 0.175 * s, 1.235)),
-        (f"avantbras_{c}", f"bras_{c}", (-0.005, 0.175 * s, 1.235 - BRAS)),
-        (f"main_{c}", f"avantbras_{c}", (-0.005, 0.175 * s, 1.235 - BRAS - AVANTBRAS)),
-        (f"cuisse_{c}", "bassin", (0, 0.092 * s, HANCHE)),
-        (f"tibia_{c}", f"cuisse_{c}", (0, 0.092 * s, HANCHE - CUISSE)),
-        (f"pied_{c}", f"tibia_{c}", (0, 0.092 * s, HANCHE - CUISSE - TIBIA)),
-        (f"orteils_{c}", f"pied_{c}", (0.115, 0.092 * s, 0.035)),
-    ]
+
+def charpente(c):
+    """nom, parent, articulation dans la pose zéro"""
+    os_ = [("racine", None, (0, 0, 0))] + [(n, p, at) for (n, p), at in zip((("bassin", "racine"), ("dos", "bassin"), ("torse", "dos"), ("cou", "torse"), ("tete", "cou"), ("sac", "torse")), c["tronc"])]
+    (ex, ey, ez), (bx, by, bz), h, y, (ox, oz) = c["epaule"], c["bras_"], c["hanche"], c["aine"], c["orteils"]
+    for k, s in (("g", 1), ("d", -1)):
+        os_ += [
+            (f"epaule_{k}", "torse", (ex, ey * s, ez)),
+            (f"bras_{k}", f"epaule_{k}", (bx, by * s, bz)),
+            (f"avantbras_{k}", f"bras_{k}", (bx, by * s, bz - c["bras"])),
+            (f"main_{k}", f"avantbras_{k}", (bx, by * s, bz - c["bras"] - c["avantbras"])),
+            (f"cuisse_{k}", "bassin", (0, y * s, h)),
+            (f"tibia_{k}", f"cuisse_{k}", (0, y * s, h - c["cuisse"])),
+            (f"pied_{k}", f"tibia_{k}", (0, y * s, h - c["cuisse"] - c["tibia"])),
+            (f"orteils_{k}", f"pied_{k}", (ox, y * s, oz)),
+        ]
+    return os_
+
+
+CORPS = HUMAIN if VRAI else JOUET
+HANCHE, CUISSE, TIBIA, CHEVILLE, BRAS, AVANTBRAS, ORTEILS = (CORPS[k] for k in ("hanche", "cuisse", "tibia", "cheville", "bras", "avantbras", "orteils"))
+OS = charpente(CORPS)
 NOMS = [o[0] for o in OS]
 RANG = {n: i for i, n in enumerate(NOMS)}
 PARENT = {n: p for n, p, _ in OS}
 ZERO = {n: Vector(p) for n, _, p in OS}
 LOCAL = {n: ZERO[n] - (ZERO[PARENT[n]] if PARENT[n] else Vector()) for n in NOMS}
+_JOUET = {n: Vector(at) for n, _, at in charpente(JOUET)}
+LOCAL_JOUET = {n: _JOUET[n] - (_JOUET[PARENT[n]] if PARENT[n] else Vector()) for n in NOMS}
 
 # Pose de repos (celle du fichier) : bras écartés, pour que l'ombre de contact cuite reste juste une fois animée.
 REPOS = {"bras_g": Quaternion(X, R(38)), "bras_d": Quaternion(X, R(-38)), "cuisse_g": Quaternion(X, R(5)), "cuisse_d": Quaternion(X, R(-5))}
+if VRAI:
+    # Coudes à demi pliés : le vêtement se déforme moitié moins quand le bras s'ouvre ou se ferme.
+    REPOS |= {"avantbras_g": Quaternion(Y, R(-28)), "avantbras_d": Quaternion(Y, R(-28))}
 
 
-def monde(rot, bassin=Vector()):
+def monde(rot, bassin=Vector(), local=None):
     """Matrices monde des os, à partir des rotations locales."""
-    out = {}
+    out, local = {}, local or LOCAL
     for n in NOMS:
-        m = Matrix.Translation(LOCAL[n] + (bassin if n == "bassin" else Vector())) @ rot.get(n, Quaternion()).to_matrix().to_4x4()
+        m = Matrix.Translation(local[n] + (bassin if n == "bassin" else Vector())) @ rot.get(n, Quaternion()).to_matrix().to_4x4()
         out[n] = out[PARENT[n]] @ m if PARENT[n] else m
     return out
 
@@ -111,6 +125,9 @@ def rotations(p):
         m = "main_" + c
         rot[m] = Quaternion(X, -s * R(g(m + ".pl"))) @ Quaternion(Y, -R(g(m + ".ro"))) @ Quaternion(Z, s * R(g(m + ".la")))
     bassin = Vector((g("bassin.x"), g("bassin.y"), g("bassin.z")))
+    if VRAI:
+        p, bassin = recale(p, rot, bassin)
+        g = lambda k: p.get(k, 0.0)
     base = Matrix.Translation(LOCAL["bassin"] + bassin) @ rot["bassin"].to_matrix().to_4x4()
     for c, s in (("g", 1), ("d", -1)):
         jambe(p, c, s, base, rot)
@@ -122,9 +139,35 @@ def rotations(p):
     return rot, bassin
 
 
+def recale(p, rot, bassin):
+    """Les poses sont écrites pour le corps jouet : le bassin garde sa part de hauteur (couché reste couché), les mains
+    gardent leur place par rapport aux épaules. Les pieds et les mains posées sur le décor ne bougent pas."""
+    haut = bassin.copy()
+    haut.z *= CORPS["tronc"][0][2] / JOUET["tronc"][0][2]
+    appui = min(1.0, max(0, p.get("pose_g.k", 0)) + max(0, p.get("pose_d.k", 0)))
+    if "poing.x" in p or appui:
+        a, b = monde(rot, bassin, LOCAL_JOUET), monde(rot, haut)
+        milieu = lambda m: (m["epaule_g"] @ Vector() + m["epaule_d"] @ Vector()) / 2
+        d = milieu(b) - milieu(a)
+        # Une main sur le décor : ce sont les épaules qui gardent leur hauteur, les jambes plient davantage.
+        haut -= (d + Vector((0, 0, 0.012))) * appui
+        d *= 1 - appui
+        p = dict(p)
+        for c in "gd":
+            # Les jambes, plus longues, se replient plus haut pour passer au même endroit.
+            if f"cuisse_{c}.av" in p:
+                p[f"cuisse_{c}.av"] += 20 * appui
+                p[f"tibia_{c}.fl"] = p.get(f"tibia_{c}.fl", 0) + 6 * appui
+        for k in ("poing", "libre"):
+            for e, v in zip("xyz", d):
+                if f"{k}.{e}" in p:
+                    p[f"{k}.{e}"] += v
+    return p, haut
+
+
 # --- Poser une main sur le décor -----------------------------------------------------------------------------
 # Milieu de la paume, depuis l'os de la main ; le client s'en sert aussi (figures.ts, `PALM`).
-PAUME = {"g": Vector((0, -0.028, -0.050)), "d": Vector((0, 0.028, -0.050))}
+PAUME = {c: Vector((0, -s * 0.024, -0.068) if VRAI else (0, -s * 0.028, -0.050)) for c, s in (("g", 1), ("d", -1))}
 
 
 def appui(p, rot, bassin, c):
@@ -145,7 +188,7 @@ def appui(p, rot, bassin, c):
 # --- Tenir une arme ----------------------------------------------------------------------------------------
 # Repère d'une arme : x vers la bouche, z vers le haut, origine au milieu du poing droit. Bras le long du corps, elle
 # pointe vers le sol, dans l'axe de l'avant-bras.
-POING = {"g": Vector((0.005, -0.015, -0.055)), "d": Vector((0.005, 0.015, -0.055))}
+POING = {c: Vector((0.008, -s * 0.034, -0.080) if VRAI else (0.005, -s * 0.015, -0.055)) for c, s in (("g", 1), ("d", -1))}
 ARME_EN_MAIN = Quaternion(Y, R(90))
 
 
