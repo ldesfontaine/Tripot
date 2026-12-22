@@ -313,13 +313,13 @@ compris. Un tir se juge au tick que montrait l'écran du tireur, 24 ticks en arr
 
 | Aller-retour (gigue ± 20 ms, perte 2 %) | Réaction | Correction médiane | Écarts > 30 cm | Tirs droits qui touchent | Coups reçus à l'abri |
 |---|---:|---:|---:|---:|---:|
-| 0 ms | même tick | 0,2 cm | 0 % | 6 sur 6 | 0 sur 15 |
-| 150 ms | même tick | 0,1 cm | 0 % | 9 sur 10 | 0 sur 15 |
-| 300 ms | même tick | 0,1 cm | 0,5 % | 6 sur 9 | 0 sur 11 |
-| 400 ms | même tick | 0 cm | 0,5 % | 6 sur 28 | 2 sur 11 |
+| 0 ms | même tick | 0,2 cm | 0 % | 6 sur 6 | 0 sur 11 |
+| 150 ms | même tick | 0,1 cm | 0 % | 7 sur 8 | 0 sur 12 |
+| 300 ms | même tick | 0 cm | 0 % | 8 sur 11 | 1 sur 13 |
+| 400 ms | même tick | 0 cm | 0,3 % | 3 sur 16 | 1 sur 10 |
 
 Relevé par `scripts/theheist/latence.ts`. Au-delà de 300 ms, viser devient difficile : c'est le prix de la borne qui protège les autres. Un
-joueur reçoit au plus 1,2 ko/s et en envoie 0,9.
+joueur reçoit au plus 1,1 ko/s et en envoie 0,9.
 
 **Lumière** (`light.ts`, puis `apps/client/src/games/theheist/light/`) : on ne voit un adversaire que s'il est éclairé, donc
 l'écran et les règles lisent la même chose. Chaque lampe a sa grille d'octets, tous les 25 cm et sur une douzaine de hauteurs,
