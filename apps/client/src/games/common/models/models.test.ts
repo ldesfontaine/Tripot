@@ -70,4 +70,31 @@ describe("modèles de l'atelier", () => {
       }
     }
   });
+
+  it("un tir va au bout même si la lampe est redemandée à chaque image, puis elle reprend", async () => {
+    const rig = await loadRig("theheist/animations");
+    const figs = new Figures(rig, 1);
+    const a = new Animator(rig);
+    const m = new THREE.Matrix4();
+    const height = () => (figs.put(0, a), figs.bone(0, "main_d", m).elements[13]!);
+    const frame = () => (a.upper("torch"), a.update(1 / 60, 2));
+    for (let k = 0; k < 40; k++) frame();
+    const low = height();
+    a.upper("shoot", { restart: true, fade: 0.06 });
+    let top = 0;
+    let jump = 0;
+    let before = low;
+    for (let k = 0; k < 14; k++) {
+      frame();
+      const h = height();
+      top = Math.max(top, h);
+      jump = Math.max(jump, Math.abs(h - before));
+      before = h;
+    }
+    expect(top).toBeGreaterThan(low + 0.3);
+    // Le bras se lève en 60 ms ; sans fondu il sauterait de plus de 0,6 m en une image.
+    expect(jump).toBeLessThan(0.35);
+    for (let k = 0; k < 40; k++) frame();
+    expect(Math.abs(height() - low)).toBeLessThan(0.15);
+  });
 });

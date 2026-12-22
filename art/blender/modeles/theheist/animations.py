@@ -91,6 +91,7 @@ def allure(v, T, appui, avant, leve, talon, repli, haut, rebond, phase_rebond, p
 
 
 cycle("walk", 0.64, allure(2.2, 0.64, 0.54, 0.345, 0.085, 42, 52, -0.062, 0.017, 2.6, 9, 34, 38, 9, 0.016), speed=2.2, steps=[0.0, 0.5])
+cycle("jog", 0.56, allure(3.8, 0.56, 0.37, 0.325, 0.16, 46, 72, -0.060, 0.026, 0.9 + math.pi, 16, 46, 64, 12, 0.014, -0.042), speed=3.8, steps=[0.0, 0.5])
 cycle("run", 0.5, allure(5.6, 0.5, 0.25, 0.30, 0.25, 48, 88, -0.055, 0.034, 0.9 + math.pi, 24, 58, 86, 15, 0.012, -0.05), speed=5.6, steps=[0.0, 0.5])
 
 

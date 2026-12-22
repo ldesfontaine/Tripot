@@ -190,8 +190,9 @@ class Modele:
 
     # --- Volumes ---------------------------------------------------------------------------------------
 
-    def boite(self, dx, dy, dz, p, at=(0, 0, 0), rot=(0, 0, 0), b=None, haut=None, seg=None, bombe=0.0, pied=False):
-        """Boîte biseautée centrée (ou posée sur `at` si `pied`). `haut` : échelle (x, y) du dessus."""
+    def boite(self, dx, dy, dz, p, at=(0, 0, 0), rot=(0, 0, 0), b=None, haut=None, seg=None, bombe=0.0, pied=False, sans=""):
+        """Boîte biseautée centrée (ou posée sur `at` si `pied`). `haut` : échelle (x, y) du dessus.
+        `sans` : faces jamais vues, à ne pas dessiner, parmi « x- x+ y- y+ z- z+ »."""
         bm = bmesh.new()
         bmesh.ops.create_cube(bm, size=1)
         for v in bm.verts:
@@ -203,7 +204,13 @@ class Modele:
         use = biseaute(bm, b, seg or 1) if b > 0 else set()
         if bombe:
             gonfle(bm, bombe, (dx, dy, dz), pied)
-        return self.ajoute(bm, p, at, rot, use=use)
+        if sans:
+            bm.normal_update()
+            axes = {a: Vector([(1 if a[1] == "+" else -1) if "xyz"[i] == a[0] else 0 for i in range(3)]) for a in sans.split()}
+            morts = [f for f in bm.faces if f not in use and any(f.normal.dot(v) > 0.95 for v in axes.values())]
+            bmesh.ops.delete(bm, geom=morts, context="FACES")
+            use &= set(bm.faces)
+        return self.ajoute(bm, p, at, rot, use=use, ouvert=bool(sans))
 
     def cyl(self, r, h, p, at=(0, 0, 0), rot=(0, 0, 0), r2=None, seg=20, b=None, creux=None):
         """Cylindre ou tronc de cône posé sur `at`, bords arrondis. `creux` : épaisseur, pour un tube ouvert."""
