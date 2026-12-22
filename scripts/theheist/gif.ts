@@ -11,8 +11,8 @@ import { launchBrowser } from "../lib/harness.mjs";
 import { studio, type Setup } from "./plateau.ts";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-const VIEW = { width: 960, height: 540 };
-const FPS = 10;
+const VIEW = { width: 864, height: 486 };
+const FPS = 8;
 const MAX = 5_000_000;
 
 interface Film extends Setup {
@@ -46,7 +46,7 @@ const TOOLS = `({
 const FILMS: Record<string, Film> = {
   /** Voleur : par l'aération, sous la scène, et la cible par derrière pendant que le vigile garde l'autre face. */
   aeration: {
-    map: "casino", round: 0, seconds: 14.5, calm: true, act: (w, B, T) => {
+    map: "casino", round: 0, seconds: 13.5, calm: true, act: (w, B, T) => {
       const K = B.Key;
       const h = (window as any).__heist;
       const me = w.actors[0];
@@ -291,7 +291,7 @@ const st = await studio();
 try {
   await Promise.all(names.map(async (name) => {
     const { seconds, act, ...setup } = FILMS[name]!;
-    const s = await st.open({ quality: "haute", names: ["Ana"], ...VIEW, ...setup, play: true });
+    const s = await st.open({ quality: "moyenne", names: ["Ana"], ...VIEW, ...setup, play: true });
     await s.page.evaluate(([tools, src]) => {
       const w = (window as any).__world;
       const B = (window as any).__B;
@@ -304,7 +304,8 @@ try {
     const [from, to] = [Math.floor(((part - 1) * all) / parts), Math.floor((part * all) / parts)];
     const frames: Buffer[] = [];
     for (let i = 0; i < to; i++) {
-      await s.run(1000 / FPS, 20);
+      // Hors du morceau, on ne fait qu'avancer : à plus grands pas, sans rien dessiner.
+      await s.run(1000 / FPS, i < from - 2 ? 62.5 : 25);
       if (i < from || (trial && i % 6)) continue;
       const jpg = await s.page.screenshot({ type: "jpeg", quality: 93 });
       if (trial ?? store) writeFileSync(file(name, i), jpg);
