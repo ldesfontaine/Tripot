@@ -6,6 +6,7 @@ import {
 import { sfx } from "../../sound.js";
 import { h, hex } from "../../ui/dom.js";
 import { BoardScreen, type SeatInfo, type Tag } from "../common/board-screen.js";
+import { FAST } from "../common/prefs.js";
 import type { GameScreenDeps } from "../registry.js";
 import type { Board3D } from "./board3d.js";
 import { emblemBadge } from "./scene/emblems.js";
@@ -26,8 +27,8 @@ export class MonoFlopScreen extends BoardScreen<MView, MEvent, MonoFlopMove, Boa
   }
 
   protected async createBoard(host: HTMLElement): Promise<Board3D> {
-    const { Board3D } = await import("./board3d.js");
-    return new Board3D(host);
+    const [{ Board3D }, pieces] = await Promise.all([import("./board3d.js"), FAST ? null : import("../common/three/pieces.js").then((m) => m.loadPieces("monoflop", ["cagou", "crabe", "roussette", "tortue", "dugong", "nautile"], ["case", "maison", "villa", "hotel"]))]);
+    return new Board3D(host, pieces);
   }
 
   protected notable(ev: MEvent): boolean {

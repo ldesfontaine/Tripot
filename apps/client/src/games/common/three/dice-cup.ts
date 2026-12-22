@@ -3,6 +3,7 @@ import { sfx } from "../../../sound.js";
 import { gentle } from "../prefs.js";
 import { Contacts } from "./contact.js";
 import { DIE, DIE_HZ, bestThrow, dieGeometry, dieMaterial, poseDie, type DieRun } from "./dice.js";
+import { pieceMaterial } from "./pieces.js";
 import { ease, lerp, smoothstep, span } from "./ease.js";
 
 export type TweenFn = (ms: number, step: (k: number) => void) => Promise<void>;
@@ -45,9 +46,9 @@ export class DiceCup {
   private heard = 0;
   shaking = false;
 
-  constructor(parent: THREE.Object3D, count: number, private readonly zone: DiceZone) {
-    const geo = dieGeometry();
-    const mat = dieMaterial();
+  constructor(parent: THREE.Object3D, count: number, private readonly zone: DiceZone, model?: THREE.BufferGeometry) {
+    const geo = model ?? dieGeometry();
+    const mat = model ? pieceMaterial(0.3, 0.8) : dieMaterial();
     this.contacts = new Contacts(parent, count);
     this.hand = new THREE.Vector3(zone.x + (zone.halfX ?? zone.half) + 0.45, zone.top + 1.15, zone.z + zone.half * 0.6 + 0.2);
     this.dice = Array.from({ length: count }, (_, k) => {

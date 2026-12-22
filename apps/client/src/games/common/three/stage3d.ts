@@ -515,7 +515,11 @@ export abstract class Stage3D {
     } else this.renderer.render(this.scene, this.camera);
   }
 
+  /** Ce que la scène ne montre pas au moment de fermer. */
+  protected dismantle(): void {}
+
   destroy(): void {
+    this.dismantle();
     this.renderer.setAnimationLoop(null);
     this.ro.disconnect();
     document.removeEventListener("visibilitychange", this.onVisibility);

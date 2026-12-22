@@ -6,6 +6,7 @@ import { gentle } from "../common/prefs.js";
 import { DiceCup } from "../common/three/dice-cup.js";
 import { ease, span } from "../common/three/ease.js";
 import { Confetti, Dust } from "../common/three/motes.js";
+import { pieceMaterial, tinted, type Pieces } from "../common/three/pieces.js";
 import { PawnTrack, type Stand } from "../common/three/pawn-track.js";
 import { assemble, box, paint, rod } from "../common/three/shapes.js";
 import { Stage3D } from "../common/three/stage3d.js";
@@ -62,6 +63,7 @@ export class Calendar3D extends Stage3D {
   constructor(
     host: HTMLElement,
     private readonly me: string | null,
+    pieces: Pieces | null = null,
   ) {
     const x = PAD.w / 2 + 0.15;
     const z = PAD.h / 2 + 0.15;
@@ -137,8 +139,16 @@ export class Calendar3D extends Stage3D {
     this.dust = new Dust(this.fx);
     this.confetti = new Confetti(this.fx);
 
-    this.pawns = new PawnTrack(this.scene, pawnGeometry, (pos, k, n) => this.standOf(pos, k, n));
-    this.dice = new DiceCup(this.scene, 1, { ...DICE_ZONE, top: PAD.top });
+    this.pawns = new PawnTrack(
+      this.scene,
+      (kind, color, low) => {
+        const m = pieces?.pawns[kind % pieces.pawns.length];
+        return m ? tinted(low ? m.low : m.high, color) : pawnGeometry(kind, color);
+      },
+      (pos, k, n) => this.standOf(pos, k, n),
+      pieces ? pieceMaterial(0.34, 0.9) : undefined,
+    );
+    this.dice = new DiceCup(this.scene, 1, { ...DICE_ZONE, top: PAD.top }, pieces?.die);
     this.bills = new Bills(this.fx, "¤", { paper: "#e9e0f2", ink: "#5b2f78", accent: "#d3506a" });
     this.begin();
   }
@@ -438,6 +448,15 @@ export class Calendar3D extends Stage3D {
     await this.pawns.cheer(pid, this.play);
     await this.wait(900);
     this.rig.rest(1.2);
+  }
+
+  /** Cran bas : des pions plus légers. */
+  protected override detail(low: boolean): void {
+    this.pawns.detail(low);
+  }
+
+  protected override dismantle(): void {
+    this.pawns.dispose();
   }
 
   // --- Stage3D ----------------------------------------------------------------------------------------

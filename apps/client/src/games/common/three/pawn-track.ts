@@ -55,7 +55,8 @@ const CROUCH = 0.2;
 export class PawnTrack {
   private readonly pawns = new Map<string, Pawn>();
   private readonly order: Pawn[] = [];
-  private readonly material = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.32, clearcoat: 1, clearcoatRoughness: 0.12, side: THREE.DoubleSide });
+  private readonly looks: { color: number; high: THREE.BufferGeometry; low: THREE.BufferGeometry | null }[] = [];
+  private low = false;
   private readonly halo: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
   private readonly contacts: Contacts;
   /** Pion entouré, et celui qui doit l'être : le cercle se ferme sur l'un, s'ouvre sur l'autre. */
@@ -68,9 +69,11 @@ export class PawnTrack {
 
   constructor(
     parent: THREE.Object3D,
-    private readonly model: (kind: number, color: number) => THREE.BufferGeometry,
+    /** Le pion n° `kind` à la couleur du joueur ; `low` : sa version allégée, s'il en a une. */
+    private readonly model: (kind: number, color: number, low: boolean) => THREE.BufferGeometry,
     /** Place du k-ième pion sur n, sur une case. */
     private readonly place: (pos: number, k: number, n: number) => Stand,
+    private readonly material: THREE.Material = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.32, clearcoat: 1, clearcoatRoughness: 0.12, side: THREE.DoubleSide }),
   ) {
     this.halo = new THREE.Mesh(new THREE.RingGeometry(0.205, 0.25, 56), new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, opacity: 0.92 }));
     this.halo.rotation.x = -Math.PI / 2;
@@ -90,13 +93,15 @@ export class PawnTrack {
     players.forEach((p, k) => {
       let pawn = this.pawns.get(p.id);
       if (!pawn) {
-        const mesh = new THREE.Mesh(this.model(k, p.color), this.material);
+        this.looks[k] = { color: p.color, high: this.model(k, p.color, false), low: null };
+        const mesh = new THREE.Mesh(this.looks[k]!.high, this.material);
         mesh.castShadow = true;
         this.group.add(mesh);
         pawn = { mesh, pos: p.pos, moving: false, goal: new THREE.Vector3(), size: 1, shown: 1, squash: 0, spring: 0, ground: 0 };
         this.pawns.set(p.id, pawn);
         this.order.push(pawn);
         fresh = true;
+        this.detail(this.low);
       }
       pawn.mesh.visible = !out(p);
       // Une vue sans déplacement joué (retour, reprise) : il est déjà ailleurs.
@@ -104,6 +109,23 @@ export class PawnTrack {
       pawn.pos = p.pos;
     });
     this.restack(fresh);
+  }
+
+  /** Cran bas : des pions plus légers. */
+  detail(low: boolean): void {
+    this.low = low;
+    this.looks.forEach((l, k) => {
+      const pawn = this.order[k];
+      if (low) l.low ??= this.model(k, l.color, true);
+      if (pawn) pawn.mesh.geometry = low ? l.low! : l.high;
+    });
+  }
+
+  dispose(): void {
+    for (const l of this.looks) {
+      l.high.dispose();
+      l.low?.dispose();
+    }
   }
 
   get(pid: string): Pawn | undefined {

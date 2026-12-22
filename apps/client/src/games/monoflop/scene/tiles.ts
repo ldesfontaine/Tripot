@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { REGIONS, TILES } from "@tripot/shared";
 import { ease, lerp, span } from "../../common/three/ease.js";
 import { assemble, paint, rod } from "../../common/three/shapes.js";
+import { dressMaterial } from "../../common/models/material.js";
 import { canvasTexture, makeCanvas } from "../../common/three/textures.js";
 import { buildingGeometries, gardenGeometry, pontoonGeometry } from "./buildings.js";
 import { EMBLEMS } from "./emblems.js";
@@ -50,6 +51,13 @@ const PIP = 2;
 const FLAG = 6;
 const MARKS = 7;
 
+/** Mêmes attributs pour tous les volumes d'un lot : position, normale, couleur, lueur. */
+function plainPaint(g: THREE.BufferGeometry): THREE.BufferGeometry {
+  g.deleteAttribute("tint");
+  if (!g.attributes.glow) g.setAttribute("glow", new THREE.BufferAttribute(new Float32Array(g.attributes.position!.count), 1));
+  return g;
+}
+
 const HIDDEN = new THREE.Matrix4().makeScale(0, 0, 0);
 
 export class TileSet {
@@ -73,7 +81,7 @@ export class TileSet {
   touched = false;
   private readonly c = new THREE.Color();
 
-  constructor(anisotropy: number) {
+  constructor(anisotropy: number, models?: THREE.BufferGeometry[]) {
     const n = SPOTS.length;
     const batch = (geos: THREE.BufferGeometry[], instances: number, material: THREE.Material): [THREE.BatchedMesh, number[]] => {
       const size = (f: (g: THREE.BufferGeometry) => number) => geos.reduce((a, g) => a + f(g), 0);
@@ -97,10 +105,11 @@ export class TileSet {
     rings.forEach((id) => collars.addInstance(id));
 
     // Bâtiments et petits lieux partagent la même peinture : un seul lot.
-    const painted = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 });
-    const levels = buildingGeometries();
+    const painted = dressMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 }));
+    // Légèrement de trois quarts : la façade reste lisible depuis la vue d'ensemble.
+    const levels = (models?.length === 4 ? models.map((g) => g.toNonIndexed()) : buildingGeometries()).map((g) => g.rotateY(0.35));
     const spots = SPOTS.map((_, i) => makePlace(i));
-    const geos = [...levels, ...spots.flatMap((p) => (p ? [p.body, p.part] : []))];
+    const geos = [...levels, ...spots.flatMap((p) => (p ? [p.body, p.part] : []))].map(plainPaint);
     const [works, ids] = batch(geos, n * 2, painted);
     this.works = works;
     this.levels = [-1, ...ids.slice(0, levels.length)];

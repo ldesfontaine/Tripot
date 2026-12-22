@@ -2,6 +2,7 @@ import { DAYS, DEALS, GAME_TITLES, JourDePaie, MAIL, type JEvent, type JourDePai
 import { sfx } from "../../sound.js";
 import { h } from "../../ui/dom.js";
 import { BoardScreen, type SeatInfo, type Tag } from "../common/board-screen.js";
+import { FAST } from "../common/prefs.js";
 import type { GameScreenDeps } from "../registry.js";
 import type { Calendar3D } from "./calendar3d.js";
 
@@ -21,8 +22,8 @@ export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove,
   }
 
   protected async createBoard(host: HTMLElement): Promise<Calendar3D> {
-    const { Calendar3D } = await import("./calendar3d.js");
-    return new Calendar3D(host, this.me);
+    const [{ Calendar3D }, pieces] = await Promise.all([import("./calendar3d.js"), FAST ? null : import("../common/three/pieces.js").then((m) => m.loadPieces("jourdepaie", ["tasse", "reveil", "cactus", "grille-pain", "arrosoir", "lampe"]))]);
+    return new Calendar3D(host, this.me, pieces);
   }
 
   protected notable(ev: JEvent): boolean {

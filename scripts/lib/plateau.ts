@@ -23,7 +23,17 @@ export async function openPlateau(browser: Browser, base: string, { viewport = {
   // tsx nomme les fonctions qu'on envoie dans la page avec cette aide.
   await page.addInitScript("globalThis.__name ??= (f) => f");
   await installBlinds(page);
-  if (faceless) await page.addInitScript(() => void Object.assign(window, { __blind: true }));
+  // La lumière de la scène se calcule à l'ouverture, en dessinant : on ne coupe qu'ensuite.
+  if (faceless)
+    await page.addInitScript(() => {
+      const w = window as unknown as { __blind: boolean };
+      const watch = new MutationObserver(() => {
+        if (!document.querySelector(".table-stage canvas")) return;
+        w.__blind = true;
+        watch.disconnect();
+      });
+      watch.observe(document, { childList: true, subtree: true });
+    });
   await installClock(page);
   await beJoueur(page, base, 0, { "tripot.qualite": "haute", "tripot.anim": "normale", ...prefs });
   await page.goto(`${base}/${query ? `?${query}` : ""}`);

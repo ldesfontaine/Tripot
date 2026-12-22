@@ -6,6 +6,7 @@ import { gentle } from "../common/prefs.js";
 import { DiceCup } from "../common/three/dice-cup.js";
 import { ease, span } from "../common/three/ease.js";
 import { Confetti, Dust } from "../common/three/motes.js";
+import { pieceMaterial, tinted, type Pieces } from "../common/three/pieces.js";
 import { PawnTrack, type Stand } from "../common/three/pawn-track.js";
 import { Stage3D } from "../common/three/stage3d.js";
 import { drawIcon, type IconName } from "./scene/icons.js";
@@ -54,7 +55,7 @@ export class Board3D extends Stage3D {
   /** Animations en cours sur les bâtiments et les petits lieux. */
   private works = 0;
 
-  constructor(host: HTMLElement) {
+  constructor(host: HTMLElement, pieces: Pieces | null = null) {
     super(host, {
       shot: { target: new THREE.Vector3(0, 0, 0.12), pitch: 1.09, yaw: 0, aperture: 0.1 },
       corners: outline(),
@@ -66,7 +67,7 @@ export class Board3D extends Stage3D {
     this.terrace = makeTerrace(TABLE);
     this.scene.add(this.island.group, this.terrace.group);
 
-    this.tiles = new TileSet(aniso);
+    this.tiles = new TileSet(aniso, pieces?.buildings);
     this.scene.add(this.tiles.group);
 
     this.pulse = new THREE.Mesh(new THREE.RingGeometry(0.6, 0.72, 56), new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false }));
@@ -74,8 +75,16 @@ export class Board3D extends Stage3D {
     this.pulse.visible = false;
     this.scene.add(this.pulse);
 
-    this.pawns = new PawnTrack(this.scene, pawnGeometry, (pos, k, n) => this.standOf(pos, k, n));
-    this.dice = new DiceCup(this.scene, 2, { ...DICE_ZONE, top: 0 });
+    this.pawns = new PawnTrack(
+      this.scene,
+      (kind, color, low) => {
+        const m = pieces?.pawns[kind % pieces.pawns.length];
+        return m ? tinted(low ? m.low : m.high, color) : pawnGeometry(kind, color);
+      },
+      (pos, k, n) => this.standOf(pos, k, n),
+      pieces ? pieceMaterial(0.34, 0.9) : undefined,
+    );
+    this.dice = new DiceCup(this.scene, 2, { ...DICE_ZONE, top: 0 }, pieces?.die);
     this.bills = new Bills(this.fx, CURRENCY);
     this.dust = new Dust(this.fx);
     this.confetti = new Confetti(this.fx);
@@ -461,6 +470,11 @@ export class Board3D extends Stage3D {
     this.island.detail(low);
     this.terrace.detail(low);
     this.tiles.detail(low);
+    this.pawns.detail(low);
+  }
+
+  protected override dismantle(): void {
+    this.pawns.dispose();
   }
 
   // --- Stage3D -----------------------------------------------------------------------------------
