@@ -9,7 +9,8 @@ const int = (min: number, max: number, def: number) => z.number().int().min(min)
 
 export const HeistSettingsSchema = z.strictObject({
   maxPlayers: int(1, 6, 6),
-  map: z.enum(["hasard", "rue", "casino", "metro"]).default("hasard"),
+  // Le casino d'abord : le seul lieu fini pour l'essai.
+  map: z.enum(["hasard", "rue", "casino", "metro"]).default("casino"),
   rounds: int(1, 6, 4),
   roundSec: int(60, 300, 180),
   robots: z.enum(["aucun", "peu", "plus"]).default("peu"),
