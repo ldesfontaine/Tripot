@@ -625,7 +625,7 @@ export class Stage {
     // la caméra y prend de l'avance, en douceur pour ne pas balancer à chaque demi-tour.
     const lazy = 1 - Math.exp(-dt * 2.6);
     this.ahead.x += (c.vx * 0.3 - this.ahead.x) * lazy;
-    this.ahead.z += ((c.vy < 0 ? -c.vy * 0.5 : -c.vy * 0.12) + (def ? 1.1 : 0) - this.ahead.z) * lazy;
+    this.ahead.z += ((c.vy < 0 ? -c.vy * 0.5 : -c.vy * 0.12) + (def ? 0.5 : 0) - this.ahead.z) * lazy;
     let tx = at.x + this.ahead.x;
     let tz = at.z + this.ahead.z + 0.5;
     let want = 16.5 + s.level * 1.0 + (def ? def.size * 0.55 : 0);

@@ -52,6 +52,30 @@ const SCENES: Record<string, () => void> = {
     Object.assign(w.crabs[0], { x: o.x, y: o.y + 2.6, vx: 0, vy: 0, shell: -1, st: 0 });
     for (let k = 0; k < 16; k++) st.step(40);
   },
+  /** Le vol plané, à 1100 ms du départ. */
+  vol: () => {
+    const st = (window as any).__still;
+    st.still.on = true;
+    Object.assign(st.host.world.crabs[0], { st: 2, shell: -1, fly: 170, flyFrom: { x: 2, y: 18 }, flyTo: { x: -3, y: -2.4 } });
+    st.step(1100 - 480, false);
+    for (let k = 0; k < 12; k++) st.step(40);
+  },
+  /** Le vol plané, à 2150 ms du départ. */
+  plouf: () => {
+    const st = (window as any).__still;
+    st.still.on = true;
+    Object.assign(st.host.world.crabs[0], { st: 2, shell: -1, fly: 170, flyFrom: { x: 2, y: 18 }, flyTo: { x: -3, y: -2.4 } });
+    st.step(2150 - 480, false);
+    for (let k = 0; k < 12; k++) st.step(40);
+  },
+  /** Le vol plané, à 2700 ms du départ. */
+  quai: () => {
+    const st = (window as any).__still;
+    st.still.on = true;
+    Object.assign(st.host.world.crabs[0], { st: 2, shell: -1, fly: 170, flyFrom: { x: 2, y: 18 }, flyTo: { x: -3, y: -2.4 } });
+    st.step(2700 - 480, false);
+    for (let k = 0; k < 12; k++) st.step(40);
+  },
   casting: () => {
     const st = (window as any).__still;
     const w = st.host.world;
