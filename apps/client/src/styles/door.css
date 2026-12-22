@@ -1,5 +1,8 @@
 /* La porte du Tripot. Le décor est une image 16/9 qui couvre l'écran ; judas et formulaire sont calés dessus. */
-#app:has(.door) .bar { display: none; }
+#app:has(.door) .bar, #app:has(.screen[data-screen="connecting"]) .bar { display: none; }
+/* On demande au serveur qui est là : la nuit d'abord, un mot seulement si l'attente se voit. */
+.screen[data-screen="connecting"] { background: #150a1c; min-height: 100vh; }
+.screen[data-screen="connecting"] .note { animation: rise 0.5s 0.7s var(--ease) backwards; }
 .door { position: absolute; inset: 0; overflow: hidden; background: #150a1c; }
 #app:has(.door) .screen { min-height: 100vh; }
 .door-view { position: absolute; left: 50%; top: 50%; translate: -50% -50%; width: max(100vw, calc(100vh * 16 / 9)); aspect-ratio: 16 / 9; animation: fade 0.5s var(--ease); }
