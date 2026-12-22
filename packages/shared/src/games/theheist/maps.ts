@@ -36,7 +36,6 @@ export interface Sign {
   dir: number;
   w: number;
   text: string;
-  color: number;
 }
 
 export type EventId = "averse" | "jackpot" | "rame";
@@ -61,7 +60,12 @@ export interface MapDef {
   lanes: [x0: number, y0: number, x1: number, y1: number][];
 }
 
-export const NEON = { rose: 0xff3d8b, orange: 0xff7a2a, violet: 0x9a5cff, ambre: 0xffbe4d, blanc: 0xffe3c4 } as const;
+/** Teintes des lampes : dorées dans la rue et au casino, froides au métro, ambre dans ses couloirs de service. */
+const LAMPS = {
+  rue: { rose: 0xffd9a8, orange: 0xffb866, violet: 0xffe6c4, ambre: 0xffcf86, blanc: 0xffe6c4 },
+  casino: { rose: 0xffe0a4, orange: 0xffc063, violet: 0xf3d9a0, ambre: 0xffd27d, blanc: 0xffeccb },
+  metro: { rose: 0xe6f4fa, orange: 0xf5b864, violet: 0xdcecf5, ambre: 0xf2f8fc, blanc: 0xe6f4fa },
+} as const;
 
 const E = 0;
 const N = Math.PI / 2;
@@ -145,15 +149,15 @@ function rue(): MapDef {
   b.box("voiture", 15, 5.6, 19.2, 7.4, 0, 1.4).box("voiture", 29, 9.6, 33.2, 11.4, 0, 1.4);
   const lamps = [
     ...shops.flatMap(([x0, x1], i) => [
-      lamp((x0 + x1) / 2, 12.2, 3.1, 8, [NEON.rose, NEON.ambre, NEON.violet, NEON.orange][i]!, 1.5),
-      lamp((x0 + x1) / 2, 18, 2.9, 8, [NEON.ambre, NEON.rose, NEON.ambre, NEON.violet][i]!, 1.1),
+      lamp((x0 + x1) / 2, 12.2, 3.1, 8, [LAMPS.rue.rose, LAMPS.rue.ambre, LAMPS.rue.violet, LAMPS.rue.orange][i]!, 1.5),
+      lamp((x0 + x1) / 2, 18, 2.9, 8, [LAMPS.rue.ambre, LAMPS.rue.rose, LAMPS.rue.ambre, LAMPS.rue.violet][i]!, 1.1),
     ]),
-    lamp(6, 4.6, 3.6, 8, NEON.orange, 1.2), lamp(24, 4.4, 3, 9, NEON.violet, 1.2), lamp(42, 4.6, 3.6, 8, NEON.rose, 1.3),
-    lamp(24, 8.5, 2.9, 6, NEON.rose, 0.9), lamp(10.3, 8.5, 3.2, 5, NEON.ambre, 0.9), lamp(36.9, 8.5, 3.2, 5, NEON.violet, 0.9),
-    lamp(13.2, 18, 3.2, 6, NEON.orange, 0.8), lamp(24.2, 18, 3.2, 6, NEON.violet, 0.8), lamp(35, 18, 3.2, 6, NEON.rose, 0.8),
-    lamp(5, 25.4, 3.4, 8, NEON.violet, 1), lamp(18, 25.4, 3.4, 8, NEON.rose, 1), lamp(43, 25.4, 3.4, 8, NEON.ambre, 1),
-    lamp(10, 31, 4, 9, NEON.orange, 1), lamp(20.5, 31, 4, 6, NEON.violet, 0.8), lamp(32, 30, 4, 9, NEON.rose, 0.9), lamp(43, 29.6, 3.4, 8, NEON.ambre, 1.3, false),
-    lamp(30, 16, 5.6, 9, NEON.orange, 1),
+    lamp(6, 4.6, 3.6, 8, LAMPS.rue.orange, 1.2), lamp(24, 4.4, 3, 9, LAMPS.rue.violet, 1.2), lamp(42, 4.6, 3.6, 8, LAMPS.rue.rose, 1.3),
+    lamp(24, 8.5, 2.9, 6, LAMPS.rue.rose, 0.9), lamp(10.3, 8.5, 3.2, 5, LAMPS.rue.ambre, 0.9), lamp(36.9, 8.5, 3.2, 5, LAMPS.rue.violet, 0.9),
+    lamp(13.2, 18, 3.2, 6, LAMPS.rue.orange, 0.8), lamp(24.2, 18, 3.2, 6, LAMPS.rue.violet, 0.8), lamp(35, 18, 3.2, 6, LAMPS.rue.rose, 0.8),
+    lamp(5, 25.4, 3.4, 8, LAMPS.rue.violet, 1), lamp(18, 25.4, 3.4, 8, LAMPS.rue.rose, 1), lamp(43, 25.4, 3.4, 8, LAMPS.rue.ambre, 1),
+    lamp(10, 31, 4, 9, LAMPS.rue.orange, 1), lamp(20.5, 31, 4, 6, LAMPS.rue.violet, 0.8), lamp(32, 30, 4, 9, LAMPS.rue.rose, 0.9), lamp(43, 29.6, 3.4, 8, LAMPS.rue.ambre, 1.3, false),
+    lamp(30, 16, 5.6, 9, LAMPS.rue.orange, 1),
   ];
   return {
     id: "rue", name: "La rue", w, d, solids: b.solids, event: "averse", indoor: false,
@@ -166,10 +170,10 @@ function rue(): MapDef {
     exits: [{ x: 44.8, y: 29.2, z: 0, dir: S, r: 1.8 }, { x: 3, y: 28.9, z: 0, dir: S, r: 1.4 }, { x: 31.4, y: 2.8, z: 0, dir: N, r: 1.4 }],
     lamps,
     signs: [
-      { x: 7.5, y: 12.95, z: 3.75, dir: S, w: 4.4, text: "BIJOUX", color: NEON.rose }, { x: 18.75, y: 12.95, z: 3.75, dir: S, w: 4, text: "DISQUES", color: NEON.ambre },
-      { x: 29.75, y: 12.95, z: 2.9, dir: S, w: 3, text: "BAR", color: NEON.violet }, { x: 40.5, y: 12.95, z: 3.75, dir: S, w: 4.4, text: "OCCASION", color: NEON.orange },
-      { x: 24, y: 4.02, z: 4.4, dir: N, w: 5, text: "GALERIE", color: NEON.violet }, { x: 7, y: 4.02, z: 4.2, dir: N, w: 4, text: "HÔTEL", color: NEON.orange }, { x: 41, y: 4.02, z: 4.2, dir: N, w: 4, text: "CINÉMA", color: NEON.rose },
-      { x: 18.7, y: 23.02, z: 2.8, dir: N, w: 2.6, text: "RÉSERVE", color: NEON.rose }, { x: 35, y: 33.38, z: 3.6, dir: S, w: 4, text: "PARKING", color: NEON.ambre },
+      { x: 7.5, y: 12.95, z: 3.75, dir: S, w: 4.4, text: "BIJOUX" }, { x: 18.75, y: 12.95, z: 3.75, dir: S, w: 4, text: "DISQUES" },
+      { x: 29.75, y: 12.95, z: 2.9, dir: S, w: 3, text: "BAR" }, { x: 40.5, y: 12.95, z: 3.75, dir: S, w: 4.4, text: "OCCASION" },
+      { x: 24, y: 4.02, z: 4.4, dir: N, w: 5, text: "GALERIE" }, { x: 7, y: 4.02, z: 4.2, dir: N, w: 4, text: "HÔTEL" }, { x: 41, y: 4.02, z: 4.2, dir: N, w: 4, text: "CINÉMA" },
+      { x: 18.7, y: 23.02, z: 2.8, dir: N, w: 2.6, text: "RÉSERVE" }, { x: 35, y: 33.38, z: 3.6, dir: S, w: 4, text: "PARKING" },
     ],
     lanes: [[1, 5, 47, 5.4], [1, 11.9, 47, 12.9], [1, 25.2, 47, 26.2], [12.6, 13, 13.8, 23], [23.6, 13, 24.8, 23], [34.4, 13, 35.4, 23]],
   };
@@ -210,13 +214,13 @@ function casino(): MapDef {
   b.box("cloison", 4, 11.9, 8.4, 12.1, z, z + 2.2).box("cloison", 4, 19.9, 8.4, 20.1, z, z + 2.2).box("cloison", 37.8, 15.9, 42.2, 16.1, z, z + 2.2).box("cloison", 37.8, 22.9, 42.2, 23.1, z, z + 2.2);
   b.box("comptoir", 19, 3.4, 27, 4.2, z, z + 1.1).box("sofa", 20, 29.4, 22.4, 30.3, z, z + 0.8).box("sofa", 25, 29.4, 27.4, 30.3, z, z + 0.8);
   const lamps = [
-    lamp(23, 18, 5.6, 14, NEON.ambre, 1.5), lamp(17, 14, 3.4, 7, NEON.rose, 0.9), lamp(29, 21, 3.4, 7, NEON.violet, 0.9), lamp(17, 21, 3.4, 6, NEON.orange, 0.8), lamp(29, 14.6, 3.4, 6, NEON.rose, 0.8),
-    lamp(6, 12, 3, 7, NEON.rose, 1.2), lamp(6, 18.6, 3, 7, NEON.violet, 1.2), lamp(6, 24.6, 3, 7, NEON.orange, 1.1),
-    lamp(43.6, 18, 3, 8, NEON.ambre, 1.4), lamp(37, 12, 3, 7, NEON.violet, 1), lamp(37, 24, 3, 7, NEON.rose, 1),
-    lamp(8, 4, 3, 8, NEON.violet, 1), lamp(23, 4, 3.1, 9, NEON.ambre, 1.2), lamp(38, 4, 3, 8, NEON.rose, 1),
-    lamp(9, 29.6, 3, 7, NEON.blanc, 0.6), lamp(23, 29.6, 3, 7, NEON.orange, 0.7), lamp(37, 29.6, 3, 7, NEON.blanc, 0.6),
-    lamp(8, 35.6, 3, 9, NEON.orange, 0.9), lamp(23, 37, 3, 8, NEON.ambre, 1.3, false), lamp(37, 35.4, 3, 9, NEON.violet, 0.9), lamp(43, 36.4, 3, 6, NEON.ambre, 1.1, false),
-    lamp(6, 9, 6.4, 9, NEON.orange, 0.9), lamp(6, 24, 6.4, 9, NEON.rose, 0.9), lamp(40, 9, 6.4, 9, NEON.rose, 0.9), lamp(40, 24, 6.4, 9, NEON.ambre, 0.9), lamp(23, 3, 6.4, 9, NEON.violet, 0.9), lamp(23, 29.6, 6.4, 8, NEON.violet, 0.8),
+    lamp(23, 18, 5.6, 14, LAMPS.casino.ambre, 1.5), lamp(17, 14, 3.4, 7, LAMPS.casino.rose, 0.9), lamp(29, 21, 3.4, 7, LAMPS.casino.violet, 0.9), lamp(17, 21, 3.4, 6, LAMPS.casino.orange, 0.8), lamp(29, 14.6, 3.4, 6, LAMPS.casino.rose, 0.8),
+    lamp(6, 12, 3, 7, LAMPS.casino.rose, 1.2), lamp(6, 18.6, 3, 7, LAMPS.casino.violet, 1.2), lamp(6, 24.6, 3, 7, LAMPS.casino.orange, 1.1),
+    lamp(43.6, 18, 3, 8, LAMPS.casino.ambre, 1.4), lamp(37, 12, 3, 7, LAMPS.casino.violet, 1), lamp(37, 24, 3, 7, LAMPS.casino.rose, 1),
+    lamp(8, 4, 3, 8, LAMPS.casino.violet, 1), lamp(23, 4, 3.1, 9, LAMPS.casino.ambre, 1.2), lamp(38, 4, 3, 8, LAMPS.casino.rose, 1),
+    lamp(9, 29.6, 3, 7, LAMPS.casino.blanc, 0.6), lamp(23, 29.6, 3, 7, LAMPS.casino.orange, 0.7), lamp(37, 29.6, 3, 7, LAMPS.casino.blanc, 0.6),
+    lamp(8, 35.6, 3, 9, LAMPS.casino.orange, 0.9), lamp(23, 37, 3, 8, LAMPS.casino.ambre, 1.3, false), lamp(37, 35.4, 3, 9, LAMPS.casino.violet, 0.9), lamp(43, 36.4, 3, 6, LAMPS.casino.ambre, 1.1, false),
+    lamp(6, 9, 6.4, 9, LAMPS.casino.orange, 0.9), lamp(6, 24, 6.4, 9, LAMPS.casino.rose, 0.9), lamp(40, 9, 6.4, 9, LAMPS.casino.rose, 0.9), lamp(40, 24, 6.4, 9, LAMPS.casino.ambre, 0.9), lamp(23, 3, 6.4, 9, LAMPS.casino.violet, 0.9), lamp(23, 29.6, 6.4, 8, LAMPS.casino.violet, 0.8),
   ];
   return {
     id: "casino", name: "Le casino", w, d, solids: b.solids, event: "jackpot", indoor: true,
@@ -229,8 +233,8 @@ function casino(): MapDef {
     exits: [{ x: 43, y: 37, z: 0, dir: S, r: 1.8 }, { x: 2.6, y: 37.4, z: 0, dir: E, r: 1.4 }, { x: 9.4, y: 1.9, z: 0, dir: N, r: 1.4 }],
     lamps,
     signs: [
-      { x: 23, y: 7.82, z: 3.05, dir: S, w: 4, text: "CASINO", color: NEON.ambre }, { x: 12.17, y: 18, z: 2.7, dir: E, w: 4, text: "MACHINES", color: NEON.rose }, { x: 33.83, y: 18.2, z: 2.7, dir: W, w: 2.6, text: "BAR", color: NEON.violet },
-      { x: 23, y: 27.83, z: 2.6, dir: S, w: 5, text: "JACKPOT", color: NEON.orange }, { x: 23, y: 31.17, z: 2.75, dir: N, w: 2.4, text: "COFFRE", color: NEON.ambre }, { x: 43, y: 39.38, z: 2.6, dir: S, w: 3, text: "LIVRAISON", color: NEON.ambre },
+      { x: 23, y: 7.82, z: 3.05, dir: S, w: 4, text: "CASINO" }, { x: 12.17, y: 18, z: 2.7, dir: E, w: 4, text: "MACHINES" }, { x: 33.83, y: 18.2, z: 2.7, dir: W, w: 2.6, text: "BAR" },
+      { x: 23, y: 27.83, z: 2.6, dir: S, w: 5, text: "JACKPOT" }, { x: 23, y: 31.17, z: 2.75, dir: N, w: 2.4, text: "COFFRE" }, { x: 43, y: 39.38, z: 2.6, dir: S, w: 3, text: "LIVRAISON" },
     ],
     lanes: [[20, 8, 26, 11], [12.2, 11, 15, 14], [31, 11.5, 33.8, 14.5], [1, 28.6, 45, 30.4], [12.2, 25.6, 20.5, 27.8], [25.5, 8.2, 33.8, 10.6]],
   };
@@ -271,12 +275,12 @@ function metro(): MapDef {
   b.box("banquette", 27.4, 13.6, 28.6, 17.4, Z, Z + 0.55);
   const z = P + 3.4;
   const lamps = [
-    lamp(8, 11, z, 9, NEON.orange, 1.1), lamp(20, 12.4, z, 8, NEON.rose, 1.1), lamp(36, 11, z, 9, NEON.violet, 1.1), lamp(48, 11, z, 9, NEON.ambre, 1.1),
-    lamp(8, 20, z, 9, NEON.violet, 1.1), lamp(20, 20, z, 9, NEON.ambre, 1), lamp(36, 23, z, 8, NEON.rose, 1.1), lamp(48, 20, z, 9, NEON.orange, 1.1),
-    lamp(11, 3, z, 8, NEON.ambre, 1.1), lamp(26, 3, z, 9, NEON.violet, 1), lamp(43, 3, z, 9, NEON.rose, 1.1),
-    lamp(6, 26.8, z, 8, NEON.orange, 0.7, false), lamp(22, 26.8, z, 8, NEON.blanc, 0.6), lamp(37, 26.8, z, 8, NEON.orange, 0.7, false), lamp(48, 26.8, z, 7, NEON.blanc, 0.6),
-    lamp(7, 30.6, z, 8, NEON.violet, 0.9), lamp(21, 30.8, z, 8, NEON.orange, 0.8), lamp(35, 30.6, z, 8, NEON.rose, 0.8), lamp(49, 30.6, z, 8, NEON.ambre, 1.1, false),
-    lamp(28, 15.5, 7.6, 9, NEON.blanc, 0.9), lamp(3, 15.5, 2.4, 6, NEON.orange, 0.9, false), lamp(53, 15.5, 2.4, 6, NEON.orange, 0.9, false),
+    lamp(8, 11, z, 9, LAMPS.metro.orange, 1.1), lamp(20, 12.4, z, 8, LAMPS.metro.rose, 1.1), lamp(36, 11, z, 9, LAMPS.metro.violet, 1.1), lamp(48, 11, z, 9, LAMPS.metro.ambre, 1.1),
+    lamp(8, 20, z, 9, LAMPS.metro.violet, 1.1), lamp(20, 20, z, 9, LAMPS.metro.ambre, 1), lamp(36, 23, z, 8, LAMPS.metro.rose, 1.1), lamp(48, 20, z, 9, LAMPS.metro.orange, 1.1),
+    lamp(11, 3, z, 8, LAMPS.metro.ambre, 1.1), lamp(26, 3, z, 9, LAMPS.metro.violet, 1), lamp(43, 3, z, 9, LAMPS.metro.rose, 1.1),
+    lamp(6, 26.8, z, 8, LAMPS.metro.orange, 0.7, false), lamp(22, 26.8, z, 8, LAMPS.metro.blanc, 0.6), lamp(37, 26.8, z, 8, LAMPS.metro.orange, 0.7, false), lamp(48, 26.8, z, 7, LAMPS.metro.blanc, 0.6),
+    lamp(7, 30.6, z, 8, LAMPS.metro.violet, 0.9), lamp(21, 30.8, z, 8, LAMPS.metro.orange, 0.8), lamp(35, 30.6, z, 8, LAMPS.metro.rose, 0.8), lamp(49, 30.6, z, 8, LAMPS.metro.ambre, 1.1, false),
+    lamp(28, 15.5, 7.6, 9, LAMPS.metro.blanc, 0.9), lamp(3, 15.5, 2.4, 6, LAMPS.metro.orange, 0.9, false), lamp(53, 15.5, 2.4, 6, LAMPS.metro.orange, 0.9, false),
   ];
   return {
     id: "metro", name: "Le métro", w, d, solids: b.solids, event: "rame", indoor: true,
@@ -289,8 +293,8 @@ function metro(): MapDef {
     exits: [{ x: 53, y: 31, z: P, dir: W, r: 1.8 }, { x: 2.8, y: 31, z: P, dir: E, r: 1.4 }, { x: 53.2, y: 3, z: P, dir: W, r: 1.4 }],
     lamps,
     signs: [
-      { x: 28, y: 6.33, z: 4.1, dir: N, w: 5, text: "TERMINUS", color: NEON.ambre }, { x: 11.5, y: 5.98, z: 4.25, dir: S, w: 4, text: "QUAI A", color: NEON.rose }, { x: 43.5, y: 5.98, z: 4.25, dir: S, w: 4, text: "QUAI B", color: NEON.violet },
-      { x: 14, y: 24.98, z: 3.8, dir: S, w: 4.6, text: "DERNIÈRE RAME", color: NEON.orange }, { x: 40, y: 24.98, z: 3.8, dir: S, w: 3.6, text: "SORTIE", color: NEON.rose }, { x: 19.7, y: 3.82, z: 3.2, dir: N, w: 2.6, text: "PRESSE", color: NEON.violet }, { x: 35.3, y: 3.82, z: 3.2, dir: N, w: 2.6, text: "CAFÉ", color: NEON.orange },
+      { x: 28, y: 6.33, z: 4.1, dir: N, w: 5, text: "TERMINUS" }, { x: 11.5, y: 5.98, z: 4.25, dir: S, w: 4, text: "QUAI A" }, { x: 43.5, y: 5.98, z: 4.25, dir: S, w: 4, text: "QUAI B" },
+      { x: 14, y: 24.98, z: 3.8, dir: S, w: 4.6, text: "DERNIÈRE RAME" }, { x: 40, y: 24.98, z: 3.8, dir: S, w: 3.6, text: "SORTIE" }, { x: 19.7, y: 3.82, z: 3.2, dir: N, w: 2.6, text: "PRESSE" }, { x: 35.3, y: 3.82, z: 3.2, dir: N, w: 2.6, text: "CAFÉ" },
     ],
     lanes: [[1, 12.6, 55, 14], [1, 17, 55, 18.4], [9, 4, 14, 9], [41, 4, 46, 9], [1, 26.2, 55, 27.6], [16, 9.4, 27, 12], [29, 19, 39.5, 21.8]],
   };
@@ -326,7 +330,7 @@ export function loadMap(id: MapId): { def: MapDef; space: Space; nav: Nav } {
   if (!m) {
     const def = mapDef(id);
     const space = new Space(def.w, def.d, def.solids);
-    made.set(id, (m = { def, space, nav: new Nav(space) }));
+    made.set(id, (m = { def, space, nav: new Nav(space, def.guards[0]!) }));
   }
   return { ...m, space: new Space(m.def.w, m.def.d, m.def.solids) };
 }
@@ -346,9 +350,9 @@ export function dress(id: MapId, rng: Rng, count = DECOR): Thing[] {
   const reach = nav.reach(nav.at(def.guards[0]!.x, def.guards[0]!.y, def.guards[0]!.z));
   const inLane = (x: number, y: number): boolean => def.lanes.some(([x0, y0, x1, y1]) => x > x0 && x < x1 && y > y0 && y < y1);
   const pits = (z: number, y: number): boolean => id === "metro" && z < 0.9 && y > TRACK.y0 - 0.5 && y < TRACK.y1 + 0.5;
-  const spots = nav.nodes.map((_, i) => i).filter((i) => {
+  const spots = nav.open.filter((i) => {
     const n = nav.nodes[i]!;
-    return reach[i] && !pits(n.z, n.y) && !(id === "metro" && n.y > 9.8 && n.y < 21.2 && n.z > 4) && !inLane(n.x, n.y);
+    return !pits(n.z, n.y) && !(id === "metro" && n.y > 9.8 && n.y < 21.2 && n.z > 4) && !inLane(n.x, n.y);
   });
   const clear = (t: Thing): boolean => {
     const r = PROPS[t.k]!.round ? PROPS[t.k]!.hw : Math.max(PROPS[t.k]!.hw, PROPS[t.k]!.hd);

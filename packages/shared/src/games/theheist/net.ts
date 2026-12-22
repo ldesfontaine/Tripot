@@ -182,6 +182,8 @@ export class Viewer {
   private slots = new Int16Array(MAX_THINGS + MAX_ACTORS).fill(-1);
   private free: number[] = [];
   private round = -1;
+  /** Souvenirs : objets vus là, et partis depuis sans qu'on le sache. */
+  private ghosts: number[] = [];
   /** Derniers ticks où chaque voleur démasqué était visible. */
   private readonly lastSeen = new Float64Array(MAX_ACTORS).fill(-1e9);
   /** Les mêmes objets, pour les collisions d'un vigile : il bute sur ce qu'il voit. */
@@ -210,6 +212,7 @@ export class Viewer {
   private open(w: World, guard: boolean): void {
     this.round = w.round;
     this.slots.fill(-1);
+    this.ghosts = [];
     this.lastSeen.fill(-1e9);
     this.free = Array.from({ length: SLOTS }, (_, i) => i);
     for (let i = 0; i < SLOTS; i++) this.write(i, NOTHING);
@@ -239,23 +242,31 @@ export class Viewer {
     const visit = (i: number, t: Thing | null): void => {
       const slot = this.slots[i]!;
       const row = t && t.k >= 0 ? thingRow(t) : null;
-      if (slot < 0) {
-        if (row && inView(w, eyes, t!)) fresh.push({ i, row });
-        return;
+      if (slot >= 0) {
+        if (row && same(row, this.rows[slot]!)) return;
+        const was = this.known[slot]!;
+        if (row && Math.hypot(t!.x - was.x, t!.y - was.y, t!.z - was.z) < 1.4) {
+          // Vu en train de changer : on suit.
+          if (inView(w, eyes, t!)) this.write(slot, row);
+          return;
+        }
+        // Parti ailleurs : le vigile garde en tête l'ancien, sans savoir que c'est le même.
+        this.ghosts.push(slot);
+        this.slots[i] = -1;
       }
-      const old = this.rows[slot]!;
-      if (row && same(row, old)) return;
-      const was = this.known[slot]!;
-      // Vu en train de changer : on suit. Ailleurs ou plus là : on ne l'apprend qu'en regardant l'ancienne place.
-      if (row && Math.hypot(t!.x - was.x, t!.y - was.y, t!.z - was.z) < 1.4 && inView(w, eyes, t!)) return this.write(slot, row);
-      if (!inView(w, eyes, was)) return;
-      this.drop(i);
       if (row && inView(w, eyes, t!)) fresh.push({ i, row });
     };
     w.things.forEach((t, i) => visit(i, t));
     for (let s = 0; s < MAX_ACTORS; s++) {
       const o = w.actors[s];
       visit(MAX_THINGS + s, o && o.team === Team.Thief && o.body.k >= 0 && o.body.st !== St.Caught ? { k: o.body.k, x: o.body.x, y: o.body.y, z: o.body.z, dir: o.body.pdir } : null);
+    }
+    // Un souvenir s'efface quand on revoit la place vide.
+    const gone = this.ghosts.filter((s) => inView(w, eyes, this.known[s]!));
+    if (gone.length) {
+      this.ghosts = this.ghosts.filter((s) => !gone.includes(s));
+      gone.sort((p, r) => this.known[p]!.x - this.known[r]!.x || this.known[p]!.y - this.known[r]!.y);
+      for (const s of gone) this.write(s, NOTHING), this.free.push(s);
     }
     // L'ordre d'arrivée ne doit rien dire non plus : on range par position avant de tirer les places.
     fresh.sort((p, r) => p.row[1]! - r.row[1]! || p.row[2]! - r.row[2]! || p.row[0]! - r.row[0]!);
@@ -659,6 +670,7 @@ export class HeistClient {
       things: this.things,
       team,
       carry: g[10] === 1,
+      bag,
       loots: bag ? [] : def.loots.map((l, i) => ({ x: l.x, y: l.y, z: l.z, full: (g[8]! & (1 << i)) !== 0 })),
       frozen: g[0]! >= Phase.Score || (g[0] === Phase.Brief && team === Team.Guard),
       prey: () => this.preyNear(),

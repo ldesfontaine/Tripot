@@ -281,49 +281,84 @@ export interface NavNode {
   x: number;
   y: number;
   z: number;
-  /** Voisins : indice, coût, et faut-il sauter. */
-  to: { n: number; c: number; hop: boolean }[];
   /** Distance au mur le plus proche (m), plafonnée. */
   room: number;
 }
 
+/** Graphe de marche : cases de 50 cm, sur tous les étages. Tableaux plats : une recherche n'alloue presque rien. */
 export class Nav {
   readonly nodes: NavNode[] = [];
-  private readonly byCell = new Map<number, number[]>();
+  private readonly byCell: Int32Array;
+  private readonly next: number[] = [];
   private readonly cols: number;
+  private readonly rows: number;
+  /** Arêtes du nœud n : de first[n] à first[n + 1]. */
+  private readonly first: Int32Array;
+  private readonly to: Int32Array;
+  private readonly toll: Float32Array;
   private readonly cost: Float32Array;
   private readonly from: Int32Array;
   private readonly seen: Uint32Array;
+  private readonly done: Uint32Array;
+  private readonly heapN: Int32Array;
+  private readonly heapP: Float32Array;
   private run = 0;
+  /** Nœuds reliés au reste de la map. */
+  readonly open: number[] = [];
 
-  constructor(readonly space: Space) {
+  constructor(readonly space: Space, start: { x: number; y: number; z: number }) {
     this.cols = Math.ceil(space.w / NAV);
-    const rows = Math.ceil(space.d / NAV);
-    for (let cy = 0; cy < rows; cy++)
+    this.rows = Math.ceil(space.d / NAV);
+    this.byCell = new Int32Array(this.cols * this.rows).fill(-1);
+    for (let cy = 0; cy < this.rows; cy++)
       for (let cx = 0; cx < this.cols; cx++) {
         const x = (cx + 0.5) * NAV;
         const y = (cy + 0.5) * NAV;
-        const tops = new Set<number>([0]);
-        space.near(x, y, 0.05, (s) => void tops.add(Math.round(topAt(s, x, y) * 100) / 100));
-        const list: number[] = [];
-        for (const z of [...tops].sort((a, b) => a - b)) if (this.free(x, y, z, WIDE)) list.push(this.nodes.push({ x, y, z, to: [], room: 0 }) - 1);
-        if (list.length) this.byCell.set(cy * this.cols + cx, list);
+        const tops = [0];
+        space.near(x, y, 0.05, (s) => {
+          const t = Math.round(topAt(s, x, y) * 100) / 100;
+          if (!tops.includes(t)) tops.push(t);
+        });
+        for (const z of tops.sort((a, b) => a - b)) {
+          if (!this.free(x, y, z, WIDE)) continue;
+          const n = this.nodes.push({ x, y, z, room: 0 }) - 1;
+          this.next.push(this.byCell[cy * this.cols + cx]!);
+          this.byCell[cy * this.cols + cx] = n;
+        }
       }
-    for (const [cell, list] of this.byCell) {
-      const cx = cell % this.cols;
-      const cy = Math.floor(cell / this.cols);
-      for (const i of list)
-        for (let dx = -1; dx <= 1; dx++)
-          for (let dy = -1; dy <= 1; dy++) {
-            if ((!dx && !dy) || cx + dx < 0 || cx + dx >= this.cols) continue;
-            for (const j of this.byCell.get((cy + dy) * this.cols + cx + dx) ?? []) this.link(i, j, dx !== 0 && dy !== 0);
+    const count = this.nodes.length;
+    this.first = new Int32Array(count + 1);
+    const to: number[] = [];
+    const toll: number[] = [];
+    for (let i = 0; i < count; i++) {
+      this.first[i] = to.length;
+      const n = this.nodes[i]!;
+      const cx = Math.floor(n.x / NAV);
+      const cy = Math.floor(n.y / NAV);
+      for (let dx = -1; dx <= 1; dx++)
+        for (let dy = -1; dy <= 1; dy++) {
+          if ((!dx && !dy) || cx + dx < 0 || cx + dx >= this.cols || cy + dy < 0 || cy + dy >= this.rows) continue;
+          for (let j = this.byCell[(cy + dy) * this.cols + cx + dx]!; j >= 0; j = this.next[j]!) {
+            const c = this.link(n, this.nodes[j]!, dx !== 0 && dy !== 0);
+            if (c > 0) to.push(j), toll.push(c);
           }
+        }
     }
-    for (const n of this.nodes) for (let r = 0.5; r <= 2; r += 0.25) if (this.free(n.x, n.y, n.z, r)) n.room = r;
-      else break;
-    this.cost = new Float32Array(this.nodes.length);
-    this.from = new Int32Array(this.nodes.length);
-    this.seen = new Uint32Array(this.nodes.length);
+    this.first[count] = to.length;
+    this.to = Int32Array.from(to);
+    this.toll = Float32Array.from(toll);
+    for (const n of this.nodes)
+      for (let r = 0.5; r <= 1.75; r += 0.25)
+        if (this.free(n.x, n.y, n.z, r)) n.room = r;
+        else break;
+    this.cost = new Float32Array(count);
+    this.from = new Int32Array(count);
+    this.seen = new Uint32Array(count);
+    this.done = new Uint32Array(count);
+    this.heapN = new Int32Array(count * 9);
+    this.heapP = new Float32Array(count * 9);
+    const reached = this.reach(this.at(start.x, start.y, start.z));
+    for (let i = 0; i < count; i++) if (reached[i]) this.open.push(i);
   }
 
   /** Un corps debout tient-il là ? */
@@ -331,25 +366,20 @@ export class Nav {
     if (x < r || y < r || x > this.space.w - r || y > this.space.d - r) return false;
     let ok = true;
     this.space.near(x, y, r, (s) => {
-      if (!ok) return;
+      if (!ok || s.z0 >= z + TALL || s.z1 <= z + STEP) return;
       const px = clamp(x, s.x - s.hw, s.x + s.hw);
       const py = clamp(y, s.y - s.hd, s.y + s.hd);
-      if (Math.hypot(px - x, py - y) >= r) return;
-      if (s.z0 < z + TALL && topAt(s, px, py) > z + STEP) ok = false;
+      if (Math.hypot(px - x, py - y) < r && topAt(s, px, py) > z + STEP) ok = false;
     });
     return ok;
   }
 
-  private link(i: number, j: number, diagonal: boolean): void {
-    const a = this.nodes[i]!;
-    const b = this.nodes[j]!;
+  private link(a: NavNode, b: NavNode, diagonal: boolean): number {
     const up = b.z - a.z;
-    if (up > HOP || up < -DROP) return;
+    if (up > HOP || up < -DROP || (diagonal && Math.abs(up) > STEP)) return 0;
     // Un pas de côté à mi-chemin ne doit pas couper un angle.
-    if (Math.abs(up) <= STEP && !this.free((a.x + b.x) / 2, (a.y + b.y) / 2, Math.max(a.z, b.z), WIDE - 0.04)) return;
-    if (diagonal && Math.abs(up) > STEP) return;
-    const hop = up > STEP;
-    a.to.push({ n: j, c: Math.hypot(b.x - a.x, b.y - a.y) + (hop ? 1.5 : up < -STEP ? 0.6 : 0), hop });
+    if (diagonal && !this.free((a.x + b.x) / 2, (a.y + b.y) / 2, Math.max(a.z, b.z), WIDE - 0.04)) return 0;
+    return Math.hypot(b.x - a.x, b.y - a.y) + (up > STEP ? 1.5 : up < -STEP ? 0.6 : 0);
   }
 
   /** Nœud le plus proche d'un point. */
@@ -361,8 +391,8 @@ export class Nav {
     for (let r = 0; r <= 6 && best < 0; r++)
       for (let dx = -r; dx <= r; dx++)
         for (let dy = -r; dy <= r; dy++) {
-          if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
-          for (const n of this.byCell.get((cy + dy) * this.cols + cx + dx) ?? []) {
+          if (Math.max(Math.abs(dx), Math.abs(dy)) !== r || cx + dx < 0 || cy + dy < 0 || cx + dx >= this.cols || cy + dy >= this.rows) continue;
+          for (let n = this.byCell[(cy + dy) * this.cols + cx + dx]!; n >= 0; n = this.next[n]!) {
             const p = this.nodes[n]!;
             const s = Math.hypot(p.x - x, p.y - y) + Math.abs(p.z - z) * 2;
             if (Math.abs(p.z - z) < 1.4 && s < score) (best = n), (score = s);
@@ -376,69 +406,79 @@ export class Nav {
     if (a < 0 || b < 0) return null;
     if (a === b) return [b];
     const run = ++this.run;
-    const goal = this.nodes[b]!;
-    const h = (n: number): number => Math.hypot(this.nodes[n]!.x - goal.x, this.nodes[n]!.y - goal.y);
-    const heap: [number, number][] = [];
+    const { nodes, cost, seen, done, from, heapN, heapP } = this;
+    const gx = nodes[b]!.x;
+    const gy = nodes[b]!.y;
+    let size = 0;
     const push = (p: number, n: number): void => {
-      let i = heap.length;
-      heap.push([p, n]);
+      let i = size++;
       while (i > 0) {
         const j = (i - 1) >> 1;
-        if (heap[j]![0] <= p) break;
-        heap[i] = heap[j]!;
+        if (heapP[j]! <= p) break;
+        heapP[i] = heapP[j]!;
+        heapN[i] = heapN[j]!;
         i = j;
       }
-      heap[i] = [p, n];
+      heapP[i] = p;
+      heapN[i] = n;
     };
-    const pop = (): number => {
-      const top = heap[0]![1];
-      const last = heap.pop()!;
-      const n = heap.length;
-      if (n) {
-        let i = 0;
-        for (;;) {
-          let j = i * 2 + 1;
-          if (j >= n) break;
-          if (j + 1 < n && heap[j + 1]![0] < heap[j]![0]) j++;
-          if (heap[j]![0] >= last[0]) break;
-          heap[i] = heap[j]!;
-          i = j;
-        }
-        heap[i] = last;
+    seen[a] = run;
+    cost[a] = 0;
+    from[a] = -1;
+    push(0, a);
+    while (size) {
+      const n = heapN[0]!;
+      const lp = heapP[--size]!;
+      const ln = heapN[size]!;
+      let i = 0;
+      for (;;) {
+        let j = i * 2 + 1;
+        if (j >= size) break;
+        if (j + 1 < size && heapP[j + 1]! < heapP[j]!) j++;
+        if (heapP[j]! >= lp) break;
+        heapP[i] = heapP[j]!;
+        heapN[i] = heapN[j]!;
+        i = j;
       }
-      return top;
-    };
-    this.seen[a] = run;
-    this.cost[a] = 0;
-    this.from[a] = -1;
-    push(h(a), a);
-    const closed = new Set<number>();
-    while (heap.length) {
-      const n = pop();
+      heapP[i] = lp;
+      heapN[i] = ln;
       if (n === b) break;
-      if (closed.has(n)) continue;
-      closed.add(n);
-      for (const e of this.nodes[n]!.to) {
-        const c = this.cost[n]! + e.c + (heavy ? heavy(e.n) : 0);
-        if (this.seen[e.n] === run && c >= this.cost[e.n]!) continue;
-        this.seen[e.n] = run;
-        this.cost[e.n] = c;
-        this.from[e.n] = n;
-        push(c + h(e.n), e.n);
+      if (done[n] === run) continue;
+      done[n] = run;
+      const base = cost[n]!;
+      for (let e = this.first[n]!; e < this.first[n + 1]!; e++) {
+        const m = this.to[e]!;
+        if (done[m] === run) continue;
+        const c = base + this.toll[e]! + (heavy ? heavy(m) : 0);
+        if (seen[m] === run && c >= cost[m]!) continue;
+        seen[m] = run;
+        cost[m] = c;
+        from[m] = n;
+        const q = nodes[m]!;
+        // Un peu gourmand : un chemin presque le meilleur suffit, trouvé bien plus vite.
+        push(c + 1.25 * Math.hypot(q.x - gx, q.y - gy), m);
       }
     }
-    if (this.seen[b] !== run) return null;
+    if (seen[b] !== run) return null;
     const out: number[] = [];
-    for (let n = b; n !== a && n >= 0; n = this.from[n]!) out.push(n);
+    for (let n = b; n !== a && n >= 0; n = from[n]!) out.push(n);
     return out.reverse();
   }
 
   /** Tout ce qu'on atteint à pied depuis ce nœud. */
   reach(a: number): Uint8Array {
     const seen = new Uint8Array(this.nodes.length);
+    if (a < 0) return seen;
     const todo = [a];
     seen[a] = 1;
-    while (todo.length) for (const e of this.nodes[todo.pop()!]!.to) if (!seen[e.n]) (seen[e.n] = 1), todo.push(e.n);
+    while (todo.length) {
+      const n = todo.pop()!;
+      for (let e = this.first[n]!; e < this.first[n + 1]!; e++) if (!seen[this.to[e]!]) (seen[this.to[e]!] = 1), todo.push(this.to[e]!);
+    }
     return seen;
+  }
+  /** Nombre de voisins : un cul-de-sac en a peu. */
+  degree(n: number): number {
+    return this.first[n + 1]! - this.first[n]!;
   }
 }

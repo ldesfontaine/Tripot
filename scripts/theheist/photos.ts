@@ -1,0 +1,30 @@
+#!/usr/bin/env tsx
+/* Photos de moments choisis : tsx scripts/theheist/photos.ts [--out=/tmp/th/p] rue:x=24,y=9,yaw=0 … (options : z, pitch, k=poubelle, dessus=1, q=basse, garde=1, w, h, t=ms, ev=1) */
+import { mkdirSync } from "node:fs";
+import { studio } from "./plateau.ts";
+
+const out = process.argv.find((a) => a.startsWith("--out="))?.slice(6) ?? "/tmp/th/p";
+mkdirSync(out, { recursive: true });
+const st = await studio();
+try {
+  await Promise.all(process.argv.slice(2).filter((a) => !a.startsWith("--")).map(async (spec, i) => {
+    const [map, rest = ""] = spec.split(":");
+    const o = Object.fromEntries(rest.split(",").filter(Boolean).map((x) => x.split("="))) as Record<string, string>;
+    const n = (k: string, d: number) => Number(o[k] ?? d);
+    const s = await st.open({ map: map as "rue", play: true, calm: o.vivant !== "1", round: o.garde ? 1 : 0, quality: (o.q as "basse") ?? "haute", width: n("w", 1280), height: n("h", 720), learned: ["objet", "vitrine", "issue", "leurre", "tourne", "tir", "scanner", "fumee"] });
+    await s.page.evaluate(([x, y, z, k, ev]) => {
+      const w = (window as any).__world;
+      const B = (window as any).__B;
+      const b = w.actors[0].body;
+      Object.assign(b, { x, y, z, vx: 0, vy: 0, vz: 0, k: k ? B.propIndex(k) : -1 });
+      if (ev) (w.eventOn = Number(ev)), (w.eventEnd = w.tick + 900), Number(ev) === 3 && (w.space.extra = B.train());
+    }, [n("x", 10), n("y", 10), n("z", map === "metro" ? 1.1 : 0), o.k ?? "", o.ev ?? ""] as const);
+    await s.look(n("yaw", 0), n("pitch", -0.12));
+    if (o.dessus) await s.page.evaluate(() => ((window as any).__heist.stage().above = true));
+    await s.run(n("t", 700));
+    await s.photo(`${out}/${o.nom ?? `${map}${i}`}.png`);
+    console.log(o.nom ?? `${map}${i}`, JSON.stringify(await s.page.evaluate(() => { const p = (window as any).tripotPerf?.() ?? {}; const me = (window as any).__heist.local(); return { me: [me.x, me.y, me.z].map((v: number) => +v.toFixed(1)), p }; })));
+  }));
+} finally {
+  await st.close();
+}

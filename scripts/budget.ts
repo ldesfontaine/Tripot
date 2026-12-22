@@ -18,11 +18,11 @@ import { blind, installBlinds } from "./lib/tape.mjs";
 interface Perf { fps: number; cpu: number; cpuMax: number; calls: number; triangles: number; geometries: number; textures: number }
 type Quality = "haute" | "moyenne" | "basse";
 interface Budget { cpu: number; calls: number; triangles: number }
-const BUDGET: Record<"monoflop" | "jour-de-paie" | "bernards", { full: Budget; low: Budget }> & { thestick: Budget } = {
+const BUDGET: Record<"monoflop" | "jour-de-paie" | "theheist", { full: Budget; low: Budget }> & { thestick: Budget } = {
   monoflop: { full: { cpu: 6, calls: 300, triangles: 850_000 }, low: { cpu: 6, calls: 200, triangles: 350_000 } },
   "jour-de-paie": { full: { cpu: 5, calls: 260, triangles: 300_000 }, low: { cpu: 5, calls: 220, triangles: 150_000 } },
   thestick: { cpu: 4, calls: 40, triangles: 20_000 },
-  bernards: { full: { cpu: 6, calls: 260, triangles: 600_000 }, low: { cpu: 6, calls: 200, triangles: 260_000 } },
+  theheist: { full: { cpu: 6, calls: 260, triangles: 600_000 }, low: { cpu: 6, calls: 200, triangles: 260_000 } },
 };
 const names = ["Ana", "Bob", "Cleo", "Dan"];
 const read = (p: Page) => p.evaluate(() => (window as unknown as { tripotPerf(): Perf }).tripotPerf());
@@ -75,20 +75,20 @@ async function stick(): Promise<Perf> {
   return out;
 }
 
-async function bernards(quality: Quality): Promise<Perf> {
+async function theheist(quality: Quality): Promise<Perf> {
   let out!: Perf;
   const code = await withTripot("budget", async ({ join, invite, hostLink }) => {
     const page = await join("Ana", hostLink, { query: "debug", viewport: VIEW, before: async (p) => { await installBlinds(p); await p.addInitScript((q) => localStorage.setItem("tripot.qualite", q), quality); } });
-    const link = await createRoom(page, "bernards");
+    const link = await createRoom(page, "theheist");
     const bots = await Promise.all(["Bob", "Cleo", "Dan", "Eve", "Fred"].map(async (n) => BotClient.join(await invite(n), n, 0, link)));
     await start(page);
-    await page.waitForFunction(() => !!(window as unknown as { __bernards?: { local(): unknown } }).__bernards?.local(), null, { timeout: 60_000 });
+    await page.waitForFunction(() => !!(window as unknown as { __heist?: { local(): unknown } }).__heist?.local(), null, { timeout: 60_000 });
     await blind(page, true);
-    await page.evaluate(() => (window as unknown as { __bernards: { autopilot(on: boolean): void } }).__bernards.autopilot(true));
+    await page.evaluate(() => (window as unknown as { __heist: { press(a: string, d: boolean): void } }).__heist.press("up", true));
     out = await sample(page, () => page.waitForTimeout(2000));
     for (const b of bots) b.close();
   });
-  if (code) throw new Error("échec : Shell Heist");
+  if (code) throw new Error("échec : TheHeist");
   return out;
 }
 
@@ -102,7 +102,7 @@ const rows: [string, Budget, Perf][] = [];
 for (const game of ["monoflop", "jour-de-paie"] as const)
   if (wanted(game)) for (const q of ["haute", "moyenne", "basse"] as const) rows.push([`${GAME_TITLES[game]}, ${q}`, q === "basse" ? BUDGET[game].low : BUDGET[game].full, await board(game, q, SCENES[game])]);
 if (wanted("thestick")) rows.push([GAME_TITLES.thestick, BUDGET.thestick, await stick()]);
-if (wanted("bernards")) for (const q of ["haute", "moyenne", "basse"] as const) rows.push([`${GAME_TITLES.bernards}, ${q}`, q === "basse" ? BUDGET.bernards.low : BUDGET.bernards.full, await bernards(q)]);
+if (wanted("theheist")) for (const q of ["haute", "moyenne", "basse"] as const) rows.push([`${GAME_TITLES.theheist}, ${q}`, q === "basse" ? BUDGET.theheist.low : BUDGET.theheist.full, await theheist(q)]);
 let ok = true;
 const n = (v: number, d = 0) => v.toLocaleString("fr-FR", { minimumFractionDigits: d, maximumFractionDigits: d });
 console.log("| Jeu, qualité | CPU par image (budget) | Appels de dessin (budget) | Triangles (budget) | Géométries | Textures |\n|---|---:|---:|---:|---:|---:|");

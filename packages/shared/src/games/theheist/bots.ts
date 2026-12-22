@@ -43,7 +43,7 @@ class Walker {
       this.path = p;
       this.at = 0;
       this.to = n;
-      this.again = 50 + this.rng.int(40);
+      this.again = 110 + this.rng.int(80);
     }
     while (this.at < this.path.length - 1 && Math.hypot(nav.nodes[this.path[this.at]!]!.x - b.x, nav.nodes[this.path[this.at]!]!.y - b.y) < 0.55) this.at++;
     const next = nav.nodes[this.path[this.at]!]!;
@@ -422,9 +422,10 @@ export class Brain {
     let best: P3 = b;
     let score = -Infinity;
     for (let i = 0; i < 14; i++) {
-      const n = this.rng.pick(w.nav.nodes);
+      const at = this.rng.pick(w.nav.open);
+      const n = w.nav.nodes[at]!;
       const d = Math.hypot(n.x - b.x, n.y - b.y);
-      if (d < 7 || d > 24 || n.to.length < 3) continue;
+      if (d < 7 || d > 24 || w.nav.degree(at) < 4) continue;
       const away = Math.hypot(n.x - from.x, n.y - from.y);
       const hidden = w.space.sees(from.x, from.y, from.z + 1.5, n.x, n.y, n.z + 1) ? 0 : 9;
       const s = away + hidden - Math.abs(wrap(dirTo(b, n) - dirTo(from, b))) * 3;

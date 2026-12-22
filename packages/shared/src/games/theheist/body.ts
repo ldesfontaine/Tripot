@@ -79,7 +79,7 @@ const GRAVITY = 15;
 const JUMP = 5.5;
 const HOP = 4.4;
 /** Vitesses (m/s). Le vigile court un peu plus vite : le voleur gagne par les détours. */
-const RUN = [5.4, 5.85] as const;
+const RUN = [5.4, 5.65] as const;
 const WALK = 2.3;
 const CROUCH = 1.8;
 const PROP_RUN = [0, 4.5, 3.9, 3.2] as const;
@@ -87,11 +87,11 @@ const SLIDE_TICKS = 42;
 const SLIDE_CD = 70;
 export const SWAP_CD = 40;
 /** Démasqué : le temps avant de pouvoir redevenir un objet. */
-export const UNMASK_CD = 240;
-export const BOOST_TICKS = 100;
+export const UNMASK_CD = 210;
+export const BOOST_TICKS = 150;
 export const REACH = 3.6;
 export const LOOT_REACH = 1.75;
-export const SEARCH_TICKS = 132;
+export const SEARCH_TICKS = 210;
 export const SHOTS = 3;
 export const SHOT_TICKS = 420;
 export const SHOT_CD = 26;
@@ -111,6 +111,8 @@ export interface Env {
   team: number;
   /** Casse : prendre un objet l'emporte vraiment. */
   carry: boolean;
+  /** Sac plein : on court moins vite. */
+  bag: boolean;
   /** Vitrines encore pleines. */
   loots: readonly { x: number; y: number; z: number; full: boolean }[];
   /** Personne ne bouge (briefing d'un vigile, fin de manche). */
@@ -202,6 +204,7 @@ export function stepBody(b: Body, i: Input, env: Env): void {
     if (move) {
       let v = b.k >= 0 ? PROP_RUN[PROPS[b.k]!.size]! : b.duck ? CROUCH : i.b & Key.Walk ? WALK : RUN[env.team]!;
       if (b.k >= 0 && i.b & Key.Walk) v *= 0.42;
+      if (env.bag) v *= 0.88;
       if (b.boost > 0) v *= 1.22;
       if (b.slow > 0) v *= 0.6;
       if (b.st === St.Grab) v = 7.2;
@@ -250,8 +253,12 @@ export function stepBody(b: Body, i: Input, env: Env): void {
   const h = heightOf(b);
   const p = { x: b.x + b.vx * DT, y: b.y + b.vy * DT };
   collide(b, p, r, h, env);
+  // On garde la vitesse qui longe l'obstacle ; être repoussé n'en donne jamais.
+  const had = Math.hypot(b.vx, b.vy);
   if (Math.abs(p.x - b.x - b.vx * DT) > 1e-4) b.vx = (p.x - b.x) / DT;
   if (Math.abs(p.y - b.y - b.vy * DT) > 1e-4) b.vy = (p.y - b.y) / DT;
+  const has = Math.hypot(b.vx, b.vy);
+  if (has > had) (b.vx *= had / has), (b.vy *= had / has);
   b.x = p.x;
   b.y = p.y;
 

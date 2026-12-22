@@ -302,6 +302,19 @@ export function buildPlace(def: MapDef, space: Space): Place {
     m.receiveShadow = true;
     (key[0] === "t" ? roofs : group).add(m);
   }
+  // Plafonds : des lieux clos, qu'on ouvre pour le survol.
+  if (def.indoor) {
+    const top = def.id === "casino" ? 7.2 : 6;
+    const bag = new Bag();
+    const skin = def.id === "casino" ? { color: 0x3a281e, alt: 0x2a1c15, pat: Pat.Wood } : { color: 0x55626e, alt: 0x47525d, pat: Pat.Metal };
+    for (let x = 0; x < def.w; x += TILE) for (let y = 0; y < def.d; y += TILE) {
+      const [x1, y1] = [Math.min(def.w, x + TILE), Math.min(def.d, y + TILE)];
+      bag.quad(three(x, y1, top), three(x1, y1, top), three(x1, y, top), three(x, y, top), skin.color, skin);
+    }
+    // Poutres, ou caissons : elles donnent l'échelle.
+    for (let x = 4; x < def.w; x += 6) bag.box(x - 0.18, 0.6, x + 0.18, def.d - 0.6, top - 0.35, top, { color: skin.alt, pat: Pat.Plain }, { under: true });
+    roofs.add(new THREE.Mesh(bag.build(), still));
+  }
   if (panes.pos.length) group.add(new THREE.Mesh(panes.build(), glass));
 
   let rame: THREE.Group | null = null;

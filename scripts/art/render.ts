@@ -20,7 +20,7 @@ declare global {
   }
 }
 
-const SIZES = { den: [2400, 1350], porte: [2400, 1350], judas: [2400, 1350], monoflop: [900, 1200], "jour-de-paie": [900, 1200], thestick: [900, 1200], bernards: [900, 1200] } as const;
+const SIZES = { den: [2400, 1350], porte: [2400, 1350], judas: [2400, 1350], monoflop: [900, 1200], "jour-de-paie": [900, 1200], thestick: [900, 1200], theheist: [900, 1200] } as const;
 type SceneName = keyof typeof SIZES;
 const wanted = (process.argv.slice(2) as SceneName[]).length ? (process.argv.slice(2) as SceneName[]) : (Object.keys(SIZES) as SceneName[]);
 

@@ -36,7 +36,7 @@
     "budget": "tsx scripts/budget.ts",
     "modeles": "art/blender/atelier.sh",
     "modeles:voir": "tsx scripts/art/modeles.ts",
-    "e2e:bernards": "tsx scripts/e2e-bernards.ts"
+    "e2e:theheist": "tsx scripts/e2e-theheist.ts"
   },
   "devDependencies": {
     "@types/node": "^20.19.0",

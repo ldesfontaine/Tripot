@@ -163,6 +163,8 @@ export const WRONG_GIFT = 5 * TICK_RATE;
 const WRONG_STUN = 84;
 const SAFE_TICKS = 150;
 export const SHOT_RANGE = 10;
+/** Sacs à sortir pour gagner une Chasse, sur neuf vitrines. */
+export const BAGS = 6;
 /** Valeur d'un sac au Casse. */
 export const BAG = 10;
 /** Effectif d'une Chasse, robots compris. */
@@ -218,7 +220,7 @@ export function startRound(w: World, round: number): void {
   w.things = decor.map((t) => ({ ...t, fake: 0 }));
   while (w.things.length < MAX_THINGS) w.things.push({ k: -1, x: 0, y: 0, z: 0, dir: 0, fake: 0 });
   w.loots = def.loots.map((l) => ({ ...l, full: true, work: 0 }));
-  w.goal = casse ? Math.round(((26 + 17 * (w.humans - 1)) * w.settings.roundSec) / 180) : 5;
+  w.goal = casse ? Math.round(((26 + 17 * (w.humans - 1)) * w.settings.roundSec) / 180) : BAGS;
 
   // Les équipes. Les robots complètent ; ils repartent de zéro à chaque manche.
   w.actors.length = w.humans;
@@ -336,6 +338,7 @@ export function envFor(w: World, a: Actor): Env {
     things: a.known ?? w.things,
     team: a.team,
     carry: w.settings.mode === "casse",
+    bag: a.bag >= 0,
     loots: a.bag >= 0 ? NO_LOOTS : w.loots,
     frozen: w.phase >= Phase.Score || (w.phase === Phase.Brief && a.team === Team.Guard),
     prey: () => preyOf(w, a) >= 0,
@@ -528,8 +531,10 @@ function judgeGrabs(w: World): void {
     if (a.body.st !== St.Grab || w.phase !== Phase.Play) continue;
     const n = preyOf(w, a, GRAB_RANGE + 0.35);
     const o = n >= 0 ? w.actors[n]! : null;
-    // Le voleur a pu filer entre-temps : il doit être encore là, et pas derrière un mur.
-    const ok = o && o.body.k < 0 && o.body.st !== St.Caught && o.safe === 0 && Math.hypot(o.body.x - a.body.x, o.body.y - a.body.y) < GRAB_RANGE + 1.7 && Math.abs(o.body.z - a.body.z) < 1.6 && w.space.sees(a.body.x, a.body.y, a.body.z + 1.2, o.body.x, o.body.y, o.body.z + 0.6);
+    // Juste des deux côtés : le bras portait sur l'écran du vigile (preyOf), et sur celui du voleur le vigile
+    // était assez près. Jamais au travers d'un mur.
+    const seen = o ? past(w, a.slot, o.view) : null;
+    const ok = o && seen && o.body.k < 0 && o.body.st !== St.Caught && o.safe === 0 && Math.hypot(o.body.x - seen.x, o.body.y - seen.y) < GRAB_RANGE + 1.5 && Math.abs(o.body.z - a.body.z) < 1.6 && w.space.sees(a.body.x, a.body.y, a.body.z + 1.2, o.body.x, o.body.y, o.body.z + 0.6);
     if (ok) capture(w, o, a);
     else {
       emit(w, "missed", a.slot, 0, a.body);

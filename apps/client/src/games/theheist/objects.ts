@@ -11,7 +11,7 @@ import { placeMaterial, type Light } from "./place.js";
  */
 
 /** Modèles livrés par les ateliers. Les autres gardent leurs formes simples. */
-export const READY = new Set(["poubelle", "caisse", "cone"]);
+export const READY = new Set(["poubelle", "plante", "carton", "caisse", "tabouret", "cone", "boissons", "extincteur", "banc"]);
 
 /** Lit un modèle, ou rien : un modèle absent ne doit jamais empêcher de jouer. */
 export async function model(id: string): Promise<Map<string, THREE.BufferGeometry> | null> {

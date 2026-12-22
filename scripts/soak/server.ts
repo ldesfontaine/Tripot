@@ -52,7 +52,7 @@ try {
       const game = games[g % games.length]!;
       await host.act({ t: "room.game", game });
       if (game === "monoflop") await host.act({ t: "room.settings", settings: { maxRounds: 25 } });
-      if (game === "bernards") await host.act({ t: "room.settings", settings: { nights: 2, nightSec: 60 } });
+      if (game === "theheist") await host.act({ t: "room.settings", settings: { rounds: 2, roundSec: 60 } });
       if (game === "thestick") await host.act({ t: "room.settings", settings: { roundSec: 60 } });
       await host.until(() => host.room!.game === game && host.room!.players.length === 3 && host.room!.players.every((p) => p.host || p.ready));
       const refusal = await host.act({ t: "room.start" });
@@ -68,7 +68,7 @@ try {
     for (const b of all) b.close();
   };
   const started = Date.now();
-  const tables = [table(1, ["monoflop", "jour-de-paie"]), table(2, ["jour-de-paie", "monoflop"]), table(3, ["jour-de-paie"]), table(4, ["thestick"]), table(5, ["bernards"])];
+  const tables = [table(1, ["monoflop", "jour-de-paie"]), table(2, ["jour-de-paie", "monoflop"]), table(3, ["jour-de-paie"]), table(4, ["thestick"]), table(5, ["theheist"])];
   const failure = Promise.all(tables).then(() => null, (e: Error) => e);
   while (Date.now() - started < minutes * 60_000) {
     const early = await Promise.race([failure, new Promise<undefined>((r) => setTimeout(() => r(undefined), 10_000))]);
