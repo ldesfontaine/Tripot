@@ -4,7 +4,7 @@ import { DECOR, MAP_IDS, dress, loadMap } from "./maps.js";
 import { PROPS, propIndex } from "./props.js";
 import { Rng } from "./rng.js";
 import { Phase, SQUAD, Train, createWorld, guardsOf, playInput, startRound, stepWorld, titlesOf, type HeistSettings, type World } from "./sim.js";
-import { Space, thingGap } from "./space.js";
+import { Space, thingGap, type Thing } from "./space.js";
 
 const SET: HeistSettings = { maxPlayers: 6, mode: "chasse", map: "rue", rounds: 4, roundSec: 150, guards: "normale" };
 const none: Input = { b: 0, dir: 0, yaw: 0, pitch: 0 };
