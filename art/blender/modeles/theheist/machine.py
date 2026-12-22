@@ -34,12 +34,12 @@ def construire(m):
         c = rouge if k == 4 else (emeraude if k == 0 else CREME)
         m.boite(0.045, 0.056, 0.024, c, at=(0.280, by, 0.808), b=0)
 
-    # Corps supérieur (z = 0.68 à 1.50, x de -0.350 à +0.220)
-    m.boite(0.570, 0.590, 0.820, vert, at=(-0.065, yc, 0.680), b=0.024, pied=True)
-    # Joues latérales en bois noyer + baguettes laiton
+    # Corps supérieur (z = 0.68 à 1.50, x de -0.336 à +0.220 -> laisse 1.4 cm de relief franc pour la trappe arrière)
+    m.boite(0.556, 0.590, 0.820, vert, at=(-0.058, yc, 0.680), b=0.024, pied=True)
+    # Joues latérales en bois noyer + baguettes laiton (dépasse franchement d'au moins 1 cm)
     for sy in (-1, 1):
-        m.boite(0.500, 0.028, 0.760, BOIS_SOMBRE, at=(-0.065, yc + 0.296 * sy, 1.090), b=0)
-        m.boite(0.032, 0.036, 0.780, LAITON, at=(0.215, yc + 0.290 * sy, 1.090), b=0)
+        m.boite(0.490, 0.032, 0.760, BOIS_SOMBRE, at=(-0.058, yc + 0.296 * sy, 1.090), b=0)
+        m.boite(0.036, 0.038, 0.780, LAITON, at=(0.215, yc + 0.292 * sy, 1.090), b=0)
 
     # Cadre laiton de la fenêtre des rouleaux + 3 tambours de rouleaux éclairés
     m.boite(0.055, 0.520, 0.380, LAITON, at=(0.225, yc, 1.090), b=0.008)
@@ -76,5 +76,5 @@ def construire(m):
     # Contre-applique laiton côté +Y pour atteindre +0.350 (symétrie d'emprise exacte ±0.350)
     m.boite(0.140, 0.032, 0.220, LAITON, at=(0.000, 0.334, 0.960), b=0)
 
-    # Plaque technique arrière (-X, atteint -0.350)
-    m.boite(0.018, 0.420, 0.560, FONTE, at=(-0.341, yc, 1.060), b=0)
+    # Plaque technique arrière en relief franc (-0.350 à -0.330, aucune surface confondue avec le corps à -0.336)
+    m.boite(0.022, 0.430, 0.560, FONTE, at=(-0.339, yc, 1.060), b=0)

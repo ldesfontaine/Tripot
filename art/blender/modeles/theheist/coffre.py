@@ -45,7 +45,11 @@ def construire(m):
     m.cyl(0.036, 0.030, laiton, at=(0.312, -0.055, 0.710), rot=(0, 90, 0), seg=8, b=0)
     m.boite(0.016, 0.240, 0.045, laiton, at=(0.312, 0.020, 0.835), b=0)
 
-    # Bandes de renfort et rivets sur les côtés et le dos
+    # Bandes de renfort sur les côtés + dos blindé habillé (plaque rivetée et montants, atteint -0.350 sans coplanarité)
     for sy in (-1, 1):
-        m.boite(0.560, 0.018, 0.048, bande, at=(-0.035, 0.391 * sy, 0.535), b=0)
-    m.boite(0.018, 0.680, 0.048, bande, at=(-0.349, 0, 0.535), b=0)
+        m.boite(0.560, 0.022, 0.050, bande, at=(-0.035, 0.391 * sy, 0.535), b=0)
+    m.boite(0.020, 0.620, 0.660, bande, at=(-0.346, 0, 0.535), b=0)
+    for sy in (-1, 1):
+        m.boite(0.016, 0.042, 0.780, ACIER_SOMBRE, at=(-0.352, 0.250 * sy, 0.535), b=0)
+        for z_r in (0.240, 0.830):
+            m.boite(0.018, 0.036, 0.036, laiton, at=(-0.354, 0.250 * sy, z_r), b=0)

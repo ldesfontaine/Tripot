@@ -1,6 +1,6 @@
-"""Poteau à cordon de casino : socle lesté laiton, fût fin, boule sommitale et anneaux d'accroche."""
+"""Poteau à cordon de casino : socle lesté, fût et grosse boule sommitale en 16 segments lisses, cordons velours."""
 
-from tripot.couleurs import CAOUTCHOUC, LAITON
+from tripot.couleurs import LAITON
 from tripot.forme import Peinture
 
 TAILLE = (0.34, 0.34, 1.00)
@@ -11,29 +11,27 @@ def construire(m):
     laiton = LAITON
     velours = Peinture(0x8C232A, usure=0.1)
 
-    # Socle lesté en cloche et fût tourné (seg=12 multiple de 4 -> 0.34 × 0.34 exact)
+    # Profil tourné continu à 16 pans lisses : socle cloche, fût, collerette et grosse boule sommitale (r = 0.068)
     m.tour(
         [
             (0, 0.000),
             (0.170, 0.000),
-            (0.170, 0.022),
-            (0.155, 0.048),
+            (0.168, 0.032),
             (0.068, 0.088),
-            (0.032, 0.115),
-            (0.028, 0.855),
-            (0.046, 0.875),
-            (0.024, 0.895),
-            (0, 0.900),
+            (0.030, 0.125),
+            (0.030, 0.835),
+            (0.058, 0.855),
+            (0.028, 0.876),
+            (0.062, 0.908),
+            (0.068, 0.946),
+            (0.048, 0.982),
+            (0, 1.000),
         ],
         laiton,
-        seg=12,
+        seg=16,
+        lisse=65,
     )
-    # Semelle anti-rayure noire en bord de socle
-    m.cyl(0.171, 0.010, CAOUTCHOUC, at=(0, 0, 0.000), seg=12, b=0)
-    # Boule sommitale (atteint exactement z = 1.000)
-    m.boule(0.052, laiton, at=(0, 0, 0.948), seg=8)
-    # Collerette d'accroche avec deux œillets latéraux (pour cordons) + court mousqueton velours décoratif
-    m.cyl(0.052, 0.018, laiton, at=(0, 0, 0.870), seg=8, b=0)
+    # Deux mousquetons laiton + bouts de cordon velours bien visibles retombant de chaque côté
     for sy in (-1, 1):
-        m.boite(0.016, 0.042, 0.024, laiton, at=(0, 0.062 * sy, 0.879), b=0)
-        m.cyl(0.014, 0.055, velours, at=(0, 0.080 * sy, 0.822), seg=6, b=0)
+        m.boite(0.022, 0.046, 0.030, laiton, at=(0, 0.072 * sy, 0.855), b=0)
+        m.cyl(0.022, 0.095, velours, at=(0, 0.096 * sy, 0.770), rot=(-18 * sy, 0, 0), seg=6, b=0)
