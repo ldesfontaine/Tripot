@@ -126,6 +126,8 @@ export const sfx = {
     tone(100, 0.12, { gain: 0.1 + force * 0.18, slide: 0.45, attack: 0.002 });
     noise(0.07, 0.08 + force * 0.14, 0, 380);
   },
+  /** Un objet empoigné. */
+  pick: () => (tone(310, 0.06, { type: "triangle", gain: 0.12, slide: 1.6, attack: 0.002 }), noise(0.03, 0.09, 0, 2100)),
   throw: () => noise(0.12, 0.09, 0, 1100),
   /** Un bras qui fend l'air ; plus l'arme est lourde, plus c'est grave. */
   swing: (heavy: boolean) => noise(heavy ? 0.13 : 0.07, heavy ? 0.05 : 0.03, 0, heavy ? 700 : 1500),

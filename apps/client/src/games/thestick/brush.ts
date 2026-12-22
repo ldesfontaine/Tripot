@@ -172,6 +172,8 @@ export class Brush {
 
   /** Trait à bouts et angles ronds. */
   stroke(width: number, color: number, alpha = 1): this {
+    // Style en aplats : un cerne d'encre ne se dessine pas.
+    if (color === INK) return this;
     const c = pack(color, alpha);
     const r = width / 2;
     const n = this.n;
@@ -334,7 +336,7 @@ export class Brush {
 
   /** Disque cerné d'encre. */
   inked(x: number, y: number, r: number, color: number, ink = 4): this {
-    return this.disc(x, y, r + ink / 2, INK).disc(x, y, r - ink / 2, color);
+    return this.disc(x, y, r + ink * 0, color);
   }
 
   ring(x: number, y: number, r: number, width: number, color: number, alpha = 1): this {

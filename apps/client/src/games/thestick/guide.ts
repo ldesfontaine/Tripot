@@ -8,9 +8,9 @@ import type { Action, Controls } from "./controls.js";
  * fait plusieurs fois ne se rappelle plus.
  */
 
-type Skill = "move" | "jump" | "hit" | "take" | "toss" | "up" | "air";
+type Skill = "move" | "jump" | "hit" | "take" | "toss" | "up" | "air" | "hang";
 /** Combien de fois réussir un geste avant qu'il ne se rappelle plus. */
-const ENOUGH: Record<Skill, number> = { move: 1, jump: 1, hit: 2, take: 4, toss: 3, up: 1, air: 3 };
+const ENOUGH: Record<Skill, number> = { move: 1, jump: 1, hit: 2, take: 4, toss: 3, up: 1, air: 3, hang: 4 };
 const STORE = "tripot.stick.appris";
 
 /** A-t-il déjà joué, ici ou à l'entraînement ? */
@@ -19,7 +19,7 @@ export function knowsHow(): boolean {
 }
 
 function read(): Record<Skill, number> {
-  const known = { move: 0, jump: 0, hit: 0, take: 0, toss: 0, up: 0, air: 0 };
+  const known = { move: 0, jump: 0, hit: 0, take: 0, toss: 0, up: 0, air: 0, hang: 0 };
   try {
     const saved = JSON.parse(localStorage.getItem(STORE) ?? "{}") as Partial<Record<Skill, unknown>>;
     for (const k of Object.keys(known) as Skill[]) if (typeof saved[k] === "number") known[k] = saved[k];
@@ -114,6 +114,7 @@ export class Guide {
     if (f.act === Act.Attack && this.act !== Act.Attack) this.learn(f.actDir ? "up" : "hit");
     if (!f.ground && f.vy < -500 && f.act === Act.Free && this.jumps === 1) this.learn("jump");
     if (f.jumps < this.jumps) this.learn("air");
+    if (f.act !== Act.Hang && this.act === Act.Hang && f.vy < 0) this.learn("hang");
     if (f.item && !this.item) {
       this.learn("take");
       this.itemSince = now;
@@ -126,6 +127,7 @@ export class Guide {
 
   /** Le rappel utile maintenant, s'il y en a un : « * » devant une touche, « | » entre les morceaux. */
   private pick(rs: RenderState, f: RenderFighter, env: Env, now: number): string {
+    if (f.act === Act.Hang) return this.needs("hang") ? "*up| remonte" : "";
     if (!f.ground && f.vy > 150 && f.jumps > 0 && this.needs("air") && !env.solids.some((s) => f.x > s.x - 10 && f.x < s.x + s.w + 10 && s.y > f.y - 4)) return "*up| ressaute";
     if (!f.item && this.needs("take") && rs.items.some((i) => i.kind < 100 && Math.abs(i.x - f.x) < 44 && Math.abs(i.y - f.y) < 60)) return "*hit| ramasse";
     if (f.item && this.needs("toss") && now - this.itemSince < 4200) {

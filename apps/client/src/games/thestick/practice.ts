@@ -1,4 +1,4 @@
-import { BrHost, Item, TICK_MS, type StickView } from "@tripot/shared";
+import { BrHost, Item, TICK_MS, loosen, type StickView } from "@tripot/shared";
 import type { GameClient } from "../../net/client.js";
 import { TheStickScreen } from "./screen.js";
 
@@ -15,7 +15,7 @@ export function practice(me: { name: string; color: number }): { el: HTMLElement
   const [mine, dummy] = host.world.fighters;
   Object.assign(mine!, { x: 420, y: 720, face: 1 });
   Object.assign(dummy!, { x: 620, y: 720, face: -1 });
-  const view: StickView = { arena: "usine", mode: "ffa", roundSec: 3600, ended: null, players: host.world.fighters.map((f) => ({ id: f.id, slot: f.slot, name: f.name, color: f.color, team: f.team })) };
+  const view: StickView = { arena: "usine", mode: "ffa", roundSec: 3600, ended: null, round: 0, wins: [0, 0], goal: 1, last: -1, how: { by: -1, src: 0 }, players: host.world.fighters.map((f) => ({ id: f.id, slot: f.slot, name: f.name, color: f.color, team: f.team })) };
   let feed: (bytes: Uint8Array) => void = () => {};
   const client = {
     state: { playerId: "moi", room: null, game: { view } },
@@ -38,7 +38,7 @@ export function practice(me: { name: string; color: number }): { el: HTMLElement
       const w = host.world;
       if (w.tick >= next && w.items.length < 2 && !mine!.item) {
         next = w.tick + 260;
-        w.items.push({ id: w.nextId++, kind: GIFTS[gift++ % GIFTS.length]!, x: gift % 2 ? 540 : 1060, y: 420, vy: 0, life: 900 });
+        w.items.push(loosen(GIFTS[gift++ % GIFTS.length]!, gift % 2 ? 540 : 1060, 420, { id: w.nextId++, va: 4, life: 900 }));
       }
       // Le mannequin garde ses coups : on sent la différence entre le premier et le dixième.
       if (dummy!.dmg > 160 && dummy!.act !== 4 && dummy!.ground) dummy!.dmg = 0;

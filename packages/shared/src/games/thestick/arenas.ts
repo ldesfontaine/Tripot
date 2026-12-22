@@ -7,7 +7,7 @@
 export const ARENA_W = 1600;
 export const ARENA_H = 900;
 /** Hors de ces limites : KO. */
-export const BLAST = { left: -320, right: ARENA_W + 320, top: -700, bottom: ARENA_H + 260 };
+export const BLAST = { left: -190, right: ARENA_W + 190, top: -360, bottom: ARENA_H + 150 };
 
 export interface Rect {
   x: number;
@@ -163,15 +163,11 @@ export const ARENAS: Record<string, ArenaDef> = {
   chantier: {
     id: "chantier",
     name: "Le Chantier",
-    hint: "Deux monte-charges et une poutrelle au bout d'un câble.",
-    solids: [{ x: 460, y: 710, w: 680, h: 70 }, { x: 70, y: 620, w: 220, h: 70 }, { x: 1310, y: 620, w: 220, h: 70 }, thin(690, 550, 220)],
-    movers: [
-      { kind: "lift", x: 300, y: 590, travel: 130, w: 150, period: 420, offset: 0 },
-      { kind: "lift", x: 1150, y: 590, travel: 130, w: 150, period: 420, offset: 210 },
-      { kind: "swing", x: 800, y: -420, length: 770, swing: 0.36, w: 250, period: 330, offset: 0 },
-    ],
-    spawns: [{ x: 620, y: 710 }, { x: 980, y: 710 }, { x: 185, y: 620 }, { x: 1415, y: 620 }],
-    itemSpawns: [{ x: 800, y: 510 }, { x: 185, y: 580 }, { x: 1415, y: 580 }, { x: 800, y: 670 }],
+    hint: "Une poutrelle qui balance au-dessus du vide.",
+    solids: [{ x: 460, y: 710, w: 680, h: 58 }, { x: 70, y: 600, w: 270, h: 52 }, { x: 1260, y: 600, w: 270, h: 52 }],
+    movers: [{ kind: "swing", x: 800, y: -330, length: 830, swing: 0.3, w: 240, period: 300, offset: 0 }],
+    spawns: [{ x: 545, y: 710 }, { x: 1055, y: 710 }, { x: 715, y: 710 }, { x: 885, y: 710 }],
+    itemSpawns: [{ x: 800, y: 460 }, { x: 210, y: 560 }, { x: 1390, y: 560 }, { x: 800, y: 670 }],
   },
   hotel: {
     id: "hotel",
