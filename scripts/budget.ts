@@ -6,7 +6,7 @@
  * Usage : pnpm build && pnpm budget
  */
 import type { Page } from "playwright-core";
-import type { JourDePaie, MonoFlop } from "../packages/shared/src/index.ts";
+import { GAME_TITLES, type JourDePaie, type MonoFlop } from "../packages/shared/src/index.ts";
 import { BotClient } from "./lib/bot-client.ts";
 import { FIGHT_PILOT } from "./lib/bots.mjs";
 import { createRoom, start, withTripot } from "./lib/harness.mjs";
@@ -16,9 +16,9 @@ import { blind, installBlinds } from "./lib/tape.mjs";
 
 interface Perf { fps: number; cpu: number; cpuMax: number; calls: number; triangles: number; geometries: number; textures: number }
 const BUDGET = {
-  MonoFlop: { cpu: 6, calls: 300, triangles: 850_000 },
-  "Jour de paie": { cpu: 5, calls: 260, triangles: 300_000 },
-  TheStick: { cpu: 4, calls: 40, triangles: 20_000 },
+  monoflop: { cpu: 6, calls: 300, triangles: 850_000 },
+  "jour-de-paie": { cpu: 5, calls: 260, triangles: 300_000 },
+  thestick: { cpu: 4, calls: 40, triangles: 20_000 },
 } as const;
 const names = ["Ana", "Bob", "Cleo", "Dan"];
 const read = (p: Page) => p.evaluate(() => (window as unknown as { tripotPerf(): Perf }).tripotPerf());
@@ -37,7 +37,7 @@ async function sample(page: Page, act: () => Promise<unknown>): Promise<Perf> {
   return { fps: med((p) => p.fps), cpu: med((p) => p.cpu), cpuMax: med((p) => p.cpuMax), calls: max((p) => p.calls), triangles: max((p) => p.triangles), geometries: max((p) => p.geometries), textures: max((p) => p.textures) };
 }
 
-async function board(game: "MonoFlop" | "Jour de paie", seed: (dir: string) => unknown): Promise<Perf> {
+async function board(game: "monoflop" | "jour-de-paie", seed: (dir: string) => unknown): Promise<Perf> {
   let out!: Perf;
   const code = await withTripot("budget", async ({ browser, base }) => {
     const page = await (await browser.newContext({ viewport: VIEW })).newPage();
@@ -58,7 +58,7 @@ async function stick(): Promise<Perf> {
   let out!: Perf;
   const code = await withTripot("budget", async ({ join, hostLink }) => {
     const page = await join("Ana", hostLink, { query: "debug", viewport: VIEW, before: installBlinds });
-    const link = await createRoom(page, "TheStick");
+    const link = await createRoom(page, "thestick");
     const bots = await Promise.all(["Bob", "Cleo", "Dan"].map((n) => BotClient.join(link, n)));
     await start(page);
     await page.waitForFunction(() => !!(window as unknown as { __thestick?: { local(): unknown } }).__thestick?.local(), null, { timeout: 30_000 });
@@ -72,9 +72,9 @@ async function stick(): Promise<Perf> {
 }
 
 const rows: [keyof typeof BUDGET, Perf][] = [
-  ["MonoFlop", await board("MonoFlop", (d) => writeScene<MonoFlop.MState>(d, { game: "monoflop", names, seed: 7, settings: { idleSec: 0 }, step: monoflopStep, until: (s) => s.round >= 22 && s.players[s.turn]!.name === "Ana" && s.stage.k === "roll" }))],
-  ["Jour de paie", await board("Jour de paie", (d) => writeScene<JourDePaie.JState>(d, { game: "jour-de-paie", names, seed: 7, settings: { idleSec: 0 }, step: jourDePaieStep, until: (s) => s.month >= 2 && s.players[s.turn]!.name === "Ana" && s.stage.k === "roll" }))],
-  ["TheStick", await stick()],
+  ["monoflop", await board("monoflop", (d) => writeScene<MonoFlop.MState>(d, { game: "monoflop", names, seed: 7, settings: { idleSec: 0 }, step: monoflopStep, until: (s) => s.round >= 22 && s.players[s.turn]!.name === "Ana" && s.stage.k === "roll" }))],
+  ["jour-de-paie", await board("jour-de-paie", (d) => writeScene<JourDePaie.JState>(d, { game: "jour-de-paie", names, seed: 7, settings: { idleSec: 0 }, step: jourDePaieStep, until: (s) => s.month >= 2 && s.players[s.turn]!.name === "Ana" && s.stage.k === "roll" }))],
+  ["thestick", await stick()],
 ];
 let ok = true;
 const n = (v: number, d = 0) => v.toLocaleString("fr-FR", { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -82,6 +82,6 @@ console.log("| Jeu | CPU par image (budget) | Appels de dessin (budget) | Triang
 for (const [game, p] of rows) {
   const b = BUDGET[game];
   ok &&= p.cpu <= b.cpu && p.calls <= b.calls && p.triangles <= b.triangles;
-  console.log(`| ${game} | ${n(p.cpu, 1)} ms (${b.cpu}) | ${n(p.calls)} (${b.calls}) | ${n(p.triangles)} (${n(b.triangles)}) | ${n(p.geometries)} | ${n(p.textures)} |`);
+  console.log(`| ${GAME_TITLES[game]} | ${n(p.cpu, 1)} ms (${b.cpu}) | ${n(p.calls)} (${b.calls}) | ${n(p.triangles)} (${n(b.triangles)}) | ${n(p.geometries)} | ${n(p.textures)} |`);
 }
 process.exit(ok ? 0 : 1);

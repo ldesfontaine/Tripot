@@ -13,7 +13,7 @@ const code = await withTripot(
   "e2e:stick",
   async ({ join, hostLink, log }) => {
     const a = await join("Ana", hostLink, { query: "debug&fast" });
-    const link = await createRoom(a, "TheStick");
+    const link = await createRoom(a, "thestick");
     await setToLimit(a, "Durée de manche");
     await setToLimit(a, "Vies");
     const b = await join("Bob", link, { query: "debug&fast", before: installBlinds });

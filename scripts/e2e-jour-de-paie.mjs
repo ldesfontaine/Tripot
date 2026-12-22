@@ -10,7 +10,7 @@ import { installBlinds } from "./lib/tape.mjs";
 
 const code = await withTripot("e2e:jdp", async ({ join, hostLink, log }) => {
   const host = await join("Ana", hostLink, { query: "fast" });
-  const link = await createRoom(host, "Jour de paie");
+  const link = await createRoom(host, "jour-de-paie");
   await setToLimit(host, "Nombre de mois");
   const guests = [];
   for (const n of ["Bob", "Cleo"]) guests.push(await join(n, link, { query: "fast", before: installBlinds }));

@@ -122,7 +122,7 @@ const PARTS: Record<string, () => Promise<void>> = {
       await a.waitForFunction(() => [...document.images].every((i) => i.complete));
       await a.waitForTimeout(900);
       await a.screenshot({ path: `${OUT}/lobby.png` });
-      const link = await createRoom(a, "MonoFlop", "Chez Ana");
+      const link = await createRoom(a, "monoflop", "Chez Ana");
       const b = await join("Bob", link, { query: "fast" });
       const c = await join("Cleo", link, { query: "fast" });
       for (const g of [b, c]) await ready(g);
@@ -180,7 +180,7 @@ const PARTS: Record<string, () => Promise<void>> = {
       arenas.map((arena, k) =>
         withTripot(`thestick:${k}`, async ({ join, hostLink, log, browser }) => {
           const a = await join("Ana", hostLink, { viewport: { width: 1120, height: 700 }, query: "debug" });
-          const link = await createRoom(a, "TheStick");
+          const link = await createRoom(a, "thestick");
           await click(a, ".seg", { hasText: arena });
           await setToLimit(a, "Durée de manche");
           const bots = await Promise.all(["Bob", "Cleo"].map((n) => BotClient.join(link, n)));

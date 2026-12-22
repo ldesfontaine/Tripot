@@ -146,9 +146,9 @@ export async function withTripot(tag, run, { root = ".", env = {}, launch = {}, 
 /** Clic direct : en rendu logiciel, les contrôles d'actionnabilité de Playwright attendent trop. */
 export const click = (page, sel, opts) => page.locator(sel, opts).first().dispatchEvent("click");
 
-/** L'hôte crée une salle pour ce jeu et retourne le lien d'invitation. */
+/** L'hôte crée une salle pour ce jeu (identifiant) et retourne le lien d'invitation. */
 export async function createRoom(host, game, roomName) {
-  await click(host, ".poster", { hasText: game });
+  await click(host, `.poster.${game}`);
   if (roomName) await host.fill('input[placeholder^="Nom de la salle"]', roomName);
   await click(host, "button:has-text('Ouvrir une salle')");
   await host.locator(".salon-link").first().waitFor();

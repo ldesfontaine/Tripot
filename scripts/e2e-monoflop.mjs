@@ -12,7 +12,7 @@ import { installBlinds } from "./lib/tape.mjs";
 const code = await withTripot("e2e", async ({ join, hostLink, log, restartServer }) => {
   // Ana voit vraiment le plateau ; Bob et Cleo jouent sans dessiner, pour ménager la machine.
   const host = await join("Ana", hostLink, { query: "fast" });
-  const link = await createRoom(host, "MonoFlop", "Table du soir");
+  const link = await createRoom(host, "monoflop", "Table du soir");
   await host.waitForFunction(() => document.querySelector(".room-name").value === "Table du soir");
   await setToLimit(host, "Argent de départ");
   await setToLimit(host, "Limite de tours");

@@ -19,7 +19,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { WebSocket } from "ws";
-import { jdpActions, jdpMyTurn, jdpParse, jdpState } from "./jdp.ts";
+import { jdpActions, jdpDay, jdpMyTurn, jdpParse, jdpState } from "./jdp.ts";
 import { MONO_HELP, findTile, monoActions, monoMyTurn, monoParse, monoState, tileSheet } from "./monoflop.ts";
 import {
   GAME_IDS,
@@ -77,6 +77,8 @@ class PlaytestPlayer {
   private unread = 0;
   private chatSeen = 0;
 
+  /** Horloge du serveur moins la nôtre (ms), pour lire ses échéances. */
+  private clock = 0;
   private closed = false;
   private attempt = 0;
   private everConnected = false;
@@ -141,6 +143,7 @@ class PlaytestPlayer {
         this.resume = m.resume;
         this.keepResume(m.resume);
         this.admin = m.admin;
+        this.clock = m.serverTime - Date.now();
         this.nextId = Math.max(this.nextId, m.lastAck + 1);
         break;
       case "room":
@@ -195,18 +198,17 @@ class PlaytestPlayer {
     });
   }
 
-  /** Attend un changement, ou que ce soit à moi d'agir. */
+  /** Attend que ce soit à moi d'agir, ou la fin de la partie ; hors partie, le premier changement. */
   async wait(seconds: number): Promise<string> {
     const deadline = Date.now() + seconds * 1000;
     const startLen = this.journal.length;
     while (Date.now() < deadline) {
-      if (this.myTurnToAct()) break;
-      if (this.journal.length > startLen && !this.view) break;
+      const game = this.view ?? this.jview;
+      if (this.myTurnToAct() || game?.ended || (!game && this.journal.length > startLen)) break;
       await new Promise<void>((r) => {
         this.changeWaiters.push(r);
         setTimeout(r, Math.max(0, deadline - Date.now()));
       });
-      if (this.myTurnToAct()) break;
     }
     const fresh = this.journal.slice(startLen);
     return [fresh.length ? fresh.join("\n") : "(rien de nouveau)", "", this.stateText()].join("\n");
@@ -223,9 +225,21 @@ class PlaytestPlayer {
     const r = this.room;
     if (!r) return "Tu n'es dans aucun salon. Commandes : salon creer [nom] · salon rejoindre <CODE> · observer <CODE> (admin).";
     const head = `Salon « ${r.name} » (${r.code}) · ${r.game} · ${r.phase === "playing" ? (r.paused ? "partie en pause" : "partie en cours") : "en attente"} · joueurs : ${r.players.map((p) => `${p.name}${p.host ? "*" : ""}${p.ready ? "✓" : ""}${p.connected ? "" : "(absent)"}`).join(", ")}${r.spectators.length ? ` · observateurs : ${r.spectators.map((s) => s.name).join(", ")}` : ""}`;
-    if (this.jview && r.phase === "playing") return jdpState(this.jview, this.me, head);
-    if (this.view && r.phase === "playing") return monoState(this.view, this.me, head);
+    if (this.jview && r.phase === "playing") return jdpState(this.jview, this.me, head) + this.deadlines(r);
+    if (this.view && r.phase === "playing") return monoState(this.view, this.me, head) + this.deadlines(r);
     return `${head}\n(* = hôte, ✓ = prêt) · lien d'invitation du salon : ${new URL(this.url).origin}/#salon=${r.salon}`;
+  }
+
+  /** Tours automatiques à venir : absents tout de suite, inactifs dans leur dernière minute. */
+  private deadlines(r: RoomView): string {
+    const now = Date.now() + this.clock;
+    const lines = r.players.flatMap((p) => {
+      const at = r.afk[p.id];
+      const left = at === undefined ? Infinity : Math.max(0, Math.ceil((at - now) / 1000));
+      if (left > 60 && (p.connected || left === Infinity)) return [];
+      return [`${p.id === this.me ? "TOI" : p.name} : tour automatique dans ${left} s${p.id === this.me ? ", joue pour l'éviter" : ""}`];
+    });
+    return lines.length ? `\n${lines.join("\n")}` : "";
   }
 
   actionsText(): string {
@@ -303,6 +317,7 @@ class PlaytestPlayer {
         return typeof move === "string" ? move : this.act({ t: "game.move", move });
       }
       case "case": {
+        if (this.jview) return jdpDay(arg);
         const i = findTile(arg);
         return typeof i === "string" ? i : this.view ? tileSheet(this.view, i) : "Aucune partie de MonoFlop en cours.";
       }
@@ -315,14 +330,14 @@ class PlaytestPlayer {
 const HELP = `Commandes (une par appel) :
   etat                      état lisible du salon et de la partie
   actions                   ce que tu peux faire maintenant
-  attendre [secondes]       bloque jusqu'à ton tour ou un changement (120 s par défaut)
+  attendre [secondes]       bloque jusqu'à ton tour ou la fin de la partie (120 s par défaut)
   journal [n]               n dernières lignes du journal (défaut 30)
   dire <texte>              message dans le chat du salon
   salon creer [jeu] [nom]   salon rejoindre <CODE>   salon quitter
   salon retour              fin de partie : tout le monde revient au salon (hôte)
   pret / non-pret           lancer-partie (hôte)     regle <clé> <valeur> (hôte)   regles
   observer <CODE>           mode maître du jeu (invitation admin) : voir sans agir
-  case <nom|numéro>         fiche d'une case : prix, loyers, chantiers, région (MonoFlop)
+  case <nom|numéro>         fiche d'une case (MonoFlop : prix, loyers, région ; calendrier : règle du jour)
   ${MONO_HELP}`;
 
 // --- Démon et commandes ---------------------------------------------------------------------

@@ -32,7 +32,8 @@ const engine: GameEngine<MonEtat, MonCoup, MonEvenement> = {
 };
 
 export const monJeu = defineGame({
-  meta: { id: "mon-jeu", name: "Mon Jeu", tagline: "…", minPlayers: 2, kind: "board" },
+  meta: { id: "mon-jeu", name: GAME_TITLES["mon-jeu"], // nom affiché, dans titles.ts
+          tagline: "…", minPlayers: 2, kind: "board" },
   settings,
   fields: [ /* descripteurs d'UI des paramètres : int / bool / enum, libellés en français */ ],
   engine,

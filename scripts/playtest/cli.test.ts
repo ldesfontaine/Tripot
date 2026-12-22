@@ -63,6 +63,23 @@ describe("client de playtest", () => {
     expect(await cli("do", "requin", "lancer-partie", "--url", one.url)).toBe("ok");
     expect(await cli("do", "bob", "etat")).toMatch(/partie en cours/);
 
+    // Calendrier : règle d'une case, échéance d'inactivité, et une attente qui ne rend la main qu'à son tour.
+    expect(await cli("do", "requin", "salon retour", "--url", one.url)).toBe("ok");
+    const [, room] = [...back.srv.lobby.rooms][0]!;
+    const ana = [...back.srv.lobby.sessions.values()].find((s) => s.id === room.hostId)!;
+    back.srv.lobby.apply(ana, { t: "room.game", id: ana.lastActionId + 1, game: "jour-de-paie" });
+    back.srv.lobby.apply(ana, { t: "room.settings", id: ana.lastActionId + 1, settings: { idleSec: 45 } });
+    await cli("do", "bob", "pret");
+    back.srv.lobby.apply(ana, { t: "room.start", id: ana.lastActionId + 1 });
+    expect(await cli("do", "bob", "case 12")).toMatch(/le 12, Soldes : /);
+    const state = await cli("do", "bob", "etat");
+    expect(state).toMatch(/Ta case : /);
+    expect(state).toMatch(/tour automatique dans \d+ s/);
+    const [first, second] = /c'est à bob/i.test(state) ? (["bob", "requin"] as const) : (["requin", "bob"] as const);
+    const wait = cli("do", second, "attendre 20", "--url", one.url);
+    await cli("do", first, "jouer lancer", "--url", one.url);
+    expect(await Promise.race([wait, new Promise((r) => setTimeout(() => r("attend encore"), 1500))])).toBe("attend encore");
+
     await Promise.all([cli("stop", "bob"), cli("stop", "requin", "--url", one.url), cli("stop", "requin", "--url", two.url)]);
     await Promise.all([back.srv.close(), two.srv.close()]);
   }, 60_000);
