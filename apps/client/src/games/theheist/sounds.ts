@@ -58,6 +58,8 @@ export function hear(e: GameEvent, near: number, mine: boolean): void {
     case "ping":
       return void tone(700, 0.4, { type: "sine", gain: 0.05 * Math.max(0.3, g), slide: 1.8 });
     case "noise":
+      // Une vitrine qu'on force cliquette ; le reste, ce sont des pas.
+      if (e.n === 2) return [0, 0.09, 0.15].forEach((d, i) => tone(2100 - i * 320, 0.06, { type: "triangle", gain: 0.035 + near * 0.035, delay: d }));
       return say.step(true, 0.6 + near);
     case "missed":
       return void (g > 0.05 && noise(0.14, 0.1 * g, 0, 1800));
