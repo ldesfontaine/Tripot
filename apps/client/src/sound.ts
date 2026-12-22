@@ -23,7 +23,7 @@ function ac(): AudioContext | null {
   return ctx;
 }
 
-function tone(freq: number, dur: number, opts: { type?: OscillatorType; gain?: number; slide?: number; delay?: number } = {}): void {
+export function tone(freq: number, dur: number, opts: { type?: OscillatorType; gain?: number; slide?: number; delay?: number } = {}): void {
   const a = ac();
   if (!a) return;
   const t0 = a.currentTime + (opts.delay ?? 0);
@@ -43,7 +43,7 @@ function tone(freq: number, dur: number, opts: { type?: OscillatorType; gain?: n
 /** Un seul tampon de bruit pour toute la page, relu à une position au hasard. */
 let grain: AudioBuffer | null = null;
 
-function noise(dur: number, gain = 0.08, delay = 0, pitch = 1800): void {
+export function noise(dur: number, gain = 0.08, delay = 0, pitch = 1800): void {
   const a = ac();
   if (!a) return;
   if (!grain) {

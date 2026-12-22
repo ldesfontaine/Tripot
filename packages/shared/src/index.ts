@@ -17,5 +17,6 @@ export * from "./games/types.js";
 export { GAME_TITLES } from "./games/titles.js";
 export { GAME_DEFS, type GameDef } from "./games/registry.js";
 export * from "./games/thestick/index.js";
+export * as Bernards from "./games/bernards/index.js";
 export * as JourDePaie from "./games/jour-de-paie/index.js";
 export { DAYS, WEEKDAYS, MAIL, DEALS, MALUS, BONUS, MINI_GAMES, JourDePaieMoveSchema, jourDePaieGame, type Day, type JourDePaieMove, type JourDePaieSettings, type JView, type JEvent, type JPlayer, type JState, type Rps } from "./games/jour-de-paie/index.js";

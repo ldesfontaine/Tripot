@@ -1,0 +1,645 @@
+import * as THREE from "three";
+import { CrabSt, DAWN_TICKS, Hk, Hs, MAX_HUMANS, NEST, POWERS, PROPS, Phase, PropSt, capacity, type City, type GameEvent, type Loot, type Scene } from "@tripot/shared/bernards";
+import { reportFrame, stopReporting } from "../../perf.js";
+import { FAST, qualityPref } from "../common/prefs.js";
+import { PostFx } from "../common/three/postfx.js";
+import { Crabs } from "./crabs.js";
+import { Crowd } from "./crowd.js";
+import { Effects, Icon } from "./fx.js";
+import { Batch, pose } from "./instances.js";
+import { cityLight, cityMaterial, screen, type CityLight } from "./light.js";
+import { shellGeometry } from "./models.js";
+import { buildTown, type Town } from "./town.js";
+
+/*
+ * La scène 3D. Elle ne décide de rien : elle montre l'image que lui donne le client réseau. Tout est
+ * créé à l'ouverture ; en jeu on ne fait que remplir des stocks.
+ */
+
+/** Du plus beau au plus léger ; l'automatique descend d'un cran quand la machine ne suit pas. */
+const LEVELS = [
+  { post: true, ratio: 1.5, shadow: 2048 },
+  { post: true, ratio: 1, shadow: 1024 },
+  { post: false, ratio: 1, shadow: 1024 },
+  { post: false, ratio: 0.75, shadow: 0 },
+] as const;
+const LEVEL_OF = { auto: 0, haute: 0, moyenne: 1, basse: 2 } as const;
+const AUTO_KEY = "tripot.bernards.niveau";
+const SLOW_FRAME_MS = 20;
+
+const NIGHT = { sky: new THREE.Color(0x8d86dc), soil: new THREE.Color(0x4a2f52), moon: new THREE.Color(0xb4c2ff), back: new THREE.Color(0x140d22) };
+const DAWN = { sky: new THREE.Color(0xffc9a0), soil: new THREE.Color(0x7a4a60), moon: new THREE.Color(0xffb27a), back: new THREE.Color(0x8a4a5a) };
+
+const m = new THREE.Matrix4();
+const v3 = new THREE.Vector3();
+const tone = new THREE.Color();
+
+export interface Marker {
+  x: number;
+  y: number;
+  /** Hors de l'écran. */
+  off: boolean;
+}
+
+export class Stage {
+  readonly renderer: THREE.WebGLRenderer;
+  private readonly scene = new THREE.Scene();
+  private readonly camera = new THREE.PerspectiveCamera(33, 1, 1, 90);
+  private readonly light: CityLight;
+  private readonly mat: THREE.Material;
+  private readonly town: Town;
+  private readonly crowd: Crowd;
+  readonly crabs: Crabs;
+  readonly fx = new Effects();
+  private readonly shells: Batch[];
+  private readonly rings: THREE.InstancedMesh;
+  private readonly hemi = new THREE.HemisphereLight(NIGHT.sky, NIGHT.soil, 1.4);
+  private readonly moon = new THREE.DirectionalLight(NIGHT.moon, 1.25);
+  private post: PostFx | null = null;
+  private quality = 0;
+  private slow = { ms: 0, frames: 0 };
+  private readonly ro: ResizeObserver;
+  private readonly look = new THREE.Vector3(0, 0, -2);
+  private dist = 15;
+  private shake = 0;
+  private flash = 0;
+  private dawn = 0;
+  private breaking = new Map<number, number>();
+  private village: { k: number; m: THREE.Matrix4; at: number }[] = [];
+  private villageFor = -1;
+  private pop = new Map<number, number>();
+  private readonly babies: THREE.Color[] = [0xffb199, 0xffd48a, 0xb9a4ff, 0x9fd8ff, 0xff9dbb].map((c) => new THREE.Color(c));
+  zoom = 1;
+  thumbs: HTMLCanvasElement[] = [];
+
+  constructor(
+    private readonly host: HTMLElement,
+    private readonly city: City,
+    colors: number[],
+    private readonly mySlot: number,
+  ) {
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+    this.renderer.info.autoReset = false;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.toneMapping = THREE.NeutralToneMapping;
+    host.append(this.renderer.domElement);
+    this.light = cityLight(city);
+    this.mat = cityMaterial(this.light);
+    this.town = buildTown(city, this.light);
+    this.crowd = new Crowd(this.mat, MAX_HUMANS);
+    this.crabs = new Crabs(this.mat, colors);
+    this.shells = PROPS.map((_, k) => new Batch(shellGeometry(k), this.mat, 36));
+    const ring = new THREE.RingGeometry(0.86, 1, 40);
+    ring.rotateX(-Math.PI / 2);
+    this.rings = new THREE.InstancedMesh(ring, new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.8, depthWrite: false }), 24);
+    this.rings.setColorAt(0, tone);
+    this.rings.frustumCulled = false;
+    this.rings.renderOrder = 3;
+    this.scene.background = NIGHT.back.clone();
+    this.scene.fog = new THREE.Fog(NIGHT.back.clone(), 34, 78);
+    this.moon.castShadow = true;
+    Object.assign(this.moon.shadow.camera, { left: -17, right: 17, top: 17, bottom: -17, near: 2, far: 50 });
+    this.moon.shadow.bias = -0.0006;
+    this.moon.shadow.normalBias = 0.03;
+    this.moon.shadow.radius = 4;
+    this.scene.add(this.town.group, this.crowd.group, this.crabs.group, this.fx.group, this.rings, this.hemi, this.moon, this.moon.target, ...this.shells.map((b) => b.mesh));
+    this.applyQuality();
+    if (!FAST) this.thumbs = this.portraits();
+    this.ro = new ResizeObserver(() => this.resize());
+    this.ro.observe(host);
+    this.resize();
+  }
+
+  // --- Qualité ---------------------------------------------------------------------------------------
+
+  applyQuality(): void {
+    const q = qualityPref.get();
+    const known = Number(sessionStorage.getItem(AUTO_KEY) ?? 0);
+    this.setLevel(FAST ? 3 : q === "auto" ? Math.min(LEVELS.length - 1, known) : LEVEL_OF[q]);
+  }
+
+  private setLevel(level: number): void {
+    this.quality = level;
+    const l = LEVELS[level]!;
+    if (l.post && !this.post) this.post = new PostFx(this.renderer);
+    if (!l.post) {
+      this.post?.dispose();
+      this.post = null;
+    }
+    this.renderer.shadowMap.enabled = l.shadow > 0;
+    this.moon.castShadow = l.shadow > 0;
+    if (l.shadow && this.moon.shadow.mapSize.x !== l.shadow) {
+      this.moon.shadow.mapSize.set(l.shadow, l.shadow);
+      this.moon.shadow.map?.dispose();
+      this.moon.shadow.map = null;
+    }
+    this.renderer.setPixelRatio(FAST ? 0.2 : Math.min(window.devicePixelRatio || 1, l.ratio) * (level === 3 ? 0.75 : 1));
+    this.slow = { ms: 0, frames: 0 };
+    this.resize();
+  }
+
+  private watch(dt: number): void {
+    if (FAST || qualityPref.get() !== "auto" || this.quality >= LEVELS.length - 1 || dt > 400) return;
+    this.slow.ms += dt;
+    if (++this.slow.frames < 150) return;
+    if (this.slow.ms / this.slow.frames > SLOW_FRAME_MS) {
+      sessionStorage.setItem(AUTO_KEY, String(this.quality + 1));
+      this.setLevel(this.quality + 1);
+    }
+    this.slow = { ms: 0, frames: 0 };
+  }
+
+  private resize(): void {
+    const w = Math.max(1, this.host.clientWidth);
+    const h = Math.max(1, this.host.clientHeight);
+    this.renderer.setSize(w, h, false);
+    this.renderer.domElement.style.width = `${w}px`;
+    this.renderer.domElement.style.height = `${h}px`;
+    this.renderer.getDrawingBufferSize(screen.value);
+    this.post?.setSize(screen.value.x, screen.value.y);
+    this.camera.aspect = w / h;
+    this.light.aspect.value = w / h;
+    this.camera.updateProjectionMatrix();
+  }
+
+  /** Portraits des 32 coquilles, pour l'interface : rendus une fois, d'un coup. */
+  private portraits(): HTMLCanvasElement[] {
+    const S = 128;
+    const cols = 8;
+    const rows = Math.ceil(PROPS.length / cols);
+    const target = new THREE.WebGLRenderTarget(S * cols, S * rows, { samples: 4 });
+    const scene = new THREE.Scene();
+    const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
+    const key = new THREE.DirectionalLight(0xfff0dc, 2.6);
+    key.position.set(3, 5, 4);
+    scene.add(key, new THREE.HemisphereLight(0xb8a8ff, 0x6a3a50, 1.8));
+    const cam = new THREE.PerspectiveCamera(24, 1, 0.1, 60);
+    const r = this.renderer;
+    r.setRenderTarget(target);
+    r.setClearColor(0, 0);
+    r.clear();
+    PROPS.forEach((p, k) => {
+      const mesh = new THREE.Mesh(this.shells[k]!.mesh.geometry, mat);
+      scene.add(mesh);
+      const size = Math.max(p.h, p.r * 2.1);
+      cam.position.set(size * 2.1, size * 1.6, size * 1.5);
+      cam.lookAt(0, p.h * 0.46, 0);
+      target.viewport.set((k % cols) * S, (rows - 1 - Math.floor(k / cols)) * S, S, S);
+      target.scissor.copy(target.viewport);
+      target.scissorTest = true;
+      r.setRenderTarget(target);
+      r.render(scene, cam);
+      scene.remove(mesh);
+    });
+    const px = new Uint8Array(S * cols * S * rows * 4);
+    r.readRenderTargetPixels(target, 0, 0, S * cols, S * rows, px);
+    r.setRenderTarget(null);
+    target.dispose();
+    mat.dispose();
+    const srgb = (x: number) => 255 * (x <= 0.0031308 ? x * 12.92 : 1.055 * x ** (1 / 2.4) - 0.055);
+    const table = Uint8Array.from({ length: 256 }, (_, i) => srgb(i / 255));
+    return PROPS.map((_, k) => {
+      const c = document.createElement("canvas");
+      c.width = c.height = S;
+      const g = c.getContext("2d")!;
+      const img = g.createImageData(S, S);
+      const ox = (k % cols) * S;
+      const oy = (rows - 1 - Math.floor(k / cols)) * S;
+      for (let y = 0; y < S; y++)
+        for (let x = 0; x < S; x++) {
+          const from = ((oy + S - 1 - y) * S * cols + ox + x) * 4;
+          const to = (y * S + x) * 4;
+          for (let j = 0; j < 3; j++) img.data[to + j] = table[px[from + j]!]!;
+          img.data[to + 3] = px[from + 3]!;
+        }
+      g.putImageData(img, 0, 0);
+      return c;
+    });
+  }
+
+  // --- Village -------------------------------------------------------------------------------------------
+
+  /** Ce qui a été rapporté s'entasse sur le quai : c'est là que vivent les familles. */
+  setLoot(loot: readonly Loot[], now: number): void {
+    if (loot.length === this.villageFor) return;
+    const first = this.villageFor < 0;
+    this.villageFor = loot.length;
+    const cursor = [5.2, 5.2, 5.2, 5.2, 5.2, 5.2];
+    const old = this.village.length;
+    this.village = [];
+    loot.forEach((l, i) => {
+      const def = PROPS[l.k]!;
+      const s = def.size >= 5 ? 0.62 : def.size >= 3 ? 0.8 : 1;
+      const w = def.r * 2 * s + 0.12;
+      // La rangée la moins avancée ; quand le quai est plein, on empile.
+      let lane = 0;
+      for (let k = 1; k < 6; k++) if (cursor[k]! < cursor[lane]! - 0.01) lane = k;
+      let x = cursor[lane]! + w / 2;
+      cursor[lane]! += w;
+      let y = 0;
+      const span = 17;
+      while (x > 5 + span) {
+        x -= span;
+        y += 0.95;
+      }
+      const side = lane % 2 ? -1 : 1;
+      const z = 2.55 - Math.floor(lane / 2) * 2.15;
+      this.village.push({ k: l.k, m: pose(new THREE.Matrix4(), side * x, y, z, -Math.PI / 2 + (((i * 37) % 11) - 5) * 0.07, 0, 0, s), at: first || i < old ? 0 : now });
+    });
+  }
+
+  // --- Image -------------------------------------------------------------------------------------------------
+
+  frame(s: Scene, now: number, dt: number, reach: { i: number; big: boolean }, serverTick: number): void {
+    const started = performance.now();
+    this.watch(dt);
+    const sec = Math.min(0.1, dt / 1000);
+    const me = s.crabs[this.mySlot] ?? s.crabs[0]!;
+    this.light.time.value = now / 1000;
+
+    // Lumière : nuit, aube, panne, éclairs.
+    const left = s.phaseEnd - serverTick;
+    const dawnTo = s.phase === Phase.Over ? 1 : s.phase === Phase.Moult ? 0.75 : Math.max(0, Math.min(1, 1 - left / DAWN_TICKS)) * 0.9;
+    this.dawn += (dawnTo - this.dawn) * Math.min(1, sec * 1.2);
+    const thunder = s.event === "orage" && s.sight > 1.2 && s.phase === Phase.Night;
+    this.flash += ((thunder ? 1 : 0) - this.flash) * Math.min(1, sec * (thunder ? 18 : 3));
+    const k = this.dawn;
+    const f = this.flash * (0.75 + Math.sin(now * 0.05) * 0.25);
+    this.hemi.color.copy(NIGHT.sky).lerp(DAWN.sky, k);
+    this.hemi.groundColor.copy(NIGHT.soil).lerp(DAWN.soil, k);
+    this.hemi.intensity = 1.4 + k * 0.75 + f * 3.4;
+    this.moon.color.copy(NIGHT.moon).lerp(DAWN.moon, k);
+    this.moon.intensity = 1.25 + k * 1.2 + f * 2.5;
+    const flicker = s.event === "panne" ? (Math.sin(now * 0.002) > 0.96 || Math.sin(now * 0.0171) > 0.985 ? 0.5 : 0.06) : 1;
+    this.light.power.value += ((s.phase === Phase.Night ? flicker : 1) * (1 - k * 0.45) - this.light.power.value) * Math.min(1, sec * 12);
+    this.town.water.uniforms.uDawn!.value = k;
+    (this.scene.background as THREE.Color).copy(NIGHT.back).lerp(DAWN.back, k);
+    (this.scene.fog as THREE.Fog).color.copy(this.scene.background as THREE.Color);
+    this.town.gates.forEach((g, i) => (g.visible = s.night <= i));
+
+    // Décor écrasé : il s'aplatit, puis disparaît.
+    for (const [id, mesh] of this.town.soft) {
+      if (!s.broken[id]) {
+        if (!mesh.visible || mesh.scale.y !== 1) {
+          mesh.visible = true;
+          mesh.scale.set(1, 1, 1);
+          this.breaking.delete(id);
+        }
+      } else if (mesh.visible) {
+        const at = this.breaking.get(id) ?? (this.breaking.set(id, now), now);
+        const t = Math.min(1, (now - at) / 260);
+        mesh.scale.set(1 + t * 0.35, Math.max(0.03, 1 - t), 1 + t * 0.35);
+        if (t === 1) mesh.visible = false;
+      }
+    }
+
+    const near = (x: number, y: number) => Math.abs(x - this.look.x) < 21 && Math.abs(-y - this.look.z) < 19;
+    this.crabs.begin();
+    this.crabs.draw(s.crabs, s.props, s.level, sec, now, this.mySlot);
+    this.drawBabies(now);
+    this.crabs.end();
+    this.crowd.update(s.humans, s.props, now, near);
+    this.drawShells(s, now, near);
+    this.drawRings(s, now, reach);
+
+    this.fx.begin();
+    if (s.phase === Phase.Night) this.fx.drawCones(s.humans, this.city, s.broken, s.sight, me, this.mySlot);
+    else this.fx.drawCones([], this.city, s.broken, 1, me, this.mySlot);
+    this.fx.drawPatches(s.patches, now);
+    this.drawBubbles(s, now, near);
+    if (s.event === "orage" && s.phase === Phase.Night && !FAST) this.fx.rain(this.look.x, this.look.z, Math.min(8, Math.ceil(dt / 4)));
+    this.ambient(s, dt, near);
+    this.fx.end(dt);
+
+    this.moveCamera(s, me.slot, sec);
+    this.renderer.shadowMap.autoUpdate = true;
+    this.renderer.info.reset();
+    if (this.post) {
+      this.post.focus = this.dist;
+      this.post.aperture = 0.42;
+      this.post.render(this.scene, this.camera);
+    } else this.renderer.render(this.scene, this.camera);
+    const { render, memory } = this.renderer.info;
+    reportFrame("ville", started, { calls: render.calls, triangles: render.triangles, geometries: memory.geometries, textures: memory.textures });
+  }
+
+  private drawShells(s: Scene, now: number, near: (x: number, y: number) => boolean): void {
+    for (const b of this.shells) b.begin();
+    s.props.forEach((p, i) => {
+      if (p.st === PropSt.Home || (p.worn < 0 && !near(p.x, p.y))) return;
+      const worn = this.crabs.shells.get(i);
+      if (worn) m.copy(worn);
+      else if (p.st === PropSt.Taken) pose(m, p.x, 0.75, -p.y, p.dir, 0, Math.sin(now * 0.01) * 0.08);
+      else pose(m, p.x, 0, -p.y, p.dir);
+      const def = PROPS[p.k]!;
+      const born = this.pop.get(i);
+      let sx = 1;
+      let sy = 1;
+      if (born !== undefined) {
+        const t = (now - born) / 380;
+        if (t > 1) this.pop.delete(i);
+        else (sy = 1 + Math.sin(t * Math.PI * 3) * 0.16 * (1 - t)), (sx = 2 - sy);
+      }
+      if (p.on > 0) {
+        const b = Math.sin(now * (def.power === "danse" ? 0.0236 : 0.012));
+        sy *= 1 + b * 0.05;
+        sx *= 1 - b * 0.03;
+      }
+      if (p.guest >= 0 && def.cabin) m.multiply(pose(new THREE.Matrix4(), 0, 0, 0, 0, Math.sin(now * 0.03) * 0.03, Math.sin(now * 0.041) * 0.035));
+      if (sx !== 1 || sy !== 1) m.scale(v3.set(sx, sy, sx));
+      this.shells[p.k]!.add(m);
+    });
+    for (const h of this.village) {
+      if (!near(h.m.elements[12]!, -h.m.elements[14]!)) continue;
+      const t = h.at ? Math.min(1, (now - h.at) / 520) : 1;
+      if (t < 1) {
+        m.copy(h.m);
+        const b = 1 + Math.sin(t * Math.PI * 2.5) * 0.25 * (1 - t);
+        m.scale(v3.set(b, t < 0.3 ? t / 0.3 : 2 - b, b));
+        this.shells[h.k]!.add(m);
+      } else this.shells[h.k]!.add(h.m);
+    }
+    for (const b of this.shells) b.end();
+  }
+
+  /** Les petits du village : un par objet, jusqu'à une douzaine, qui se dandinent devant chez eux. */
+  private drawBabies(now: number): void {
+    const n = Math.min(12, this.village.length);
+    for (let i = 0; i < n; i++) {
+      const h = this.village[(i * 7) % this.village.length]!;
+      const t = now / 1000 + i * 1.9;
+      const x = h.m.elements[12]! + Math.sin(t * 0.7) * 0.6;
+      const z = Math.min(3.1, h.m.elements[14]! + 0.75 + Math.cos(t * 0.5) * 0.2);
+      this.crabs.body(x, 0.05 + Math.abs(Math.sin(t * 4)) * 0.05, z, Math.sin(t * 0.35) * 3, 0, 0, 0.13, this.babies[i % 5]!, t * 9, 1, 0);
+    }
+  }
+
+  /** Au sol : ce que je peux porter près de moi. Blanc : facile ; ambre : lourd ; épais : à portée. */
+  private drawRings(s: Scene, now: number, reach: { i: number; big: boolean }): void {
+    let n = 0;
+    const me = s.crabs[this.mySlot];
+    if (me && me.shell < 0 && me.st === CrabSt.Free && s.phase === Phase.Night) {
+      s.props.forEach((p, i) => {
+        if (n >= 24 || (p.st !== PropSt.Rest && !(p.st === PropSt.Worn && PROPS[p.k]!.size >= 3 && p.worn !== this.mySlot))) return;
+        const def = PROPS[p.k]!;
+        const d = Math.hypot(p.x - me.x, p.y - me.y);
+        if (d > 7.5 && i !== reach.i) return;
+        const over = def.size - capacity(me, s.level, p.st === PropSt.Worn ? 1 : 0);
+        if (over > 1) return;
+        const hit = i === reach.i;
+        const r = def.r * (hit ? 1.28 + Math.sin(now * 0.009) * 0.05 : 1.15);
+        m.makeScale(r, 1, r);
+        m.setPosition(p.x, 0.06, -p.y);
+        this.rings.setMatrixAt(n, m);
+        tone.setHex(over === 1 ? 0xffa63a : 0xfff3dc).multiplyScalar(hit ? 1.5 : 0.62 * (1 - Math.max(0, d - 5) / 2.6));
+        this.rings.setColorAt(n++, tone);
+      });
+    }
+    this.rings.count = n;
+    this.rings.visible = n > 0;
+    if (n) this.rings.instanceMatrix.needsUpdate = this.rings.instanceColor!.needsUpdate = true;
+  }
+
+  private drawBubbles(s: Scene, now: number, near: (x: number, y: number) => boolean): void {
+    const bob = Math.sin(now * 0.006) * 0.05;
+    s.humans.forEach((h, i) => {
+      if (h.st === Hs.Gone || !near(h.x, h.y)) return;
+      const y = (this.crowd.top[i] ?? 1.9) + 0.32 + bob;
+      const at = (icon: number, size: number, color: number, fill = 0, gauge = false) => this.fx.bubble(icon, h.x, y, -h.y, size, color, fill, gauge);
+      if (h.k === Hk.Chien) return h.st === Hs.Follow && Math.sin(now * 0.012) > 0 ? this.fx.bubble(Icon.Bark, h.x, 1.35, -h.y, 0.95, 0xffffff) : undefined;
+      switch (h.st) {
+        case Hs.Chase:
+        case Hs.Grab:
+          return at(Icon.Alert, 0.95 + Math.abs(Math.sin(now * 0.012)) * 0.15, 0xff4a3d);
+        case Hs.Flee:
+          return at(Icon.Scream, 0.95, 0xffe08a);
+        case Hs.Dance:
+          return at(Icon.Note, 0.6, 0xff8fc0);
+        case Hs.Charm:
+          return at(Icon.Swirl, 0.7, 0x9fe8ff);
+        case Hs.Follow:
+          return at(Icon.Heart, 0.7, 0xff7fae);
+        case Hs.Sleep:
+          return at(Icon.Sleep, 0.75, 0xcfd6ff);
+        case Hs.Down:
+        case Hs.Hop:
+          return at(Icon.Hop, 0.62, 0xffc23e);
+        case Hs.Blind:
+          return at(Icon.Hop, 0.7, 0xfff6c0);
+        case Hs.Search:
+        case Hs.Watch:
+          return at(Icon.Eye, 0.62, 0xffab2e);
+        case Hs.Guest:
+          return i % 2 ? at(Icon.Note, 0.55, 0xffd48a) : undefined;
+        default:
+          if (h.gauge > 0.04 || h.st === Hs.Doubt || h.st === Hs.Inspect) at(Icon.Doubt, 0.78 + h.gauge * 0.3, h.gauge > 0.7 ? 0xff5a3d : 0xffb23e, Math.max(0.02, h.gauge), true);
+      }
+    });
+    s.props.forEach((p, i) => {
+      if (p.st === PropSt.Home || !near(p.x, p.y)) return;
+      const def = PROPS[p.k]!;
+      if (p.guest >= 0 && def.cabin) this.fx.bubble(Icon.Lock, p.x, def.h + 0.6 + bob, -p.y, 0.6, 0xffffff);
+      if (p.k === s.whim && !s.whimDone && s.phase === Phase.Night) this.fx.bubble(Icon.Star, p.x + (p.guest >= 0 ? 0.75 : 0), def.h + (this.crabs.shells.has(i) ? 0.9 : 0.62) + bob, -p.y, 0.62, 0xffd23e);
+    });
+    for (const c of s.crabs) if (c.signal > 0) this.fx.bubble(Icon.Call, this.crabs.at[c.slot]!.x, this.crabs.at[c.slot]!.y + 0.8, this.crabs.at[c.slot]!.z, 0.8, 0xffffff);
+  }
+
+  /** Vie continue : traînées, notes, étincelles d'essorage, pas dans les flaques. */
+  private ambient(s: Scene, dt: number, near: (x: number, y: number) => boolean): void {
+    if (FAST) return;
+    const often = (perSec: number) => Math.random() < (perSec * dt) / 1000;
+    for (const c of s.crabs) {
+      const at = this.crabs.at[c.slot]!;
+      if (c.boost > 0 && c.shell >= 0) {
+        this.fx.emit({ x: at.x + (Math.random() - 0.5) * 0.5, y: 0.4 + Math.random() * 0.4, z: at.z + (Math.random() - 0.5) * 0.5, life: 700, size: 0.7, grow: 1.6, color: c.boostK === 1 ? 0xf3f0ff : 0xbfe6ff, a: 0.7, vy: 0.3 });
+      } else if (c.fly >= 0 && often(40)) this.fx.emit({ x: at.x, y: at.y, z: at.z, life: 420, size: 0.25, color: 0xfff0d8, a: 0.6 });
+      else if (Math.hypot(c.vx, c.vy) > 3 && often(12)) this.fx.emit({ x: at.x, y: 0.08, z: at.z, life: 380, size: 0.22, grow: 0.6, color: 0xb6a6c4, a: 0.35, vy: 0.3 });
+    }
+    for (const p of s.props) {
+      if (p.on <= 0 || !near(p.x, p.y)) continue;
+      const def = PROPS[p.k]!;
+      if (often(def.power === "danse" ? 2.2 : 1.6)) this.fx.ring(p.x, 0.07 + def.h * 0.4, -p.y, POWERS[def.power].range * 0.4, def.power === "danse" ? 0xff6fa8 : 0x7fe6ff, 900);
+      if (def.power === "danse" && often(5)) this.fx.emit({ x: p.x + Math.random() - 0.5, y: def.h, z: -p.y, vy: 1.4, vx: Math.random() - 0.5, life: 1200, size: 0.16, color: [0xff6fa8, 0xffd23e, 0x7fe6ff][Math.floor(Math.random() * 3)]!, kind: 2, spin: 4 });
+      if (def.id === "dab" && often(16)) this.fx.emit({ x: p.x, y: 1, z: -p.y + 0.4, vy: 3 + Math.random(), vx: (Math.random() - 0.5) * 4, vz: Math.random() * 3, life: 1700, size: 0.24, color: 0x9be08a, kind: 2, spin: 9, fall: 6 });
+    }
+  }
+
+  /** Ce qu'un événement ajoute à l'image. */
+  play(e: GameEvent, s: Scene, now: number): void {
+    const h = s.humans[e.h];
+    const c = this.crabs.at[e.h];
+    const p = s.props[e.n];
+    const mine = e.h === this.mySlot;
+    switch (e.e) {
+      case "enter":
+        this.pop.set(e.n, now);
+        this.crabs.thump(e.h, 3.4);
+        if (c) this.fx.burst(c.x, 0.1, c.z, 8, { speed: 2.4, up: 0.6, life: 380, size: 0.32, colors: [0xcdbfe0], a: 0.55, grow: 0.8 });
+        break;
+      case "leave":
+        if (p) {
+          this.pop.set(e.n, now);
+          this.fx.burst(p.x, 0.2, -p.y, 7, { speed: 2, up: 1.2, life: 360, size: 0.28, colors: [0xcdbfe0], a: 0.5 });
+        }
+        break;
+      case "home":
+        this.fx.burst(NEST.x, 0.6, -NEST.y, 34, { speed: 4.6, up: 6.5, life: 1500, size: 0.17, colors: [0xffd23e, 0xff6fa8, 0x7fe6ff, 0xfff3dc, 0xff8a4a], kind: 2, fall: 11 });
+        this.fx.ring(NEST.x, 0.12, -NEST.y, 4.2, 0xffb23e, 700);
+        break;
+      case "power": {
+        if (!p) break;
+        const def = PROPS[p.k]!;
+        const x = p.x;
+        const z = -p.y;
+        this.pop.set(e.n, now);
+        const range = POWERS[def.power].range;
+        if (def.power === "clang") {
+          for (let i = 0; i < 3; i++) this.fx.ring(x, 0.1 + i * 0.12, z, range * (0.35 + i * 0.3), 0xfff3dc, 560 + i * 130);
+          this.crabs.thump(e.h, 5);
+          if (mine) this.shake = Math.max(this.shake, 0.16);
+        } else if (def.power === "flash") {
+          this.fx.ring(x, 0.2, z, range, 0xffffff, 380);
+          this.fx.burst(x, def.h * 0.8, z, 26, { speed: 9, up: 2, life: 420, size: 0.5, colors: [0xfff6c0, 0xffffff], kind: 1 });
+        } else if (def.power === "fumee") this.fx.burst(x, 0.5, z, 34, { speed: 3.4, up: 0.9, life: 1900, size: 1.3, grow: 1, colors: [0xb8aecb, 0xa59abb], a: 0.7 });
+        else if (def.power === "flaque") this.fx.burst(x, def.h * 0.6, z, 20, { speed: 2.6, up: 3.6, life: 700, size: 0.13, colors: def.id === "bonbons" ? [0xff6f9c, 0xffc23e, 0x7cc4ff] : [0x9fdcff, 0xe6f7ff], kind: def.id === "bonbons" ? 2 : 0, fall: 12 });
+        else if (def.power === "jet") {
+          this.fx.burst(x, 0.5, z, 22, { speed: 4, up: 1, life: 900, size: 0.8, grow: 1.4, colors: [0xf3f0ff], a: 0.75 });
+          if (mine) this.shake = Math.max(this.shake, 0.2);
+        } else this.fx.ring(x, 0.12, z, range, def.power === "danse" ? 0xff6fa8 : 0x7fe6ff, 620);
+        break;
+      }
+      case "pinch":
+        if (c) this.fx.ring(c.x, 0.25, c.z, 0.8, 0xffffff, 200);
+        break;
+      case "bump":
+        if (c) this.fx.burst(c.x, 0.4, c.z, 12, { speed: 5, up: 2, life: 420, size: 0.18, colors: [0xffd23e, 0xffffff], kind: 1 });
+        if (mine) this.shake = Math.max(this.shake, 0.32);
+        break;
+      case "crush":
+        if (c) this.fx.burst(c.x, 0.5, c.z, 15, { speed: 5.5, up: 5, life: 1200, size: 0.26, colors: [0x9a5b34, 0x5d3423, 0xf3e6cf, 0xd8432f], kind: 2, fall: 13 });
+        if (mine) this.shake = Math.max(this.shake, 0.4);
+        break;
+      case "trip":
+      case "slip":
+      case "miss":
+      case "dumped":
+      case "knock":
+      case "slippery":
+        if (h) this.fx.burst(h.x, 0.3, -h.y, 16, { speed: 3.6, up: 1.6, life: 560, size: 0.42, colors: [0xcdbfe0, 0xe9dff5], a: 0.65, grow: 0.7 });
+        break;
+      case "pinched":
+        if (h) this.fx.burst(h.x, 0.4, -h.y, 12, { speed: 4, up: 3, life: 480, size: 0.2, colors: [0xffd23e, 0xff6f4a], kind: 1 });
+        break;
+      case "kick":
+        if (h) this.fx.burst(h.x + Math.cos(h.dir) * 0.6, 0.3, -h.y - Math.sin(h.dir) * 0.6, 12, { speed: 4.5, up: 2, life: 420, size: 0.2, colors: [0xffffff, 0xffd23e], kind: 1 });
+        break;
+      case "caught":
+        if (h) this.fx.burst(h.x, 1.2, -h.y, 18, { speed: 4, up: 3, life: 600, size: 0.24, colors: [0xffffff, 0xffb23e], kind: 1 });
+        if (e.n === this.mySlot) this.shake = 0.5;
+        break;
+      case "splash":
+        if (c) {
+          this.fx.burst(c.x, 0, c.z, 40, { speed: 3.8, up: 7.5, life: 1000, size: 0.24, colors: [0xbfe6ff, 0xffffff, 0x7cc4ff], fall: 14 });
+          this.fx.ring(c.x, 0.05, c.z, 2.4, 0xbfe6ff, 800);
+        }
+        break;
+      case "grow":
+        for (const a of this.crabs.at) if (a) this.fx.burst(a.x, 0.4, a.z, 18, { speed: 2.4, up: 4.5, life: 1100, size: 0.3, colors: [0xffd23e, 0xfff3dc], kind: 1 });
+        break;
+      case "music":
+        for (const x of s.humans) if (x.st === Hs.Dance) this.fx.burst(x.x, 2, -x.y, 4, { speed: 1, up: 1.6, life: 900, size: 0.16, colors: [0xff6fa8, 0xffd23e], kind: 2 });
+        break;
+    }
+  }
+
+  private moveCamera(s: Scene, slot: number, dt: number): void {
+    const c = s.crabs[slot]!;
+    const at = this.crabs.at[slot]!;
+    const def = c.shell >= 0 && s.props[c.shell] ? PROPS[s.props[c.shell]!.k]! : null;
+    let tx = at.x + c.vx * 0.42;
+    let tz = at.z - c.vy * 0.42 - 0.9;
+    let want = 16.5 + s.level * 1.0 + (def ? def.size * 0.55 : 0);
+    if (c.fly >= 0) want += 6 * Math.sin(c.fly * Math.PI);
+    if (s.phase !== Phase.Night) {
+      tx = s.phase === Phase.Over ? Math.sin(performance.now() * 0.00016) * 9 : 0;
+      tz = 0.6;
+      want = 17;
+    }
+    want *= this.zoom;
+    const far = Math.hypot(tx - this.look.x, tz - this.look.z) > 30;
+    const k = far ? 1 : 1 - Math.exp(-dt * 6.5);
+    this.look.x += (Math.max(-15.5, Math.min(15.5, tx)) - this.look.x) * k;
+    this.look.z += (tz - this.look.z) * k;
+    this.dist += (want - this.dist) * (1 - Math.exp(-dt * 2.4));
+    this.shake *= Math.exp(-dt * 7);
+    const sx = (Math.random() - 0.5) * this.shake;
+    const sy = (Math.random() - 0.5) * this.shake;
+    const pitch = 0.95;
+    this.camera.position.set(this.look.x + sx, Math.sin(pitch) * this.dist + sy, this.look.z + Math.cos(pitch) * this.dist);
+    this.camera.lookAt(this.look.x + sx, 0.5 + sy, this.look.z);
+    this.camera.updateMatrixWorld();
+    // La lune suit la caméra, par pas entiers : les ombres ne tremblent pas.
+    const step = 0.5;
+    const lx = Math.round(this.look.x / step) * step;
+    const lz = Math.round(this.look.z / step) * step;
+    this.moon.position.set(lx - 7, 17, lz + 7);
+    this.moon.target.position.set(lx, 0, lz);
+    // Découpe du décor devant mon crabe.
+    v3.set(at.x, 0.7, at.z).project(this.camera);
+    const x = v3.x;
+    const y = v3.y;
+    v3.set(at.x, 0.7, at.z).sub(this.camera.position);
+    v3.multiplyScalar(1 - 1.6 / v3.length()).add(this.camera.position).project(this.camera);
+    this.light.cut.value.set(x, y, v3.z * 0.5 + 0.5, s.phase === Phase.Night ? 0.36 : 0);
+  }
+
+  /** Point du sol sous la souris, en coordonnées de jeu. */
+  ground(clientX: number, clientY: number): { x: number; y: number } | null {
+    const r = this.renderer.domElement.getBoundingClientRect();
+    v3.set(((clientX - r.left) / r.width) * 2 - 1, 1 - ((clientY - r.top) / r.height) * 2, 0.5).unproject(this.camera).sub(this.camera.position);
+    if (v3.y > -0.01) return null;
+    const t = (0.3 - this.camera.position.y) / v3.y;
+    return { x: this.camera.position.x + v3.x * t, y: -(this.camera.position.z + v3.z * t) };
+  }
+
+  /** Position à l'écran (px) d'un point du monde, ramenée au bord s'il est dehors. */
+  project(x: number, h: number, y: number, margin = 46): Marker {
+    v3.set(x, h, -y).project(this.camera);
+    const w = this.host.clientWidth;
+    const hh = this.host.clientHeight;
+    const behind = v3.z > 1;
+    let px = ((behind ? -v3.x : v3.x) * 0.5 + 0.5) * w;
+    let py = (0.5 - (behind ? -v3.y : v3.y) * 0.5) * hh;
+    const off = behind || px < margin || py < margin || px > w - margin || py > hh - margin;
+    if (off) {
+      const dx = px - w / 2;
+      const dy = py - hh / 2;
+      const k = Math.min((w / 2 - margin) / Math.max(1, Math.abs(dx)), (hh / 2 - margin) / Math.max(1, Math.abs(dy)));
+      px = w / 2 + dx * Math.min(1, k);
+      py = hh / 2 + dy * Math.min(1, k);
+    }
+    return { x: px, y: py, off };
+  }
+
+  destroy(): void {
+    this.ro.disconnect();
+    this.post?.dispose();
+    this.town.dispose();
+    this.crowd.dispose();
+    this.crabs.dispose();
+    this.fx.dispose();
+    for (const b of this.shells) b.dispose();
+    this.rings.geometry.dispose();
+    (this.rings.material as THREE.Material).dispose();
+    this.rings.dispose();
+    this.mat.dispose();
+    this.light.pools.value.dispose();
+    this.moon.dispose();
+    this.hemi.dispose();
+    this.scene.clear();
+    this.renderer.dispose();
+    this.renderer.forceContextLoss();
+    this.host.replaceChildren();
+    stopReporting("ville");
+  }
+}
