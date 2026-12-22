@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { CLASSES, MAP_IDS, MAX_ACTORS, Cls, PLATFORM, PROPS, Phase, Prize, St, TALL, TRACK, Team, Train, eyeOf, loadMap, propRadius, type ActorPose, type GameEvent, type MapDef, type Scene, type Space } from "@tripot/shared/theheist";
+import { CLASSES, MAP_IDS, MAX_ACTORS, Cls, Gate, PLATFORM, PROPS, Phase, Prize, St, TALL, TRACK, Team, Train, eyeOf, loadMap, movingOf, propRadius, type ActorPose, type GameEvent, type MapDef, type Scene, type Space } from "@tripot/shared/theheist";
 import { reportFrame, stopReporting } from "../../perf.js";
 import { FAST, qualityPref } from "../common/prefs.js";
 import { Pace, firstLevel, pixelRatio } from "../common/three/pace.js";
@@ -15,6 +15,7 @@ import { buildRueDetails } from "./details-rue.js";
 import { Doors } from "./doors.js";
 import { Gear, PRIZE } from "./gear.js";
 import { Lamps } from "./lamps.js";
+import { Passages } from "./passages.js";
 import { Light, bakeSome, buildPlace, type Place } from "./place.js";
 
 /*
@@ -73,6 +74,7 @@ export class Stage {
   private readonly spots = new Spots();
   private gear: Gear | null = null;
   private lamps: Lamps | null = null;
+  private passages: Passages | null = null;
   /** Habillage du lieu, et l'état des lampes qu'il montre. */
   private dressing: MapDetails | null = null;
   private lampsShown = new Int8Array(0);
@@ -135,6 +137,7 @@ export class Stage {
     this.people?.dispose();
     if (this.gear) this.scene.remove(this.gear.group), this.gear.dispose();
     if (this.lamps) this.scene.remove(this.lamps.group), this.lamps.dispose();
+    if (this.passages) this.scene.remove(this.passages.group), this.passages.dispose();
     if (this.dressing) this.scene.remove(this.dressing.group), this.dressing.dispose();
     for (const o of [this.place?.group, this.objects?.group, this.people?.group, ...this.loots.flatMap((l) => [l.full, l.empty])]) if (o) this.scene.remove(o);
     this.people = null;
@@ -144,12 +147,15 @@ export class Stage {
     const amb = AMBIANCES[def.id];
     const light = new Light(def);
     this.lit = false;
+    this.stopped = "";
     light.detail(LEVELS[this.quality]!.name);
     this.objects = new Objects(light);
     this.place = buildPlace(def, space, light, this.objects.material);
     this.gear = new Gear(def, space, this.objects.material);
     this.lamps = new Lamps(def, space, this.objects.material);
     this.scene.add(this.place.group, this.objects.group, this.gear.group, this.lamps.group);
+    this.passages = new Passages(def.gates, this.objects.material);
+    this.scene.add(this.passages.group);
     this.details = buildDetails(def.id, light);
     this.details.setLow(this.quality === LOWEST);
     this.place.group.add(this.details.group);
@@ -393,6 +399,7 @@ export class Stage {
     for (const l of this.loots) (l.full.visible = kept), (l.empty.visible = !kept);
     this.gear?.frame(s, this.dist < 0.6 && !this.above ? me.slot : -1, CALM.matches ? 0 : this.time);
     this.lamps?.frame(s);
+    this.passages?.frame(s.gates, sec);
     this.details?.setLamps(s.light.lamps, !s.cut);
     this.trail(s, sec);
     this.doors.frame(s.phase <= Phase.Play ? s.exit : -1, CALM.matches ? 0 : this.time);
@@ -507,7 +514,7 @@ export class Stage {
       const cp = Math.cos(look.pitch);
       const sp = Math.sin(look.pitch);
       const space = this.space!;
-      space.extra = this.extra(s);
+      this.obstacles(s);
       // Épaule d'abord, puis recul : la caméra ne traverse ni mur ni plafond.
       const ax = me.x;
       const ay = me.y;
@@ -538,10 +545,16 @@ export class Stage {
     this.camera.updateMatrixWorld();
     this.frustum.setFromProjectionMatrix(this.proj.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse));
   }
-  private extra(s: Scene) {
-    return this.map!.event === "rame" && (s.eventOn === Train.Docked || s.eventOn === Train.Closing) ? (this.docked ??= loadMapTrain()) : [];
+  /** Rame et passages fermés : la caméra ne les traverse pas. Refait seulement quand l'un change. */
+  private stopped = "";
+  private obstacles(s: Scene): void {
+    let key = `${s.map.id}${s.map.small}${s.eventOn}`;
+    for (const g of s.gates) key += g;
+    if (key === this.stopped) return;
+    this.stopped = key;
+    this.space!.extra = movingOf(s.map, s.eventOn, s.gates);
+    this.place?.light.maps.shut(this.space!.extra.filter((o) => o.soft));
   }
-  private docked: ReturnType<typeof loadMapTrain> | null = null;
 
   /** Point visé au centre de l'écran, ramené à une visée depuis les yeux du personnage. */
   aim(me: ActorPose, look: Look, hit: (ox: number, oy: number, oz: number, ux: number, uy: number, uz: number, far: number) => number): Look {
@@ -625,6 +638,14 @@ export class Stage {
         this.fx.ring(at.x, at.y + 0.15, at.z, 7.5, 0x8fe0ff, 0.7);
         this.fx.ring(at.x, at.y + 1.2, at.z, 5, 0x8fe0ff, 0.5);
         break;
+      case "gate":
+        // Un volet qui casse, une porte enfoncée : des éclats, un peu de poussière.
+        if (((e.n >> 1) & 3) === Gate.Broken) this.fx.burst(e.x, e.z + 0.5, -e.y, 18, { speed: 2.4, up: 1.2, life: 0.6, size: 0.09, colors: [0x8a5a34, 0xb98d5c, 0x5e3b22], fall: 9 });
+        else if (e.n & 1) this.fx.burst(e.x, e.z + 1, -e.y, 8, { speed: 1.4, up: 0.6, life: 0.4, size: 0.34, colors: [0xefe9e0, 0xd8cfc4], grow: 0.8, a: 0.4, soft: true });
+        break;
+      case "toss":
+        this.fx.burst(e.x, e.z + 0.05, -e.y, 5, { speed: 1.2, up: 1.6, life: 0.35, size: 0.05, colors: [0xffd23f, 0xfff3c8], fall: 9 });
+        break;
       case "flare":
         if (e.h >= 0) this.people?.gesture(e.h, "throw");
         this.fx.burst(e.x, e.z - 0.4, -e.y, 12, { speed: 1.6, up: 2.4, life: 0.6, size: 0.08, colors: [0xffb060, 0xffe0a0], fall: 6 });
@@ -683,6 +704,7 @@ export class Stage {
     this.spots.dispose();
     this.gear?.dispose();
     this.lamps?.dispose();
+    this.passages?.dispose();
     this.dressing?.dispose();
     this.doors.dispose();
     this.scene.traverse((o) => o instanceof THREE.Mesh && o.geometry.dispose());
@@ -697,4 +719,3 @@ const HEARD = new Set<GameEvent["e"]>(["fire", "swing", "pulse", "hit", "down", 
 /** Écarts de part et d'autre du regard où rien ne doit s'interposer (m). */
 const WHISKERS = [0.34, -0.34];
 const RAIN = new THREE.Color(0x1f2936);
-import { train as loadMapTrain } from "@tripot/shared/theheist";

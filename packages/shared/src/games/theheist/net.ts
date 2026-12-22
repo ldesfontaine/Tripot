@@ -650,6 +650,8 @@ export interface Scene {
   light: { lamps: Uint8Array; torches: Torch[]; flashes: Flash[] };
   /** Lampes cassées pour la manche. */
   broken: Uint8Array;
+  /** État connu de chaque porte, grille et volet. */
+  gates: Uint8Array;
 }
 /** Ce que je suis seul à savoir de moi. */
 export interface Mine {
@@ -944,7 +946,7 @@ export class HeistClient {
     const g = latest.rows[0]!;
     const image = (this.image ??= {
       tick: 0, phase: 0, phaseEnd: 0, round: 0, rounds: 0, map: this.map.def, exit: -1, lives: 0, livesMax: 0, cut: false, cuttable: true, prize: { st: 0, x: 0, y: 0, z: 0, by: -1, back: false }, eventOn: 0, eventEnd: 0, humans: 0,
-      actors: [], things: [], glows: [], light: { lamps: new Uint8Array(0), torches: [], flashes: [] }, broken: new Uint8Array(0),
+      actors: [], things: [], glows: [], light: { lamps: new Uint8Array(0), torches: [], flashes: [] }, broken: new Uint8Array(0), gates: this.gates,
     });
     const { actors, things, glows, light, prize } = image;
     actors.length = things.length = glows.length = light.torches.length = light.flashes.length = 0;
@@ -1069,6 +1071,7 @@ export class HeistClient {
       glows.push(o);
       light.flashes.push(o);
     }
+    image.gates = this.gates;
     prize.st = g[8]!;
     prize.by = g[16]! - 1;
     prize.back = g[17] === 1;
