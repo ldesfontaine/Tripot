@@ -1,6 +1,6 @@
 import { PROPS, kindsOf, type MapId } from "./props.js";
 import { Rng } from "./rng.js";
-import { LightField } from "./light.js";
+import { LightField, bakeField } from "./light.js";
 import { Nav, Space, pushFromThing, thingGap, type Solid, type Thing } from "./space.js";
 
 /*
@@ -536,8 +536,8 @@ function stage(id: MapId, small: boolean): Stage {
   }
   return s;
 }
-/** Prépare les trois maps d'avance : la première partie ne doit pas faire attendre les autres. */
-export const warmMaps = (): void => MAP_IDS.forEach((id) => (stage(id, false), stage(id, true)));
+/** Prépare chemins et lumière des trois maps d'avance : la première partie ne doit pas faire attendre les autres. */
+export const warmMaps = (): void => MAP_IDS.forEach((id) => [false, true].forEach((small) => bakeField(stage(id, small).def)));
 
 /**
  * Meuble la map : des objets par petits groupes semblables, surtout contre les murs, jamais dans un passage.

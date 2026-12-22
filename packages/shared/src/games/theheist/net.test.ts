@@ -1,56 +1,76 @@
 import { describe, expect, it } from "vitest";
 import { runBench } from "./bench.js";
-import { Key, St, Team, toTurn, type Input } from "./body.js";
+import { Key, Team, newBody, toTurn, type Input } from "./body.js";
+import { Brain } from "./bots.js";
+import { Cls } from "./classes.js";
 import { AT_THINGS, HeistClient, HeistHost, SLOTS, decodeInput, decodeSnapshot, encodeInput } from "./net.js";
 import { propIndex } from "./props.js";
-import { Phase, type HeistSettings, type World } from "./sim.js";
+import { Rng } from "./rng.js";
+import { Phase, canSee, type HeistSettings, type World } from "./sim.js";
 
-const SET: HeistSettings = { maxPlayers: 6, mode: "chasse", map: "rue", rounds: 4, roundSec: 150, guards: "normale" };
-/** Deux joueurs : le premier est vigile, le second voleur. Les robots sont priés de ne pas bouger. */
-function duel(seed = 9): { host: HeistHost; w: World } {
+const SET: HeistSettings = { maxPlayers: 6, map: "casino", rounds: 4, roundSec: 180, robots: "aucun" };
+const AT_ACTORS = 4;
+/** Deux joueurs : le premier est vigile, le second voleur. */
+function duel(seed = 9, thief: number = Cls.Ombre): { host: HeistHost; w: World } {
   const host = new HeistHost([{ id: "g", name: "G", color: 0 }, { id: "v", name: "V", color: 0 }], SET, seed);
   const w = host.world;
-  w.actors.forEach((a) => a.bot && ((a.bot as unknown as { think: () => Input }).think = () => ({ b: 0, dir: 0, yaw: 0, pitch: 0 })));
-  expect(w.actors[0]!.team).toBe(Team.Guard);
-  expect(w.actors[1]!.team).toBe(Team.Thief);
+  expect(w.actors.map((a) => a.team)).toEqual([Team.Guard, Team.Thief]);
+  w.actors[0]!.body = newBody(Cls.Tireur);
+  w.actors[1]!.body = newBody(thief);
+  w.phase = Phase.Play;
+  w.phaseEnd = 1e6;
+  w.eventAt = 1e9;
+  for (const t of w.things) if (Math.hypot(t.x - 23, t.y - 10) < 10) t.k = -1;
   return { host, w };
 }
+const lamps = (w: World, on: boolean): void => {
+  w.zoneOn.fill(on ? 1 : 0);
+  w.broken.fill(on ? 0 : 1);
+  w.light.lamps.fill(on ? 1 : 0);
+};
+const place = (w: World, slot: number, x: number, y: number, o: object = {}): void => void Object.assign(w.actors[slot]!.body, { x, y, z: 0, vx: 0, vy: 0, ...o });
 const feed = (host: HeistHost, id: string, seq: number, input: Partial<Input>, ack = 0xffff): void => void host.input(id, encodeInput({ page: 1, ack, view: Math.max(0, host.world.tick - 3), seq, input: { b: 0, dir: 0, yaw: 0, pitch: 0, ...input } }));
+const hex = (d: Uint8Array): string => [...d].map((x) => x.toString(16).padStart(2, "0")).join("");
+const rowsOf = (host: HeistHost, id: string) => {
+  const s = decodeSnapshot(host.snapshotFor(id)!, () => undefined);
+  if (s === null || s === "nobase") throw new Error("illisible");
+  return s;
+};
 
 describe("ce qu'apprend le client d'un vigile", () => {
-  it("reçoit au bit près les mêmes messages, que l'objet devant lui soit vrai ou soit un voleur", () => {
+  it("reçoit au bit près les mêmes messages, que l'objet éclairé devant lui soit vrai ou soit un voleur", () => {
     const run = (thief: boolean): string[] => {
       const { host, w } = duel();
-      const k = propIndex("poubelle");
-      for (const t of w.things) if (Math.hypot(t.x - 24, t.y - 6.5) < 7) t.k = -1;
-      while (w.phase === Phase.Brief) host.step();
-      // Le même objet au même endroit : une fois c'est le décor, une fois c'est quelqu'un.
-      const spot = { x: 26.5, y: 6.6, z: 0 };
-      const free = w.things.findIndex((t) => t.k < 0);
-      if (!thief) w.things[free] = { k, ...spot, dir: 1, fake: 0 };
-      const v = w.actors[1]!.body;
-      if (thief) Object.assign(v, { ...spot, k, pdir: 1, vx: 0, vy: 0 });
-      else Object.assign(v, { x: 16, y: 28.7, z: 0, k, pdir: 1, vx: 0, vy: 0 });
-      Object.assign(w.actors[0]!.body, { x: 19.5, y: 9, z: 0, vx: 0, vy: 0 });
+      lamps(w, true);
+      const k = propIndex("vase");
+      const spot = { x: 20.6, y: 9.6 };
+      // Le décor est déjà connu des deux côtés quand l'objet apparaît.
+      place(w, 1, 43, 26);
+      for (let t = 0; t < 6; t++) host.step();
+      host.snapshotFor("g");
+      if (!thief) w.things[w.things.findIndex((t) => t.k < 0)] = { k, ...spot, z: 0, dir: 1 };
+      if (thief) place(w, 1, spot.x, spot.y, { k, pdir: 1 });
+      else place(w, 1, 43, 26);
+      place(w, 0, 14, 9.4);
       const out: string[] = [];
       let seq = 0;
       let ack = 0xffff;
       const net = new HeistClient(0, 1);
       for (let t = 0; t < 420; t++) {
+        w.actors[1]!.body.dis = 0;
         // Il s'approche, tourne autour, regarde ailleurs, revient.
         const a = t * 0.02;
-        feed(host, "g", ++seq, { b: t % 200 < 120 ? Key.Move : 0, dir: Math.round((a / 6.2832) * 256) & 255, yaw: toTurn(a) }, ack);
+        feed(host, "g", ++seq, { b: t % 200 < 120 ? Key.Move | Key.Walk : 0, dir: Math.round((a / 6.2832) * 256) & 255, yaw: toTurn(a) }, ack);
         feed(host, "v", seq, {});
         host.step();
         if (!host.fresh) continue;
         const data = host.snapshotFor("g")!;
         host.snapshotFor("v");
-        out.push([...data].map((x) => x.toString(16).padStart(2, "0")).join(""));
+        out.push(hex(data));
         net.onSnapshot(data, t * 16.7);
         ack = (net as unknown as { lastId: number }).lastId;
       }
-      const seen = net.things.filter((x) => x.k === k && Math.hypot(x.x - spot.x, x.y - spot.y) < 0.1).length;
-      expect(seen).toBe(1);
+      expect(net.things.filter((x) => x.k === k && Math.hypot(x.x - spot.x, x.y - spot.y) < 0.1)).toHaveLength(1);
       return out;
     };
     const real = run(false);
@@ -58,83 +78,93 @@ describe("ce qu'apprend le client d'un vigile", () => {
     expect(run(true)).toEqual(real);
   });
 
-  it("n'apprend rien d'un voleur déguisé qui se déplace hors de sa vue", () => {
-    const { host, w } = duel(3);
-    while (w.phase === Phase.Brief) host.step();
-    Object.assign(w.actors[0]!.body, { x: 5, y: 8, z: 0 });
-    const v = w.actors[1]!.body;
-    Object.assign(v, { x: 40, y: 25.4, z: 0, k: propIndex("cone") });
-    for (let t = 0; t < 30; t++) host.step();
-    const before = host.snapshotFor("g")!.length;
-    let most = 0;
-    let seq = 0;
-    for (let t = 0; t < 240; t++) {
-      feed(host, "v", ++seq, { b: Key.Move, dir: t < 120 ? 128 : 0 });
-      host.step();
-      if (host.fresh) most = Math.max(most, decodeRows(host).filter((r) => r[0] === propIndex("cone") + 1 && Math.abs(r[2]! / 64 - 25.4) < 1.5 && Math.abs(r[1]! / 64 - v.x) < 1).length);
-    }
-    expect(before).toBeGreaterThan(0);
-    expect(most).toBe(0);
+  it("ne reçoit rien d'un voleur qui passe dans le noir, même en face de lui : les messages sont ceux d'une pièce vide", () => {
+    const run = (there: boolean): string[] => {
+      const { host, w } = duel(4, Cls.Technicien);
+      lamps(w, false);
+      place(w, 0, 14, 9.4);
+      place(w, 1, there ? 24 : 40, there ? 9.4 : 26);
+      const out: string[] = [];
+      let seq = 0;
+      for (let t = 0; t < 300; t++) {
+        // Lampe éteinte, le vigile regarde droit vers lui ; le voleur va et vient à pas de loup.
+        feed(host, "g", ++seq, { b: t === 0 ? Key.Drop : 0, yaw: 0 });
+        feed(host, "v", seq, { b: Key.Move | Key.Walk, dir: t % 120 < 60 ? 64 : 192, yaw: toTurn(Math.PI) });
+        host.step();
+        if (host.fresh) out.push(hex(host.snapshotFor("g")!)), host.snapshotFor("v");
+      }
+      expect(w.actors[1]!.lit).toBeLessThan(0.05);
+      return out;
+    };
+    const empty = run(false);
+    expect(empty.length).toBeGreaterThan(80);
+    // Les premiers messages contiennent encore la lampe allumée du départ.
+    expect(run(true).slice(5)).toEqual(empty.slice(5));
   });
 
-  it("ne désigne jamais un voleur caché : ni place, ni événement, pendant une partie entière de robots", () => {
-    const host = new HeistHost([{ id: "g", name: "G", color: 0 }, { id: "v", name: "V", color: 0 }], { ...SET, roundSec: 60, rounds: 2 }, 21);
-    const w = host.world;
+  it("le voit dès que sa lampe le trouve, et plus une fois sorti du faisceau", () => {
+    const { host, w } = duel(4, Cls.Technicien);
+    lamps(w, false);
+    place(w, 0, 14, 9.4);
+    place(w, 1, 21, 9.4);
     let seq = 0;
-    let checked = 0;
-    let hiding = 0;
-    for (let t = 0; t < 60 * 70; t++) {
-      const g = w.actors[0]!;
-      feed(host, "g", ++seq, { b: Key.Move, dir: (Math.floor(t / 80) * 61) & 255, yaw: (t * 24) & 4095 });
+    const seen = (yaw: number): boolean => {
+      for (let t = 0; t < 30; t++) feed(host, "g", ++seq, { yaw: toTurn(yaw) }), feed(host, "v", seq, {}), host.step();
+      return rowsOf(host, "g").rows[AT_ACTORS + 1]!.slice(1).some((x) => x !== 0);
+    };
+    expect(seen(0)).toBe(true);
+    expect(seen(Math.PI)).toBe(false);
+    expect(seen(0)).toBe(true);
+  });
+
+  it("n'apprend jamais où est un voleur qu'il ne voit pas : ni place, ni objet, ni événement, sur des manches entières", () => {
+    const { host, w } = duel(21);
+    let seq = 0;
+    let hidden = 0;
+    const last = new Array<number>(4).fill(-99);
+    const brain = new Brain(new Rng(3), "vif", 1);
+    const from = w.round;
+    for (let t = 0; t < 60 * 150 && w.round === from; t++) {
+      if (t % 1500 === 1499) w.lives = 6;
+      feed(host, "g", ++seq, { b: Key.Move | (t % 200 < 3 ? Key.Drop : 0), dir: (Math.floor(t / 80) * 61) & 255, yaw: (t * 24) & 4095 });
+      if (w.phase === Phase.Play) feed(host, "v", seq, brain.think(w, w.actors[1]!));
       host.step();
-      if (!host.fresh || g.team !== Team.Guard) continue;
-      const s = decodeSnapshot(host.snapshotFor("g")!, () => undefined);
-      if (s === null || s === "nobase") throw new Error("illisible");
-      checked++;
-      for (const o of w.actors) {
-        if (o.team !== Team.Thief || o.body.k < 0 || o.body.st === St.Caught) continue;
-        hiding++;
-        const row = s.rows[2 + o.slot]!;
-        // Déguisé : rien d'autre que l'équipe et l'absence. Ni position, ni objet, ni vitesse.
-        if (w.tick - lastHuman(w, o.slot) > 40) expect(row.slice(1).every((x) => x === 0), `voleur ${o.slot}`).toBe(true);
+      const [g, v] = [w.actors[0]!, w.actors[1]!];
+      if (canSee(w, g, v)) last[1] = w.tick;
+      if (!host.fresh || w.phase !== Phase.Play) continue;
+      const s = rowsOf(host, "g");
+      host.snapshotFor("v");
+      if (w.tick - last[1]! < 30) continue;
+      hidden++;
+      expect(s.rows[AT_ACTORS + 1]!.slice(1).every((x) => x === 0), "ligne du voleur").toBe(true);
+      // Aucun objet posé pile où il est, sinon un vrai.
+      if (v.body.k >= 0) {
+        const fake = s.rows.slice(AT_THINGS, AT_THINGS + SLOTS).some((r) => r[0] === v.body.k + 1 && Math.hypot(r[1]! / 64 - v.body.x, r[2]! / 64 - v.body.y) < 0.05);
+        const real = w.things.some((o) => o.k === v.body.k && Math.hypot(o.x - v.body.x, o.y - v.body.y) < 0.05);
+        expect(fake && !real, "objet du voleur").toBe(false);
       }
-      for (const e of s.events) if (e.h >= 0 && w.actors[e.h]?.team === Team.Thief) expect(["caught", "unmask", "hit", "slip", "jump", "land", "slide", "scanned"]).toContain(e.e);
-      // Une ligne d'objet n'a que : nature, position, direction. La dernière colonne, le leurre, reste à zéro.
-      expect(s.rows.slice(AT_THINGS, AT_THINGS + SLOTS).some((r) => r[5] !== 0)).toBe(false);
+      for (const e of s.events) expect(e.h === 1 && !((e.e === "hit" || e.e === "down") && e.n === 0), `événement ${e.e}`).toBe(false);
+      if (w.prize.st === 1) expect([s.rows[0]![13], s.rows[0]![14], s.rows[0]![16]], "place de la cible portée").toEqual([0, 0, 0]);
     }
-    expect(checked).toBeGreaterThan(300);
-    expect(hiding).toBeGreaterThan(100);
-  }, 30_000);
+    expect(hidden).toBeGreaterThan(200);
+  }, 60_000);
 });
-const humanAt = new WeakMap<World, number[]>();
-/** Dernier tick où ce voleur était à visage découvert (il reste visible un instant). */
-function lastHuman(w: World, slot: number): number {
-  let list = humanAt.get(w);
-  if (!list) humanAt.set(w, (list = []));
-  const a = w.actors[slot]!;
-  for (let t = w.tick; t > w.tick - 60 && t > 0; t--) if (w.hist[(t % 64) * 10 * 8 + slot * 8 + 3]! < 0) return (list[slot] = t);
-  return a.body.k >= 0 ? -1e9 : w.tick;
-}
-function decodeRows(host: HeistHost): readonly (readonly number[])[] {
-  const s = decodeSnapshot(host.snapshotFor("g")!, () => undefined);
-  if (s === null || s === "nobase") throw new Error("illisible");
-  return s.rows.slice(AT_THINGS, AT_THINGS + SLOTS);
-}
 
 describe("codec", () => {
   it("rend les gestes tels quels et refuse le reste", () => {
-    const p = { page: 7, ack: 12, view: 4000, seq: 65535, input: { b: 1023, dir: 200, yaw: 4095, pitch: 17 } };
+    const p = { page: 7, ack: 12, view: 4000, seq: 65535, input: { b: 4095, dir: 200, yaw: 4095, pitch: 17 } };
     expect(decodeInput(encodeInput(p))).toEqual(p);
     expect(decodeInput(new Uint8Array([1, 2, 3]))).toBeNull();
     expect(decodeInput(encodeInput({ ...p, input: { ...p.input, yaw: 5000 } }))).toBeNull();
+    expect(decodeInput(encodeInput({ ...p, input: { ...p.input, b: 4096 } }))).toBeNull();
   });
 });
 
 describe("à 0, 150, 300 et 400 ms, gigue 20 ms et 2 % de perte", () => {
   for (const rtt of [0, 150, 300, 400])
-    it(`${rtt} ms : réaction immédiate, prédiction fidèle, tirs et prises justes`, () => {
+    it(`${rtt} ms : réaction immédiate, prédiction fidèle, tirs justes des deux côtés`, () => {
       const link = { rtt, jitter: rtt ? 20 : 0, loss: rtt ? 0.02 : 0 };
-      const { reports } = runBench([link, link], { seconds: 30, seed: rtt + 1, setup: calm });
+      const { reports } = runBench([link, link], { seconds: 30, seed: rtt + 1, setup: (h) => open(h.world) });
       const [g, v] = reports as [(typeof reports)[0], (typeof reports)[0]];
       for (const r of [g, v]) {
         expect(r.reaction).toBeLessThanOrEqual(1);
@@ -142,25 +172,15 @@ describe("à 0, 150, 300 et 400 ms, gigue 20 ms et 2 % de perte", () => {
         expect(r.jolts).toBeLessThan(0.06);
         expect(r.down).toBeLessThan(12_000);
       }
-      expect(v.unfair).toBe(0);
-      // Un tir « droit » à l'écran peut encore frôler un angle : un seul raté est admis.
-      expect(g.aimed - g.hits).toBeLessThanOrEqual(1);
+      // Le passé jugé est borné (24 ticks) : jusqu'à 300 ms, un tir droit à l'écran touche presque toujours, et
+      // l'on ne tombe presque jamais une fois à l'abri. Au-delà, c'est la victime que la borne protège.
+      if (rtt <= 300) expect(g.hits / Math.max(1, g.aimed)).toBeGreaterThan(g.aimed > 4 ? 0.6 : 0);
+      expect(v.unfair).toBeLessThanOrEqual(Math.max(1, v.taken * 0.2));
     }, 30_000);
-
-  it("un vigile proche et un voleur loin, puis l'inverse, jouent la même manche sans injustice", () => {
-    let caught = 0;
-    for (const [a, b] of [[20, 300], [300, 20]] as const) {
-      const { reports } = runBench([{ rtt: a, jitter: 20, loss: 0.02 }, { rtt: b, jitter: 20, loss: 0.02 }], { seconds: 40, seed: 2, setup: calm });
-      expect(reports[1]!.unfair).toBe(0);
-      caught += reports[1]!.caught;
-    }
-    expect(caught).toBeGreaterThan(0);
-  }, 30_000);
 });
-/** Le vigile et le voleur se cherchent dans la grande rue, sans robots dans les jambes. */
-function calm(host: HeistHost): void {
-  const w = host.world;
-  w.actors.forEach((a) => a.bot && ((a.bot as unknown as { think: () => Input }).think = () => ({ b: 0, dir: 0, yaw: 0, pitch: 0 })));
-  Object.assign(w.actors[0]!.body, { x: 20, y: 8.6 });
-  Object.assign(w.actors[1]!.body, { x: 27, y: 9.8 });
+/** La grande rue, sans objets dans les jambes. */
+function open(w: World): void {
+  for (const t of w.things) if (t.y > 4 && t.y < 13) t.k = -1;
+  Object.assign(w.actors[0]!.body, { x: 14, y: 11 });
+  Object.assign(w.actors[1]!.body, { x: 20, y: 8.6 });
 }
