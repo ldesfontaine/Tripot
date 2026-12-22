@@ -495,10 +495,12 @@ export class LightField {
     return q * q * f.power;
   }
 
+  /** Portes fermées et rame de la partie qu'on éclaire : le calcul est partagé, pas elles. */
+  moving: readonly Solid[] | null = null;
   /** Un mur, ou la rame à quai, entre une source mobile et ce point ? */
   shadowed(ax: number, ay: number, az: number, bx: number, by: number, bz: number): boolean {
     if (this.b.walls.blocks(ax, ay, az, bx, by, bz)) return true;
-    const more = this.space.extra;
+    const more = this.moving ?? this.space.extra;
     for (let i = 0; i < more.length; i++) {
       const s = more[i]!;
       if (s.clear) continue;

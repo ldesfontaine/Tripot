@@ -9,3 +9,4 @@ export * from "./light.js";
 export { Brain } from "./bots.js";
 export { AT_THINGS, HeistClient, HeistHost, SLOTS, SNAP_EVERY, TICK_MS, decodeInput, decodeSnapshot, encodeInput, type ActorPose, type GlowPose, type Mine, type Scene, type ThingPose } from "./net.js";
 export type { HeistView } from "./definition.js";
+export { Gate, blocks, boxOf, handle, leafOf, shutOf, type GateDef, type GateKind } from "./gates.js";

@@ -84,14 +84,14 @@ interface Route {
   length: number;
 }
 const GAP = 2.5;
-function routesTo(id: MapId, small: boolean, from: Spot[], goal: { x: number; y: number; z: number }): Route[] {
+function routesTo(id: MapId, small: boolean, from: Spot[], goal: { x: number; y: number; z: number }, sides: Spot[]): Route[] {
   const { nav } = loadMap(id, small);
-  const end = nav.at(goal.x, goal.y, goal.z);
+  const ends = sides.map((g) => nav.at(g.x, g.y, g.z));
   const shut = new Uint8Array(nav.nodes.length);
   const out: Route[] = [];
   for (let k = 0; k < 9; k++) {
     let best: Route | null = null;
-    for (const s of from) {
+    for (const end of ends) for (const s of from) {
       const start = nav.at(s.x, s.y, s.z);
       const near = (n: number) => Math.min(Math.hypot(nav.nodes[n]!.x - s.x, nav.nodes[n]!.y - s.y), Math.hypot(nav.nodes[n]!.x - goal.x, nav.nodes[n]!.y - goal.y));
       const p = nav.path(start, end, (n) => (shut[n] && near(n) > 4 ? 1e4 : 0));
@@ -129,9 +129,11 @@ function routes(): void {
   for (const id of maps)
     for (const small of arg("taille", "") ? [arg("taille", "") === "petite"] : [true, false]) {
       const { def } = loadMap(id, small);
-      const goals = [{ name: "cible", at: before(def.target), from: def.thieves }, ...def.exits.map((e) => ({ name: e.name, at: e, from: [before(def.target)] }))];
+      const t = def.target;
+      const faces = [before(t), ...(t.two ? [before({ ...t, dir: t.dir + Math.PI })] : [])];
+      const goals = [{ name: "cible", at: t as Spot, from: def.thieves, to: faces }, ...def.exits.map((e) => ({ name: e.name, at: e as Spot, from: faces, to: [e as Spot] }))];
       for (const g of goals) {
-        const r = routesTo(id, small, g.from, g.at);
+        const r = routesTo(id, small, g.from, g.at, g.to);
         const h = held(id, small, r, g.at);
         console.log(`| ${id} | ${small ? "petite" : "grande"} | ${g.name} | ${r.length} | ${r.map((x) => x.length.toFixed(0)).join(", ")} m | ${h.n} (${h.x}, ${h.y}) |`);
         all.push({ map: id, small, goal: g.name, at: g.at, held: h, routes: r.map((x) => x.nodes) });

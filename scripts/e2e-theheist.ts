@@ -372,14 +372,18 @@ async function quality(): Promise<number> {
       log(`triangles : ${seen.join(", ")}`);
       return seen.at(-1)!;
     };
+    const pixels = () => p.evaluate(() => { const c = document.querySelector<HTMLCanvasElement>(".heist-stage canvas")!; return c.width * c.height; });
     const full = await settled();
+    const big = await pixels();
     await p.evaluate(() => ((window as unknown as { __slow: number }).__slow = 60));
     await level("moyenne");
     await level("basse");
     await p.evaluate(() => ((window as unknown as { __slow: number }).__slow = 0));
     if ((await p.evaluate(() => localStorage.getItem("tripot.theheist.cran"))) !== "2") throw new Error("le cran trouvé n'est pas gardé");
     const light = await settled();
-    if (light > full * 0.75) throw new Error(`le cran bas n'allège rien : ${light} triangles contre ${full}`);
+    // Tous les crans sont légers maintenant : le bas tient son budget, et dessine surtout moins de pixels.
+    const small = await pixels();
+    if (light > 200_000 || light >= full || small > big * 0.8) throw new Error(`le cran bas n'allège rien : ${light} triangles contre ${full}, ${small} pixels contre ${big}`);
     log(`images ralenties : haute, moyenne, puis basse ; ${full} puis ${light} triangles`);
 
     const drawn = () => p.evaluate(() => (window as unknown as { __drawn: number }).__drawn);
