@@ -246,7 +246,7 @@ export function stepBody(b: Body, i: Input, env: Env): void {
     }
   }
   // Un vigile regarde où il vise ; un voleur, où il va, ou ce qu'il fouille.
-  const look = !thief && !busy ? fromTurn(i.yaw) : b.st === St.Search && b.loot >= 0 && env.loots[b.loot] ? Math.atan2(env.loots[b.loot]!.y - b.y, env.loots[b.loot]!.x - b.x) : Math.hypot(b.vx, b.vy) > 0.5 ? Math.atan2(b.vy, b.vx) : b.face;
+  const look = !thief && !busy ? fromTurn(i.yaw) : b.st === St.Search && b.loot >= 0 && env.loots[b.loot] ? Math.atan2(env.loots[b.loot]!.y - b.y, env.loots[b.loot]!.x - b.x) : Math.hypot(b.vx, b.vy) > 0.5 ? Math.atan2(b.vy, b.vx) : b.k < 0 && !busy ? fromTurn(i.yaw) : b.face;
   b.face += clamp(Math.atan2(Math.sin(look - b.face), Math.cos(look - b.face)), -16 * DT, 16 * DT);
 
   const r = radiusOf(b);

@@ -8,7 +8,7 @@ import { AMBIANCES } from "./ambiance.js";
 import { Effects } from "./fx.js";
 import { Objects, model, pose } from "./objects.js";
 import { People } from "./people.js";
-import { bakeLight, buildPlace, type Place } from "./place.js";
+import { bakeLight, buildPlace, soft, type Place } from "./place.js";
 
 /*
  * La scène 3D : caméra derrière l'épaule, lieu, objets, personnages. Elle ne décide de rien, elle montre
@@ -128,10 +128,10 @@ export class Stage {
     this.scene.background = new THREE.Color(amb.back);
     Object.assign(this.scene.fog as THREE.Fog, { near: amb.fog[1], far: amb.fog[2] });
     (this.scene.fog as THREE.Fog).color.setHex(amb.fog[0]);
-    this.hemi.color.setHex(amb.hemi[0]);
-    this.hemi.groundColor.setHex(amb.hemi[1]);
+    soft(this.hemi.color.setHex(amb.hemi[0]), 0.35);
+    soft(this.hemi.groundColor.setHex(amb.hemi[1]), 0.35);
     this.hemi.intensity = amb.hemi[2];
-    this.sun.color.setHex(amb.sun.color);
+    soft(this.sun.color.setHex(amb.sun.color), 0.3);
     this.sun.intensity = amb.sun.power;
     this.setShade();
     this.buildLoots(def);
@@ -558,7 +558,7 @@ export class Stage {
   }
 
   /** Position à l'écran (px) d'un point du monde ; `off` : hors champ, ramenée au bord. */
-  project(x: number, y: number, z: number, margin = 46): { x: number; y: number; off: boolean; d: number } {
+  project(x: number, y: number, z: number, margin = 46, foot = 118): { x: number; y: number; off: boolean; d: number } {
     v.set(x, z, -y);
     const d = v.distanceTo(this.camera.position);
     v.project(this.camera);
@@ -566,10 +566,10 @@ export class Stage {
     const h = this.host.clientHeight;
     const behind = v.z > 1;
     let px = ((behind ? -v.x : v.x) * 0.5 + 0.5) * w;
-    let py = behind ? h - margin : (0.5 - v.y * 0.5) * h;
-    const off = behind || px < margin || py < margin || px > w - margin || py > h - margin;
+    let py = behind ? h - foot : (0.5 - v.y * 0.5) * h;
+    const off = behind || px < margin || py < margin || px > w - margin || py > h - foot;
     px = Math.max(margin, Math.min(w - margin, px));
-    py = Math.max(margin, Math.min(h - margin, py));
+    py = Math.max(margin, Math.min(h - foot, py));
     return { x: px, y: py, off, d };
   }
 

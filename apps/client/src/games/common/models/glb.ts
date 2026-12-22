@@ -106,11 +106,21 @@ class File {
 
 const url = (path: string): string => `/models/${path}.glb${typeof __MODELES__ === "string" ? `?v=${__MODELES__}` : ""}`;
 
+/** Une coupure réseau ne doit pas laisser un modèle manquant : on réessaie, de plus en plus tard. */
 async function open(path: string): Promise<File> {
-  const r = await fetch(url(path));
-  if (!r.ok) throw new Error(`Modèle ${path} : ${r.status}`);
-  return new File(await r.arrayBuffer());
+  for (let wait = 400; ; wait *= 2) {
+    try {
+      const r = await fetch(url(path));
+      if (r.ok) return new File(await r.arrayBuffer());
+      if (r.status < 500) throw new Gone(`Modèle ${path} : ${r.status}`);
+    } catch (e) {
+      if (e instanceof Gone || wait > 30_000) throw e;
+    }
+    await new Promise((ok) => setTimeout(ok, wait));
+  }
 }
+/** Le serveur répond que ce modèle n'existe pas : inutile d'insister. */
+class Gone extends Error {}
 
 const local = (n: GltfNode): THREE.Matrix4 =>
   new THREE.Matrix4().compose(new THREE.Vector3(...(n.translation ?? [0, 0, 0])), new THREE.Quaternion(...(n.rotation ?? [0, 0, 0, 1])), new THREE.Vector3(...(n.scale ?? [1, 1, 1])));

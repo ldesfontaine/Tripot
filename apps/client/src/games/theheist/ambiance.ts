@@ -5,7 +5,7 @@ import type { MapId } from "@tripot/shared/theheist";
  * matière. Un motif se dessine dans le shader : ni texture à charger, ni couture.
  */
 
-export const Pat = { Plain: 0, Cobble: 1, Tile: 2, Carpet: 3, Marble: 4, Terrazzo: 5, Wood: 6, Plaster: 7, Brick: 8, Metal: 9, Ballast: 10, Stripe: 11, Glow: 12 } as const;
+export const Pat = { Plain: 0, Cobble: 1, Tile: 2, Carpet: 3, Marble: 4, Terrazzo: 5, Wood: 6, Plaster: 7, Brick: 8, Metal: 9, Ballast: 10, Stripe: 11, Glow: 12, Stripes: 13 } as const;
 
 export interface Skin {
   color: number;
@@ -40,7 +40,7 @@ export const AMBIANCES: Record<MapId, Ambiance> = {
     sky: { top: 0x4e89b8, mid: 0x9cc7df, low: 0xf4cfa0 },
     back: 0xe8d9c4,
     fog: [0xe8d9c4, 42, 115],
-    hemi: [0x9fcbe8, 0xc99a72, 1.35],
+    hemi: [0xc4dcec, 0xd8b898, 1.6],
     sun: { color: 0xffd3a0, power: 2.9, from: [-0.86, -0.3, 0.47] },
     lamps: [{ color: 0xffcf86, power: 0.75 }],
     rim: 0x4a3c2a,
@@ -58,7 +58,7 @@ export const AMBIANCES: Record<MapId, Ambiance> = {
     sky: null,
     back: 0x140f0d,
     fog: [0x1c1410, 24, 74],
-    hemi: [0xe6d3b8, 0x6a3c36, 1.55],
+    hemi: [0xf0e4d2, 0x8a6a5c, 1.7],
     sun: { color: 0xffe4b5, power: 1.15, from: [0.22, -0.24, 0.95] },
     lamps: [{ color: 0xffc766, power: 0.95 }],
     rim: 0x6e5028,
@@ -75,15 +75,15 @@ export const AMBIANCES: Record<MapId, Ambiance> = {
     sky: null,
     back: 0x171e25,
     fog: [0x1e262e, 30, 86],
-    hemi: [0xb8cdd9, 0x4e5860, 1.25],
+    hemi: [0xd2e0e8, 0x8a949c, 1.9],
     sun: { color: 0xdcecf5, power: 1.35, from: [0.2, -0.3, 0.92] },
-    lamps: [{ color: 0xe6f4fa, power: 0.95 }],
+    lamps: [{ color: 0xe6f4fa, power: 1.1 }],
     rim: 0x2d4254,
     shade: hex(0x28323b),
     floor: s(0x34393e, Pat.Ballast, 0x4d453e),
     skins: {
       mur: s(0xd8dde0, Pat.Tile, 0xb4bcc2, 0x4a5662), carrelage: s(0xd8dde0, Pat.Tile, 0xb4bcc2, 0x2563a8), technique: s(0x7c8488, Pat.Plaster, 0x70787c, 0xd4622a), tunnel: s(0x2a3036, Pat.Brick, 0x22272c), quai: s(0x8d9499, Pat.Terrazzo, 0x767d83), rampe: s(0x6c7378, Pat.Plain),
-      dalle: s(0x4a5662, Pat.Metal, 0x3c4650), escalier: s(0x6c7378, Pat.Metal, 0x596066), rail: s(0xe0ae2b), portique: s(0xb5bdc2), kiosque: s(0x2563a8, Pat.Metal, 0x1f5590), pilier: s(0xd8dde0, Pat.Tile, 0xb4bcc2, 0x2563a8), caisson: s(0x5f706a, Pat.Metal, 0x52625c),
+      dalle: s(0x7d8994, Pat.Plaster, 0x707c87), escalier: s(0x8b949b, Pat.Stripes), rail: s(0xe0ae2b), portique: s(0xb5bdc2), kiosque: s(0x2563a8, Pat.Metal, 0x1f5590), pilier: s(0xd8dde0, Pat.Tile, 0xb4bcc2, 0x2563a8), caisson: s(0x5f706a, Pat.Metal, 0x52625c),
       banquette: s(0x2e5875), wagon: s(0xc6cdd2, Pat.Metal, 0xb2babf), vitre: s(0x9db4c2), rideau: s(0x7a8288, Pat.Metal, 0x656d73),
     },
     torch: 0xf4fbff,

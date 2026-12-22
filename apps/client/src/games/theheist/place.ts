@@ -31,13 +31,19 @@ export const FLOORS: Record<string, [number, number]> = { rue: [0, 3.4], casino:
 const col = new THREE.Color();
 const three = (x: number, y: number, z: number): THREE.Vector3 => new THREE.Vector3(x, z, -y);
 
+/** Rapproche une lumière du blanc, à force égale : multipliée par une matière déjà teintée, elle la salirait. */
+export function soft(c: THREE.Color, k: number): THREE.Color {
+  const top = Math.max(c.r, c.g, c.b);
+  return c.setRGB(c.r + (top - c.r) * k, c.g + (top - c.g) * k, c.b + (top - c.b) * k);
+}
+
 export function bakeLight(def: MapDef, space: Space): Light {
   const amb = AMBIANCES[def.id];
   const w = def.w * RES;
   const h = def.d * RES;
   const data = new Uint8Array(w * h * 2 * 4);
   const lamps = def.lamps.map((l) => {
-    const c = new THREE.Color(l.color);
+    const c = soft(new THREE.Color(l.color), 0.5);
     return { ...l, c };
   });
   const sun = new THREE.Vector3(...amb.sun.from).normalize();
@@ -102,8 +108,9 @@ vec2 pattern(float id, vec3 p, vec3 n) {
   if (id < 7.5) { return vec2(hash2(floor(uv * 7.0)) * 0.12, 0.0); }
   if (id < 8.5) { vec2 q = uv * vec2(4.0, 11.0); q.x += 0.5 * mod(floor(q.y), 2.0); return vec2(hash2(floor(q)) * 0.9, (1.0 - grid(q, 0.07)) * 0.28 * far); }
   if (id < 9.5) { float r = abs(fract(uv.x * 4.0) - 0.5); return vec2(smoothstep(0.1, 0.2, r) * 0.8, (1.0 - smoothstep(0.0, 0.06, r)) * 0.18 * far); }
-  if (id > 11.5) return vec2(0.0);
+  if (id > 11.5 && id < 12.5) return vec2(0.0);
   if (id < 10.5) { return vec2(step(0.62, hash2(floor(uv * 9.0))), hash2(floor(uv * 14.0)) * 0.3); }
+  if (id > 12.5) { float r = abs(fract(uv.x * 5.0) - 0.5); return vec2(0.0, (1.0 - smoothstep(0.02, 0.09, r)) * 0.42 * far); }
   return vec2(step(0.5, fract(uv.x * 1.4)), 0.0);
 }`;
 
@@ -138,9 +145,13 @@ export function placeMaterial(light: Light, o: { still?: boolean } = {}): THREE.
         vec4 lightHere() {
           vec3 n = normalize(vFacing);
           vec2 p = vec2(vPlace.x, -vPlace.z) + vec2(n.x, -n.z) * 0.32;
-          float layer = step(uSplit, vPlace.y + n.y * 0.2);
           float v = clamp(p.y * uBox.y, 0.004, 0.996);
-          return texture2D(uLight, vec2(p.x * uBox.x, (v + layer) * 0.5));
+          ${still ? `
+          // Un mur traverse les deux étages : la lumière passe de l'un à l'autre en fondu.
+          float layer = abs(n.y) > 0.5 ? step(uSplit, vPlace.y + n.y * 0.2) : smoothstep(uSplit - 1.5, uSplit + 0.7, vPlace.y);
+          return mix(texture2D(uLight, vec2(p.x * uBox.x, v * 0.5)), texture2D(uLight, vec2(p.x * uBox.x, (v + 1.0) * 0.5)), layer);` : `
+          float layer = step(uSplit, vPlace.y + n.y * 0.2);
+          return texture2D(uLight, vec2(p.x * uBox.x, (v + layer) * 0.5));`}
         }`,
       )
       .replace("#include <color_fragment>", `#include <color_fragment>\n${still ? "vec2 pt = pattern(floor(vPat + 0.5), vPlace, normalize(vFacing)); diffuseColor.rgb = mix(diffuseColor.rgb, vAlt.rgb, pt.x) * (1.0 - pt.y);" : ""}`)
@@ -156,7 +167,7 @@ export function placeMaterial(light: Light, o: { still?: boolean } = {}): THREE.
         outgoingLight += diffuseColor.rgb * place.rgb * uPower * (0.55 + 0.6 * up);
         float edge = pow(1.0 - saturate(dot(normalize(vNormal), normalize(vViewPosition))), 3.0);
         outgoingLight += uRim * edge * (0.25 + place.a * 0.4) * ${still ? "0.35" : "0.9"};
-        ${still ? "if (vPat > 11.5) outgoingLight = diffuseColor.rgb * 1.35;" : ""}
+        ${still ? "if (abs(vPat - 12.0) < 0.5) outgoingLight = diffuseColor.rgb * 1.35;" : ""}
         #include <opaque_fragment>`,
       );
   };
@@ -186,10 +197,10 @@ class Bag {
   }
 
   /** Boîte droite, faces dessous comprises si `under`. */
-  box(x0: number, y0: number, x1: number, y1: number, z0: number, z1: number, skin: Skin, o: { under?: boolean; top?: Skin } = {}): void {
+  box(x0: number, y0: number, x1: number, y1: number, z0: number, z1: number, skin: Skin, o: { under?: boolean; top?: Skin; bare?: boolean } = {}): void {
     const side = (a: [number, number], b: [number, number], lo: number, hi: number, c: number, sk: Skin): void => this.quad(three(a[0], a[1], lo), three(b[0], b[1], lo), three(b[0], b[1], hi), three(a[0], a[1], hi), c, sk);
     const around: [[number, number], [number, number]][] = [[[x0, y0], [x1, y0]], [[x1, y0], [x1, y1]], [[x1, y1], [x0, y1]], [[x0, y1], [x0, y0]]];
-    const cut = skin.base !== undefined && z1 - z0 > 1.6 ? z0 + 0.95 : z0;
+    const cut = skin.base !== undefined && z1 - z0 > 1.6 && !o.bare ? z0 + 0.95 : z0;
     for (const [a, b] of around) {
       if (cut > z0) side(a, b, z0, cut, skin.base!, { color: skin.base!, pat: Pat.Plain });
       side(a, b, cut, z1, skin.color, skin);
@@ -197,6 +208,22 @@ class Bag {
     const top = o.top ?? skin;
     this.quad(three(x0, y0, z1), three(x1, y0, z1), three(x1, y1, z1), three(x0, y1, z1), top.color, top);
     if (o.under) this.quad(three(x0, y1, z0), three(x1, y1, z0), three(x1, y0, z0), three(x0, y0, z0), skin.color, skin, 0.8);
+  }
+
+  /** Boule à facettes : feuillage. */
+  blob(x: number, y: number, z: number, radius: number, color: number): void {
+    const g = new THREE.IcosahedronGeometry(radius, 1);
+    const p = g.attributes.position!;
+    for (let i = 0; i < p.count; i++) {
+      const [px, py, pz] = [p.getX(i), p.getY(i), p.getZ(i)];
+      this.pos.push(x + px, z + py, -y + pz);
+      this.nor.push(px / radius, py / radius, pz / radius);
+      col.setHex(color).multiplyScalar(0.86 + 0.2 * (py / radius));
+      this.col.push(col.r, col.g, col.b);
+      this.alt.push(col.r, col.g, col.b, 1);
+      this.pat.push(Pat.Plain);
+    }
+    g.dispose();
   }
 
   build(): THREE.BufferGeometry {
@@ -229,6 +256,9 @@ function facades(def: MapDef): Solid[] {
   for (const f of FRONTS) out.push(f.rot === Math.PI ? { x: f.x, y: 3.72, hw: 2, hd: 0.28, z0: 0, z1: 4, look: `front${f.kind}` } : { x: f.x, y: f.y, hw: 0.28, hd: 2, z0: 0, z1: 4, look: `front${f.kind}` });
   return out;
 }
+
+/** Un étage de façade ou un linteau n'a pas de soubassement. */
+const def3 = (s: Solid): boolean => s.look === "facade" || s.look === "boutique";
 
 function dress(bag: Bag, s: Solid, amb: Ambiance): void {
   const skin = s.look === "boutique" ? shopAt(s.x) : (amb.skins[s.look] ?? { color: 0xff00ff, pat: Pat.Plain });
@@ -268,8 +298,105 @@ function dress(bag: Bag, s: Solid, amb: Ambiance): void {
     bag.box(x0, s.y - 0.03, x1, s.y + 0.03, s.z1 - 0.08, s.z1, skin, { under: true });
     return;
   }
+  const plain = (color: number): Skin => ({ color, pat: Pat.Plain });
+  const wide = s.hw >= s.hd;
+  if (s.look === "kiosque") {
+    // Un soubassement, un présentoir éclairé en retrait, un toit qui déborde.
+    const dark = plain(0x2e3237);
+    bag.box(x0, y0, x1, y1, s.z0, s.z0 + 0.95, { ...skin, pat: Pat.Stripes });
+    bag.box(x0 - 0.04, y0 - 0.04, x1 + 0.04, y1 + 0.04, s.z0 + 0.95, s.z0 + 1.01, plain(0xe9dcc2), { under: true });
+    bag.box(x0 + 0.16, y0 + 0.16, x1 - 0.16, y1 - 0.16, s.z0 + 1.01, s.z1 - 0.32, { color: 0xf3dfb4, pat: Pat.Glow });
+    const rows = [0xb84336, 0x35627a, 0xcfa042, 0x4d7a5e, 0xefe6d5, 0x8a5f3c];
+    for (const [a, b, along, at] of [[x0, x1, true, y0 + 0.1], [x0, x1, true, y1 - 0.1], [y0, y1, false, x0 + 0.1], [y0, y1, false, x1 - 0.1]] as const)
+      for (let r = 0; r < 2; r++)
+        for (let u = a + 0.32, k = r; u < b - 0.4; u += 0.3, k++) {
+          const z = s.z0 + 1.1 + r * 0.52;
+          const paper = plain(rows[(k * 7 + r) % rows.length]!);
+          along ? bag.box(u, at - 0.03, u + 0.22, at + 0.03, z, z + 0.34, paper) : bag.box(at - 0.03, u, at + 0.03, u + 0.22, z, z + 0.34, paper);
+        }
+    for (const px of [x0, x1 - 0.12]) for (const py of [y0, y1 - 0.12]) bag.box(px, py, px + 0.12, py + 0.12, s.z0 + 1.01, s.z1 - 0.32, dark);
+    bag.box(x0 - 0.22, y0 - 0.22, x1 + 0.22, y1 + 0.22, s.z1 - 0.32, s.z1 - 0.1, skin.base !== undefined ? plain(skin.base) : { ...skin, pat: Pat.Plain }, { under: true });
+    bag.box(x0, y0, x1, y1, s.z1 - 0.1, s.z1, dark);
+    return;
+  }
+  if (s.look === "jardiniere") {
+    if (s.z0 > 0.1) {
+      for (let k = 0; k < 7; k++) {
+        const a = k * 2.4;
+        const f = k ? 0.34 : 0;
+        bag.blob(s.x + Math.cos(a) * s.hw * f, s.y + Math.sin(a) * s.hd * f, s.z0 + 0.35 + (k / 7) * (s.z1 - s.z0 - 0.6), s.hw * (0.82 - k * 0.045), k % 2 ? 0x5e7c4e : 0x4e6b44);
+      }
+      return;
+    }
+    bag.box(x0, y0, x1, y1, s.z0, s.z1, skin, { top: plain(0x5b4636) });
+    const n = Math.round((wide ? s.hw : s.hd) * 5);
+    for (let k = 0; k < n; k++) {
+      const at = -0.82 + (1.64 * k) / (n - 1);
+      const off = (k % 2 ? 0.45 : -0.45) as number;
+      bag.blob(s.x + (wide ? at * s.hw : off * s.hw), s.y + (wide ? off * s.hd : at * s.hd), s.z1 + 0.06, 0.17 + (k % 3) * 0.03, [0x5e7c4e, 0x7c9456, 0xc9695a][k % 3]!);
+    }
+    return;
+  }
+  if (s.look === "sofa" || s.look === "banquette") {
+    const seat = s.z0 + Math.min(0.42, (s.z1 - s.z0) * 0.75);
+    const shade = { ...skin, pat: Pat.Plain };
+    const dark = { color: 0x2b1a14, pat: Pat.Plain };
+    if (s.look === "banquette") {
+      bag.box(x0, y0, x1, y1, seat - 0.02, s.z1, shade, { under: true });
+      bag.box(x0 + 0.1, y0 + 0.1, x1 - 0.1, y1 - 0.1, s.z0, seat - 0.02, dark);
+      return;
+    }
+    bag.box(x0, y0, x1, y1, s.z0 + 0.08, seat, shade, { under: true });
+    bag.box(x0 + 0.06, y0 + 0.06, x1 - 0.06, y1 - 0.06, s.z0, s.z0 + 0.08, dark);
+    // Dossier du côté du mur le plus proche du bord du volume : ouest, ou nord pour les longs d'est en ouest.
+    if (wide) bag.box(x0, y1 - 0.24, x1, y1, seat, s.z1, shade), bag.box(x0, y0, x0 + 0.16, y1, seat, seat + 0.2, shade), bag.box(x1 - 0.16, y0, x1, y1, seat, seat + 0.2, shade);
+    else bag.box(x1 - 0.24, y0, x1, y1, seat, s.z1, shade), bag.box(x0, y0, x1, y0 + 0.16, seat, seat + 0.2, shade), bag.box(x0, y1 - 0.16, x1, y1, seat, seat + 0.2, shade);
+    return;
+  }
+  if (s.look === "comptoir") {
+    bag.box(x0 + 0.05, y0 + 0.05, x1 - 0.05, y1 - 0.05, s.z0, s.z0 + 0.1, plain(0x231814));
+    bag.box(x0 + 0.03, y0 + 0.03, x1 - 0.03, y1 - 0.03, s.z0 + 0.1, s.z1 - 0.07, { ...skin, pat: Pat.Stripes });
+    bag.box(x0 - 0.02, y0 - 0.02, x1 + 0.02, y1 + 0.02, s.z1 - 0.07, s.z1, plain(0xb08a5a), { under: true });
+    return;
+  }
+  if (s.look === "rayon" || s.look === "etagere") {
+    // Un meuble à tablettes, garni des deux côtés.
+    const h = s.z1 - s.z0;
+    const n = Math.max(2, Math.round(h / 0.5));
+    const goods = [0xb84336, 0x35627a, 0xcfa042, 0x4d7a5e, 0xefe6d5, 0x8a5f3c, 0x5c6773];
+    const mid = 0.03;
+    wide ? bag.box(x0, s.y - mid, x1, s.y + mid, s.z0, s.z1, skin) : bag.box(s.x - mid, y0, s.x + mid, y1, s.z0, s.z1, skin);
+    wide ? (bag.box(x0, y0, x0 + 0.05, y1, s.z0, s.z1, skin), bag.box(x1 - 0.05, y0, x1, y1, s.z0, s.z1, skin)) : (bag.box(x0, y0, x1, y0 + 0.05, s.z0, s.z1, skin), bag.box(x0, y1 - 0.05, x1, y1, s.z0, s.z1, skin));
+    for (let k = 0; k <= n; k++) {
+      const z = s.z0 + 0.06 + ((h - 0.06) * k) / n;
+      bag.box(x0, y0, x1, y1, z - 0.05, z, plain(skin.color), { under: true });
+      if (k === n) break;
+      const len = (wide ? s.hw : s.hd) * 2;
+      for (const side of [-1, 1]) for (let u = 0.14, j = k * 3 + side; u < len - 0.4; u += 0.34 + ((j * 5) % 3) * 0.08, j++) {
+        const w2 = 0.2 + ((j * 7 + 14) % 3) * 0.05;
+        const tall = Math.min(h / n - 0.14, 0.18 + ((j * 11 + 22) % 4) * 0.05);
+        const deep = (wide ? s.hd : s.hw) * 0.72;
+        const c = plain(goods[(j * 5 + k * 3 + 35) % goods.length]!);
+        const [a0, a1] = side < 0 ? [-deep, -mid] : [mid, deep];
+        wide ? bag.box(x0 + u, s.y + a0, x0 + u + w2, s.y + a1, z, z + tall, c) : bag.box(s.x + a0, y0 + u, s.x + a1, y0 + u + w2, z, z + tall, c);
+      }
+    }
+    return;
+  }
+  if (s.look === "conteneur") {
+    bag.box(x0 + 0.05, y0 + 0.05, x1 - 0.05, y1 - 0.05, s.z0 + 0.12, s.z1 - 0.1, { ...skin, pat: Pat.Stripes });
+    const edge = plain(0x274a5c);
+    for (const [a, b] of [[s.z0, s.z0 + 0.14], [s.z1 - 0.12, s.z1]] as const) bag.box(x0, y0, x1, y1, a, b, edge, { under: true });
+    for (const px of [x0, x1 - 0.14]) for (const py of [y0, y1 - 0.14]) bag.box(px, py, px + 0.14, py + 0.14, s.z0, s.z1, edge);
+    return;
+  }
+  if (s.look === "rangee") {
+    bag.box(x0, y0, x1, y1, s.z0, s.z1 - 0.12, { ...skin, pat: Pat.Stripes });
+    bag.box(x0 - 0.04, y0 - 0.04, x1 + 0.04, y1 + 0.04, s.z1 - 0.12, s.z1, plain(0xb68b40), { under: true });
+    return;
+  }
   const under = s.z0 > 0.4;
-  bag.box(x0, y0, x1, y1, s.z0, s.z1, skin, { under });
+  bag.box(x0, y0, x1, y1, s.z0, s.z1, skin, { under, bare: s.z0 > 0.2 && def3(s) });
 }
 
 export interface Place {
@@ -348,7 +475,7 @@ export function buildPlace(def: MapDef, space: Space, light: Light, furniture: T
   if (def.indoor) {
     const top = def.id === "casino" ? 7.2 : 6;
     const bag = new Bag();
-    const skin = def.id === "casino" ? { color: 0x3a281e, alt: 0x2a1c15, pat: Pat.Wood } : { color: 0x55626e, alt: 0x47525d, pat: Pat.Metal };
+    const skin = def.id === "casino" ? { color: 0x5a4030, alt: 0x3d2a1f, pat: Pat.Plaster } : { color: 0x8794a0, alt: 0x6d7a86, pat: Pat.Plaster };
     for (let x = 0; x < def.w; x += TILE) for (let y = 0; y < def.d; y += TILE) {
       const [x1, y1] = [Math.min(def.w, x + TILE), Math.min(def.d, y + TILE)];
       bag.quad(three(x, y1, top), three(x1, y1, top), three(x1, y, top), three(x, y, top), skin.color, skin);
@@ -485,11 +612,20 @@ function details(def: MapDef, space: Space, into: (x: number, y: number) => Bag)
     for (let x = 0.6; x < 47; x += 11.7) flat(x, 11.4, x + 11.7, 13, 0.012, 0xc4b9a8), flat(x, 4, x + 11.7, 5.2, 0.012, 0xc4b9a8);
     for (let k = 0; k < 8; k++) flat(23.4, 5.5 + k * 0.76, 25.1, 5.9 + k * 0.76, 0.014, 0xe9e2d4);
     for (const [x0, x1, y, dir, z] of [[1.6, 13, 4, 1, 4.75], [15.4, 33, 4, 1, 4.75], [35.4, 47, 4, 1, 4.75], [2, 46, 33.4, 3, 3.1]] as const) for (let x = x0, k = 0; x < x1; x += 2.75, k++) pane(into(x, y), x, y, z, dir, [0x4d7a5e, 0x35627a, 0x8a5f3c][Math.floor(x / 9) % 3]!);
+    // Une porte au fond de chaque façade : bois plein en bas, vitre en haut.
+    for (const f of FRONTS) {
+      const [dx, dy] = f.rot === Math.PI ? [0, -0.24] : [f.rot > 0 ? -0.24 : 0.24, 0];
+      const [ax, ay] = dy ? [1, 0] : [0, 1];
+      const leaf = (a0: number, a1: number, z0: number, z1: number, t: number, c: number): void => into(f.x, f.y).box(f.x + dx + ax * a0 - ay * t, f.y + dy + ay * a0 - ax * t, f.x + dx + ax * a1 + ay * t, f.y + dy + ay * a1 + ax * t, z0, z1, { color: c, pat: Pat.Plain });
+      leaf(-0.95, 0.95, 0, 2.5, 0.03, [0x3f5a4c, 0x6b3d2a, 0x2f4a5c][f.kind - 1]!);
+      for (const k of [-0.47, 0.47]) leaf(k - 0.32, k + 0.32, 1, 2.2, 0.045, 0xe8c98e), leaf(k - 0.32, k + 0.32, 0.2, 0.85, 0.045, [0x4c6b5b, 0x7d4a34, 0x3b5a6e][f.kind - 1]!);
+      leaf(-0.06, 0.06, 0.95, 1.2, 0.07, 0xc99d4a);
+    }
     for (let y = 6; y < 33; y += 3) pane(into(0, y), 0.6, y, 4.75, 0, 0x35627a), pane(into(47, y), 47.4, y, 4.75, 2, 0x4d7a5e);
     for (let x = 26.4; x < 42; x += 3.6) flat(x, 29.6, x + 0.1, 33, 0.014, 0xe9e2d4);
   } else {
     // L'allée de marbre, de l'entrée au coffre.
-    for (let y = 8; y < 28; y += 5) flat(20.2, y, 21, y + 5, 0.008, 0xb68b40), flat(25, y, 25.8, y + 5, 0.008, 0xb68b40);
+    for (let y = 8; y < 28; y += 5) flat(20.7, y, 20.8, y + 5, 0.008, 0xb68b40), flat(25.2, y, 25.3, y + 5, 0.008, 0xb68b40);
     for (let y = 0.6; y < 16; y += 5) into(23, y).quad(three(21, y, 0.01), three(25, y, 0.01), three(25, Math.min(16, y + 5), 0.01), three(21, Math.min(16, y + 5), 0.01), 0xddd3c0, { color: 0xddd3c0, alt: 0xb9ab92, pat: Pat.Marble });
   }
 }
