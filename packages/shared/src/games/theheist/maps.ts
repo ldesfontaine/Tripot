@@ -165,6 +165,7 @@ function rue(b: Builder): Base {
   for (let x = 15; x <= 33; x += 4.5) b.box("pilier", x - 0.25, 3.45, x + 0.25, 3.95, 0, 3.3);
   b.box("facade", 0, 4, 0.6, d, 0, 6.5).box("facade", w - 0.6, 4, w, d, 0, 6.5).box("facade", 0.6, d - 0.6, w - 0.6, d, 0, 5);
   // Quatre boutiques, chacune avec une porte sur la rue et une sur la ruelle.
+  const gates: GateDef[] = [];
   const shops = [[3, 12], [14.5, 23], [25.5, 34], [36, 45]] as const;
   shops.forEach(([x0, x1], i) => {
     const flip = i % 2 === 1;
@@ -172,10 +173,20 @@ function rue(b: Builder): Base {
     b.box("boutique", x0, 13, x0 + (flip ? 0.8 : 0.5), 13.3, 0, 3.2).box("boutique", flip ? x1 - 0.5 : x1 - 0.8, 13, x1, 13.3, 0, 3.2);
     b.box("boutique", door[0], 13, door[1], 13.3, 2.4, 3.2);
     b.box("boutique", flip ? door[1] : win[1], 13, flip ? win[0] : door[0], 13.3, 0, 3.2);
-    b.box("boutique", win[0], 13, win[1], 13.3, 0, 0.5).box("vitre", win[0], 13.1, win[1], 13.2, 0.5, 2.6, { clear: true }).box("boutique", win[0], 13, win[1], 13.3, 2.6, 3.2);
+    b.box("boutique", win[0], 13, win[1], 13.3, 0, 0.5);
+    // La vitrine de la bijouterie se casse, ou s'ouvre ; les autres tiennent.
+    if (i) b.box("vitre", win[0], 13.1, win[1], 13.2, 0.5, 2.6, { clear: true });
+    else gates.push({ kind: "fenetre", x: (win[0] + win[1]) / 2, y: 13.15, z0: 0.5, z1: 2.6, w: win[1] - win[0], along: "x" });
+    b.box("boutique", win[0], 13, win[1], 13.3, 2.6, 3.2);
     const back: [number, number] = i === 2 ? [x0 + 0.6, x0 + 2.4] : flip ? [x1 - 2.8, x1 - 1] : [x0 + 1, x0 + 2.8];
-    b.wallX("boutique", x0, x1, 22.85, 0, 3.2, [back]).wallY("boutique", 13, 23, x0 + 0.15, 0, 3.2).wallY("boutique", 13, 23, x1 - 0.15, 0, 3.2);
-    b.box("dalle", x0, 13, x1, 23, 3.2, 3.4);
+    // Des bouches d'aération donnent sur les passages, entre les boutiques.
+    const vent = [18.75, 19.75, CRAWL] as const;
+    b.wallX("boutique", x0, x1, 22.85, 0, 3.2, [back]).wallY("boutique", 13, 23, x0 + 0.15, 0, 3.2, i ? [[...vent]] : []).wallY("boutique", 13, 23, x1 - 0.15, 0, 3.2, i < 3 ? [[...vent]] : []);
+    if (i) gates.push(grate(x0 + 0.15, 19.25, "y"));
+    if (i < 3) gates.push(grate(x1 - 0.15, 19.25, "y"));
+    // La verrière de la bijouterie est ouverte : on y tombe du toit, dans le dos de la cible.
+    if (i) b.box("dalle", x0, 13, x1, 23, 3.2, 3.4);
+    else b.slab("dalle", x0, 13, x1, 23, 3.2, 3.4, [9.4, 21, 10.6, 22.2]);
     b.box("comptoir", x0 + 2.6, 17, x0 + 5.6, 17.7, 0, 1.1);
     b.box("rayon", flip ? x0 + 1.6 : x1 - 2.2, 15.4, flip ? x0 + 2.2 : x1 - 1.6, 19.8, 0, 1.7);
     if (i !== 1) b.box("auvent", win[0] - 0.2, 11.7, win[1] + 0.2, 13, 2.62, 2.72);
@@ -186,6 +197,34 @@ function rue(b: Builder): Base {
   b.box("edicule", 28, 18.5, 30.4, 20.6, 3.4, 5.4);
   // Rideau à demi baissé : on passe dessous en glissant, un vigile doit s'accroupir.
   b.box("rideau", 23, 15.9, 25.5, 16.1, 1.02, 3.2);
+  // Par les toits : un échafaudage dans la ruelle, une planche entre deux boutiques.
+  b.box("caisse", 15, 23.05, 16.2, 24.35, 0, 0.92).box("echafaud", 16.2, 23.05, 17.7, 24.35, 1.76, 1.84).box("echafaud", 17.7, 23.05, 19.2, 24.35, 2.68, 2.76).box("echafaud", 19.2, 23.05, 20.15, 24.35, 3.04, 3.12);
+  b.box("planche", 11.6, 17.4, 14.9, 18.3, 3.36, 3.44);
+  // Des couverts, dans les îlots d'ombre : palissades, étals, bacs.
+  const screen = (x0: number, y0: number, x1: number, y1: number): void => void b.box("palissade", x0, y0, x1, y1, 0, 2.1);
+  const low = (x0: number, y0: number, x1: number, y1: number): void => void b.box("bac", x0, y0, x1, y1, 0, 1);
+  screen(6.2, 8.6, 6.36, 11.4);
+  screen(18, 8.6, 20, 8.76);
+  screen(24.2, 4.6, 24.36, 7.2);
+  screen(30.8, 5, 30.96, 7.6);
+  screen(40.6, 6, 40.76, 9);
+  low(3, 6.6, 5, 7.2);
+  low(12.6, 10, 14.6, 10.6);
+  low(20.6, 5.2, 22, 5.8);
+  low(26.8, 9.6, 27.4, 11.4);
+  low(41.8, 10, 43.8, 10.6);
+  // Dans la ruelle et les cours, en chicane.
+  screen(3.4, 25.9, 3.56, 27.5);
+  screen(10.9, 23.05, 11.06, 24.7);
+  screen(20.4, 25.9, 20.56, 27.5);
+  screen(35.4, 23.05, 35.56, 24.7);
+  screen(43, 25.9, 43.16, 27.5);
+  low(12.4, 26.6, 14, 27.2);
+  low(37.4, 28.6, 38, 30);
+  low(19.4, 28.6, 20, 30);
+  low(24.6, 31.4, 26.2, 32);
+  // La cible, prise dans une cloison de la bijouterie : deux faces.
+  b.box("paravent", 4.8, 20.12, 6.78, 20.28, 0, 2.1).box("paravent", 8.02, 20.12, 9.3, 20.28, 0, 2.1);
   // La ruelle et les cours.
   b.wallX("mur", 0.6, w - 0.6, 27.65, 0, 2.6, [[7.5, 10.5], [19.5, 22], [27, 29.5], [38, 41.5]], 0.3, 2.6);
   b.wallY("mur", 27.8, d - 0.6, 23.2, 0, 2.6, [[29.6, 31.6]], 0.3, 2.6);
@@ -226,7 +265,7 @@ function rue(b: Builder): Base {
     { x: 44.8, y: 29.4, z: 3.0, r: 3.8, color: 0xa8d8b0, power: 0.42, zone: 5, mains: false, solid: true },
   ];
   return {
-    id: "rue", name: "La rue", w, d, solids: b.solids, gates: [], event: "averse", ceiling: Infinity,
+    id: "rue", name: "La rue", w, d, solids: b.solids, gates, event: "averse", ceiling: Infinity,
     lamps,
     signs: [
       { x: 7.5, y: 12.95, z: 3.75, dir: S, w: 4.4, text: "BIJOUX" }, { x: 18.75, y: 12.95, z: 3.75, dir: S, w: 4, text: "DISQUES" },
@@ -491,7 +530,7 @@ const PLANS: Record<MapId, { petite: Plan; grande: Plan; breaker: Spot }> = {
   rue: {
     breaker: at(9.6, 23.02, N),
     petite: {
-      target: at(7.4, 20.8, S),
+      target: { ...at(7.4, 20.2, S), two: true },
       exits: [way(20.6, 31.8, S, "dans la cour"), way(24.2, 3, N, "sous la galerie")],
       thieves: [at(21.4, 29.4, S), at(24.4, 10.6, W), at(22.4, 25.4, W), at(16.4, 3, N)],
       guards: [at(7.6, 15.2, N), at(3, 9, E), at(5, 25.4, E)],
@@ -500,7 +539,7 @@ const PLANS: Record<MapId, { petite: Plan; grande: Plan; breaker: Spot }> = {
       shut: (b) => b.box("grille", 25.95, 1.8, 26.05, 13, 0, 2.6, { clear: true }).box("grille", 25.95, 23, 26.05, 27.5, 0, 2.6, { clear: true }).box("rideau", 23.1, 29.6, 23.3, 31.6, 0, 2.6),
     },
     grande: {
-      target: at(7.4, 20.8, S),
+      target: { ...at(7.4, 20.2, S), two: true },
       exits: [way(44.8, 29, S, "au fourgon", 1.8), way(31.4, 2.8, N, "sous la galerie")],
       thieves: [at(40, 25.4, W), at(46, 26.6, W), at(44.6, 9, W), at(32.4, 29.4, W)],
       guards: [at(7.6, 15.2, N), at(3, 9, E), at(5, 25.4, E)],

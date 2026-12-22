@@ -166,7 +166,7 @@ export class Brain {
     const b = a.body;
     if (b.st === St.Down || b.st === St.Stun) return this.press(0, b.face);
     this.watch(w, a);
-    const i = this.role === "ronde" ? this.round(w, a) : this.role === "prudent" && a.team === Team.Thief ? this.sneak(w, a) : a.team === Team.Guard ? this.guard(w, a) : this.thief(w, a);
+    const i = this.role === "ronde" ? this.round(w, a) : this.role === "prudent" && a.team === Team.Thief ? ((w.tick + a.slot) % 4 && this.kept ? this.kept : (this.kept = this.sneak(w, a))) : a.team === Team.Guard ? this.guard(w, a) : this.thief(w, a);
     // Une touche brève n'agit qu'à l'appui : le robot relâche un tick sur deux.
     const pulses = Key.Alt | Key.Jump | Key.Drop | (b.st === St.Search ? 0 : Key.Use);
     const out = { ...i, b: i.b & ~(this.was & pulses) };
@@ -470,6 +470,11 @@ export class Brain {
   /** Détours propres à ce robot : tous ne prennent pas le même chemin. */
   private tastes: P3[] = [];
   private waited = 0;
+  /** Décision gardée quelques ticks : personne ne change d'avis soixante fois par seconde. */
+  private kept: Input | null = null;
+  /** Danger de chaque case à cet instant : une recherche de chemin y revient souvent. */
+  private memo = new Float32Array(0);
+  private memoAt = new Int32Array(0);
   /** Ce vigile verrait-il quelqu'un à cet endroit : tourné vers lui, en vue directe, assez près pour l'éclairer. */
   private faced(w: World, s: Sight, face: number, q: P3, reach = 12.5): boolean {
     const d = flat(s, q);
@@ -505,7 +510,10 @@ export class Brain {
     const near = guards.filter((g) => g.now && flat(g.s, b) < 15);
     /** Un vigile proche voit cet endroit, ou n'a qu'à tourner la tête pour le voir. */
     const bare = (q: P3): boolean => guards.some((g) => this.faced(w, g.s, g.face, q, 14) || (flat(g.s, q) < 9 && w.space.sees(g.s.x, g.s.y, g.s.z + 1.55, q.x, q.y, q.z + 1)));
+    if (this.memo.length !== w.nav.nodes.length) (this.memo = new Float32Array(w.nav.nodes.length)), (this.memoAt = new Int32Array(w.nav.nodes.length).fill(-1));
     const danger = (n: number): number => {
+      if (this.memoAt[n] === w.tick) return this.memo[n]!;
+      this.memoAt[n] = w.tick;
       const q = w.nav.nodes[n]!;
       // Debout sur un meuble, on se voit de partout.
       const floor = w.def.id === "metro" ? PLATFORM : 0;
@@ -515,7 +523,7 @@ export class Brain {
         const d = flat(g.s, q);
         if (d < 13) c += this.faced(w, g.s, g.face, q) ? 9 : w.space.sees(g.s.x, g.s.y, g.s.z + 1.55, q.x, q.y, q.z + 0.8) ? (d < 6 ? 5 : 3) : d < 3 ? 1.5 : 0;
       }
-      return c;
+      return (this.memo[n] = c);
     };
     if (b.st === St.Search) {
       // Le travail fait reste fait : on lâche dès qu'un regard approche, on revient après.
