@@ -35,4 +35,5 @@ if (scene === "bernards") {
   if (q.has("seed") || q.has("t")) await openAtelier(host, q);
   else posterBernards(host);
 }
+if (scene === "modeles") await (await import("./modeles.js")).reviewModels(host, new URLSearchParams(location.search));
 window.__ready = true;
