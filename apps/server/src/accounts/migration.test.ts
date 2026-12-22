@@ -2,10 +2,13 @@ import { spawnSync } from "node:child_process";
 import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { MView } from "@tripot/shared";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Visitor, linkToken, login, signup } from "../../../../scripts/lib/account.js";
 import { hashToken, hostLink, inviteLink } from "../invites.js";
 import { GOOD, OTHER, Peer, bench, member, online } from "../test-kit.js";
+
+// De vrais calculs scrypt : sur une machine chargée, chacun peut prendre plusieurs secondes.
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
 
 /* Le passage des invitations aux comptes, sans laisser personne dehors. */
 
@@ -65,7 +68,7 @@ describe("migration depuis les invitations", () => {
     // Les anciens liens ont servi : ils ne rouvrent rien.
     for (const token of [old.host, old.bob, old.resume(2), old.resume(0)]) expect((await new Visitor(own.url).post("link", { token })).status).toBe(410);
     await own.close();
-  }, 20_000);
+  });
 
   it("premier démarrage : le lien d'hôte crée l'administrateur, et annule tous les autres liens d'hôte", async () => {
     const own = await bench();
@@ -96,5 +99,5 @@ describe("migration depuis les invitations", () => {
     await login(own.url, "Lucas", OTHER);
     expect((await w.post("reset", { token, password: GOOD, keep: true })).status).toBe(410);
     await own.close();
-  }, 20_000);
+  });
 });

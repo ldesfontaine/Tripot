@@ -11,6 +11,9 @@ import { LIFE, LoginStore, ROTATE_AFTER, ROTATE_GRACE } from "./logins.js";
 import { Busy, PASSWORD_HASH, PasswordHasher, outdated, passwordProblem } from "./password.js";
 import { LoginThrottle, networkOf } from "./throttle.js";
 
+// De vrais calculs scrypt : sur une machine chargée, chacun peut prendre plusieurs secondes.
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
+
 const root = mkdtempSync(join(tmpdir(), "tripot-comptes-"));
 const fresh = () => mkdtempSync(join(root, "d-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -337,7 +340,7 @@ describe("comptes et fichiers", () => {
     expect(run("list")).toMatch(/Lucas, administration/);
     expect(run("list")).not.toContain(token);
     expect(readFileSync(join(dir, "accounts.json"), "utf8")).toBe(before);
-  }, 20_000);
+  });
 });
 
 describe("cookies", () => {

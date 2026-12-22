@@ -1,9 +1,12 @@
 import { readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { Visitor, linkToken, signup } from "../../../../scripts/lib/account.js";
 import { GOOD, OTHER, Peer, bench, cookieName, invitation, newcomer, online, type Bench } from "../test-kit.js";
+
+// De vrais calculs scrypt : sur une machine chargée, chacun peut prendre plusieurs secondes.
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
 
 /* La porte d'entrée, attaquée par le vrai HTTP et le vrai WebSocket. */
 
@@ -112,7 +115,7 @@ describe("se connecter", () => {
     await newcomer(own, "Voisine");
     expect((await new Visitor(own.url).post("login", { name: "Voisine", password: GOOD, keep: true })).status).toBe(200);
     await own.close();
-  }, 20_000);
+  });
 
   it("donne un jeton neuf à chaque connexion : un jeton planté d'avance ne sert à rien", async () => {
     await join_("Fixee");

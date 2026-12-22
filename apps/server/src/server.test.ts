@@ -153,7 +153,8 @@ describe("serveur WebSocket", () => {
     const a2 = peer("Nomade");
     const w2 = await a2.hello({ client: "onglet-du-salon-001" });
     expect(w2).toMatchObject({ playerId: w.playerId, resumed: false, lastAck: 2 });
-    expect((await a2.next("game")).state).toMatchObject({ players: [{ id: w.playerId }, {}] });
+    // L'ordre du tour est tiré au sort : on cherche le joueur, pas sa position.
+    expect(((await a2.next("game")).state as MView).players.map((p) => p.id)).toContain(w.playerId);
     expect(await a.next("bye")).toEqual({ t: "bye", reason: "replaced" });
     a2.ws.close();
     g.ws.close();

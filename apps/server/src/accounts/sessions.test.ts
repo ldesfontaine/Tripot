@@ -1,8 +1,11 @@
 import { PROTOCOL_VERSION } from "@tripot/shared";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { Visitor, linkToken, login, signup } from "../../../../scripts/lib/account.js";
 import { GOOD, OTHER, Peer, bench, cookieName, invitation, member, newcomer, online, type Bench } from "../test-kit.js";
 import { ROTATE_AFTER, ROTATE_GRACE } from "./logins.js";
+
+// De vrais calculs scrypt : sur une machine chargée, chacun peut prendre plusieurs secondes.
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
 
 /* Couper une session, administrer les comptes : l'effet est immédiat, WebSocket compris. */
 
