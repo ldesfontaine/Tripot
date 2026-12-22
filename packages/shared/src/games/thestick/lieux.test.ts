@@ -54,7 +54,7 @@ describe("lieux : règles propres", () => {
     put(w, 1, 1300, 580);
     for (let k = 0; k < 30 && f.act !== Act.Stun; k++) run(w, 1);
     expect(f.act).toBe(Act.Stun);
-    expect(f.dmg).toBe(14);
+    expect(f.dmg).toBe(24);
     expect(f.vy).toBeLessThan(-300);
     expect(f.vx).toBeLessThan(-300);
   });

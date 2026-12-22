@@ -1,4 +1,4 @@
-import { Act, BOW_MAX, Item, Proj, SHAPES, type RenderFighter, type ShownItem } from "@tripot/shared";
+import { Act, BOW_MAX, HEAVY, Item, Proj, SHAPES, type RenderFighter, type ShownItem } from "@tripot/shared";
 import type { Brush } from "./brush.js";
 import { Pt, type Body } from "./body.js";
 
@@ -102,7 +102,7 @@ function bomb(b: Brush, m: number, now: number, lit: number): void {
 export function drawLoose(b: Brush, o: ShownItem, x: number, y: number, now: number): void {
   if (o.kind < 100) {
     // Il vient d'apparaître : une lueur le signale, puis plus rien.
-    if (o.age < 24) b.home().halo(x, y, 50, PALE, 0.7 * (1 - o.age / 24));
+    if (o.age < 24 && o.kind < HEAVY) b.home().halo(x, y, 50, PALE, 0.7 * (1 - o.age / 24));
     drawThing(b, o.kind, x, y, o.a, 1, now);
     return;
   }

@@ -686,11 +686,11 @@ function scrape(f: Fighter, y: number, speed: number, out: StepOut): void {
   // Assez haut pour repasser le bord d'un wagon : entre deux voitures, on ne reste pas prisonnier.
   spring(f, y, 1420, out);
   // D'autant plus loin qu'on est amoché : on ne rebondit pas indéfiniment derrière le train.
-  f.vx = speed * (0.6 + f.dmg * 0.012);
+  f.vx = speed * (0.88 + f.dmg * 0.016);
   f.act = Act.Stun;
   f.actT = 22;
   f.charge = 0;
-  if (f.inv === 0) f.dmg = Math.min(999, f.dmg + 14);
+  if (f.inv === 0) f.dmg = Math.min(999, f.dmg + 24);
 }
 
 function land(f: Fighter, y: number): void {

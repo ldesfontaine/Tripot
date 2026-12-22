@@ -289,16 +289,16 @@ const PARTS: Record<string, () => Promise<void>> = {
     // `seed` retrouve toujours le même combat ; `cues` : à quel tick, quel événement.
     const all: { name: string; arena: string; seed: number; seats?: number; ticks?: number; cues?: [number, number][]; gifts?: number[] }[] = [
       { name: "chantier", arena: "chantier", seed: 57 },
-      { name: "toits", arena: "toits", seed: 15 },
+      { name: "toits", arena: "toits", seed: 63 },
       { name: "usine", arena: "usine", seed: 4 },
-      { name: "volcan", arena: "volcan", seed: 34 },
+      { name: "volcan", arena: "volcan", seed: 8 },
       { name: "roue", arena: "roue", seed: 30 },
-      { name: "cave", arena: "cave", seed: 17 },
+      { name: "cave", arena: "cave", seed: 57 },
       { name: "cirque", arena: "cirque", seed: 40 },
-      { name: "train", arena: "train", seed: 40 },
+      { name: "train", arena: "train", seed: 30 },
       { name: "pistes", arena: "pistes", seed: 44 },
       { name: "hotel", arena: "hotel", seed: 58 },
-      { name: "nuages", arena: "nuages", seed: 6 },
+      { name: "nuages", arena: "nuages", seed: 40 },
       { name: "objets", arena: "usine", seed: 12, ticks: 560, gifts: [Item.Canon, Item.Grappin, Item.Boomerang, Item.Poisson, Item.Bombe, Item.Gant, Item.Pogo, Item.Epee, Item.Arc, Item.Parapluie, Item.Poele, Item.Chapeau] },
       { name: "evenements", arena: "chantier", seed: 13, ticks: 660, cues: [[4, Hz.Traverse], [180, Hz.Noir], [360, Hz.Rebond], [510, Hz.Averse]] },
     ];
@@ -313,7 +313,7 @@ const PARTS: Record<string, () => Promise<void>> = {
       await s.play(30);
       const frames: Buffer[] = [];
       let given = 0;
-      for (let t = 0; t < (sc.ticks ?? 300); t += 4) {
+      for (let t = 0; t < (sc.ticks ?? 350); t += 4) {
         for (const [at, kind] of sc.cues ?? []) if (t >= at && t < at + 4) s.hazard(kind, 4321);
         if (sc.gifts && t % 44 === 0) {
           const f = s.world.fighters.find((x) => !x.item && x.act !== Act.Dead);

@@ -51,15 +51,15 @@ export class Effects {
   }
 
   /**
-   * Coup porté. Trois forces qui se distinguent d'un coup d'œil : 0 quelques éclats, 1 un arc net, 2 un arc
+   * Coup porté. Trois forces qui se distinguent d'un coup d'œil : 0 un éclat bref, 1 un arc net, 2 un arc
    * immense, un éclair et une gerbe. `color` : celle de qui encaisse.
    */
   hit(x: number, y: number, ux: number, uy: number, level: 0 | 1 | 2, color: number): void {
     const dir = Math.atan2(uy, ux);
-    this.shards(x, y, ux, uy, [5, 11, 20][level]!, [420, 680, 1050][level]!, [2.6, 3.4, 4.4][level]!);
-    this.shards(x, y, ux, uy, [1, 3, 7][level]!, [300, 460, 760][level]!, 3, color);
-    this.add(Kind.Arc, x - ux * 18, y - uy * 18, dir, 0, [34, 58, 104][level]!, [90, 130, 190][level]!, WHITE);
-    if (level === 2) this.add(Kind.Flash, x, y, 0, 0, 46, 60, WHITE);
+    this.shards(x, y, ux, uy, [8, 12, 20][level]!, [520, 700, 1050][level]!, [3.2, 3.7, 4.4][level]!);
+    this.shards(x, y, ux, uy, [2, 4, 7][level]!, [340, 460, 760][level]!, 3, color);
+    this.add(Kind.Arc, x - ux * 18, y - uy * 18, dir, 0, [44, 64, 104][level]!, [130, 155, 190][level]!, WHITE);
+    this.add(Kind.Flash, x, y, 0, 0, [15, 24, 46][level]!, [70, 70, 60][level]!, WHITE);
   }
 
   dust(x: number, y: number, vx: number, n: number, color: number, size = 7): void {
