@@ -34,11 +34,16 @@
 .stick.practice { height: 100%; min-height: 0; border-radius: 4px; }
 .stick.practice :is(.stick-hud, .stick-timer, .stick-word, .podium) { display: none; }
 .room-art.training { padding: var(--s4); }
+/* L'entraînement prend de la place : on y joue vraiment. */
+.room:has(.room-art.training) { grid-template-columns: minmax(420px, 46vw) 1fr; }
 .room-practice { width: 100%; flex: 1; min-height: 0; max-height: 780px; }
 .room-art-text.row { width: 100%; padding-left: 84px; flex-direction: row; align-items: center; justify-content: space-between; }
 .room-art-text .btn { align-self: flex-start; margin-top: var(--s2); }
 .room-art-text.row .btn { align-self: center; margin-top: 0; }
 .stick.practice .stick-keys { max-width: calc(100% - 24px); padding: var(--s2) var(--s3); gap: var(--s2) var(--s4); font-size: var(--t-s); }
+.stick-objets { margin: var(--s2) 0 0; padding: 0; list-style: none; columns: 2; column-gap: var(--s6); font-size: var(--t-s); color: var(--text-soft); }
+.stick-objets li { break-inside: avoid; margin-bottom: var(--s2); }
+.stick-objets strong { color: var(--text); }
 .keymap { width: 100%; border-collapse: collapse; font-size: var(--t-s); }
 .keymap th { text-align: left; font-weight: 500; color: var(--muted); font-size: var(--t-xs); padding: var(--s1) var(--s2); }
 .keymap td { padding: 3px var(--s2); }

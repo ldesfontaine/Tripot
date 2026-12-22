@@ -27,7 +27,7 @@ export const ITEMS: Record<number, ItemDef> = {
   7: { name: "Parapluie", tip: "Tiens Sauter pour planer, renvoie les tirs. Attention au vent.", uses: 6 },
   8: { name: "Grappin", tip: "Accroche le décor et t'y tire, ou ramène quelqu'un.", uses: 5 },
   9: { name: "Poisson", tip: "Une gifle rapide. L'autre lâche ce qu'il tient.", uses: 9 },
-  10: { name: "Échasse à ressort", tip: "Saute haut, écrase les têtes. Impossible de s'arrêter.", uses: 9 },
+  10: { name: "Échasse à ressort", tip: "Saute haut, écrase les têtes. Impossible de s'arrêter.", uses: 7 },
   11: { name: "Canon", tip: "Un boulet part, toi aussi, dans l'autre sens.", uses: 3 },
   12: { name: "Chapeau d'échange", tip: "Touche quelqu'un et prends sa place. Où qu'il soit.", uses: 1 },
   13: { name: "Enclume", tip: "Presque impossible à projeter, mais lourde. Tombe sur quelqu'un.", uses: 1 },

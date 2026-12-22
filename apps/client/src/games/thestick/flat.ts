@@ -1,4 +1,4 @@
-import { ARENA_H, ARENA_W, BEAM, CRACK, FADING, Hz, WARN, beamAt, broken, cloudAt, falling, hazardPhase, hazardSide, ropesOf, type ArenaDef, type Env, type Hazard, type Solid } from "@tripot/shared";
+import { ARENA_H, ARENA_W, BEAM, CRACK, Hz, WARN, beamAt, broken, cloudAt, falling, hazardPhase, hazardSide, ropesOf, type ArenaDef, type Env, type Hazard, type Solid } from "@tripot/shared";
 import { mixed, type Brush } from "./brush.js";
 
 /*
@@ -456,7 +456,6 @@ export function stage(b: Brush, a: ArenaDef, env: Env, tick = 0, hz: Hazard | nu
     if (warned && hz!.kind === Hz.Verglas) frost(b, s, on ? 1 : ht / WARN, tick);
   });
   for (const c of a.clouds ?? []) puff(b, c.x, c.y, c.w, cloudAt(c, tick), tick);
-  void FADING;
 }
 
 /** Dalle fragile : une vitre sombre au bord vif, que les fissures gagnent. */

@@ -138,7 +138,7 @@ export const ARENAS: Record<string, ArenaDef> = {
     id: "cave",
     name: "La Cave",
     hint: "On ricoche sur les murs, et les tonneaux roulent dans le puits.",
-    solids: [block(60, 120, 60, 640), block(1480, 120, 60, 640), block(120, 690, 545, 60), block(935, 690, 545, 60), thin(690, 540, 220), thin(560, 330, 480)],
+    solids: [block(60, 120, 60, 640), block(1480, 120, 60, 640), block(120, 690, 562, 60), block(918, 690, 562, 60), thin(690, 540, 220), thin(560, 330, 480)],
     loose: [{ kind: 22, x: 420, y: 640 }, { kind: 22, x: 1180, y: 640 }, { kind: 22, x: 660, y: 290 }, { kind: 22, x: 940, y: 290 }],
     spawns: [{ x: 230, y: 690 }, { x: 1370, y: 690 }, { x: 520, y: 690 }, { x: 1080, y: 690 }],
     itemSpawns: [{ x: 800, y: 500 }, { x: 800, y: 290 }, { x: 300, y: 640 }, { x: 1300, y: 640 }],
@@ -157,7 +157,7 @@ export const ARENAS: Record<string, ArenaDef> = {
     name: "Le Train",
     hint: "Sur les toits d'un train lancé. Le sol te renvoie vers l'arrière.",
     solids: [
-      { x: 230, y: 580, w: 320, h: 290 }, { x: 1050, y: 580, w: 320, h: 290 }, { x: 640, y: 670, w: 320, h: 200 },
+      { x: 230, y: 580, w: 310, h: 290 }, { x: 1060, y: 580, w: 310, h: 290 }, { x: 655, y: 670, w: 290, h: 200 },
       { x: -900, y: 870, w: 3400, h: 120, drag: -1150 },
     ],
     movers: [{ kind: "swing", x: 800, y: 60, length: 400, swing: 0.34, w: 170, period: 170, offset: 0 }],

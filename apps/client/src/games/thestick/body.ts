@@ -333,6 +333,7 @@ export class Body {
     this.phase = 0;
     if (f.ground && this.landFor < 0.16) crouch = 13 * (1 - this.landFor / 0.16) * clamp(this.landed || 0.7, 0.3, 1);
     if (around.edge && f.ground && Math.abs(speed) < 30) lean = Math.sin(t * 9) * 0.3 - around.edge * 0.15;
+    if (f.ground && !push && Math.abs(speed) < 26) lean += Math.sin(t * 1.1 + 0.9) * 0.06;
     if (f.act === Act.Attack) lean = d * this.strikeLean(f);
     this.lean += (lean - this.lean) * (1 - Math.exp(-dt * 16));
     const tilt = this.lean;
@@ -343,7 +344,11 @@ export class Body {
       this.stride += (speed * dt) / 118;
       hipY -= 2.6 * Math.min(1, fast) * (1 + Math.cos(this.stride * Math.PI * 4));
       hipX = d * 2 * fast;
-    } else if (f.ground) hipY += Math.sin(t * 2.6) * 0.7;
+    } else if (f.ground) {
+      // Au repos il respire et passe son poids d'une jambe sur l'autre : jamais planté.
+      hipY += Math.sin(t * 3.4) * 1.3 - 1;
+      hipX = Math.sin(t * 1.1) * 3.2;
+    }
     const hx = X + hipX;
     const hy = Y - hipY;
     const nx = hx + Math.sin(tilt) * 25;

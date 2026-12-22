@@ -1,6 +1,6 @@
 import "pixi.js/unsafe-eval";
 import { Application, Container } from "pixi.js";
-import { ARENAS, Act, ARENA_H, ARENA_W, BrClient, HARD, HUGE, HAZARD_SRC, Item, RISING, Proj, TICK_MS, attackDef, hazardPhase, type BrEvent, type Env, type Hazard, type RenderFighter, type RenderState, type ShownItem, type StickView } from "@tripot/shared";
+import { ARENAS, Act, ARENA_H, ARENA_W, BrClient, HARD, HUGE, HAZARD_SRC, ITEMS, Item, RISING, Proj, TICK_MS, attackDef, hazardPhase, type BrEvent, type Env, type Hazard, type RenderFighter, type RenderState, type ShownItem, type StickView } from "@tripot/shared";
 import type { ClientState } from "../../net/client.js";
 import { sfx } from "../../sound.js";
 import { reportFrame, stopReporting } from "../../perf.js";
@@ -382,7 +382,7 @@ export class TheStickScreen implements GameScreen {
     }
     omens(b, arena, rs.hazard, tick);
     this.herald(rs.hazard, tick);
-    if (rs.hazard && env.pace < 1) this.linger(b, rs, dt);
+    if (env.pace < 1) this.linger(rs, dt);
     this.fx.draw(b, this.moment.gone ? dt : dt * 0.3);
     paint.end();
     const me = rs.fighters[this.meSlot];
@@ -493,13 +493,12 @@ export class TheStickScreen implements GameScreen {
   }
 
   /** Au ralenti, chaque corps laisse des images de lui derrière. */
-  private linger(b: Brush, rs: RenderState, dt: number): void {
+  private linger(rs: RenderState, dt: number): void {
     this.ghost += dt;
     if (this.ghost > 90) {
       this.ghost = 0;
       for (const f of rs.fighters) if (this.seen(f)) this.fx.dust(f.x, f.y - 40, 0, 1, this.figs.get(f.slot)!.color, 5);
     }
-    void b;
   }
   private ghost = 0;
 
@@ -755,6 +754,8 @@ export class TheStickScreen implements GameScreen {
       h("h2", {}, "Commandes"),
       h("p", { class: "muted" }, "Clique une case, puis presse la touche voulue. La souris marche aussi : clic gauche frappe, clic droit lance. Une manette, dès qu'elle est branchée."),
       this.controls.editor(() => this.guide.refresh()),
+      h("h3", {}, "Les objets"),
+      h("ul", { class: "stick-objets" }, ...Object.values(ITEMS).map((d) => h("li", {}, h("strong", {}, d.name), ` ${d.tip}`))),
       h("div", { class: "row end" }, h("button", { class: "btn primary", on: { click: () => close() } }, "C'est bon")),
     ]);
   }

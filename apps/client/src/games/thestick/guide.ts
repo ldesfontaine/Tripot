@@ -1,4 +1,4 @@
-import { Act, Btn, Item, THROWN, type Env, type RenderFighter, type RenderState } from "@tripot/shared";
+import { Act, Btn, HEAVY, Item, THROWN, type Env, type RenderFighter, type RenderState } from "@tripot/shared";
 import { clear, h } from "../../ui/dom.js";
 import type { Action, Controls } from "./controls.js";
 
@@ -64,10 +64,10 @@ export class Guide {
       this.card.append(el);
     };
     row(Btn.Left | Btn.Right, "bouger", "left", "right");
-    row(Btn.Jump, "sauter", "up");
+    row(Btn.Jump, "sauter, deux fois", "up");
     row(Btn.Attack, "frapper, ramasser", "hit");
     row(Btn.Use, "lancer", "use");
-    this.card.append(h("p", {}, "À la souris aussi : clic gauche, clic droit. Plus ton chiffre monte, plus tu voles loin."));
+    this.card.append(h("p", {}, "À la souris aussi : clic gauche frappe, clic droit lance. Plus tu prends de coups, plus tu voles loin."));
   }
 
   private learn(s: Skill): void {
@@ -89,10 +89,10 @@ export class Guide {
       for (const r of this.rows) {
         const done = (c.used & r.bit) !== 0;
         r.row.classList.toggle("done", done);
-        if (!done && r.bit !== Btn.Use) left++;
+        if (!done) left++;
       }
       const age = now - this.started;
-      if (!me || age > (knowsHow() ? 6000 : 16_000) || (!left && age > 2500)) {
+      if (!me || age > (knowsHow() ? 6000 : 22_000) || (!left && age > 2500)) {
         this.gone = true;
         this.card.classList.add("gone");
       }
@@ -105,7 +105,11 @@ export class Guide {
       this.bubble.hidden = !hint;
       if (hint) this.bubble.replaceChildren(...hint.split("|").map((p) => (p.startsWith("*") ? key(c.cap(p.slice(1) as Action)) : p)));
     }
-    if (hint) this.bubble.style.transform = `translate(-50%, -100%) translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
+    if (!hint) return;
+    // Entier à l'écran, même quand on longe le bord.
+    const half = 74 + hint.length * 3;
+    const wide = this.bubble.parentElement?.clientWidth ?? 1e4;
+    this.bubble.style.transform = `translate(-50%, -100%) translate(${Math.max(half, Math.min(wide - half, x)).toFixed(1)}px, ${Math.max(46, y).toFixed(1)}px)`;
   }
 
   /** Ce qu'il vient de réussir. */
@@ -129,7 +133,7 @@ export class Guide {
   private pick(rs: RenderState, f: RenderFighter, env: Env, now: number): string {
     if (f.act === Act.Hang) return this.needs("hang") ? "*up| remonte" : "";
     if (!f.ground && f.vy > 150 && f.jumps > 0 && this.needs("air") && !env.solids.some((s) => f.x > s.x - 10 && f.x < s.x + s.w + 10 && s.y > f.y - 4)) return "*up| ressaute";
-    if (!f.item && this.needs("take") && rs.items.some((i) => i.kind < 100 && Math.abs(i.x - f.x) < 44 && Math.abs(i.y - f.y) < 60)) return "*hit| ramasse";
+    if (!f.item && this.needs("take") && rs.items.some((i) => i.kind < HEAVY && Math.abs(i.x - f.x) < 44 && Math.abs(i.y - f.y) < 60)) return "*hit| ramasse";
     if (f.item && this.needs("toss") && now - this.itemSince < 4200) {
       if (THROWN[f.item]) return "*hit| lance";
       if (f.item === Item.Arc) return "*hit| tiens, puis lâche";
