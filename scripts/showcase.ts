@@ -318,8 +318,8 @@ const PARTS: Record<string, () => Promise<void>> = {
   /** Les animations refaites, une par une. */
   /** La mer au repos, vue de plus près : sept secondes à vitesse réelle. */
   "monoflop-eau": () => clips("monoflop", [["eau", 7000]], { x: 280, y: 190, width: 560, height: 350 }),
-  ...clipParts("monoflop", { achat: 4600, hotel: 3400, victoire: 5200 }),
-  ...clipParts("jour-de-paie", { mois: 2200, courrier: 2600, victoire: 5200 }),
+  ...clipParts("monoflop", { achat: 4600, hotel: 3400, victoire: 5200, coutume: 4600 }),
+  ...clipParts("jour-de-paie", { mois: 2200, courrier: 4600, victoire: 5200 }),
 
   /** Les deux planches comparées, à partir des captures déjà prises. */
   planches: compare,

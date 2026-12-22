@@ -153,6 +153,8 @@ export async function withTripot(tag, run, { root = ".", env = {}, nodeArgs = []
       await halt();
       await new Promise((r) => setTimeout(r, ms));
       boot();
+      // Machine chargée : le serveur peut mettre plusieurs secondes à écouter de nouveau.
+      for (let i = 0; i < 80 && !(await fetch(base).then((r) => r.ok, () => false)); i++) await new Promise((r) => setTimeout(r, 250));
       // Pendant la coupure, le navigateur signale ses tentatives de connexion : c'est attendu.
       await new Promise((r) => setTimeout(r, 3000));
       errors.splice(known, errors.length, ...errors.slice(known).filter((e) => !/WebSocket connection|ERR_CONNECTION_REFUSED/.test(e)));

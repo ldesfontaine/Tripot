@@ -109,7 +109,7 @@
 /* Fiche de case, infobulle et cartes : du papier, posé sur la table. */
 .table-overlay { position: absolute; z-index: 5; right: var(--s4); top: var(--s4); }
 .table-overlay.aside { right: auto; left: 196px; }
-.sheet { position: relative; width: 320px; max-height: calc(100vh - 160px); overflow-y: auto; background: var(--paper); color: var(--paper-ink); border-radius: var(--r-float); padding: var(--s5) var(--s4) var(--s4); display: flex; flex-direction: column; gap: var(--s2); box-shadow: 0 16px 40px rgb(10 6 14 / 0.55); }
+.sheet { position: relative; width: 320px; max-height: calc(100vh - 160px); overflow-y: auto; background: color-mix(in srgb, var(--paper) 98.5%, transparent); color: var(--paper-ink); border-radius: var(--r-float); padding: var(--s5) var(--s4) var(--s4); display: flex; flex-direction: column; gap: var(--s2); box-shadow: 0 16px 40px rgb(10 6 14 / 0.55); }
 .sheet-band { position: absolute; inset: 0 0 auto; height: 10px; background: #5a3226; }
 .sheet .muted, .sheet .over { color: var(--paper-soft); }
 .sheet .over { font-size: var(--t-s); margin-bottom: calc(var(--s2) * -1); }

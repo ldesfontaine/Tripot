@@ -117,7 +117,8 @@ input:focus { border-color: var(--orange-hover); }
 
 /* Fenêtres */
 .veil { position: fixed; inset: 0; z-index: 40; background: rgb(14 9 18 / 0.78); display: grid; place-items: center; animation: fade 0.25s var(--ease); }
-.modal-card { width: min(480px, 94vw); max-height: 88vh; overflow-y: auto; background: var(--ink-raised); border-radius: var(--r-float); padding: var(--s5); display: flex; flex-direction: column; gap: var(--s4); box-shadow: 0 24px 60px rgb(8 4 12 / 0.6); animation: rise 0.35s var(--ease); }
+/* Fond à peine transparent : opaque, une fenêtre qui défile fait croire au navigateur que tout le plateau est caché, et il laisse du noir dessous. */
+.modal-card { width: min(480px, 94vw); max-height: 88vh; overflow-y: auto; background: color-mix(in srgb, var(--ink-raised) 98.5%, transparent); border-radius: var(--r-float); padding: var(--s5); display: flex; flex-direction: column; gap: var(--s4); box-shadow: 0 24px 60px rgb(8 4 12 / 0.6); animation: rise 0.35s var(--ease); }
 .modal-card.wide { width: min(780px, 94vw); }
 .modal-card h1, .modal-card h2 { font-size: var(--t-xl); }
 

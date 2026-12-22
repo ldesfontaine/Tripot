@@ -2,7 +2,7 @@
  * Événements de plateau à rejouer dans la vraie page, un par animation : ils partent de la vue affichée, la
  * modifient et rendent ce qu'il faut raconter. Servent aux planches (`pnpm planches`) et au showcase.
  */
-import { CAMP, TILES, type JEvent, type JView, type JourDePaie, type MEvent, type MView, type MonoFlop } from "../../packages/shared/src/index.ts";
+import { CAMP, JourDePaie, MAIL, TILES, type JEvent, type JView, type MEvent, type MView, type MonoFlop } from "../../packages/shared/src/index.ts";
 import { jourDePaieStep, monoflopStep } from "./robots.ts";
 import { writeScene } from "./stage.ts";
 
@@ -47,6 +47,7 @@ export const MONOFLOP: Record<string, Take<MView, MEvent>> = {
   loyer: { ms: 2400, every: 120, act: (v) => ((me(v).cash -= 2400), (v.players[2]!.cash += 2400), [{ e: "pay", from: me(v).id, to: v.players[2]!.id, amount: 2400, why: "loyer" }]) },
   cagnotte: { ms: 2400, every: 120, act: (v) => ((v.pot += 3000), [{ e: "pay", from: me(v).id, to: null, amount: 3000, why: "taxe", pot: true }]) },
   carte: { ms: 8000, every: 340, act: (v) => [{ e: "card", p: me(v).id, deck: "event", card: 1 }] },
+  coutume: { ms: 8000, every: 340, act: (v) => [{ e: "card", p: me(v).id, deck: "custom", card: 13 }] },
   prison: { ms: 3600, every: 150, act: (v) => { const p = me(v); const from = p.pos; Object.assign(p, { pos: CAMP, held: true }); return [{ e: "move", p: p.id, from, to: CAMP, steps: 0 }, { e: "camp", p: p.id }]; } },
   faillite: { ms: 5000, every: 210, act: (v) => { const p = v.players[1]!; const tiles = v.tiles.flatMap((t, i) => (t.owner === p.id ? [i] : [])); for (const i of tiles) Object.assign(v.tiles[i]!, { owner: null, level: 0, pledged: false }); p.bankrupt = true; return [{ e: "bankrupt", p: p.id, to: null, tiles: [], freed: tiles }]; } },
   encheres: { ms: 8000, every: 340, act: (v) => { const i = free(v); v.tiles[i]!.owner = v.players[2]!.id; return [{ e: "auction", tile: i }, { e: "bid", p: v.players[1]!.id, amount: 400 }, { e: "bid", p: v.players[2]!.id, amount: 600 }, { e: "sold", tile: i, p: v.players[2]!.id, amount: 600 }]; } },
@@ -63,7 +64,7 @@ export const JDP: Record<string, Take<JView, JEvent>> = {
   de: { ms: 3400, every: 150, act: (v) => [{ e: "dice", p: v.players[1]!.id, d: [5], why: "déplacement" }] },
   pas: { ms: 3400, every: 120, act: (v) => { const p = me(v); const from = p.pos; p.pos = Math.min(31, from + 6); return [{ e: "move", p: p.id, from, to: p.pos }]; } },
   retour: { ms: 3000, every: 150, act: (v) => { const p = me(v); const from = p.pos; p.pos = 0; p.month += 1; return [{ e: "move", p: p.id, from, to: 0 }]; } },
-  courrier: { ms: 7600, every: 320, act: (v) => [{ e: "card", p: me(v).id, deck: "courrier", title: "Électricité", text: "Le radiateur a tourné tout l'hiver.", rule: "Facture : 120" }] },
+  courrier: { ms: 7600, every: 320, act: (v) => { const c = MAIL.find((x) => x.titre === "Loyer du mois")!; return [{ e: "card", p: me(v).id, deck: "courrier", title: c.titre, text: c.texte, rule: JourDePaie.mailRule(c) }]; } },
   facture: { ms: 2000, every: 100, act: (v) => [{ e: "bill", p: me(v).id, card: 0 }] },
   affaire: { ms: 2200, every: 120, act: (v) => ((me(v).cash += 400), [{ e: "deal", p: me(v).id, card: 0, price: 400, sold: true }]) },
   paie: { ms: 6400, every: 270, act: (v) => ((me(v).cash += 2000), [{ e: "payday", p: me(v).id, salary: 2000, bills: 300, interest: 0, month: v.month }]) },
