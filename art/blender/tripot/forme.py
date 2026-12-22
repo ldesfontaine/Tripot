@@ -144,7 +144,7 @@ def courbe_libre(p, n):
 
 
 class Piece:
-    __slots__ = ("v", "f", "n", "c", "fx", "w", "ombre", "tri", "vi")
+    __slots__ = ("v", "f", "n", "c", "fx", "w", "creux", "tri", "vi")
 
 
 class Modele:
@@ -155,6 +155,8 @@ class Modele:
         self.pieces = []
         self.pile = [Matrix()]
         self.os = None
+        # Force de l'ombre de contact : baisse sur un visage, qui doit rester lisible.
+        self.creux = 1.0
 
     # --- Repères ---------------------------------------------------------------------------------------
 
@@ -170,6 +172,12 @@ class Modele:
         avant, self.os = self.os, os
         yield self
         self.os = avant
+
+    @contextmanager
+    def eclaire(self, k):
+        avant, self.creux = self.creux, k
+        yield self
+        self.creux = avant
 
     @property
     def fin(self):
@@ -189,6 +197,8 @@ class Modele:
             k = haut if haut and v.co.z > 0 else (1, 1)
             v.co = Vector((v.co.x * dx * k[0], v.co.y * dy * k[1], v.co.z * dz + (dz / 2 if pied else 0)))
         b = min(dx, dy, dz) * 0.16 if b is None else min(b, min(dx, dy, dz) * 0.49)
+        if not self.fin and min(dx, dy, dz) < 0.07:
+            b = 0
         use = biseaute(bm, b, seg or 1) if b > 0 else set()
         if bombe:
             gonfle(bm, bombe, (dx, dy, dz), pied)
@@ -280,7 +290,7 @@ class Modele:
         for i in range(len(bas)):
             j = (i + 1) % len(bas)
             bm.faces.new([bas[i], bas[j], haut[j], haut[i]])
-        b = e * 0.2 if b is None else b
+        b = (e * 0.2 if b is None else b) if self.fin or e > 0.07 else 0
         plats = {x for f in list(bm.faces)[:2] for x in f.edges}
         use = biseaute(bm, b, seg or 1, plats) if b > 0 else set()
         return self.ajoute(bm, p, at, rot, use=use)
@@ -314,6 +324,8 @@ class Modele:
     def applique(self, vol, p, a0, a1, z0, z1, e=0.006, n=2.6, nu=8, nv=4):
         """Pièce collée sur la peau d'un Volume, de forme ovale : ouverture de cagoule, écusson, poche."""
         nu, nv = (nu, nv) if self.fin else (max(4, nu // 2), max(2, nv // 2))
+        # Au cran bas, la peau a moins de facettes : on colle un peu plus haut pour ne pas passer dessous.
+        e = e if self.fin else e + 0.006
         bm = bmesh.new()
         dessus, bas = [], {}
         for i in range(nu + 1):
@@ -350,11 +362,16 @@ class Modele:
         for i in range(k):
             for j in range(n):
                 bm.faces.new([dehors[i][j], dehors[i][j + 1], dehors[i + 1][j + 1], dehors[i + 1][j]])
-                bm.faces.new([dedans[i][j], dedans[i + 1][j], dedans[i + 1][j + 1], dedans[i][j + 1]])
+                # La doublure ne se voit que près de l'ouverture.
+                if min(j, n - 1 - j) < 3 or i < k * 0.3:
+                    bm.faces.new([dedans[i][j], dedans[i + 1][j], dedans[i + 1][j + 1], dedans[i][j + 1]])
+        if ouvre(ts[-1]) < 0.01:
+            bm.faces.new(dehors[k][:-1])
         contour = [(0, j) for j in range(n + 1)] + [(i, n) for i in range(1, k + 1)] + [(k, j) for j in range(n - 1, -1, -1)] + [(i, 0) for i in range(k - 1, 0, -1)]
         for (a, b), (c, d) in zip(contour, contour[1:] + contour[:1]):
             bm.faces.new([dehors[c][d], dehors[a][b], dedans[a][b], dedans[c][d]])
-        return self.ajoute(bm, p, lisse=60)
+        orphelins(bm)
+        return self.ajoute(bm, p, lisse=60, ouvert=True)
 
     # --- Assemblage ------------------------------------------------------------------------------------
 
@@ -409,7 +426,7 @@ class Modele:
         q = Piece()
         q.v, q.n, q.c, q.fx, q.tri, q.vi = np.array(pos), np.array(nor), np.array(col), np.array(fx, float), np.array(tris), np.array(vi)
         q.w = [poids[i] for i in vi]
-        q.ombre = None
+        q.creux = self.creux
         self.pieces.append(q)
         bm.free()
         return q
@@ -440,7 +457,7 @@ class Modele:
                 if np.isnan(a).any():
                     ao[t] = np.where(np.isnan(a), 1.0 if np.isnan(a).all() else np.nanmean(a), a)
             sombre = np.array([0.30, 0.24, 0.30])
-            k = (1 - ao[:, None]) * force * (1 - np.clip(q.fx[:, :1] / 1.2, 0, 0.8))
+            k = (1 - ao[:, None]) * force * q.creux * (1 - np.clip(q.fx[:, :1] / 1.2, 0, 0.8))
             q.c = q.c * (1 - k) + q.c * sombre * k
         return self
 
