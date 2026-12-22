@@ -143,6 +143,5 @@ du relecteur rejoués ensuite :
   autre administrateur.
 - Pas de second facteur, ni d'alerte lors d'une connexion depuis un nouvel appareil.
 - Pas de protection contre un déni de service venu d'Internet : rester derrière le VPN ou un proxy TLS.
-- `pnpm audit` au 22 décembre 2026 : aucune vulnérabilité connue dans ce qui est livré (`--prod`). Cinq dans
-  Vitest 3, l'outil de test, dont deux critiques (tinypool) : jamais livré, et exploitables seulement par du code
-  déjà présent dans nos tests. À régler en passant à Vitest 4. À relancer avant d'exposer le serveur.
+- `pnpm audit` au 22 décembre 2026 : aucune vulnérabilité connue, outils de développement compris. À relancer
+  avant d'exposer le serveur.
