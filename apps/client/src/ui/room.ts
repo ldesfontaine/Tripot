@@ -93,6 +93,8 @@ export function roomScreen(shell: Shell): Screen {
       const shown = pending?.action.t === "room.game" ? pending.action.game : room.game;
       if (artFor !== shown) {
         artFor = shown;
+        // Le jeu le plus lourd arrive pendant qu'on attend les autres.
+        if (shown === "theheist") void import("../games/theheist/preload.js").then((m) => m.preload()).catch(() => {});
         art.replaceChildren(poster(shown), h("div", { class: "room-art-text" }, h("strong", {}, GAMES[shown].name), h("span", {}, GAMES[shown].tagline)));
       }
       picker.replaceChildren(

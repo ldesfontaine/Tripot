@@ -68,6 +68,8 @@ const METRO: Record<string, Spot[]> = {
   fond_direction: [[11, 11.5, 4.4, E], [45, 11.5, 4.4, E], [11, 19.8, 4.4, E], [45, 19.8, 4.4, E]],
 };
 
+/** Tous les modules, pour les charger d'avance. */
+export const backdropModels = (): string[] => Object.values(SPOTS).flatMap((s) => Object.keys(s));
 const SPOTS: Record<MapId, Record<string, Spot[]>> = { rue: RUE, casino: CASINO, metro: METRO };
 /** Ce qui couvre le lieu : à cacher avec les plafonds pour les vues d'en haut. */
 const ROOF = new Set(["fond_caisson", "fond_verriere", "fond_voute"]);

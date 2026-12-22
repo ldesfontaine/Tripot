@@ -506,7 +506,7 @@ export class TheHeistScreen implements GameScreen {
 
   /** Repères : vitrines et issues pour un voleur, alarmes pour un vigile. */
   private renderMarks(s: Scene, me: ActorPose, now: number): void {
-    const list: { x: number; y: number; z: number; text: string; cls: string }[] = [];
+    const list: { x: number; y: number; z: number; text: string; cls: string; color?: number }[] = [];
     this.alarms = this.alarms.filter((a) => a.until > now);
     if (s.phase === Phase.Play || (s.phase === Phase.Brief && me.team === Team.Thief)) {
       for (const a of this.alarms) list.push(a);
@@ -518,13 +518,15 @@ export class TheHeistScreen implements GameScreen {
           for (const f of full) if (f.d > 2.4) list.push({ x: f.l.x, y: f.l.y, z: f.l.z + 1.4, text: "vitrine", cls: "loot" });
         }
       }
-      for (const a of s.actors) if (a.slot !== me.slot && a.team === me.team && a.seen && a.st !== St.Caught) list.push({ x: a.x, y: a.y, z: a.z + (a.k >= 0 ? PROPS[a.k]!.h : 1.8) + 0.3, text: this.view?.players[a.slot]?.name ?? "", cls: "mate" });
+      for (const a of s.actors) if (a.slot !== me.slot && a.team === me.team && a.seen && a.st !== St.Caught) list.push({ x: a.x, y: a.y, z: a.z + (a.k >= 0 ? PROPS[a.k]!.h : 1.8) + 0.3, text: this.view?.players[a.slot]?.name ?? "", cls: "mate", color: this.view?.players[a.slot]?.color });
     }
     // La vitrine la plus proche, et deux autres au plus si on les a sous les yeux, sans se recouvrir.
     let loots = 0;
     const taken: { x: number; y: number }[] = [];
     const kept = list.filter((x) => {
       const p = this.stage!.project(x.x, x.y, x.z, 54);
+      // Deux équipiers l'un sur l'autre : le plus proche garde son nom.
+      if (x.cls === "mate" && taken.some((o) => Math.abs(o.x - p.x) < 40 && Math.abs(o.y - p.y) < 16)) return false;
       if (x.cls === "loot") {
         if (loots && (loots > 2 || p.off || taken.some((o) => Math.abs(o.x - p.x) < 96 && Math.abs(o.y - p.y) < 34))) return false;
         loots++;
@@ -541,6 +543,8 @@ export class TheHeistScreen implements GameScreen {
       const text = x.cls === "mate" || x.cls === "noise" ? x.text : `${x.text} ${Math.round(Math.hypot(x.x - me.x, x.y - me.y))} m`;
       const cls = `heist-mark ${x.cls}`;
       if (el.className !== cls) el.className = cls;
+      const tint = x.color === undefined ? "" : `#${x.color.toString(16).padStart(6, "0")}`;
+      if (el.dataset.tint !== tint) (el.dataset.tint = tint), ((el.firstElementChild as HTMLElement).style.background = tint);
       if (el.lastElementChild!.textContent !== text) el.lastElementChild!.textContent = text;
       el.style.transform = `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px)`;
     });

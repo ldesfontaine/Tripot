@@ -119,6 +119,8 @@ async function open(path: string): Promise<File> {
     await new Promise((ok) => setTimeout(ok, wait));
   }
 }
+/** Range un modèle dans le cache du navigateur, sans le lire. */
+export const fetchModel = async (path: string): Promise<void> => void (await (await fetch(url(path), { priority: "low" } as RequestInit)).arrayBuffer());
 /** Le serveur répond que ce modèle n'existe pas : inutile d'insister. */
 class Gone extends Error {}
 

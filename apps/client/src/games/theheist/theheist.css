@@ -70,7 +70,8 @@
 .heist-mark.noise i { width: 16px; height: 16px; left: -8px; top: -8px; border-radius: 50%; background: none; border: 3px solid #fdf7ee; animation: heist-noise 0.9s var(--ease) both; }
 @keyframes heist-noise { from { scale: 0.4; opacity: 1; } to { scale: 2.2; opacity: 0; } }
 .heist-mark.mate { color: #ffd9c4; font-weight: 600; opacity: 0.85; }
-.heist-mark.mate i { display: none; }
+.heist-mark.mate i { width: 7px; height: 7px; left: -3.5px; top: -3.5px; border-radius: 50%; rotate: none; }
+.heist-mark.mate span { translate: -50% 5px; }
 
 .heist-grab { position: absolute; left: 50%; top: 58%; translate: -50% 0; }
 
