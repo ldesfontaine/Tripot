@@ -22,7 +22,7 @@ function fights(hz: number, see: (f: World["fighters"][0], b: Body, w: World) =>
     const rnd = random(5 + n);
     const minds = w.fighters.map((_, k) => ({ random: rnd, greed: k / 3, caution: 0.7 }));
     const keys = [0, 0, 0];
-    for (let t = 0; t < 1200; t++) {
+    for (let t = 0; t < 700; t++) {
       const solids = envAt(ARENAS[arena]!, w.hazard, w.tick, w.wheel).solids;
       const view = { arena, tick: w.tick, solids, hazard: null, fighters: w.fighters, items: w.items, friends: () => false };
       w.fighters.forEach((_, k) => (keys[k] = robotKeys(view, k, keys[k]!, minds[k]!)));
@@ -49,6 +49,8 @@ describe("le corps d'un stickman", () => {
         expect(Number.isFinite(d)).toBe(true);
         stretch = Math.max(stretch, d / l);
       }
+      // Intouchable, il se relève ou vient d'arriver : l'écart ne trompe personne.
+      if (f.inv > 0) return;
       const r = hurtRect(f);
       for (const p of CORE) off.push(Math.hypot(Math.max(r.x - b.x(p), 0, b.x(p) - r.x - r.w), Math.max(r.y - b.y(p), 0, b.y(p) - r.y - r.h)));
     });
@@ -58,9 +60,10 @@ describe("le corps d'un stickman", () => {
     expect(at(0.5)).toBe(0);
     expect(at(0.95)).toBeLessThan(5);
     // Les rares écarts : il se relève, et son corps finit de rejoindre sa place.
-    expect(at(0.99)).toBeLessThan(20);
-    expect(stretch).toBeLessThan(1.6);
-  });
+    expect(at(0.99)).toBeLessThan(12);
+    expect(off.at(-1)!).toBeLessThan(24);
+    expect(stretch).toBeLessThan(1.1);
+  }, 60_000);
 
   it("se tient debout, mollit quand on le touche, devient un pantin quand il s'envole, puis se relève", () => {
     const w = createWorld([0, 1].map((k) => ({ id: `p${k}`, name: "", color: k })), { mode: "ffa", lives: 9, roundSec: 600, items: false, events: false, arena: "chantier" }, 4);

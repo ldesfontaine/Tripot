@@ -53,7 +53,7 @@ export const SHAPES: Record<number, { l: number; t: number; mass: number; bounce
   13: { l: 20, t: 13, mass: 3.2, bounce: 0.06 },
   14: { l: 62, t: 8, mass: 3, bounce: 0.24 },
 };
-export const ITEM_NAMES: Record<number, string> = Object.fromEntries(Object.entries(ITEMS).map(([k, d]) => [k, d.name]));
+export const ITEM_NAMES: Record<number, string> = { ...Object.fromEntries(Object.entries(ITEMS).map(([k, d]) => [k, d.name])), 14: "Poutre" };
 
 /** Projectiles et pièges. */
 export const Proj = { Fleche: 1, Banane: 2, Pelure: 3, Petard: 4, Objet: 5, Ventouse: 6, Chapeau: 7, Enclume: 8 } as const;
@@ -76,14 +76,14 @@ export interface AttackDef {
 }
 
 /** Frappes à mains nues : de côté (gauche ou droite) et vers le haut. */
-export const PUNCH: AttackDef = { startup: 4, active: 4, total: 14, box: { x: 10, y: -64, w: 58, h: 34 }, dmg: 7, base: 370, growth: 9, angle: 31 };
-export const PUNCH_UP: AttackDef = { startup: 4, active: 5, total: 15, box: { x: -28, y: -122, w: 56, h: 52 }, dmg: 8, base: 390, growth: 9.5, angle: 82 };
+export const PUNCH: AttackDef = { startup: 4, active: 4, total: 14, box: { x: 10, y: -64, w: 58, h: 34 }, dmg: 9, base: 300, growth: 11, angle: 33 };
+export const PUNCH_UP: AttackDef = { startup: 4, active: 5, total: 15, box: { x: -28, y: -122, w: 56, h: 52 }, dmg: 9, base: 330, growth: 11, angle: 80 };
 
 /** Armes : chaque objet a sa frappe de côté ; la frappe haute réutilise la boîte au-dessus de la tête. */
 export const WEAPONS: Record<number, AttackDef> = {
-  [Item.Epee]: { startup: 12, active: 6, total: 31, box: { x: 10, y: -84, w: 78, h: 52 }, dmg: 16, base: 540, growth: 12, angle: 33 },
-  [Item.Poele]: { startup: 7, active: 5, total: 21, box: { x: 12, y: -72, w: 58, h: 44 }, dmg: 10, base: 470, growth: 11, angle: 74 },
-  [Item.Gant]: { startup: 9, active: 4, total: 28, box: { x: 20, y: -68, w: 120, h: 34 }, dmg: 8, base: 570, growth: 9, angle: 16 },
-  [Item.Parapluie]: { startup: 5, active: 5, total: 18, box: { x: 12, y: -66, w: 64, h: 32 }, dmg: 6, base: 390, growth: 8.5, angle: 42 },
+  [Item.Epee]: { startup: 12, active: 6, total: 31, box: { x: 10, y: -84, w: 78, h: 52 }, dmg: 17, base: 380, growth: 12.5, angle: 35 },
+  [Item.Poele]: { startup: 7, active: 5, total: 21, box: { x: 12, y: -72, w: 58, h: 44 }, dmg: 12, base: 370, growth: 12, angle: 78 },
+  [Item.Gant]: { startup: 9, active: 4, total: 28, box: { x: 20, y: -68, w: 120, h: 34 }, dmg: 10, base: 520, growth: 10.5, angle: 18 },
+  [Item.Parapluie]: { startup: 5, active: 5, total: 18, box: { x: 12, y: -66, w: 64, h: 32 }, dmg: 8, base: 320, growth: 10.5, angle: 42 },
   [Item.Poulet]: { startup: 4, active: 5, total: 14, box: { x: 10, y: -68, w: 60, h: 36 }, dmg: 2, base: 190, growth: 2, angle: 50 },
 };

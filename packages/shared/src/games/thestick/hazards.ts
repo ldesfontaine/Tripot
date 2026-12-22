@@ -87,6 +87,21 @@ export interface Env {
   /** Béton frais : on y marche et on y saute mal. */
   sticky?: boolean;
   doors?: ArenaDef["doors"];
+  /** Chaînes tendues à ce tick, du haut vers le bas ; `dx` : déplacement du bas depuis le tick d'avant. */
+  ropes?: readonly Rope[];
+}
+
+export interface Rope {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  dx: number;
+}
+
+/** Les deux chaînes d'une poutrelle suspendue : elles se rapprochent vers le haut. */
+export function ropesOf(m: Extract<Mover, { kind: "swing" }>, s: { x: number; y: number; w: number; dx?: number }): Rope[] {
+  return [s.x + 26, s.x + s.w - 26].map((x) => ({ x0: m.x + (x - s.x - s.w / 2) * 0.7, y0: m.y, x1: x, y1: s.y, dx: s.dx ?? 0 }));
 }
 
 /** Où est une plateforme mobile quand le compteur vaut `phase`. */
@@ -189,6 +204,7 @@ function compute(a: ArenaDef, hz: Hazard | null, tick: number, wheel: number): E
   const alive = moving(a) || a.clouds;
   if (!alive && !on) return base;
   let solids: readonly Solid[] = a.solids;
+  const ropes: Rope[] = [];
   // Ordre fixe : décor immobile, plateformes mobiles, nuages. Le client compare les listes d'un tick à l'autre.
   if (alive) {
     const list = [...a.solids];
@@ -203,7 +219,9 @@ function compute(a: ArenaDef, hz: Hazard | null, tick: number, wheel: number): E
         const before = moverAt(m, past);
         const dx = r.x - before.x;
         // Le siège revenu au départ n'emporte personne avec lui.
-        list.push({ ...r, thin: true, dx: Math.abs(dx) > 60 ? 0 : dx, dy: r.y - before.y });
+        const s = { ...r, thin: true, dx: Math.abs(dx) > 60 ? 0 : dx, dy: r.y - before.y };
+        list.push(s);
+        if (m.kind === "swing") ropes.push(...ropesOf(m, s));
       }
     }
     if (a.lustre) {
@@ -212,6 +230,7 @@ function compute(a: ArenaDef, hz: Hazard | null, tick: number, wheel: number): E
     }
     for (const c of a.clouds ?? []) if (cloudAt(c, tick) > 0) list.push({ x: c.x, y: c.y, w: c.w, h: c.h, thin: true });
     solids = list;
+    if (ropes.length) base = { ...base, ropes };
   }
   if (!on) return { ...base, solids };
   switch (hz!.kind) {

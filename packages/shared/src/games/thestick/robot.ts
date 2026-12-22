@@ -41,6 +41,8 @@ export function robotKeys(v: RobotView, slot: number, prev: number, mind: RobotM
   const me = v.fighters[slot];
   if (!me || me.act === Act.Dead) return 0;
   const tap = (b: number) => (prev & b ? 0 : b);
+  // Suspendu : un instant pour viser, puis il remonte.
+  if (me.act === Act.Hang) return (me.x < 800 ? Btn.Right : Btn.Left) | (mind.random() < 0.12 ? tap(Btn.Jump) : 0);
   const toward = (x: number, slack = 8) => (x > me.x + slack ? Btn.Right : x < me.x - slack ? Btn.Left : 0);
   /** Monter : appuyer, tenir tant que ça monte, relâcher pour pouvoir ressauter. */
   const climb = () => (me.vy < -120 && prev & Btn.Jump ? Btn.Jump : tap(Btn.Jump));

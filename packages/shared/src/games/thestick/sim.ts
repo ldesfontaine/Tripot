@@ -38,13 +38,17 @@ const BUFFER = 7;
 const LEDGE = 18;
 /** Durée pendant laquelle on traverse les plateformes fines après Bas (ticks). */
 const DROP = 11;
+/** Force avec laquelle on résiste à une projection (px/s²). */
+const DRIFT = 950;
+/** Intouchable en se relevant (ticks). */
+export const RISING = 16;
 /** Toile de trampoline. */
 const BOUNCE_V = 1285;
 const BOUNCE_HIGH = 1615;
 const RESPAWN_TICKS = 66;
 const RESPAWN_INV = 100;
 /** Objets au sol en même temps, au plus. */
-const MAX_ITEMS = 4;
+const MAX_ITEMS = 3;
 const ITEM_LIFE = 14 * TICK_RATE;
 /** Mèche du pétard, et portée de la ventouse (ticks). */
 export const FUSE = 80;
@@ -58,7 +62,7 @@ export const BOW_MAX = 90;
 export const MAX_REWIND_TICKS = 24;
 const HISTORY = 36;
 
-export const Act = { Free: 0, Attack: 1, Charge: 2, Stun: 3, Dead: 4, Spray: 5 } as const;
+export const Act = { Free: 0, Attack: 1, Charge: 2, Stun: 3, Dead: 4, Spray: 5, Hang: 6 } as const;
 export type ActKind = (typeof Act)[keyof typeof Act];
 
 /** Origine d'un coup ou d'un KO : 0 poing, 1 à 99 objet, 100 et plus événement (100 + son numéro). */
@@ -256,7 +260,7 @@ export function createWorld(players: { id: string; name: string; color: number }
         uses: 0,
         charge: 0,
         cd: 0,
-        inv: 40,
+        inv: 60,
         prevButtons: 0,
         coyote: 0,
         jumpBuf: 0,
@@ -276,7 +280,7 @@ export function createWorld(players: { id: string; name: string; color: number }
     items: [],
     projectiles: [],
     nextId: 1,
-    nextItemTick: 1.5 * TICK_RATE,
+    nextItemTick: 5 * TICK_RATE,
     hazard: null,
     nextHazardTick: 9 * TICK_RATE,
     hazardHits: [],
@@ -307,7 +311,7 @@ export function bodyRect(f: { x: number; y: number }): Rect {
  */
 export function hurtRect(f: { x: number; y: number; act: number; ground: boolean }): Rect {
   if (f.act !== Act.Stun) return bodyRect(f);
-  return f.ground ? { x: f.x - 32, y: f.y - 40, w: 64, h: 40 } : { x: f.x - 28, y: f.y - BODY_H + 6, w: 56, h: 62 };
+  return f.ground ? { x: f.x - 32, y: f.y - 56, w: 64, h: 56 } : { x: f.x - 28, y: f.y - BODY_H + 6, w: 56, h: 62 };
 }
 
 /** Frappe effectivement utilisée par un bonhomme (arme tenue, direction). */
@@ -364,8 +368,13 @@ export function stepFighter(f: Fighter, buttons: number, env: Env): StepOut {
   f.coyote = f.ground ? COYOTE : Math.max(0, f.coyote - 1);
 
   const dir = (buttons & Btn.Right ? 1 : 0) - (buttons & Btn.Left ? 1 : 0);
+  if (f.act === Act.Hang && hang(f, buttons, dir, env, out)) return out;
   act(f, buttons, pressed, dir, out);
-  if (f.act === Act.Stun) f.vx *= f.ground ? 0.94 : 0.985;
+  if (f.act === Act.Stun) {
+    f.vx *= f.ground ? 0.94 : 0.985;
+    // Projeté, on n'est pas tout à fait passager : pousser vers l'arène raccourcit le vol.
+    if (!f.ground && dir && Math.sign(f.vx) !== dir) f.vx += dir * DRIFT * DT;
+  }
   else {
     run(f, dir, env);
     jump(f, buttons, env, out);
@@ -382,7 +391,81 @@ export function stepFighter(f: Fighter, buttons: number, env: Env): StepOut {
   // Le vent porte surtout ceux qui sont en l'air, et un parapluie deux fois plus.
   if (env.wind) f.vx += env.wind * (f.ground ? 0.25 : heavy(f) ? 0.2 : f.item === Item.Parapluie ? 2 : 1) * DT;
   moveAndCollide(f, env, buttons, down, out);
+  if (f.act === Act.Free && !f.ground && f.cd === 0 && !heavy(f)) grip(f, buttons, dir, env);
   return out;
+}
+
+/** Hauteur des mains au-dessus des pieds quand il est suspendu. */
+export const GRASP = 84;
+
+/** Au bord du vide, il s'agrippe : à un rebord s'il va vers lui, à une chaîne si l'on tient Haut. */
+function grip(f: Fighter, buttons: number, dir: number, env: Env): void {
+  if (buttons & Btn.Down) return;
+  const hands = f.y - GRASP;
+  const want = dir || f.face;
+  if (f.vy > -80)
+    for (let k = 0; k < env.solids.length; k++) {
+      const s = env.solids[k]!;
+      if (s.drag || s.bounce || hands < s.y - 12 || hands > s.y + 10 + f.vy * DT) continue;
+      const edge = want > 0 ? s.x - BODY_W / 2 : s.x + s.w + BODY_W / 2;
+      if (Math.abs(f.x - edge) > 15) continue;
+      return hold(f, 0, k, want as 1 | -1);
+    }
+  if (!(buttons & Btn.Up) || f.vy < -420) return;
+  for (let k = 0; k < (env.ropes?.length ?? 0); k++) {
+    const r = env.ropes![k]!;
+    const q = (hands - r.y0) / (r.y1 - r.y0);
+    if (q < 0.1 || q > 0.97 || Math.abs(f.x - (r.x0 + (r.x1 - r.x0) * q)) > 15) continue;
+    return hold(f, 1, k * 1000 + Math.round(q * 900), f.face);
+  }
+}
+
+/** `where` : quel appui, et pour une chaîne à quelle hauteur (rangé dans `charge`, donc prédit comme le reste). */
+function hold(f: Fighter, kind: number, where: number, face: 1 | -1): void {
+  Object.assign(f, { act: Act.Hang, actT: 0, actDir: kind, charge: where, face, vx: 0, vy: 0, jumps: 1, rising: false, jumpBuf: 0, hitBuf: 0 });
+}
+
+/** Suspendu : il suit son appui. Sauter le fait remonter, Bas le lâche ; il finit par fatiguer. */
+function hang(f: Fighter, buttons: number, dir: number, env: Env, out: StepOut): boolean {
+  let x: number;
+  let y: number;
+  let vx = 0;
+  if (f.actDir === 0) {
+    const s = env.solids[f.charge];
+    if (!s) return drop(f, 0);
+    x = f.face > 0 ? s.x - BODY_W / 2 : s.x + s.w + BODY_W / 2;
+    y = s.y;
+    vx = (s.dx ?? 0) / DT;
+  } else {
+    const r = env.ropes?.[Math.floor(f.charge / 1000)];
+    if (!r) return drop(f, 0);
+    const q = (f.charge % 1000) / 900;
+    x = r.x0 + (r.x1 - r.x0) * q;
+    y = r.y0 + (r.y1 - r.y0) * q;
+    vx = (r.dx / DT) * q;
+    if (dir) f.face = dir as 1 | -1;
+  }
+  // La plateforme a filé, ou n'est plus là où il la tenait.
+  if (f.actT > 0 && Math.hypot(x - f.x, y + GRASP - f.y) > 40) return drop(f, 0);
+  f.x = x;
+  f.y = y + GRASP;
+  f.vx = f.vy = 0;
+  f.ground = false;
+  if (f.jumpBuf > 0) {
+    drop(f, vx + (f.actDir === 0 ? f.face * 120 : dir * RUN * 0.8));
+    f.vy = -JUMP_V * (f.actDir === 0 ? 1 : 0.86);
+    f.jumpBuf = 0;
+    f.rising = true;
+    out.jumped = true;
+    return true;
+  }
+  if (buttons & Btn.Down || ++f.actT > (f.actDir ? 200 : 110)) return drop(f, vx);
+  return true;
+}
+
+function drop(f: Fighter, vx: number): boolean {
+  Object.assign(f, { act: Act.Free, actT: 0, charge: 0, vx, cd: 16 });
+  return false;
 }
 
 /** Actions en cours et nouvelles actions. */
@@ -391,6 +474,8 @@ function act(f: Fighter, buttons: number, pressed: number, dir: number, out: Ste
   if (f.act === Act.Stun) {
     if (--f.actT <= 0) {
       f.act = Act.Free;
+      // Il se relève : intouchable le temps que son corps soit vraiment debout.
+      if (f.ground) f.inv = Math.max(f.inv, RISING);
       f.combo = 0;
     }
   } else if (f.act === Act.Attack) {
@@ -619,7 +704,7 @@ interface Blow {
 }
 
 /** Manches d'une vie : on part loin, vite. */
-const POWER = 1.2;
+const POWER = 1;
 
 /** Force d'un coup (px/s), avant les séries : de base, puis proportionnelle aux dégâts accumulés. */
 export const force = (v: { dmg: number; item: number }, b: Pick<Blow, "dmg" | "base" | "growth">): number => (b.base + b.growth * Math.min(999, v.dmg + b.dmg)) * POWER * (v.item === Item.Enclume ? 0.35 : 1);
@@ -667,7 +752,7 @@ function strike(v: Fighter, from: Fighter | null, src: number, b: Blow, dirX: nu
   v.ground = v.rising = false;
   v.coyote = v.drop = 0;
   v.act = Act.Stun;
-  v.actT = Math.round(Math.min(64, 9 + kb / 31) / (1 + spree * 0.8));
+  v.actT = Math.round(Math.min(46, 8 + kb / 38) / (1 + spree * 0.8));
   v.charge = 0;
   // Un peu moins que celui qui frappe : à l'écran, l'autre est déjà figé depuis que le coup l'a touché.
   v.stop = Math.max(3, stopFor(kb) - 2);
@@ -724,6 +809,7 @@ export function stepWorld(w: World, played: Played[], late: readonly number[] = 
   }
 
   // 2. Mousse et dangers de l'arène.
+  shove(w, arena, env, ev);
   sprays(w);
   hazards(w, arena, ev);
 
@@ -733,7 +819,7 @@ export function stepWorld(w: World, played: Played[], late: readonly number[] = 
   // 4. Objets au sol : apparition, chute.
   {
     if (w.settings.items && w.tick >= w.nextItemTick) {
-      w.nextItemTick = w.tick + (3 + rand(w, 3)) * TICK_RATE;
+      w.nextItemTick = w.tick + (4 + rand(w, 3)) * TICK_RATE;
       if (w.items.length < MAX_ITEMS) {
         const sp = arena.itemSpawns[rand(w, arena.itemSpawns.length)]!;
         w.items.push(loosen(1 + rand(w, ITEM_KINDS), sp.x, sp.y - 260, { id: w.nextId++, a: rand(w, 628) / 100, va: rand(w, 9) - 4, vx: rand(w, 121) - 60 }));
@@ -936,6 +1022,22 @@ function sprays(w: World): void {
       v.lastSrc = Item.Extincteur;
     }
   }
+}
+
+/** Une poutrelle suspendue qui balance bouscule qui se trouve sur sa route ; dessus, elle porte. */
+function shove(w: World, arena: ArenaDef, env: Env, ev: BrEvent[]): void {
+  arena.movers?.forEach((m, k) => {
+    const s = env.solids[arena.solids.length + k];
+    const speed = (s?.dx ?? 0) / DT;
+    if (m.kind !== "swing" || !s || Math.abs(speed) < 130) return;
+    // Seul le bout qui avance cogne : sur le côté, pas par-dessous.
+    const tip = { x: speed > 0 ? s.x + s.w - 14 : s.x - 6, y: s.y - 2, w: 20, h: 22 };
+    for (const f of w.fighters) {
+      if (f.act === Act.Dead || f.act === Act.Stun || f.inv > 0 || f.y <= s.y + 4 || !overlap(tip, hurtRect(f))) continue;
+      const kb = strike(f, null, Item.Poutre, { dmg: 5, base: 240 + Math.abs(speed), growth: 4, angle: 28 }, Math.sign(speed));
+      tell(w, ev, f.slot, f, speed > 0 ? s.x + s.w : s.x, s.y + 8, kb);
+    }
+  });
 }
 
 function hazards(w: World, arena: ArenaDef, ev: BrEvent[]): void {

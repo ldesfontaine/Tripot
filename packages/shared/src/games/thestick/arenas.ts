@@ -164,9 +164,9 @@ export const ARENAS: Record<string, ArenaDef> = {
     id: "chantier",
     name: "Le Chantier",
     hint: "Une poutrelle qui balance au-dessus du vide.",
-    solids: [{ x: 460, y: 710, w: 680, h: 58 }, { x: 110, y: 600, w: 200, h: 52 }, { x: 1290, y: 600, w: 200, h: 52 }],
+    solids: [{ x: 460, y: 710, w: 680, h: 58 }, { x: 70, y: 600, w: 270, h: 52 }, { x: 1260, y: 600, w: 270, h: 52 }],
     movers: [{ kind: "swing", x: 800, y: -330, length: 830, swing: 0.3, w: 240, period: 300, offset: 0 }],
-    spawns: [{ x: 560, y: 710 }, { x: 1040, y: 710 }, { x: 200, y: 600 }, { x: 1400, y: 600 }],
+    spawns: [{ x: 545, y: 710 }, { x: 1055, y: 710 }, { x: 715, y: 710 }, { x: 885, y: 710 }],
     itemSpawns: [{ x: 800, y: 460 }, { x: 210, y: 560 }, { x: 1390, y: 560 }, { x: 800, y: 670 }],
   },
   hotel: {

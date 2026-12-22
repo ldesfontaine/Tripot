@@ -1,4 +1,4 @@
-import { Act, BOW_MAX, Btn, Item, RUN, attackDef, type RenderFighter, type Solid } from "@tripot/shared";
+import { Act, BOW_MAX, Btn, Item, GRASP, RUN, attackDef, type RenderFighter, type Solid } from "@tripot/shared";
 
 /*
  * Le corps d'un stickman : onze points, dix os, et des muscles. Rien n'est une animation rejouée. À
@@ -19,13 +19,19 @@ const N = 11;
 const BONES: readonly (readonly [number, number, number])[] = [
   [0, 1, 11.5], [1, 2, 25], [2, 3, 17.5], [3, 4, 17.5], [2, 5, 17.5], [5, 6, 17.5], [1, 7, 14.5], [7, 8, 14.5], [1, 9, 14.5], [9, 10, 14.5],
 ];
+/** Les mêmes os, dans l'ordre du bassin vers les extrémités. */
+const OUTWARD: readonly (readonly [number, number, number])[] = [[2, 1, 25], [1, 0, 11.5], [2, 3, 17.5], [3, 4, 17.5], [2, 5, 17.5], [5, 6, 17.5], [1, 7, 14.5], [7, 8, 14.5], [1, 9, 14.5], [9, 10, 14.5]];
+/** Paires qui se repoussent en deçà d'une distance. */
+const APART: readonly (readonly [number, number, number])[] = [
+  [3, 5, 11], [4, 6, 12], [7, 9, 15], [8, 10, 12], [7, 2, 17], [9, 2, 17], [8, 2, 11], [10, 2, 11], [3, 1, 21], [5, 1, 21], [4, 2, 13], [6, 2, 13], [8, 0, 13], [10, 0, 13],
+];
 /** Masse inverse : la tête et le tronc pèsent, les mains suivent. */
 const LIGHT = [0.7, 0.5, 0.4, 1, 1.1, 1, 1.1, 1.2, 1.5, 1.2, 1.5];
 /** Force des muscles : jambes fermes, bras plus lâches. */
 const GRIP = [0.55, 0.62, 0.7, 0.34, 0.62, 0.34, 0.62, 0.16, 0.26, 0.16, 0.26];
 /** Part du déplacement du corps transmise d'office ; le reste, le point le rattrape : il traîne. */
 const CARRY = [0.95, 0.98, 1, 0.94, 0.95, 0.94, 0.95, 0.86, 0.8, 0.86, 0.8];
-const RADIUS = 3.2;
+const RADIUS = 2.6;
 /** Hauteur du milieu du corps au-dessus des pieds. */
 export const CORE = 39;
 const STEP = 1 / 120;
@@ -206,6 +212,15 @@ export class Body {
     for (let i = 0; i < N; i++) {
       this.pts[i * 2] = this.px[i]! + this.jolt;
       this.pts[i * 2 + 1] = this.py[i]!;
+    }
+    // Un os ne s'allonge pas à l'image, même quand le choc dépasse le calcul : du bassin vers les bouts.
+    for (const [a, b, l] of OUTWARD) {
+      const dx = this.pts[b * 2]! - this.pts[a * 2]!;
+      const dy = this.pts[b * 2 + 1]! - this.pts[a * 2 + 1]!;
+      const n = Math.sqrt(dx * dx + dy * dy) || 1;
+      const k = Math.min(1, (l * 1.06) / n);
+      this.pts[b * 2] = this.pts[a * 2]! + dx * k;
+      this.pts[b * 2 + 1] = this.pts[a * 2 + 1]! + dy * k;
     }
     this.swing(f, dt);
     this.trails(f, f.act === Act.Stun && Math.hypot(f.vx, f.vy) > 420);
@@ -408,6 +423,14 @@ export class Body {
     const wide = f.ground ? (running ? 5 : 10) : 21;
     this.hand(0, nx, ny, d * wide + beat + drift, (f.ground ? 25 : 12) - up * 26 + Math.sin(t * 2.6) * 0.8, loose, d);
     this.hand(1, nx, ny, d * -wide - beat + drift, (f.ground ? 25 : 14) - up * 28, loose, running ? d : -d);
+    if (f.act === Act.Hang) {
+      // Les deux mains sur l'appui, tout le reste pend et balance.
+      const reach = f.actDir ? 0 : d * 13;
+      const top = this.ry - GRASP - ny;
+      this.hand(0, nx, ny, this.rx + reach - nx, top, 2.6, d);
+      this.hand(1, nx, ny, this.rx + reach - d * 7 - nx, top + (f.actDir ? 9 : 0), 2.6, d);
+      return;
+    }
     if (around.outcome > 0 && f.act === Act.Free && f.ground) {
       const pump = Math.sin(t * 11) * 5;
       this.hand(0, nx, ny, d * 13, -24 - pump, 1.2, d);
@@ -528,6 +551,8 @@ export class Body {
     }
     for (let q = 0; q < 5; q++) {
       for (const [a, b, l] of BONES) this.bone(a, b, l, 1);
+      // Rien ne se confond : genoux, coudes et mains gardent un peu d'air entre eux, même recroquevillé.
+      for (const [a, b, l] of APART) this.bone(a, b, l, 0.3, true);
       // La nuque tient la tête loin du bassin ; un pantin la laisse tomber.
       this.bone(0, 2, 36.5, 0.08 + 0.5 * tone, true);
     }
@@ -570,7 +595,7 @@ export class Body {
       if (s.thin && !under) continue;
       if (!under && limp < 0.3) continue;
       for (let i = 0; i < N; i++) {
-        const r = i === Pt.Head ? 8 : RADIUS;
+        const r = i === Pt.Head ? 7.6 : RADIUS;
         const x = px[i]!;
         const y = py[i]!;
         if (x < s.x - r || x > s.x + s.w + r || y < s.y - r || y > s.y + s.h + r) continue;

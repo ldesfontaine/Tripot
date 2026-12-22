@@ -1,6 +1,6 @@
 import "pixi.js/unsafe-eval";
 import { Application, Container } from "pixi.js";
-import { ARENAS, Act, ARENA_H, ARENA_W, BrClient, HARD, HUGE, HAZARD_SRC, Item, Proj, TICK_MS, attackDef, type BrEvent, type Env, type RenderFighter, type RenderState, type ShownItem, type StickView } from "@tripot/shared";
+import { ARENAS, Act, ARENA_H, ARENA_W, BrClient, HARD, HUGE, HAZARD_SRC, Item, RISING, Proj, TICK_MS, attackDef, type BrEvent, type Env, type RenderFighter, type RenderState, type ShownItem, type StickView } from "@tripot/shared";
 import type { ClientState } from "../../net/client.js";
 import { sfx } from "../../sound.js";
 import { reportFrame, stopReporting } from "../../perf.js";
@@ -371,7 +371,7 @@ export class TheStickScreen implements GameScreen {
       if (!f || (f.local && k < rs.fighters.length) || !this.seen(f)) continue;
       const fig = this.figs.get(f.slot)!;
       // Protégé après son apparition : il clignote.
-      if (f.inv <= 0 || this.calm || Math.floor(now / 70) % 3) drawStickman(b, f, fig.body, fig.color, now);
+      if (f.inv <= RISING || this.calm || Math.floor(now / 70) % 3) drawStickman(b, f, fig.body, fig.color, now);
       const fresh = 1 - (now - this.began - 1500) / 600;
       if (f.local && fresh > 0) marker(b, f.x, f.y - 104 + (this.calm ? 0 : Math.sin(now / 160) * 3), fig.color, Math.min(1, fresh));
     }

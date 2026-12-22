@@ -12,7 +12,7 @@ const SETTINGS = { mode: "ffa" as const, lives: 3, roundSec: 180, items: false, 
 
 describe("codec : inputs", () => {
   it("fait l'aller-retour d'un paquet d'inputs redondant", () => {
-    const pkt = { ackSnap: 42, viewTick: 1234, inputs: [1, 2, 3, 4].map((seq) => ({ seq, buttons: Btn.Right | Btn.Attack })) };
+    const pkt = { round: 3, ackSnap: 42, viewTick: 1234, inputs: [1, 2, 3, 4].map((seq) => ({ seq, buttons: Btn.Right | Btn.Attack })) };
     const bytes = encodeInputPacket(pkt);
     expect(bytes.length).toBeLessThanOrEqual(20);
     expect(decodeInputPacket(bytes)).toEqual(pkt);

@@ -3,7 +3,7 @@ import { Btn } from "../../binary.js";
 import { theStickGame } from "./definition.js";
 import { ARENAS, ARENA_IDS } from "./arenas.js";
 import { HAZARDS, Hz, WARN, dangersAt, envAt, hazardPhase, hazardsOf, rollerAt } from "./hazards.js";
-import { Item, PUNCH, Proj } from "./items.js";
+import { Item, PUNCH, Proj, WEAPONS } from "./items.js";
 import { Act, BOW_MAX, HARD, HUGE, MAX_REWIND_TICKS, RUN, TICK_RATE, createWorld, loosen, stepWorld, type BrSettings, type World } from "./sim.js";
 
 const P = (n: number) => Array.from({ length: n }, (_, k) => ({ id: `p${k}`, name: `P${k}`, color: k }));
@@ -110,7 +110,7 @@ describe("TheStick : frappes", () => {
     }
     expect(tFist).toBe(0); // 90 px : hors de portée du poing
     expect(tSword).toBeGreaterThan(11);
-    expect(sword.fighters[1]!.dmg).toBe(16);
+    expect(sword.fighters[1]!.dmg).toBe(WEAPONS[Item.Epee]!.dmg);
   });
 });
 
@@ -201,7 +201,7 @@ describe("TheStick : objets à la con", () => {
 
   it("fait apparaître des objets au sol quand l'option est active", () => {
     const w = world({ items: true });
-    run(w, 4 * TICK_RATE + 2);
+    run(w, 5 * TICK_RATE + 20);
     expect(w.items).toHaveLength(1);
     expect(w.items[0]!.kind).toBeGreaterThanOrEqual(Item.Arc);
   });
@@ -684,5 +684,72 @@ describe("TheStick : la force se lit", () => {
     run(w, 2, [0]);
     run(w, 2, [Btn.Attack]);
     expect(a.act).toBe(Act.Attack);
+  });
+});
+
+describe("TheStick : se rattraper", () => {
+  const fall = (x: number, y: number, over: Partial<World["fighters"][0]> = {}) => {
+    const w = world({ arena: "chantier", lives: 9 });
+    run(w, 60, [0, 0]);
+    const f = w.fighters[0]!;
+    Object.assign(f, { x, y, vx: 0, vy: 120, ground: false, act: Act.Free, inv: 0, cd: 0, jumps: 0, face: 1, ...over });
+    return { w, f };
+  };
+
+  it("poussé vers le rebord, il s'agrippe, remonte en sautant, et ne tient pas toujours", () => {
+    const edge = ARENAS.chantier!.solids[0]!;
+    const { w, f } = fall(edge.x - 24, edge.y + 40);
+    run(w, 14, [Btn.Right, 0]);
+    expect(f.act).toBe(Act.Hang);
+    expect(f.jumps).toBe(1);
+    stepWorld(w, [Btn.Right | Btn.Jump, 0]);
+    run(w, 40, [Btn.Right | Btn.Jump, 0]);
+    expect(f.ground).toBe(true);
+    const tired = fall(edge.x - 24, edge.y + 40);
+    run(tired.w, 14, [Btn.Right, 0]);
+    run(tired.w, 130, [0, 0]);
+    expect(tired.f.act).not.toBe(Act.Hang);
+  });
+
+  it("ne s'agrippe pas quand il s'éloigne, ni quand il tient Bas", () => {
+    const edge = ARENAS.chantier!.solids[0]!;
+    for (const keys of [Btn.Left, Btn.Right | Btn.Down]) {
+      const { w, f } = fall(edge.x - 20, edge.y + 40);
+      run(w, 14, [keys, 0]);
+      expect(f.act).not.toBe(Act.Hang);
+    }
+  });
+
+  it("tient une chaîne en gardant Haut, et suit son balancement", () => {
+    const { w, f } = fall(0, 0);
+    const rope = () => envAt(ARENAS.chantier!, null, w.tick, w.wheel).ropes![0]!;
+    const r = rope();
+    const q = 0.8;
+    Object.assign(f, { x: r.x0 + (r.x1 - r.x0) * q, y: r.y0 + (r.y1 - r.y0) * q + 84, vy: 0, vx: 0 });
+    run(w, 3, [Btn.Up, 0]);
+    expect(f.act).toBe(Act.Hang);
+    const x = f.x;
+    run(w, 60, [0, 0]);
+    expect(f.act).toBe(Act.Hang);
+    expect(Math.abs(f.x - x)).toBeGreaterThan(40);
+  });
+
+  it("la poutrelle qui balance assomme qui se trouve devant, et porte qui est dessus", () => {
+    const { w, f } = fall(0, 0);
+    let hit = 0;
+    for (let k = 0; k < 300 && !hit; k++) {
+      const s = envAt(ARENAS.chantier!, null, w.tick, w.wheel).solids[3]!;
+      const dir = Math.sign(s.dx!) || 1;
+      Object.assign(f, { x: dir > 0 ? s.x + s.w + 6 : s.x - 6, y: s.y + 50, vy: 0, vx: 0, act: Act.Free, inv: 0, cd: 9 });
+      hit = stepWorld(w, [0, 0]).filter((e) => e.e === "hit" && e.v === 0).length;
+    }
+    expect(hit).toBe(1);
+  });
+
+  it("se relever rend intouchable un instant", () => {
+    const { w, f } = fall(700, 710, { act: Act.Stun, actT: 3, ground: true, vy: 0 });
+    run(w, 4, [0, 0]);
+    expect(f.act).toBe(Act.Free);
+    expect(f.inv).toBeGreaterThan(8);
   });
 });

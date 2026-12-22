@@ -5,8 +5,8 @@ import { drawHeld } from "./things.js";
 
 /* Un stickman, c'est un trait : une tête ronde, un trait pour le corps, quatre pour les membres. Rien d'autre. */
 
-export const LINE = 5.6;
-export const HEAD = 8.6;
+export const LINE = 4.5;
+export const HEAD = 8.2;
 const WHITE = 0xffffff;
 
 const SPINE = [Pt.Neck, Pt.Hip, Pt.KneeA, Pt.FootA];

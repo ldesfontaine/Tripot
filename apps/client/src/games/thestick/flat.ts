@@ -1,4 +1,4 @@
-import { ARENA_H, ARENA_W, type ArenaDef, type Env, type Solid } from "@tripot/shared";
+import { ARENA_H, ARENA_W, ropesOf, type ArenaDef, type Env, type Solid } from "@tripot/shared";
 import { mixed, type Brush } from "./brush.js";
 
 /*
@@ -23,7 +23,7 @@ export interface Tone {
 }
 
 export const TONES: Record<string, Tone> = {
-  chantier: { sky: 0x33424f, far: 0x3a4a57, mid: 0x2b3843, near: 0x212c36, haze: 0x44596a, body: 0x0e151f, edge: 0x35d6a4, mark: 0x243142 },
+  chantier: { sky: 0x4b4740, far: 0x545047, mid: 0x3f3b34, near: 0x322f29, haze: 0x6a6457, body: 0x12110f, edge: 0x2f74f2, mark: 0x2b2824 },
   // Tons d'attente des autres lieux, avant leur dessin propre.
   toits: { sky: 0x4a4668, far: 0x534f73, mid: 0x3f3b5a, near: 0x35314d, haze: 0x6b6390, body: 0x14121f, edge: 0x5fd0c5, mark: 0x2b2740 },
   usine: { sky: 0x5b5346, far: 0x655c4e, mid: 0x4e473b, near: 0x423c32, haze: 0x7b6f5c, body: 0x17140f, edge: 0x8fd14f, mark: 0x302a22 },
@@ -123,7 +123,7 @@ export function stage(b: Brush, a: ArenaDef, env: Env, tick = 0): void {
     const m = a.movers?.[k - first];
     if (m?.kind === "swing") {
       // Une poutrelle au bout de deux chaînes : elles se rejoignent plus haut, hors du cadre.
-      for (const x of [s.x + 26, s.x + s.w - 26]) chain(b, m.x + (x - s.x - s.w / 2) * 0.7, m.y, x, s.y, t.body);
+      for (const r of ropesOf(m, s)) chain(b, r.x0, r.y0, r.x1, r.y1, t.body);
     } else if (m?.kind === "lift") for (const x of [s.x + 14, s.x + s.w - 14]) b.rect(x - 2, -900, 4, s.y + 900, t.body);
     slab(b, s, t, k + 1);
   });
