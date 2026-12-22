@@ -107,7 +107,7 @@ pnpm playtest:stick observe MJ --invite "<invitation MJ>" --watch <CODE> --url h
 ```
 
 Styles de bot : `agressif` (fonce, frappe, saute vers la cible), `prudent` (ramasse d'abord un
-objet, garde ses distances, tire à l'arc chargé), `aleatoire` (n'importe quoi, pour stresser le
+objet, évite presque tous les événements), `aleatoire` (n'importe quoi, pour stresser le
 netcode). Modes : `ffa` (2 à 4), `duel` (exactement 2), `teams` (exactement 4).
 
 L'observateur écrit un journal horodaté (coups avec éjection, KO, objets ramassés, flèches,

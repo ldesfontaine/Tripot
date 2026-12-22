@@ -1,5 +1,22 @@
 # Tripot en images
 
+## 0.7.1 : TheStick
+
+Contrôles refaits, trois arènes de plus, deux événements par arène, sept objets de plus. Filmé à horloge
+virtuelle : la vraie simulation, jouée par des robots.
+
+| La Grande Roue s'emballe | La Cave : un tonneau, puis plus de lumière |
+|---|---|
+| ![La Grande Roue](thestick-roue.gif) | ![La Cave](thestick-cave.gif) |
+
+| Le Cirque : l'éléphant est en retard | Les objets : parapluie, échasse, extincteur, enclume, poulet, ventouse, chapeau |
+|---|---|
+| ![Le Cirque](thestick-cirque.gif) | ![Les objets](thestick-objets.gif) |
+
+| Les Toits | L'Usine | Le Volcan |
+|---|---|---|
+| ![Toits](thestick-toits.png) | ![Usine](thestick-usine.png) | ![Volcan](thestick-volcan.png) |
+
 ## 0.7.0 : le plateau d'abord
 
 Le panneau de droite a disparu. Le plateau occupe tout l'écran ; on ne voit en permanence que le tour,
@@ -39,14 +56,6 @@ Film en meilleure qualité : [`monoflop.webm`](monoflop.webm).
 
 ![Un tour de jeu](jour-de-paie.gif)
 
-## TheStick
-
-![Combat](thestick.gif)
-
-| Les Toits | L'Usine | Le Volcan |
-|---|---|---|
-| ![Toits](thestick-toits.png) | ![Usine](thestick-usine.png) | ![Volcan](thestick-volcan.png) |
-
 ## Le lobby, la salle, l'administration
 
 ![Lobby](lobby.png)
@@ -56,11 +65,11 @@ Film en meilleure qualité : [`monoflop.webm`](monoflop.webm).
 ## Essayer, mettre à jour
 
 ```sh
-scripts/try-tag.sh v0.7.0       # copie à part, http://127.0.0.1:8790, le lien d'hôte s'affiche
+scripts/try-tag.sh v0.7.1       # copie à part, http://127.0.0.1:8790, le lien d'hôte s'affiche
 ```
 
 ```sh
-git switch main && git merge --ff-only v0.7.0 && pnpm install && pnpm build && pnpm start
+git switch main && git merge --ff-only v0.7.1 && pnpm install && pnpm build && pnpm start
 ```
 
 Une partie de MonoFlop commencée avant la 0.6.0 ne peut pas reprendre (le plateau a changé) : sa salle
@@ -94,7 +103,7 @@ minutes), puis le robot du test a planté : il jouait dans l'arène un coup pré
 dans la 0.6.2, dont l'essai de 3 h écrit son résultat dans `~/tripot-endurance/v0.6.2/e2e-out/soak-reel.md`.
 
 Budget par image (code seul, 1920 × 1080, qualité haute) : MonoFlop 1,6 ms et 296 appels de dessin,
-Jour de paie 1,0 ms et 198, TheStick 1,3 ms et 12.
+Jour de paie 1,0 ms et 198, TheStick 1,6 ms et 14.
 
 Images prises dans Chromium sur la build de production. Cette machine n'a pas de carte graphique : les
 plateaux sont filmés image par image, à leur vraie cadence, et le ping affiché est gonflé par le rendu
