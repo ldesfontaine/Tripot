@@ -1,6 +1,6 @@
 # Jeu surprise : rapport de la bêta
 
-Ne pas montrer à Lucas avant la sortie. Concept et choix : [`CONCEPT.md`](CONCEPT.md).
+Concept et choix : [`CONCEPT.md`](CONCEPT.md).
 
 **Prêt à essayer : tag local `v0.8.0-beta.1`.** Jouable du début à la fin, seul et jusqu'à six. Rien n'est poussé.
 

@@ -33,6 +33,22 @@ Plateforme privée de jeux multijoueur, sur invitation, **sur PC uniquement**. Q
 | **Le Cirque** | **Les objets** |
 | ![Le Cirque](docs/showcase/thestick-cirque.gif) | ![Les objets](docs/showcase/thestick-objets.gif) |
 
+### Shell Heist (bêta)
+
+Un casse la nuit, seul ou jusqu'à six. L'objet volé sert de cachette : immobile, on passe pour un meuble.
+
+Voler une télé, se cacher dessous, la rapporter à la planque :
+
+![Une télé volée, un passant qui regarde, la télé qui ne bouge plus, puis la livraison](docs/showcase/shell-heist-vol.gif)
+
+Semer un vigile :
+
+![Un vigile court derrière le voleur et glisse sur la flaque](docs/showcase/shell-heist-poursuite.gif)
+
+À trois : l'un pince le vigile, les deux autres portent le distributeur de billets.
+
+![Un équipier pince le vigile, les deux autres rapportent un distributeur de billets](docs/showcase/shell-heist-casse.gif)
+
 Toutes les captures : [`docs/showcase/`](docs/showcase/README.md).
 
 ## Lancer
