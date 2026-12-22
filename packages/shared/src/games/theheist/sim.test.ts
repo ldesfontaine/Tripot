@@ -6,7 +6,7 @@ import { LIT } from "./light.js";
 import { DECOR, MAP_IDS, ROOMS, before, dress, loadMap, roomKinds } from "./maps.js";
 import { PROPS, propIndex } from "./props.js";
 import { Rng } from "./rng.js";
-import { How, Phase, Prize, Train, canSee, createWorld, guardsOf, leave, playInput, record, startRound, stepWorld, titlesOf, type HeistSettings, type World } from "./sim.js";
+import { How, Phase, Prize, Train, canSee, createWorld, guardsOf, hurt, leave, playInput, record, startRound, stepWorld, titlesOf, type HeistSettings, type World } from "./sim.js";
 import { Space, thingGap, type Thing } from "./space.js";
 
 const SET: HeistSettings = { maxPlayers: 6, map: "casino", rounds: 4, roundSec: 180, robots: "aucun" };
@@ -655,5 +655,20 @@ describe("les sorties", () => {
     put(w, 1, other.x, other.y);
     run(w, 2, {});
     expect(w.results[0]).toMatchObject({ won: 0, how: How.Out });
+  });
+});
+
+describe("le retour", () => {
+  it("personne n'attend plus de quinze secondes, quels que soient le lieu, la zone et le nombre de joueurs", () => {
+    for (const map of MAP_IDS)
+      for (const humans of [2, 3, 4, 5, 6]) {
+        const w = world(humans, { map });
+        for (const a of w.actors) a.bot = null;
+        const all = w.actors.filter((a) => !a.patrol);
+        for (const a of all) (a.safe = 0), hurt(w, a, null, 999);
+        expect(all.every((a) => a.body.st === St.Down)).toBe(true);
+        run(w, 15 * 60 + 1, {});
+        expect(all.map((a) => a.body.st === St.Down), `${map}, ${humans} joueurs`).toEqual(all.map(() => false));
+      }
   });
 });

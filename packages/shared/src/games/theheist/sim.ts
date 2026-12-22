@@ -685,7 +685,8 @@ function down(w: World, o: Actor, by: Actor | null): void {
   b.vx = b.vy = 0;
   b.loot = -1;
   release(w, o, false);
-  o.back = (o.team === Team.Thief ? odds(w).thief : odds(w).guard) * TICK_RATE;
+  // Un nombre entier de ticks : le compte à rebours doit tomber sur zéro.
+  o.back = Math.round((o.team === Team.Thief ? odds(w).thief : odds(w).guard) * TICK_RATE);
   o.tally.fell++;
   if (by && by !== o) (by.tally.downs++, (by.points += o.patrol ? 0 : 1));
   emit(w, "down", o.slot, by?.slot ?? -1, b);
@@ -936,7 +937,7 @@ export function stepWorld(w: World): void {
   }
   for (const a of w.actors) {
     if (a.safe > 0) a.safe--;
-    if (a.back > 0 && --a.back === 0) comeBack(w, a);
+    if (a.back > 0 && (a.back = Math.max(0, a.back - 1)) === 0) comeBack(w, a);
     const max = CLASSES[a.body.cls]!.hp;
     if (a.hp > 0 && a.hp < max && w.tick - a.hurt > HEAL_AFTER) a.hp = Math.min(max, a.hp + 0.25);
   }
