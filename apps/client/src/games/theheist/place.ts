@@ -11,7 +11,6 @@ import { model } from "./objects.js";
  * L'éclairage vient de light/ : le lieu ne fait que le lire.
  */
 
-import { TorchMaps } from "./light/torches.js";
 export { Light, bakeSome } from "./light/lighting.js";
 
 
@@ -392,14 +391,12 @@ export function buildPlace(def: MapDef, space: Space, light: Light, furniture: T
   details(def, space, (x, y) => into(x, y, false));
   for (const [key, b] of bags) {
     const m = new THREE.Mesh(b.build(), still);
-    TorchMaps.solid(m);
     (key[0] === "t" ? roofs : group).add(m);
   }
   const spares = new Map<string, THREE.Mesh>();
   for (const [look, b] of waiting) {
     if (!b.pos.length) continue;
     const m = new THREE.Mesh(b.build(), still);
-    TorchMaps.solid(m);
     spares.set(look, m);
     group.add(m);
   }
@@ -419,7 +416,7 @@ export function buildPlace(def: MapDef, space: Space, light: Light, furniture: T
   if (panes.pos.length) group.add(new THREE.Mesh(panes.build(), glass));
 
   let gone = false;
-  void furnish(def, furniture, (o) => (gone ? (o as THREE.InstancedMesh).geometry.dispose() : (TorchMaps.solid(o), void group.add(o))), (look) => {
+  void furnish(def, furniture, (o) => (gone ? (o as THREE.InstancedMesh).geometry.dispose() : void group.add(o)), (look) => {
     const m = spares.get(look);
     if (m) group.remove(m), m.geometry.dispose();
   });
@@ -431,7 +428,6 @@ export function buildPlace(def: MapDef, space: Space, light: Light, furniture: T
     for (const s of train()) s.look === "vitre" ? windows.box(s.x - s.hw, s.y - s.hd, s.x + s.hw, s.y + s.hd, s.z0, s.z1, { color: 0xffffff, pat: 0 }) : dress(body, s, amb);
     const simple = new THREE.Mesh(body.build(), still);
     const panes = new THREE.Mesh(windows.build(), glass);
-    TorchMaps.solid(simple);
     rame.add(simple, panes);
     const cars = rame;
     void model("wagon").then((parts) => {
@@ -439,10 +435,10 @@ export function buildPlace(def: MapDef, space: Space, light: Light, furniture: T
       if (!geo || gone) return geo?.dispose();
       cars.remove(simple);
       const own = stand(geo, furniture, WAGONS);
-      TorchMaps.solid(own);
       cars.add(own);
     });
     rame.visible = false;
+    light.maps.rame = rame;
     group.add(rame);
   }
   group.add(light.air.group, ...signs(def));
@@ -469,6 +465,7 @@ function fixtures(def: MapDef, space: Space, into: (x: number, y: number) => Bag
     if (top - z > 0.12) b.box(x - 0.015, y - 0.015, x + 0.015, y + 0.015, z, top, metal);
   };
   for (const [lamp, l] of def.lamps.entries()) {
+    if (!l.solid) continue; // celles qu'on casse : lamps.ts
     // Celles qu'on peut casser sont des modèles : lamps.ts.
     if (!l.solid) continue;
     const glow: Skin = { color: l.color, pat: Pat.Glow, lamp };

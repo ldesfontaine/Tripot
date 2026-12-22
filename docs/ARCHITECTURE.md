@@ -322,7 +322,7 @@ cette somme à lire. Torches et éclairs suivent les mêmes formules des deux c�
 |---|---|
 | `lighting.ts` | Les lampes additionnées, les trois torches affichées, le cran de qualité ; `Light.frame` à chaque image, avant le rendu. |
 | `shader.ts` | Ce que chaque surface fait de la lumière, et la pénombre. `RELIEF` et `GLOSS` : deux entrées pour enrichir une matière. |
-| `torches.ts` | Une carte d'ombres par torche : décor, objets et personnages. |
+| `torches.ts` | Une carte d'ombres par torche : les volumes des règles en un seul maillage, et ce qui est dans le cône. |
 | `shadows.ts` | L'ombre d'un personnage sous les lampes : sa silhouette projetée au sol et sur le mur. |
 | `air.ts` | Faisceaux, éblouissement, halos, en trois appels de dessin. |
 | `dyn.ts` | Éclairs, fusées, cible qui brille : des lampes de passage. |
@@ -335,9 +335,11 @@ mémoire vidéo ; les cartes d'ombres des torches, 15,7, 8,8 ou 3,9 Mo selon le 
 
 | Écran contre règles, 16 384 points au hasard | Écart moyen | Décisions différentes |
 |---|---:|---:|
-| Casino | 0,002 | 0,20 % |
-| Rue | 0,005 | 0,51 à 0,53 % |
-| Métro | 0,001 à 0,002 | 0,05 à 0,18 % |
+| Casino | 0,001 | 0,04 % |
+| Rue | 0,006 | 0,65 à 0,74 % |
+| Métro | 0,001 | 0,04 à 0,07 % |
+
+Dans la rue, l'excédent vient des barreaux des balustrades : une ombre fine à l'image, que les règles ignorent.
 
 `pnpm exec tsx scripts/theheist/lumiere.ts --ecart` refait cette mesure ; `--cout`, `--options` et `--lisible` les autres.
 
@@ -388,15 +390,15 @@ Budgets par image, mesurés sur la build de production :
 | Jour de paie, moyenne | 1,0 ms (5) | 199 (260) | 113 289 (300 000) | 72 | 33 |
 | Jour de paie, basse | 0,9 ms (5) | 193 (220) | 113 044 (150 000) | 73 | 28 |
 | TheStick | 1,5 ms (4) | 14 (40) | 5 594 (20 000) | 25 | 36 |
-| TheHeist, rue, haute | 2,8 ms (6) | 88 (260) | 213 175 (600 000) | 63 | 11 |
-| TheHeist, rue, moyenne | 1,6 ms (6) | 69 (260) | 165 501 (600 000) | 64 | 11 |
-| TheHeist, rue, basse | 2,6 ms (6) | 62 (200) | 146 336 (260 000) | 66 | 5 |
-| TheHeist, casino, haute | 1,6 ms (6) | 84 (260) | 180 355 (600 000) | 72 | 11 |
-| TheHeist, casino, moyenne | 1,5 ms (6) | 81 (260) | 180 341 (600 000) | 72 | 11 |
-| TheHeist, casino, basse | 1,6 ms (6) | 60 (200) | 141 090 (260 000) | 74 | 5 |
-| TheHeist, métro, haute | 1,7 ms (6) | 80 (260) | 151 853 (600 000) | 59 | 11 |
-| TheHeist, métro, moyenne | 1,6 ms (6) | 72 (260) | 117 687 (600 000) | 60 | 11 |
-| TheHeist, métro, basse | 1,5 ms (6) | 52 (200) | 69 626 (260 000) | 65 | 5 |
+| TheHeist, rue, haute | 2,2 ms (6) | 80 (130) | 170 067 (280 000) | 87 | 17 |
+| TheHeist, rue, moyenne | 2,2 ms (6) | 90 (130) | 186 001 (280 000) | 96 | 17 |
+| TheHeist, rue, basse | 2,0 ms (6) | 78 (100) | 163 950 (200 000) | 107 | 11 |
+| TheHeist, casino, haute | 2,1 ms (6) | 83 (130) | 191 581 (280 000) | 93 | 18 |
+| TheHeist, casino, moyenne | 2,1 ms (6) | 77 (130) | 174 701 (280 000) | 98 | 18 |
+| TheHeist, casino, basse | 1,8 ms (6) | 65 (100) | 155 886 (200 000) | 111 | 12 |
+| TheHeist, métro, haute | 2,4 ms (6) | 78 (130) | 113 929 (280 000) | 88 | 16 |
+| TheHeist, métro, moyenne | 2,4 ms (6) | 76 (130) | 122 287 (280 000) | 89 | 16 |
+| TheHeist, métro, basse | 3,2 ms (6) | 68 (100) | 100 910 (200 000) | 102 | 10 |
 
 En 0.7.1, MonoFlop dessinait 667 000 à 670 000 triangles en 293 à 297 appels à tous les crans.
 

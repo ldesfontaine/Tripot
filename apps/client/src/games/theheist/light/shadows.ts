@@ -2,6 +2,7 @@ import * as THREE from "three";
 import type { LightField, MapDef, Space } from "@tripot/shared/theheist";
 import { dressMaterial, type SkinSource } from "../../common/models/material.js";
 import { LIGHT_PARS } from "./shader.js";
+import { copy, slim } from "./torches.js";
 
 /*
  * L'ombre d'un personnage sous les lampes : sa vraie silhouette, animée, projetée depuis la lampe sur le sol, et sur le mur
@@ -12,6 +13,8 @@ import { LIGHT_PARS } from "./shader.js";
 /** Lampes par personnage, et ombres en tout. */
 const LAMPS = 2;
 const MOST = 40;
+/** Au-delà, une ombre ne se lit plus. */
+const FAR = 18;
 /** Longueur d'une ombre au sol (m). */
 const LONG = 4;
 
@@ -108,23 +111,11 @@ export class Shadows {
       fragmentShader: FRAG,
       transparent: true, depthWrite: true, depthFunc: THREE.LessDepth, side: THREE.DoubleSide,
     }), { skin: figures, paint: false });
-    for (const src of figures.group.children as THREE.InstancedMesh[]) {
-      const geo = new THREE.BufferGeometry();
-      for (const n of ["position", "skinIndex", "skinWeight"]) geo.setAttribute(n, src.geometry.getAttribute(n)!);
-      geo.setIndex(src.geometry.index);
-      const row = new THREE.InstancedBufferAttribute(new Float32Array(MOST), 1);
-      geo.setAttribute("row", row);
-      const own = Object.fromEntries((["aLamp", "aPlane", "aMask", "aFoot", "aSpan"] as const).map((n) => {
-        const a = new THREE.InstancedBufferAttribute(new Float32Array(MOST * 4), 4);
-        geo.setAttribute(n, a);
-        return [n, a];
-      })) as Copy["own"];
-      const mesh = new THREE.InstancedMesh(geo, this.mat, MOST);
-      mesh.frustumCulled = false;
+    for (const [src, light] of slim(figures)) {
+      const { mesh, row, own } = copy(light, this.mat, MOST, ["aLamp", "aPlane", "aMask", "aFoot", "aSpan"]);
       mesh.renderOrder = 2;
-      mesh.count = 0;
       this.group.add(mesh);
-      this.copies.push({ src, mesh, row, own });
+      this.copies.push({ src, mesh, row, own: own as Copy["own"] });
     }
   }
 
@@ -140,6 +131,7 @@ export class Shadows {
       for (let i = 0; i < c.src.count; i++) {
         const o = i * 16;
         const [x, y, z] = [from[o + 12]!, -from[o + 14]!, from[o + 13]!];
+        if (Math.hypot(x - camera.position.x, -y - camera.position.z) > FAR) continue;
         n = this.cast(c, n, x, y, z, rows[i]!, from, o, level);
       }
       c.mesh.count = n;
@@ -164,13 +156,14 @@ export class Shadows {
       const i = k ? b : a;
       if (i < 0) break;
       const l = this.def.lamps[i]!;
-      if (l.z < z + 1.9) continue;
+      // La seconde lampe ne compte que si elle tient tête à la première.
+      if (l.z < z + 1.9 || (k && eb < ea * 0.5)) continue;
       const far = Math.hypot(x - l.x, y - l.y);
       const [ux, uy] = far > 0.05 ? [(x - l.x) / far, (y - l.y) / far] : [0, 0];
       const vis = (row % 1) * 1.0101 * level[i]!;
       if (n < MOST) this.put(c, n++, from, o, row, i, 0, 1, 0, floor, x, floor, -y, this.reach(x, y, floor, ux, uy), vis);
       // Le mur derrière lui, à hauteur de buste.
-      if (far > 0.8 && n < MOST) {
+      if (!k && far > 0.8 && n < MOST) {
         const dz = z + 1.2 - l.z;
         const len = Math.hypot(far, dz);
         const s = (LONG + len) / len;

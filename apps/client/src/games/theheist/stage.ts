@@ -355,7 +355,9 @@ export class Stage {
     const me = s.actors[watch] ?? s.actors[0]!;
     this.weather(s, sec, serverTick);
     this.moveCamera(s, me, look, sec);
-    const near = (x: number, y: number, z: number): boolean => this.frustum.intersectsSphere((this.sphere.center.set(x, z + 0.8, -y), (this.sphere.radius = 1.8), this.sphere)) || place.light.touches(x, y, z + 0.8);
+    const near = (x: number, y: number, z: number): boolean => this.frustum.intersectsSphere((this.sphere.center.set(x, z + 0.8, -y), (this.sphere.radius = 1.8), this.sphere));
+    /** Un personnage hors champ peut encore jeter son ombre devant une torche. */
+    const nearby = (x: number, y: number, z: number): boolean => near(x, y, z) || place.light.touches(x, y, z + 0.8);
 
     objects.begin();
     const { spots } = this;
@@ -363,7 +365,7 @@ export class Stage {
     // Vibration du jackpot : tout tremble pareil, vrai ou faux.
     const buzz = s.map.event === "jackpot" && s.eventOn ? (CALM.matches ? 0.006 : 0.018) : 0;
     const put = (key: string, k: number, x: number, y: number, z: number, dir: number): void => {
-      if (!near(x, y, z)) return;
+      const shown = near(x, y, z);
       const born = this.pops.get(key);
       let sy = 1;
       let sx = 1;
@@ -373,7 +375,9 @@ export class Stage {
         else (sy = 1 + Math.sin(t * Math.PI * 2.5) * 0.2 * (1 - t)), (sx = 2 - sy);
       }
       const j = buzz ? Math.sin(now * 0.09 + x * 7 + y * 3) * buzz : 0;
-      objects.add(k, pose(m, x + j, y, z, dir, sx, sy));
+      place.light.cast(k, pose(m, x + j, y, z, dir, sx, sy));
+      if (!shown) return;
+      objects.add(k, m);
       spots.add(x, z, -y, PROPS[k]!.hw * 3, PROPS[k]!.hd * 3, dir + Math.PI / 2);
     };
     for (const t of s.things) put(`t${t.slot}`, t.k, t.x, t.y, t.z, t.dir);
@@ -384,7 +388,7 @@ export class Stage {
 
     const colors = this.colors();
     for (const a of s.actors) this.people?.tint(a.slot, colors[a.slot] ?? 0xffffff);
-    this.people?.draw(s.actors, sec, over, this.dist < 0.6 && !this.above ? me.slot : -1, look, near);
+    this.people?.draw(s.actors, sec, over, this.dist < 0.6 && !this.above ? me.slot : -1, look, nearby);
     const kept = s.prize.st === Prize.Home;
     for (const l of this.loots) (l.full.visible = kept), (l.empty.visible = !kept);
     this.gear?.frame(s, this.dist < 0.6 && !this.above ? me.slot : -1, CALM.matches ? 0 : this.time);
@@ -408,7 +412,7 @@ export class Stage {
       if (a?.seen && this.people?.tip(a, "bout_lampe", v)) place.light.lens(t.slot, v);
     }
     if (!this.lit) (this.lit = true), place.light.settle(s.light);
-    place.light.frame(this.renderer, this.scene, this.camera, s.light, { x: me.x, y: me.y, z: me.z, night: CLASSES[me.cls]?.night ?? 0 }, sec);
+    place.light.frame(this.renderer, this.camera, s.light, { x: me.x, y: me.y, z: me.z, night: CLASSES[me.cls]?.night ?? 0 }, sec);
     this.render();
     // Les lieux des manches suivantes, un peu à chaque image : changer de map ne fige rien.
     if (!FAST && s.phase < Phase.Over) MAP_IDS.every((id) => bakeSome(id, 1.5, s.map.small));
