@@ -58,7 +58,7 @@ export async function posterTheStick(host: HTMLElement): Promise<void> {
   });
   for (const { fighter, p, color } of puppets) drawTrails(b, fighter, p, color);
   for (const { fighter, p, color } of puppets) drawStickman(b, fighter, p, color, 400, 0, fighter.ground ? 0 : 84);
-  drawObject(b, Item.Banane, 0, 668, 650, 0, 0);
+  drawObject(b, { kind: Item.Banane, sub: 0, by: 0, x: 0, y: 0, vx: 0, vy: 0, age: 99, rest: 0 }, 668, 650, 0);
   const fx = new Effects();
   fx.hit(838, 560, 1, 620, 0xe8b04a);
   fx.draw(b, 50);

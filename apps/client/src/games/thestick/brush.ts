@@ -41,6 +41,9 @@ export class Brush {
   private md = 1;
   private mx = 0;
   private my = 0;
+  /** Décalage appliqué à tous les repères : un objet qui rejoint la main. */
+  private ox = 0;
+  private oy = 0;
   /** Tracé en cours, dans le repère du monde. */
   private readonly path = new Float32Array(POINTS * 2);
   private n = 0;
@@ -64,14 +67,23 @@ export class Brush {
     this.mb = s * sx;
     this.mc = -s * sy;
     this.md = c * sy;
-    this.mx = x;
-    this.my = y;
+    this.mx = x + this.ox;
+    this.my = y + this.oy;
     return this;
+  }
+
+  /** Déplace tout ce qui suit, jusqu'à `shift(0, 0)`. */
+  shift(x: number, y: number): this {
+    this.ox = x;
+    this.oy = y;
+    return this.home();
   }
 
   home(): this {
     this.ma = this.md = 1;
-    this.mb = this.mc = this.mx = this.my = 0;
+    this.mb = this.mc = 0;
+    this.mx = this.ox;
+    this.my = this.oy;
     return this;
   }
 

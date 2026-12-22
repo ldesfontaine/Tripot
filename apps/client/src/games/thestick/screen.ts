@@ -1,6 +1,6 @@
 import "pixi.js/unsafe-eval";
 import { Application, Container, Sprite, Text, type Texture } from "pixi.js";
-import { Act, ARENA_H, ARENA_W, BOW_MAX, BrClient, HAZARDS, ITEMS, ITEM_NAMES, Item, TICK_MS, WARN, attackRect, bodyRect, hazardPhase, overlap, type BrEvent, type Env, type RenderFighter, type RenderState, type StickView } from "@tripot/shared";
+import { Act, ARENA_H, ARENA_W, BOW_MAX, BrClient, HAZARDS, ITEMS, ITEM_NAMES, Item, TICK_MS, WARN, attackRect, bodyRect, hazardPhase, overlap, type BrEvent, type Env, type RenderFighter, type RenderState, type ShownItem, type StickView } from "@tripot/shared";
 import type { ClientState } from "../../net/client.js";
 import { palette } from "../../theme.js";
 import { sfx } from "../../sound.js";
@@ -11,12 +11,13 @@ import { FAST, SHAKES, calmMotion, qualityPref, shakePref } from "../common/pref
 import { Pace, firstLevel, pixelRatio } from "../common/three/pace.js";
 import type { GameScreen, GameScreenDeps } from "../registry.js";
 import { ArenaArt } from "./arena-art.js";
+import type { Brush } from "./brush.js";
 import { BrushMesh } from "./brush-mesh.js";
 import { Controls } from "./controls.js";
 import { drawObject, drawStickman, drawTrails } from "./figures.js";
 import { Effects, Shake } from "./fx.js";
 import { darkness, drawHazard, drawHazardFront } from "./hazard-art.js";
-import { Puppet, type Around } from "./puppet.js";
+import { Pt, Puppet, type Around } from "./puppet.js";
 import { FRAME } from "./sheet.js";
 
 /*
@@ -67,6 +68,8 @@ interface Figure {
   color: number;
   /** Distance au sol, pour l'ombre. */
   around: Around;
+  /** Ce qu'il tenait à l'image d'avant. */
+  item: number;
 }
 
 /** Une fiche de joueur : créée une fois, mise à jour seulement quand quelque chose change. */
@@ -185,7 +188,7 @@ export class TheStickScreen implements GameScreen {
     while (this.acc >= TICK_MS) {
       this.acc -= TICK_MS;
       if (this.meSlot < 0) continue;
-      const bytes = this.net.tickInput(this.controls.read(), now);
+      const bytes = this.net.tickInput(this.controls.read(), now, now - this.acc);
       if (tap) tap(bytes);
       else this.deps.client.sendBinary(bytes);
     }
@@ -365,7 +368,7 @@ export class TheStickScreen implements GameScreen {
     this.frameFighters(rs, dt);
     // Décor mobile et événement, au tick où je joue.
     const tick = this.net!.stageTick(now);
-    const env = this.net!.env(Math.round(tick));
+    const env = this.net!.scene(tick);
     const arena = this.view!.arena;
     const rich = this.quality < LOWEST;
     art.parallax(this.cam.x, this.cam.y, tick);
@@ -374,12 +377,18 @@ export class TheStickScreen implements GameScreen {
     const b = paint.begin();
     art.draw(b, env, rs.hazard, tick, rich);
     drawHazard(b, arena, rs.hazard, tick, env);
-    for (const it of rs.items) drawObject(b, it.kind, it.sub, it.x, it.y, it.a / 40, now);
+    for (const it of rs.items) this.object(b, it, now);
     const dark = darkness(rs.hazard, tick);
     art.back.tint = art.front.tint = dark ? (dark < 1 ? 0x6b5a70 : 0x120b16) : 0xffffff;
     if (dark) b.home().rect(FRAME.x, FRAME.y, FRAME.w, FRAME.h, 0x120b16, dark * 0.9);
 
     for (const f of rs.fighters) this.pose(f, env, dt);
+    this.lain = 0;
+    for (const it of rs.items)
+      if (it.kind < 100 && this.lain < 8) {
+        this.lying[this.lain * 2] = it.x;
+        this.lying[this.lain++ * 2 + 1] = it.y;
+      }
     for (const f of rs.fighters) {
       const fig = this.figs.get(f.slot)!;
       if (fig.label.visible && dark < 1) drawTrails(b, f, fig.puppet, fig.color);
@@ -400,6 +409,33 @@ export class TheStickScreen implements GameScreen {
     this.moveWords(dt);
   }
 
+  /** Objets au sol à l'image d'avant : x, y… pour savoir d'où vient ce qu'on ramasse. */
+  private readonly lying = new Float32Array(16);
+  private lain = 0;
+
+  private object(b: Brush, it: ShownItem, now: number): void {
+    let { x, y } = it;
+    const p = it.kind >= 100 && it.age < 5 ? this.figs.get(it.by - 1)?.puppet : undefined;
+    if (p) {
+      // Il part de la main, pas d'un point à côté.
+      const k = (1 - it.age / 5) ** 2;
+      x += (p.x(Pt.HandA) - x) * k;
+      y += (p.y(Pt.HandA) - y) * k;
+    }
+    drawObject(b, it, x, y, now);
+  }
+
+  /** Il vient de prendre quelque chose : l'objet monte du sol à sa main. */
+  private lift(f: RenderFighter, puppet: Puppet): void {
+    let best = 90;
+    for (let k = 0; k < this.lain; k++) {
+      const d = Math.abs(this.lying[k * 2]! - f.x) + Math.abs(this.lying[k * 2 + 1]! - f.y) * 0.5;
+      if (d >= best) continue;
+      best = d;
+      puppet.pick(this.lying[k * 2]!, this.lying[k * 2 + 1]! - 24);
+    }
+  }
+
   /** Met à jour un squelette et ce qu'il soulève : poussière, bruit de pas, traînées. */
   private pose(f: RenderFighter, env: Env, dt: number): void {
     const fig = this.figs.get(f.slot) ?? this.figure(f.slot);
@@ -417,6 +453,8 @@ export class TheStickScreen implements GameScreen {
     around.edge = !f.ground || left === right ? 0 : left ? 1 : -1;
     const ended = this.view?.ended;
     around.outcome = !ended ? 0 : this.view!.players[f.slot]?.team === ended.team ? 1 : -1;
+    if (f.item && !fig.item) this.lift(f, puppet);
+    fig.item = f.item;
     puppet.update(f, dt, around, this.calm);
     if (!visible) return;
     fig.label.position.set(f.x, f.y - 108);
@@ -459,7 +497,7 @@ export class TheStickScreen implements GameScreen {
     const label = new Text({ text: p?.name ?? "?", style: { fontFamily: "Bricolage Grotesque Variable, sans-serif", fontSize: 20, fontWeight: "700", fill: 0xfff6e6, stroke: { color: 0x22142a, width: 6, join: "round" } } });
     label.anchor.set(0.5, 1);
     this.labels.addChildAt(label, 0);
-    const fig: Figure = { puppet: new Puppet(), label, color: p?.color ?? palette.text, around: { edge: 0, gap: 0, outcome: 0 } };
+    const fig: Figure = { puppet: new Puppet(), label, color: p?.color ?? palette.text, around: { edge: 0, gap: 0, outcome: 0 }, item: 0 };
     this.figs.set(slot, fig);
     return fig;
   }

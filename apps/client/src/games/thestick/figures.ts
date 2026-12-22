@@ -1,4 +1,4 @@
-import { Act, BOW_MAX, Item, Proj, attackDef, type RenderFighter } from "@tripot/shared";
+import { Act, BOW_MAX, Item, Proj, attackDef, type RenderFighter, type ShownItem } from "@tripot/shared";
 import { INK, mixed, type Brush } from "./brush.js";
 import { Pt, TRAIL, type Puppet } from "./puppet.js";
 
@@ -49,7 +49,13 @@ export function drawStickman(b: Brush, f: RenderFighter, p: Puppet, color: numbe
   trace(b, p, LEG_B, 6.5, far);
   trace(b, p, ARM_B, 6, far);
   b.disc(p.x(Pt.HandB), p.y(Pt.HandB), 7.6, INK).disc(p.x(Pt.HandB), p.y(Pt.HandB), 4.6, far);
-  if (f.item) held(b, f, p, now, true);
+  // Ce qu'il vient de ramasser monte du sol jusqu'à sa main.
+  const lift = f.item ? p.lift : 0;
+  if (f.item) {
+    if (lift) b.shift(p.liftX * lift, p.liftY * lift);
+    held(b, f, p, now, true);
+    b.shift(0, 0);
+  }
   trace(b, p, TORSO, 14.5, INK);
   trace(b, p, LEG_A, 13, INK);
   b.disc(hx, hy, 17, INK);
@@ -59,7 +65,11 @@ export function drawStickman(b: Brush, f: RenderFighter, p: Puppet, color: numbe
   face(b, f, p, now, hx, hy, dir, c, s);
   trace(b, p, ARM_A, 12.5, INK);
   trace(b, p, ARM_A, 6, near);
-  if (f.item) held(b, f, p, now, false);
+  if (f.item) {
+    if (lift) b.shift(p.liftX * lift, p.liftY * lift);
+    held(b, f, p, now, false);
+    b.shift(0, 0);
+  }
   // Le poing passe par-dessus ce qu'il tient.
   b.disc(p.x(Pt.HandA), p.y(Pt.HandA), 7.8, INK).disc(p.x(Pt.HandA), p.y(Pt.HandA), 4.8, near);
 }
@@ -203,14 +213,19 @@ function held(b: Brush, f: RenderFighter, p: Puppet, now: number, behind: boolea
 }
 
 /** Objet au sol ou lancé. */
-export function drawObject(b: Brush, kind: number, sub: number, x: number, y: number, a: number, now: number): void {
+export function drawObject(b: Brush, o: Omit<ShownItem, "id">, x: number, y: number, now: number): void {
+  const { kind, sub, age } = o;
   b.home();
   if (kind < 100) {
-    const bob = Math.sin(now / 250 + x) * 4;
-    b.oval(x, y, 19 - bob * 0.7, 4, 0x000000, 0.28);
-    icon(b, kind, x, y - 24 + bob, 0, now);
+    // En tombant il tangue ; posé, il se met à flotter doucement, sans à-coup de l'un à l'autre.
+    const calm = Math.min(1, o.rest / 40);
+    const bob = Math.sin(o.rest / 15) * 4 * calm;
+    if (age < 26) b.halo(x, y - 24, 46, PAPER, 0.75 * (1 - age / 26));
+    if (calm) b.oval(x, y, 19 - bob * 0.7, 4, 0x000000, 0.28 * calm);
+    icon(b, kind, x, y - 24 + bob, Math.sin(age / 7) * 0.34 * (1 - calm) * Math.min(1, age / 10), now);
     return;
   }
+  const a = Math.atan2(o.vy, o.vx);
   const p = kind - 100;
   if (p === Proj.Fleche) {
     b.at(x, y, a);
@@ -219,7 +234,12 @@ export function drawObject(b: Brush, kind: number, sub: number, x: number, y: nu
     b.points(ARROW).fill(0xd96542).stroke(2.5, INK).points(FEATHER).fill(0xf2e6d8).home();
   } else if (p === Proj.Pelure) peel(b, x, y);
   else if (p === Proj.Ventouse) plunger(b, x, y, a);
-  else icon(b, sub, x, y, p === Proj.Enclume ? 0 : now / 80, now);
+  else {
+    // Il tourne dans le sens du lancer, et laisse un trait derrière lui.
+    const speed = Math.hypot(o.vx, o.vy);
+    if (speed > 200) b.at(x, y, a).beam(-Math.min(96, speed * 0.1), 0, -6, 0, 13, PAPER, 0.3).home();
+    icon(b, sub, x, y, p === Proj.Enclume ? 0 : age * 0.24 * (o.vx < 0 ? -1 : 1), now);
+  }
 }
 
 function icon(b: Brush, item: number, x: number, y: number, spin: number, now: number): void {

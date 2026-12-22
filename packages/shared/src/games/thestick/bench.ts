@@ -81,7 +81,8 @@ export function measure(link: Link | readonly [Link, Link], arena: string, secon
         const still = other.act === Act.Stun || other.act === Act.Dead || other.inv > 0;
         // Franchir une porte de l'hôtel n'est pas un défaut du réseau.
         const hop = seen[i] ? Math.abs(other.x - seen[i]!.x) : 0;
-        if (!still && hop > 22 && hop < 900) jumps++;
+        // Un parapluie dans la tempête dépasse pour de bon trois fois la course : on compare à sa vitesse.
+        if (!still && hop > 22 && hop > Math.abs(other.vx) / 40 && hop < 900) jumps++;
         seen[i] = still ? null : { x: other.x, y: other.y };
         shown[i] = { x: mine.x, stun: calm ? 0 : 20 };
         if (calm && before) shown[i]!.stun = Math.max(0, before.stun - 1);

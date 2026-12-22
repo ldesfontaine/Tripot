@@ -44,6 +44,9 @@ const BOUNCE_HIGH = 1480;
 const RESPAWN_TICKS = 90;
 const RESPAWN_INV = 120;
 const ITEM_LIFE = 14 * TICK_RATE;
+/** Mèche du pétard, et portée de la ventouse (ticks). */
+export const FUSE = 80;
+export const PLUNGE = 24;
 /** Arc : charge maximale (1,5 s). */
 export const BOW_MAX = 90;
 /**
@@ -662,14 +665,7 @@ export function stepWorld(w: World, played: Played[], late: readonly number[] = 
       }
     }
     for (const it of [...w.items]) {
-      carry(it, 10, env);
-      it.vy = Math.min(700, it.vy + 1000 * DT);
-      const ny = it.y + it.vy * DT;
-      const floor = env.solids.find((s) => it.x >= s.x && it.x <= s.x + s.w && it.y <= s.y + 1.5 && ny >= s.y);
-      if (floor) {
-        it.y = floor.y;
-        it.vy = 0;
-      } else it.y = ny;
+      fallItem(it, env);
       if (--it.life <= 0 || it.y > BLAST.bottom) w.items = w.items.filter((x) => x !== it);
     }
   }
@@ -712,12 +708,9 @@ function control(w: World, f: Fighter, buttons: number, env: Env, ev: BrEvent[])
   if (out.jumped) ev.push({ e: "jump", p: f.slot });
   if (out.bounced) ev.push({ e: "bounce", p: f.slot });
   if (out.fired >= 0) {
-    // Flèche : sans charge elle pique du nez tout de suite ; chargée longtemps, elle file.
-    const p = out.fired;
-    const speed = 220 + 1450 * p * p;
-    const ang = f.actDir === 1 ? (-75 * Math.PI) / 180 : (-6 * Math.PI) / 180;
-    w.projectiles.push({ id: w.nextId++, kind: Proj.Fleche, item: Item.Arc, owner: f.slot, x: f.x + f.face * 20, y: f.y - 58, vx: Math.cos(ang) * speed * (f.actDir === 1 ? 0.25 * f.face : f.face), vy: Math.sin(ang) * speed, life: 180, power: p });
-    ev.push({ e: "fire", p: f.slot, power: Math.round(p * 100) });
+    const p = loose(f, out.fired);
+    w.projectiles.push({ ...p, id: w.nextId++ });
+    ev.push({ e: "fire", p: f.slot, power: Math.round(p.power * 100) });
   }
   if (out.used) use(w, f, ev);
 }
@@ -824,42 +817,97 @@ function hazards(w: World, arena: ArenaDef, ev: BrEvent[]): void {
   }
 }
 
-/** Ramasser l'objet sous ses pieds, ou lancer celui qu'on tient. */
-function use(w: World, f: Fighter, ev: BrEvent[]): void {
-  if (f.item === Item.None) {
-    const it = w.items.find((i) => overlap(bodyRect(f), { x: i.x - 22, y: i.y - 40, w: 44, h: 44 }));
-    if (!it) return;
-    f.item = it.kind;
-    f.uses = ITEMS[it.kind]?.uses ?? 1;
-    w.items = w.items.filter((x) => x !== it);
-    ev.push({ e: "pick", p: f.slot, kind: it.kind });
-    return;
-  }
-  // Utiliser jette n'importe quel objet ; ceux qui se lancent ont chacun leur trajectoire.
+/** Cet objet est-il à portée de main ? */
+export const reaches = (f: { x: number; y: number }, i: { x: number; y: number }): boolean => overlap(bodyRect(f), { x: i.x - 24, y: i.y - 44, w: 48, h: 48 });
+
+/** Il prend l'objet en main. */
+export function grab(f: Fighter, kind: number): void {
+  f.item = kind;
+  f.uses = ITEMS[kind]?.uses ?? 1;
+}
+
+/** Il lance ce qu'il tient. Joué aussi par le client, qui voit son lancer partir à l'image suivante. */
+export function toss(f: Fighter): Projectile {
   const kind = THROWN[f.item] ?? Proj.Objet;
   const up = f.prevButtons & Btn.Up;
   const flat = kind === Proj.Ventouse;
   const p: Projectile = {
-    id: w.nextId++,
+    id: 0,
     kind,
     item: f.item,
     owner: f.slot,
     x: f.x + f.face * 18,
     y: f.y - 60,
-    vx: f.face * (flat ? (up ? 500 : 1250) : up ? 180 : 620) + f.vx * (flat ? 0 : 0.5),
-    vy: flat ? (up ? -1100 : -40) : up ? -900 : -320,
-    life: kind === Proj.Petard ? 80 : flat ? 26 : 240,
+    vx: f.face * (flat ? (up ? 500 : 1400) : up ? 200 : 780) + f.vx * (flat ? 0 : 0.5),
+    vy: flat ? (up ? -1100 : -40) : up ? -980 : -300,
+    life: kind === Proj.Petard ? FUSE : flat ? PLUNGE : 240,
     power: 0,
   };
   // L'enclume ne se lance pas, elle se lâche.
   if (kind === Proj.Enclume) Object.assign(p, { x: f.x + f.face * 26, y: f.y - 30, vx: f.vx * 0.3, vy: 120 });
-  w.projectiles.push(p);
   if (flat && f.uses > 1) f.uses--;
   else {
     f.item = Item.None;
     f.uses = 0;
   }
-  f.cd = flat ? 24 : 10;
+  f.cd = flat ? 18 : 8;
+  return p;
+}
+
+/** Flèche : sans charge elle pique du nez tout de suite ; chargée longtemps, elle file. */
+export function loose(f: Fighter, charge: number): Projectile {
+  const p = Math.round(charge * 100) / 100;
+  const speed = 220 + 1450 * p * p;
+  const ang = f.actDir === 1 ? (-75 * Math.PI) / 180 : (-6 * Math.PI) / 180;
+  return { id: 0, kind: Proj.Fleche, item: Item.Arc, owner: f.slot, x: f.x + f.face * 20, y: f.y - 58, vx: Math.cos(ang) * speed * (f.actDir === 1 ? 0.25 * f.face : f.face), vy: Math.sin(ang) * speed, life: 180, power: p };
+}
+
+/** Un pas d'un objet au sol : il tombe, rebondit un peu, puis suit ce qui le porte. */
+export function fallItem(it: { x: number; y: number; vy: number }, env: Env): void {
+  carry(it, 10, env);
+  it.vy = Math.min(900, it.vy + 1500 * DT);
+  const ny = it.y + it.vy * DT;
+  const floor = env.solids.find((s) => it.x >= s.x && it.x <= s.x + s.w && it.y <= s.y + 1.5 && ny >= s.y);
+  if (!floor) it.y = ny;
+  else {
+    it.y = floor.y;
+    it.vy = it.vy > 260 ? -it.vy * 0.34 : 0;
+  }
+}
+
+/** Un pas de vol. Renvoie la surface touchée, s'il y en a une. */
+export function fly(p: Pick<Projectile, "kind" | "x" | "y" | "vx" | "vy" | "power">, env: Env): Solid | null {
+  const grav = (p.kind === Proj.Fleche ? 1700 - 1100 * p.power : p.kind === Proj.Ventouse ? 0 : p.kind === Proj.Enclume ? 3000 : 1600) * env.gravity;
+  p.vy = Math.min(1600, p.vy + grav * DT);
+  p.x += p.vx * DT;
+  if (env.doors) cross(p, env.doors);
+  p.y += p.vy * DT;
+  for (const s of env.solids) if (!s.thin && p.x + 4 > s.x && p.x - 4 < s.x + s.w && p.y + 4 > s.y && p.y - 4 < s.y + s.h) return s;
+  if (p.vy > 0) for (const s of env.solids) if (s.thin && p.x >= s.x && p.x <= s.x + s.w && p.y >= s.y && p.y - p.vy * DT <= s.y) return s;
+  return null;
+}
+
+/** La banane se pose et devient une pelure piège. */
+export function settle(p: Pick<Projectile, "kind" | "y" | "vx" | "vy">, s: Solid): void {
+  p.kind = Proj.Pelure;
+  p.y = s.y;
+  p.vx = p.vy = 0;
+}
+
+/** Posée, la pelure suit ce qui la porte. */
+export const rest = (p: { x: number; y: number }, env: Env): void => carry(p, 10, env);
+
+/** Ramasser l'objet sous ses pieds, ou lancer celui qu'on tient. */
+function use(w: World, f: Fighter, ev: BrEvent[]): void {
+  if (f.item !== Item.None) {
+    w.projectiles.push({ ...toss(f), id: w.nextId++ });
+    return;
+  }
+  const it = w.items.find((i) => reaches(f, i));
+  if (!it) return;
+  grab(f, it.kind);
+  w.items = w.items.filter((x) => x !== it);
+  ev.push({ e: "pick", p: f.slot, kind: it.kind });
 }
 
 function stepProjectiles(w: World, env: Env, ev: BrEvent[]): void {
@@ -867,7 +915,7 @@ function stepProjectiles(w: World, env: Env, ev: BrEvent[]): void {
     const owner = w.fighters[p.owner];
     const gone = () => (w.projectiles = w.projectiles.filter((x) => x !== p));
     if (p.kind === Proj.Pelure) {
-      carry(p, 10, env);
+      rest(p, env);
       // Pelure posée : le premier qui marche dessus glisse.
       const v = w.fighters.find((f) => f.ground && f.act !== Act.Dead && f.inv === 0 && overlap(bodyRect(f), { x: p.x - 18, y: p.y - 10, w: 36, h: 10 }));
       if (v) {
@@ -883,17 +931,11 @@ function stepProjectiles(w: World, env: Env, ev: BrEvent[]): void {
       } else if (--p.life <= 0) gone();
       continue;
     }
-    const grav = (p.kind === Proj.Fleche ? 1700 - 1100 * p.power : p.kind === Proj.Ventouse ? 0 : p.kind === Proj.Enclume ? 3000 : 1500) * env.gravity;
-    p.vy = Math.min(1600, p.vy + grav * DT);
-    p.x += p.vx * DT;
-    if (env.doors) cross(p, env.doors);
-    p.y += p.vy * DT;
+    const hitSolid = fly(p, env);
     p.life--;
-    const hitSolid = env.solids.find((s) => !s.thin && overlap({ x: p.x - 4, y: p.y - 4, w: 8, h: 8 }, s));
-    const thinLand = env.solids.find((s) => s.thin && p.vy > 0 && p.x >= s.x && p.x <= s.x + s.w && p.y >= s.y && p.y - p.vy * DT <= s.y);
     const victim = w.fighters.find((f) => f.slot !== p.owner && f.act !== Act.Dead && f.inv === 0 && !(owner && friendly(owner, f)) && overlap(bodyRect(f), { x: p.x - 8, y: p.y - 8, w: 16, h: 16 }));
     if (p.kind === Proj.Petard) {
-      if (victim || hitSolid || thinLand || p.life <= 0 || p.y > BLAST.bottom) {
+      if (victim || hitSolid || p.life <= 0 || p.y > BLAST.bottom) {
         explode(w, p, ev);
         gone();
       }
@@ -929,12 +971,9 @@ function stepProjectiles(w: World, env: Env, ev: BrEvent[]): void {
       gone();
       continue;
     }
-    if (hitSolid || thinLand) {
+    if (hitSolid) {
       if (p.kind === Proj.Banane) {
-        // La banane se pose et devient une pelure piège.
-        p.kind = Proj.Pelure;
-        p.y = (hitSolid ?? thinLand)!.y;
-        p.vx = p.vy = 0;
+        settle(p, hitSolid);
         p.life = 10 * TICK_RATE;
       } else gone();
       continue;

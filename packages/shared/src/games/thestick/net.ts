@@ -1,14 +1,20 @@
 import { BinOp, ByteReader, ByteWriter } from "../../binary.js";
-import { arenaOf, clocked, moving, type ArenaDef } from "./arenas.js";
+import { arenaOf, clocked, moving, type ArenaDef, type Solid } from "./arenas.js";
 import { HAZARDS, envAt, wheelAt, type Env, type Hazard } from "./hazards.js";
+import { Proj } from "./items.js";
+import { Objects, type ShownItem, type SnapItem } from "./objects.js";
 import {
   Act,
   notePast,
   DT,
   TICK_RATE,
   createWorld,
+  grab,
+  loose,
+  reaches,
   stepFighter,
   stepWorld,
+  toss,
   type BrEvent,
   type BrSettings,
   type Fighter,
@@ -188,17 +194,6 @@ export function decodeInputPacket(data: Uint8Array): InputPacket | null {
 
 // --- Snapshots -----------------------------------------------------------------
 
-/** Objet visible : objet au sol (kind = Item) ou projectile (kind = 100 + Proj, sub = objet lancé). */
-export interface SnapItem {
-  id: number;
-  kind: number;
-  sub: number;
-  x: number;
-  y: number;
-  /** Angle (pour les flèches), en 1/40 rad. */
-  a: number;
-}
-
 export interface Snapshot {
   id: number;
   baseId: number;
@@ -249,7 +244,12 @@ export function encodeSnapshot(s: Snapshot, base: QF[] | null): Uint8Array {
     });
   }
   w.u8(Math.min(255, s.items.length));
-  for (const it of s.items.slice(0, 255)) w.varuint(it.id).u8(it.kind).u8(it.sub).svar(it.x * 4).svar(it.y * 4).svar(it.a);
+  for (const it of s.items.slice(0, 255)) {
+    // Un objet au sol n'a ni auteur ni élan de côté : un drapeau suffit à le dire immobile.
+    w.varuint(it.id).u8(it.kind | (it.vy || it.vx ? 0x80 : 0)).svar(it.x * 4).svar(it.y * 4);
+    if (it.vy || it.vx) w.svar(it.vx).svar(it.vy);
+    if (it.kind >= 100) w.u8(it.sub).u8(it.by);
+  }
   const evs = s.events.slice(0, 255);
   w.u8(evs.length);
   for (const e of evs) {
@@ -329,7 +329,14 @@ export function decodeSnapshot(data: Uint8Array, baseOf: (id: number) => QF[] | 
     }
     const items: SnapItem[] = [];
     const ni = r.u8();
-    for (let k = 0; k < ni; k++) items.push({ id: r.varuint(), kind: r.u8(), sub: r.u8(), x: r.svar() / 4, y: r.svar() / 4, a: r.svar() });
+    for (let k = 0; k < ni; k++) {
+      const id = r.varuint();
+      const head = r.u8();
+      const it: SnapItem = { id, kind: head & 0x7f, sub: 0, by: 0, x: r.svar() / 4, y: r.svar() / 4, vx: 0, vy: 0 };
+      if (head & 0x80) (it.vx = r.svar()), (it.vy = r.svar());
+      if (it.kind >= 100) (it.sub = r.u8()), (it.by = r.u8());
+      items.push(it);
+    }
     const events: BrEvent[] = [];
     const ne = r.u8();
     for (let k = 0; k < ne; k++) {
@@ -487,8 +494,8 @@ export class BrHost {
       wheel: w.wheel,
       fighters,
       items: [
-        ...w.items.map((i) => ({ id: i.id, kind: i.kind, sub: 0, x: i.x, y: i.y, a: 0 })),
-        ...w.projectiles.map((p) => ({ id: p.id, kind: 100 + p.kind, sub: p.item, x: p.x, y: p.y, a: Math.round(Math.atan2(p.vy, p.vx) * 40) })),
+        ...w.items.map((i) => ({ id: i.id, kind: i.kind, sub: 0, by: 0, x: i.x, y: i.y, vx: 0, vy: Math.round(i.vy) })),
+        ...w.projectiles.map((p) => ({ id: p.id, kind: 100 + p.kind, sub: p.kind === Proj.Fleche ? Math.round(p.power * 100) : p.item, by: p.owner + 1, x: p.x, y: p.y, vx: Math.round(p.vx), vy: Math.round(p.vy) })),
       ],
       events: this.events,
     };
@@ -535,7 +542,7 @@ export interface RenderFighter extends Fighter {
 export interface RenderState {
   tick: number;
   fighters: RenderFighter[];
-  items: SnapItem[];
+  items: readonly ShownItem[];
   ticksLeft: number;
   winner: number;
   hazard: Hazard | null;
@@ -545,6 +552,7 @@ export interface RenderState {
  * Client réseau d'un match : prédiction + réconciliation du bonhomme local, interpolation des
  * autres, horloge serveur estimée. Pur (aucun DOM) : testable sous Node.
  */
+const NOTHING = { ice: undefined, sticky: undefined, doors: undefined };
 /** Événements et corrections gardés en mémoire côté client. */
 const MAX_EVENTS = 64;
 
@@ -562,6 +570,12 @@ export class BrClient {
   private nextTick = 0;
   private lead = 0;
   local: Fighter | null = null;
+  /** Mon bonhomme un pas avant et un pas après : l'image tombe entre deux ticks, rarement dessus. */
+  private readonly prior = { x: 0, y: 0 };
+  private readonly coming = blankFighter(0);
+  /** Instant de mon dernier pas joué. */
+  private steppedAt = 0;
+  private readonly objects: Objects;
   /** Écart visuel restant après une correction (lissé vers 0). */
   private smooth = { x: 0, y: 0 };
   /** Les autres : dernière position reçue, et écart qui se résorbe quand elle a sauté (paquet perdu). */
@@ -581,6 +595,7 @@ export class BrClient {
     arenaId: string,
   ) {
     this.arena = arenaOf({ arena: arenaId });
+    this.objects = new Objects(slot, (tick) => this.env(tick));
   }
 
   /** Tick serveur estimé « maintenant » (celui du dernier snapshot reçu, extrapolé). */
@@ -606,6 +621,46 @@ export class BrClient {
   /** Tick auquel on montre le décor : celui de mon bonhomme prédit, ou celui des autres si je regarde. */
   stageTick(now: number): number {
     return this.local ? this.serverTick(now) + this.lead : this.renderTick(now);
+  }
+
+  private readonly solids: Solid[] = [];
+  private readonly drawn: Env = { solids: [], wind: 0, gravity: 1 };
+
+  /** Le décor entre deux ticks, pour le dessin : une plateforme glisse aussi bien à 60 qu'à 144 Hz. */
+  scene(tick: number): Env {
+    const a = this.env(Math.floor(tick));
+    const b = this.env(Math.floor(tick) + 1);
+    if (a.solids === b.solids || a.solids.length !== b.solids.length) return a;
+    const k = tick - Math.floor(tick);
+    this.solids.length = a.solids.length;
+    a.solids.forEach((s, i) => {
+      const n = b.solids[i]!;
+      if (n === s || Math.abs(n.x - s.x) + Math.abs(n.y - s.y) > 90) this.solids[i] = s;
+      else {
+        const o = (this.between[i] ??= { ...s });
+        Object.assign(o, s);
+        o.x += (n.x - s.x) * k;
+        o.y += (n.y - s.y) * k;
+        this.solids[i] = o;
+      }
+    });
+    Object.assign(this.drawn, NOTHING, a);
+    this.drawn.solids = this.solids;
+    return this.drawn;
+  }
+  private readonly between: Solid[] = [];
+
+  /** Un pas de mon bonhomme, avec ce que ses mains font : ramasser et lancer n'attendent pas le serveur. */
+  private play(f: Fighter, frame: InputFrame): void {
+    const tick = this.nextTick++;
+    const out = stepFighter(f, frame.buttons, this.env(tick));
+    if (out.fired >= 0) this.objects.launch(loose(f, out.fired), tick, frame.seq);
+    if (!out.used) return;
+    if (f.item) this.objects.launch(toss(f), tick, frame.seq);
+    else {
+      const kind = this.objects.take(f, tick, frame.seq, reaches);
+      if (kind) grab(f, kind);
+    }
   }
 
   onSnapshot(data: Uint8Array, now: number): boolean {
@@ -643,6 +698,7 @@ export class BrClient {
     }
 
     // Réconciliation : état serveur au dernier input traité + rejeu des inputs en attente.
+    this.objects.receive(s.items, s.tick, (seq) => !seqNewer(seq, s.ackSeq));
     const q = s.fighters[this.slot];
     if (!q) return true;
     const before = this.local ? { x: this.local.x, y: this.local.y } : null;
@@ -650,7 +706,13 @@ export class BrClient {
     this.pending = this.pending.filter((p) => seqNewer(p.seq, s.ackSeq));
     // Chaque input en attente sera joué par le serveur au tick suivant celui d'avant.
     this.nextTick = s.tick - s.late;
-    for (const p of this.pending) stepFighter(f, p.buttons, this.env(this.nextTick++));
+    this.objects.rewind();
+    for (const p of this.pending) {
+      this.prior.x = f.x;
+      this.prior.y = f.y;
+      this.play(f, p);
+    }
+    this.objects.settle();
     this.lead += (this.pending.length - this.lead) * (this.local ? 0.08 : 1);
     if (before) {
       const dx = before.x - f.x;
@@ -668,13 +730,18 @@ export class BrClient {
     return true;
   }
 
-  /** Un tick d'input local : prédiction immédiate + paquet à envoyer. */
-  tickInput(buttons: number, now: number): Uint8Array {
+  /** Un tick d'input local : prédiction immédiate + paquet à envoyer. `due` : l'instant exact de ce tick. */
+  tickInput(buttons: number, now: number, due = now): Uint8Array {
     this.seq = (this.seq + 1) & 0xffff;
     const frame = { seq: this.seq, buttons };
     this.pending.push(frame);
     if (this.pending.length > 120) this.pending.shift();
-    if (this.local) stepFighter(this.local, buttons, this.env(this.nextTick++));
+    this.steppedAt = due;
+    if (this.local) {
+      this.prior.x = this.local.x;
+      this.prior.y = this.local.y;
+      this.play(this.local, frame);
+    }
     return encodeInputPacket({
       ackSnap: this.needFull ? NO_BASE : this.lastSnapId,
       viewTick: Math.max(0, Math.round(this.renderTick(now))),
@@ -720,8 +787,7 @@ export class BrClient {
     const t = span > 0 ? Math.max(0, Math.min(1, (rt - a.tick) / span)) : 0;
     // Les autres sont vus dans le passé, mais les plateformes mobiles au présent : on les y repose.
     const shifts = moving(this.arena);
-    const then = shifts ? this.env(Math.round(rt)).solids : null;
-    const today = shifts ? this.env(Math.round(this.stageTick(now))).solids : null;
+    const goal = this.stageTick(now);
     const list = this.shown.fighters;
     list.length = latest.fighters.length;
     for (let slot = 0; slot < list.length; slot++) {
@@ -729,6 +795,7 @@ export class BrClient {
       const f = (list[slot] = s.out);
       if (slot === this.slot && this.local) {
         Object.assign(f, this.local);
+        this.glideOn(f, now);
         f.x += this.smooth.x;
         f.y += this.smooth.y;
         f.local = true;
@@ -740,26 +807,60 @@ export class BrClient {
       const jump = Math.hypot(fb.x - fa.x, fb.y - fa.y) > 300 || fa.act === Act.Dead || fb.act === Act.Dead;
       Object.assign(f, t < 0.5 || jump ? fa : fb);
       f.local = false;
+      // Un objet ramassé ou lancé change de main tout de suite : sinon il serait un instant nulle part, ou deux fois à l'image.
+      const [item, uses] = [latest.fighters[slot]![11]!, latest.fighters[slot]![12]!];
+      if (item !== f.item && (f.item ? !item && this.objects.threw(slot) : true)) (f.item = item), (f.uses = uses);
       if (!jump) {
         f.x = fa.x + (fb.x - fa.x) * t;
         f.y = fa.y + (fb.y - fa.y) * t;
       }
-      if (f.ground && then && today) {
-        const k = then.findIndex((o) => (o.dx || o.dy) && Math.abs(f.y - o.y) < 6 && f.x > o.x - 20 && f.x < o.x + o.w + 20);
-        if (k >= 0) {
-          f.x += today[k]!.x - then[k]!.x;
-          f.y += today[k]!.y - then[k]!.y;
-        }
-      }
+      if (f.ground && shifts) this.board(f, rt, goal);
       this.soften(f, now, jump);
     }
     const out = this.shown;
     out.tick = rt;
-    out.items = latest.items;
+    out.items = this.objects.show(now / TICK_MS, goal, latest.tick, list);
     out.ticksLeft = latest.ticksLeft;
     out.winner = latest.winner;
     out.hazard = latest.hazard;
     return out;
+  }
+
+  /** L'image tombe entre deux ticks : on avance d'autant, collisions comprises, avec les touches tenues. */
+  private glideOn(f: Fighter, now: number): void {
+    const me = this.local!;
+    const k = Math.max(-1, Math.min(1, (now - this.steppedAt) / TICK_MS));
+    let [x, y] = [this.prior.x, this.prior.y];
+    if (k > 0) {
+      if (k < 0.02) return;
+      Object.assign(this.coming, me);
+      stepFighter(this.coming, me.prevButtons, this.env(this.nextTick));
+      x = this.coming.x;
+      y = this.coming.y;
+    }
+    // Un bond d'un tick à l'autre est une porte ou une réapparition, pas un déplacement.
+    if (Math.abs(x - me.x) > 60 || Math.abs(y - me.y) > 60) return;
+    f.x += (x - me.x) * Math.abs(k);
+    f.y += (y - me.y) * Math.abs(k);
+  }
+
+  /** Il est debout sur une plateforme mobile : on l'emmène là où elle est dessinée. */
+  private board(f: Fighter, rt: number, goal: number): void {
+    const a = this.env(Math.floor(rt)).solids;
+    const b = this.env(Math.floor(rt) + 1).solids;
+    const c = this.env(Math.floor(goal)).solids;
+    const d = this.env(Math.floor(goal) + 1).solids;
+    const [p, q] = [rt - Math.floor(rt), goal - Math.floor(goal)];
+    for (let k = 0; k < a.length; k++) {
+      const s = a[k]!;
+      if (!(s.dx || s.dy) || !b[k] || !c[k] || !d[k]) continue;
+      const x = s.x + (b[k]!.x - s.x) * p;
+      const y = s.y + (b[k]!.y - s.y) * p;
+      if (Math.abs(f.y - y) > 6 || f.x < x - 20 || f.x > x + s.w + 20) continue;
+      f.x += c[k]!.x + (d[k]!.x - c[k]!.x) * q - x;
+      f.y += c[k]!.y + (d[k]!.y - c[k]!.y) * q - y;
+      return;
+    }
   }
 
   /** Un bond qui n'est ni un coup ni une réapparition vient du réseau : on le rattrape en glissant. */

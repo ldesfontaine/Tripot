@@ -51,11 +51,11 @@ describe("codec : snapshots delta", () => {
   it("transporte objets, projectiles et événements", () => {
     const base = w.fighters.map(quantize);
     const bytes = encodeSnapshot(
-      { ...full(base, 4), items: [{ id: 9, kind: 101, sub: 0, x: 812.25, y: 300.5, a: -12 }], events: [{ e: "fire", p: 0, power: 80 }, { e: "boom", x: 10, y: -4 }, { e: "slip", p: 1 }] },
+      { ...full(base, 4), items: [{ id: 9, kind: 101, sub: 40, by: 2, x: 812.25, y: 300.5, vx: -300, vy: 12 }], events: [{ e: "fire", p: 0, power: 80 }, { e: "boom", x: 10, y: -4 }, { e: "slip", p: 1 }] },
       null,
     );
     const dec = decodeSnapshot(bytes, () => undefined) as Exclude<ReturnType<typeof decodeSnapshot>, "nobase" | null>;
-    expect(dec.items).toEqual([{ id: 9, kind: 101, sub: 0, x: 812.25, y: 300.5, a: -12 }]);
+    expect(dec.items).toEqual([{ id: 9, kind: 101, sub: 40, by: 2, x: 812.25, y: 300.5, vx: -300, vy: 12 }]);
     expect(dec.events.map((e) => e.e)).toEqual(["fire", "boom", "slip"]);
   });
 });

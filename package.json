@@ -21,6 +21,7 @@
     "playtest:stick": "tsx scripts/playtest/stick.ts",
     "balance": "tsx scripts/balance-monoflop.ts",
     "netcode:stick": "tsx scripts/netcode-thestick.ts",
+    "objets:stick": "tsx scripts/objets-stick.ts && tsx scripts/chute-stick.ts",
     "balance:stick": "tsx scripts/balance-thestick.ts",
     "bench:stick": "tsx scripts/bench-stick.ts",
     "balance:jdp": "tsx scripts/balance-jour-de-paie.ts",

@@ -91,6 +91,11 @@ export class Puppet {
   /** Frappe en cours : 0 non, 1 armement, 2 coup porté, 3 retour. */
   phase = 0;
 
+  /** Objet tout juste ramassé : ce qu'il lui reste de chemin jusqu'à la main (1 à 0), et d'où il vient. */
+  lift = 0;
+  liftX = 0;
+  liftY = 0;
+
   /** Traînée de l'arme (ou du poing) et du corps projeté, avec l'instant de chaque point. */
   readonly tipX = new Float32Array(TRAIL);
   readonly tipY = new Float32Array(TRAIL);
@@ -158,6 +163,7 @@ export class Puppet {
     this.hurtFor += dt;
     this.heaveFor += dt;
     this.rise *= Math.exp(-dt * 24);
+    this.lift = this.lift < 0.02 ? 0 : this.lift * Math.exp(-dt * 26);
     if (f.ground && !this.wasGround && this.wasY - f.y > 4 && this.wasY - f.y < 24) {
       // Les pieds ont accroché le rebord : il s'y hisse au lieu d'y apparaître.
       this.heaveFor = 0;
@@ -842,6 +848,14 @@ export class Puppet {
       this.bodyY[i] = f.y + CORE;
       this.bodyT[i] = now;
     }
+  }
+
+  /** L'objet posé en (x, y) passe dans sa main. */
+  pick(x: number, y: number): void {
+    this.lift = 1;
+    this.liftX = x - this.x(Pt.HandA);
+    this.liftY = y - this.y(Pt.HandA);
+    this.vel[LEAN] = this.vel[LEAN]! + 3;
   }
 
   private drop(which: "tip" | "body"): void {
