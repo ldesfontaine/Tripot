@@ -12,7 +12,7 @@ import { Batch, model, part } from "./objects.js";
 const FILES: Partial<Record<GateKind, { file: string; nodes: readonly (string | null)[] }>> = {
   porte: { file: "porte", nodes: ["fermee", "ouverte", "enfoncee", "verrouillee"] },
   grille: { file: "grille_aeration", nodes: ["fermee", "ouverte", null, null] },
-  volet: { file: "passe_plat", nodes: ["ferme", "ouvert", "ouvert", null] },
+  volet: { file: "passe_plat", nodes: ["ferme", "ouvert", "casse", null] },
 };
 /** Fichiers à charger d'avance. */
 export const passageModels = (): string[] => Object.values(FILES).map((f) => f.file);
