@@ -9,3 +9,4 @@ data/
 *.key
 coverage/
 e2e-out/
+art/blender/sortie/

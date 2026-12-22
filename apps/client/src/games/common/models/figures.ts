@@ -1,0 +1,376 @@
+import * as THREE from "three";
+import type { Clip, Rig } from "./glb.js";
+import { skinDepthMaterial, type SkinSource } from "./material.js";
+
+/*
+ * Personnages animés. Chaque Animator calcule sa pose (déplacement, geste, haut du corps) ; Figures écrit toutes
+ * les poses dans une texture et dessine toute la foule en un appel par maillage. Rien ne s'alloue en jeu.
+ */
+
+/** Os du haut du corps, menés par `upper` pendant que les jambes marchent. */
+const UPPER = /^(epaule|bras|avantbras|main)_/;
+const UPPER_HALF = /^(torse|cou|tete)$/;
+
+function mix(out: Float32Array, to: Float32Array, k: number, weights: Float32Array | null, n: number): void {
+  for (let i = 0; i < n; i++) {
+    const w = weights ? k * weights[i]! : k;
+    if (w <= 0) continue;
+    const j = i * 4;
+    let bx = to[j]!, by = to[j + 1]!, bz = to[j + 2]!, bw = to[j + 3]!;
+    const ax = out[j]!, ay = out[j + 1]!, az = out[j + 2]!, aw = out[j + 3]!;
+    if (ax * bx + ay * by + az * bz + aw * bw < 0) (bx = -bx), (by = -by), (bz = -bz), (bw = -bw);
+    const x = ax + (bx - ax) * w, y = ay + (by - ay) * w, z = az + (bz - az) * w, q = aw + (bw - aw) * w;
+    const l = 1 / Math.sqrt(x * x + y * y + z * z + q * q);
+    out[j] = x * l;
+    out[j + 1] = y * l;
+    out[j + 2] = z * l;
+    out[j + 3] = q * l;
+  }
+  // Le bassin se déplace : trois valeurs après les rotations.
+  const w = weights ? 0 : k;
+  for (let j = n * 4; j < n * 4 + 3; j++) out[j]! += (to[j]! - out[j]!) * w;
+}
+
+/** Pose d'un clip au temps t (s), entre deux images. */
+function sample(clip: Clip, t: number, n: number, out: Float32Array): void {
+  const d = clip.info.duration;
+  const u = clip.info.loop ? ((t % d) + d) % d : Math.min(d, Math.max(0, t));
+  const f = clip.frames > 1 ? (u / d) * (clip.frames - 1) : 0;
+  const a = Math.min(clip.frames - 1, Math.floor(f));
+  const b = Math.min(clip.frames - 1, a + 1);
+  const k = f - a;
+  const ra = a * n * 4;
+  const rb = b * n * 4;
+  for (let j = 0; j < n * 4; j++) out[j] = clip.rot[ra + j]!;
+  for (let j = 0; j < 3; j++) out[n * 4 + j] = clip.hips[a * 3 + j]! + (clip.hips[b * 3 + j]! - clip.hips[a * 3 + j]!) * k;
+  if (k <= 0) return;
+  for (let i = 0; i < n; i++) {
+    const j = i * 4;
+    const x = out[j]! + (clip.rot[rb + j]! - out[j]!) * k, y = out[j + 1]! + (clip.rot[rb + j + 1]! - out[j + 1]!) * k;
+    const z = out[j + 2]! + (clip.rot[rb + j + 2]! - out[j + 2]!) * k, w = out[j + 3]! + (clip.rot[rb + j + 3]! - out[j + 3]!) * k;
+    const l = 1 / Math.sqrt(x * x + y * y + z * z + w * w);
+    out[j] = x * l;
+    out[j + 1] = y * l;
+    out[j + 2] = z * l;
+    out[j + 3] = w * l;
+  }
+}
+
+const sa = new Float32Array(256);
+
+export class Animator {
+  /** Pose finale : rotations locales, puis décalage du bassin. */
+  readonly pose: Float32Array;
+  private readonly from: Float32Array;
+  private readonly n: number;
+  private readonly masks: Float32Array;
+  private clip: Clip | null = null;
+  private t = 0;
+  private rate = 1;
+  /** Reste du fondu depuis la pose figée, de 1 à 0. */
+  private blend = 0;
+  private fade = 0.15;
+  private gait = 0;
+  private pace = 0;
+  private top: Clip | null = null;
+  private topT = 0;
+  private topW = 0;
+  private topTo = 0;
+  private topRate = 1;
+  private topFade = 0.12;
+  private crouched = false;
+  private readonly head: number;
+  private readonly bag: number;
+  private swing = 0;
+  private swingV = 0;
+  /** Regard ajouté à la pose, en radians : gauche, bas. */
+  lookYaw = 0;
+  lookPitch = 0;
+
+  constructor(private readonly rig: Rig) {
+    this.n = rig.names.length;
+    this.pose = new Float32Array(this.n * 4 + 3);
+    this.from = new Float32Array(this.n * 4 + 3);
+    this.masks = Float32Array.from(rig.names, (b) => (UPPER.test(b) ? 1 : UPPER_HALF.test(b) ? 0.5 : 0));
+    this.head = rig.names.indexOf("tete");
+    this.bag = rig.names.indexOf("sac");
+    sample(rig.clips.get("idle")!, 0, this.n, this.pose);
+  }
+
+  /** Geste du corps entier en cours, ou null : le personnage se déplace. */
+  get playing(): string | null {
+    return this.clip?.name ?? null;
+  }
+  /** Temps écoulé dans le geste (s). */
+  get time(): number {
+    return this.t;
+  }
+
+  private freeze(fade: number): void {
+    this.from.set(this.pose);
+    this.blend = fade > 0 ? 1 : 0;
+    this.fade = fade;
+  }
+
+  /** Joue un geste. Rejouer le même ne fait rien, sauf avec `restart`. */
+  play(name: string, o: { fade?: number; speed?: number; restart?: boolean; at?: number } = {}): void {
+    if (this.clip?.name === name && !o.restart) {
+      this.rate = o.speed ?? 1;
+      return;
+    }
+    const c = this.rig.clips.get(name);
+    if (!c) return;
+    this.freeze(o.fade ?? 0.12);
+    this.clip = c;
+    this.t = o.at ?? 0;
+    this.rate = o.speed ?? 1;
+  }
+
+  /** Revient au déplacement (attente, marche, course). */
+  release(fade = 0.16): void {
+    if (!this.clip) return;
+    this.freeze(fade);
+    this.clip = null;
+  }
+
+  /** Geste du haut du corps seulement, par-dessus la marche ; null l'arrête. */
+  upper(name: string | null, o: { fade?: number; speed?: number; restart?: boolean } = {}): void {
+    this.topFade = o.fade ?? 0.12;
+    if (!name) {
+      this.topTo = 0;
+      return;
+    }
+    this.topTo = 1;
+    if (this.top?.name === name && !o.restart) return;
+    const c = this.rig.clips.get(name);
+    if (!c) return;
+    this.top = c;
+    this.topT = 0;
+    this.topRate = o.speed ?? 1;
+  }
+
+  /** À appeler une fois par image. `speed` : vitesse au sol en m/s ; `dt` en secondes. */
+  update(dt: number, speed = 0, crouch = false): void {
+    const { n, pose } = this;
+    if (this.clip) {
+      this.t += dt * this.rate;
+      if (!this.clip.info.loop && !this.clip.info.hold && this.t >= this.clip.info.duration) this.release(0.1);
+    }
+    if (this.clip) sample(this.clip, this.t, n, pose);
+    else {
+      if (crouch !== this.crouched) this.freeze(0.14);
+      this.move(dt, speed, crouch);
+    }
+    this.crouched = crouch;
+    if (this.blend > 0) {
+      this.blend = Math.max(0, this.blend - dt / Math.max(0.001, this.fade));
+      const k = this.blend * this.blend * (3 - 2 * this.blend);
+      if (k > 0) mix(pose, this.from, k, null, n);
+    }
+    // Haut du corps.
+    this.topW += Math.max(-dt / this.topFade, Math.min(dt / this.topFade, this.topTo - this.topW));
+    if (this.top && this.topW > 0) {
+      this.topT += dt * this.topRate;
+      if (!this.top.info.loop && !this.top.info.hold && this.topT > this.top.info.duration - this.topFade) this.topTo = 0;
+      sample(this.top, this.topT, n, sa);
+      mix(pose, sa, this.topW * this.topW * (3 - 2 * this.topW), this.masks, n);
+    }
+    if (this.lookYaw || this.lookPitch) this.turn(this.head, this.lookYaw, this.lookPitch);
+    // Le sac a son poids : il retarde sur les à-coups.
+    const push = Math.max(-40, Math.min(40, (speed - this.pace) / Math.max(dt, 0.004)));
+    this.pace = speed;
+    for (let left = Math.min(dt, 0.1); left > 0; left -= 0.008) {
+      const h = Math.min(0.008, left);
+      this.swingV += (-this.swing * 190 - this.swingV * 12 - push * 0.5) * h;
+      this.swing += this.swingV * h;
+    }
+    if (Math.abs(this.swing) > 0.002) this.turn(this.bag, 0, Math.max(-0.35, Math.min(0.35, this.swing)));
+  }
+
+  /** Attente, marche et course, mêlées selon la vitesse, pieds en phase. */
+  private move(dt: number, speed: number, crouch: boolean): void {
+    const { rig, n, pose } = this;
+    const c = (k: string) => rig.clips.get(k)!;
+    const slow = c(crouch ? "crouch_walk" : "walk");
+    const fast = c("run");
+    const vs = slow.info.speed!;
+    const vf = fast.info.speed!;
+    const k = crouch ? 0 : Math.max(0, Math.min(1, (speed - vs) / (vf - vs)));
+    // Longueur de foulée à cette vitesse : le cycle avance avec le sol, pas avec le temps.
+    const stride = vs * slow.info.duration * (1 - k) + vf * fast.info.duration * k;
+    this.gait = (this.gait + (Math.max(speed, 0) * dt) / stride) % 1;
+    this.t += dt;
+    sample(c(crouch ? "crouch" : "idle"), this.t, n, pose);
+    const w = Math.min(1, speed / (vs * 0.55));
+    if (w > 0) {
+      sample(slow, this.gait * slow.info.duration, n, sa);
+      mix(pose, sa, w, null, n);
+    }
+    if (k > 0) {
+      sample(fast, this.gait * fast.info.duration, n, sa);
+      mix(pose, sa, k, null, n);
+    }
+  }
+
+  /** Tourne un os sur place (repère du jeu : y en haut, z devant). */
+  private turn(bone: number, yaw: number, pitch: number): void {
+    const p = this.pose;
+    const j = bone * 4;
+    const cy = Math.cos(yaw / 2), sy = Math.sin(yaw / 2), cx = Math.cos(pitch / 2), sx = Math.sin(pitch / 2);
+    // q = lacet × tangage, puis pose × q.
+    const bx = cy * sx, by = sy * cx, bz = -sy * sx, bw = cy * cx;
+    const ax = p[j]!, ay = p[j + 1]!, az = p[j + 2]!, aw = p[j + 3]!;
+    p[j] = aw * bx + ax * bw + ay * bz - az * by;
+    p[j + 1] = aw * by - ax * bz + ay * bw + az * bx;
+    p[j + 2] = aw * bz + ax * by - ay * bx + az * bw;
+    p[j + 3] = aw * bw - ax * bx - ay * by - az * bz;
+  }
+}
+
+interface Batch {
+  mesh: THREE.InstancedMesh;
+  row: THREE.InstancedBufferAttribute;
+  n: number;
+}
+const WHITE = new THREE.Color(1, 1, 1);
+
+export class Figures implements SkinSource {
+  readonly group = new THREE.Group();
+  readonly texture: { value: THREE.DataTexture };
+  private readonly data: Float32Array;
+  private readonly world: Float32Array;
+  private readonly inverse: Float32Array;
+  private readonly depth: THREE.Material;
+  private readonly batches = new Map<string, Batch>();
+  private readonly n: number;
+  private readonly hips: number;
+
+  constructor(private readonly rig: Rig, private readonly capacity: number) {
+    this.n = rig.names.length;
+    this.hips = rig.names.indexOf("bassin");
+    this.data = new Float32Array(this.n * 3 * 4 * capacity);
+    this.world = new Float32Array(this.n * 12 * capacity);
+    this.texture = { value: new THREE.DataTexture(this.data, this.n * 3, capacity, THREE.RGBAFormat, THREE.FloatType) };
+    this.depth = skinDepthMaterial(this);
+    // Inverses des os au repos : une pose de repos calculée comme les autres, puis retournée.
+    const rest = new Float32Array(this.n * 4 + 3);
+    rest.set(rig.rest);
+    for (let j = 0; j < 3; j++) rest[this.n * 4 + j] = rig.offset[this.hips * 3 + j]!;
+    this.chain(rest, 0);
+    this.inverse = new Float32Array(this.n * 12);
+    for (let b = 0; b < this.n; b++) {
+      const w = this.world.subarray(b * 12, b * 12 + 12);
+      for (let r = 0; r < 3; r++) {
+        for (let c = 0; c < 3; c++) this.inverse[b * 12 + r * 4 + c] = w[c * 4 + r]!;
+        this.inverse[b * 12 + r * 4 + 3] = -(w[r]! * w[3]! + w[4 + r]! * w[7]! + w[8 + r]! * w[11]!);
+      }
+    }
+  }
+
+  /** Déclare un maillage de personnage ou d'accessoire. */
+  add(name: string, geo: THREE.BufferGeometry, mat: THREE.Material, shadow = true): THREE.InstancedMesh {
+    const mesh = new THREE.InstancedMesh(geo, mat, this.capacity);
+    const row = new THREE.InstancedBufferAttribute(new Float32Array(this.capacity), 1);
+    row.setUsage(THREE.DynamicDrawUsage);
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    geo.setAttribute("row", row);
+    mesh.setColorAt(0, WHITE);
+    mesh.customDepthMaterial = this.depth;
+    mesh.castShadow = mesh.receiveShadow = shadow;
+    mesh.frustumCulled = false;
+    mesh.count = 0;
+    this.batches.set(name, { mesh, row, n: 0 });
+    this.group.add(mesh);
+    return mesh;
+  }
+
+  begin(): void {
+    for (const b of this.batches.values()) b.n = 0;
+  }
+
+  /** Écrit la pose d'un personnage dans sa ligne. */
+  put(slot: number, a: Animator): void {
+    this.chain(a.pose, slot);
+    const w = this.world;
+    const inv = this.inverse;
+    const base = slot * this.n * 12;
+    for (let b = 0; b < this.n; b++) {
+      const i = base + b * 12;
+      const j = b * 12;
+      for (let r = 0; r < 12; r += 4) {
+        const x = w[i + r]!, y = w[i + r + 1]!, z = w[i + r + 2]!;
+        this.data[i + r] = x * inv[j]! + y * inv[j + 4]! + z * inv[j + 8]!;
+        this.data[i + r + 1] = x * inv[j + 1]! + y * inv[j + 5]! + z * inv[j + 9]!;
+        this.data[i + r + 2] = x * inv[j + 2]! + y * inv[j + 6]! + z * inv[j + 10]!;
+        this.data[i + r + 3] = x * inv[j + 3]! + y * inv[j + 7]! + z * inv[j + 11]! + w[i + r + 3]!;
+      }
+    }
+  }
+
+  /** Dessine un maillage avec la pose d'une ligne. */
+  show(name: string, slot: number, at: THREE.Matrix4, color: THREE.Color = WHITE): void {
+    const b = this.batches.get(name);
+    if (!b || b.n >= this.capacity) return;
+    b.mesh.setMatrixAt(b.n, at);
+    b.mesh.setColorAt(b.n, color);
+    b.row.setX(b.n, slot);
+    b.n++;
+  }
+
+  end(): void {
+    this.texture.value.needsUpdate = true;
+    for (const b of this.batches.values()) {
+      b.mesh.count = b.n;
+      b.mesh.visible = b.n > 0;
+      if (!b.n) continue;
+      b.mesh.instanceMatrix.needsUpdate = b.row.needsUpdate = b.mesh.instanceColor!.needsUpdate = true;
+    }
+  }
+
+  /** Matrice d'un os dans le repère du personnage : pour lui mettre un objet en main. */
+  bone(slot: number, name: string, out: THREE.Matrix4): THREE.Matrix4 {
+    const i = (slot * this.n + this.rig.names.indexOf(name)) * 12;
+    const w = this.world;
+    return out.set(w[i]!, w[i + 1]!, w[i + 2]!, w[i + 3]!, w[i + 4]!, w[i + 5]!, w[i + 6]!, w[i + 7]!, w[i + 8]!, w[i + 9]!, w[i + 10]!, w[i + 11]!, 0, 0, 0, 1);
+  }
+
+  /** Enchaîne les os : trois lignes de matrice par os, dans `world`. */
+  private chain(pose: Float32Array, slot: number): void {
+    const { n, world: w, rig } = this;
+    const base = slot * n * 12;
+    for (let b = 0; b < n; b++) {
+      const q = b * 4;
+      const x = pose[q]!, y = pose[q + 1]!, z = pose[q + 2]!, s = pose[q + 3]!;
+      const hips = b === this.hips;
+      const tx = hips ? pose[n * 4]! : rig.offset[b * 3]!, ty = hips ? pose[n * 4 + 1]! : rig.offset[b * 3 + 1]!, tz = hips ? pose[n * 4 + 2]! : rig.offset[b * 3 + 2]!;
+      const m0 = 1 - 2 * (y * y + z * z), m1 = 2 * (x * y - z * s), m2 = 2 * (x * z + y * s);
+      const m4 = 2 * (x * y + z * s), m5 = 1 - 2 * (x * x + z * z), m6 = 2 * (y * z - x * s);
+      const m8 = 2 * (x * z - y * s), m9 = 2 * (y * z + x * s), m10 = 1 - 2 * (x * x + y * y);
+      const i = base + b * 12;
+      const p = rig.parent[b]!;
+      if (p < 0) {
+        w[i] = m0; w[i + 1] = m1; w[i + 2] = m2; w[i + 3] = tx;
+        w[i + 4] = m4; w[i + 5] = m5; w[i + 6] = m6; w[i + 7] = ty;
+        w[i + 8] = m8; w[i + 9] = m9; w[i + 10] = m10; w[i + 11] = tz;
+        continue;
+      }
+      const j = base + p * 12;
+      for (let r = 0; r < 12; r += 4) {
+        const a = w[j + r]!, c = w[j + r + 1]!, d = w[j + r + 2]!;
+        w[i + r] = a * m0 + c * m4 + d * m8;
+        w[i + r + 1] = a * m1 + c * m5 + d * m9;
+        w[i + r + 2] = a * m2 + c * m6 + d * m10;
+        w[i + r + 3] = a * tx + c * ty + d * tz + w[j + r + 3]!;
+      }
+    }
+  }
+
+  dispose(): void {
+    for (const b of this.batches.values()) {
+      b.mesh.geometry.dispose();
+      b.mesh.dispose();
+    }
+    this.depth.dispose();
+    this.texture.value.dispose();
+  }
+}
