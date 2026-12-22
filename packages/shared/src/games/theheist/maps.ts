@@ -35,12 +35,28 @@ export interface Lamp {
   r: number;
   color: number;
   power: number;
-  /** Du réseau : s'éteint pendant la coupure. */
+  /** Du réseau : le disjoncteur la coupe. */
   mains: boolean;
+  /** Zone commandée par un même interrupteur. */
+  zone: number;
+  /** Ne se casse pas. */
+  solid: boolean;
+}
+/** Interrupteur mural. `dir` : vers la pièce. */
+export interface Switch extends Spot {
+  zone: number;
+}
+/** Pièce ou étage qui s'allume d'un bloc. */
+export interface Zone {
+  name: string;
+  box: [x0: number, y0: number, x1: number, y1: number, z0: number, z1: number];
+  /** Éteinte au début de la manche. */
+  off?: boolean;
+  switches?: [x: number, y: number, dir: number][];
 }
 
 /** Une map sans son plan de jeu. */
-type Base = Omit<MapDef, keyof Plan | "breaker" | "small">;
+type Base = Omit<MapDef, keyof Plan | "breaker" | "small" | "zones" | "switches">;
 
 export interface Sign {
   x: number;
@@ -72,7 +88,10 @@ export interface MapDef {
   patrols: P2[][];
   /** Les deux sorties. Une seule s'ouvre, tirée au sort quand la cible est volée. */
   exits: readonly [Exit, Exit];
+  /** L'indice d'une lampe est son identifiant. */
   lamps: Lamp[];
+  zones: Zone[];
+  switches: Switch[];
   signs: Sign[];
   event: EventId;
   /** Hauteur du plafond ; dehors, l'infini. */
@@ -126,7 +145,7 @@ class Builder {
   }
 }
 
-const lamp = (x: number, y: number, z: number, r: number, color: number, power = 1, mains = true): Lamp => ({ x, y, z, r, color, power, mains });
+const lamp = (x: number, y: number, z: number, r: number, color: number, power = 1, mains = true): Lamp => ({ x, y, z, r, color, power, mains, zone: 0, solid: false });
 
 /** Lampadaires de la rue. */
 export const POSTS = [[13.4, 6.4], [21, 10.6], [27.4, 6], [34.6, 6.4]] as const;
@@ -331,6 +350,40 @@ export const MAP_IDS: readonly MapId[] = ["rue", "casino", "metro"];
 const at = (x: number, y: number, dir: number, z = 0): Spot => ({ x, y, z, dir });
 const way = (x: number, y: number, dir: number, name: string, r = 1.4, z = 0): Exit => ({ x, y, z, dir, r, name });
 
+/** Zones d'éclairage. La première qui contient une lampe la prend ; les étages d'abord. */
+const ZONES: Record<MapId, Zone[]> = {
+  rue: [
+    { name: "terrasse", box: [25.5, 13, 34, 23, 3.4, 9] },
+    { name: "bijouterie", box: [3, 13, 12, 23, 0, 3.3], switches: [[11.68, 14.2, W]] },
+    { name: "disquaire", box: [14.5, 13, 23, 23, 0, 3.3], off: true, switches: [[14.82, 14.2, E]] },
+    { name: "bar", box: [25.5, 13, 34, 23, 0, 3.3], switches: [[33.68, 14.2, W]] },
+    { name: "occasion", box: [36, 13, 45, 23, 0, 3.3], off: true, switches: [[36.32, 14.2, E]] },
+    { name: "ruelle", box: [0, 23, 48, 27.7, 0, 9], off: true, switches: [[24.2, 27.48, S]] },
+    { name: "cour", box: [0, 27.7, 48, 34, 0, 9] },
+    { name: "rue", box: [0, 0, 48, 23, 0, 9] },
+  ],
+  casino: [
+    { name: "balcon", box: [0, 0, 46, 40, 6, 9] },
+    { name: "salle", box: [12, 8, 34, 28, 0, 6], switches: [[12.17, 15.6, E], [33.83, 20.4, W]] },
+    { name: "machines", box: [0, 8, 12, 28, 0, 3.5], off: true, switches: [[11.83, 10.4, W]] },
+    { name: "bar", box: [34, 8, 46, 28, 0, 3.5], switches: [[34.17, 10.6, E]] },
+    { name: "entrée", box: [0, 0, 46, 8, 0, 3.5], switches: [[18.6, 7.83, S]] },
+    { name: "couloir", box: [0, 28, 46, 31, 0, 3.5], switches: [[17, 28.17, N]] },
+    { name: "coffre", box: [17, 31, 29, 40, 0, 3.5], switches: [[25, 31.17, N]] },
+    { name: "réserve", box: [0, 31, 17, 40, 0, 3.5], off: true, switches: [[10, 31.17, N]] },
+    { name: "livraison", box: [29, 31, 46, 40, 0, 3.5], switches: [[34.6, 31.17, N]] },
+  ],
+  metro: [
+    { name: "guichets", box: [0, 0, 56, 6.1, 0, 9], switches: [[16.4, 5.98, S]] },
+    { name: "quai sud", box: [0, 6.1, 56, 14, 0, 6], switches: [[25, 6.32, N]] },
+    { name: "voie", box: [0, 14, 56, 17, 0, 9] },
+    { name: "quai nord", box: [0, 17, 56, 25.1, 0, 6], off: true, switches: [[26, 24.98, S]] },
+    { name: "couloir de service", box: [0, 25.1, 56, 28.6, 0, 6], off: true, switches: [[24.6, 25.32, N]] },
+    { name: "locaux ouest", box: [0, 28.6, 28, 33, 0, 6], switches: [[9.4, 28.82, N]] },
+    { name: "locaux est", box: [28, 28.6, 56, 33, 0, 6], switches: [[37, 28.82, N]] },
+  ],
+};
+
 /** Cible, sorties, départs et rondes de chaque lieu, en petite et en grande zone. */
 const PLANS: Record<MapId, { petite: Plan; grande: Plan; breaker: Spot }> = {
   rue: {
@@ -405,7 +458,10 @@ export function mapDef(id: MapId, small = false): MapDef {
   const l = plan.target;
   const along = Math.abs(Math.cos(l.dir)) > 0.5;
   b.solids.push({ x: l.x, y: l.y, hw: along ? 0.3 : 0.6, hd: along ? 0.6 : 0.3, z0: l.z, z1: l.z + 1.1, look: "vitrine" });
-  return { ...base, ...plan, breaker: PLANS[id].breaker, small };
+  const zones = ZONES[id];
+  for (const lamp of base.lamps) lamp.zone = Math.max(0, zones.findIndex(({ box: [x0, y0, x1, y1, z0, z1] }) => lamp.x >= x0 && lamp.x <= x1 && lamp.y >= y0 && lamp.y <= y1 && lamp.z >= z0 && lamp.z <= z1));
+  const switches = zones.flatMap((q, zone) => (q.switches ?? []).map(([x, y, dir]) => ({ x, y, z: l.z > 3 ? 0 : l.z, dir, zone })));
+  return { ...base, ...plan, breaker: PLANS[id].breaker, zones, switches, small };
 }
 /** Où se tenir pour vider une vitrine. */
 export const before = (l: Spot): Spot => ({ ...l, x: l.x + Math.cos(l.dir) * 0.85, y: l.y + Math.sin(l.dir) * 0.85 });
