@@ -1,4 +1,6 @@
-import cartes from "./cartes.json";
+import pack from "./cartes.json";
+import { named } from "./names.js";
+
 
 /*
  * Pack de cartes original de Lucas (cartes.json). `notes` et `regle` décrivent exactement ce que
@@ -43,6 +45,9 @@ export interface MiniGame {
   nom: string;
   regle: string;
 }
+
+/** Le pack, ses noms de cases et de cartes remplis. */
+const cartes = JSON.parse(named(JSON.stringify(pack))) as typeof pack;
 
 export const MAIL: MailCard[] = cartes.courrier as MailCard[];
 export const DEALS: DealCard[] = cartes.affaires as DealCard[];

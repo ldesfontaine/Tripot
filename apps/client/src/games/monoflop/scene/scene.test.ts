@@ -64,7 +64,7 @@ describe("plateau de MonoFlop", () => {
 
   it("le décor planté ne cache ni dalle ni parcelle, et reste raisonnable", () => {
     let count = 0;
-    for (const m of plantCountry().children as THREE.InstancedMesh[]) {
+    for (const m of plantCountry().group.children as THREE.InstancedMesh[]) {
       const name = m.name as PropName;
       count += m.count;
       if (name === "pile") continue;

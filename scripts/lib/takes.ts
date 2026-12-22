@@ -28,6 +28,8 @@ const gather = (v: MView, n: number): MEvent[] => {
 
 export const MONOFLOP: Record<string, Take<MView, MEvent>> = {
   repos: { ms: 100, every: 100, act: () => [] },
+  // La mer au repos, sur trente secondes.
+  eau: { ms: 30000, every: 5000, act: () => [] },
   // Le pion vu de près, posé, à la distance où la caméra le suit.
   pres: { ms: 2600, every: 2600, act: (v) => ((me(v).pos = (me(v).pos + 3) % 38), [{ e: "move", p: me(v).id, from: (me(v).pos + 35) % 38, to: me(v).pos, steps: 3 }]) },
   // Les six couleurs, chacune sur un sol différent.

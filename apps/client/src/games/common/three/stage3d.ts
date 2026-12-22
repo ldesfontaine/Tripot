@@ -25,9 +25,9 @@ import { Tweens } from "./tweens.js";
  * pas de post-traitement, vernis éteints, et le plateau s'allège de lui-même (`detail`).
  */
 const LEVELS = [
-  { name: "haute", post: true, ratio: 1.75, pixels: 9_000_000, shadow: 2048, rest: 20_000 },
-  { name: "moyenne", post: true, ratio: 1, pixels: 2_100_000, shadow: 1024, rest: 10_000 },
-  { name: "basse", post: false, ratio: 1, pixels: 1_300_000, shadow: 1024, rest: 3_000 },
+  { name: "haute", post: true, ratio: 1.75, pixels: 9_000_000, shadow: 2048, rest: 45_000 },
+  { name: "moyenne", post: true, ratio: 1, pixels: 2_100_000, shadow: 1024, rest: 30_000 },
+  { name: "basse", post: false, ratio: 1, pixels: 1_300_000, shadow: 1024, rest: 10_000 },
 ] as const;
 const LOWEST = LEVELS.length - 1;
 const LEVEL_OF = { auto: 0, haute: 0, moyenne: 1, basse: 2 } as const;
@@ -81,6 +81,7 @@ export abstract class Stage3D {
   private ticket = 0;
   /** Vie du décor, de 1 (il bouge) à 0 (figé), et son horloge, qui ralentit avec elle. */
   private life = 1;
+  private still = false;
   private clock = 0;
   private last = performance.now();
   private activeAt = performance.now();
@@ -407,6 +408,13 @@ export abstract class Stage3D {
     if (!FAST && !gentle() && cameraPref.get() === "cinéma") this.rig.shoot(shot, stiffness);
   }
 
+  /** Partie en pause : le décor s'apaise tout de suite et plus rien ne se dessine. */
+  set paused(on: boolean) {
+    if (on === this.still) return;
+    this.still = on;
+    if (!on) this.wake();
+  }
+
   /** Retour à la vue d'ensemble. */
   home(): void {
     this.rig.rest();
@@ -500,8 +508,8 @@ export abstract class Stage3D {
     if (this.tweens.moving) this.shadows.stir();
     this.tweens.update(ms);
     // Le décor s'apaise avant l'arrêt, et reprend vie en douceur.
-    const rest = this.framing.alive ? LEVELS[this.quality]!.rest : STILL_REST;
-    const wanted = gentle() ? 0 : 1 - smoothstep(rest - (this.framing.alive ? LULL : STILL_REST), rest, idle);
+    const rest = this.framing.alive && !this.still ? LEVELS[this.quality]!.rest : STILL_REST;
+    const wanted = gentle() ? 0 : 1 - smoothstep(rest - (this.framing.alive && !this.still ? LULL : STILL_REST), rest, idle);
     this.life += (wanted - this.life) * (1 - Math.exp(-dt * 4));
     this.clock += ms * this.life;
     const alive = this.tick(dt, this.clock, this.life);

@@ -8,7 +8,7 @@ import type { Calendar3D } from "./calendar3d.js";
 
 /* Écran de Jour de paie : dé, choix, votes et duels ; le calendrier fait le reste. */
 
-const { money, nameOf, describeEvent, DECK_NAMES, credit, dealAction, debt, keptValue, nextSaleDay, resalePrice, score } = JourDePaie;
+const { money, nameOf, describeEvent, DECK_NAMES, NAMES, credit, dealAction, debt, keptValue, nextSaleDay, resalePrice, score } = JourDePaie;
 const TONE: Record<JourDePaie.Deck, string> = { courrier: "blue", affaires: "amber", malus: "rose", bonus: "blue" };
 /** Options qui reviennent à ne rien faire. */
 const PASS = new Set(["rien", "non", "refuser"]);
@@ -197,14 +197,14 @@ export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove,
 
   protected seat(p: JPlayer, v: JView): SeatInfo {
     const tags: Tag[] = p.finished ? [{ text: "a fini" }] : [];
-    const where = p.finished ? "A fini" : p.pos ? `Le ${p.pos}${v.settings.months > 1 ? `, mois ${p.month}` : ""}` : `Départ du mois ${p.month}`;
+    const where = p.finished ? "A fini" : p.pos ? `Le ${p.pos}${v.settings.months > 1 ? `, mois ${p.month}` : ""}` : `${NAMES.start} du mois ${p.month}`;
     if (p.skip) tags.push({ text: "passe un tour", warn: true });
     const bills = p.bills.reduce((a, i) => a - MAIL[i]!.effet.montant, 0);
     const notes = [
       bills ? `Factures à venir ${money(bills)}` : "",
       p.loan ? `prêt ${money(p.loan)}` : "",
       p.freeLoan ? `prêt sans intérêt ${money(p.freeLoan)}` : "",
-      p.shields ? "matelas contre un mauvais évènement" : "",
+      p.shields ? `matelas contre un mauvais ${NAMES.anEvent}` : "",
       p.billCancels ? "prochaine facture annulée" : "",
       p.coupons ? `${p.coupons} coupon${p.coupons > 1 ? "s" : ""}` : "",
       p.pans ? "poêle dorée" : "",
@@ -250,12 +250,12 @@ export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove,
     return {
       title: GAME_TITLES["jour-de-paie"],
       items: [
-        ["Gagner", `Avoir le meilleur score après ${S.months} mois : argent, plus la moitié de la valeur des acquisitions gardées, moins les prêts.`],
+        ["Gagner", `Avoir le meilleur score après ${S.months} mois : argent, plus la moitié de la valeur des ${NAMES.deals} gardées, moins les prêts.`],
         ["Ton tour", "Un dé, tu avances d'autant de jours, tu joues la case. On s'arrête toujours au 31."],
         ["La paie", `Le 31 : ${money(S.payday)}, moins tes factures en attente et ${S.loanRate} % d'intérêts sur ton prêt. Puis retour au début du mois.`],
         ["Courrier", "Les factures attendent le jour de paye. Amendes, cadeaux et demandes d'argent tombent tout de suite."],
-        ["Acquisitions", "Achète bas, revends sur Vendez ! (le 6, le 13, le 24) ou Faites vos ventes (le 15), en t'arrêtant ou en passant. Certaines se jouent au dé ou rapportent en attendant."],
-        ["Quoi de neuf ?", "Tu pioches un évènement : mauvais sur les cases rouges, bon sur les bleues."],
+        [NAMES.deal, `Achète bas, revends sur « ${NAMES.sell} » (le 6, le 13, le 24) ou « ${NAMES.sellAll} » (le 15), en t'arrêtant ou en passant. Certaines se jouent au dé ou rapportent en attendant.`],
+        [NAMES.news, `Tu pioches un ${NAMES.anEvent} : mauvais sur les cases rouges, bon sur les bleues.`],
         ["Banque", `Pendant ton tour, emprunte jusqu'à ${JourDePaie.MAX_LOAN} en tout et rembourse quand tu veux. S'il te manque de quoi payer, elle prête d'office par 100. Ses boutons sont dans ton dossier, à gauche.`],
         ["Fin de partie", S.lastTurns ? `Quand un joueur a fini, les autres ont encore ${S.lastTurns} tours. Ensuite chacun touche sa dernière paie, factures et intérêts déduits.` : "Chacun finit ses mois à son rythme."],
         ["À la table", "Votes, duels et pierre-feuille-ciseaux s'affichent à droite quand c'est à toi. Racontez vos histoires dans le chat."],
@@ -275,7 +275,7 @@ export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove,
     return {
       over: v.settings.months > 1 ? `Après ${v.settings.months} mois` : "Fin du mois",
       title: `${nameOf(v, end.winner)} a le plus gros bas de laine`,
-      how: "Score : argent, moitié de la valeur des acquisitions gardées, moins les prêts.",
+      how: `Score : argent, moitié de la valeur des ${NAMES.deals} gardées, moins les prêts.`,
       rows: end.ranking.map((id) => {
         const p = v.players.find((x) => x.id === id)!;
         return [p.name, p.left ? "a quitté" : money(end.scores[id] ?? 0)];

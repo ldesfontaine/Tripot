@@ -221,6 +221,7 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
     performance.measure("plateau prêt");
     if (this.destroyed) return b.destroy();
     this.board = b;
+    b.paused = !!this.deps.client.state.room?.paused;
     this.reframe();
     b.onZoneClick = (i) => {
       this.unpin();
@@ -483,6 +484,7 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
 
   /** Le client signale chaque ping : on ne redessine que si la salle ou mes actions ont changé. */
   update(s: ClientState): void {
+    if (this.board) this.board.paused = !!s.room?.paused;
     const key = JSON.stringify([s.pending.length, s.status, s.room?.afk, s.room?.players.map((p) => [p.id, p.connected, p.host])]);
     if (key === this.roomKey) return;
     this.roomKey = key;

@@ -1,3 +1,4 @@
+import { NAMES } from "./names.js";
 import { DAYS } from "./board.js";
 import { DEALS, MAIL } from "./cards.js";
 import type { JEvent, JPlayer } from "./engine.js";
@@ -6,7 +7,7 @@ import type { JEvent, JPlayer } from "./engine.js";
 
 export const money = (n: number): string => `${Math.round(n).toLocaleString("fr-FR")} ¤`;
 export const nameOf = (s: { players: JPlayer[] }, id: string | null): string => (id === null ? "la banque" : (s.players.find((p) => p.id === id)?.name ?? "?"));
-export const DECK_NAMES = { courrier: "Courrier", affaires: "Acquisition", malus: "Évènement", bonus: "Évènement" } as const;
+export const DECK_NAMES = { courrier: "Courrier", affaires: NAMES.dealDeck, malus: NAMES.event, bonus: NAMES.event } as const;
 
 export function describeEvent(e: JEvent, s: { players: JPlayer[] }): string {
   const n = (id: string | null) => nameOf(s, id);
@@ -18,7 +19,7 @@ export function describeEvent(e: JEvent, s: { players: JPlayer[] }): string {
       return e.why === "déplacement" ? `${n(e.p)} fait ${e.d[0]}` : `${n(e.p)}, ${e.why} : ${e.result ?? e.d.join(" et ")}`;
     case "move":
       if (e.to > 0 && e.to < e.from) return `${n(e.p)} recule au ${e.to} (${DAYS[e.to]!.name}), sans jouer la case`;
-      return `${n(e.p)} arrive ${e.to ? `au ${e.to} (${DAYS[e.to]!.name})` : "au Départ"}`;
+      return `${n(e.p)} arrive ${e.to ? `au ${e.to} (${DAYS[e.to]!.name})` : `au ${NAMES.start}`}`;
     case "pay":
       return `${n(e.from)} → ${to(e.to, e.pot)} : ${money(e.amount)} (${e.why})`;
     case "pays":
@@ -37,7 +38,7 @@ export function describeEvent(e: JEvent, s: { players: JPlayer[] }): string {
     case "bill":
       return `${n(e.p)} reçoit une facture : ${MAIL[e.card]!.titre}`;
     case "payday":
-      return `Jour de paye de ${n(e.p)} (mois ${e.month}) : salaire ${money(e.salary)}, factures ${money(e.bills)}, intérêts ${money(e.interest)}`;
+      return `${NAMES.payday} de ${n(e.p)} (mois ${e.month}) : salaire ${money(e.salary)}, factures ${money(e.bills)}, intérêts ${money(e.interest)}`;
     case "lastcall":
       return `${n(e.p)} a fini. Plus que ${e.turns} tours pour les autres, puis chacun touche sa dernière paie`;
     case "auto":

@@ -21,7 +21,7 @@ export const jourDePaieGame = defineGame({
   meta: {
     id: "jour-de-paie",
     name: GAME_TITLES["jour-de-paie"],
-    tagline: "Trente et un jours de factures, d'acquisitions et de coups de chance.",
+    tagline: "Trente et un jours de factures, de ventes et de coups de chance.",
     minPlayers: 2,
     kind: "board",
   },

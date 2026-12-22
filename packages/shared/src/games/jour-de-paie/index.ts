@@ -5,3 +5,4 @@ export * from "./settings.js";
 export * from "./engine.js";
 export * from "./definition.js";
 export * from "./journal.js";
+export * from "./names.js";

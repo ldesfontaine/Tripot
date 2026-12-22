@@ -2,11 +2,12 @@ import * as THREE from "three";
 import { GAME_TITLES } from "@tripot/shared";
 import { lerp, smoothstep } from "../../common/three/ease.js";
 import { assemble, ball, box, paint, rod, slab, superellipse, turned } from "../../common/three/shapes.js";
-import { canvasTexture, fbm, makeCanvas, pixelTexture, rippleNormal, woodTextures } from "../../common/three/textures.js";
+import { canvasTexture, fbm, makeCanvas, pixelTexture, woodTextures } from "../../common/three/textures.js";
 import { BARRIER, WIDEN, place } from "./caledonie.js";
 import { DECK_SPOTS, WATER } from "./layout.js";
 import { makeRoad } from "./road.js";
 import { plantCountry, thinOut } from "./quarters.js";
+import { makeSea, swimmers, wake } from "./sea.js";
 import { groundMesh, heightAt, mix, shallowAt, type Rgb } from "./relief.js";
 
 /*
@@ -112,23 +113,6 @@ function lagoonTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-function water(): { mesh: THREE.Mesh; ripple: THREE.Texture } {
-  const shape = new THREE.Shape(superellipse(WATER.a, WATER.b, WATER.n, 96));
-  const g = new THREE.ShapeGeometry(shape);
-  const pos = g.attributes.position as THREE.BufferAttribute;
-  const uv = g.attributes.uv as THREE.BufferAttribute;
-  for (let i = 0; i < pos.count; i++) uv.setXY(i, pos.getX(i) / WATER.a / 2 + 0.5, pos.getY(i) / WATER.b / 2 + 0.5);
-  g.rotateX(-Math.PI / 2);
-  const ripple = rippleNormal();
-  ripple.repeat.set(7, 4.2);
-  const m = new THREE.Mesh(
-    g,
-    new THREE.MeshPhysicalMaterial({ map: lagoonTexture(), normalMap: ripple, normalScale: new THREE.Vector2(0.42, 0.42), roughness: 0.22, clearcoat: 0.6, clearcoatRoughness: 0.08, clearcoatNormalMap: ripple, clearcoatNormalScale: new THREE.Vector2(0.3, 0.3) }),
-  );
-  m.receiveShadow = true;
-  return { mesh: m, ripple };
-}
-
 /** Cadre du plateau : bois sombre biseauté, filet de laiton, plaque gravée. */
 function tray(): THREE.Group {
   const g = new THREE.Group();
@@ -200,10 +184,11 @@ export interface Island {
 
 export function makeIsland(anisotropy: number): Island {
   const group = new THREE.Group();
-  const sea = water();
+  const sea = makeSea(lagoonTexture());
+  const wild = swimmers();
   const land = terrain();
-  const country = plantCountry();
-  group.add(tray(), sea.mesh, land.group, makeRoad(anisotropy), country, amedee(), sandbank(DECK_SPOTS.event), sandbank(DECK_SPOTS.custom));
+  const { group: country, live: float } = plantCountry();
+  group.add(tray(), sea.mesh, wild.group, land.group, makeRoad(anisotropy), country, amedee(), sandbank(DECK_SPOTS.event), sandbank(DECK_SPOTS.custom));
 
   const boat = new THREE.Mesh(
     assemble([
@@ -214,6 +199,8 @@ export function makeIsland(anisotropy: number): Island {
     new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 }),
   );
   boat.scale.setScalar(1.5);
+  const trail = wake();
+  boat.add(trail);
   group.add(boat);
 
   return {
@@ -224,10 +211,15 @@ export function makeIsland(anisotropy: number): Island {
     },
     live(now) {
       const t = now / 1000;
-      sea.ripple.offset.set((t * 0.006) % 1, (t * 0.0045) % 1);
-      const a = t * 0.035;
+      sea.live(t);
+      float(t);
+      wild.live(t);
+      // Le voilier fait le tour de la baie, le nez dans son cap ; le sillage reste à plat.
+      const a = t * 0.05;
       boat.position.set(Math.cos(a) * 1.5 - 0.2, Math.sin(t * 1.3) * 0.008, 3.35 + Math.sin(a) * 0.75);
-      boat.rotation.set(Math.sin(t * 0.9) * 0.05, -a, Math.sin(t * 1.1) * 0.06);
+      boat.rotation.set(Math.sin(t * 0.9) * 0.05, Math.atan2(-Math.sin(a) * 1.5, Math.cos(a) * 0.75), Math.sin(t * 1.1) * 0.06, "YXZ");
+      trail.rotation.set(-boat.rotation.x, 0, -boat.rotation.z);
+      trail.position.y = 0.006 - boat.position.y;
     },
   };
 }

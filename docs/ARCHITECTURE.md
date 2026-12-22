@@ -189,7 +189,7 @@ un pierre-feuille-ciseaux à choix secrets. Pas de faillite : la banque prête d
 Noms des cases et des cartes, avec leurs sources : [`JOUR-DE-PAIE.md`](JOUR-DE-PAIE.md).
 
 **Règles notables** : on vend en s'arrêtant sur une case de vente, ou une seule affaire en passant
-devant ; « Vendez ! » utile même sans rien à vendre (une acquisition à 10 % de moins) ; partie de dé
+devant ; « Faites vos ventes » utile même sans rien à vendre (une transaction à 10 % de moins) ; partie de dé
 facultative, mise au choix, égalité remboursée ; cadeau empoisonné à vrai choix ; 1000 d'emprunt
 volontaire au plus, prêt à taux zéro remboursable ; score estimé visible à tout moment, où une affaire
 gardée vaut la moitié du plus bas de ses deux prix ; quand un joueur a fini, les autres ont trois tours,

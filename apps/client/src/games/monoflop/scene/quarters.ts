@@ -4,6 +4,7 @@ import { WIDEN, along, place } from "./caledonie.js";
 import { BEHIND, DECK_SPOTS, DICE_ZONE, PATH, PEBBLE, SPOTS, WATER, lotOffset } from "./layout.js";
 import { BULK, PROPS, type PropName } from "./props.js";
 import { countryAt, heightAt } from "./relief.js";
+import { afloat } from "./sea.js";
 
 /*
  * Ce qui pousse et ce qui vit dans chaque quartier. Semis déterministe : chaque objet vérifie qu'il ne
@@ -76,7 +77,10 @@ export function thinOut(country: THREE.Group, low: boolean): void {
   }
 }
 
-export function plantCountry(): THREE.Group {
+/** Ce qui flotte partage un matériau à part, qui le fait danser sur l'eau. */
+const FLOATS = ["boat", "dinghy", "buoy"];
+
+export function plantCountry(): { group: THREE.Group; live(t: number): void } {
   const plots = Object.fromEntries(Object.keys(PROPS).map((k) => [k, [] as Spot[]])) as Record<PropName, Spot[]>;
   const taken: { x: number; z: number; r: number }[] = [];
   const put = (name: PropName, p: Omit<Spot, "y"> & { y?: number }): boolean => {
@@ -150,6 +154,7 @@ export function plantCountry(): THREE.Group {
 
   const group = new THREE.Group();
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82 });
+  const floating = afloat(material);
   const o = new THREE.Object3D();
   const c = new THREE.Color();
   for (const [name, spots] of Object.entries(plots) as [PropName, Spot[]][]) {
@@ -157,7 +162,7 @@ export function plantCountry(): THREE.Group {
     // Mélangés, pour qu'on puisse n'en montrer qu'une partie sans vider un coin du plateau.
     const order = spots.map((p, k) => [dice(k, 41), p] as const).sort((a, b) => a[0] - b[0]);
     spots.splice(0, spots.length, ...order.map(([, p]) => p));
-    const m = new THREE.InstancedMesh(PROPS[name](), material, spots.length);
+    const m = new THREE.InstancedMesh(PROPS[name](), FLOATS.includes(name) ? floating.material : material, spots.length);
     spots.forEach((p, i) => {
       o.position.set(p.x, p.y, p.z);
       o.rotation.y = p.r;
@@ -171,5 +176,5 @@ export function plantCountry(): THREE.Group {
     m.name = name;
     group.add(m);
   }
-  return group;
+  return { group, live: floating.live };
 }
