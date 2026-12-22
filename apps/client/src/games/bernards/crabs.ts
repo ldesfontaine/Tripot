@@ -34,7 +34,12 @@ const bellyGeo = () =>
     part(turned([[0.36, 0], [0.4, 0.05], [0.36, 0.1]], 16, false), 0xffd2c4, [-0.36, 0.5, 0], [0, 0, Math.PI / 2]),
   ]);
 
+/** Le vol finit dans l'eau, puis sur le quai : part du trajet, et où est l'eau. */
+const WATER = 0.72;
+const CANAL_Y = -6.4;
+
 interface Memory {
+  wet?: boolean;
   x: number;
   y: number;
   gait: number;
@@ -68,6 +73,8 @@ export class Crabs {
   private readonly colors: THREE.Color[];
   /** Pose calculée des objets portés, lue par le dessin des coquilles. */
   readonly shells = new Map<number, THREE.Matrix4>();
+  /** Un crabe vient de toucher l'eau. */
+  onPlouf: (slot: number, x: number, z: number) => void = () => {};
   /** Où est chaque crabe à l'écran (vol plané compris), et sa hauteur. */
   readonly at: THREE.Vector3[] = [];
 
@@ -110,11 +117,23 @@ export class Crabs {
 
       if (c.fly >= 0) {
         // Vol plané : une cloche, des vrilles, et le canal au bout.
-        const k = c.fly;
-        const x = c.flyFrom.x + (c.flyTo.x - c.flyFrom.x) * k;
-        const y = c.flyFrom.y + (c.flyTo.y - c.flyFrom.y) * k;
-        const d = Math.hypot(c.flyTo.x - c.flyFrom.x, c.flyTo.y - c.flyFrom.y);
-        const h = 1.4 * (1 - k) + Math.sin(k * Math.PI) * (3 + d * 0.16);
+        const wet = c.flyTo.y < 0;
+        const end = wet ? WATER : 1;
+        const k = Math.min(1, c.fly / end);
+        const ty = wet ? CANAL_Y : c.flyTo.y;
+        let x = c.flyFrom.x + (c.flyTo.x - c.flyFrom.x) * k;
+        let y = c.flyFrom.y + (ty - c.flyFrom.y) * k;
+        const d = Math.hypot(c.flyTo.x - c.flyFrom.x, ty - c.flyFrom.y);
+        let h = 1.4 * (1 - k) + Math.sin(k * Math.PI) * (3 + d * 0.16) - (wet ? k * 1.1 : 0);
+        if (wet && c.fly >= WATER) {
+          // Un temps sous l'eau, puis il saute sur le quai et s'ébroue.
+          const t2 = Math.max(0, (c.fly - WATER - 0.08) / (1 - WATER - 0.08));
+          x = c.flyTo.x;
+          y = CANAL_Y + (c.flyTo.y - CANAL_Y) * t2;
+          h = -1.6 + t2 * 1.9 + Math.sin(t2 * Math.PI) * 1.5;
+          if (!mem.wet) this.onPlouf(c.slot, x, -CANAL_Y);
+          mem.wet = true;
+        } else mem.wet = false;
         at.set(x, h, -y);
         this.body(x, h, -y, c.face + k * 9, k * 21, k * 13, r * 1.15, color, t * 30, 1, 1);
         continue;

@@ -48,7 +48,7 @@ async function serve(): Promise<void> {
   }
   const code = await withTripot(`playtest:${name}`, async ({ join, hostLink, log, base }) => {
     const enter = (who: string, link: string): Promise<Page> =>
-      join(who.slice(0, 16), link, { query: "debug", viewport: { width: 1100, height: 700 }, before: async (p: Page) => { await installBlinds(p); await p.addInitScript(() => localStorage.setItem("tripot.qualite", "moyenne")); } });
+      join(who.slice(0, 16), link, { query: "debug", viewport: { width: 1100, height: 700 }, before: async (p: Page) => { await installBlinds(p); await p.addInitScript(() => { localStorage.setItem("tripot.qualite", "moyenne"); Object.defineProperty(navigator, "language", { get: () => "fr-FR" }); Object.defineProperty(navigator, "keyboard", { get: () => undefined }); }); } });
     const host = await enter(name, hostLink);
     const link = await createRoom(host, "bernards");
     for (const [label, want] of [["Nuits", Number(opt("nuits", "3"))], ["Durée d'une nuit", Number(opt("duree", "90"))]] as const) {

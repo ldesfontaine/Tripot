@@ -135,8 +135,15 @@ describe("la coquille", () => {
     w.level = 2;
     const n = put(w, "frigo", 1, 20);
     expect(capacity(w.crabs[0]!, 2, 0)).toBe(2);
+    w.crabs[1]!.x = 9;
     settle(w, 0);
     expect(w.crabs[0]!.shell).toBe(-1); // taille 4 : trop pour un seul
+    w.crabs[1]!.x = 2;
+    settle(w, 0);
+    expect(w.crabs[0]!.shell).toBe(n); // un équipier tout près : on commence à soulever
+    run(w, 1, press(Key.Use));
+    run(w, 20);
+    Object.assign(w.crabs[0]!, { x: 0, y: 20 });
     const t = put(w, "tele", 1, 20.5);
     w.props[n]!.st = PropSt.Home;
     settle(w, 0);
@@ -166,6 +173,18 @@ describe("la coquille", () => {
     expect(through("seau")).toBe(true);
     w.level = 3;
     expect(through("tele")).toBe(false);
+  });
+
+  it("glisse vers le bord d'un étal au lieu de buter dessus", () => {
+    const w = empty();
+    w.level = 3;
+    const o = w.city.obstacles.find((x) => x.k === "etal")!;
+    w.broken[o.id] = 0;
+    Object.assign(w.crabs[0]!, { x: o.x + 0.4, y: o.y + 2.6 });
+    put(w, "tele", o.x + 0.4, o.y + 2.4);
+    settle(w);
+    run(w, 240, go(-Math.PI / 2));
+    expect(w.crabs[0]!.y).toBeLessThan(o.y - 1.5);
   });
 
   it("de taille 5 écrase le décor fragile et le laisse écrasé", () => {

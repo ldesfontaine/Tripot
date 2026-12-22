@@ -8,9 +8,33 @@ import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { launchBrowser } from "../lib/harness.mjs";
+import { blind, installBlinds } from "../lib/tape.mjs";
 
 /** Mises en scène : tout le casting face caméra, toutes les coquilles rangées, le village plein. */
 const SCENES: Record<string, () => void> = {
+  /** Combien de mètres on voit devant soi, en marchant dans chaque direction (à lire dans la console). */
+  vue: () => {
+    const st = (window as any).__still;
+    const w = st.host.world;
+    st.still.on = true;
+    w.humans.forEach((h: any) => (h.st = 20));
+    const el = document.querySelector("#stage canvas")!.getBoundingClientRect();
+    const out: Record<string, string> = {};
+    for (const [name, dx, dy, px, py] of [["nord", 0, 1, 0.5, 0.02], ["sud", 0, -1, 0.5, 0.92], ["est", 1, 0, 0.98, 0.5], ["ouest", -1, 0, 0.02, 0.5]] as const) {
+      const c = w.crabs[0];
+      const real = st.net.tickInput.bind(st.net);
+      Object.assign(c, { x: -dx * 5, y: 21 - dy * 5, vx: 0, vy: 0, shell: -1, st: 0 });
+      for (let k = 0; k < 22; k++) {
+        st.net.tickInput = (_: unknown, now: number) => real({ b: 1, dir: Math.round((Math.atan2(dy, dx) / 6.2832) * 256) & 255, aim: 0, choice: 0 }, now);
+        st.step(80);
+      }
+      st.net.tickInput = real;
+      const at = st.stage.crabs.at[0];
+      const g = st.stage.ground(el.left + el.width * px, el.top + el.height * py);
+      out[name] = g ? (Math.abs(dx) ? (g.x - at.x) * dx : (g.y + at.z) * dy).toFixed(1) + " m" : "?";
+    }
+    document.title = JSON.stringify(out);
+  },
   /** Mon crabe juste derrière un étal, puis derrière une boutique. */
   auvent: () => {
     const st = (window as any).__still;
@@ -73,6 +97,7 @@ try {
     const page = await (await browser.newContext({ viewport: { width: Number(o.w ?? 1280), height: Number(o.h ?? 760) } })).newPage();
     page.on("pageerror", (e) => console.error(name, e.stack));
     page.on("console", (m) => m.type() === "error" && console.error(name, m.text()));
+    await installBlinds(page);
     await page.addInitScript((q) => localStorage.setItem("tripot.qualite", q), o.q ?? "haute");
     await page.goto(`${vite.resolvedUrls!.local[0]}art.html?scene=bernards&${new URLSearchParams(o)}`);
     // Vite recharge parfois la page une fois, le temps de préparer ses dépendances.
@@ -80,7 +105,10 @@ try {
       await page.waitForFunction(() => (window as any).__still, null, { timeout: 60_000 });
       await page.waitForTimeout(1500);
     }
+    // La mesure n'a pas besoin de pixels.
+    if (o.do === "vue") await blind(page, true);
     if (o.do) await page.evaluate(SCENES[o.do]!);
+    if (o.do === "vue") return void console.log("devant soi :", await page.title());
     await page.screenshot({ path: `${out}/${name}.png` });
     console.log(name, JSON.stringify(await page.evaluate(() => { const w = (window as any).__still.host.world; return { shell: w.crabs[0].shell, x: w.crabs[0].x | 0, y: w.crabs[0].y | 0, level: w.level, loot: w.loot.length }; })));
   }));

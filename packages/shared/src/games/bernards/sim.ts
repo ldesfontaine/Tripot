@@ -230,9 +230,18 @@ export function createWorld(players: { id: string; name: string; color: number }
 function crowdOf(w: World): HumanKind[] {
   const n = w.crabs.length;
   const extra = (k: number) => Math.round((n - 1) * k);
-  const list: HumanKind[] = [Hk.Passant, Hk.Passant, Hk.Passant, Hk.Scotche, Hk.Chic, Hk.Fetard, Hk.Agent, Hk.Passant];
-  if (w.night >= 1) list.push(Hk.Livreur, Hk.Chien, Hk.Passant, Hk.Passant, Hk.Vigile, Hk.Scotche);
-  if (w.night >= 2) list.push(Hk.Vigile, Hk.Agent, Hk.Chic, Hk.Livreur, Hk.Passant, Hk.Fetard, Hk.Vigile);
+  const list: HumanKind[] = [Hk.Passant, Hk.Passant, Hk.Scotche, Hk.Agent];
+  if (w.night >= 1) list.push(Hk.Livreur, Hk.Passant, Hk.Vigile, Hk.Chic);
+  if (w.night >= 2) list.push(Hk.Vigile, Hk.Agent, Hk.Passant, Hk.Fetard);
+  // Le reste est tiré au sort, avec un métier en vogue : une nuit de fêtards n'est pas une nuit de vigiles.
+  const pool = [Hk.Passant, Hk.Chic, Hk.Agent, Hk.Fetard, Hk.Livreur, Hk.Scotche, Hk.Chien] as const;
+  const vogue = w.rng.pick(pool.slice(1));
+  const weights = pool.map((k) => (k === vogue ? 4 : k === Hk.Chien ? 0.6 : 1.4));
+  for (let i = 0, dogs = 0; i < [4, 6, 9][Math.min(2, w.night)]!; i++) {
+    let k: HumanKind = pool[w.rng.weighted(weights)]!;
+    if (k === Hk.Chien && dogs++ >= 2) k = Hk.Passant;
+    list.push(k);
+  }
   for (let i = 0; i < extra(1.1 + w.night * 0.4); i++) list.push(([Hk.Passant, Hk.Agent, Hk.Chic, Hk.Livreur, Hk.Fetard, Hk.Scotche] as const)[w.rng.int(6)]!);
   return list.slice(0, MAX_HUMANS - 6);
 }
@@ -327,6 +336,7 @@ function envFor(w: World, c: CrabFull): CrabEnv {
     props: w.props,
     resting: w.phase !== Phase.Night,
     others: (slot, prop) => w.crabs.reduce((n, o) => n + (o.slot !== slot && o.shell === prop && !o.away ? 1 : 0), 0),
+    helpers: (slot, x, y) => w.crabs.reduce((n, o) => n + (o.slot !== slot && !o.away && o.st === CrabSt.Free && o.shell < 0 && Math.hypot(o.x - x, o.y - y) < HELP_RANGE ? 1 : 0), 0),
     pull: (slot, prop) => {
       const sum = { x: 0, y: 0 };
       for (const o of w.crabs) if (o.slot !== slot && o.shell === prop && !o.away) (sum.x += o.wish.x), (sum.y += o.wish.y);
@@ -416,9 +426,12 @@ function onCrab(w: World, c: CrabFull, e: CrabEvent): void {
   w.emit({ e: e.e, h: c.slot, n: e.n });
 }
 
+/** À cette distance d'un objet, un équipier compte déjà comme porteur. */
+export const HELP_RANGE = 4;
+
 export function familiesFor(w: Pick<World, "whim" | "whimDone">, k: number, guest: boolean, mues: number): number {
   let n = FAMILIES[PROPS[k]!.size]! * (k === w.whim && !w.whimDone ? 3 : 1);
-  if (hasMue(mues, "deco")) n = Math.ceil(n * 1.34);
+  if (hasMue(mues, "deco")) n = Math.round(n * 1.34);
   if (guest) n += GUEST_FAMILIES * (hasMue(mues, "guide") ? 3 : 1);
   return n;
 }
@@ -445,7 +458,8 @@ function deliver(w: World, c: CrabFull, n: number): void {
     o.shell = -1;
     o.st = CrabSt.Free;
     o.tally.objects++;
-    o.tally.families += gain;
+    // Rapporté à plusieurs, partagé : la somme des joueurs fait le total.
+    o.tally.families += Math.floor(gain / crew.length) + (o === c ? gain % crew.length : 0);
     if (o.tally.biggest < 0 || PROPS[p.k]!.size > PROPS[o.tally.biggest]!.size) o.tally.biggest = p.k;
   }
   w.loot.push({ k: p.k, by: c.slot, night: w.night, guest: guest >= 0 });

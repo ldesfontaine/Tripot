@@ -221,6 +221,9 @@ export function makeCity(seed: number): City {
   return { seed, obstacles, pois, lamps, spots, gates, grid, blockers: obstacles.filter((o) => o.tall) };
 }
 
+/** Dernier décor touché par `resolve`, et de quel côté : pour glisser vers le bord au lieu de buter. */
+export const contact: { o: Obstacle | null; nx: number; ny: number } = { o: null, nx: 0, ny: 0 };
+
 const NONE: Obstacle[] = [];
 export const around = (city: City, x: number, y: number): Obstacle[] => city.grid.get(key(Math.floor(x / CELL), Math.floor(y / CELL))) ?? NONE;
 
@@ -231,6 +234,7 @@ export const around = (city: City, x: number, y: number): Obstacle[] => city.gri
  */
 export function resolve(city: City, p: { x: number; y: number }, r: number, limit: number, broken: Uint8Array, crush?: (o: Obstacle) => void, under = false): boolean {
   let hit = false;
+  contact.o = null;
   for (const o of around(city, p.x, p.y)) {
     if (broken[o.id] || (under && (o.k === "table" || o.k === "banc"))) continue;
     const qx = p.x - o.x;
@@ -263,6 +267,9 @@ export function resolve(city: City, p: { x: number; y: number }, r: number, limi
     }
     p.x += dx * push;
     p.y += dy * push;
+    contact.o = o;
+    contact.nx = dx;
+    contact.ny = dy;
     hit = true;
   }
   const x = Math.max(-HALF_W + r, Math.min(HALF_W - r, p.x));

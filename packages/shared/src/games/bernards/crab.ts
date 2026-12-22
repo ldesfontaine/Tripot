@@ -1,4 +1,4 @@
-import { HALF_W, NEST, resolve, type City, type Obstacle } from "./city.js";
+import { HALF_W, NEST, contact, resolve, type City, type Obstacle } from "./city.js";
 import { hasMue } from "./mues.js";
 import { POWERS, PROPS, type Power } from "./props.js";
 
@@ -93,6 +93,8 @@ export interface CrabEnv {
   resting: boolean;
   /** Combien d'autres crabes sous cet objet. */
   others(slot: number, prop: number): number;
+  /** Équipiers tout près, prêts à aider : on peut commencer à soulever en les attendant. */
+  helpers(slot: number, x: number, y: number): number;
   /** Où tirent les autres (somme de leurs directions). */
   pull(slot: number, prop: number): { x: number; y: number };
   emit(e: CrabEvent): void;
@@ -117,8 +119,8 @@ export const capacity = (c: Crab, level: number, others: number): number => leve
 /** Vitesse de marche (m/s) avec un objet de taille `size`. */
 export function carrySpeed(size: number, cap: number, wheels: boolean): number {
   const over = size - cap;
-  if (over > 1) return 0.7;
-  if (over === 1) return wheels ? 2.6 : 1.9;
+  if (over > 1) return 0.8;
+  if (over === 1) return wheels ? 3 : 2.3;
   return [3.8, 4.4, 4.9][Math.min(2, -over)]! + (wheels ? 1.1 : 0);
 }
 
@@ -142,9 +144,19 @@ export function shellInReach(c: Crab, env: CrabEnv): { i: number; big: boolean }
     if (p.st === PropSt.Worn && (def.size < 3 || inside >= MAX_RIDERS || inside === 0)) continue;
     best = i;
     bestD = d;
-    big = def.size > capacity(c, env.level, inside) + 1;
+    big = def.size > capacity(c, env.level, inside + (def.size >= 3 ? env.helpers(c.slot, p.x, p.y) : 0)) + 1;
   }
   return { i: best, big };
+}
+
+/** De quel côté contourner : +1, -1, ou 0 quand rien ne dit où aller. */
+function slideSide(city: City, o: Obstacle, x: number, y: number, along: boolean): number {
+  if (o.k === "casino") return 0;
+  if (o.k === "boutique") {
+    const gate = city.gates[o.y < 50 ? 0 : 1]!.reduce((a, b) => (Math.abs(b - x) < Math.abs(a - x) ? b : a));
+    return Math.abs(gate - x) < 7 ? Math.sign(gate - x) : 0;
+  }
+  return along ? Math.sign(x - o.x) || 1 : Math.sign(y - o.y) || 1;
 }
 
 export function stepCrab(c: Crab, input: Input, env: CrabEnv): void {
@@ -261,7 +273,20 @@ export function stepCrab(c: Crab, input: Input, env: CrabEnv): void {
   c.y += c.vy * DT;
   const r = def ? def.r * 0.82 : crabRadius(env.level);
   const crush = def && def.size >= 5 ? (o: Obstacle) => env.emit({ e: "crush", n: o.id }) : undefined;
-  let hit = resolve(env.city, c, r, env.limit, env.broken, crush, !def || def.size <= 2);
+  const under = !def || def.size <= 2;
+  let hit = resolve(env.city, c, r, env.limit, env.broken, crush, under);
+  const wall = contact.o;
+  if (wall && c.boost === 0 && Math.hypot(wx, wy) > 0.5 && wx * contact.nx + wy * contact.ny < -0.8) {
+    // Nez contre un étal : on glisse vers le bord le plus proche, ou vers le passage dans une rangée de boutiques.
+    const side = slideSide(env.city, wall, c.x, c.y, contact.ny !== 0);
+    if (side) {
+      const step = top * 0.6 * DT * side;
+      if (Math.abs(contact.ny) > Math.abs(contact.nx)) c.x += step;
+      else c.y += step;
+      resolve(env.city, c, r, env.limit, env.broken, crush, under);
+      hit = true;
+    }
+  }
   for (let i = 0; i < env.props.length; i++) {
     const p = env.props[i]!;
     if (i === c.shell || p.st !== PropSt.Rest) continue;

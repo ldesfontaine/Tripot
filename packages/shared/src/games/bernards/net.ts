@@ -1,7 +1,7 @@
 import { ByteReader, ByteWriter } from "../../binary.js";
 import { HALF_W, LIMITS, MAX_PROPS, makeCity, type City } from "./city.js";
 import { CrabSt, PropSt, TICK_RATE, newCrab, shellInReach, stepCrab, type Crab, type CrabEnv, type CrabEvent, type Input, type Prop } from "./crab.js";
-import { EVENTS, MAX_HUMANS, Phase, createWorld, playInput, stepWorld, type BernardsSettings, type GameEvent, type NightEvent, type Patch, type World } from "./sim.js";
+import { EVENTS, HELP_RANGE, MAX_HUMANS, Phase, createWorld, playInput, stepWorld, type BernardsSettings, type GameEvent, type NightEvent, type Patch, type World } from "./sim.js";
 
 /*
  * Netcode des Bernards, pensé pour 300 ms d'aller-retour, de la gigue et des pertes (TCP : une perte
@@ -469,6 +469,14 @@ export class BernardsClient {
         for (let i = 0; i < count; i++) if (i !== slot && crab(i)[6] === prop && !crab(i)[20]) n++;
         return n;
       },
+      helpers: (slot, x, y) => {
+        let n = 0;
+        for (let i = 0; i < count; i++) {
+          const r = crab(i);
+          if (i !== slot && !r[20] && r[5] === CrabSt.Free && r[6]! < 0 && Math.hypot(r[0]! / POS - x, r[1]! / POS - y) < HELP_RANGE) n++;
+        }
+        return n;
+      },
       pull: (slot, prop) => {
         const sum = { x: 0, y: 0 };
         for (let i = 0; i < count; i++)
@@ -548,7 +556,9 @@ export class BernardsClient {
     const want = this.floor + this.excess + SNAP_EVERY * TICK_MS + 8;
     const gap = want - this.delay;
     this.delay += Math.abs(gap) > 700 ? gap : Math.max(-dt * 0.06, Math.min(dt * 0.12, gap));
-    const fade = Math.pow(0.84, dt / TICK_MS);
+    // Sous un objet partagé, l'autre change d'avis sans prévenir : l'écart se fond plus lentement.
+    const shared = this.local && this.local.shell >= 0 && latest.rows.slice(AT_CRABS, AT_HUMANS).some((r, i) => i !== this.slot && i < latest.rows[0]![12]! && r[6] === this.local!.shell);
+    const fade = Math.pow(shared ? 0.94 : 0.84, dt / TICK_MS);
     this.smooth.x *= fade;
     this.smooth.y *= fade;
 

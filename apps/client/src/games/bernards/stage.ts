@@ -62,6 +62,7 @@ export class Stage {
   private readonly ro: ResizeObserver;
   private readonly look = new THREE.Vector3(0, 0, -2);
   private dist = 15;
+  private readonly ahead = { x: 0, z: 0 };
   private shake = 0;
   private flash = 0;
   private dawn = 0;
@@ -74,7 +75,7 @@ export class Stage {
    *  on voit au travers du bâtiment, pas l'intérieur de ses murs. */
   private readonly ghosts: { mat: THREE.MeshLambertMaterial; depth: THREE.Mesh; of: Screen | null }[] = [];
   private readonly babies: THREE.Color[] = [0xffb199, 0xffd48a, 0xb9a4ff, 0x9fd8ff, 0xff9dbb].map((c) => new THREE.Color(c));
-  zoom = 1;
+  zoom = Number(localStorage.getItem("tripot.bernards.zoom") ?? 1) || 1;
   /** Cadrage imposé (affiche, film) ; null en jeu. */
   cinema: { x: number; y: number; h: number; dist: number; pitch: number; yaw: number } | null = null;
   thumbs: HTMLCanvasElement[] = [];
@@ -283,7 +284,7 @@ export class Stage {
     const f = this.flash * (0.75 + Math.sin(now * 0.05) * 0.25);
     this.hemi.color.copy(NIGHT.sky).lerp(DAWN.sky, k);
     this.hemi.groundColor.copy(NIGHT.soil).lerp(DAWN.soil, k);
-    this.hemi.intensity = 1.4 + k * 0.75 + f * 3.4;
+    this.hemi.intensity = 1.58 + k * 0.75 + f * 3.4;
     this.moon.color.copy(NIGHT.moon).lerp(DAWN.moon, k);
     this.moon.intensity = 1.25 + k * 1.2 + f * 2.5;
     const flicker = s.event === "panne" ? (Math.sin(now * 0.002) > 0.96 || Math.sin(now * 0.0171) > 0.985 ? 0.5 : 0.06) : 1;
@@ -485,6 +486,12 @@ export class Stage {
     }
   }
 
+  /** Gerbe d'eau dans le canal. */
+  plouf(x: number, z: number): void {
+    this.fx.burst(x, -0.8, z, 46, { speed: 4, up: 8.5, life: 1100, size: 0.27, colors: [0xbfe6ff, 0xffffff, 0x7cc4ff], fall: 14 });
+    this.fx.ring(x, -0.95, z, 2.8, 0xbfe6ff, 900);
+  }
+
   /** Ce qu'un événement ajoute à l'image. */
   play(e: GameEvent, s: Scene, now: number): void {
     const h = s.humans[e.h];
@@ -560,8 +567,7 @@ export class Stage {
         break;
       case "splash":
         if (c) {
-          this.fx.burst(c.x, 0, c.z, 40, { speed: 3.8, up: 7.5, life: 1000, size: 0.24, colors: [0xbfe6ff, 0xffffff, 0x7cc4ff], fall: 14 });
-          this.fx.ring(c.x, 0.05, c.z, 2.4, 0xbfe6ff, 800);
+          this.fx.burst(c.x, 0.3, c.z, 16, { speed: 2.6, up: 3, life: 600, size: 0.14, colors: [0xbfe6ff, 0xffffff], fall: 12 });
         }
         break;
       case "grow":
@@ -583,7 +589,7 @@ export class Stage {
       // La caméra regarde vers le nord, d'en haut : un décor de hauteur h cache ce qui le suit sur 0,75 h environ.
       const behind = c.y - (o.y - o.hd);
       const over = hide && o.mesh.visible && Math.abs(c.x - o.x) < o.hw + r + 0.25 && behind > -0.2 && c.y - r - (o.y + o.hd) < o.h * 0.75;
-      const want = over ? 0.2 : 1;
+      const want = over ? 0.14 : 1;
       let g = this.ghosts.find((x) => x.of === o);
       if (!g && want === 1) continue;
       if (!g) {
@@ -615,8 +621,13 @@ export class Stage {
     const c = s.crabs[slot]!;
     const at = this.crabs.at[slot]!;
     const def = c.shell >= 0 && s.props[c.shell] ? PROPS[s.props[c.shell]!.k]! : null;
-    let tx = at.x + c.vx * 0.26;
-    let tz = at.z - c.vy * 0.2 - 0.5;
+    // Regarder où l'on va. Vers le sud la perspective raccourcit la vue, et c'est là qu'on rentre, chargé :
+    // la caméra y prend de l'avance, en douceur pour ne pas balancer à chaque demi-tour.
+    const lazy = 1 - Math.exp(-dt * 2.6);
+    this.ahead.x += (c.vx * 0.3 - this.ahead.x) * lazy;
+    this.ahead.z += ((c.vy < 0 ? -c.vy * 0.5 : -c.vy * 0.12) + (def ? 1.1 : 0) - this.ahead.z) * lazy;
+    let tx = at.x + this.ahead.x;
+    let tz = at.z + this.ahead.z + 0.5;
     let want = 16.5 + s.level * 1.0 + (def ? def.size * 0.55 : 0);
     if (c.fly >= 0) want += 6 * Math.sin(c.fly * Math.PI);
     if (s.phase !== Phase.Night) {
@@ -626,7 +637,7 @@ export class Stage {
     }
     want *= this.zoom;
     const far = Math.hypot(tx - this.look.x, tz - this.look.z) > 30;
-    const k = far ? 1 : 1 - Math.exp(-dt * 6.5);
+    const k = far ? 1 : 1 - Math.exp(-dt * 8);
     this.look.x += (Math.max(-15.5, Math.min(15.5, tx)) - this.look.x) * k;
     this.look.z += (tz - this.look.z) * k;
     this.dist += (want - this.dist) * (1 - Math.exp(-dt * 2.4));
@@ -663,7 +674,7 @@ export class Stage {
   }
 
   /** Position à l'écran (px) d'un point du monde, ramenée au bord s'il est dehors. */
-  project(x: number, h: number, y: number, margin = 46): Marker {
+  project(x: number, h: number, y: number, margin = 46, inside = false): Marker {
     v3.set(x, h, -y).project(this.camera);
     const w = this.host.clientWidth;
     const hh = this.host.clientHeight;
@@ -677,6 +688,11 @@ export class Stage {
       const k = Math.min((w / 2 - margin) / Math.max(1, Math.abs(dx)), (hh / 2 - margin) / Math.max(1, Math.abs(dy)));
       px = w / 2 + dx * Math.min(1, k);
       py = hh / 2 + dy * Math.min(1, k);
+    }
+    // Un repère au bord reste hors des textes : sous le score et le chrono, au-dessus des commandes.
+    if (inside && (off || py < 176)) {
+      px = Math.max(90, Math.min(w - 90, px));
+      py = Math.max(206, Math.min(hh - 128, py));
     }
     return { x: px, y: py, off };
   }

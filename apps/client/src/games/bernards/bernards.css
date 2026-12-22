@@ -31,7 +31,8 @@
 .bern-whim canvas { width: 74px; height: 74px; }
 .bern-whim b { display: block; font-size: var(--t-m); font-weight: 700; }
 .bern-whim-way { display: flex; justify-content: flex-end; align-items: center; gap: 6px; font-weight: 700; color: #ffd23e; }
-.bern-whim-way i { width: 15px; height: 15px; background: currentColor; clip-path: polygon(100% 50%, 20% 8%, 42% 50%, 20% 92%); }
+.bern-whim-way { font-size: var(--t-m); }
+.bern-whim-way i { width: 24px; height: 24px; background: currentColor; clip-path: polygon(100% 50%, 20% 8%, 42% 50%, 20% 92%); }
 .bern-whim.done { opacity: 0.55; }
 
 .bern-crew { position: absolute; left: var(--s5); top: 172px; margin: 0; padding: 0; list-style: none; font-size: var(--t-s); display: flex; flex-direction: column; gap: 2px; pointer-events: none; }
@@ -51,6 +52,7 @@
 .bern-act .cool i { display: block; height: 100%; background: #ffd23e; transform-origin: left; }
 
 .bern-tag { position: absolute; left: 0; top: 0; font-size: var(--t-s); font-weight: 700; white-space: nowrap; text-shadow: 0 1px 0 #1b1026, 0 0 8px rgb(20 8 30 / 0.95); pointer-events: none; will-change: transform; }
+.bern-tag i { display: inline-block; width: 16px; height: 16px; margin-right: 5px; vertical-align: -2px; background: currentColor; clip-path: polygon(100% 50%, 20% 8%, 42% 50%, 20% 92%); }
 .bern-way { position: absolute; left: 0; top: 0; width: 0; height: 0; pointer-events: none; font-size: var(--t-xs); font-weight: 700; white-space: nowrap; text-shadow: 0 1px 0 #1b1026, 0 0 8px rgb(20 8 30 / 0.95); will-change: transform; }
 .bern-way span { position: absolute; translate: -50% 20px; }
 .bern-way i { position: absolute; left: -13px; top: -13px; width: 26px; height: 26px; background: #ffb23e; clip-path: polygon(100% 50%, 20% 8%, 42% 50%, 20% 92%); }
