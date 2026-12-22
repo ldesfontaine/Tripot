@@ -54,8 +54,8 @@ export interface MapDef {
   lamps: Lamp[];
   signs: Sign[];
   event: EventId;
-  /** Plafond des caméras et du ciel : dehors, rien. */
-  indoor: boolean;
+  /** Hauteur du plafond ; dehors, l'infini. */
+  ceiling: number;
   /** Couloirs à garder libres d'objets. */
   lanes: [x0: number, y0: number, x1: number, y1: number][];
 }
@@ -164,7 +164,7 @@ function rue(): MapDef {
     lamp(30, 16, 5.6, 9, LAMPS.rue.orange, 1), ...POSTS.map(([x, y]) => lamp(x, y, 3.2, 6, LAMPS.rue.ambre, 0.8)),
   ];
   return {
-    id: "rue", name: "La rue", w, d, solids: b.solids, event: "averse", indoor: false,
+    id: "rue", name: "La rue", w, d, solids: b.solids, event: "averse", ceiling: Infinity,
     thieves: [{ x: 6, y: 25.4, z: 0, dir: E }, { x: 12, y: 32.8, z: 0, dir: S }, { x: 25.5, y: 31, z: 0, dir: S }, { x: 40, y: 25.4, z: 0, dir: W }, { x: 46, y: 28.6, z: 0, dir: S }, { x: 24.2, y: 20, z: 0, dir: S }],
     guards: [{ x: 3, y: 6, z: 0, dir: E }, { x: 45.5, y: 6, z: 0, dir: W }, { x: 3, y: 9, z: 0, dir: E }, { x: 45.5, y: 9, z: 0, dir: W }],
     loots: [
@@ -227,7 +227,7 @@ function casino(): MapDef {
     lamp(6, 9, 6.4, 9, LAMPS.casino.orange, 0.9), lamp(6, 24, 6.4, 9, LAMPS.casino.rose, 0.9), lamp(40, 9, 6.4, 9, LAMPS.casino.rose, 0.9), lamp(40, 24, 6.4, 9, LAMPS.casino.ambre, 0.9), lamp(23, 3, 6.4, 9, LAMPS.casino.violet, 0.9), lamp(23, 29.6, 6.4, 8, LAMPS.casino.violet, 0.8),
   ];
   return {
-    id: "casino", name: "Le casino", w, d, solids: b.solids, event: "jackpot", indoor: true,
+    id: "casino", name: "Le casino", w, d, solids: b.solids, event: "jackpot", ceiling: 7.2,
     thieves: [{ x: 4, y: 37.6, z: 0, dir: S }, { x: 13, y: 37.6, z: 0, dir: S }, { x: 32, y: 38, z: 0, dir: S }, { x: 42, y: 32.6, z: 0, dir: S }, { x: 3, y: 29.5, z: 0, dir: E }, { x: 43, y: 29.5, z: 0, dir: W }],
     guards: [{ x: 21, y: 6.4, z: 0, dir: N }, { x: 25, y: 6.4, z: 0, dir: N }, { x: 10, y: 4, z: 0, dir: N }, { x: 36, y: 4, z: 0, dir: N }],
     loots: [
@@ -255,7 +255,8 @@ function metro(): MapDef {
   const w = 56;
   const d = 33;
   const P = PLATFORM;
-  const T = 6;
+  // La voûte passe largement au-dessus de la passerelle : on doit pouvoir y sauter, et voir derrière soi.
+  const T = 8.4;
   b.box("mur", 0, 0, w, 0.6, 0, T).box("mur", 0, d - 0.6, w, d, 0, T).box("mur", 0, 0.6, 0.6, 14, 0, T).box("mur", 0, 17, 0.6, d - 0.6, 0, T).box("mur", w - 0.6, 0.6, w, 14, 0, T).box("mur", w - 0.6, 17, w, d - 0.6, 0, T);
   b.box("tunnel", 0, 14, 0.6, 17, 0, T).box("tunnel", w - 0.6, 14, w, 17, 0, T);
   // Les quais ; aux deux bouts, une rampe de service remonte de la fosse.
@@ -289,7 +290,7 @@ function metro(): MapDef {
     lamp(28, 15.5, 7.6, 9, LAMPS.metro.blanc, 0.9), lamp(3, 15.5, 2.4, 6, LAMPS.metro.orange, 0.9, false), lamp(53, 15.5, 2.4, 6, LAMPS.metro.orange, 0.9, false),
   ];
   return {
-    id: "metro", name: "Le métro", w, d, solids: b.solids, event: "rame", indoor: true,
+    id: "metro", name: "Le métro", w, d, solids: b.solids, event: "rame", ceiling: T,
     thieves: [{ x: 4, y: 30.6, z: P, dir: E }, { x: 17, y: 31, z: P, dir: S }, { x: 38, y: 31, z: P, dir: S }, { x: 53, y: 27, z: P, dir: W }, { x: 28, y: 26.8, z: P, dir: E }, { x: 54.4, y: 8, z: P, dir: W }],
     guards: [{ x: 24, y: 4.4, z: P, dir: N }, { x: 30.6, y: 4.4, z: P, dir: N }, { x: 5, y: 3.4, z: P, dir: E }, { x: 51, y: 3.4, z: P, dir: W }],
     loots: [

@@ -511,14 +511,26 @@ export class TheHeistScreen implements GameScreen {
         const exits = s.casse ? s.map.exits.slice(0, 1) : s.map.exits;
         if (me.bag || (s.casse && me.k >= 0)) for (const e of exits) list.push({ ...e, z: e.z + 1.3, text: s.casse ? "fourgon" : "issue", cls: "exit" });
         else {
-          const full = s.map.loots.map((l, i) => ({ l, i, d: Math.hypot(l.x - me.x, l.y - me.y) + Math.abs(l.z - me.z) * 3 })).filter((x) => s.loots[x.i]).sort((a, b) => a.d - b.d).slice(0, 3);
+          const full = s.map.loots.map((l, i) => ({ l, i, d: Math.hypot(l.x - me.x, l.y - me.y) + Math.abs(l.z - me.z) * 3 })).filter((x) => s.loots[x.i]).sort((a, b) => a.d - b.d);
           for (const f of full) if (f.d > 2.4) list.push({ x: f.l.x, y: f.l.y, z: f.l.z + 1.4, text: "vitrine", cls: "loot" });
         }
       }
       for (const a of s.actors) if (a.slot !== me.slot && a.team === me.team && a.seen && a.st !== St.Caught) list.push({ x: a.x, y: a.y, z: a.z + (a.k >= 0 ? PROPS[a.k]!.h : 1.8) + 0.3, text: this.view?.players[a.slot]?.name ?? "", cls: "mate" });
     }
+    // La vitrine la plus proche, et deux autres au plus si on les a sous les yeux, sans se recouvrir.
+    let loots = 0;
+    const taken: { x: number; y: number }[] = [];
+    const kept = list.filter((x) => {
+      const p = this.stage!.project(x.x, x.y, x.z, 54);
+      if (x.cls === "loot") {
+        if (loots && (loots > 2 || p.off || taken.some((o) => Math.abs(o.x - p.x) < 96 && Math.abs(o.y - p.y) < 34))) return false;
+        loots++;
+      }
+      taken.push(p);
+      return true;
+    });
     this.marks.forEach((el, i) => {
-      const x = list[i];
+      const x = kept[i];
       if (!x) return void (el.hidden = true);
       const p = this.stage!.project(x.x, x.y, x.z, 54);
       // Les équipiers hors champ ne chargent pas les bords de l'écran.

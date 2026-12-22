@@ -383,6 +383,13 @@ function dress(bag: Bag, s: Solid, amb: Ambiance): void {
     }
     return;
   }
+  if (s.look === "edicule") {
+    // Sortie de toit : une porte de service, un chapeau de zinc.
+    bag.box(x0, y0, x1, y1, s.z0, s.z1 - 0.12, skin);
+    bag.box(x0 - 0.12, y0 - 0.12, x1 + 0.12, y1 + 0.12, s.z1 - 0.12, s.z1, plain(0x5c6773), { under: true });
+    for (const [px, w2] of [[x0 - 0.03, 0.03], [x1, 0.03]] as const) bag.box(px, s.y - 0.5, px + w2, s.y + 0.5, s.z0, s.z0 + 1.7, plain(0x35627a)), bag.box(px - 0.01, s.y + 0.3, px + w2 + 0.01, s.y + 0.38, s.z0 + 0.8, s.z0 + 0.88, plain(0xc99d4a));
+    return;
+  }
   if (s.look === "conteneur") {
     bag.box(x0 + 0.05, y0 + 0.05, x1 - 0.05, y1 - 0.05, s.z0 + 0.12, s.z1 - 0.1, { ...skin, pat: Pat.Stripes });
     const edge = plain(0x274a5c);
@@ -391,8 +398,8 @@ function dress(bag: Bag, s: Solid, amb: Ambiance): void {
     return;
   }
   if (s.look === "rangee") {
-    bag.box(x0, y0, x1, y1, s.z0, s.z1 - 0.12, { ...skin, pat: Pat.Stripes });
-    bag.box(x0 - 0.04, y0 - 0.04, x1 + 0.04, y1 + 0.04, s.z1 - 0.12, s.z1, plain(0xb68b40), { under: true });
+    bag.box(x0, y0, x1, y1, s.z0, s.z1 - 0.05, { ...skin, pat: Pat.Stripes });
+    bag.box(x0 - 0.02, y0 - 0.02, x1 + 0.02, y1 + 0.02, s.z1 - 0.05, s.z1, plain(0xb68b40), { under: true });
     return;
   }
   const under = s.z0 > 0.4;
@@ -472,8 +479,8 @@ export function buildPlace(def: MapDef, space: Space, light: Light, furniture: T
     group.add(m);
   }
   // Plafonds : des lieux clos, qu'on ouvre pour le survol.
-  if (def.indoor) {
-    const top = def.id === "casino" ? 7.2 : 6;
+  if (Number.isFinite(def.ceiling)) {
+    const top = def.ceiling;
     const bag = new Bag();
     const skin = def.id === "casino" ? { color: 0x5a4030, alt: 0x3d2a1f, pat: Pat.Plaster } : { color: 0x8794a0, alt: 0x6d7a86, pat: Pat.Plaster };
     for (let x = 0; x < def.w; x += TILE) for (let y = 0; y < def.d; y += TILE) {
@@ -538,7 +545,7 @@ function fixtures(def: MapDef, space: Space, into: (x: number, y: number) => Bag
   for (const l of def.lamps) {
     const b = into(l.x, l.y);
     const up = l.z + space.ray(l.x, l.y, l.z, l.x, l.y, l.z + 6, false);
-    const roof = def.indoor ? Math.min(up, def.id === "casino" ? 7.2 : 6) : up;
+    const roof = Math.min(up, def.ceiling);
     if (def.id === "metro") {
       const metal: Skin = { color: 0x596673, pat: Pat.Plain };
       const z = Math.min(roof - 0.1, l.z + 0.35);

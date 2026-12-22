@@ -5,6 +5,7 @@ import { FAST, qualityPref } from "../common/prefs.js";
 import { Pace, firstLevel, pixelRatio } from "../common/three/pace.js";
 import { PostFx } from "../common/three/postfx.js";
 import { AMBIANCES } from "./ambiance.js";
+import { disposeBackdrop, loadBackdrop } from "./fonds.js";
 import { Effects } from "./fx.js";
 import { Objects, model, pose } from "./objects.js";
 import { People } from "./people.js";
@@ -137,6 +138,14 @@ export class Stage {
     this.buildLoots(def);
     const id = this.building;
     void this.objects.load();
+    const { place } = this;
+    const inside = this.objects.material;
+    void loadBackdrop(def.id, inside).then((f) => {
+      if (id !== this.building) return disposeBackdrop(f, inside);
+      // Posé dans le lieu : il se libère avec lui.
+      place.group.add(f.group);
+      place.roofs.add(f.roofs);
+    });
     void People.load(this.place.light).then((p) => {
       if (id !== this.building) return p.dispose();
       this.people = p;
@@ -447,7 +456,7 @@ export class Stage {
       this.shake *= Math.pow(0.002, sec);
       const shx = this.shake * Math.sin(this.time * 71);
       const shy = this.shake * Math.cos(this.time * 83);
-      this.camera.position.set(bx - cy * cp * this.dist + shx, Math.max(me.z + 0.16, az - sp * this.dist) + shy, -(by - sy * cp * this.dist));
+      this.camera.position.set(bx - cy * cp * this.dist + shx, Math.min(s.map.ceiling - 0.45, Math.max(me.z + 0.16, az - sp * this.dist)) + shy, -(by - sy * cp * this.dist));
       v.set(this.camera.position.x + cy * cp, this.camera.position.y + sp, this.camera.position.z - sy * cp);
       this.camera.lookAt(v);
     }

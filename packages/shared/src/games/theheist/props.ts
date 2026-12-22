@@ -32,7 +32,7 @@ export const PROPS: readonly PropDef[] = [
   box("caisse", "Caisse", "la caisse", 0.8, 0.8, 0.7, 2),
   cyl("tabouret", "Tabouret", "le tabouret", 0.2, 0.75, 1),
   cyl("cone", "Cône", "le cône", 0.22, 0.7, 1),
-  box("boissons", "Distributeur de boissons", "le distributeur", 1, 0.8, 1.9, 3),
+  box("boissons", "Distributeur de boissons", "le distributeur de boissons", 1, 0.8, 1.9, 3),
   cyl("extincteur", "Extincteur", "l'extincteur", 0.12, 0.55, 1),
   box("banc", "Banc", "le banc", 1.6, 0.5, 0.8, 3),
   box("chevalet", "Chevalet", "le chevalet", 0.6, 0.5, 1, 1, "rue"),
