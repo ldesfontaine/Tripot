@@ -4,6 +4,7 @@
  * des robots tiennent les autres sièges, et chaque commande est un appel court. Il voit ce que voit un joueur
  * (une photo), clique et survole comme lui ; rien d'autre.
  *   tsx scripts/playtest/ecran.ts monoflop 4701 [tours]        puis, dans un autre terminal :
+ *   ROOT=dossier : une construction figée, pour continuer à travailler pendant l'essai
  *   curl -s localhost:4701/voir                 attend que ce soit à lui (45 s au plus), rend le chemin d'une photo
  *   curl -s "localhost:4701/clic?x=640&y=400"   clique, puis rend une photo ; /survol, /touche?k=Escape de même
  *   curl -s "localhost:4701/ecrire?texte=300"   remplit le champ actif
@@ -19,7 +20,7 @@ const out = `/tmp/ecran-${port}`;
 mkdirSync(out, { recursive: true });
 
 const code = await withTripot(`écran ${game}`, async ({ join, invite, hostLink, log }) => {
-  const page = await join("Camille", hostLink, { viewport: { width: 1366, height: 768 }, before: async (p) => {
+  const page = await join("Camille", hostLink, { query: "debug", viewport: { width: 1366, height: 768 }, before: async (p) => {
     await installBlinds(p);
     await p.addInitScript(() => localStorage.setItem("tripot.qualite", "basse"));
   } });
@@ -35,7 +36,7 @@ const code = await withTripot(`écran ${game}`, async ({ join, invite, hostLink,
     const now = Number(((await field.locator(".stepper-value").textContent()) ?? "0").replace(/\D/g, ""));
     if (now === want) break;
     await field.locator(`button[aria-label=${now > want ? "moins" : "plus"}]`).dispatchEvent("click");
-    await page.waitForTimeout(60);
+    await page.waitForTimeout(200);
   }
   await start(page);
   await page.locator(".seat:nth-child(3) .face canvas").waitFor({ timeout: 120_000 });
@@ -98,5 +99,5 @@ const code = await withTripot(`écran ${game}`, async ({ join, invite, hostLink,
     server.listen(Number(port), "127.0.0.1", () => log(`prêt sur ${port}`));
   });
   for (const b of bots) b.close();
-});
+}, process.env.ROOT ? { root: process.env.ROOT } : {});
 process.exit(code);

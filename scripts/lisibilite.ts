@@ -39,48 +39,47 @@ const SCENES = {
 };
 
 let bad = 0;
-for (const game of ["monoflop", "jour-de-paie"] as const) {
-  if (only && only !== game) continue;
-  const code = await withTripot(`lisibilité ${game}`, async ({ browser, base, log }) => {
-    for (const [width, height] of SIZES)
-      for (const quality of ["haute", "basse"]) {
-        const page = await openPlateau(browser, base, { viewport: { width, height }, prefs: { "tripot.qualite": quality } });
-        const tag = `${game} ${width} × ${height}, ${quality}`;
-        const check = async (what: string) => {
-          await step(page, 60);
-          for (const f of await faults(page)) (bad++, log(`${tag}, ${what} : ${f}`));
-          await page.screenshot({ path: `${OUT}/${game}-${width}-${quality}-${what}.png` });
-          const all = await contrasts(page);
-          // Lettres grandes (24 px, ou 19 px en gras) : 3 suffit ; sinon 4,5.
-          for (const r of all) if (r.ratio < (r.size >= 24 ? 3 : 4.5)) (bad++, log(`${tag}, ${what} : contraste ${r.ratio.toFixed(1)} pour « ${r.text} » (${r.where}, ${r.size} px)`));
-          log(`${tag}, ${what} : ${all.length} textes, le plus faible à ${Math.min(...all.map((r) => r.ratio)).toFixed(1)}`);
-        };
-        await check("ensemble");
-        if (quality === "haute") {
-          await page.locator(".seat .chip").nth(2).dispatchEvent("click");
-          await skip(page, 700, 90);
-          await check("dossier");
-          const estate = page.locator(".seat.pinned .estate").first();
-          if (await estate.count()) {
-            await estate.dispatchEvent("click");
-            await skip(page, 900, 90);
-            await check("fiche");
-          }
-        }
-        // Hauteur à l'écran d'une case, prise au milieu du haut et du bas du plateau.
-        const px = await page.evaluate((g) => {
-          const { board } = (window as unknown as { __plateau: { board: any } }).__plateau;
-          const { camera } = board;
-          const V = camera.position.constructor;
-          const at = (x: number, y: number, z: number) => ((1 - new V(x, y, z).project(camera).y) / 2) * innerHeight;
-          const spots = g === "monoflop" ? [{ z: -4.2, h: 1.1 }, { z: 4.2, h: 1.1 }] : [{ z: -2.1, h: 1.24 }, { z: 3.4, h: 1.24 }];
-          return spots.map(({ z, h }) => at(0, 0.2, z + h / 2) - at(0, 0.2, z - h / 2));
-        }, game);
-        log(`${tag} : une case fait ${px.map((v) => v.toFixed(0)).join(" à ")} px de haut`);
-        await page.context().close();
+/** Une scène neuve par essai : la partie s'ouvre en pause, comme au retour d'un soir à l'autre. */
+const look = async (game: keyof typeof SCENES, [width, height]: readonly [number, number], quality: string) => {
+  const code = await withTripot("lisibilité", async ({ browser, base, log }) => {
+    const page = await openPlateau(browser, base, { viewport: { width, height }, prefs: { "tripot.qualite": quality } });
+    const tag = `${game} ${width} × ${height}, ${quality}`;
+    const check = async (what: string) => {
+      await step(page, 60);
+      for (const f of await faults(page)) (bad++, log(`${tag}, ${what} : ${f}`));
+      await page.screenshot({ path: `${OUT}/${game}-${width}-${quality}-${what}.png` });
+      const all = await contrasts(page);
+      // Lettres grandes (24 px, ou 19 px en gras) : 3 suffit ; sinon 4,5.
+      for (const r of all) if (r.ratio < (r.size >= 24 ? 3 : 4.5)) (bad++, log(`${tag}, ${what} : contraste ${r.ratio.toFixed(1)} pour « ${r.text} » (${r.where}, ${r.size} px)`));
+      log(`${tag}, ${what} : ${all.length} textes, le plus faible à ${Math.min(...all.map((r) => r.ratio)).toFixed(1)}`);
+    };
+    await check("ensemble");
+    if (quality === "haute") {
+      await page.locator(".seat .chip").nth(2).dispatchEvent("click");
+      await skip(page, 700, 90);
+      await check("dossier");
+      const estate = page.locator(".seat.pinned .estate").first();
+      if (await estate.count()) {
+        await estate.dispatchEvent("click");
+        await skip(page, 900, 90);
+        await check("fiche");
       }
+    }
+    // Hauteur à l'écran d'une case, prise au milieu du haut et du bas du plateau.
+    const px = await page.evaluate((g) => {
+      const { board } = (window as unknown as { __plateau: { board: any } }).__plateau;
+      const { camera } = board;
+      const V = camera.position.constructor;
+      const at = (x: number, y: number, z: number) => ((1 - new V(x, y, z).project(camera).y) / 2) * innerHeight;
+      const spots = g === "monoflop" ? [{ z: -4.2, h: 1.1 }, { z: 4.2, h: 1.1 }] : [{ z: -2.1, h: 1.24 }, { z: 3.4, h: 1.24 }];
+      return spots.map(({ z, h }) => at(0, 0.2, z + h / 2) - at(0, 0.2, z - h / 2));
+    }, game);
+    log(`${tag} : une case fait ${px.map((v) => v.toFixed(0)).join(" à ")} px de haut`);
   }, { seed: SCENES[game] });
   if (code) bad++;
-}
+};
+const all = (["monoflop", "jour-de-paie"] as const).filter((g) => !only || g === only).flatMap((g) => SIZES.flatMap((s) => (["haute", "basse"] as const).map((q) => [g, s, q] as const)));
+// Deux à la fois : au-delà, le rendu logiciel dépasse les délais.
+for (let k = 0; k < all.length; k += 2) await Promise.all(all.slice(k, k + 2).map((x) => look(...x)));
 console.log(bad ? `${bad} défauts` : "tout se lit");
 process.exit(bad ? 1 : 0);

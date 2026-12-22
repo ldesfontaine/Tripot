@@ -6,7 +6,7 @@
 .table-stage { position: absolute; inset: 0; }
 .table-stage canvas { display: block; touch-action: none; }
 /* La pénombre des bords de table : le texte s'y lit sans panneau. */
-.table::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(90deg, rgb(16 9 18 / 0.86), rgb(16 9 18 / 0.62) 140px, transparent 270px), linear-gradient(270deg, rgb(16 9 18 / 0.6), transparent 220px); }
+.table::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(90deg, rgb(16 9 18 / 0.86), rgb(16 9 18 / 0.7) 150px, rgb(16 9 18 / 0.42) 230px, transparent 330px), linear-gradient(270deg, rgb(16 9 18 / 0.6), transparent 220px); }
 
 .column { position: absolute; top: 0; bottom: 0; z-index: 4; display: flex; flex-direction: column; pointer-events: none; }
 .column > * { pointer-events: auto; }

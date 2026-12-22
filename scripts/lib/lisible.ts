@@ -32,12 +32,12 @@ export interface Read {
  */
 export async function contrasts(page: Page): Promise<Read[]> {
   await page.evaluate(() => {
-    const s = document.createElement("style");
-    s.id = "sans-texte";
-    s.textContent = "* { color: transparent !important; text-shadow: none !important; transition: none !important; } .floater, .board-tip { display: none !important; }";
-    // Couleurs relevées avant de les cacher.
-    for (const e of document.querySelectorAll<HTMLElement>("body *")) e.dataset.ink = getComputedStyle(e).color;
-    document.head.append(s);
+    // Élément par élément : la politique de sécurité refuse une feuille de style ajoutée après coup.
+    for (const e of document.querySelectorAll<HTMLElement>("#app *")) e.dataset.ink = getComputedStyle(e).color;
+    for (const e of document.querySelectorAll<HTMLElement>("#app *")) {
+      e.dataset.was = e.style.cssText;
+      for (const [k, v] of [["transition", "none"], ["color", "transparent"], ["text-shadow", "none"]] as const) e.style.setProperty(k, v, "important");
+    }
   });
   const png = (await page.screenshot({ type: "png" })).toString("base64");
   const out = await page.evaluate(
@@ -77,6 +77,12 @@ export async function contrasts(page: Page): Promise<Read[]> {
     },
     [png, TEXTS] as const,
   );
-  await page.evaluate(() => document.getElementById("sans-texte")!.remove());
+  await page.evaluate(() => {
+    for (const e of document.querySelectorAll<HTMLElement>("#app *")) {
+      e.style.cssText = e.dataset.was ?? "";
+      delete e.dataset.was;
+      delete e.dataset.ink;
+    }
+  });
   return out;
 }
