@@ -146,6 +146,17 @@ export class App implements Shell {
     ]);
   }
 
+  /**
+   * Le mot de bienvenue, à l'accueil seulement. La salle où l'on entre et la partie qu'on reprend arrivent dans un
+   * second message, juste après la connexion : on attend de voir si l'on reste à l'accueil.
+   */
+  private greet(): void {
+    if (localStorage.getItem(ONBOARDED)) return;
+    setTimeout(() => {
+      if (this.screenKey === "home" && !document.querySelector(".veil") && !localStorage.getItem(ONBOARDED)) this.guide();
+    }, store.room() ? 3000 : 1200);
+  }
+
   // --- Entrer, sortir -----------------------------------------------------------------------------
 
   private stand(gate: Threshold | null): void {
@@ -377,8 +388,7 @@ export class App implements Shell {
       case "version":
         return this.message("Tripot a été mis à jour", "", { label: "Recharger la page", run: () => location.reload() });
       case "home":
-        // À l'accueil seulement : jamais par-dessus une salle ou une partie qu'on rejoint ou qu'on reprend.
-        if (!localStorage.getItem(ONBOARDED) && !store.room()) queueMicrotask(() => this.guide());
+        this.greet();
         return homeScreen(this, {
           create: (game: GameId, name) => {
             this.pendingName = name;
