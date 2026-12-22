@@ -2,7 +2,7 @@
 /*
  * GIF de TheHeist : le vrai écran du jeu branché sur le vrai moteur, dans la page, à horloge virtuelle. Chaque
  * scène est mise en place, puis jouée par des gestes de joueur ; vigiles et voleurs suivent les vraies règles.
- * Usage : tsx scripts/theheist/gif.ts [dos|torche|valise] [--essai=dossier]
+ * Usage : tsx scripts/theheist/gif.ts [aeration|dos|torche|valise] [--essai=dossier]
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -27,10 +27,72 @@ const TOOLS = `({
   cls(a, id) { Object.assign(a.body, B.newBody(id), { x: a.body.x, y: a.body.y, z: a.body.z, prev: a.body.prev, lamp: 1 }); a.hp = B.CLASSES[id].hp; },
   prop(i, id, x, y, dir, z = 0) { w.things[i] = { k: B.propIndex(id), x, y, z, dir }; },
   clear(x, y, r) { for (const t of w.things) if (t.k >= 0 && Math.hypot(t.x - x, t.y - y) < r) t.k = -1; },
+  /** Suit les chemins du lieu jusqu'à un point ; accroupi là où il le faut. Rend un geste, ou null une fois arrivé. */
+  go(a, to, keys = 0) {
+    const b = a.body; const nav = w.nav;
+    if (Math.hypot(to.x - b.x, to.y - b.y) < 0.35) return null;
+    const p = nav.path(nav.at(b.x, b.y, b.z), nav.at(to.x, to.y, to.z ?? b.z)) ?? [];
+    const l = p.map((i) => nav.nodes[i]);
+    const far = (q) => Math.hypot(q.x - b.x, q.y - b.y);
+    const k = l.reduce((m, q, i) => (far(q) < far(l[m]) ? i : m), 0);
+    const n = l.slice(k).find((q) => far(q) > 0.4) ?? to;
+    const here = nav.nodes[nav.at(b.x, b.y, b.z)];
+    return this.act(B.Key.Move | keys | (n.low || here?.low ? B.Key.Duck : 0), Math.atan2(n.y - b.y, n.x - b.x));
+  },
   act: (b, dir, yaw = dir, pitch = -0.06) => ({ b, dir: Math.round((dir / 6.283185) * 256) & 255, yaw: B.toTurn(yaw), pitch: B.toTurn(pitch) }),
 })`;
 
 const FILMS: Record<string, Film> = {
+  /** Voleur : par l'aération, sous la scène, et la cible par derrière pendant que le vigile garde l'autre face. */
+  aeration: {
+    map: "casino", round: 0, seconds: 14.5, calm: true, act: (w, B, T) => {
+      const K = B.Key;
+      const h = (window as any).__heist;
+      const me = w.actors[0];
+      const g = w.actors.find((a: any) => a.team === B.Team.Guard);
+      T.clear(18, 16, 10);
+      T.cls(me, B.Cls.Ombre);
+      T.cls(g, B.Cls.Tireur);
+      T.put(me, 10.9, 17.75, 0);
+      T.put(g, 25.2, 12.5, 3.14);
+      w.prize.work = 0.35;
+      const gate = w.def.gates.findIndex((q: any) => q.kind === "grille" && q.x === 12 && q.along === "y");
+      g.bot = { listen() {}, think: () => {
+        const t = T.t();
+        // Il va et vient devant la cible, de l'autre côté de la cloison.
+        const east = Math.floor(t / 3.4) % 2 === 1;
+        const x = east ? 25.4 : 20.9;
+        const there = Math.abs(g.body.x - x) < 0.3;
+        return T.act(there ? 0 : K.Move | K.Walk, east ? 0 : Math.PI, there ? (east ? 0.5 : 2.7) + Math.sin(t * 2) * 0.5 : east ? 0 : Math.PI, -0.12);
+      } };
+      const way = [{ x: 13.1, y: 17.75 }, { x: 13.1, y: 20.4 }, { x: 18, y: 19.6 }, { x: 20.2, y: 18 }, { x: 22.2, y: 17 }, { x: 22.6, y: 15.3 }, { x: 23, y: 14.5 }];
+      let leg = 0;
+      let out: any = null;
+      h.hold(true);
+      h.look.yaw = 0;
+      h.auto(() => {
+        const b = me.body;
+        const look = (yaw: number, k = 0.06) => void (h.look.yaw += Math.atan2(Math.sin(yaw - h.look.yaw), Math.cos(yaw - h.look.yaw)) * k);
+        if (w.gates[gate] === 0) return T.act(T.t() > 0.4 ? K.Use : 0, 0);
+        if (me.bag) {
+          // Repartir par où l'on est venu, sans se retourner.
+          out ??= [{ x: 22.2, y: 17 }, { x: 20.2, y: 18 }, { x: 17, y: 19.8 }];
+          const i = T.go(me, out[0]);
+          if (!i && out.length > 1) out.shift();
+          if (i) look(b.face, 0.05);
+          return i ?? T.act(0, b.face);
+        }
+        if (leg < way.length) {
+          // Accroupi avant la scène : en courant, on monterait dessus.
+          const i = T.go(me, way[leg], leg === 3 ? K.Duck : 0);
+          if (!i) leg++;
+          else return look(b.face, 0.05), i;
+        }
+        look(-1.45, 0.06);
+        return T.act(K.Use, -1.57);
+      });
+    },
+  },
   /** Voleur : arriver dans le dos du vigile, l'assommer, prendre la cible. */
   dos: {
     map: "casino", round: 0, seconds: 8.2, calm: true, act: (w, B, T) => {

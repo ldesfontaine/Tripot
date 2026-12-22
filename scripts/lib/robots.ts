@@ -3,15 +3,46 @@
  * showcase et endurance. Chaque appel joue un pas et rend le nouvel état avec ses événements.
  */
 import * as shared from "../../packages/shared/src/index.ts";
-import { MonoFlop, TILES, levelCost, type JourDePaie } from "../../packages/shared/src/index.ts";
+import { MonoFlop, REGIONS, TILES, levelCost, regionTiles, type JourDePaie } from "../../packages/shared/src/index.ts";
 
-const { applyMove, buildRefusal, coverPlan, nextBid, ownedBy, player, tick } = MonoFlop;
+const { applyMove, buildRefusal, coverPlan, nextBid, ownedBy, player, regionBuilt, tick } = MonoFlop;
 type MState = MonoFlop.MState;
 type Ctx = { rng: (n: number) => number; now: number };
 type Step = { state: MState; events: MonoFlop.MEvent[] };
 
 type MView = Omit<MState, "decks">;
 type Rng = (n: number) => number;
+
+type Proposal = Extract<MonoFlop.MonoFlopMove, { k: "propose" }>;
+
+/**
+ * Échange qui réunit une région : ce qu'il y manque est à un seul joueur. En retour, un terrain qui réunit une
+ * des siennes ; à défaut, 1,7 fois le prix. Sans échange, presque personne ne construirait.
+ */
+export function monoflopDeal(s: Pick<MState, "tiles" | "players">, pid: string, reserve = 0): Proposal | null {
+  const me = player(s, pid)!;
+  for (let r = REGIONS.length - 1; r >= 0; r--) {
+    const missing = regionTiles(r).filter((i) => s.tiles[i]!.owner !== pid);
+    const owner = s.tiles[missing[0] ?? -1]?.owner;
+    if (!owner || missing.length > 2 || missing.length === regionTiles(r).length) continue;
+    if (missing.some((i) => s.tiles[i]!.owner !== owner || regionBuilt(s, i))) continue;
+    const swap = ownedBy(s, pid).find((i) => {
+      const { region } = TILES[i]!;
+      return region !== undefined && region !== r && !regionBuilt(s, i) && regionTiles(region).every((j) => j === i || s.tiles[j]!.owner === owner);
+    });
+    const cash = swap === undefined ? Math.round(missing.reduce((a, i) => a + TILES[i]!.price!, 0) * 1.7) : 0;
+    if (me.cash - cash < reserve) continue;
+    return { k: "propose", to: owner, give: { cash, tiles: swap === undefined ? [] : [swap], exits: 0 }, get: { cash: 0, tiles: missing, exits: 0 } };
+  }
+  return null;
+}
+
+/** Une offre se prend si elle rapporte moitié plus qu'elle ne coûte, ou si elle réunit une région. */
+function fair(s: Pick<MState, "tiles">, t: MonoFlop.Trade): boolean {
+  const worth = (o: MonoFlop.Offer) => o.cash + o.tiles.reduce((a, i) => a + TILES[i]!.price!, 0);
+  const joins = t.give.tiles.some((i) => TILES[i]!.region !== undefined && regionTiles(TILES[i]!.region!).every((j) => t.give.tiles.includes(j) || s.tiles[j]!.owner === t.to));
+  return joins || worth(t.give) >= worth(t.get) * 1.5;
+}
 
 /**
  * Coup d'un robot de MonoFlop, d'après la vue publique : garder une réserve, acheter, enchérir,
@@ -23,6 +54,8 @@ export function monoflopMove(s: MView, pid: string): MonoFlop.MonoFlopMove | nul
   const p = player(s, pid);
   const st = s.stage;
   if (!p || p.bankrupt || s.ended) return null;
+  const offer = st.k === "auction" ? undefined : s.trades.find((t) => t.to === pid && !MonoFlop.tradeRefusal(s, t));
+  if (offer) return { k: fair(s, offer) ? "accept" : "reject", trade: offer.id };
   if (st.k === "auction") {
     if (!st.active.includes(pid) || st.bidder === pid) return null;
     const bid = nextBid(st);
@@ -31,14 +64,14 @@ export function monoflopMove(s: MView, pid: string): MonoFlop.MonoFlopMove | nul
   if (s.players[s.turn] !== p) return null;
   const mine = ownedBy(s, pid);
   switch (st.k) {
-    case "roll":
-      return { k: "roll" };
-    case "buy": {
-      const t = TILES[st.tile]!;
-      const left = p.cash - t.price!;
-      if (left <= reserve) return { k: "decline" };
-      return { k: "buy", level: t.kind === "land" && left - levelCost(t, 1) > start * 0.4 ? 1 : 0 };
+    case "roll": {
+      // Une offre par tour, et seulement si la précédente est réglée.
+      const since = s.log.findLastIndex((e) => e.e === "turn");
+      const asked = s.trades.some((t) => t.from === pid) || s.log.slice(since).some((e) => e.e === "offer" && e.trade.from === pid);
+      return (asked ? null : monoflopDeal(s, pid, reserve)) ?? { k: "roll" };
     }
+    case "buy":
+      return { k: p.cash - TILES[st.tile]!.price! > reserve ? "buy" : "decline" };
     case "bus": {
       const best = st.options.filter((i) => TILES[i]!.kind === "land" && s.tiles[i]!.level < 4 && !s.tiles[i]!.pledged).sort((x, y) => TILES[y]!.price! - TILES[x]!.price!)[0];
       return best !== undefined ? { k: "bus", tile: best } : { k: "stay" };
@@ -57,7 +90,8 @@ export function monoflopMove(s: MView, pid: string): MonoFlop.MonoFlopMove | nul
 /** Un pas complet, moteur compris : celui qui a la main joue, ou l'enchère arrive à son terme. */
 export function monoflopStep(s: MState, ctx: Ctx): Step {
   const ids = s.stage.k === "auction" ? s.stage.active.filter((id) => s.stage.k === "auction" && id !== s.stage.bidder) : [s.players[s.turn]!.id];
-  const pid = ids[ctx.rng(Math.max(1, ids.length))];
+  const asked = s.stage.k === "auction" ? undefined : s.trades.find((t) => !MonoFlop.tradeRefusal(s, t))?.to;
+  const pid = asked ?? ids[ctx.rng(Math.max(1, ids.length))];
   const move = pid && monoflopMove(s, pid);
   if (move) {
     const r = applyMove(s, pid, move, ctx);

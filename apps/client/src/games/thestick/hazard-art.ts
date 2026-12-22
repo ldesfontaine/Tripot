@@ -119,7 +119,9 @@ export function drawHazard(b: Brush, arenaId: string, hz: Hazard | null, tick: n
       // Le givre gagne tout ce qui porte.
       for (const s of env.solids) {
         const k = on ? 1 : warn * 0.8;
-        b.rect(s.x, s.y - 1, s.w * k, 5, 0xffffff, 0.85);
+        // Une plaque bleue et brillante : elle se voit même sur la neige.
+        b.rect(s.x, s.y - 2, s.w * k, 15, 0x6fc3f2, 0.92).rect(s.x, s.y - 2, s.w * k, 4, 0xf4fbff);
+        for (let q = 0; q < (s.w * k) / 120; q++) b.move(s.x + 26 + q * 120, s.y + 10).line(s.x + 50 + q * 120, s.y + 3).stroke(3, 0xdff4ff, 0.9);
         for (let q = 0; q < (s.w * k) / 46; q++) b.points(ICICLE_AT(s.x + 18 + q * 46, s.y + (s.thin ? 12 : 10), 9 + ((q * 7) % 5) * 3)).fill(0xeaf4ff, 0.9);
         if (on) b.move(s.x + wrap(t * 7 + s.y, s.w - 40), s.y + 2).line(s.x + wrap(t * 7 + s.y, s.w - 40) + 30, s.y + 2).stroke(3, 0xffffff);
       }

@@ -1,6 +1,6 @@
 import { defineGame, type GameEngine } from "../types.js";
 import { GAME_TITLES } from "../titles.js";
-import { applyMove, autoPlay, createGame, forfeit, shiftTime, tick, toView, waitingFor, type MEvent, type MState } from "./engine.js";
+import { applyMove, autoPlay, createGame, forfeit, shiftTime, tick, toView, upgradeState, waitingFor, type MEvent, type MState } from "./engine.js";
 import { MonoFlopMoveSchema, type MonoFlopMove } from "./moves.js";
 import { MONOFLOP_FIELDS, MonoFlopSettingsSchema } from "./settings.js";
 
@@ -15,8 +15,7 @@ const engine: GameEngine<MState, MonoFlopMove, MEvent> = {
   waitingFor,
   autoPlay,
   isOver: (s) => s.ended !== null,
-  // L'ancien plateau (avant 0.6) n'a pas d'équivalent : sa partie ne peut pas reprendre.
-  upgrade: (s) => (s.v === 2 ? s : null),
+  upgrade: upgradeState,
 };
 
 export const monoflopGame = defineGame({

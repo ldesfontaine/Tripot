@@ -13,11 +13,12 @@ type Keys = Record<Action, [string, string]>;
 const ACTIONS: { id: Action; btn: number; label: string; pad: string }[] = [
   { id: "left", btn: Btn.Left, label: "Aller à gauche", pad: "Stick ou croix" },
   { id: "right", btn: Btn.Right, label: "Aller à droite", pad: "Stick ou croix" },
-  { id: "up", btn: Btn.Up, label: "Viser en haut", pad: "Stick ou croix" },
+  // Au clavier, la touche du haut saute aussi : c'est la première que tout le monde essaie.
+  { id: "up", btn: Btn.Up | Btn.Jump, label: "Sauter, viser en haut", pad: "Stick ou croix (vise)" },
   { id: "down", btn: Btn.Down, label: "Descendre, tomber plus vite", pad: "Stick ou croix" },
   { id: "jump", btn: Btn.Jump, label: "Sauter (plus longtemps, plus haut)", pad: "Bouton du bas" },
-  { id: "hit", btn: Btn.Attack, label: "Frapper", pad: "Bouton de gauche" },
-  { id: "use", btn: Btn.Use, label: "Ramasser, lancer", pad: "Bouton de droite" },
+  { id: "hit", btn: Btn.Attack, label: "Frapper, ramasser", pad: "Bouton de gauche" },
+  { id: "use", btn: Btn.Use, label: "Lancer ce qu'on tient", pad: "Bouton de droite" },
 ];
 
 /** Main gauche sur ZQSD ou main droite sur les flèches : dans les deux cas, l'autre main frappe. */
@@ -63,6 +64,10 @@ export class Controls {
   private held = new Set<string>();
   private byCode = new Map<string, number>();
   private padSeen = "";
+  /** Quelle main joue : 0 les lettres, 1 les flèches. Les rappels montrent les touches de cette main-là. */
+  side: 0 | 1 = 0;
+  /** Boutons déjà utilisés depuis le début : un rappel ne répète pas ce qu'on sait faire. */
+  used = 0;
   /** Une manette vient d'être reconnue. */
   onPad: (name: string) => void = () => {};
 
@@ -80,20 +85,41 @@ export class Controls {
 
   private readonly release = (): void => this.held.clear();
 
+  /** Souris sur la scène : gauche frappe, droite lance. */
+  mouse(el: HTMLElement): void {
+    el.addEventListener("contextmenu", (e) => e.preventDefault());
+    el.addEventListener("mousedown", (e) => {
+      const code = e.button === 0 ? "Mouse0" : e.button === 2 ? "Mouse2" : "";
+      if (!code) return;
+      e.preventDefault();
+      (document.activeElement as HTMLElement | null)?.blur();
+      this.held.add(code);
+    });
+    window.addEventListener("mouseup", this.onUp);
+  }
+
+  private readonly onUp = (e: MouseEvent): void => void this.held.delete(e.button === 0 ? "Mouse0" : "Mouse2");
+
   private readonly onKey = (e: KeyboardEvent): void => {
     if (e.key && e.key.length === 1 && !e.ctrlKey && !e.altKey) engraved.set(e.code, e.key.toLowerCase());
     if (!this.byCode.has(e.code) || e.target instanceof HTMLInputElement || document.querySelector(".veil")) return;
     // Une touche de jeu ne doit pas aussi actionner un bouton de la page.
     e.preventDefault();
-    if (e.type === "keydown") this.held.add(e.code);
+    if (e.type === "keydown") {
+      this.held.add(e.code);
+      if (/^Arrow/.test(e.code)) this.side = 1;
+      else if (this.keys.left[0] === e.code || this.keys.right[0] === e.code) this.side = 0;
+    }
     else this.held.delete(e.code);
   };
 
   /** Boutons tenus à cet instant, clavier et manette confondus. */
   read(): number {
     let b = 0;
-    for (const c of this.held) b |= this.byCode.get(c) ?? 0;
-    return b | this.pad();
+    for (const c of this.held) b |= c === "Mouse0" ? Btn.Attack : c === "Mouse2" ? Btn.Use : (this.byCode.get(c) ?? 0);
+    b |= this.pad();
+    this.used |= b;
+    return b;
   }
 
   private pad(): number {
@@ -114,9 +140,11 @@ export class Controls {
     );
   }
 
-  /** « Q ou ← » */
-  label(a: Action): string {
-    return this.keys[a].filter(Boolean).map(keyName).join(" ou ");
+  /** La touche à montrer pour cette action, telle qu'elle est gravée ; ou le bouton de la manette. */
+  cap(a: Action): string {
+    if (this.padSeen) return { left: "←", right: "→", up: "↑", down: "↓", jump: "A", hit: "X", use: "B" }[a];
+    const [one, two] = this.keys[a];
+    return keyName((this.side ? two || one : one || two) ?? "");
   }
 
   /** Réglage des touches : cliquer une case, presser la touche voulue. */
@@ -172,5 +200,6 @@ export class Controls {
     window.removeEventListener("keydown", this.onKey);
     window.removeEventListener("keyup", this.onKey);
     window.removeEventListener("blur", this.release);
+    window.removeEventListener("mouseup", this.onUp);
   }
 }

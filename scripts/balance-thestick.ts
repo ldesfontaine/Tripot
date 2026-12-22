@@ -5,7 +5,7 @@
  * Les tables de 2, 3 et 4 joueurs se jouent en parallèle, chacune dans son processus.
  */
 import { spawn } from "node:child_process";
-import { ARENAS, ARENA_IDS, Act, HAZARDS, HAZARD_SRC, ITEMS, TICK_RATE, createWorld, envAt, hazardPhase, stepWorld, type BrSettings } from "../packages/shared/src/index.ts";
+import { ARENAS, ARENA_IDS, Act, HAZARDS, HAZARD_SRC, ITEMS, ITEM_NAMES, TICK_RATE, createWorld, envAt, hazardPhase, stepWorld, type BrSettings } from "../packages/shared/src/index.ts";
 import { robotKeys, type RobotMind, type RobotView } from "../packages/shared/src/games/thestick/robot.ts";
 
 const FIGHTS = Number(process.argv[2] ?? 40);
@@ -52,7 +52,7 @@ interface Fight {
 }
 
 function fight(arena: string, seats: number, seed: number, over: Partial<BrSettings> = {}): Fight {
-  const w = createWorld(Array.from({ length: seats }, (_, k) => ({ id: `r${k}`, name: `R${k}`, color: k })), { mode: "ffa", lives: 3, roundSec: 180, items: true, events: true, arena, ...over }, seed);
+  const w = createWorld(Array.from({ length: seats }, (_, k) => ({ id: `r${k}`, name: `R${k}`, color: k })), { mode: "ffa", lives: Number(process.env.VIES ?? 1), roundSec: 60, items: true, events: true, arena, ...over }, seed);
   const minds: RobotMind[] = w.fighters.map((_, k) => ({ random: rng(seed * 31 + k), greed: ((seed + k) % 3) / 2, caution: 0.7 }));
   const keys = w.fighters.map(() => 0);
   const past: RobotView[] = [];
@@ -106,7 +106,7 @@ const places = (f: Fight[]): string => ARENAS[CHOSEN[0]!]!.spawns.map((_, p) => 
 }).filter(Boolean).join(" ");
 const pc = (x: number, n: number): string => `${Math.round((100 * x) / Math.max(1, n))} %`;
 const med = (a: number[]): number => [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)] ?? 0;
-const nameOf = (src: number): string => (src < 0 ? "chute seul" : src === 0 ? "poings" : src >= HAZARD_SRC ? HAZARDS[src - HAZARD_SRC]!.name : ITEMS[src]!.name);
+const nameOf = (src: number): string => (src < 0 ? "chute seul" : src === 0 ? "poings" : src >= HAZARD_SRC ? HAZARDS[src - HAZARD_SRC]!.name : ITEM_NAMES[src]!);
 
 for (const seats of SEATS) {
   const all: (Fight & { arena: string })[] = CHOSEN.flatMap((arena) => Array.from({ length: FIGHTS }, (_, k) => ({ arena, ...fight(arena, seats, k * 7 + seats) })));

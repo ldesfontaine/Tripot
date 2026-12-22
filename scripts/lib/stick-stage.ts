@@ -10,7 +10,7 @@ import type { Browser, Page } from "playwright-core";
 import { loadConfig } from "../../apps/server/src/config.ts";
 import { InviteStore, inviteLink } from "../../apps/server/src/invites.ts";
 import { createTripotServer } from "../../apps/server/src/server.ts";
-import { ARENAS, Act, encodeInputPacket, envAt, type BrEvent, type BrHost, type World } from "../../packages/shared/src/index.ts";
+import { ARENAS, Act, BrHost, encodeInputPacket, envAt, theStickGame, type BrEvent, type World } from "../../packages/shared/src/index.ts";
 import { robotKeys, type RobotView } from "../../packages/shared/src/games/thestick/robot.ts";
 import { BotClient } from "./bot-client.ts";
 import { PASSWORD } from "./harness.mjs";
@@ -25,7 +25,9 @@ export interface Link {
 
 export interface StickStage {
   page: Page;
-  world: World;
+  /** Le monde de la manche en cours. */
+  readonly world: World;
+  match: BrHost;
   /** Ce qui s'est passé depuis la dernière lecture. */
   events: BrEvent[];
   /** Place du joueur qui tient la page (-1 : la page regarde). */
@@ -37,7 +39,7 @@ export interface StickStage {
   close(): Promise<void>;
 }
 
-export async function stickStage(browser: Browser, arena: string, names: string[], o: { width?: number; height?: number; settings?: object; quality?: string; player?: Link; robots?: boolean } = {}): Promise<StickStage> {
+export async function stickStage(browser: Browser, arena: string, names: string[], o: { width?: number; height?: number; settings?: object; quality?: string; player?: Link; robots?: boolean; rounds?: number; pool?: string[]; seed?: number } = {}): Promise<StickStage> {
   const dir = mkdtempSync(join(tmpdir(), "tripot-stick-"));
   const invites = new InviteStore(dir);
   const srv = createTripotServer(loadConfig({ TRIPOT_PORT: "0", TRIPOT_DATA_DIR: dir, TRIPOT_STATIC_DIR: "apps/client/dist" }, process.cwd()), invites);
@@ -51,6 +53,7 @@ export async function stickStage(browser: Browser, arena: string, names: string[
   await page.addInitScript("globalThis.__name ??= (f) => f");
   await page.addInitScript((q) => localStorage.setItem("tripot.qualite", q), o.quality ?? "haute");
   await installClock(page);
+  page.on("pageerror", (e) => console.error("page :", e.stack ?? e.message));
   const enter = async (link: string, name: string) => {
     await page.goto(link.replace("/#", "/?debug#"));
     await page.fill("#pseudo", name);
@@ -71,10 +74,14 @@ export async function stickStage(browser: Browser, arena: string, names: string[
     const cam = [...srv.lobby.sessions.values()].find((s) => s.name === "Caméra")!;
     srv.lobby.apply(cam, { t: "room.watch", id: cam.lastActionId + 1, code });
   }
-  await page.locator(".stick-card").nth(names.length - 1).waitFor({ timeout: 60_000 });
+  await page.locator(".stick-score").nth(names.length - 1).waitFor({ timeout: 60_000 });
   const room = srv.lobby.rooms.get(code)!;
-  const match = room.state as BrHost;
-  const { world } = match;
+  // Un match tout neuf : celui du salon a déjà commencé sans la caméra.
+  const old = room.state as BrHost;
+  const match = new BrHost(old.world.fighters.map(({ id, name, color }) => ({ id, name, color })), { ...old.world.settings, arena, rounds: o.rounds ?? 9, ...(o.pool ? { pool: o.pool } : {}) }, o.seed ?? 5);
+  match.round = old.round + 1;
+  room.state = match;
+  let { world } = match;
   // Le serveur ne fait plus avancer ce match : c'est la caméra qui tient l'horloge.
   room.paused = true;
   host.close();
@@ -86,15 +93,21 @@ export async function stickStage(browser: Browser, arena: string, names: string[
     w.__sent = [];
     if (tapped) w.__stickTap = (b) => void w.__sent.push([...b]);
   }, slot >= 0);
+  const show = () => page.evaluate((v) => (window as unknown as { __thestick: { show(v: unknown): void } }).__thestick.show(v), theStickGame.realtime!.view(match, "") as never);
+  await show();
   await freeze(page);
   const keys = world.fighters.map(() => 0);
-  const minds = world.fighters.map((_, k) => ({ random: Math.random, greed: k / 4, caution: 0.75 }));
+  // Hasard rejouable : une bonne scène se retrouve par son numéro.
+  let dice = (o.seed ?? 5) * 7919 + 1;
+  const random = () => (dice = (dice * 48271) % 2147483647) / 2147483647;
+  const minds = world.fighters.map((_, k) => ({ random, greed: k / 4, caution: 0.75 }));
   const past: RobotView[] = [];
   // Après les numéros déjà utilisés par les robots connectés.
   let seq = 20_000;
   const events: BrEvent[] = [];
+  let turned = false;
   const tick = (): Uint8Array | null => {
-    const view: RobotView = { arena, tick: world.tick, solids: envAt(ARENAS[arena]!, world.hazard, world.tick, world.wheel).solids, hazard: world.hazard, fighters: world.fighters.map((f) => ({ ...f })), items: world.items.map((i) => ({ ...i })), friends: () => false };
+    const view: RobotView = { arena: world.arena, tick: world.tick, solids: envAt(ARENAS[world.arena]!, world.hazard, world.tick, world.wheel).solids, hazard: world.hazard, fighters: world.fighters.map((f) => ({ ...f })), items: world.items.map((i) => ({ ...i })), friends: () => false };
     past.push(view);
     if (past.length > 12) past.shift();
     seq++;
@@ -102,9 +115,15 @@ export async function stickStage(browser: Browser, arena: string, names: string[
       if (k === slot) return;
       if (o.robots === false) keys[k] = 0;
       else keys[k] = f.act === Act.Dead ? 0 : robotKeys({ ...past[0]!, solids: view.solids, fighters: past[0]!.fighters.map((o, j) => (j === k ? f : o)) }, k, keys[k]!, minds[k]!);
-      match.input(f.id, encodeInputPacket({ ackSnap: 0xffff, viewTick: world.tick, inputs: [{ seq, buttons: keys[k]! }] }));
+      match.input(f.id, encodeInputPacket({ round: match.round, ackSnap: 0xffff, viewTick: world.tick, inputs: [{ seq, buttons: keys[k]! }] }));
     });
     events.push(...match.step());
+    if (match.turned) {
+      // Manche finie, ou suivante : la page l'apprend comme du vrai serveur.
+      world = match.world;
+      past.length = 0;
+      turned = true;
+    }
     return match.hasFreshSnapshot ? match.snapshotFor(slot < 0 ? "caméra" : world.fighters[slot]!.id) : null;
   };
   /** Paquets en route, dans l'ordre comme sur TCP : une perte est renvoyée et retient tout ce qui la suit. */
@@ -126,7 +145,10 @@ export async function stickStage(browser: Browser, arena: string, names: string[
   const feed = (list: number[][]) => page.evaluate((l) => l.forEach((b) => (window as unknown as { __thestick: { feed(b: number[]): void } }).__thestick.feed(b)), list);
   return {
     page,
-    world,
+    get world() {
+      return match.world;
+    },
+    match,
     hazard(kind, roll = 1) {
       world.hazard = { kind, from: world.tick, roll };
       world.hazardHits = [];
@@ -141,6 +163,7 @@ export async function stickStage(browser: Browser, arena: string, names: string[
           for (const b of await page.evaluate(() => (window as unknown as { __sent: number[][] }).__sent.splice(0))) up.post(b);
           for (const b of up.due()) match.input(world.fighters[slot]!.id, new Uint8Array(b));
           const snap = tick();
+          if (turned) (turned = false), await show();
           if (snap) down.post([...snap]);
           const list = down.due();
           if (list.length) await feed(list);
@@ -150,6 +173,7 @@ export async function stickStage(browser: Browser, arena: string, names: string[
       for (let k = 0; k < ticks; k += 2) {
         // Deux ticks, un snapshot : la cadence du vrai serveur.
         const [a, b] = [tick(), tick()];
+        if (turned) (turned = false), await show();
         const snap = b ?? a;
         if (snap) await feed([[...snap]]);
         await step(page, 1000 / 30);

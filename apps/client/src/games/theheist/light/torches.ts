@@ -60,6 +60,8 @@ interface View {
   scene: THREE.Scene;
   eye: THREE.PerspectiveCamera;
   train: THREE.Mesh;
+  /** Portes, grilles et volets fermés. */
+  leaves: THREE.InstancedMesh;
   things: THREE.InstancedMesh[];
   bodies: Bodies[];
 }
@@ -101,9 +103,21 @@ export class TorchMaps {
       const scene = new THREE.Scene();
       const train = new THREE.Mesh(this.cars, this.walls);
       train.visible = false;
-      scene.add(new THREE.Mesh(this.place, this.walls), train);
-      return { scene, eye: new THREE.PerspectiveCamera(30, 1, NEAR, 20), train, things: [], bodies: [] };
+      const leaves = new THREE.InstancedMesh(this.crate, this.walls, Math.max(1, def.gates.length));
+      leaves.count = 0;
+      leaves.frustumCulled = false;
+      scene.add(new THREE.Mesh(this.place, this.walls), train, leaves);
+      return { scene, eye: new THREE.PerspectiveCamera(30, 1, NEAR, 20), train, leaves, things: [], bodies: [] };
     });
+  }
+
+  /** Ce qui est fermé en ce moment. À appeler quand un passage change. */
+  shut(leaves: readonly Solid[]): void {
+    for (const { leaves: mesh } of this.views) {
+      leaves.forEach((s, i) => mesh.setMatrixAt(i, this.m.makeScale(s.hw * 2, s.z1 - s.z0, s.hd * 2).setPosition(s.x, s.z0, -s.y)));
+      mesh.count = leaves.length;
+      mesh.instanceMatrix.needsUpdate = true;
+    }
   }
 
   get texture(): THREE.DepthTexture {
@@ -234,7 +248,7 @@ export class TorchMaps {
   dispose(): void {
     this.map.dispose();
     this.texture.dispose();
-    for (const v of this.views) for (const o of [...v.things, ...v.bodies.map((b) => b.mesh)]) o.dispose();
+    for (const v of this.views) for (const o of [v.leaves, ...v.things, ...v.bodies.map((b) => b.mesh)]) o.dispose();
     for (const o of [this.place, this.cars, this.crate, this.drum, this.walls, this.plain, this.skin]) o?.dispose();
   }
 }

@@ -277,8 +277,9 @@ const TALL = 1.72;
 const WIDE = 0.34;
 /** À plat ventre. */
 const FLAT = 0.98;
-/** Hauteur qu'on monte en sautant, et chute sans hésiter. */
-const HOP = 0.98;
+/** Hauteur qu'on enjambe, qu'on grimpe à la force des bras, et chute sans hésiter. */
+const HOP = 1.12;
+const CLIMB = 2.1;
 const DROP = 3.8;
 
 export interface NavNode {
@@ -322,6 +323,8 @@ export class Nav {
         const y = (cy + 0.5) * NAV;
         const tops = [0];
         space.near(x, y, 0.05, (s) => {
+          // On ne marche pas sur la tranche d'une cloison.
+          if (Math.min(s.hw, s.hd) < 0.2) return;
           const t = Math.round(topAt(s, x, y) * 100) / 100;
           if (!tops.includes(t)) tops.push(t);
         });
@@ -350,6 +353,18 @@ export class Nav {
             if (c > 0) to.push(j), toll.push(c);
           }
         }
+      // Un rebord mange la case qui le touche : on franchit d'une case à la suivante, tout droit.
+      if (!n.low) for (const [dx, dy] of [[2, 0], [-2, 0], [0, 2], [0, -2]] as const) {
+        if (cx + dx < 0 || cx + dx >= this.cols || cy + dy < 0 || cy + dy >= this.rows) continue;
+        for (let j = this.byCell[(cy + dy) * this.cols + cx + dx]!; j >= 0; j = this.next[j]!) {
+          const m = this.nodes[j]!;
+          const up = m.z - n.z;
+          if (m.low || Math.abs(up) <= STEP || up > CLIMB || up < -DROP) continue;
+          const z = Math.max(n.z, m.z) + STEP + 0.05;
+          if (space.ray(n.x, n.y, z, m.x, m.y, z, false) < 0.99 || space.ray(n.x, n.y, z + 1, m.x, m.y, z + 1, false) < 0.99) continue;
+          to.push(j), toll.push(1 + (up > HOP ? 4 : up > 0 ? 1.5 : 0.6));
+        }
+      }
     }
     this.first[count] = to.length;
     this.to = Int32Array.from(to);

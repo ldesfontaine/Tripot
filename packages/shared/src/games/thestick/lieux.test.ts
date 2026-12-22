@@ -78,10 +78,10 @@ describe("lieux : règles propres", () => {
     expect(w.fighters[0]!.x - x).toBeGreaterThan(40);
   });
 
-  it("Le Chantier : les monte-charges portent sans secouer, dans les deux sens", () => {
+  it("Le Chantier : la poutrelle suspendue porte sans secouer, d'un bout à l'autre de sa course", () => {
     const w = world("chantier");
-    const lift = () => envAt(ARENAS.chantier!, null, w.tick, w.wheel).solids[4]!;
-    put(w, 0, 375, lift().y);
+    const beam = () => envAt(ARENAS.chantier!, null, w.tick, w.wheel).solids[3]!;
+    put(w, 0, beam().x + 120, beam().y);
     for (let k = 0; k < 420; k++) {
       stepWorld(w, [0, 0]);
       expect(w.fighters[0]!.ground, `tick ${k}`).toBe(true);
@@ -168,7 +168,10 @@ describe("lieux : événements", () => {
   it("l'orage frappe trois nuages différents, chacun annoncé ; les oies traversent tout l'écran", () => {
     for (let roll = 0; roll < 400; roll += 7) {
       const s = strikes(ARENAS.nuages!, at(Hz.Orage, roll));
-      expect(new Set(s.map((x) => x.cloud)).size).toBe(3);
+      expect(new Set(s.map((x) => x.cloud)).size).toBe(s.length);
+      expect(s.length).toBeGreaterThanOrEqual(2);
+      // La foudre vise un nuage présent, de l'annonce à l'éclair.
+      for (const x of s) for (const t of [x.at - 75, x.at]) expect(cloudAt(ARENAS.nuages!.clouds![x.cloud]!, at(Hz.Orage, roll).from + t)).toBeGreaterThan(0);
       expect(Math.max(...s.map((x) => x.at)) + FLASH).toBeLessThan(WARN + 260);
       expect(geese(at(Hz.Oies, roll), WARN).every((o) => o.x < 0 || o.x > 1600)).toBe(true);
       const end = geese(at(Hz.Oies, roll), WARN + 299);
