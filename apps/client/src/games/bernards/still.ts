@@ -89,7 +89,7 @@ export function posterBernards(el: HTMLElement): void {
     if (++w.tick % 3 === 0) frozen.capture();
     return false;
   };
-  st.stage.cinema = { x: x - 0.25, y: y + 0.5, h: 0.95, dist: 11.4, pitch: 0.25, yaw: 0.12, dim: 0.26 };
+  st.stage.cinema = { x: x - 0.25, y: y + 0.5, h: 0.12, dist: 12.4, pitch: 0.25, yaw: 0.12, dim: 0.26 };
   for (let i = 0; i < 22; i++) st.step(40);
 }
 

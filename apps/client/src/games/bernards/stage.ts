@@ -831,7 +831,7 @@ export class Stage {
       py = hh / 2 + dy * Math.min(1, k);
     }
     // Un repère au bord reste hors des textes : sous le score et le chrono, au-dessus des commandes.
-    if (inside && (off || py < 176 || py > hh - 128)) {
+    if (inside && (off || py < 176 || py > hh - 128 || px < 128 || px > w - 128)) {
       px = Math.max(128, Math.min(w - 128, px));
       py = Math.max(206, Math.min(hh - 128, py));
     }

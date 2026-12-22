@@ -1,5 +1,5 @@
 import { ByteReader, ByteWriter } from "../../binary.js";
-import { HALF_W, LIMITS, MAX_PROPS, findPath, straight, lightAt, makeCity, walkable, type City } from "./city.js";
+import { HALF_W, LIMITS, MAX_PROPS, blockDisc, findPath, straight, lightAt, makeCity, walkable, type City } from "./city.js";
 import { CrabSt, PropSt, TICK_RATE, newCrab, shellInReach, stepCrab, type Crab, type CrabEnv, type CrabEvent, type Input, type Prop } from "./crab.js";
 import { EVENTS, HELP_RANGE, MAX_HUMANS, Phase, createWorld, playInput, stepWorld, type BernardsSettings, type GameEvent, type NightEvent, type Patch, type World } from "./sim.js";
 import { PROPS } from "./props.js";
@@ -707,6 +707,9 @@ export class BernardsClient {
     const size = withSize || (c.shell >= 0 ? PROPS[this.props[c.shell]!.k]!.size : 1);
     const limit = LIMITS[Math.min(2, this.latest.rows[0]![2]!)]!;
     const grid = walkable(this.city, this.broken, size >= 5 ? 1.25 : size >= 3 ? 0.75 : 0.42, size >= 5);
+    // Un objet trop lourd pour être poussé barre la route autant qu'un mur.
+    const r = c.shell >= 0 ? PROPS[this.props[c.shell]!.k]!.r : 0.35;
+    for (const p of this.props) if (p.st === PropSt.Rest && PROPS[p.k]!.size > size) blockDisc(grid, p.x, p.y, PROPS[p.k]!.r + r * 0.9);
     const path = findPath(grid, c.x, c.y, x, y, limit);
     let total = 0;
     let from: { x: number; y: number } = c;

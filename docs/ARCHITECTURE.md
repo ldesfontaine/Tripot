@@ -293,9 +293,17 @@ nuits. Personne n'est éliminé : pris, on vole jusqu'au canal.
 Relevé par `scripts/bernards/latence.ts` ; `net.test.ts` échoue si l'un de ces chiffres se dégrade.
 
 **Écran** (`apps/client/src/games/bernards/`) : Three.js. Les dizaines de lampes sont peintes une fois dans
-une carte vue du dessus que tous les matériaux lisent : aucune vraie lampe. La même liste de lampes sert aux règles (`lightAt`) et à
-l'image : une zone qui paraît sombre l'est vraiment. Foule, crabes et objets sont
+une carte vue du dessus que tous les matériaux lisent : aucune vraie lampe. La même liste de lampes sert
+aux règles (`lightAt`) et à l'image : une zone qui paraît sombre l'est vraiment. Foule, crabes et objets sont
 des instances ; les cônes de regard sont coupés par le décor, ce qui est peint est ce qui compte.
+
+**Qualité** : les trois crans et le régulateur des plateaux (`pace.ts`), avec un cran gardé à part, la charge
+étant différente. Le changement attend la fin d'une poursuite, sauf si l'image rame. Au cran bas : pixels
+plafonnés, pas de post-traitement, sol sec, et seuls les corps, les crabes et les objets portent ombre. En pause,
+en fin de partie ou entre deux nuits quand personne ne marche, le jeu ralentit puis cesse de dessiner.
+
+**Comptes** : rien de particulier au jeu. Le crabe est attaché au joueur, donc au compte : on le retrouve, objet
+porté compris, depuis un autre navigateur.
 
 ## 11. Tenir trois heures
 
@@ -344,11 +352,12 @@ les images par seconde se vérifient sur un vrai PC avec **F2**.
 
 ## 13. Tests
 
-- `pnpm test` : règles des trois jeux (un test par règle, parties aléatoires complètes sous
+- `pnpm test` : règles des quatre jeux (un test par règle, parties aléatoires complètes sous
   invariants), protocole, codec, réseau dégradé, salles, serveur WebSocket réel, dés.
 - `pnpm e2e`, `pnpm e2e:jdp`, `pnpm e2e:thestick` : parties jouées par l'interface jusqu'au
   classement, avec coupure du serveur de cinq secondes, échange, et latence simulée.
-- `pnpm e2e:bernards` : seul (touches, menu, premier vol, rechargement de page) et à deux avec latence.
+- `pnpm e2e:bernards` : seul (touches, menu, premier vol, rechargement de page), à deux avec latence, avec les
+  comptes (autre navigateur, lien de salle, observateur, expulsion), et la qualité automatique avec le repos.
 - `pnpm e2e:comptes` : la porte, par la vraie page : invitation, connexion au clavier, lien de salle sans
   compte, changement de navigateur en pleine partie, coupure par l'hôte, ancienne invitation.
 - `pnpm e2e:proxy` : l'image Docker derrière un vrai proxy HTTPS (Caddy), cookies `Secure` et WebSocket
@@ -381,3 +390,4 @@ Sécurité : [`SECURITY.md`](SECURITY.md). Versions : SemVer, en 0.x tant que ce
 | 0.7.2 | MonoFlop, visuel seulement : le chemin traverse un pays, l'île est la vraie Nouvelle-Calédonie, propriétaires et niveaux se lisent sans survol. Qualité automatique qui descend et remonte, cran bas pour laptop. |
 | 0.7.3 | Comptes et page de connexion : invitations à usage unique, une place par compte, sessions coupées à la demande. |
 | 0.8.0-beta.1 | Shell Heist, quatrième jeu, à l'essai. |
+| 0.8.0-beta.2 | Shell Heist avec les comptes, qualité automatique et repos de la 0.7.3, début de partie allégé. |

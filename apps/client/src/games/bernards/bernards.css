@@ -31,6 +31,7 @@
 .bern-clock .watch[hidden] { display: none; }
 .bern-clock .shade { min-width: 6.6em; text-align: right; color: #ffd98a; }
 .bern-clock .shade.dark { color: #9db4ff; }
+.bern-clock .shade.hidden-in { color: #8ff0b8; }
 .bern-clock .alert { display: flex; align-items: center; gap: 4px; min-width: 6.6em; }
 .bern-clock .alert i { width: 7px; height: 13px; border-radius: 2px; background: rgb(255 246 230 / 0.24); }
 .bern-clock .alert i:first-of-type { margin-left: 4px; }
@@ -107,4 +108,4 @@
 
 .bern-how { margin: 0; padding-left: 1.1em; display: flex; flex-direction: column; gap: var(--s1); font-size: var(--t-s); color: var(--text-soft); }
 @media (max-width: 1240px) { .bern-acts { font-size: 0.82rem; column-gap: 14px; } .bern-score { width: 250px; } .bern-tip { max-width: calc(100% - 600px); font-size: 1.35rem; } }
-@media (max-height: 760px) { .bern-end h1 { font-size: 2.1rem; } .bern-end .big { font-size: 4rem; } .bern-tip { top: 122px; font-size: 1.3rem; } .bern-end { padding: var(--s5) var(--s6) var(--s3); } }
+@media (max-height: 760px) { .bern-end .album { grid-template-columns: repeat(11, 1fr); } .bern-end .album li.new::after { content: ""; width: 9px; height: 9px; padding: 0; border-radius: 50%; } .bern-end h1 { font-size: 2.1rem; } .bern-end .big { font-size: 4rem; } .bern-tip { top: 122px; font-size: 1.3rem; } .bern-end { padding: var(--s5) var(--s6) var(--s3); } }

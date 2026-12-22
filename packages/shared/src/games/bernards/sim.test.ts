@@ -267,6 +267,19 @@ describe("la coquille", () => {
     expect(w.total).toBe(Math.round(FAMILIES[5] * 1.34));
   });
 
+  it("propose une cible que l'équipe peut porter, et allège vraiment l'objectif après un échec", () => {
+    for (const [level, players] of [[1, 1], [2, 2], [5, 1]] as const)
+      for (let seed = 1; seed < 12; seed++) {
+        const w = createWorld(Array.from({ length: players }, (_, i) => ({ id: `p${i}`, name: "P", color: 0 })), SET, seed);
+        w.level = level;
+        w.results.push({ gained: 20, goal: 47 });
+        startNight(w, 2);
+        // Un niveau gagné dans la nuit, l'aide d'un équipier, et l'effort d'une taille de plus.
+        expect(PROPS[w.whim]!.size).toBeLessThanOrEqual(level + 1 + (players > 1 ? 1 : 0) + 1);
+        expect(w.goal).toBeLessThan(47);
+      }
+  });
+
   it("à la planque, la touche aide un équipier chargé au lieu d'emmener par l'égout", () => {
     const w = empty(2);
     startNight(w, 1);

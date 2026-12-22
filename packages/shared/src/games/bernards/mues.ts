@@ -12,7 +12,7 @@ export const MUES: readonly MueDef[] = [
   { id: "sprint", name: "Vitesse", text: "Sans objet, tu cours un tiers plus vite." },
   { id: "pince", name: "Pince longue", text: "Tu pinces de plus loin, et l'effet dure deux fois plus longtemps." },
   { id: "savon", name: "Insaisissable", text: "Une fois par nuit, tu échappes à celui qui t'attrape." },
-  { id: "guide", name: "Ravisseur", text: "Une personne ramenée avec l'objet rapporte trois fois plus." },
+  { id: "guide", name: "Ravisseur", text: "Quelqu'un assis sur l'objet que tu rapportes vaut 15 de butin au lieu de 5." },
   { id: "melomane", name: "Recharge", text: "Les pouvoirs se rechargent deux fois plus vite." },
   { id: "ricochet", name: "Retour rapide", text: "Attrapé, tu reviens deux fois plus vite, et plus près." },
   { id: "deco", name: "Receleur", text: "Chaque objet rapporté vaut un tiers de plus." },

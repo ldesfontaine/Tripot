@@ -272,6 +272,8 @@ export function startNight(w: World, night: number): void {
   const last = w.results.at(-1);
   const form = last ? Math.max(0.5, Math.min(1.35, 0.4 + (0.6 * last.gained) / Math.max(1, last.goal))) : 1;
   w.goal = Math.max(3, Math.round((GOALS[Math.min(3, night)]! * crowdFactor(w.crabs.length) * w.settings.nightSec * form) / 300));
+  // Après un échec, jamais plus que ce qu'on vient de manquer : c'est promis à l'écran.
+  if (last && last.gained < last.goal) w.goal = Math.max(3, Math.min(w.goal, Math.round(last.goal * 0.9)));
   w.alarm = 0;
   w.patrolAt = 0;
   w.patches = [];
@@ -316,9 +318,12 @@ export function startNight(w: World, night: number): void {
   w.hist.fill(0);
   for (let t = 0; t < HIST; t++) record(w, t);
 
-  // Un objet que l'équipe pourra porter cette nuit. La dernière, un gros : sinon, le doubler n'intéresse personne.
-  const reach = [2, 4, 5][zone]!;
-  const wanted = w.props.map((p) => p.k).filter((k) => PROPS[k]!.size === reach || (zone < 2 && PROPS[k]!.size === reach - 1));
+  // Un objet que l'équipe pourra porter cette nuit, en gagnant au plus un niveau. La dernière, un gros : sinon,
+  // le doubler n'intéresse personne.
+  const reach = Math.min([2, 4, 5][zone]!, w.level + 1 + (w.crabs.length > 1 ? 1 : 0));
+  const fit = w.props.map((p) => p.k).filter((k) => PROPS[k]!.size <= reach);
+  const top = Math.max(...fit.map((k) => PROPS[k]!.size)) - (zone < 2 ? 1 : 0);
+  const wanted = fit.filter((k) => PROPS[k]!.size >= top);
   w.whim = wanted.length ? w.rng.pick(wanted) : w.props[0]!.k;
   w.whimDone = false;
 
