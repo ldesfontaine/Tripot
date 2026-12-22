@@ -2,7 +2,7 @@
 
 from tripot.couleurs import ACIER, ACIER_SOMBRE, JAUNE
 from tripot.forme import Modele, Peinture
-from tripot.portes import voyant_sortie
+from tripot.portes import entre, fond, halo, voyant_sortie
 
 TAILLE_MAX = (2.0, 2.4)
 TRIANGLES = 1900
@@ -12,7 +12,7 @@ L, H = 1.76, 1.86
 
 def marches(m):
     """Onze marches qui rétrécissent vers une bouche claire : contremarche sombre, nez éclairé."""
-    m.boite(0.006, L, H, Peinture(0x1B2229, usure=0), at=(0.003, 0, H / 2), b=0, sans="x-")
+    fond(m, L, H, lambda u, v: entre(0x141A20, 0xA9CBE4, halo(u, v, 0, 0.93, 0.46, 0.34)), lueur=0.6)
     n, z = 9, 0.0
     for i in range(n):
         k = 0.90**i
@@ -23,7 +23,6 @@ def marches(m):
         m.boite(0.008, l, h * 0.22, Peinture(ton(0x7C858B, 0xB9D0DF), usure=0), at=(0.012 + i * 0.002, 0, z + h * 0.89), b=0, sans="x-")
         z += h
     l = L * 0.90**n
-    m.boite(0.006, l, H - z - 0.16, Peinture(0x8FB2CF, lueur=0.8, usure=0), at=(0.034, 0, z + (H - z - 0.16) / 2), b=0, sans="x-")
     for s in (1, -1):
         # Main courante en fuite.
         m.plaque([(s * L * 0.455, 0.86), (s * L * 0.455, 0.92), (s * l * 0.56, z + 0.30), (s * l * 0.56, z + 0.27)][::s], 0.012, JAUNE, at=(0.030, 0, 0), rot=(90, 0, 90), b=0)

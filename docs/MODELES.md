@@ -138,7 +138,8 @@ Un fichier par classe : le corps, le corps du cran bas, l'arme. Même squelette 
 | `ombre.glb` | `ombre`, `ombre_bas`, `matraque` | `bout_arme` | capuche, courte cape, écharpe qui traîne ; dos libre |
 | `technicien.glb` | `technicien`, `technicien_bas`, `pistolet` | `bout_arme`, `bout_impulsion` (poignet gauche) | cheveux en bataille, lunettes relevées, sac à outils ; dos libre |
 
-`TEINTE` porte la couleur du joueur sur les quatre. Les accessoires `acc_*` du voleur vont aussi sur la capuche de l'Ombre.
+`TEINTE` porte la couleur du joueur sur les quatre. Les voleurs la portent en sourdine : étoffe sombre, liserés
+et écharpe plus francs. `voleur.glb` et `vigile.glb` ne servent plus en jeu.
 Un point d'attache est un os, une position et une direction : `figs.point(slot, points.get("bout_lampe")!, at, vers)` les
 rend dans le repère du personnage, après `figs.put`.
 

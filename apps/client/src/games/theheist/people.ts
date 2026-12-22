@@ -3,7 +3,7 @@ import { CLASSES, Cls, St, Team, type ActorPose } from "@tripot/shared/theheist"
 import { Animator, Figures } from "../common/models/figures.js";
 import { loadModel, loadRig, type Anchor } from "../common/models/glb.js";
 import { dressMaterial } from "../common/models/material.js";
-import { model, pose } from "./objects.js";
+import { pose } from "./objects.js";
 import { placeMaterial, type Light } from "./place.js";
 
 /*
@@ -13,7 +13,6 @@ import { placeMaterial, type Light } from "./place.js";
  */
 
 const MAX = 10;
-const ACCESSORIES = ["acc_casque", "acc_lunettes", "acc_visiere", "acc_foulard", "acc_oreilles", "acc_frontale"];
 
 interface Look {
   id: string;
@@ -68,11 +67,10 @@ export class People {
   }
 
   static async load(light: Light): Promise<People> {
-    const [rig, hats, ...bodies] = await Promise.all([loadRig("theheist/animations"), model("voleur"), ...CLASSES.map((c) => loadModel(`theheist/${LOOKS[c.id]!.id}`))]);
+    const [rig, ...bodies] = await Promise.all([loadRig("theheist/animations"), ...CLASSES.map((c) => loadModel(`theheist/${LOOKS[c.id]!.id}`))]);
     const figures = new Figures(rig, MAX);
     const mat = dressMaterial(placeMaterial(light), { skin: figures, allume: true });
     for (const b of bodies) for (const [name, geo] of b.parts) figures.add(name, geo, mat);
-    for (const [name, geo] of hats ?? []) if (ACCESSORIES.includes(name)) figures.add(name, geo, mat);
     const p = new People(figures, bodies.map((b) => b.points), mat);
     for (let i = 0; i < MAX; i++) p.animators.push(new Animator(rig));
     return p;
@@ -148,7 +146,6 @@ export class People {
       const lit = !guard || (p.lamp && p.st !== St.Down) ? 1 : 0;
       this.figures.show(this.low ? mine.low : mine.id, p.slot, this.m, c, lit);
       if (p.st !== St.Search || p.cls !== Cls.Tireur) this.figures.show(mine.gun, p.slot, this.m, c, lit);
-      if (p.cls === Cls.Ombre && !this.low) this.figures.show(ACCESSORIES[p.slot % ACCESSORIES.length]!, p.slot, this.m, c);
     }
     this.figures.end();
   }

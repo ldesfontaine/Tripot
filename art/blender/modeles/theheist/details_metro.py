@@ -46,7 +46,7 @@ def parapluie(c, c2):
             m.ajoute(bm, (lambda p: c if int((math.atan2(p.y, p.x) % math.tau) / math.tau * n) % 2 else c2) if not dessous else c2, lisse=10, ouvert=True)
         m.cyl(0.009, 0.72, FONTE, at=(0, 0, -0.80), seg=6, b=0)
         m.tube([(0, 0, -0.78), (0, 0, -0.86), (0.045, 0, -0.90), (0.085, 0, -0.85)], 0.016, BOIS, pas=6, rond=5)
-        m.cyl(0.004, 1.2, FONTE, at=(0, 0, -0.10), seg=3, b=0)
+        m.cyl(0.004, 2.2, FONTE, at=(0, 0, -0.10), seg=3, b=0)
 
     return f
 
@@ -107,13 +107,13 @@ def manege(m):
 @piece
 def pendule(m):
     # Grande horloge murale de 2 m : cadran de verre éclairé par sa pile, douze index.
-    m.tour([(0, 0), (1.02, 0), (1.02, 0.16, 0.03), (0.92, 0.20, 0.02), (0.90, 0.13), (0, 0.13)], P(0x2C3640, usure=0.4), rot=(0, 90, 0), seg=32)
-    m.cyl(0.90, 0.012, P(0xF6EFD8, lueur=0.85, usure=0), at=(0.128, 0, 0), rot=(0, 90, 0), seg=32, b=0)
+    m.tour([(0, 0), (1.02, 0), (1.02, 0.16), (0.98, 0.20), (0.92, 0.20), (0.90, 0.13)], P(0x2C3640, usure=0.4), rot=(0, 90, 0), seg=26, ouvert=True)
+    m.cyl(0.90, 0.012, P(0xF6EFD8, lueur=0.85, usure=0), at=(0.128, 0, 0), rot=(0, 90, 0), seg=26, b=0)
     for i in range(12):
         a = math.tau * i / 12
         g = i % 3 == 0
         m.boite(0.010, 0.075 if g else 0.040, 0.20 if g else 0.12, P(0x20262C, usure=0), at=(0.146, 0.77 * math.sin(a), 0.77 * math.cos(a)), rot=(-math.degrees(a), 0, 0), b=0, sans=FOND)
-    m.cyl(0.075, 0.05, LAITON, at=(0.14, 0, 0), rot=(0, 90, 0), seg=12, b=0.01)
+    m.cyl(0.075, 0.05, LAITON, at=(0.14, 0, 0), rot=(0, 90, 0), seg=10, b=0)
 
 
 @piece
@@ -207,10 +207,10 @@ def interphone(m):
 def lance(m):
     # Robinet d'incendie : roue rouge, tuyau enroulé, lance.
     m.boite(0.05, 0.74, 0.74, P(0xB8332A, usure=0.3), at=(0.025, 0, 0), b=0.012, sans=FOND)
-    for r in (0.30, 0.255, 0.21):
-        m.tore(r, 0.026, P(0xE3D6BC, usure=0), at=(0.11, 0, 0), rot=(0, 90, 0), seg=20, rond=5)
-    m.cyl(0.33, 0.02, P(0x9C2A22), at=(0.055, 0, 0), rot=(0, 90, 0), seg=20, b=0)
-    m.cyl(0.10, 0.12, ACIER, at=(0.06, 0, 0), rot=(0, 90, 0), seg=10, b=0.01)
+    for r in (0.295, 0.235):
+        m.tore(r, 0.027, P(0xE3D6BC, usure=0), at=(0.11, 0, 0), rot=(0, 90, 0), seg=16, rond=4)
+    m.cyl(0.33, 0.02, P(0x9C2A22), at=(0.055, 0, 0), rot=(0, 90, 0), seg=16, b=0)
+    m.cyl(0.10, 0.12, ACIER, at=(0.06, 0, 0), rot=(0, 90, 0), seg=10, b=0)
     m.tube([(0.12, -0.30, 0.0), (0.12, -0.33, -0.20), (0.10, -0.26, -0.44)], 0.024, P(0xE3D6BC, usure=0), pas=5, rond=5)
     m.tour([(0, 0), (0.030, 0), (0.030, 0.10), (0.016, 0.24), (0, 0.24)], LAITON, at=(0.10, -0.26, -0.42), rot=(180, 0, 0), seg=8)
 
@@ -322,7 +322,7 @@ def etagere(m):
     m.cyl(0.065, 0.012, PLASTIQUE_NOIR, at=(0.188, -0.06, z + 0.10), rot=(0, 90, 0), seg=12, b=0)
     m.boite(0.010, 0.11, 0.045, P(0xFFD08A, lueur=0.9, usure=0), at=(0.192, 0.09, z + 0.13), b=0, sans=FOND)
     m.cyl(0.004, 0.34, ACIER, at=(0.09, 0.15, z + 0.18), rot=(-28, 0, 0), seg=3, b=0)
-    m.boule(0.125, JAUNE, at=(0.13, 0.42, z), ech=(1.05, 0.95, 0.95), seg=12, coupe=(0, 1))
+    m.boule(0.125, JAUNE, at=(0.13, 0.42, z), ech=(1.05, 0.95, 0.95), seg=10, coupe=(0, 1))
     m.tour([(0.12, 0), (0.155, 0.004), (0.12, 0.014)], JAUNE, at=(0.135, 0.42, z), seg=12)
     m.cyl(0.085, 0.14, P(0xA83A32, usure=0.3), at=(0.13, 0.70, z), seg=12, b=0.008)
     m.cyl(0.088, 0.018, LAITON, at=(0.13, 0.70, z + 0.135), seg=12, b=0)
@@ -352,15 +352,15 @@ def outils(m):
     m.boite(0.004, 0.075, 0.42, clair, at=(0.031, 0.55, 0.16), rot=(18, 0, 0), b=0, sans=FOND)
     m.cyl(0.075, 0.004, clair, at=(0.030, 0.48, 0.38), rot=(0, 90, 0), seg=10, b=0)
     for y, r, c in ((0.82, 0.13, 0xD4622A), (1.05, 0.10, 0x2A2F33)):
-        m.tore(r, 0.030, P(c, usure=0), at=(X + 0.01, y, 0.28), rot=(0, 90, 0), seg=14, rond=5)
+        m.tore(r, 0.030, P(c, usure=0), at=(X + 0.01, y, 0.28), rot=(0, 90, 0), seg=12, rond=4)
     m.boite(0.04, 0.62, 0.07, JAUNE, at=(X, 0.80, -0.06), b=0.006)
     m.boite(0.044, 0.07, 0.04, P(0x9BE07A, lueur=0.6, usure=0), at=(X, 0.80, -0.055), b=0)
     # Tablette basse : bocaux de vis, chiffon, lampe baladeuse.
     m.boite(0.20, 2.40, 0.03, BOIS, at=(0.10, 0, -0.50), b=0)
     for i in range(7):
         y = -1.05 + i * 0.17
-        m.cyl(0.050, 0.11, P((0xB9A98A, 0x8A949B, 0xC79A4B)[i % 3], usure=0), at=(0.11, y, -0.485), seg=8, b=0)
-        m.cyl(0.052, 0.022, P((0xB8332A, 0x2563A8)[i % 2]), at=(0.11, y, -0.375), seg=8, b=0)
+        m.cyl(0.050, 0.11, P((0xB9A98A, 0x8A949B, 0xC79A4B)[i % 3], usure=0), at=(0.11, y, -0.485), seg=6, b=0)
+        m.cyl(0.052, 0.022, P((0xB8332A, 0x2563A8)[i % 2]), at=(0.11, y, -0.375), seg=6, b=0)
     m.boite(0.14, 0.26, 0.03, P(0xB8332A, usure=0), at=(0.12, 0.42, -0.470), rot=(4, 0, 14), b=0.010)
     m.cyl(0.05, 0.16, JAUNE, at=(0.11, 0.75, -0.43), rot=(90, 0, 0), seg=8, b=0.01)
 
@@ -378,7 +378,7 @@ def soufflerie(m):
     for a in (0, 90):
         m.boite(0.03, 2.08, 0.05, ACIER_SOMBRE, at=(0.225, 0, 0), rot=(a + 45, 0, 0), b=0)
     for r in (0.45, 0.78):
-        m.tore(r, 0.010, ACIER_SOMBRE, at=(0.235, 0, 0), rot=(0, 90, 0), seg=22, rond=3)
+        m.tore(r, 0.010, ACIER_SOMBRE, at=(0.235, 0, 0), rot=(0, 90, 0), seg=18, rond=3)
     m.cyl(0.16, 0.05, JAUNE, at=(0.22, 0, 0), rot=(0, 90, 0), seg=14, b=0.01)
     for y in (1.09, -1.09):
         for z in (1.09, -1.09):
@@ -397,13 +397,13 @@ def pales(m):
 def manometres(m):
     # Colonne de tuyaux, quatre cadrans, une vanne rouge.
     for y in (-0.42, 0.0, 0.42):
-        m.cyl(0.05, 2.6, P(0x7F96A0 if y else 0xB9C3C8, usure=0.2), at=(0.09, y, -1.3), seg=8, b=0)
+        m.cyl(0.05, 2.6, P(0x7F96A0 if y else 0xB9C3C8, usure=0.2), at=(0.09, y, -1.3), seg=6, b=0)
         for z in (-0.8, 0.75):
-            m.tour([(0.052, 0), (0.075, 0.01), (0.075, 0.06), (0.052, 0.07)], ACIER_SOMBRE, at=(0.09, y, z), seg=8, ouvert=True)
+            m.tour([(0.052, 0), (0.075, 0.01), (0.075, 0.06), (0.052, 0.07)], ACIER_SOMBRE, at=(0.09, y, z), seg=6, ouvert=True)
     m.tour([(0.045, -0.42), (0.045, 0.42)], P(0xB9C3C8), at=(0.09, 0, -0.30), rot=(90, 0, 0), seg=8, lisse=80, ouvert=True)
     for i, (y, z, a) in enumerate(((-0.42, 0.28, -50), (0.0, 0.28, 20), (0.42, 0.28, 65), (0.0, -0.02, -15))):
-        m.cyl(0.135, 0.05, LAITON, at=(0.13, y, z), rot=(0, 90, 0), seg=16, b=0.008)
-        m.cyl(0.112, 0.006, P(0xF4F0E4, lueur=0.25, usure=0), at=(0.180, y, z), rot=(0, 90, 0), seg=16, b=0)
+        m.cyl(0.135, 0.05, LAITON, at=(0.13, y, z), rot=(0, 90, 0), seg=14, b=0)
+        m.cyl(0.112, 0.006, P(0xF4F0E4, lueur=0.25, usure=0), at=(0.180, y, z), rot=(0, 90, 0), seg=14, b=0)
         m.boite(0.004, 0.012, 0.085, P(0xB8332A, usure=0), at=(0.190, y + 0.03 * math.sin(R(-a)), z + 0.03 * math.cos(R(a))), rot=(a, 0, 0), b=0)
     m.tore(0.15, 0.018, P(0xB8332A, usure=0.2), at=(0.22, 0.42, -0.30), rot=(0, 90, 0), seg=14, rond=5)
     for a in (0, 60, 120):
@@ -449,7 +449,7 @@ def velo(m):
     with m.pose((0.14, 0, 0.0), (90, 0, 90)):
         # Dans ce repère : x vers la gauche du mur, y vers le haut.
         for y in (0.0, -1.02):
-            m.tore(0.32, 0.020, pneu, at=(0, y, 0), seg=20, rond=4)
+            m.tore(0.32, 0.020, pneu, at=(0, y, 0), seg=18, rond=3)
             m.cyl(0.030, 0.05, ACIER, at=(0, y, -0.025), seg=6, b=0)
             for k in range(4):
                 m.boite(0.60, 0.004, 0.004, ACIER, at=(0, y, 0), rot=(0, 0, 45 * k + 10), b=0)
@@ -519,6 +519,37 @@ def cafe(m):
     m.boite(0.024, 0.30, 0.02, BOIS, at=(0.05, 0.72, 0.0), b=0, pied=True)
     for z, l in ((0.26, 0.16), (0.20, 0.19), (0.14, 0.12)):
         m.boite(0.004, l, 0.012, BLANC, at=(0.062 - z * 0.2, 0.72, z), rot=(0, -12, 0), b=0)
+
+
+@piece
+def pause(m):
+    # Posée sur un caisson : partie de cartes en plan, deux tasses, une gamelle ouverte, un thermos.
+    for i in range(9):
+        a, r = i * 2.4, 0.10 + 0.05 * (i % 4)
+        m.boite(0.088, 0.060, 0.003, P(0xF4F0E4 if i % 3 else 0xB8332A, usure=0), at=(r * math.cos(a) - 0.05, r * 1.6 * math.sin(a), 0.002 + 0.0012 * i), rot=(0, 0, i * 47), b=0)
+    m.boite(0.088, 0.060, 0.030, P(0xB8332A, usure=0), at=(0.20, 0.02, 0), rot=(0, 0, 12), b=0, pied=True)
+    for x, y, c in ((-0.26, 0.40, 0x2563A8), (0.14, -0.44, 0xECE8DE)):
+        m.tour([(0, 0), (0.036, 0), (0.040, 0.090), (0.032, 0.090), (0.030, 0.06), (0, 0.06)], P(c), at=(x, y, 0), seg=10)
+        m.tore(0.026, 0.007, P(c), at=(x, y + 0.048, 0.048), rot=(0, 90, 0), seg=8, rond=3)
+    m.boite(0.17, 0.26, 0.075, ACIER, at=(-0.16, -0.62, 0), rot=(0, 0, -18), b=0.014, pied=True)
+    m.boite(0.14, 0.11, 0.05, P(0xD8A860, usure=0), at=(-0.15, -0.68, 0.045), rot=(0, 0, -18), b=0.012, pied=True)
+    m.tour([(0, 0), (0.048, 0), (0.048, 0.21), (0.032, 0.24), (0.034, 0.29), (0, 0.30)], P(0xB8332A, usure=0.3), at=(-0.22, 0.72, 0), seg=10)
+
+
+@piece
+def chantier(m):
+    # Posée sur un caisson : boîte à outils ouverte, rouleau de câble, gants, lampe torche éteinte.
+    rouge = P(0xB8332A, usure=0.35)
+    m.boite(0.24, 0.50, 0.17, rouge, at=(0, -0.42, 0), b=0.012, pied=True)
+    m.boite(0.20, 0.46, 0.02, P(0x20262C, usure=0), at=(0, -0.42, 0.162), b=0)
+    m.boite(0.03, 0.50, 0.17, rouge, at=(-0.16, -0.42, 0.22), rot=(0, -18, 0), b=0.006)
+    for y, c, a in ((-0.56, ACIER, 8), (-0.44, P(0xE9B33A), -12), (-0.32, P(0x2563A8), 5)):
+        m.boite(0.03, 0.03, 0.17, c, at=(0.02, y, 0.20), rot=(a, 14, 0), b=0.004)
+    for z in (0.028, 0.080):
+        m.tore(0.17, 0.028, P(0xD4622A if z < 0.05 else 0x2A2F33, usure=0), at=(0.02, 0.22, z), seg=16, rond=5)
+    m.tube([(0.18, 0.24, 0.03), (0.24, 0.42, 0.02), (0.14, 0.58, 0.015)], 0.016, P(0xD4622A, usure=0), pas=5, rond=4)
+    for x, y, a in ((0.06, 0.72, 20), (-0.06, 0.80, -35)):
+        m.boite(0.11, 0.18, 0.035, P(0xC99A5A, usure=0), at=(x, y, 0.018), rot=(0, 0, a), b=0.012)
 
 
 @piece

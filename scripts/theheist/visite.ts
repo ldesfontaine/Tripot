@@ -1,8 +1,9 @@
 #!/usr/bin/env tsx
 /*
  * Visite d'une map à hauteur de joueur : les mêmes points de vue à chaque fois, pour comparer avant et après.
- *   tsx scripts/theheist/visite.ts metro --out=/tmp/visite [--q=haute] [--vues=nord,local3] [--ajout="x,y,z,yaw,pitch"] [--calme]
- * Une seule page pour toutes les vues ; chaque ligne donne les appels de dessin et les triangles. x est, y nord, z haut.
+ *   tsx scripts/theheist/visite.ts metro --out=/tmp/visite [--q=haute] [--vues=nord,local3] [--ajout="x,y,z,yaw,pitch"] [--nue]
+ * Une seule page pour toutes les vues ; chaque ligne donne appels de dessin et triangles, sans puis avec les petits détails.
+ * `--nue` photographie aussi le lieu sans eux. x est, y nord, z haut.
  */
 import { mkdirSync } from "node:fs";
 import { studio } from "./plateau.ts";
@@ -29,17 +30,31 @@ const vues = [...(extra.length && !only.length ? [] : (VUES[map] ?? []).filter((
 const st = await studio();
 try {
   const s = await st.open({ map: map as "metro", play: true, calm: true, quality: arg("q", "haute") as "haute", width: Number(arg("w", "1280")), height: Number(arg("h", "720")), learned: ["objet", "vitrine", "issue", "leurre", "tourne", "tir", "scanner", "fumee"] });
-  const total = { calls: 0, triangles: 0 };
+  const nue = process.argv.includes("--nue");
+  const perf = (): Promise<{ calls: number; triangles: number; level: string }> => s.page.evaluate(async () => (await (Function("return import('/src/perf.ts')")() as Promise<any>)).readPerf());
+  const total = [0, 0, 0, 0];
+  let worst = [0, 0];
   for (const [nom, x, y, z, yaw, pitch] of vues) {
-    await s.page.evaluate(([x, y, z]) => Object.assign((window as any).__world.actors[0].body, { x, y, z, vx: 0, vy: 0, vz: 0, k: -1 }), [x, y, z] as const);
+    await s.page.evaluate(([x, y, z]) => {
+      const b = (window as any).__world.actors[0].body;
+      Object.assign(b, { x, y, z, vx: 0, vy: 0, vz: 0, k: -1 });
+    }, [x, y, z] as const);
     await s.look(yaw, pitch);
-    await s.run(1200, 60);
+    const show = (on: boolean): Promise<void> => s.page.evaluate((v) => void ((window as any).__heist.stage().details.group.visible = v), on);
+    await show(false);
+    await s.run(900, 60);
+    const before = await perf();
+    if (nue) await s.photo(`${out}/${nom}-nue.png`);
+    await show(true);
+    await s.run(60, 60);
+    const after = await perf();
     await s.photo(`${out}/${nom}.png`);
-    const p = (await s.page.evaluate(async () => (await (Function("return import('/src/perf.ts')")() as Promise<any>)).readPerf())) as { calls: number; triangles: number; level: string };
-    total.calls += p.calls, total.triangles += p.triangles;
-    console.log(nom.padEnd(20), p.calls, p.triangles, p.level);
+    [before.calls, before.triangles, after.calls, after.triangles].forEach((v, i) => (total[i]! += v));
+    worst = [Math.max(worst[0]!, after.calls - before.calls), Math.max(worst[1]!, after.triangles - before.triangles)];
+    console.log(nom.padEnd(20), `appels ${before.calls} -> ${after.calls}`.padEnd(22), `triangles ${before.triangles} -> ${after.triangles}`, after.level);
   }
-  console.log("moyenne".padEnd(20), Math.round(total.calls / vues.length), Math.round(total.triangles / vues.length));
+  const n = vues.length;
+  console.log("moyenne".padEnd(20), `appels ${Math.round(total[0]! / n)} -> ${Math.round(total[2]! / n)}`.padEnd(22), `triangles ${Math.round(total[1]! / n)} -> ${Math.round(total[3]! / n)}`, `; au pire +${worst[0]} appels, +${worst[1]} triangles`);
 } finally {
   await st.close();
 }

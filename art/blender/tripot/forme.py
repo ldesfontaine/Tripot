@@ -424,9 +424,10 @@ class Modele:
 
     # --- Assemblage ------------------------------------------------------------------------------------
 
-    def ajoute(self, bm, p, at=(0, 0, 0), rot=(0, 0, 0), ech=1.0, lisse=38, use=frozenset(), ouvert=False, normale=None):
+    def ajoute(self, bm, p, at=(0, 0, 0), rot=(0, 0, 0), ech=1.0, lisse=38, use=frozenset(), ouvert=False, normale=None, nuance=None):
         """`p` : une Peinture, ou une fonction (centre de la face, dans le repère de la pièce) -> Peinture.
-        `normale` : fonction (point) -> normale exacte, pour les formes lisses."""
+        `normale` : fonction (point) -> normale exacte, pour les formes lisses.
+        `nuance` : fonction (point) -> couleur linéaire, sommet par sommet, pour un dégradé."""
         m = self.pile[-1] @ matrice(at, rot, ech)
         if not ouvert and bm.calc_volume(signed=True) * m.determinant() < 0:
             bmesh.ops.reverse_faces(bm, faces=list(bm.faces))
@@ -437,6 +438,7 @@ class Modele:
         bm.verts.index_update()
         poids = [self.os if isinstance(self.os, str) else self.os(self.pile[-1] @ (local @ v.co)) if self.os else None for v in bm.verts]
         exacte = [(m.to_3x3().inverted().transposed() @ normale(v.co)).normalized() for v in bm.verts] if normale else None
+        teintes = [np.array(nuance(v.co)) for v in bm.verts] if nuance else None
         bm.transform(m)
         if self.os:
             for v, w in zip(bm.verts, poids):
@@ -468,6 +470,8 @@ class Modele:
                 if p.bas is not None:
                     t = (v.co.z - z0) / max(1e-6, z1 - z0)
                     c = p.bas * (1 - t) + c * t
+                if teintes:
+                    c = teintes[v.index]
                 pos.append(v.co[:]), nor.append(n[:]), col.append(c), fx.append((p.lueur, p.teinte, p.brille)), vi.append(v.index), mats.append(p.matiere)
         k = 0
         rangs = {}

@@ -144,7 +144,7 @@ function collages(d: Details, c: Commun): THREE.Mesh | null {
     const q = d.dessins[k.image];
     const r = place.get(k.image);
     if (!q || !r) continue;
-    const h = (k.l * q.h) / q.w;
+    const h = k.h ?? (k.l * q.h) / q.w;
     // `a` va vers la droite de l'image, `b` vers son haut.
     const side = k.dir + (k.plat ? -Math.PI / 2 : Math.PI / 2);
     a.set(Math.cos(side), 0, -Math.sin(side));
