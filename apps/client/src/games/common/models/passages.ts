@@ -22,7 +22,7 @@ export function vault(a: Animator, rise: number, ahead: number, past: number, si
   letGo(a);
   a.scrub("enjambe", past > 0 ? 0.5 + past * 0.5 : 0.5 * (1 - clamp(rise / VAULT.high)));
   // La paume se pose dès qu'elle atteint le bord, et le lâche quand le corps l'a dépassé.
-  const k = Math.min(ease(0.52, 0.40, ahead), 1 - ease(-0.10, -0.24, ahead), rise > -0.06 ? 1 : 0);
+  const k = Math.min(ease(0.52, 0.40, ahead), 1 - ease(-0.05, -0.20, ahead), rise > -0.06 ? 1 : 0);
   a.touch("main_g", side, rise, ahead, k);
 }
 

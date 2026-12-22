@@ -296,10 +296,17 @@ export class Animator {
       this.topT += dt * this.topRate;
       const { info } = this.top;
       const w = this.topW * this.topW * (3 - 2 * this.topW);
+      // Un geste de la main gauche laisse l'arme où elle est : le buste et le bras droit suivent toujours l'arme tenue.
+      const kept = info.bras === "g" && this.topNext ? this.rig.clips.get(this.topNext) : undefined;
+      if (kept?.info.aplomb) {
+        sample(kept, kept.info.pas ? this.gait * kept.info.duration : this.topT, n, sa);
+        mix(pose, sa, w, this.arms[String(kept.info.bras)]!, n);
+        this.upright(w);
+      }
       // Un ballant avance avec la foulée.
       sample(this.top, info.pas ? this.gait * info.duration : this.topT, n, sa);
       mix(pose, sa, w, info.aplomb ? this.arms[String(info.bras)]! : this.masks, n);
-      if (info.aplomb) this.upright(w);
+      if (info.aplomb && !kept?.info.aplomb) this.upright(w);
     }
     if (this.blend > 0) {
       this.blend = Math.max(0, this.blend - dt / Math.max(0.001, this.fade));

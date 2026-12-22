@@ -49,7 +49,7 @@ describe("franchissements", () => {
         const p = vaultPath(h, u);
         vault(s.a, h - p.z, -p.x, u < 0.42 ? 0 : (u - 0.42) / 0.58);
         settle(s.a);
-        if (-p.x > 0.38 || -p.x < -0.08) continue;
+        if (-p.x > 0.38 || -p.x < -0.05) continue;
         const palm = s.at("main_g");
         worst = Math.max(worst, Math.hypot(palm.x - 0.27, palm.y - (h - p.z), palm.z + p.x));
         const [y, b] = s.low();

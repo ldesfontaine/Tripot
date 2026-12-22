@@ -88,14 +88,24 @@ if ordre[0] == "forme":
         dit("vue", v)
     sys.exit()
 
+def tranche(p):
+    """`--part=0/3` : ne garde que les triangles de cette bande de l'image. Une passe longue se fait en plusieurs fois."""
+    if "part" not in opt:
+        return p
+    i, n = map(int, opt["part"].split("/"))
+    u = p["uv"][p["tri"], 0].mean(1)
+    return p | {"tri": p["tri"][(u >= i / n) & (u < (i + 1) / n)]}
+
+
 if ordre[0] == "cuire":
     image, passe = ordre[1:3]
     cote = int(opt.get("cote", 2048 if image != "pied" else 1024))
-    essais = int(opt.get("essais", {"couleur": 12, "rm": 12, "relief": 8, "ombre": 48}[passe]))
+    essais = int(opt.get("essais", {"couleur": 9, "rm": 9, "relief": 5, "ombre": 32}[passe]))
     L = roulette.leger("haut", cuisson=True)
     lots = CUISSON[image] if "lot" not in opt else [CUISSON[image][int(opt["lot"])]]
-    paires = [(usine.objet(f"bas_{i}", usine.reunit([L[z][n] for z, n in ps])), [o for g in gs for o in G[g]], d) for i, (ps, gs, d) in enumerate(lots)]
+    paires = [(usine.objet(f"bas_{i}", tranche(usine.reunit([L[z][n] for z, n in ps]))), [o for g in gs for o in G[g]], d) for i, (ps, gs, d) in enumerate(lots)]
     a, vu = usine.cuire(passe, paires, cote, essais)
+    suffixe = "".join(f"-{k}{opt[k].replace('/', 's')}" for k in ("lot", "part") if k in opt)
     dit(image, passe, cote, f"{vu.mean() * 100:.0f} % de l'image occupée")
-    np.savez(SORTIE / (f"{image}-{passe}.npz" if "lot" not in opt else f"{image}-{passe}-{opt['lot']}.npz"), a=a[..., :3].astype(np.float16), vu=vu)
+    np.savez(SORTIE / f"{image}-{passe}{suffixe}.npz", a=a[..., :3].astype(np.float16), vu=vu)
     dit("fini")

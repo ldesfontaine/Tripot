@@ -543,16 +543,18 @@ def rampe(f):
     """À quatre pattes, ventre bas : main gauche avec genou droit. Mains et genoux restent sur place pendant l'appui."""
     a = TAU * f
     p = {"jambes.k": 1, "bassin.z": -0.455 + 0.010 * cos(2 * a), "bassin.x": -0.20, "bassin.pl": 80, "bassin.la": 7 * sin(a), "bassin.ro": 5 * cos(a), "bassin.y": 0.018 * cos(a),
-         "dos.pl": 4, "torse.pl": -2, "torse.la": -11 * sin(a), "torse.ro": -5 * cos(a), "cou.pl": -30, "tete.pl": -40, "tete.la": 5 * sin(a), "sac.pl": 3 * cos(2 * a)}
+         "dos.pl": 4, "torse.pl": -2, "torse.la": -11 * sin(a), "torse.ro": -5 * cos(a), "cou.pl": -16, "tete.pl": -30, "tete.la": 5 * sin(a), "sac.pl": 3 * cos(2 * a)}
     demi = 1.8 * 0.5 * 0.5 / 2
     for c, s, d in (("g", 1, 0.0), ("d", -1, 0.5)):
         u = (f + d) % 1
         x, h = (demi - 2 * demi * u / 0.5, 0.0) if u < 0.5 else (-demi + 2 * demi * (lambda t: t * t * (3 - 2 * t))((u - 0.5) / 0.5), 0.085 * sin(math.pi * (u - 0.5) / 0.5))
         p |= pose(c, 0.235 + x, 0.200 * s, 0.004 + h, 1, 10, 8 * h / 0.085)
-        # Le genou opposé avance avec la main.
-        o, t = ("d", -1) if c == "g" else ("g", 1)
-        phi = math.degrees(math.asin(max(-0.98, min(0.98, (x * 0.92) / 0.37))))
-        p |= jambe(o, 80 + phi + 6 * h / 0.085, phi + 86 - 10 * h / 0.085, 9, 40)
+        # Le genou opposé avance avec la main. La cuisse s'écarte juste assez pour qu'il reste à terre, sans s'y enfoncer.
+        o = "d" if c == "g" else "g"
+        phi = math.asin(max(-0.47, min(0.47, x * 0.78 / 0.37)))
+        ec = math.degrees(math.acos(min(1.0, 0.318 / (0.37 * cos(phi)))))
+        phi = math.degrees(phi)
+        p |= jambe(o, 80 + phi + 8 * h / 0.085, phi + 107 - 6 * h / 0.085, ec, 48)
     return p
 
 
@@ -563,12 +565,13 @@ T = 0.45
 clip("enjambe", T, {
     0.0: {"bassin.z": -0.07, "bassin.x": 0.0, "bassin.pl": 12, "bassin.ro": 0, "bassin.la": -8, "torse.pl": 12, "torse.la": -18, "torse.ro": -4, "tete.pl": -14, "tete.la": 14,
           **jambe("d", 2, 10, 2, 28), **jambe("g", 78, 86, 2, 20), "bras_d.av": -40, "bras_d.ec": 34, "avantbras_d.fl": 50, **pose("g", 0.41, 0.20, 1.15, 1, 18, 0, 0.3)},
-    0.25 * T: {"bassin.z": 0.02, "bassin.x": -0.02, "bassin.pl": 26, "bassin.ro": -12, "bassin.la": -14, "torse.pl": 20, "torse.la": -14, "torse.ro": -12, "tete.pl": -26, "tete.la": 14,
+    0.25 * T: {"bassin.z": -0.035, "bassin.x": -0.02, "bassin.pl": 30, "bassin.ro": -12, "bassin.la": -14, "torse.pl": 20, "torse.la": -14, "torse.ro": -12, "tete.pl": -26, "tete.la": 14,
                **jambe("d", 62, 88, 26, 30), **jambe("g", 104, 112, 6, 24), "bras_d.av": -10, "bras_d.ec": 62, "avantbras_d.fl": 46, **pose("g", 0.27, 0.25, 0.575, 1, 20, 0, 0.2)},
     0.42 * T: {"bassin.z": -0.30, "bassin.pl": 38, "bassin.ro": -26},
-    0.50 * T: {"bassin.z": -0.415, "bassin.x": -0.10, "bassin.pl": 40, "bassin.ro": -28, "bassin.la": -12, "torse.pl": 24, "torse.la": -10, "torse.ro": -16, "tete.pl": -34, "tete.la": 12,
+    0.50 * T: {"bassin.z": -0.43, "bassin.x": -0.10, "bassin.pl": 42, "bassin.ro": -28, "bassin.la": -12, "torse.pl": 27, "torse.la": -10, "torse.ro": -19, "tete.pl": -34, "tete.la": 12,
                **jambe("d", 116, 104, 40, 4), **jambe("g", 126, 136, 4, -20), "bras_d.av": 26, "bras_d.ec": 78, "avantbras_d.fl": 34, **pose("g", 0.09, 0.30, 0.0, 1, 24, 0, 0.1)},
-    0.68 * T: {"bassin.z": -0.385, "bassin.x": -0.12, "bassin.pl": 34, "bassin.ro": -24, "bassin.la": -4, "torse.pl": 24, "torse.la": -4, "torse.ro": -14, "tete.pl": -20, "tete.la": 2,
+    0.62 * T: {"bassin.z": -0.44, "bassin.pl": 42, "bassin.ro": -28, "torse.pl": 28, "torse.ro": -20},
+    0.72 * T: {"bassin.z": -0.35, "bassin.x": -0.12, "bassin.pl": 30, "bassin.ro": -20, "bassin.la": -4, "torse.pl": 22, "torse.la": -4, "torse.ro": -12, "tete.pl": -20, "tete.la": 2,
                **jambe("d", 112, 74, 24, -6), **jambe("g", 120, 118, 2, -16), "bras_d.av": 40, "bras_d.ec": 60, **pose("g", -0.13, 0.30, 0.0, 1, 24, 0, 0)},
     0.78 * T: {"pose_g.k": 0, "pose_g.x": -0.24, "pose_g.z": 0.10},
     0.86 * T: {"bassin.z": -0.07, "bassin.pl": 10, "bassin.ro": -4, "torse.pl": 10, "torse.la": 10, **jambe("d", 52, 24, 6, -8), **jambe("g", 62, 78, 2, 20), "bras_d.av": 34, "bras_d.ec": 44},
