@@ -4,7 +4,7 @@ export { Nav, STEP, Space, rayThing, thingGap, topAt, type Solid, type Thing } f
 export { GATES, MAP_IDS, PLATFORM, POSTS, TRACK, before, loadMap, mapDef, train, warmMaps, fieldOf, type EventId, type Exit, type Lamp, type MapDef, type Sign, type Spot } from "./maps.js";
 export * from "./body.js";
 export * from "./classes.js";
-export { LIT, LightField, type Flash, type LightState, type Torch } from "./light.js";
+export * from "./light.js";
 export { BACK_TICKS, BRIEF_TICKS, FEEL, How, MAX_ACTORS, Phase, Prize, Train, canSee, createWorld, playInput, startRound, stepWorld, type Actor, type GameEvent, type HeistSettings, type RoundResult, type World } from "./sim.js";
 export { Brain } from "./bots.js";
 export { AT_THINGS, HeistClient, HeistHost, SLOTS, SNAP_EVERY, TICK_MS, decodeInput, decodeSnapshot, encodeInput, type ActorPose, type GlowPose, type Mine, type Scene, type ThingPose } from "./net.js";

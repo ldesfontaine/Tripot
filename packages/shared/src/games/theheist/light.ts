@@ -263,7 +263,7 @@ export function gridsOf(def: MapDef): Baked {
   return baked.get(def)!;
 }
 
-/** Une tranche d'une lampe à la fois : quelques dixièmes de milliseconde entre deux pauses. */
+/** Quelques rangées d'une lampe à la fois : autour d'une milliseconde entre deux pauses. */
 function* grids(def: MapDef): Generator<void, Baked> {
   const slices = SLICES[def.id];
   const layers = slices.n0 + slices.n1;
@@ -316,6 +316,7 @@ function* grids(def: MapDef): Generator<void, Baked> {
       const z = zs[k + k0]!;
       const base = k * flat;
       for (let j = 0; j < h; j++) {
+        if (j % 12 === 11) yield;
         const y = (j + y0 + 0.5) * CELL;
         for (let i = 0; i < w; i++) {
           const x = (i + x0 + 0.5) * CELL;

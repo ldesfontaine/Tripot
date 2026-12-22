@@ -25,12 +25,12 @@ describe("lampes fixes", () => {
   it("un mur arrête la lumière, une vitre non", () => {
     const at = (s: Solid[]) => room([lamp(8, 6)], s).at(11, 6, 1.1, state(1));
     const open = at([]);
-    expect(at([wall(9.85, 0, 10.15, 12)])).toBe(0);
+    expect(at([wall(9.85, 0, 10.15, 12, 0, 8)])).toBe(0);
     expect(at([wall(9.9, 0, 10, 12, 0, 3.3, { clear: true })])).toBeCloseTo(open, 5);
   });
 
   it("un plancher sépare les étages, et le pied d'un mur sombre reste sombre", () => {
-    const f = room([lamp(8, 6)], [wall(0, 0, 20, 12, 3.4, 3.6), wall(9.85, 0, 10.15, 12)]);
+    const f = room([lamp(8, 6)], [wall(0, 0, 20, 12, 3.4, 3.6), wall(9.85, 0, 10.15, 12, 0, 3.4)]);
     expect(f.at(8, 6, 3.75, state(1))).toBe(0);
     expect(f.at(8, 6, 5, state(1))).toBe(0);
     for (let x = 10.2; x < 12; x += 0.1) expect(f.at(x, 6, 0.2, state(1))).toBeLessThan(0.02);
