@@ -10,7 +10,10 @@ import { model } from "./objects.js";
  * murs et sols arrêtent la lumière pour de bon, et l'image n'a plus qu'une lecture de texture à payer.
  */
 
-const RES = 4;
+/** Rien ne dépasse cette hauteur dans les trois lieux. */
+const HIGHEST = 8.5;
+/** Texels par mètre : le soleil bas de la rue demande des bords d'ombre plus nets. */
+const fine = (id: MapId): number => (id === "rue" ? 6 : 4);
 
 export interface Light {
   tex: { value: THREE.DataTexture };
@@ -59,8 +62,9 @@ export function bakeSome(id: MapId, ms: number): boolean {
 /** La lumière d'un lieu, une demi-ligne à la fois. */
 function* lightRows(def: MapDef, space: Space): Generator<void, Uint8Array> {
   const amb = AMBIANCES[def.id];
-  const w = def.w * RES;
-  const h = def.d * RES;
+  const res = fine(def.id);
+  const w = def.w * res;
+  const h = def.d * res;
   const data = new Uint8Array(w * h * 2 * 4);
   const lamps = def.lamps.map((l) => {
     const c = soft(new THREE.Color(l.color), 0.5);
@@ -72,8 +76,8 @@ function* lightRows(def: MapDef, space: Space): Generator<void, Uint8Array> {
     for (let j = 0; j < h; j++)
       for (let i = 0; i < w; i++) {
         if (i % 48 === 0) yield;
-        const x = (i + 0.5) / RES;
-        const y = (j + 0.5) / RES;
+        const x = (i + 0.5) / res;
+        const y = (j + 0.5) / res;
         let z = floors[layer]!;
         if (!layer && def.id === "metro" && y > TRACK.y0 && y < TRACK.y1) z = 0;
         const at = ((layer * h + j) * w + i) * 4;
@@ -82,6 +86,8 @@ function* lightRows(def: MapDef, space: Space): Generator<void, Uint8Array> {
         space.near(x, y, 0.01, (s) => {
           if (s.z0 < z + 0.3 && topAt(s, x, y) > z + 0.25 && !s.clear && topAt(s, x, y) < z + 1.3) lift = Math.max(lift, topAt(s, x, y) - z + 0.1);
         });
+        const outdoor = def.id === "rue" && space.ray(x, y, z + 0.25, x, y, z + 15, true) >= 14;
+        const lampScale = outdoor ? 0.18 : 1;
         let r = 0;
         let g = 0;
         let b = 0;
@@ -92,20 +98,25 @@ function* lightRows(def: MapDef, space: Space): Generator<void, Uint8Array> {
           if ((tablePool ? dh >= 3.8 : d >= l.r) || (layer === 0 ? l.z > floors[1] + 1.2 && l.z < 5.4 : l.z < floors[1] + 0.4)) continue;
           if (space.ray(x, y, z + lift, l.x, l.y, l.z, true) < Math.hypot(l.x - x, l.y - y, l.z - z - lift) - 0.35) continue;
           const t = tablePool ? Math.max(0, 1 - dh / 3.8) : 0;
-          const f = tablePool
+          const f = (tablePool
             ? t * t * (3 - 2 * t) * l.power * 1.45
-            : (1 - d / l.r) ** 1.7 * l.power * (def.id === "casino" && !layer && l.r > 12 ? 0.72 : 1);
+            : (1 - d / l.r) ** 1.7 * l.power * (def.id === "casino" && !layer && l.r > 12 ? 0.72 : 1)) * lampScale;
           r += l.c.r * f;
           g += l.c.g * f;
           b += l.c.b * f;
         }
         // Soleil ou voûte : quatre rayons pour un bord doux.
-        let lit = 0;
-        for (let k = 0; k < 4; k++) {
-          const ox = ((k % 2) - 0.5) / RES;
-          const oy = (Math.floor(k / 2) - 0.5) / RES;
-          if (space.ray(x + ox, y + oy, z + lift, x + ox + sun.x * 60, y + oy + sun.y * 60, z + lift + sun.z * 60, true) >= 59) lit++;
-        }
+        const sunLift = def.id === "rue" && lift <= 0.25 ? 0.08 : lift;
+        const jitter = def.id === "rue" ? 0.25 / res : 0.5 / res;
+        // Le rayon s'arrête au-dessus du plus haut mur ; deux coins d'accord dispensent des deux autres.
+        const far = (HIGHEST - z - sunLift) / sun.z;
+        const seen = (k: number): number => {
+          const ox = x + (k % 2 ? 1 : -1) * jitter;
+          const oy = y + (k > 1 ? 1 : -1) * jitter;
+          return space.ray(ox, oy, z + sunLift, ox + sun.x * far, oy + sun.y * far, z + sunLift + sun.z * far, true) >= far - 0.01 ? 1 : 0;
+        };
+        const [p, q] = [seen(0), seen(3)];
+        const lit = p === q ? p * 4 : 1 + seen(1) + seen(2);
         data[at] = Math.min(255, r * 130);
         data[at + 1] = Math.min(255, g * 130);
         data[at + 2] = Math.min(255, b * 130);
@@ -118,8 +129,9 @@ export function bakeLight(def: MapDef): Light {
   bakeSome(def.id, Infinity);
   const amb = AMBIANCES[def.id];
   const floors = FLOORS[def.id]!;
-  const w = def.w * RES;
-  const h = def.d * RES;
+  const res = fine(def.id);
+  const w = def.w * res;
+  const h = def.d * res;
   const t = new THREE.DataTexture(baked.get(def.id)!, w, h * 2, THREE.RGBAFormat);
   t.magFilter = t.minFilter = THREE.LinearFilter;
   t.needsUpdate = true;
@@ -554,7 +566,7 @@ export function buildPlace(def: MapDef, space: Space, light: Light, furniture: T
     group.add(rame);
   }
   group.add(...signs(def));
-  if (amb.sky) group.add(sky(amb.sky, def));
+  if (amb.sky) group.add(sky(amb.sky, def, amb.sun.from));
   return {
     group, roofs, train: rame, light, still, glass,
     dispose() {
@@ -724,14 +736,22 @@ function signs(def: MapDef): THREE.Object3D[] {
   return [new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: t }))];
 }
 
-function sky(k: { top: number; mid: number; low: number }, def: MapDef): THREE.Mesh {
-  const geo = new THREE.SphereGeometry(110, 24, 14, 0, Math.PI * 2, 0, Math.PI * 0.56);
+function sky(k: { top: number; mid: number; low: number }, def: MapDef, sunFrom?: [number, number, number]): THREE.Mesh {
+  const geo = new THREE.SphereGeometry(110, 32, 18, 0, Math.PI * 2, 0, Math.PI * 0.56);
   const p = geo.attributes.position!;
   const c = new Float32Array(p.count * 3);
-  const [top, mid, low] = [new THREE.Color(k.top), new THREE.Color(k.mid), new THREE.Color(k.low)];
+  const [top, mid, low, glow] = [new THREE.Color(k.top), new THREE.Color(k.mid), new THREE.Color(k.low), new THREE.Color(0xffd28a)];
+  const sun = sunFrom ? three(...sunFrom).normalize() : null;
+  const dir = new THREE.Vector3();
   for (let i = 0; i < p.count; i++) {
-    const h = Math.max(0, p.getY(i) / 110);
-    col.copy(low).lerp(mid, Math.min(1, h * 3.2)).lerp(top, Math.max(0, h * 1.4 - 0.35));
+    const [px, py, pz] = [p.getX(i), p.getY(i), p.getZ(i)];
+    const h = Math.max(0, py / 110);
+    col.copy(low).lerp(mid, Math.pow(Math.min(1, h * 2.1), 0.85)).lerp(top, Math.pow(Math.max(0, h * 1.35 - 0.22), 1.1));
+    if (sun) {
+      dir.set(px, py, pz).normalize();
+      const s = Math.max(0, dir.dot(sun));
+      col.lerp(glow, Math.pow(s, 2.2) * (1 - h * 0.65) * 0.72);
+    }
     c.set([col.r, col.g, col.b], i * 3);
   }
   geo.setAttribute("color", new THREE.BufferAttribute(c, 3));
