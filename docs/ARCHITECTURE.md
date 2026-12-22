@@ -306,6 +306,7 @@ Règles et choix : [`surprise/CONCEPT.md`](surprise/CONCEPT.md). Code commun : `
 | `props.ts` | Les 26 objets dont on prend l'apparence : tailles de collision, vitesses, lieux. |
 | `maps.ts` | Les trois lieux en volumes simples ; `PLANS` (cible, sorties, départs, rondes, petite et grande zone), `ZONES` et lampes ; `dress` les meuble. |
 | `light.ts` | Quelle lumière reçoit un point : lampes, torches, éclairs, murs compris. Le même calcul décide qui se voit et éclaire l'image. |
+| `light.ts` | Quelle lumière reçoit un point : lampes, torches, éclairs, murs. La même réponse pour les règles et pour l'image. |
 | `space.ts` | Collisions, rayons, regards ; chemins des robots (`Nav`), jamais calculés chez un joueur. |
 | `body.ts` | Un pas de temps d'un corps, fonction commune au serveur et à la prédiction : course, glissade, arme, pouvoir, tâches. |
 | `sim.ts` | Manches, équipes, cible, sorties, lampes, armes, retours, points ; `canSee`, la règle de visibilité. |
@@ -330,16 +331,48 @@ compris. Un tir se juge au tick que montrait l'écran du tireur, 24 ticks en arr
 Relevé par `scripts/theheist/latence.ts`. Au-delà de 300 ms, viser devient difficile : c'est le prix de la borne qui protège les autres. Un
 joueur reçoit au plus 1,2 ko/s et en envoie 0,9.
 
+**Lumière** (`light.ts`, puis `apps/client/src/games/theheist/light/`) : on ne voit un adversaire que s'il est éclairé, donc
+l'écran et les règles lisent la même chose. Chaque lampe a sa grille d'octets, tous les 25 cm et sur une douzaine de hauteurs,
+calculée une fois par lieu : murs et sols arrêtent la lumière, un peu de rebond adoucit les ombres. Le serveur lit ces grilles
+(0,3 à 0,6 µs par point, sans allocation, moins de 1 µs avec trois torches et un éclair). La carte graphique reçoit les mêmes octets et
+additionne les lampes allumées dans une petite texture, en un appel de dessin, seulement quand une lampe change ; une surface n'a plus que
+cette somme à lire. Torches et éclairs suivent les mêmes formules des deux côtés.
+
+| Fichier | Rôle |
+|---|---|
+| `lighting.ts` | Les lampes additionnées, les trois torches affichées, le cran de qualité ; `Light.frame` à chaque image, avant le rendu. |
+| `shader.ts` | Ce que chaque surface fait de la lumière, et la pénombre. `RELIEF` et `GLOSS` : deux entrées pour enrichir une matière. |
+| `torches.ts` | Une carte d'ombres par torche : les volumes des règles en un seul maillage, et ce qui est dans le cône. |
+| `shadows.ts` | L'ombre d'un personnage sous les lampes : sa silhouette projetée au sol et sur le mur. |
+| `air.ts` | Faisceaux, éblouissement, halos, en trois appels de dessin. |
+| `dyn.ts` | Éclairs, fusées, cible qui brille : des lampes de passage. |
+| `eye.ts` | L'œil qui s'habitue, l'éblouissement, le réglage de luminosité (0,7 à 1,6). |
+| `openness.ts` | Coins plus sombres et lune : l'image seulement, sans effet sur les règles. |
+
+Choix mesuré, au casino (24 lampes), en temps de rendu logiciel, donc pour comparer seulement : lire la somme 4,4 ms, une grille par lampe
+21,8 ms, une carte par zone 40,5 ms. Refaire la somme prend 0,3 ms de processeur. Grilles et somme occupent 9,3 Mo de
+mémoire vidéo ; les cartes d'ombres des torches, 15,7, 8,8 ou 3,9 Mo selon le cran.
+
+| Écran contre règles, 16 384 points au hasard | Écart moyen | Décisions différentes |
+|---|---:|---:|
+| Casino | 0,001 | 0,04 % |
+| Rue | 0,006 | 0,65 à 0,74 % |
+| Métro | 0,001 | 0,04 à 0,07 % |
+
+Dans la rue, l'excédent vient des barreaux des balustrades : une ombre fine à l'image, que les règles ignorent.
+
+`pnpm exec tsx scripts/theheist/lumiere.ts --ecart` refait cette mesure ; `--cout`, `--options` et `--lisible` les autres.
+
+Un joueur caché n'est pas dessiné, et son fondu vient du réseau : ni la luminosité ni la qualité ne le montrent. Le sol affiche la lumière
+que recevrait un corps debout, et la lumière affichée tombe vite sous le seuil `LIT` : on voit où passer caché.
+
 **Écran** (`apps/client/src/games/theheist/`) : le lieu est fondu en quelques maillages par carrés de 13 m, avec des motifs
-calculés dans le shader. Les grilles de `light.ts` montent telles quelles sur la carte graphique ; quand une lampe change, un seul
-appel de dessin additionne celles qui brillent dans une petite texture : l'image paie le même prix pour une lampe ou vingt-quatre.
-Les torches se calculent au pixel, avec le même cône que les règles. Objets et mobilier sont des
-instances, un appel de dessin par modèle ; un voleur déguisé passe par le même chemin que le décor. Un modèle qui
-n'est pas arrivé est remplacé par une forme simple de la même taille, et redemandé.
+calculés dans le shader. Objets et mobilier sont des instances, un appel de dessin par modèle ; un voleur déguisé passe par le même
+chemin que le décor. Un modèle qui n'est pas arrivé est remplacé par une forme simple de la même taille, et redemandé.
 
 **Qualité** : trois crans et le régulateur des plateaux (`pace.ts`), avec un cran gardé à part. Au cran bas : pixels plafonnés, pas de
-post-traitement, silhouettes allégées. L'éclairage dit la même chose à tous les crans : un cran bas n'aide ni ne gêne personne. En pause et en fin de partie,
-le jeu ralentit puis cesse de dessiner.
+post-traitement, ombres de torche moins fines, faisceaux en moins de tranches, silhouettes allégées. Les informations de jeu restent les
+mêmes. En pause et en fin de partie, le jeu ralentit puis cesse de dessiner.
 
 **Serveur** : les chemins des trois lieux se calculent au démarrage (`prepare`), pas pendant la partie des autres.
 
@@ -377,15 +410,15 @@ Budgets par image, mesurés sur la build de production :
 | Jour de paie, moyenne | 1,0 ms (5) | 199 (260) | 113 289 (300 000) | 72 | 33 |
 | Jour de paie, basse | 0,9 ms (5) | 193 (220) | 113 044 (150 000) | 73 | 28 |
 | TheStick | 1,5 ms (4) | 14 (40) | 5 594 (20 000) | 25 | 36 |
-| TheHeist, rue, haute | 2,8 ms (6) | 88 (260) | 213 175 (600 000) | 63 | 11 |
-| TheHeist, rue, moyenne | 1,6 ms (6) | 69 (260) | 165 501 (600 000) | 64 | 11 |
-| TheHeist, rue, basse | 2,6 ms (6) | 62 (200) | 146 336 (260 000) | 66 | 5 |
-| TheHeist, casino, haute | 1,6 ms (6) | 84 (260) | 180 355 (600 000) | 72 | 11 |
-| TheHeist, casino, moyenne | 1,5 ms (6) | 81 (260) | 180 341 (600 000) | 72 | 11 |
-| TheHeist, casino, basse | 1,6 ms (6) | 60 (200) | 141 090 (260 000) | 74 | 5 |
-| TheHeist, métro, haute | 1,7 ms (6) | 80 (260) | 151 853 (600 000) | 59 | 11 |
-| TheHeist, métro, moyenne | 1,6 ms (6) | 72 (260) | 117 687 (600 000) | 60 | 11 |
-| TheHeist, métro, basse | 1,5 ms (6) | 52 (200) | 69 626 (260 000) | 65 | 5 |
+| TheHeist, rue, haute | 2,2 ms (6) | 80 (130) | 170 067 (280 000) | 87 | 17 |
+| TheHeist, rue, moyenne | 2,2 ms (6) | 90 (130) | 186 001 (280 000) | 96 | 17 |
+| TheHeist, rue, basse | 2,0 ms (6) | 78 (100) | 163 950 (200 000) | 107 | 11 |
+| TheHeist, casino, haute | 2,1 ms (6) | 83 (130) | 191 581 (280 000) | 93 | 18 |
+| TheHeist, casino, moyenne | 2,1 ms (6) | 77 (130) | 174 701 (280 000) | 98 | 18 |
+| TheHeist, casino, basse | 1,8 ms (6) | 65 (100) | 155 886 (200 000) | 111 | 12 |
+| TheHeist, métro, haute | 2,4 ms (6) | 78 (130) | 113 929 (280 000) | 88 | 16 |
+| TheHeist, métro, moyenne | 2,4 ms (6) | 76 (130) | 122 287 (280 000) | 89 | 16 |
+| TheHeist, métro, basse | 3,2 ms (6) | 68 (100) | 100 910 (200 000) | 102 | 10 |
 
 En 0.7.1, MonoFlop dessinait 667 000 à 670 000 triangles en 293 à 297 appels à tous les crans.
 

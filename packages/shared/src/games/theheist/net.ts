@@ -6,7 +6,7 @@ import { MAP_IDS, loadMap, train, type MapDef } from "./maps.js";
 import { PROPS } from "./props.js";
 import { Rng } from "./rng.js";
 import type { Space, Thing } from "./space.js";
-import { FEEL, MAX_ACTORS, MAX_THINGS, Phase, Prize, To, Train, canSee, createWorld, leave, litOf, playInput, pointsOfView, stepWorld, type Actor, type GameEvent, type HeistSettings, type World } from "./sim.js";
+import { FEEL, MAX_ACTORS, MAX_THINGS, Phase, Prize, To, Train, canSee, createWorld, eyed, leave, litOf, playInput, pointsOfView, stepWorld, type Actor, type GameEvent, type HeistSettings, type World } from "./sim.js";
 
 /*
  * Netcode de TheHeist, pour 300 ms d'aller-retour, de la gigue et des pertes (TCP : une perte retarde tout
@@ -77,7 +77,7 @@ const AT_LAMPS = 3;
 const AT_ACTORS = 4;
 export const AT_THINGS = AT_ACTORS + MAX_ACTORS;
 const AT_GLOWS = AT_THINGS + SLOTS;
-const AT_TORCHES = AT_GLOWS + MAX_GLOWS;
+export const AT_TORCHES = AT_GLOWS + MAX_GLOWS;
 export const ROWS = AT_TORCHES + MAX_TORCHES;
 const GLOBAL_W = 20;
 const SELF_W = 31;
@@ -85,8 +85,9 @@ const MORE_W = 6;
 const LAMPS_W = 4;
 const ACTOR_W = 13;
 const THING_W = 5;
+const TORCH_W = 7;
 const widthOf = (row: number): number =>
-  row === 0 ? GLOBAL_W : row === AT_SELF ? SELF_W : row === AT_MORE ? MORE_W : row === AT_LAMPS ? LAMPS_W : row < AT_THINGS ? ACTOR_W : row < AT_GLOWS ? THING_W : row < AT_TORCHES ? 5 : 7;
+  row === 0 ? GLOBAL_W : row === AT_SELF ? SELF_W : row === AT_MORE ? MORE_W : row === AT_LAMPS ? LAMPS_W : row < AT_THINGS ? ACTOR_W : row < AT_GLOWS ? THING_W : row < AT_TORCHES ? 5 : TORCH_W;
 const POS = 256;
 const LOW = 64;
 const ANG = 128 / Math.PI;
@@ -211,8 +212,6 @@ export class Viewer {
   private round = -1;
   /** Souvenirs : objets vus là, et partis depuis sans qu'on le sache. */
   private ghosts: number[] = [];
-  /** Derniers ticks où chaque voleur démasqué était visible. */
-  private readonly lastSeen = new Float64Array(MAX_ACTORS).fill(-1e9);
   /** Les mêmes objets, pour les collisions d'un vigile : il bute sur ce qu'il voit. */
   readonly known: Thing[] = Array.from({ length: SLOTS }, () => ({ k: -1, x: 0, y: 0, z: 0, dir: 0 }));
 
@@ -240,7 +239,6 @@ export class Viewer {
     this.round = w.round;
     this.slots.fill(-1);
     this.ghosts = [];
-    this.lastSeen.fill(-1e9);
     this.free = Array.from({ length: SLOTS }, (_, i) => i);
     for (let i = 0; i < SLOTS; i++) this.write(i, NOTHING);
     // Le décor ne bouge pas : tout le monde le connaît d'entrée.
@@ -308,13 +306,15 @@ export class Viewer {
 
   private eyes: ReturnType<typeof pointsOfView> = [];
   private eyesAt = -1;
-  /** Ce joueur voit-il cet adversaire, là, à visage découvert ? Une courte rémanence évite les clignotements. */
+  /**
+   * Ce joueur voit-il cet adversaire, là, à visage découvert ? Rien n'est gardé d'un instant à l'autre : tourner sur soi
+   * n'additionne pas les points de vue. Le fondu contre les clignotements se fait à l'écran.
+   */
   sees(w: World, a: Actor, o: Actor): boolean {
     if (a.team === o.team) return true;
     if (a.team === Team.Guard && (o.body.k >= 0 || w.phase === Phase.Brief)) return false;
     if (this.eyesAt !== w.tick) (this.eyes = pointsOfView(w, a)), (this.eyesAt = w.tick);
-    if (canSee(w, a, o, this.eyes)) this.lastSeen[o.slot] = w.tick;
-    return w.tick - this.lastSeen[o.slot]! < 12;
+    return canSee(w, a, o, this.eyes);
   }
 }
 const NOTHING: Row = zeros(THING_W);
@@ -324,20 +324,33 @@ type Eyes = ReturnType<typeof pointsOfView>;
 function inView(w: World, a: Actor, eyes: Eyes, t: Thing): boolean {
   const def = PROPS[t.k];
   if (!def) return false;
-  if (!eyes.some((p) => w.space.sees(p.x, p.y, p.z, t.x, t.y, t.z + def.h * 0.9) || w.space.sees(p.x, p.y, p.z, t.x, t.y, t.z + def.h * 0.35))) return false;
+  if (!eyes.some((p) => eyed(w, p, t.x, t.y, t.z + def.h * 0.9) || eyed(w, p, t.x, t.y, t.z + def.h * 0.35))) return false;
   return Math.hypot(t.x - a.body.x, t.y - a.body.y) < FEEL || litOf(w, t.x, t.y, t.z, def.h) >= LIT;
 }
-/** Le faisceau d'une torche se voit de loin, même quand son porteur est caché. */
-function seesBeam(w: World, eyes: Eyes, t: Torch): boolean {
+/**
+ * Le faisceau d'une torche se voit de loin, même quand son porteur est caché : distance de son premier point visible,
+ * -1 si rien n'en dépasse. C'est de là que part ce qu'on envoie.
+ */
+function beamFrom(w: World, eyes: Eyes, t: Torch): number {
   const cp = Math.cos(t.pitch);
-  for (const f of [0, 0.35, 0.7]) {
-    const d = t.range * f;
-    const [x, y, z] = [t.x + Math.cos(t.yaw) * cp * d, t.y + Math.sin(t.yaw) * cp * d, t.z + Math.sin(t.pitch) * d];
-    if (f && !w.space.sees(t.x, t.y, t.z, x, y, z)) return false;
-    if (eyes.some((p) => w.space.sees(p.x, p.y, p.z, x, y, z))) return true;
-  }
-  return false;
+  const [ux, uy, uz] = [Math.cos(t.yaw) * cp, Math.sin(t.yaw) * cp, Math.sin(t.pitch)];
+  const far = Math.min(t.range * 0.8, w.space.ray(t.x, t.y, t.z, t.x + ux * t.range, t.y + uy * t.range, t.z + uz * t.range, true) - 0.1);
+  for (let d = BEAM_STEP; d <= far; d += BEAM_STEP) if (eyes.some((p) => eyed(w, p, t.x + ux * d, t.y + uy * d, t.z + uz * d))) return d;
+  return -1;
 }
+const BEAM_STEP = 1.5;
+
+/** Un bruit dont on ne voit pas l'auteur : une direction au huitième de tour, une distance par palier, un étage. */
+const FAR = [3, 7, 13, 21] as const;
+export function heardAt(a: { x: number; y: number; z: number }, at: { x: number; y: number; z: number }): { x: number; y: number; z: number } {
+  const d = Math.hypot(at.x - a.x, at.y - a.y);
+  const r = d < 5 ? FAR[0] : d < 10 ? FAR[1] : d < 17 ? FAR[2] : FAR[3];
+  const step = Math.PI / 4;
+  const dir = Math.round(Math.atan2(at.y - a.y, at.x - a.x) / step) * step;
+  // Le résultat ne garde rien de la place exacte, pas même par différence avec la mienne.
+  return { x: a.x + Math.cos(dir) * r, y: a.y + Math.sin(dir) * r, z: a.z + Math.round((at.z - a.z) / 3.4) * 3.4 };
+}
+const HEARING = 26;
 
 interface Remote {
   slot: number;
@@ -354,6 +367,10 @@ interface Remote {
 }
 
 const MAX_CREDIT = 75;
+/** Événements dont la place ne trahit personne ; ceux qui s'entendent ; ceux qu'il faut voir. */
+const PUBLIC = new Set<GameEvent["e"]>(["stolen", "taken", "dropped", "home", "out", "cut", "switch", "smash", "flare"]);
+const LOUD = new Set<GameEvent["e"]>(["fire", "shot", "swing", "charge", "pulse", "hit", "down", "slip"]);
+const SIGHT = new Set<GameEvent["e"]>(["jump", "land", "slide", "reload"]);
 
 export class HeistHost {
   readonly world: World;
@@ -420,19 +437,27 @@ export class HeistHost {
     if (!a) return void r.events.push(e);
     if (e.to === To.Thieves && a.team !== Team.Thief) return;
     if (e.to === To.Guards && a.team !== Team.Guard) return;
+    if (e.e === "noise") return void r.events.push({ ...e, ...heardAt(a.body, e) });
     const o = e.h >= 0 ? w.actors[e.h] : undefined;
     if (o && o.team !== a.team) {
-      const seen = r.viewer.sees(w, a, o);
-      // Un coup donné ou reçu se sait toujours ; le reste, seulement si on le voit ou si on l'entend.
+      // Un coup donné se sait toujours.
       if ((e.e === "hit" || e.e === "down") && e.n === a.slot) return void r.events.push(e);
-      if (["stolen", "taken", "dropped", "home", "out", "cut", "switch", "slip"].includes(e.e)) return void r.events.push({ ...e, h: -1 });
-      if (["fire", "shot", "swing", "charge", "flare", "pulse", "smash", "hit", "down"].includes(e.e)) {
-        if (Math.hypot(e.x - a.body.x, e.y - a.body.y) < 26) r.events.push(seen ? e : { ...e, h: -1, n: e.e === "shot" || e.e === "fire" ? e.n : 0 });
-        return;
-      }
-      if (!seen || !["jump", "land", "slide", "reload"].includes(e.e)) return;
+      // Cible, sorties, lampes, interrupteurs : leur place est connue de tous, leur auteur non.
+      const seen = r.viewer.sees(w, a, o);
+      if (PUBLIC.has(e.e)) return void r.events.push(seen && e.e === "flare" ? e : { ...e, h: -1 });
+      if (seen) return void (LOUD.has(e.e) || SIGHT.has(e.e) ? r.events.push(e) : undefined);
+      if (Math.hypot(e.x - a.body.x, e.y - a.body.y) > HEARING) return;
+      // L'impact, s'il est sous mes yeux. Le coup de feu, lui, s'entend par "fire".
+      if (e.e === "shot") return void (this.spots(a, e) && r.events.push({ ...e, h: -1 }));
+      if (LOUD.has(e.e) && !(e.e === "swing" && !e.n) && e.e !== "charge") r.events.push({ ...e, h: -1, n: e.e === "fire" ? e.n : 0, ...heardAt(a.body, e) });
+      return;
     }
+    // Le tir d'un équipier ne dit pas où était celui qu'il a touché, si je ne vois pas l'impact.
+    if (e.e === "shot" && e.n && o !== a && !this.spots(a, e)) return;
     r.events.push(e);
+  }
+  private spots(a: Actor, at: GameEvent): boolean {
+    return pointsOfView(this.world, a).some((p) => eyed(this.world, p, at.x, at.y, at.z) || Math.hypot(at.x - p.x, at.y - p.y) < 0.6);
   }
 
   private capture(): void {
@@ -512,7 +537,14 @@ function rowsFor(w: World, slot: number, viewer: Viewer): Row[] {
   const eyes = me.team === Team.Thief ? look : null;
   for (let i = 0; i < MAX_TORCHES; i++) {
     const s = w.light.torches[i];
-    out[AT_TORCHES + i] = s && (!eyes || seesBeam(w, eyes, s)) ? [s.slot + 1, q(s.x, LOW), q(s.y, LOW), q(s.z, LOW), q(norm(s.yaw), ANG), q(s.pitch, ANG), w.actors[s.slot]!.body.cls] : zeros(7);
+    const from = !s ? -1 : !eyes || viewer.sees(w, me, w.actors[s.slot]!) ? 0 : beamFrom(w, eyes, s);
+    if (!s || from < 0) {
+      out[AT_TORCHES + i] = zeros(TORCH_W);
+      continue;
+    }
+    // Porteur caché : le faisceau commence à son premier point visible, et rien ne dit combien il en manque.
+    const cp = Math.cos(s.pitch) * from;
+    out[AT_TORCHES + i] = [s.slot + 1, q(s.x + Math.cos(s.yaw) * cp, LOW), q(s.y + Math.sin(s.yaw) * cp, LOW), q(s.z + Math.sin(s.pitch) * from, LOW), q(norm(s.yaw), ANG), q(s.pitch, ANG), w.actors[s.slot]!.body.cls];
   }
   return out;
 }
@@ -838,6 +870,8 @@ export class HeistClient {
   private readonly beams: Torch[] = [];
   private readonly spark: Flash = { x: 0, y: 0, z: 0, r: 2.6, power: 0.8 };
   private readonly vis = new Float32Array(MAX_ACTORS);
+  /** Dernière vitesse vue de chacun (m/s) : il s'efface en continuant sur sa lancée, sans rien savoir de sa vraie place. */
+  private readonly drift = new Float32Array(MAX_ACTORS * 2);
   private image: Scene | null = null;
 
   /** L'image à dessiner, valable jusqu'à l'appel suivant. `alpha` : avancement (0 à 1) entre mes deux derniers ticks. */
@@ -896,6 +930,8 @@ export class HeistClient {
         pose.x = (near ? mix(ra[1]!, rb[1]!, t) : r[1]!) / LOW;
         pose.y = (near ? mix(ra[2]!, rb[2]!, t) : r[2]!) / LOW;
         pose.z = (near ? mix(ra[3]!, rb[3]!, t) : r[3]!) / LOW;
+        const span = ((b.tick - a.tick) * TICK_MS) / 1000;
+        if (near && span > 0) (this.drift[i * 2] = (rb[1]! - ra[1]!) / LOW / span), (this.drift[i * 2 + 1] = (rb[2]! - ra[2]!) / LOW / span);
         pose.face = near ? wrapped(ra[4]! / ANG, rb[4]! / ANG, t) : r[4]! / ANG;
         pose.st = r[5]!;
         pose.k = r[6]! - 1;
@@ -909,6 +945,9 @@ export class HeistClient {
         pose.cls = r[11]!;
         pose.lamp = (flags & Flag.Lamp) !== 0;
         pose.pitch = (near ? mix(ra[12]!, rb[12]!, t) : r[12]!) / ANG;
+      } else if (pose.seen) {
+        pose.x += (this.drift[i * 2]! * dt) / 1000;
+        pose.y += (this.drift[i * 2 + 1]! * dt) / 1000;
       }
       const l = this.local;
       if (i === this.slot && l) {

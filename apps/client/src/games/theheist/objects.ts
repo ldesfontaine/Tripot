@@ -3,7 +3,6 @@ import { PROPS } from "@tripot/shared/theheist";
 import { loadModel } from "../common/models/glb.js";
 import { dressMaterial } from "../common/models/material.js";
 import { assemble, ball, box, paint, rod } from "../common/three/shapes.js";
-import { TorchMaps } from "./light/torches.js";
 import { placeMaterial, type Light } from "./place.js";
 
 /*
@@ -107,9 +106,9 @@ export class Objects {
     this.batches = PROPS.map((p) => {
       const b = new Batch(assemble(SHAPES[p.id]!().map((g) => g)), this.material, 40);
       this.group.add(b.mesh);
-      TorchMaps.solid(b.mesh);
       return b;
     });
+    light.maps.props(this.batches);
   }
 
   /** Remplace les formes simples par les modèles livrés. */

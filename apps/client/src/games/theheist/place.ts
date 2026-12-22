@@ -11,7 +11,6 @@ import { model } from "./objects.js";
  * L'éclairage vient de light/ : le lieu ne fait que le lire.
  */
 
-import { TorchMaps } from "./light/torches.js";
 export { Light, bakeSome } from "./light/lighting.js";
 
 
@@ -70,6 +69,8 @@ export function placeMaterial(light: Light, o: { still?: boolean; bulbs?: boolea
         "#include <common>",
         `${o.bulbs ? "#define LUEUR lampNear\n" : ""}#include <common>
         uniform vec3 uRim;
+        ${still && light.matter.relief ? `vec3 relief(vec3 n, vec3 p) { ${light.matter.relief} }\n#define RELIEF(n, p) relief(n, p)` : ""}
+        ${still && light.matter.gloss ? `#define GLOSS ${light.matter.gloss}` : ""}
         ${LIGHT_PARS}
         ${still ? `varying vec3 vAlt; varying float vPat; varying float vLit;\n${PATTERN}` : ""}${o.body ? "varying float vFade;" : ""}
         ${shadeOf(still ? "0.3" : "0.12")}`,
@@ -78,13 +79,13 @@ export function placeMaterial(light: Light, o: { still?: boolean; bulbs?: boolea
 #include <color_fragment>\n${still ? "vec2 pt = pattern(floor(vPat + 0.5), vPlace, normalize(vFacing)); diffuseColor.rgb = mix(diffuseColor.rgb, vAlt, pt.x) * (1.0 - pt.y);" : ""}`)
       .replace(
         "#include <opaque_fragment>",
-        `outgoingLight = shadeHere(diffuseColor.rgb);
+        `outgoingLight = shadeHere(diffuseColor.rgb, ${still ? "vColor.rgb" : "diffuseColor.rgb"});
         ${still ? "if (abs(vPat - 12.0) < 0.5) outgoingLight = diffuseColor.rgb * mix(0.05, 1.5, vLit);" : `float edge = pow(1.0 - saturate(dot(normalize(vNormal), normalize(vViewPosition))), 3.0);
         outgoingLight += uRim * edge * 0.35;`}
         #include <opaque_fragment>`,
       );
   };
-  m.customProgramCacheKey = () => `heist:${still}:${!!o.bulbs}:${!!o.body}`;
+  m.customProgramCacheKey = () => `heist:${still ? `${light.matter.relief}:${light.matter.gloss}` : ""}:${!!o.bulbs}:${!!o.body}`;
   return m;
 }
 
@@ -207,9 +208,14 @@ function dress(bag: Bag, s: Solid, amb: Ambiance, lamp?: number): void {
     return;
   }
   if (s.look === "grille") {
-    const n = Math.round((s.hw * 2) / 0.16);
-    for (let k = 0; k <= n; k++) bag.box(x0 + ((x1 - x0) * k) / n - 0.012, s.y - 0.012, x0 + ((x1 - x0) * k) / n + 0.012, s.y + 0.012, s.z0, s.z1, skin);
-    bag.box(x0, s.y - 0.03, x1, s.y + 0.03, s.z1 - 0.08, s.z1, skin, { under: true });
+    // Barreaux et deux lisses, dans un sens ou dans l'autre.
+    const along = s.hw > s.hd;
+    const [a0, a1] = along ? [x0, x1] : [y0, y1];
+    const bar = (a: number, b: number, half: number, z0: number, z1: number): void => (along ? bag.box(a, s.y - half, b, s.y + half, z0, z1, skin, { under: true }) : bag.box(s.x - half, a, s.x + half, b, z0, z1, skin, { under: true }));
+    const n = Math.max(1, Math.round((a1 - a0) / 0.16));
+    for (let k = 0; k <= n; k++) bar(a0 + ((a1 - a0) * k) / n - 0.012, a0 + ((a1 - a0) * k) / n + 0.012, 0.012, s.z0, s.z1);
+    bar(a0, a1, 0.03, s.z1 - 0.08, s.z1);
+    bar(a0, a1, 0.025, s.z0 + 1.05, s.z0 + 1.13);
     return;
   }
   const plain = (color: number): Skin => ({ color, pat: Pat.Plain });
@@ -285,6 +291,7 @@ function dress(bag: Bag, s: Solid, amb: Ambiance, lamp?: number): void {
       const z = s.z0 + 0.06 + ((h - 0.06) * k) / n;
       bag.box(x0, y0, x1, y1, z - 0.05, z, plain(skin.color), { under: true });
       if (k === n) break;
+      if (s.look === "rayon") continue; // garni par le décor
       const len = (wide ? s.hw : s.hd) * 2;
       for (const side of [-1, 1]) for (let u = 0.14, j = k * 3 + side; u < len - 0.4; u += 0.34 + ((j * 5) % 3) * 0.08, j++) {
         const w2 = 0.2 + ((j * 7 + 14) % 3) * 0.05;
@@ -384,14 +391,12 @@ export function buildPlace(def: MapDef, space: Space, light: Light, furniture: T
   details(def, space, (x, y) => into(x, y, false));
   for (const [key, b] of bags) {
     const m = new THREE.Mesh(b.build(), still);
-    TorchMaps.solid(m);
     (key[0] === "t" ? roofs : group).add(m);
   }
   const spares = new Map<string, THREE.Mesh>();
   for (const [look, b] of waiting) {
     if (!b.pos.length) continue;
     const m = new THREE.Mesh(b.build(), still);
-    TorchMaps.solid(m);
     spares.set(look, m);
     group.add(m);
   }
@@ -411,7 +416,7 @@ export function buildPlace(def: MapDef, space: Space, light: Light, furniture: T
   if (panes.pos.length) group.add(new THREE.Mesh(panes.build(), glass));
 
   let gone = false;
-  void furnish(def, furniture, (o) => (gone ? (o as THREE.InstancedMesh).geometry.dispose() : (TorchMaps.solid(o), void group.add(o))), (look) => {
+  void furnish(def, furniture, (o) => (gone ? (o as THREE.InstancedMesh).geometry.dispose() : void group.add(o)), (look) => {
     const m = spares.get(look);
     if (m) group.remove(m), m.geometry.dispose();
   });
@@ -423,7 +428,6 @@ export function buildPlace(def: MapDef, space: Space, light: Light, furniture: T
     for (const s of train()) s.look === "vitre" ? windows.box(s.x - s.hw, s.y - s.hd, s.x + s.hw, s.y + s.hd, s.z0, s.z1, { color: 0xffffff, pat: 0 }) : dress(body, s, amb);
     const simple = new THREE.Mesh(body.build(), still);
     const panes = new THREE.Mesh(windows.build(), glass);
-    TorchMaps.solid(simple);
     rame.add(simple, panes);
     const cars = rame;
     void model("wagon").then((parts) => {
@@ -431,10 +435,10 @@ export function buildPlace(def: MapDef, space: Space, light: Light, furniture: T
       if (!geo || gone) return geo?.dispose();
       cars.remove(simple);
       const own = stand(geo, furniture, WAGONS);
-      TorchMaps.solid(own);
       cars.add(own);
     });
     rame.visible = false;
+    light.maps.rame = rame;
     group.add(rame);
   }
   group.add(light.air.group, ...signs(def));
@@ -461,6 +465,7 @@ function fixtures(def: MapDef, space: Space, into: (x: number, y: number) => Bag
     if (top - z > 0.12) b.box(x - 0.015, y - 0.015, x + 0.015, y + 0.015, z, top, metal);
   };
   for (const [lamp, l] of def.lamps.entries()) {
+    if (!l.solid) continue; // celles qu'on casse : lamps.ts
     // Celles qu'on peut casser sont des modèles : lamps.ts.
     if (!l.solid) continue;
     const glow: Skin = { color: l.color, pat: Pat.Glow, lamp };
