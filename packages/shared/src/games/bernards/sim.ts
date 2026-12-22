@@ -870,7 +870,7 @@ export function titlesOf(crabs: readonly { slot: number; tally: Tally }[]): stri
   award((t) => t.tripped, (t) => `${t.tripped} personnes mises à terre`, 3);
   award((t) => t.pinched, (t) => `${t.pinched} personnes pincées`, 3);
   award((t) => t.carried, (t) => `Déplacé ${t.carried} fois avec son objet`, 2);
-  if (crabs.length > 1) award((t) => t.families, (t) => `Plus gros butin : ${t.families}`);
+  if (crabs.length > 1) award((t) => t.families, (t) => `Meilleur voleur : ${t.families} de butin`);
   award((t) => t.metres, (t) => `${Math.round(t.metres)} mètres parcourus`, 300);
   crabs.forEach((c) => (out[c.slot] ||= `${c.tally.objects} objet${c.tally.objects > 1 ? "s" : ""} volé${c.tally.objects > 1 ? "s" : ""}`));
   return out;

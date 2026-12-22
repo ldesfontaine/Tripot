@@ -447,7 +447,7 @@ export class BernardsScreen implements GameScreen {
     if (e.e !== "splash") hear(e, near);
     const mine = e.n === this.slot;
     if (e.e === "caught" && mine) this.catcher = ((w) => w[0]!.toLowerCase() + w.slice(1))(WHO[s.humans[e.h]?.k ?? 0]!);
-    if (e.e === "caught" && mine) this.tell("pris", `${WHO[s.humans[e.h]?.k ?? 0]} t'a attrapé${this.lost ? ` : ${this.lost[0]!.toLowerCase()}${this.lost.slice(1)} est perdu${this.lostFem ? "e" : ""}` : ""}.`, 9000, "hot");
+    if (e.e === "caught" && mine) this.tell("pris", `${WHO[s.humans[e.h]?.k ?? 0]} t'a attrapé${this.lost ? ` : tu lâches ${this.lost[0]!.toLowerCase()}${this.lost.slice(1)}` : ""}.`, 9000, "hot");
     else if (e.e === "splash" && e.h === this.slot) {
       if (this.lost) this.lostUntil = now + 12_000;
       const kept = s.props[this.lostProp]?.st !== PropSt.Rest;
@@ -455,7 +455,7 @@ export class BernardsScreen implements GameScreen {
       this.tell("retour-eau", this.lost && !kept ? `Attrapé par ${this.catcher}. ${this.lost} est resté${this.lostFem ? "e" : ""} sur place, tu repars de la planque.` : `Attrapé par ${this.catcher}. Tu repars de la planque.`, 5000);
     }
     else if (e.e === "miss" && mine) this.tell("rate", "Esquivé.", 1100);
-    else if (e.e === "slippery" && mine) this.tell("savon", "Échappé.", 1500);
+    else if (e.e === "slippery" && mine) this.tell("savon", "Échappé, grâce à Insaisissable. C'était la seule fois cette nuit.", 4000);
     else if (e.e === "grow") {
       say.grow();
       const can = [...new Set(s.props.filter((p) => p.st === PropSt.Rest && PROPS[p.k]!.size === s.level + 1).map((p) => PROPS[p.k]!.the))].slice(0, 2);
@@ -513,6 +513,8 @@ export class BernardsScreen implements GameScreen {
 
   /** Une phrase, un moment. Les conseils permanents ont une durée nulle : ils restent tant qu'ils servent. */
   private tell(key: string, text: string, ms: number, cls = ""): void {
+    // Rien ne recouvre l'explication d'une capture, surtout pas l'alerte qui la suit.
+    if ((key === "patrouille" || key === "alerte") && (this.tipKey === "pris" || this.tipKey === "retour-eau") && performance.now() < this.tipUntil) return;
     this.tipUntil = ms ? performance.now() + ms : 0;
     if (this.tipKey === key) return;
     this.tipKey = key;
@@ -669,10 +671,10 @@ export class BernardsScreen implements GameScreen {
       return say_("doux", "Garde [soft] : tu marches sans bruit et on te remarque moins.", "warn");
     }
     if (chased && me.shell < 0 && chaser < 3.2) return say_("pince", "[power] : pince ton poursuivant, il tombera.", "hot");
-    if (s.gained >= s.goal && me.shell < 0 && Math.hypot(me.x - NEST.x, me.y - NEST.y) < NEST.r && s.phaseEnd - s.tick > 1200) return say_(`dormir${s.night}`, "Objectif atteint. Repars pour une étoile de plus, ou garde [duck] pour finir la nuit.");
+    if (s.gained >= s.goal && me.shell < 0 && Math.hypot(me.x - NEST.x, me.y - NEST.y) < NEST.r && s.phaseEnd - s.tick > 1200) return say_(`dormir${s.night}`, s.crabs.length > 1 ? "Objectif atteint. Repartez pour une étoile de plus, ou gardez [duck] tous ensemble pour finir la nuit." : "Objectif atteint. Repars pour une étoile de plus, ou garde [duck] pour finir la nuit.");
     if (s.night > 0 && me.shell < 0 && !this.learned.has("egout") && Math.hypot(me.x - NEST.x, me.y - NEST.y) < NEST.r) return say_("egout", "[use] ici : l'égout mène au nouveau quartier. Le retour se fait par les rues.");
     if (me.shell < 0 && !this.learned.has("objet")) return say_("objet", "Vole un objet : approche-toi avec [move] puis garde [use].");
-    if (me.shell >= 0 && !this.learned.has("retour")) return say_("retour", "Rapporte-le à la planque, sans te faire repérer.");
+    if (me.shell >= 0 && !this.learned.has("retour")) return say_("retour", "Rapporte-le à la planque sans te faire repérer : suis la flèche.");
     if (me.shell >= 0 && this.learned.has("retour") && !this.learned.has("ombre") && !this.dark) return say_("ombre", "Reste loin des lampes : dans l'ombre, on te voit deux fois moins.");
     if (me.shell >= 0 && this.dark && (this.shown.ombre?.n ?? 0) > 0) this.learn("ombre");
     if (me.shell >= 0 && me.cd === 0 && !this.learned.has("pouvoir") && this.learned.has("retour")) return say_("pouvoir", `Chaque objet a un pouvoir. ${PROPS[s.props[me.shell]!.k]!.name}, [power] : ${POWERS[PROPS[s.props[me.shell]!.k]!.power].name}.`);
@@ -718,7 +720,7 @@ export class BernardsScreen implements GameScreen {
     const back = near ? Math.round((this.backFor.m * 1.08) / carrySpeed(near.size, capacity(me, s.level, 0), !!near.wheels)) : 0;
     const left = (s.phaseEnd - s.tick) / 60;
     const late = near && !reach.big && back > left;
-    const heavy = !near || carrier || reach.big ? "" : ` : +${worth}${s.props[reach.i]!.guest >= 0 ? `, +${this.rider()} avec le passager` : ""}${mate ? ", plus rapide à deux" : `${near.size > capacity(me, s.level, 0) ? ", lourd" : ""}${late ? ", trop loin avant l'aube" : back > 14 ? `, ${back} s jusqu'à la planque` : ""}`}`;
+    const heavy = !near || carrier || reach.big ? "" : ` : +${worth}${s.props[reach.i]!.guest >= 0 ? `, +${this.rider()} avec le passager` : ""}${mate ? ", plus rapide à deux" : `${near.size > capacity(me, s.level, 0) ? ", lourd" : ""}${late ? ", trop loin avant l'aube" : back > 14 ? `, à ${back} s de la planque` : ""}`}`;
     const chasing = s.humans.some((x) => x.who === this.slot && (x.st === Hs.Chase || x.st === Hs.Grab));
     const verb = def && chasing && me.cd === 0 ? POWERS[def.power].verb : "";
     // Objectif atteint, à la planque, les mains vides : on peut finir la nuit tout de suite.
@@ -737,7 +739,7 @@ export class BernardsScreen implements GameScreen {
       const act = (a: Action, text: string, cls: string, extra?: HTMLElement) => h("span", { class: `bern-act ${cls}` }, h("kbd", {}, this.keys.label(a)), text, extra ?? null);
       this.acts.replaceChildren(
         near || def || (home && s.night > 0 && !loaded) ? act("use", use + heavy, !def && !(near && reach.big) ? "ready" : "") : "",
-        !(def || nap || me.duck) ? "" : act("duck", nap ? (napping && awake.length && s.crabs.length > 1 ? `finir la nuit, ${awake.includes("") ? "on t'attend" : `on attend ${awake.join(", ")}`}` : `${s.gained >= s.goal ? "finir la nuit" : "finir la nuit sans l'objectif"}${me.nap > 0 ? ` : ${Math.round(me.nap * 100)} %` : ""}`) : "se cacher", me.duck || nap ? "ready" : ""),
+        !(def || nap || me.duck) ? "" : act("duck", nap ? (napping && awake.length && s.crabs.length > 1 ? (awake.includes("") ? "garde pour finir la nuit" : `finir la nuit, on attend ${awake.join(", ")}`) : `${s.gained >= s.goal ? "finir la nuit" : "finir la nuit sans l'objectif"}${me.nap > 0 ? ` : ${Math.round(me.nap * 100)} %` : ""}`) : "se cacher", me.duck || nap ? "ready" : ""),
         !(later && (def || close)) ? "" : act("power", power_, verb ? "ready" : "", h("span", { class: "cool" }, h("i"))),
         def ? (this.knows("cacher") ? act("soft", "sans bruit", "") : "") : later ? act("signal", "repérer", "") : "",
       );
@@ -794,7 +796,7 @@ export class BernardsScreen implements GameScreen {
       taken.push(m);
       el.style.transform = `translate(${m.x.toFixed(1)}px, ${m.y.toFixed(1)}px)`;
       (el.firstElementChild as HTMLElement).style.transform = `rotate(${(m.off ? -Math.atan2(x.p.y - me.y, x.p.x - me.x) : Math.PI / 2).toFixed(2)}rad)`;
-      const text = typo(x.v ? `${def.name} : ${x.v}, à ${Math.round(x.d)} m` : `${def.name}, perdu${this.lostFem ? "e" : ""} à ${Math.round(x.d)} m`);
+      const text = typo(x.v ? `${def.name} : ${x.v}, à ${Math.round(x.d)} m` : `${def.name}, laissé${this.lostFem ? "e" : ""} à ${Math.round(x.d)} m`);
       if (el.lastElementChild!.textContent !== text) el.lastElementChild!.textContent = text;
     });
   }

@@ -30,10 +30,14 @@ const code = await withTripot("surprise:fin", async ({ join, hostLink, log }) =>
   await a.evaluate(() => (window as any).__bernards.autopilot(false));
   await a.locator(".bern-card").first().waitFor({ timeout: 60_000 });
   await shot("mue");
+  const offered = await a.evaluate(() => (window as any).__bernards.view().offers[0] as number);
   await click(a, ".bern-card");
   await a.waitForTimeout(400);
   if (!(await a.locator(".bern-card.picked").count())) throw new Error("l'amélioration choisie n'est pas marquée");
   await a.waitForFunction(() => (window as any).__bernards.scene().night === 1, null, { timeout: 40_000 });
+  const got = await a.evaluate(() => (window as any).__bernards.view().players[0].mues as number[]);
+  if (got.length !== 1 || got[0] !== offered) throw new Error(`amélioration choisie : ${offered}, reçue : ${got}`);
+  log("amélioration choisie et reçue");
   await a.evaluate(() => (window as any).__bernards.autopilot(true));
   await a.waitForTimeout(3000);
   await shot("nuit2");

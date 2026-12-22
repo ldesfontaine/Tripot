@@ -383,6 +383,28 @@ describe("les gens", () => {
     expect(aside.crabs[0]!.st).toBe(CrabSt.Free);
   });
 
+  it("laissent filer une fois, et une seule, qui a pris Insaisissable entre deux nuits", () => {
+    const w = empty();
+    w.crabs[0]!.mues = 1 << mueIndex("savon");
+    startNight(w, 1);
+    w.humans.forEach((h) => (h.st = Hs.Gone));
+    w.props.forEach((p) => (p.st = PropSt.Home));
+    w.broken.fill(1);
+    Object.assign(w.crabs[0]!, { x: 0, y: 20 });
+    const grab = (): string[] => {
+      w.humans.forEach((h) => (h.st = Hs.Gone));
+      const { x, y } = w.crabs[0]!;
+      const h = someone(w, Hk.Passant, x, y + 1.4, -Math.PI / 2, Hs.Chase);
+      Object.assign(h, { t: 60, until: 900, target: 0, last: { x, y } });
+      w.events.length = 0;
+      run(w, 70);
+      return ["slippery", "caught"].filter((e) => heard(w, e as "caught"));
+    };
+    expect(grab()).toEqual(["slippery"]);
+    expect(w.crabs[0]!.st).toBe(CrabSt.Free);
+    expect(grab()).toEqual(["caught"]);
+  });
+
   it("vous lancent dans le canal, d'où l'on revient tout nu en trois secondes", () => {
     const w = empty();
     put(w, "seau", 0.4, 20);
