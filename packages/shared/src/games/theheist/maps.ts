@@ -1,0 +1,408 @@
+import { PROPS, VALUE, kindsOf, type MapId } from "./props.js";
+import { Rng } from "./rng.js";
+import { Nav, Space, pushFromThing, thingGap, type Solid, type Thing } from "./space.js";
+
+/*
+ * Les trois maps, en volumes. Elles diffèrent par la circulation :
+ *  - rue : deux voies parallèles, reliées par des boutiques traversantes et une terrasse ;
+ *  - casino : une grande salle au centre, un balcon qui en fait le tour, des coulisses derrière ;
+ *  - metro : deux quais séparés par une fosse, qu'on franchit par la passerelle, en sautant, ou par la rame.
+ */
+
+export interface Spot {
+  x: number;
+  y: number;
+  z: number;
+  dir: number;
+}
+
+export interface Lamp {
+  x: number;
+  y: number;
+  z: number;
+  /** Portée (m). */
+  r: number;
+  color: number;
+  power: number;
+  /** Du réseau : s'éteint pendant la coupure. */
+  mains: boolean;
+}
+
+export interface Sign {
+  x: number;
+  y: number;
+  z: number;
+  /** Direction vers laquelle l'enseigne regarde. */
+  dir: number;
+  w: number;
+  text: string;
+  color: number;
+}
+
+export type EventId = "averse" | "jackpot" | "rame";
+
+export interface MapDef {
+  id: MapId;
+  name: string;
+  w: number;
+  d: number;
+  solids: Solid[];
+  thieves: Spot[];
+  guards: Spot[];
+  loots: Spot[];
+  /** Les issues par où sort le butin. La première est le fourgon, seule issue du Casse. */
+  exits: (Spot & { r: number })[];
+  lamps: Lamp[];
+  signs: Sign[];
+  event: EventId;
+  /** Plafond des caméras et du ciel : dehors, rien. */
+  indoor: boolean;
+  /** Couloirs à garder libres d'objets. */
+  lanes: [x0: number, y0: number, x1: number, y1: number][];
+}
+
+export const NEON = { rose: 0xff3d8b, orange: 0xff7a2a, violet: 0x9a5cff, ambre: 0xffbe4d, blanc: 0xffe3c4 } as const;
+
+const E = 0;
+const N = Math.PI / 2;
+const W = Math.PI;
+const S = -Math.PI / 2;
+
+/** Atelier : pose des boîtes par leurs coins, et des murs percés. */
+class Builder {
+  readonly solids: Solid[] = [];
+  box(look: string, x0: number, y0: number, x1: number, y1: number, z0: number, z1: number, o: { ramp?: 1 | 2 | 3 | 4; clear?: boolean } = {}): this {
+    this.solids.push({ x: (x0 + x1) / 2, y: (y0 + y1) / 2, hw: Math.abs(x1 - x0) / 2, hd: Math.abs(y1 - y0) / 2, z0, z1, look, ...o });
+    return this;
+  }
+  /** Mur est-ouest à `y`, percé de passages [début, fin] ; un linteau les ferme en haut. */
+  wallX(look: string, x0: number, x1: number, y: number, z0: number, z1: number, doors: [number, number][] = [], t = 0.3, door = 2.4): this {
+    let at = x0;
+    for (const [a, b] of [...doors].sort((p, q) => p[0] - q[0])) {
+      if (a > at) this.box(look, at, y - t / 2, a, y + t / 2, z0, z1);
+      if (z0 + door < z1) this.box(look, a, y - t / 2, b, y + t / 2, z0 + door, z1);
+      at = b;
+    }
+    if (at < x1) this.box(look, at, y - t / 2, x1, y + t / 2, z0, z1);
+    return this;
+  }
+  wallY(look: string, y0: number, y1: number, x: number, z0: number, z1: number, doors: [number, number][] = [], t = 0.3, door = 2.4): this {
+    let at = y0;
+    for (const [a, b] of [...doors].sort((p, q) => p[0] - q[0])) {
+      if (a > at) this.box(look, x - t / 2, at, x + t / 2, a, z0, z1);
+      if (z0 + door < z1) this.box(look, x - t / 2, a, x + t / 2, b, z0 + door, z1);
+      at = b;
+    }
+    if (at < y1) this.box(look, x - t / 2, at, x + t / 2, y1, z0, z1);
+    return this;
+  }
+  rail(x0: number, y0: number, x1: number, y1: number, z: number): this {
+    return this.box("rail", Math.min(x0, x1) - 0.04, Math.min(y0, y1) - 0.04, Math.max(x0, x1) + 0.04, Math.max(y0, y1) + 0.04, z, z + 0.9, { clear: true });
+  }
+}
+
+const lamp = (x: number, y: number, z: number, r: number, color: number, power = 1, mains = true): Lamp => ({ x, y, z, r, color, power, mains });
+
+function rue(): MapDef {
+  const b = new Builder();
+  const w = 48;
+  const d = 34;
+  b.box("facade", 0, 0, 14, 4, 0, 6.5).box("facade", 34, 0, w, 4, 0, 6.5).box("facade", 14, 0, 34, 1.8, 0, 6.5).box("facade", 14, 1.8, 34, 4, 3.3, 6.5);
+  for (let x = 15; x <= 33; x += 4.5) b.box("pilier", x - 0.25, 3.45, x + 0.25, 3.95, 0, 3.3);
+  b.box("facade", 0, 4, 0.6, d, 0, 6.5).box("facade", w - 0.6, 4, w, d, 0, 6.5).box("facade", 0.6, d - 0.6, w - 0.6, d, 0, 5);
+  // Quatre boutiques, chacune avec une porte sur la rue et une sur la ruelle.
+  const shops = [[3, 12], [14.5, 23], [25.5, 34], [36, 45]] as const;
+  shops.forEach(([x0, x1], i) => {
+    const flip = i % 2 === 1;
+    const [win, door]: [[number, number], [number, number]] = flip ? [[x0 + 3, x1 - 0.5], [x0 + 0.8, x0 + 2.6]] : [[x0 + 0.5, x1 - 3], [x1 - 2.6, x1 - 0.8]];
+    b.box("boutique", x0, 13, x0 + (flip ? 0.8 : 0.5), 13.3, 0, 3.2).box("boutique", flip ? x1 - 0.5 : x1 - 0.8, 13, x1, 13.3, 0, 3.2);
+    b.box("boutique", door[0], 13, door[1], 13.3, 2.4, 3.2);
+    b.box("boutique", flip ? door[1] : win[1], 13, flip ? win[0] : door[0], 13.3, 0, 3.2);
+    b.box("boutique", win[0], 13, win[1], 13.3, 0, 0.5).box("vitre", win[0], 13.1, win[1], 13.2, 0.5, 2.6, { clear: true }).box("boutique", win[0], 13, win[1], 13.3, 2.6, 3.2);
+    const back: [number, number] = i === 2 ? [x0 + 0.6, x0 + 2.4] : flip ? [x1 - 2.8, x1 - 1] : [x0 + 1, x0 + 2.8];
+    b.wallX("boutique", x0, x1, 22.85, 0, 3.2, [back]).wallY("boutique", 13, 23, x0 + 0.15, 0, 3.2).wallY("boutique", 13, 23, x1 - 0.15, 0, 3.2);
+    b.box("dalle", x0, 13, x1, 23, 3.2, 3.4);
+    b.box("comptoir", x0 + 2.6, 17, x0 + 5.6, 17.7, 0, 1.1);
+    b.box("rayon", flip ? x0 + 1.6 : x1 - 2.2, 15.4, flip ? x0 + 2.2 : x1 - 1.6, 19.8, 0, 1.7);
+    if (i !== 1) b.box("auvent", win[0] - 0.2, 11.7, win[1] + 0.2, 13, 2.62, 2.72);
+  });
+  // La terrasse, sur la troisième boutique : on y monte par la ruelle, on en saute sur la rue.
+  b.box("escalier", 28.6, 23, 34, 24.4, 0, 3.4, { ramp: 1 });
+  b.rail(25.5, 13, 28.6, 13, 3.4).rail(31, 13, 34, 13, 3.4).rail(25.5, 13, 25.5, 23, 3.4).rail(34, 13, 34, 22.9, 3.4).rail(25.5, 23, 32.2, 23, 3.4);
+  b.box("edicule", 28, 18.5, 30.4, 20.6, 3.4, 5.4);
+  // Rideau à demi baissé : on passe dessous en glissant, un vigile doit s'accroupir.
+  b.box("rideau", 23, 15.9, 25.5, 16.1, 1.02, 3.2);
+  // La ruelle et les cours.
+  b.wallX("mur", 0.6, w - 0.6, 27.65, 0, 2.6, [[7.5, 10.5], [19.5, 22], [27, 29.5], [38, 41.5]], 0.3, 2.6);
+  b.wallY("mur", 27.8, d - 0.6, 23.2, 0, 2.6, [[29.6, 31.6]], 0.3, 2.6);
+  b.box("conteneur", 2.4, 30, 8.4, 32.4, 0, 2.5).box("conteneur", 12, 29.4, 18, 31.8, 0, 2.5);
+  b.box("palette", 8.4, 30.8, 9.4, 31.8, 0, 0.9).box("palette", 9.4, 30.8, 10.4, 31.8, 0, 0.45).box("palette", 8.4, 31.8, 9.4, 32.8, 0, 1.75);
+  b.box("voiture", 27, 30.6, 31.2, 32.4, 0, 1.4).box("voiture", 34, 30.6, 38.2, 32.4, 0, 1.4);
+  b.box("fourgon", 42.6, 30.2, 47, 32.1, 0, 2.1);
+  // La grande rue.
+  b.box("kiosque", 9, 7.4, 11.6, 9.6, 0, 2.7).box("kiosque", 35.6, 7.4, 38.2, 9.6, 0, 2.7);
+  b.box("jardiniere", 22, 7.8, 26, 9.2, 0, 0.55).box("jardiniere", 23.4, 8, 24.6, 9, 0.55, 2.3);
+  b.box("voiture", 15, 5.6, 19.2, 7.4, 0, 1.4).box("voiture", 29, 9.6, 33.2, 11.4, 0, 1.4);
+  const lamps = [
+    ...shops.flatMap(([x0, x1], i) => [
+      lamp((x0 + x1) / 2, 12.2, 3.1, 8, [NEON.rose, NEON.ambre, NEON.violet, NEON.orange][i]!, 1.5),
+      lamp((x0 + x1) / 2, 18, 2.9, 8, [NEON.ambre, NEON.rose, NEON.ambre, NEON.violet][i]!, 1.1),
+    ]),
+    lamp(6, 4.6, 3.6, 8, NEON.orange, 1.2), lamp(24, 4.4, 3, 9, NEON.violet, 1.2), lamp(42, 4.6, 3.6, 8, NEON.rose, 1.3),
+    lamp(24, 8.5, 2.9, 6, NEON.rose, 0.9), lamp(10.3, 8.5, 3.2, 5, NEON.ambre, 0.9), lamp(36.9, 8.5, 3.2, 5, NEON.violet, 0.9),
+    lamp(13.2, 18, 3.2, 6, NEON.orange, 0.8), lamp(24.2, 18, 3.2, 6, NEON.violet, 0.8), lamp(35, 18, 3.2, 6, NEON.rose, 0.8),
+    lamp(5, 25.4, 3.4, 8, NEON.violet, 1), lamp(18, 25.4, 3.4, 8, NEON.rose, 1), lamp(43, 25.4, 3.4, 8, NEON.ambre, 1),
+    lamp(10, 31, 4, 9, NEON.orange, 1), lamp(20.5, 31, 4, 6, NEON.violet, 0.8), lamp(32, 30, 4, 9, NEON.rose, 0.9), lamp(43, 29.6, 3.4, 8, NEON.ambre, 1.3, false),
+    lamp(30, 16, 5.6, 9, NEON.orange, 1),
+  ];
+  return {
+    id: "rue", name: "La rue", w, d, solids: b.solids, event: "averse", indoor: false,
+    thieves: [{ x: 6, y: 25.4, z: 0, dir: E }, { x: 12, y: 32.8, z: 0, dir: S }, { x: 25.5, y: 31, z: 0, dir: S }, { x: 40, y: 25.4, z: 0, dir: W }, { x: 46, y: 28.6, z: 0, dir: S }, { x: 24.2, y: 20, z: 0, dir: S }],
+    guards: [{ x: 3, y: 6, z: 0, dir: E }, { x: 45.5, y: 6, z: 0, dir: W }, { x: 3, y: 9, z: 0, dir: E }, { x: 45.5, y: 9, z: 0, dir: W }],
+    loots: [
+      { x: 6.6, y: 20.6, z: 0, dir: S }, { x: 19.6, y: 15, z: 0, dir: N }, { x: 28.6, y: 15, z: 0, dir: N }, { x: 41.6, y: 20.6, z: 0, dir: S },
+      { x: 24, y: 2.6, z: 0, dir: N }, { x: 32, y: 16.4, z: 3.4, dir: W }, { x: 20.4, y: 32.6, z: 0, dir: S }, { x: 40, y: 32.6, z: 0, dir: S }, { x: 13.2, y: 14.6, z: 0, dir: N },
+    ],
+    exits: [{ x: 44.8, y: 29.2, z: 0, dir: S, r: 1.8 }, { x: 3, y: 28.9, z: 0, dir: S, r: 1.4 }, { x: 31.4, y: 2.8, z: 0, dir: N, r: 1.4 }],
+    lamps,
+    signs: [
+      { x: 7.5, y: 12.95, z: 3.75, dir: S, w: 4.4, text: "BIJOUX", color: NEON.rose }, { x: 18.75, y: 12.95, z: 3.75, dir: S, w: 4, text: "DISQUES", color: NEON.ambre },
+      { x: 29.75, y: 12.95, z: 2.9, dir: S, w: 3, text: "BAR", color: NEON.violet }, { x: 40.5, y: 12.95, z: 3.75, dir: S, w: 4.4, text: "OCCASION", color: NEON.orange },
+      { x: 24, y: 4.02, z: 4.4, dir: N, w: 5, text: "GALERIE", color: NEON.violet }, { x: 7, y: 4.02, z: 4.2, dir: N, w: 4, text: "HÔTEL", color: NEON.orange }, { x: 41, y: 4.02, z: 4.2, dir: N, w: 4, text: "CINÉMA", color: NEON.rose },
+      { x: 18.7, y: 23.02, z: 2.8, dir: N, w: 2.6, text: "RÉSERVE", color: NEON.rose }, { x: 35, y: 33.38, z: 3.6, dir: S, w: 4, text: "PARKING", color: NEON.ambre },
+    ],
+    lanes: [[1, 5, 47, 5.4], [1, 11.9, 47, 12.9], [1, 25.2, 47, 26.2], [12.6, 13, 13.8, 23], [23.6, 13, 24.8, 23], [34.4, 13, 35.4, 23]],
+  };
+}
+
+function casino(): MapDef {
+  const b = new Builder();
+  const w = 46;
+  const d = 40;
+  const H = 3.4;
+  b.box("mur", 0, 0, w, 0.6, 0, 7.2).box("mur", 0, d - 0.6, w, d, 0, 7.2).box("mur", 0, 0.6, 0.6, d - 0.6, 0, 7.2).box("mur", w - 0.6, 0.6, w, d - 0.6, 0, 7.2);
+  b.wallX("salon", 0.6, w - 0.6, 8, 0, H, [[4, 6.5], [20, 26], [39.5, 42]], 0.3, 2.8);
+  b.wallY("salon", 8, 28, 12, 0, H, [[11, 14], [21.5, 24.5]], 0.3, 2.8).wallY("salon", 8, 28, 34, 0, H, [[11.5, 14.5], [22, 25]], 0.3, 2.8);
+  b.wallX("salon", 0.6, w - 0.6, 28, 0, H, [[5, 6.6], [13, 14.6], [31.4, 33], [40, 41.6]]);
+  b.wallX("coulisse", 0.6, w - 0.6, 31, 0, H, [[7, 8.6], [22, 24], [36, 37.6]]);
+  b.wallY("coulisse", 31, d - 0.6, 17, 0, H, [[35, 36.8]]).wallY("coulisse", 31, d - 0.6, 29, 0, H, [[33.4, 35.2], [37.4, 39]]);
+  // Le balcon : trois côtés et les coulisses, autour du vide de la grande salle.
+  b.box("dalle", 0.6, 0.6, 12, 31.15, H, H + 0.2).box("dalle", 34, 0.6, w - 0.6, 31.15, H, H + 0.2).box("dalle", 12, 0.6, 34, 8, H, H + 0.2).box("dalle", 12, 28, 34, 31.15, H, H + 0.2);
+  b.box("dalle", 0.6, 31.15, w - 0.6, d - 0.6, H, H + 0.2).wallX("mur", 0.6, w - 0.6, 31.1, H + 0.2, 7.2);
+  b.box("escalier", 12, 25.6, 19, 27.6, 0, H + 0.2, { ramp: 3 }).box("escalier", 27, 8.4, 34, 10.4, 0, H + 0.2, { ramp: 1 });
+  const z = H + 0.2;
+  b.rail(12, 8, 12, 25.5, z).rail(34, 10.5, 34, 28, z).rail(12, 8, 34, 8, z).rail(12, 28, 34, 28, z).rail(12, 27.7, 12, 28, z);
+  // La grande salle.
+  b.box("podium", 21, 16, 25, 20, 0, 0.8).box("colonne", 22.4, 17.4, 23.6, 18.6, 0.8, 5);
+  b.box("roulette", 16, 13, 18.4, 15.4, 0, 0.85).box("roulette", 28, 19.6, 30.4, 22, 0, 0.85).box("tapis", 16, 20.4, 18.2, 21.6, 0, 0.85).box("tapis", 28, 14.2, 30.2, 15.4, 0, 0.85).box("tapis", 21.9, 11.2, 24.1, 12.4, 0, 0.85).box("tapis", 21.9, 23.6, 24.1, 24.8, 0, 0.85);
+  for (const [x, y] of [[14.6, 10.6], [31.4, 12.6], [14.6, 23.6], [31.4, 25.4]] as const) b.box("colonne", x - 0.35, y - 0.35, x + 0.35, y + 0.35, 0, 7.2);
+  // Les machines, à l'ouest ; le bar, à l'est.
+  for (const y of [12, 16.4, 20.8, 25]) b.box("rangee", 3.6, y - 0.2, 8.6, y + 0.2, 0, 1.3);
+  b.box("comptoir", 42.4, 12, 43.2, 24, 0, 1.1).box("comptoir", 43.2, 12, 45.4, 12.7, 0, 1.1);
+  b.box("sofa", 36, 17, 36.9, 19.4, 0, 0.8).box("sofa", 36, 20.4, 36.9, 22.8, 0, 0.8).box("tapis", 38.4, 18.6, 39.6, 20.6, 0, 0.75);
+  // L'entrée.
+  b.box("comptoir", 14, 2.6, 18, 3.4, 0, 1.1).box("comptoir", 28, 2.6, 32, 3.4, 0, 1.1).box("jardiniere", 22, 3.6, 24, 5, 0, 0.6);
+  // Le coffre, derrière sa grille.
+  b.box("grille", 17.2, 34.95, 21.4, 35.05, 0, 2.6, { clear: true }).box("grille", 23.6, 34.95, 28.8, 35.05, 0, 2.6, { clear: true });
+  b.box("etagere", 4, 34.6, 9, 35.4, 0, 2).box("etagere", 32, 35, 35.6, 36, 0, 1).box("etagere", 38, 33, 39, 37, 0, 1);
+  b.box("rideau", 28.9, 37.4, 29.1, 39, 1.02, 2.4);
+  // À l'étage : de quoi se cacher et se séparer.
+  b.box("cloison", 4, 11.9, 8.4, 12.1, z, z + 2.2).box("cloison", 4, 19.9, 8.4, 20.1, z, z + 2.2).box("cloison", 37.8, 15.9, 42.2, 16.1, z, z + 2.2).box("cloison", 37.8, 22.9, 42.2, 23.1, z, z + 2.2);
+  b.box("comptoir", 19, 3.4, 27, 4.2, z, z + 1.1).box("sofa", 20, 29.4, 22.4, 30.3, z, z + 0.8).box("sofa", 25, 29.4, 27.4, 30.3, z, z + 0.8);
+  const lamps = [
+    lamp(23, 18, 5.6, 14, NEON.ambre, 1.5), lamp(17, 14, 3.4, 7, NEON.rose, 0.9), lamp(29, 21, 3.4, 7, NEON.violet, 0.9), lamp(17, 21, 3.4, 6, NEON.orange, 0.8), lamp(29, 14.6, 3.4, 6, NEON.rose, 0.8),
+    lamp(6, 12, 3, 7, NEON.rose, 1.2), lamp(6, 18.6, 3, 7, NEON.violet, 1.2), lamp(6, 24.6, 3, 7, NEON.orange, 1.1),
+    lamp(43.6, 18, 3, 8, NEON.ambre, 1.4), lamp(37, 12, 3, 7, NEON.violet, 1), lamp(37, 24, 3, 7, NEON.rose, 1),
+    lamp(8, 4, 3, 8, NEON.violet, 1), lamp(23, 4, 3.1, 9, NEON.ambre, 1.2), lamp(38, 4, 3, 8, NEON.rose, 1),
+    lamp(9, 29.6, 3, 7, NEON.blanc, 0.6), lamp(23, 29.6, 3, 7, NEON.orange, 0.7), lamp(37, 29.6, 3, 7, NEON.blanc, 0.6),
+    lamp(8, 35.6, 3, 9, NEON.orange, 0.9), lamp(23, 37, 3, 8, NEON.ambre, 1.3, false), lamp(37, 35.4, 3, 9, NEON.violet, 0.9), lamp(43, 36.4, 3, 6, NEON.ambre, 1.1, false),
+    lamp(6, 9, 6.4, 9, NEON.orange, 0.9), lamp(6, 24, 6.4, 9, NEON.rose, 0.9), lamp(40, 9, 6.4, 9, NEON.rose, 0.9), lamp(40, 24, 6.4, 9, NEON.ambre, 0.9), lamp(23, 3, 6.4, 9, NEON.violet, 0.9), lamp(23, 29.6, 6.4, 8, NEON.violet, 0.8),
+  ];
+  return {
+    id: "casino", name: "Le casino", w, d, solids: b.solids, event: "jackpot", indoor: true,
+    thieves: [{ x: 4, y: 37.6, z: 0, dir: S }, { x: 13, y: 37.6, z: 0, dir: S }, { x: 32, y: 38, z: 0, dir: S }, { x: 42, y: 32.6, z: 0, dir: S }, { x: 3, y: 29.5, z: 0, dir: E }, { x: 43, y: 29.5, z: 0, dir: W }],
+    guards: [{ x: 21, y: 6.4, z: 0, dir: N }, { x: 25, y: 6.4, z: 0, dir: N }, { x: 10, y: 4, z: 0, dir: N }, { x: 36, y: 4, z: 0, dir: N }],
+    loots: [
+      { x: 20.4, y: 38, z: 0, dir: S }, { x: 25.6, y: 38, z: 0, dir: S }, { x: 1.4, y: 18.4, z: 0, dir: E }, { x: 44.6, y: 22, z: 0, dir: W }, { x: 23, y: 15.2, z: 0, dir: S },
+      { x: 1.4, y: 16, z: 3.6, dir: E }, { x: 44.6, y: 19.4, z: 3.6, dir: W }, { x: 23, y: 1.4, z: 3.6, dir: N }, { x: 16, y: 1.3, z: 0, dir: N },
+    ],
+    exits: [{ x: 43, y: 37, z: 0, dir: S, r: 1.8 }, { x: 2.6, y: 37.4, z: 0, dir: E, r: 1.4 }, { x: 9.4, y: 1.9, z: 0, dir: N, r: 1.4 }],
+    lamps,
+    signs: [
+      { x: 23, y: 7.82, z: 3.05, dir: S, w: 4, text: "CASINO", color: NEON.ambre }, { x: 12.17, y: 18, z: 2.7, dir: E, w: 4, text: "MACHINES", color: NEON.rose }, { x: 33.83, y: 18.2, z: 2.7, dir: W, w: 2.6, text: "BAR", color: NEON.violet },
+      { x: 23, y: 27.83, z: 2.6, dir: S, w: 5, text: "JACKPOT", color: NEON.orange }, { x: 23, y: 31.17, z: 2.75, dir: N, w: 2.4, text: "COFFRE", color: NEON.ambre }, { x: 43, y: 39.38, z: 2.6, dir: S, w: 3, text: "LIVRAISON", color: NEON.ambre },
+    ],
+    lanes: [[20, 8, 26, 11], [12.2, 11, 15, 14], [31, 11.5, 33.8, 14.5], [1, 28.6, 45, 30.4], [12.2, 25.6, 20.5, 27.8], [25.5, 8.2, 33.8, 10.6]],
+  };
+}
+
+export const PLATFORM = 1.1;
+/** La fosse, et l'emprise de la rame à quai. */
+export const TRACK = { y0: 14, y1: 17, x0: 3, x1: 53 } as const;
+
+function metro(): MapDef {
+  const b = new Builder();
+  const w = 56;
+  const d = 33;
+  const P = PLATFORM;
+  const T = 6;
+  b.box("mur", 0, 0, w, 0.6, 0, T).box("mur", 0, d - 0.6, w, d, 0, T).box("mur", 0, 0.6, 0.6, 14, 0, T).box("mur", 0, 17, 0.6, d - 0.6, 0, T).box("mur", w - 0.6, 0.6, w, 14, 0, T).box("mur", w - 0.6, 17, w, d - 0.6, 0, T);
+  b.box("tunnel", 0, 14, 0.6, 17, 0, T).box("tunnel", w - 0.6, 14, w, 17, 0, T);
+  // Les quais ; aux deux bouts, une rampe de service remonte de la fosse.
+  b.box("quai", 0.6, 0.6, 53.6, 14, 0, P).box("quai", 53.6, 0.6, w - 0.6, 10.6, 0, P).box("rampe", 53.6, 10.6, w - 0.6, 14, 0, P, { ramp: 4 });
+  b.box("quai", 2.4, 17, w - 0.6, d - 0.6, 0, P).box("quai", 0.6, 20.4, 2.4, d - 0.6, 0, P).box("rampe", 0.6, 17, 2.4, 20.4, 0, P, { ramp: 2 });
+  // Côté sud : la salle des billets, derrière ses portiques.
+  b.wallX("carrelage", 0.6, w - 0.6, 6.15, P, 4.6, [[9, 14], [27, 28.8], [41, 46]], 0.3, 2.8);
+  for (const x of [9, 41]) for (let k = 1; k < 5; k++) b.box("portique", x + k - 0.12, 5.6, x + k + 0.12, 6.9, P, P + 1);
+  b.box("kiosque", 18, 1.6, 21.4, 3.8, P, P + 2.5).box("kiosque", 33.6, 1.6, 37, 3.8, P, P + 2.5);
+  for (const x of [6, 14.6, 41.4, 50]) b.box("pilier", x - 0.35, 9.4, x + 0.35, 10.1, P, T);
+  for (const x of [8, 15, 41, 49]) b.box("pilier", x - 0.35, 20.6, x + 0.35, 21.3, P, T);
+  // Côté nord : le quai, un couloir technique, quatre locaux.
+  b.wallX("carrelage", 0.6, w - 0.6, 25.15, P, 4.6, [[4.4, 6.4], [21.6, 23.4], [46.6, 48.6]]);
+  b.wallX("technique", 0.6, w - 0.6, 28.65, P, 4.6, [[6.8, 8.4], [19, 20.6], [34.4, 36], [50, 51.6]]);
+  b.wallY("technique", 28.8, d - 0.6, 14, P, 4.6, [[30, 31.6]]).wallY("technique", 28.8, d - 0.6, 28, P, 4.6, [[30, 31.6]]).box("rideau", 27.9, 30, 28.1, 31.6, P + 1.02, P + 2.4).wallY("technique", 28.8, d - 0.6, 42, P, 4.6, [[30, 31.6]]);
+  b.box("dalle", 0.6, 25, w - 0.6, d - 0.6, 4.6, 4.8);
+  b.box("caisson", 9.4, 31, 12.4, 32.2, P, P + 1.2).box("caisson", 22, 29.6, 25.6, 30.4, P, P + 1.7).box("caisson", 32, 31.2, 33.6, 32.2, P, P + 1.7);
+  // La passerelle : on la prend en long, le long des quais.
+  const Z = 5.1;
+  b.box("dalle", 26, 9.6, 30, 21.4, 4.9, Z);
+  b.box("escalier", 18.6, 9.6, 26, 11.6, P, Z, { ramp: 1 }).box("escalier", 30, 19.4, 37.4, 21.4, P, Z, { ramp: 3 });
+  b.rail(26, 11.7, 26, 21.4, Z).rail(30, 9.6, 30, 19.3, Z).rail(26, 9.6, 30, 9.6, Z).rail(26, 21.4, 30, 21.4, Z);
+  b.box("banquette", 27.4, 13.6, 28.6, 17.4, Z, Z + 0.55);
+  const z = P + 3.4;
+  const lamps = [
+    lamp(8, 11, z, 9, NEON.orange, 1.1), lamp(20, 12.4, z, 8, NEON.rose, 1.1), lamp(36, 11, z, 9, NEON.violet, 1.1), lamp(48, 11, z, 9, NEON.ambre, 1.1),
+    lamp(8, 20, z, 9, NEON.violet, 1.1), lamp(20, 20, z, 9, NEON.ambre, 1), lamp(36, 23, z, 8, NEON.rose, 1.1), lamp(48, 20, z, 9, NEON.orange, 1.1),
+    lamp(11, 3, z, 8, NEON.ambre, 1.1), lamp(26, 3, z, 9, NEON.violet, 1), lamp(43, 3, z, 9, NEON.rose, 1.1),
+    lamp(6, 26.8, z, 8, NEON.orange, 0.7, false), lamp(22, 26.8, z, 8, NEON.blanc, 0.6), lamp(37, 26.8, z, 8, NEON.orange, 0.7, false), lamp(48, 26.8, z, 7, NEON.blanc, 0.6),
+    lamp(7, 30.6, z, 8, NEON.violet, 0.9), lamp(21, 30.8, z, 8, NEON.orange, 0.8), lamp(35, 30.6, z, 8, NEON.rose, 0.8), lamp(49, 30.6, z, 8, NEON.ambre, 1.1, false),
+    lamp(28, 15.5, 7.6, 9, NEON.blanc, 0.9), lamp(3, 15.5, 2.4, 6, NEON.orange, 0.9, false), lamp(53, 15.5, 2.4, 6, NEON.orange, 0.9, false),
+  ];
+  return {
+    id: "metro", name: "Le métro", w, d, solids: b.solids, event: "rame", indoor: true,
+    thieves: [{ x: 4, y: 30.6, z: P, dir: E }, { x: 17, y: 31, z: P, dir: S }, { x: 38, y: 31, z: P, dir: S }, { x: 53, y: 27, z: P, dir: W }, { x: 28, y: 26.8, z: P, dir: E }, { x: 54.4, y: 8, z: P, dir: W }],
+    guards: [{ x: 24, y: 4.4, z: P, dir: N }, { x: 30.6, y: 4.4, z: P, dir: N }, { x: 5, y: 3.4, z: P, dir: E }, { x: 51, y: 3.4, z: P, dir: W }],
+    loots: [
+      { x: 28, y: 1.4, z: P, dir: N }, { x: 3, y: 12, z: P, dir: E }, { x: 51.6, y: 12.6, z: P, dir: S }, { x: 12, y: 24.2, z: P, dir: S }, { x: 41.6, y: 24.2, z: P, dir: S },
+      { x: 18, y: 32, z: P, dir: S }, { x: 38.6, y: 29.6, z: P, dir: N }, { x: 28, y: 18.6, z: Z, dir: S }, { x: 28.6, y: 7.4, z: P, dir: N },
+    ],
+    exits: [{ x: 53, y: 31, z: P, dir: W, r: 1.8 }, { x: 2.8, y: 31, z: P, dir: E, r: 1.4 }, { x: 53.2, y: 3, z: P, dir: W, r: 1.4 }],
+    lamps,
+    signs: [
+      { x: 28, y: 6.33, z: 4.1, dir: N, w: 5, text: "TERMINUS", color: NEON.ambre }, { x: 11.5, y: 5.98, z: 4.25, dir: S, w: 4, text: "QUAI A", color: NEON.rose }, { x: 43.5, y: 5.98, z: 4.25, dir: S, w: 4, text: "QUAI B", color: NEON.violet },
+      { x: 14, y: 24.98, z: 3.8, dir: S, w: 4.6, text: "DERNIÈRE RAME", color: NEON.orange }, { x: 40, y: 24.98, z: 3.8, dir: S, w: 3.6, text: "SORTIE", color: NEON.rose }, { x: 19.7, y: 3.82, z: 3.2, dir: N, w: 2.6, text: "PRESSE", color: NEON.violet }, { x: 35.3, y: 3.82, z: 3.2, dir: N, w: 2.6, text: "CAFÉ", color: NEON.orange },
+    ],
+    lanes: [[1, 12.6, 55, 14], [1, 17, 55, 18.4], [9, 4, 14, 9], [41, 4, 46, 9], [1, 26.2, 55, 27.6], [16, 9.4, 27, 12], [29, 19, 39.5, 21.8]],
+  };
+}
+
+/** Les voitures de la rame à quai : creuses, portes ouvertes des deux côtés. */
+export function train(): Solid[] {
+  const b = new Builder();
+  const P = PLATFORM;
+  for (let k = 0; k < 3; k++) {
+    const x = TRACK.x0 + 1 + k * 16;
+    b.box("wagon", x, 14.2, x + 15.8, 16.8, 0.5, P).box("wagon", x, 14.2, x + 15.8, 16.8, P + 2.6, P + 2.9);
+    for (const y of [14.2, 16.7]) {
+      let at = x;
+      for (const door of [2.6, 7.1, 11.6]) {
+        b.box("wagon", at, y, x + door, y + 0.1, P, P + 0.9).box("vitre", at, y, x + door, y + 0.1, P + 0.9, P + 2.1, { clear: true }).box("wagon", at, y, x + door, y + 0.1, P + 2.1, P + 2.6);
+        at = x + door + 1.7;
+      }
+      b.box("wagon", at, y, x + 15.8, y + 0.1, P, P + 2.6);
+    }
+    b.box("banquette", x + 5, 14.3, x + 6.8, 14.75, P, P + 0.5).box("banquette", x + 9.4, 16.2, x + 11.2, 16.7, P, P + 0.5);
+  }
+  return b.solids;
+}
+
+const made = new Map<MapId, { def: MapDef; space: Space; nav: Nav }>();
+export const MAP_IDS: readonly MapId[] = ["rue", "casino", "metro"];
+export const mapDef = (id: MapId): MapDef => (id === "rue" ? rue() : id === "casino" ? casino() : metro());
+
+/** La map et ses chemins, calculés une fois par processus. L'espace est propre à chaque partie (la rame y entre). */
+export function loadMap(id: MapId): { def: MapDef; space: Space; nav: Nav } {
+  let m = made.get(id);
+  if (!m) {
+    const def = mapDef(id);
+    const space = new Space(def.w, def.d, def.solids);
+    made.set(id, (m = { def, space, nav: new Nav(space) }));
+  }
+  return { ...m, space: new Space(m.def.w, m.def.d, m.def.solids) };
+}
+
+/** Combien d'objets par map : assez pour s'y perdre, pas au point de gêner la course. */
+export const DECOR = 84;
+
+/**
+ * Meuble la map : des objets par petits groupes semblables, surtout contre les murs, jamais dans un passage.
+ * Une même graine donne le même décor ; seul le serveur la connaît.
+ */
+export function dress(id: MapId, rng: Rng, count = DECOR): Thing[] {
+  const { def, nav } = loadMap(id);
+  const kinds = kindsOf(id);
+  const own = kinds.filter((k) => PROPS[k]!.maps.length > 0);
+  const out: Thing[] = [];
+  const reach = nav.reach(nav.at(def.guards[0]!.x, def.guards[0]!.y, def.guards[0]!.z));
+  const inLane = (x: number, y: number): boolean => def.lanes.some(([x0, y0, x1, y1]) => x > x0 && x < x1 && y > y0 && y < y1);
+  const pits = (z: number, y: number): boolean => id === "metro" && z < 0.9 && y > TRACK.y0 - 0.5 && y < TRACK.y1 + 0.5;
+  const spots = nav.nodes.map((_, i) => i).filter((i) => {
+    const n = nav.nodes[i]!;
+    return reach[i] && !pits(n.z, n.y) && !(id === "metro" && n.y > 9.8 && n.y < 21.2 && n.z > 4) && !inLane(n.x, n.y);
+  });
+  const clear = (t: Thing): boolean => {
+    const r = PROPS[t.k]!.round ? PROPS[t.k]!.hw : Math.max(PROPS[t.k]!.hw, PROPS[t.k]!.hd);
+    const slim = Math.min(PROPS[t.k]!.hw, PROPS[t.k]!.hd);
+    let ok = true;
+    def.solids.forEach((s) => {
+      if (!ok || s.z0 >= t.z + PROPS[t.k]!.h || s.z1 <= t.z + 0.05) return;
+      // Quatre coins et le centre suffisent : les objets sont petits devant les murs.
+      const c = Math.cos(t.dir);
+      const q = Math.sin(t.dir);
+      for (const [f, l] of [[1, 1], [1, -1], [-1, 1], [-1, -1], [0, 0], [0, 1], [0, -1], [1, 0], [-1, 0]] as const) {
+        const x = t.x + f * PROPS[t.k]!.hd * c - l * PROPS[t.k]!.hw * q;
+        const y = t.y + f * PROPS[t.k]!.hd * q + l * PROPS[t.k]!.hw * c;
+        if (Math.abs(x - s.x) < s.hw + 0.02 && Math.abs(y - s.y) < s.hd + 0.02) ok = false;
+      }
+    });
+    if (!ok) return false;
+    if (out.some((o) => Math.abs(o.z - t.z) < 2 && thingGap(o, t.x, t.y) < slim + 0.18 && Math.hypot(o.x - t.x, o.y - t.y) < r + 1.4)) return false;
+    for (const s of [...def.thieves, ...def.guards]) if (Math.hypot(s.x - t.x, s.y - t.y) < r + 0.9 && Math.abs(s.z - t.z) < 1) return false;
+    for (const s of def.loots) if (Math.hypot(s.x - t.x, s.y - t.y) < r + 1.5 && Math.abs(s.z - t.z) < 1) return false;
+    return def.exits.every((e) => Math.hypot(e.x - t.x, e.y - t.y) > e.r + r || Math.abs(e.z - t.z) > 1);
+  };
+  const used = new Map<number, number>();
+  for (let guard = 0; out.length < count && guard < count * 40; guard++) {
+    // Deux objets sur trois viennent du lieu ; les gros, plus rares.
+    const pool = rng.chance(0.62) ? own : kinds;
+    const k = pool[rng.weighted(pool.map((q) => (PROPS[q]!.size === 3 ? 0.7 : 1) / (1 + (used.get(q) ?? 0)) ** 1.6))]!;
+    const n = nav.nodes[rng.pick(spots)]!;
+    const wall = rng.chance(0.78);
+    if (wall ? n.room > 0.75 : n.room < 1.25) continue;
+    // Dos au mur le plus proche.
+    let dir = rng.int(4) * (Math.PI / 2);
+    let x = n.x;
+    let y = n.y;
+    if (wall) {
+      let best = 9;
+      for (let a = 0; a < 4; a++) {
+        const gap = loadedSpace(id).ray(n.x, n.y, n.z + 0.3, n.x + Math.cos(a * N) * 3, n.y + Math.sin(a * N) * 3, n.z + 0.3, false);
+        if (gap < best) (best = gap), (dir = a * N + Math.PI), (x = n.x + Math.cos(a * N) * (gap - PROPS[k]!.hd - 0.06)), (y = n.y + Math.sin(a * N) * (gap - PROPS[k]!.hd - 0.06));
+      }
+    }
+    const group = PROPS[k]!.size === 3 ? 1 + rng.int(2) : 1 + rng.int(3);
+    for (let g = 0; g < group && out.length < count; g++) {
+      const side = (g % 2 ? -1 : 1) * Math.ceil(g / 2) * (PROPS[k]!.hw * 2 + 0.25);
+      const t: Thing = { k, x: x - Math.sin(dir) * side, y: y + Math.cos(dir) * side, z: n.z, dir: dir + (PROPS[k]!.size === 3 ? 0 : rng.range(-0.12, 0.12)) };
+      const at = nav.at(t.x, t.y, t.z);
+      if (at < 0 || !reach[at] || Math.abs(nav.nodes[at]!.z - t.z) > 0.05 || inLane(t.x, t.y) || !clear(t)) continue;
+      out.push(t);
+      used.set(k, (used.get(k) ?? 0) + 1);
+    }
+  }
+  return out;
+}
+const loadedSpace = (id: MapId): Space => (loadMap(id), made.get(id)!.space);
+
+export const worth = (k: number): number => VALUE[PROPS[k]!.size]!;
+export { pushFromThing };
