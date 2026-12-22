@@ -4,6 +4,7 @@ import { h } from "../../ui/dom.js";
 import { BoardScreen, type SeatInfo, type Tag } from "../common/board-screen.js";
 import { FAST } from "../common/prefs.js";
 import type { GameScreenDeps } from "../registry.js";
+import { drawing, faceOf } from "./card-art.js";
 import type { Calendar3D } from "./calendar3d.js";
 
 /* Écran de Jour de paie : dé, choix, votes et duels ; le calendrier fait le reste. */
@@ -76,10 +77,12 @@ export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove,
           if (ev.pot && !fromPot) b.setPot(next.pot);
         });
       }
-      case "card":
+      case "card": {
         sfx.card();
         await b.drawCard(ev.deck);
-        return this.showCard({ over: `${DECK_NAMES[ev.deck]}, pour ${n(ev.p)}`, title: ev.title, text: ev.text, rule: ev.rule, tone: TONE[ev.deck], ms: 5000, dealt: true });
+        const { art, sort, amount } = faceOf(ev.deck, ev.title);
+        return this.showCard({ art: drawing(art), amount, over: `${sort ?? DECK_NAMES[ev.deck]}, pour ${n(ev.p)}`, title: ev.title, text: ev.text, rule: ev.rule, tone: TONE[ev.deck], ms: 5000, dealt: true });
+      }
       case "payday":
         await bank(ev.p, ev.salary);
         return this.showCard({ over: `Fin du mois ${ev.month}`, title: `${n(ev.p)} touche sa paie`, text: `Salaire ${money(ev.salary)}.`, rule: [ev.bills ? `Factures ${money(ev.bills)}` : "Aucune facture", ev.interest ? `intérêts ${money(ev.interest)}` : ""].filter(Boolean).join(", "), ms: 3400 });

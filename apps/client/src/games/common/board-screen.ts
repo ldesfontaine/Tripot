@@ -390,7 +390,7 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
   }
 
   /** Carte lisible au centre ; un clic (ou Espace) la passe. */
-  protected showCard(o: { over: string; title: string; text?: string | undefined; rule?: string | undefined; tone?: string | undefined; ms?: number | undefined; /** Elle prend la place d'une carte du plateau, déjà devant l'objectif. */ dealt?: boolean }): Promise<void> {
+  protected showCard(o: { over: string; title: string; text?: string | undefined; rule?: string | undefined; tone?: string | undefined; ms?: number | undefined; /** Le dessin, et la somme en grand. */ art?: Element | undefined; amount?: { text: string; good: boolean; note: string } | undefined; /** Elle prend la place d'une carte du plateau, déjà devant l'objectif. */ dealt?: boolean }): Promise<void> {
     if (FAST || document.hidden || this.board?.hurry) return Promise.resolve();
     return new Promise((done) => {
       const card = h(
@@ -398,7 +398,9 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
         { class: `card-face ${o.tone ?? ""}${o.dealt ? " dealt" : ""}` },
         h("p", { class: "card-over" }, o.over),
         h("h2", {}, o.title),
+        o.art ? h("div", { class: "card-frame" }, o.art as HTMLElement) : null,
         o.text ? h("p", { class: "card-text" }, o.text) : null,
+        o.amount ? h("p", { class: `card-amount ${o.amount.good ? "good" : "bad"}` }, h("strong", {}, o.amount.text), h("span", {}, o.amount.note)) : null,
         o.rule ? h("p", { class: "card-rule" }, o.rule) : null,
       );
       const finish = () => {

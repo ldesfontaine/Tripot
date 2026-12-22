@@ -97,7 +97,7 @@
 .offer .accept { background: var(--mauve); border-color: var(--mauve); }
 
 /* Le dernier événement marquant, en sous-titre ; le journal complet à la demande. */
-.caption { position: absolute; z-index: 3; left: 50%; bottom: var(--s2); translate: -50% 0; max-width: min(720px, calc(100% - 560px)); padding: 2px var(--s3); border: 0; border-radius: var(--r-ctl); background: rgb(16 9 18 / 0.72); font-size: var(--t-s); line-height: 1.5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.caption { position: absolute; z-index: 3; left: 50%; bottom: var(--s2); translate: -50% 0; max-width: min(720px, calc(100% - 560px)); padding: 2px var(--s3); border: 0; border-radius: var(--r-ctl); background: rgb(16 9 18 / 0.72); font-size: var(--t-s); line-height: 1.4; text-align: center; text-wrap: balance; cursor: pointer; }
 .journal-panel { width: 312px; flex: 0 1 420px; min-height: 0; display: flex; flex-direction: column; gap: var(--s2); padding: var(--s3) var(--s4); border-radius: var(--r-float); background: rgb(24 19 31 / 0.95); box-shadow: 0 14px 36px rgb(10 6 14 / 0.55); }
 .journal-panel header { display: flex; align-items: baseline; justify-content: space-between; }
 .journal { list-style: none; margin: 0; padding: 0; overflow-y: auto; font-size: var(--t-s); line-height: 1.4; color: var(--muted); display: flex; flex-direction: column; gap: var(--s1); scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
@@ -139,7 +139,27 @@
 .card-face { width: 370px; min-height: 260px; background: var(--paper); color: var(--paper-ink); border: 8px solid var(--card-edge, var(--orange)); border-radius: 20px; padding: var(--s5); display: flex; flex-direction: column; gap: var(--s2); box-shadow: 0 26px 60px rgb(10 6 14 / 0.6); }
 /* Tirée d'un paquet : les proportions de la vraie carte, dont elle prend la place. */
 .card-face.dealt { width: 330px; min-height: 445px; }
-.card-face.dealt .card-text { font-size: var(--t-l); line-height: 1.35; margin-top: var(--s3); }
+.card-face.dealt { padding: var(--s4) var(--s5); }
+.card-face.dealt h2 { font-size: 1.625rem; line-height: 1.1; }
+.card-face.dealt .card-text { font-size: var(--t-m); line-height: 1.4; }
+.card-face.dealt .card-rule { padding-top: var(--s2); font-size: var(--t-m); line-height: 1.35; }
+/* Le dessin de la carte, sur une pastille à la couleur du paquet. */
+.card-frame { display: grid; place-items: center; height: 132px; margin: var(--s1) 0; border-radius: var(--r-float); background: color-mix(in srgb, var(--card-edge) 26%, var(--paper)); }
+.card-art { width: 112px; height: 112px; }
+.card-art .fill.e { fill: var(--paper-ink); }
+.card-art .fill.c { fill: var(--card-edge); }
+.card-art .fill.p { fill: #fffaf0; }
+.card-art .line { fill: none; stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; }
+.card-art .line.e { stroke: var(--paper-ink); }
+.card-art .line.c { stroke: var(--card-edge); }
+.card-art .line.p { stroke: #fffaf0; stroke-width: 4; }
+/* La somme, ce qu'on cherche en premier. */
+.card-amount { display: flex; align-items: baseline; gap: var(--s2); margin-top: auto; padding-top: var(--s2); }
+.card-amount strong { font-family: var(--font-display); font-size: 2.25rem; line-height: 1; font-variant-numeric: tabular-nums; }
+.card-amount.bad strong { color: #a5281f; }
+.card-amount.good strong { color: #2f3f9e; }
+.card-amount span { font-size: var(--t-s); color: var(--paper-soft); }
+.card-amount + .card-rule { margin-top: 0; }
 .card-face.amber { --card-edge: #edb84f; }
 .card-face.mauve { --card-edge: #8a5a9c; }
 .card-face.rose { --card-edge: #d95f7b; }

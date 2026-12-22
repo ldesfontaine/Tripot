@@ -136,22 +136,22 @@ function paintTop(g: CanvasRenderingContext2D, t: Tile, x0: number, y0: number):
   g.textBaseline = "alphabetic";
   g.fillStyle = look.ink;
   if (look.icon) drawIcon(g, look.icon, x0 + CELL_W * (t.kind === "tribe" ? 0.5 : 0.32), y0 + CELL_H * 0.245, 60, look.ink, look.base);
-  let size = look.icon ? 66 : 78;
+  // Lu depuis la vue d'ensemble, sur un petit écran : aussi gros que le nom le permet.
+  let size = look.icon ? 70 : 96;
   let text: string[] = [];
   for (; size > 40; size -= 2) {
     g.font = `800 ${size}px 'Bricolage Grotesque Variable', sans-serif`;
-    text = lines(g, t.name, CELL_W * 0.77);
-    if (text.length <= 2 && text.every((l) => g.measureText(l).width <= CELL_W * 0.77)) break;
+    text = lines(g, t.name, CELL_W * 0.8);
+    // Deux lignes ne montent pas dans le bandeau de la région.
+    if (text.length <= (size > 76 ? 1 : 2) && text.every((l) => g.measureText(l).width <= CELL_W * 0.8)) break;
   }
   const foot = footer(t);
   const lh = size * 0.94;
-  const bottom = y0 + CELL_H * (foot ? 0.72 : 0.8);
+  const bottom = y0 + CELL_H * (foot ? (text.length > 1 ? 0.7 : 0.64) : 0.8);
   text.forEach((l, k) => g.fillText(l, cx, bottom - (text.length - 1 - k) * lh));
   if (foot) {
-    g.font = "800 58px 'DM Sans Variable', sans-serif";
-    g.globalAlpha = 0.9;
-    g.fillText(foot, cx, y0 + CELL_H * 0.87);
-    g.globalAlpha = 1;
+    g.font = "800 72px 'DM Sans Variable', sans-serif";
+    g.fillText(foot, cx, y0 + CELL_H * 0.88, CELL_W * 0.72);
   }
   g.restore();
 }

@@ -6,6 +6,7 @@
 import type { Page } from "playwright-core";
 import { TILES, regionTiles, type GameId, type JourDePaie, type MonoFlop } from "../packages/shared/src/index.ts";
 import { withTripot } from "./lib/harness.mjs";
+import { faults } from "./lib/lisible.ts";
 import { jourDePaieStep, monoflopStep } from "./lib/robots.ts";
 import { beJoueur, playScene, writeScene, type Scene } from "./lib/stage.ts";
 import { installBlinds } from "./lib/tape.mjs";
@@ -43,21 +44,6 @@ const visible = (page: Page, sel: string) => page.locator(sel).first().isVisible
 async function must(ok: boolean | Promise<boolean>, what: string): Promise<void> {
   if (!(await ok)) throw new Error(what);
 }
-
-/** Aucun texte coupé, aucune pièce hors de l'écran, aucune pièce sur une autre. */
-const faults = (page: Page) =>
-  page.evaluate(() => {
-    const out: string[] = [];
-    const box = (sel: string) => [...document.querySelectorAll<HTMLElement>(sel)].filter((e) => e.offsetParent && getComputedStyle(e).visibility !== "hidden" && e.getBoundingClientRect().width > 0);
-    for (const e of box(".chip .pname, .chip .cash, .btn span, .turn-title h2")) if (e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== "inline") out.push(`coupé : ${e.textContent}`);
-    const parts = [".turn-title h2", ".seats", ".play > *", ".offers .offer", ".journal-panel", ".sheet", ".chat-toggle", ".bar nav"].flatMap((sel) => box(sel).map((e) => ({ sel, r: e.getBoundingClientRect() })));
-    for (const { sel, r } of parts) if (r.left < 0 || r.top < 0 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1) out.push(`hors de l'écran : ${sel}`);
-    parts.forEach((a, i) => parts.slice(i + 1).forEach((b) => {
-      if (a.sel === b.sel) return;
-      if (a.r.left < b.r.right - 1 && b.r.left < a.r.right - 1 && a.r.top < b.r.bottom - 1 && b.r.top < a.r.bottom - 1) out.push(`${a.sel} sur ${b.sel}`);
-    }));
-    return out;
-  });
 
 /** Chaque cas : une scène, puis ce qu'on y vérifie. */
 const CASES: Record<string, [(dir: string) => unknown, (page: Page) => Promise<void>]> = {
