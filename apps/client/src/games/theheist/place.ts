@@ -1,142 +1,21 @@
 import * as THREE from "three";
-import { PLATFORM, POSTS, TRACK, loadMap, topAt, train, type MapDef, type MapId, type Solid, type Space } from "@tripot/shared/theheist";
+import { PLATFORM, POSTS, train, type MapDef, type Solid, type Space } from "@tripot/shared/theheist";
+import { LIGHT_PARS, shadeOf } from "./light/shader.js";
+import type { Light } from "./light/lighting.js";
 import { AMBIANCES, METRO, Pat, type Ambiance, type Skin } from "./ambiance.js";
 import { FRONTS, LUSTRES, WAGONS, furnish, lots, place as stand } from "./furnish.js";
 import { model } from "./objects.js";
 
 /*
  * Le lieu : ses volumes habillés, et sa lumière. Tout ce qui ne bouge pas est fondu en quelques maillages.
- * Lampes et soleil sont calculés une fois, au chargement, dans une carte vue du dessus à deux étages :
- * murs et sols arrêtent la lumière pour de bon, et l'image n'a plus qu'une lecture de texture à payer.
+ * L'éclairage vient de light/ : le lieu ne fait que le lire.
  */
 
-/** Rien ne dépasse cette hauteur dans les trois lieux. */
-const HIGHEST = 8.5;
-/** Texels par mètre : le soleil bas de la rue demande des bords d'ombre plus nets. */
-const fine = (id: MapId): number => (id === "rue" ? 6 : 4);
+export { Light, bakeSome } from "./light/lighting.js";
 
-export interface Light {
-  tex: { value: THREE.DataTexture };
-  box: { value: THREE.Vector4 };
-  /** Hauteur qui sépare les deux étages. */
-  split: { value: number };
-  /** Force des lampes (l'averse et le jackpot la font varier), et motifs fins. */
-  power: { value: number };
-  rich: { value: number };
-  time: { value: number };
-  rim: { value: THREE.Color };
-  sunlight: { value: number };
-}
-
-/** Étages de chaque lieu : hauteur du sol courant et de l'étage. */
-export const FLOORS: Record<string, [number, number]> = { rue: [0, 3.4], casino: [0, 3.6], metro: [PLATFORM, 5.1] };
 
 const col = new THREE.Color();
 const three = (x: number, y: number, z: number): THREE.Vector3 => new THREE.Vector3(x, z, -y);
-
-/** Rapproche une lumière du blanc, à force égale : multipliée par une matière déjà teintée, elle la salirait. */
-export function soft(c: THREE.Color, k: number): THREE.Color {
-  const top = Math.max(c.r, c.g, c.b);
-  return c.setRGB(c.r + (top - c.r) * k, c.g + (top - c.g) * k, c.b + (top - c.b) * k);
-}
-
-/** Cartes de lumière finies, et celle en cours : un lieu ne se calcule qu'une fois par page. */
-const baked = new Map<string, Uint8Array>();
-const baking = new Map<string, Generator<void, Uint8Array>>();
-/** Avance le calcul d'un lieu pendant `ms` au plus. Vrai quand il est prêt. */
-export function bakeSome(id: MapId, ms: number): boolean {
-  if (baked.has(id)) return true;
-  let g = baking.get(id);
-  if (!g) {
-    const { def, space } = loadMap(id);
-    baking.set(id, (g = lightRows(def, space)));
-  }
-  const until = performance.now() + ms;
-  do {
-    const r = g.next();
-    if (r.done) return baked.set(id, r.value), baking.delete(id), true;
-  } while (performance.now() < until);
-  return false;
-}
-
-/** La lumière d'un lieu, une demi-ligne à la fois. */
-function* lightRows(def: MapDef, space: Space): Generator<void, Uint8Array> {
-  const amb = AMBIANCES[def.id];
-  const res = fine(def.id);
-  const w = def.w * res;
-  const h = def.d * res;
-  const data = new Uint8Array(w * h * 2 * 4);
-  const lamps = def.lamps.map((l) => {
-    const c = soft(new THREE.Color(l.color), 0.5);
-    return { ...l, c };
-  });
-  const sun = new THREE.Vector3(...amb.sun.from).normalize();
-  const floors = FLOORS[def.id]!;
-  for (let layer = 0; layer < 2; layer++)
-    for (let j = 0; j < h; j++)
-      for (let i = 0; i < w; i++) {
-        if (i % 48 === 0) yield;
-        const x = (i + 0.5) / res;
-        const y = (j + 0.5) / res;
-        let z = floors[layer]!;
-        if (!layer && def.id === "metro" && y > TRACK.y0 && y < TRACK.y1) z = 0;
-        const at = ((layer * h + j) * w + i) * 4;
-        // Dans un volume : on prend la lumière du dessus, elle servira aux tranches.
-        let lift = 0.25;
-        space.near(x, y, 0.01, (s) => {
-          if (s.z0 < z + 0.3 && topAt(s, x, y) > z + 0.25 && !s.clear && topAt(s, x, y) < z + 1.3) lift = Math.max(lift, topAt(s, x, y) - z + 0.1);
-        });
-        const outdoor = def.id === "rue" && space.ray(x, y, z + 0.25, x, y, z + 15, true) >= 14;
-        const lampScale = outdoor ? 0.18 : 1;
-        let r = 0;
-        let g = 0;
-        let b = 0;
-        for (const l of lamps) {
-          const tablePool = def.id === "casino" && !layer && l.z > 3.2 && l.z < 4.5 && l.r <= 7.5;
-          const dh = Math.hypot(l.x - x, l.y - y);
-          const d = Math.hypot(dh, (l.z - z) * 0.8);
-          if ((tablePool ? dh >= 3.8 : d >= l.r) || (layer === 0 ? l.z > floors[1] + 1.2 && l.z < 5.4 : l.z < floors[1] + 0.4)) continue;
-          if (space.ray(x, y, z + lift, l.x, l.y, l.z, true) < Math.hypot(l.x - x, l.y - y, l.z - z - lift) - 0.35) continue;
-          const t = tablePool ? Math.max(0, 1 - dh / 3.8) : 0;
-          const f = (tablePool
-            ? t * t * (3 - 2 * t) * l.power * 1.45
-            : (1 - d / l.r) ** 1.7 * l.power * (def.id === "casino" && !layer && l.r > 12 ? 0.72 : 1)) * lampScale;
-          r += l.c.r * f;
-          g += l.c.g * f;
-          b += l.c.b * f;
-        }
-        // Soleil ou voûte : quatre rayons pour un bord doux.
-        const sunLift = def.id === "rue" && lift <= 0.25 ? 0.08 : lift;
-        const jitter = def.id === "rue" ? 0.25 / res : 0.5 / res;
-        // Le rayon s'arrête au-dessus du plus haut mur ; deux coins d'accord dispensent des deux autres.
-        const far = (HIGHEST - z - sunLift) / sun.z;
-        const seen = (k: number): number => {
-          const ox = x + (k % 2 ? 1 : -1) * jitter;
-          const oy = y + (k > 1 ? 1 : -1) * jitter;
-          return space.ray(ox, oy, z + sunLift, ox + sun.x * far, oy + sun.y * far, z + sunLift + sun.z * far, true) >= far - 0.01 ? 1 : 0;
-        };
-        const [p, q] = [seen(0), seen(3)];
-        const lit = p === q ? p * 4 : 1 + seen(1) + seen(2);
-        data[at] = Math.min(255, r * 130);
-        data[at + 1] = Math.min(255, g * 130);
-        data[at + 2] = Math.min(255, b * 130);
-        data[at + 3] = lit * 63.75;
-      }
-  return data;
-}
-
-export function bakeLight(def: MapDef): Light {
-  bakeSome(def.id, Infinity);
-  const amb = AMBIANCES[def.id];
-  const floors = FLOORS[def.id]!;
-  const res = fine(def.id);
-  const w = def.w * res;
-  const h = def.d * res;
-  const t = new THREE.DataTexture(baked.get(def.id)!, w, h * 2, THREE.RGBAFormat);
-  t.magFilter = t.minFilter = THREE.LinearFilter;
-  t.needsUpdate = true;
-  return { tex: { value: t }, box: { value: new THREE.Vector4(1 / def.w, 1 / def.d, h, 0) }, split: { value: (floors[0] + floors[1]) / 2 + 1.1 }, power: { value: amb.lamps[0]!.power * 1.9 }, rich: { value: 1 }, time: { value: 0 }, rim: { value: new THREE.Color(amb.rim) }, sunlight: { value: 1 } };
-}
 
 const PATTERN = /* glsl */ `
 float hash2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -166,9 +45,9 @@ export function placeMaterial(light: Light, o: { still?: boolean } = {}): THREE.
   const m = new THREE.MeshLambertMaterial({ vertexColors: true });
   const still = !!o.still;
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, { uLight: light.tex, uBox: light.box, uSplit: light.split, uPower: light.power, uRich: light.rich, uTime: light.time, uRim: light.rim, uSun: light.sunlight });
+    Object.assign(s.uniforms, light.uniforms);
     s.vertexShader = s.vertexShader
-      .replace("#include <common>", `#include <common>\nvarying vec3 vPlace; varying vec3 vFacing;${still ? "\nattribute vec4 alt; attribute float pat; varying vec4 vAlt; varying float vPat;" : ""}`)
+      .replace("#include <common>", `#include <common>\nvarying vec3 vPlace; varying vec3 vFacing;${still ? "\nuniform float uLevel[48]; attribute vec4 alt; attribute float pat; varying vec3 vAlt; varying float vPat; varying float vLit;" : ""}`)
       .replace(
         "#include <project_vertex>",
         `#include <project_vertex>
@@ -180,41 +59,23 @@ export function placeMaterial(light: Light, o: { still?: boolean } = {}): THREE.
         #endif
         vPlace = (modelMatrix * placePos).xyz;
         vFacing = mat3(modelMatrix) * placeN;
-        ${still ? "vAlt = alt; vPat = pat;" : ""}`,
+        ${still ? "vAlt = alt.rgb; vPat = pat; vLit = alt.a > 1.5 ? uLevel[int(alt.a + 0.5) - 2] : 1.0;" : ""}`,
       );
     s.fragmentShader = s.fragmentShader
       .replace(
         "#include <common>",
-        `#include <common>
-        uniform sampler2D uLight; uniform vec4 uBox; uniform float uSplit; uniform float uPower; uniform float uRich; uniform float uTime; uniform vec3 uRim; uniform float uSun;
-        varying vec3 vPlace; varying vec3 vFacing;
-        ${still ? `varying vec4 vAlt; varying float vPat;\n${PATTERN}` : ""}
-        vec4 lightHere() {
-          vec3 n = normalize(vFacing);
-          vec2 p = vec2(vPlace.x, -vPlace.z) + vec2(n.x, -n.z) * 0.32;
-          float v = clamp(p.y * uBox.y, 0.004, 0.996);
-          ${still ? `
-          // Un mur traverse les deux étages : la lumière passe de l'un à l'autre en fondu.
-          float layer = abs(n.y) > 0.5 ? step(uSplit, vPlace.y + n.y * 0.2) : smoothstep(uSplit - 1.5, uSplit + 0.7, vPlace.y);
-          return mix(texture2D(uLight, vec2(p.x * uBox.x, v * 0.5)), texture2D(uLight, vec2(p.x * uBox.x, (v + 1.0) * 0.5)), layer);` : `
-          float layer = step(uSplit, vPlace.y + n.y * 0.2);
-          return texture2D(uLight, vec2(p.x * uBox.x, (v + layer) * 0.5));`}
-        }`,
+        `${still ? "" : "#define LUEUR lampNear\n"}#include <common>
+        uniform vec3 uRim;
+        ${LIGHT_PARS}
+        ${still ? `varying vec3 vAlt; varying float vPat; varying float vLit;\n${PATTERN}` : ""}
+        ${shadeOf(still ? "0.3" : "0.12")}`,
       )
-      .replace("#include <color_fragment>", `#include <color_fragment>\n${still ? "vec2 pt = pattern(floor(vPat + 0.5), vPlace, normalize(vFacing)); diffuseColor.rgb = mix(diffuseColor.rgb, vAlt.rgb, pt.x) * (1.0 - pt.y);" : ""}`)
-      .replace(
-        "#include <lights_fragment_end>",
-        `#include <lights_fragment_end>
-        vec4 place = lightHere();
-        reflectedLight.directDiffuse *= place.a * uSun;`,
-      )
+      .replace("#include <color_fragment>", `#include <color_fragment>\n${still ? "vec2 pt = pattern(floor(vPat + 0.5), vPlace, normalize(vFacing)); diffuseColor.rgb = mix(diffuseColor.rgb, vAlt, pt.x) * (1.0 - pt.y);" : ""}`)
       .replace(
         "#include <opaque_fragment>",
-        `float up = 0.5 + 0.5 * normalize(vFacing).y;
-        outgoingLight += diffuseColor.rgb * place.rgb * uPower * (0.55 + 0.6 * up);
-        float edge = pow(1.0 - saturate(dot(normalize(vNormal), normalize(vViewPosition))), 3.0);
-        outgoingLight += uRim * edge * (0.25 + place.a * 0.4) * ${still ? "0.35" : "0.9"};
-        ${still ? "if (abs(vPat - 12.0) < 0.5) outgoingLight = diffuseColor.rgb * 1.35;" : ""}
+        `outgoingLight = shadeHere(diffuseColor.rgb);
+        ${still ? "if (abs(vPat - 12.0) < 0.5) outgoingLight = diffuseColor.rgb * mix(0.05, 1.5, vLit);" : `float edge = pow(1.0 - saturate(dot(normalize(vNormal), normalize(vViewPosition))), 3.0);
+        outgoingLight += uRim * edge * 0.35;`}
         #include <opaque_fragment>`,
       );
   };
@@ -238,7 +99,7 @@ class Bag {
       col.setHex(color).multiplyScalar(shade);
       this.col.push(col.r, col.g, col.b);
       col.setHex(skin.alt ?? color).multiplyScalar(shade);
-      this.alt.push(col.r, col.g, col.b, 1);
+      this.alt.push(col.r, col.g, col.b, skin.lamp === undefined ? 1 : skin.lamp + 2);
       this.pat.push(skin.pat);
     }
   }
@@ -578,19 +439,18 @@ export function buildPlace(def: MapDef, space: Space, light: Light, furniture: T
         if (o instanceof THREE.InstancedMesh) o.dispose();
         for (const m of [o.material].flat() as THREE.MeshBasicMaterial[]) if (m !== furniture) m.map?.dispose(), m.dispose();
       });
-      light.tex.value.dispose();
+      light.dispose();
     },
   };
 }
 
 /** Une source visible sous chaque lampe : la lumière vient toujours de quelque part. */
 function fixtures(def: MapDef, space: Space, into: (x: number, y: number) => Bag): void {
-  const amb = AMBIANCES[def.id];
-  const glow: Skin = { color: amb.torch, pat: Pat.Glow };
   const hung = (b: Bag, x: number, y: number, z: number, top: number, metal: Skin): void => {
     if (top - z > 0.12) b.box(x - 0.015, y - 0.015, x + 0.015, y + 0.015, z, top, metal);
   };
-  for (const l of def.lamps) {
+  for (const [lamp, l] of def.lamps.entries()) {
+    const glow: Skin = { color: l.color, pat: Pat.Glow, lamp };
     const b = into(l.x, l.y);
     const up = l.z + space.ray(l.x, l.y, l.z, l.x, l.y, l.z + 6, false);
     const roof = Math.min(up, def.ceiling);
@@ -598,7 +458,7 @@ function fixtures(def: MapDef, space: Space, into: (x: number, y: number) => Bag
       const metal: Skin = { color: 0x596673, pat: Pat.Plain };
       const z = Math.min(roof - 0.1, l.z + 0.35);
       b.box(l.x - 1.5, l.y - 0.13, l.x + 1.5, l.y + 0.13, z, z + 0.09, metal);
-      b.box(l.x - 1.42, l.y - 0.08, l.x + 1.42, l.y + 0.08, z - 0.05, z, l.mains ? glow : { color: 0xffc878, pat: Pat.Glow }, { under: true });
+      b.box(l.x - 1.42, l.y - 0.08, l.x + 1.42, l.y + 0.08, z - 0.05, z, glow, { under: true });
       for (const k of [-1.1, 1.1]) hung(b, l.x + k, l.y, z + 0.09, roof, metal);
     } else if (def.id === "casino") {
       if (LUSTRES.some(([x, y]) => Math.hypot(x - l.x, y - l.y) < 4) && l.z > 3.2 && l.z < 6) continue;
@@ -734,7 +594,7 @@ function signs(def: MapDef): THREE.Object3D[] {
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 4;
-  return [new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: t }))];
+  return [new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: t, color: 0x8a8a8a }))];
 }
 
 function sky(k: { top: number; mid: number; low: number }, def: MapDef, sunFrom?: [number, number, number]): THREE.Mesh {

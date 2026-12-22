@@ -43,7 +43,7 @@ export function dressMaterial<M extends THREE.Material>(mat: M, o: { skin?: Skin
           vColor.rgb = color.rgb * mix(vec3(1.0), instanceColor.rgb, tint);
         #endif`,
       );
-      s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying float vLueur;").replace("#include <opaque_fragment>", "outgoingLight = mix(outgoingLight, vec3(0.0), min(vLueur, 1.0)) + diffuseColor.rgb * vLueur;\n#include <opaque_fragment>");
+      s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying float vLueur;\n#ifndef LUEUR\n#define LUEUR 1.0\n#endif").replace("#include <opaque_fragment>", "outgoingLight = mix(outgoingLight, vec3(0.0), min(vLueur * LUEUR, 1.0)) + diffuseColor.rgb * vLueur * LUEUR;\n#include <opaque_fragment>");
     }
     if (o.skin) {
       s.uniforms.uBones = o.skin.texture;
