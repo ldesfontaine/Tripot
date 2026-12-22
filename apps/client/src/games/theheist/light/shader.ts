@@ -20,8 +20,11 @@ uniform vec4 uGains; // lampes, luminosité choisie, vision de nuit, hauteur de 
 uniform vec4 uNight; // centre et portée de la vision de nuit
 uniform vec4 uTorchAt[${TORCHES}]; // place, portée
 uniform vec4 uTorchTo[${TORCHES}]; // direction, cosinus
-uniform vec4 uTorchGlow[${TORCHES}]; // couleur × force, place dans la carte d'ombres
+uniform vec4 uTorchGlow[${TORCHES}]; // couleur × force
+uniform highp sampler2DShadow uTorchMap; uniform mat4 uTorchMat[${TORCHES}]; uniform float uSoft;
+#ifndef AIR
 varying vec3 vPlace; varying vec3 vFacing;
+#endif
 
 float sliceOf(float z) {
   float top = uLow.x + (uLow.z - 1.0) * uLow.y;
@@ -46,17 +49,24 @@ float coneOf(float c, float lim, float d, float range) {
   float q = 1.0 - r * r * r * r;
   return e <= 0.0 || q <= 0.0 ? 0.0 : smoothstep(0.0, 0.35, e) * (0.75 + 0.25 * e * e) * q * q;
 }
+/** Part de lumière d'une torche qui arrive là, dans le repère de l'image ; n : normale, pour s'écarter de la surface. */
+float torchShade(int i, vec3 at, vec3 n, float far) {
+  vec4 q = uTorchMat[i] * vec4(at + n * (0.012 + 0.005 * far), 1.0);
+  if (q.w <= 0.28) return 1.0;
+  vec3 s = q.xyz / q.w;
+  if (uSoft <= 0.0) return texture(uTorchMap, s);
+  vec2 k = vec2(uSoft / ${TORCHES}.0, uSoft);
+  return 0.25 * (texture(uTorchMap, s + vec3(k.x, k.y * 0.4, 0.0)) + texture(uTorchMap, s + vec3(-k.x * 0.4, k.y, 0.0)) + texture(uTorchMap, s - vec3(k.x, k.y * 0.4, 0.0)) + texture(uTorchMap, s - vec3(-k.x * 0.4, k.y, 0.0)));
+}
 `;
 
 /** `reach` : de combien on s'écarte de la surface avant de lire la lumière. */
 export const shadeOf = (reach: string): string => /* glsl */ `
-#ifndef TORCH_SHADOW
-#define TORCH_SHADOW(i, p, n) 1.0
-#endif
 /** Lumière des lampes à cet endroit, de 0 à 1 : une ampoule de modèle brille avec elle. */
 float lampNear = 1.0;
 vec3 shadeHere(vec3 albedo) {
-  vec3 n = normalize(vFacing);
+  vec3 n3 = normalize(vFacing);
+  vec3 n = n3;
   n = vec3(n.x, -n.z, n.y);
   vec3 p = vec3(vPlace.x, -vPlace.z, vPlace.y);
   vec4 e; vec4 d;
@@ -82,7 +92,7 @@ vec3 shadeHere(vec3 albedo) {
     float c = coneOf(dot(-l, uTorchTo[i].xyz), uTorchTo[i].w, far, uTorchAt[i].w);
     if (c <= 0.0) continue;
     float face = max(0.0, dot(n, l));
-    c *= TORCH_SHADOW(i, p, n);
+    if (face > 0.0) c *= torchShade(i, vPlace, n3, far);
     light += uTorchGlow[i].rgb * c * (0.12 + 0.88 * face);
     felt += c;
   }

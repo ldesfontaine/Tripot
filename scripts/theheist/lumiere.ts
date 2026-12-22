@@ -28,6 +28,12 @@ try {
     await page.waitForFunction(() => (window as any).__ready, null, { timeout: 90_000 });
     const ready = await page.evaluate(([i, s, c, n]) => (window as any).__lumiere.open(i, s, c, n), [id, arg("zone", "petite") === "petite", q, JSON.parse(arg("nuit", "{}"))] as const);
     console.log(`${id} ${q} : prêt en ${ready.toFixed(0)} ms`);
+    if (process.argv.includes("--options")) console.log(`${id} ${q}`, JSON.stringify(await page.evaluate(() => { const l = (window as any).__lumiere; return { ...l.options(), octets: l.light.internals.bytes, lampes: l.def.lamps.length }; }), (_, v) => (typeof v === "number" ? +v.toFixed(2) : v)));
+    if (process.argv.includes("--ecart"))
+      for (const objects of [false, true]) {
+        const g = await page.evaluate(([o]) => (window as any).__lumiere.gap(4, 11, o), [objects] as const);
+        console.log(`${id} ${q}, ${objects ? "avec les objets" : "murs seuls"} : ${g.n} points, dont ${g.lit} éclairés ; écart moyen ${g.mean.toFixed(4)}, 99 % sous ${g.p99.toFixed(3)} ; décisions différentes ${((100 * g.flips) / g.n).toFixed(2)} %`);
+      }
     for (const v of arg("vue", "0").split(",").map(Number))
       for (const e of arg("etat", ETATS).split(",")) {
         const shot = VIEWS[id as "casino"][v]!(e);

@@ -1,10 +1,15 @@
 import * as THREE from "three";
-import { CELL, TOP, bakeField, gridsOf, loadMap, sliceZ, type LightState, type MapDef, type MapId, type Torch } from "@tripot/shared/theheist";
+import { CELL, TOP, bakeField, fieldOf, gridsOf, loadMap, sliceZ, type LightState, type MapDef, type MapId, type Torch } from "@tripot/shared/theheist";
+import type { SkinSource } from "../../common/models/material.js";
 import { AMBIANCES } from "../ambiance.js";
+import { Air } from "./air.js";
 import { Dyn } from "./dyn.js";
+import { Eye } from "./eye.js";
 import { bakeOpen, openOf } from "./openness.js";
 import { blank, quads } from "./quads.js";
 import { TORCHES } from "./shader.js";
+import { Shadows, type Patch } from "./shadows.js";
+import { TorchMaps } from "./torches.js";
 
 /*
  * L'éclairage d'un lieu, à l'image. Les grilles d'octets du calcul partagé montent telles quelles sur la carte ; quand
@@ -18,6 +23,9 @@ const ACROSS = 4;
 /** Temps d'allumage et d'extinction d'une lampe (s) : un filament, pas un interrupteur logique. */
 const WARM = 0.07;
 const COOL = 0.13;
+/** Retard de la main qui tient une torche (s). */
+const HAND = 0.055;
+const SLOTS = 16;
 
 const VERT = /* glsl */ `
 in vec4 aTo; in vec4 aFrom; in vec4 aAt;
@@ -100,9 +108,23 @@ export class Light {
   private readonly glow = Array.from({ length: MAX_LAMPS }, () => new THREE.Vector4());
   private readonly stage = new THREE.Scene();
   private readonly ground = new THREE.Scene();
-  private readonly eye = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  private readonly flat = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  readonly maps = new TorchMaps();
+  /** Faisceaux, éclats et halos : à poser dans la scène. */
+  readonly air: Air;
+  readonly shadows: Shadows;
+  readonly eye: Eye;
+  /** Torches affichées, à nous : celles qu'on reçoit sont recyclées. */
+  private readonly shown: (Torch | null)[] = new Array<Torch | null>(TORCHES).fill(null);
+  private readonly own = Array.from({ length: TORCHES }, (): Torch => ({ slot: 0, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, range: 1, cos: 0.9, power: 1 }));
+  /** Par personnage : direction de sa main, image où on l'a vue, bout de sa lampe. */
+  private readonly hand = Array.from({ length: SLOTS }, () => ({ yaw: 0, pitch: 0, at: -9, lens: new THREE.Vector3(), held: -9 }));
+  private count = 0;
   private readonly dyn: Dyn;
+  /** Pour les mesures. */
+  readonly internals: { masks: THREE.Texture; patches: Patch[]; bytes: number };
   private stale = true;
+  private ready = false;
 
   constructor(readonly def: MapDef) {
     bakeSome(def.id, Infinity, def.small);
@@ -179,12 +201,33 @@ export class Light {
       uMoon: u(v3(night.moon?.color ?? 0, night.moon?.power ?? 0)), uMoonFrom: u(new THREE.Vector3(...(moon as [number, number, number]))),
       uGains: u(new THREE.Vector4(night.lamps, 1, night.sight, slices.z1 - 0.2)), uNight: u(new THREE.Vector4(0, 0, 0, 0)),
       uTorchAt: u(Array.from({ length: TORCHES }, () => new THREE.Vector4())), uTorchTo: u(Array.from({ length: TORCHES }, () => new THREE.Vector4())), uTorchGlow: u(Array.from({ length: TORCHES }, () => new THREE.Vector4())),
+      uTorchMap: u(this.maps.texture), uTorchMat: u(this.maps.mats), uSoft: u(0), uLens: u(Array.from({ length: TORCHES }, () => new THREE.Vector3())),
       uLevel: u(new Float32Array(MAX_LAMPS)), uTime: this.time, uRim: u(new THREE.Color(amb.rim)),
     };
+    this.air = new Air(this.uniforms, def.lamps.map((l, i) => ({ x: l.x, y: l.y, z: l.z, size: 0.5 + l.r * 0.14, glow: new THREE.Vector3(this.glow[i]!.x, this.glow[i]!.y, this.glow[i]!.z).multiplyScalar(0.16 * l.power) })), night.haze);
+    this.eye = new Eye(fieldOf(def));
+    const patches = grids.map((g, i) => ({ x0: g.x0, y0: g.y0, sx: place.get(i)![0], sy: place.get(i)![1], w: g.w, h: g.h }));
+    this.internals = { masks: this.masks, patches, bytes: bytes.length + flat.length + W * H * 16 + Dyn.bytes(layers) };
+    this.shadows = new Shadows(def, loadMap(def.id, def.small).space, fieldOf(def), patches, this.uniforms, this.masks);
+    this.air.group.add(this.shadows.group);
   }
 
-  /** Une image : lampes, torches et éclairs du moment, vus de ce personnage. `sec` : temps écoulé. */
-  frame(renderer: THREE.WebGLRenderer, s: LightState, me: Viewpoint, sec: number): void {
+  /** Les personnages : ils arrêtent les torches, et portent une ombre sous les lampes. */
+  bodies(figures: SkinSource & { group: THREE.Group }): void {
+    this.maps.bodies(figures);
+    this.shadows.bodies(figures);
+  }
+
+  /** Cran : finesse des ombres et des faisceaux. Ce qu'on peut voir ne change pas. */
+  detail(level: "haute" | "moyenne" | "basse"): void {
+    const side = level === "haute" ? 1024 : level === "moyenne" ? 768 : 512;
+    this.maps.size(side);
+    this.uniforms.uSoft.value = level === "basse" ? 0 : 1.1 / side;
+    this.air.detail(level === "haute" ? 14 : level === "moyenne" ? 9 : 5);
+  }
+
+  /** Une image : lampes, torches et éclairs du moment, vus de ce personnage. `sec` : temps écoulé. À appeler avant le rendu. */
+  frame(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, s: LightState, me: Viewpoint, sec: number): void {
     const { level, glow, uniforms: v } = this;
     for (let i = 0; i < level.length; i++) {
       const to = s.lamps[i] ? 1 : 0;
@@ -198,28 +241,72 @@ export class Light {
     if (this.dyn.frame(s.flashes)) this.stale = true;
     v.uGains.value.x = AMBIANCES[this.def.id].night.lamps * this.gain;
     v.uNight.value.set(me.x, me.y, me.z + 1, me.night);
-    this.torches(s.torches, me);
+    this.torches(s.torches, me, sec);
+    if (!this.ready) (this.ready = true), renderer.initRenderTarget(this.maps.map);
     if (this.stale) this.sum(renderer);
+    for (let i = 0; i < TORCHES; i++) if (this.shown[i]) this.maps.draw(renderer, scene, i);
+    this.shadows.frame(renderer, camera, level);
+    this.eye.frame(s, me, camera, this.shown, this.air.glare, sec);
+    v.uGains.value.y = this.eye.dusk;
+    renderer.toneMappingExposure = this.eye.exposure;
   }
   /** Allume tout d'un coup, sans fondu : à l'ouverture d'un lieu. */
   settle(s: LightState): void {
     s.lamps.forEach((on, i) => (this.glow[i]!.w = this.uniforms.uLevel.value[i] = this.level[i] = on ? 1 : 0));
     this.stale = true;
+    this.eye.reset();
+  }
+  /** Refait la somme des lampes à la prochaine image, même si rien n'a changé (carte graphique perdue, prise de vue). */
+  refresh(): void {
+    this.stale = true;
+  }
+  /** Ce point peut-il jeter une ombre devant une torche ? Un objet hors champ y compte encore. */
+  touches(x: number, y: number, z: number): boolean {
+    for (const t of this.shown) {
+      if (!t) continue;
+      const d = Math.hypot(x - t.x, y - t.y, z - t.z);
+      if (d < 1.2) return true;
+      if (d > t.range) continue;
+      const cp = Math.cos(t.pitch);
+      const c = ((x - t.x) * Math.cos(t.yaw) * cp + (y - t.y) * Math.sin(t.yaw) * cp + (z - t.z) * Math.sin(t.pitch)) / d;
+      if (c > t.cos - 1.2 / d) return true;
+    }
+    return false;
+  }
+
+  /** Bout de la lampe d'un personnage, dans le repère de l'image : le faisceau en part. À donner avant chaque image. */
+  lens(slot: number, at: THREE.Vector3): void {
+    const h = this.hand[slot];
+    if (h) h.lens.copy(at), (h.held = this.count + 1);
   }
 
   /** Les trois torches qui comptent le plus, les plus proches d'abord. */
-  private torches(all: readonly Torch[], me: Viewpoint): void {
-    const { uTorchAt, uTorchTo, uTorchGlow } = this.uniforms;
+  private torches(all: readonly Torch[], me: Viewpoint, sec: number): void {
+    const { uTorchAt, uTorchTo, uTorchGlow, uLens } = this.uniforms;
+    this.count++;
     const { torch } = AMBIANCES[this.def.id].night;
     for (let i = 0; i < TORCHES; i++) {
-      const t = pick(all, me, i);
+      const from = pick(all, me, i);
+      const t = (this.shown[i] = from ? Object.assign(this.own[i]!, from) : null);
       if (!t) {
         uTorchAt.value[i]!.w = 0;
         continue;
       }
+      // La main suit le regard avec un temps de retard ; une torche qui s'allume part droit.
+      const h = this.hand[t.slot % SLOTS]!;
+      const k = h.at === this.count - 1 ? 1 - Math.exp(-sec / HAND) : 1;
+      h.yaw += Math.atan2(Math.sin(t.yaw - h.yaw), Math.cos(t.yaw - h.yaw)) * k;
+      h.pitch += (t.pitch - h.pitch) * k;
+      h.at = this.count;
+      t.yaw = h.yaw;
+      t.pitch = h.pitch;
+      if (h.held === this.count) uLens.value[i]!.copy(h.lens);
+      else uLens.value[i]!.set(t.x, t.z, -t.y);
       const cp = Math.cos(t.pitch);
       uTorchAt.value[i]!.set(t.x, t.y, t.z, t.range);
-      uTorchTo.value[i]!.set(Math.cos(t.yaw) * cp, Math.sin(t.yaw) * cp, Math.sin(t.pitch), t.cos);
+      const to = uTorchTo.value[i]!;
+      to.set(Math.cos(t.yaw) * cp, Math.sin(t.yaw) * cp, Math.sin(t.pitch), t.cos);
+      this.maps.aim(i, t.x, t.z, -t.y, to.x, to.z, -to.y, t.cos, t.range);
       even(uTorchGlow.value[i]!, torch.color, 0.2).multiplyScalar(t.power * torch.power);
     }
   }
@@ -230,8 +317,8 @@ export class Light {
     const auto = renderer.autoClear;
     renderer.autoClear = false;
     renderer.setRenderTarget(this.target);
-    renderer.render(this.ground, this.eye);
-    renderer.render(this.stage, this.eye);
+    renderer.render(this.ground, this.flat);
+    renderer.render(this.stage, this.flat);
     renderer.setRenderTarget(was);
     renderer.autoClear = auto;
   }
@@ -241,6 +328,9 @@ export class Light {
     this.masks.dispose();
     this.base.dispose();
     this.dyn.dispose();
+    this.maps.dispose();
+    this.shadows.dispose();
+    this.air.dispose();
     for (const s of [this.ground, this.stage]) for (const m of s.children as THREE.Mesh<THREE.BufferGeometry, THREE.Material>[]) m.geometry.dispose(), m.material.dispose();
   }
 }

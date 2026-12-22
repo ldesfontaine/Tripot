@@ -114,6 +114,8 @@ export async function studio(): Promise<Studio> {
       const run = async (ms: number, by = 40): Promise<void> => {
         for (let t = 0; t < ms; t += by) {
           await blind(page, t + by < ms);
+          // Les images sautées n'ont rien dessiné : la dernière refait aussi la somme des lampes.
+          if (t + by >= ms) await page.evaluate(() => (window as any).__heist?.stage()?.place?.light.refresh());
           await step(page, by);
         }
       };

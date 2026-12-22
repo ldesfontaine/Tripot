@@ -38,6 +38,10 @@ export class Dyn {
     this.mesh.visible = false;
   }
 
+  static bytes(layers: number): number {
+    return SIDE * SIDE * layers * FLASHES;
+  }
+
   /** Vrai s'il faut refaire la somme. */
   frame(all: readonly Flash[]): boolean {
     let changed = false;

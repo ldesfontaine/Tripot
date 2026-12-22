@@ -144,6 +144,7 @@ export class Stage {
     const amb = AMBIANCES[def.id];
     const light = new Light(def);
     this.lit = false;
+    light.detail(LEVELS[this.quality]!.name);
     this.objects = new Objects(light);
     this.place = buildPlace(def, space, light, this.objects.material);
     this.gear = new Gear(def, space, this.objects.material);
@@ -269,6 +270,7 @@ export class Stage {
       this.post?.dispose();
       this.post = null;
     }
+    this.place?.light.detail(l.name);
     this.fx.sparse = level === LOWEST;
     this.people?.setLow(level === LOWEST);
     this.details?.setLow(level === LOWEST);
@@ -353,7 +355,7 @@ export class Stage {
     const me = s.actors[watch] ?? s.actors[0]!;
     this.weather(s, sec, serverTick);
     this.moveCamera(s, me, look, sec);
-    const near = (x: number, y: number, z: number): boolean => this.frustum.intersectsSphere((this.sphere.center.set(x, z + 0.8, -y), (this.sphere.radius = 1.8), this.sphere));
+    const near = (x: number, y: number, z: number): boolean => this.frustum.intersectsSphere((this.sphere.center.set(x, z + 0.8, -y), (this.sphere.radius = 1.8), this.sphere)) || place.light.touches(x, y, z + 0.8);
 
     objects.begin();
     const { spots } = this;
@@ -398,11 +400,15 @@ export class Stage {
     } else this.mark.visible = false;
     this.furnish(s, CALM.matches ? 0 : sec);
     this.fx.frame(sec, s.glows, this.time);
-    if (!this.lit) (this.lit = true), place.light.settle(s.light);
-    place.light.frame(this.renderer, s.light, { x: me.x, y: me.y, z: me.z, night: CLASSES[me.cls]?.night ?? 0 }, sec);
 
     if (now - this.activeAt < CALM_AFTER) this.watch(dt, now);
     if (this.pending) this.switchLevel(now, s.actors.some((a) => a.seen && a.k < 0 && a.team !== me.team && Math.hypot(a.x - me.x, a.y - me.y) < 9));
+    for (const t of s.light.torches) {
+      const a = s.actors[t.slot];
+      if (a && this.people?.tip(a, "bout_lampe", v)) place.light.lens(t.slot, v);
+    }
+    if (!this.lit) (this.lit = true), place.light.settle(s.light);
+    place.light.frame(this.renderer, this.scene, this.camera, s.light, { x: me.x, y: me.y, z: me.z, night: CLASSES[me.cls]?.night ?? 0 }, sec);
     this.render();
     // Les lieux des manches suivantes, un peu à chaque image : changer de map ne fige rien.
     if (!FAST && s.phase < Phase.Over) MAP_IDS.every((id) => bakeSome(id, 1.5, s.map.small));

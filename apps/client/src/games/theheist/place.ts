@@ -11,6 +11,7 @@ import { model } from "./objects.js";
  * L'éclairage vient de light/ : le lieu ne fait que le lire.
  */
 
+import { TorchMaps } from "./light/torches.js";
 export { Light, bakeSome } from "./light/lighting.js";
 
 
@@ -28,7 +29,7 @@ vec2 pattern(float id, vec3 p, vec3 n) {
   if (id < 1.5) { vec2 q = uv * vec2(2.6, 4.2); q.x += 0.5 * mod(floor(q.y), 2.0); return vec2(hash2(floor(q)) * 0.7, (1.0 - grid(q, 0.05)) * 0.34 * far); }
   if (id < 2.5) { vec2 q = uv * vec2(3.0, 6.0); q.x += 0.5 * mod(floor(q.y), 2.0); return vec2(hash2(floor(q)) * 0.25, (1.0 - grid(q, 0.04)) * 0.3 * far); }
   if (id < 3.5) { vec2 q = uv * 0.9; vec2 c = abs(fract(q) - 0.5); float d = abs(c.x + c.y - 0.36); float e = abs(c.x + c.y - 0.12); return vec2((1.0 - smoothstep(0.012, 0.03, d)) * 0.48 + (1.0 - smoothstep(0.01, 0.03, e)) * 0.3, 0.05 * hash2(floor(uv * 24.0))) * far; }
-  if (id < 4.5) { vec2 q = uv * 0.8; float v = sin((uv.x + uv.y) * 2.2 + 2.4 * sin(uv.x * 1.3) + 1.6 * sin(uv.y * 2.1)); return vec2(smoothstep(0.86, 1.0, v) * 0.7, (1.0 - grid(q, 0.012)) * 0.25 * far); }
+  if (id < 4.5) { vec2 q = uv * 0.8; float v = sin((uv.x + uv.y) * 2.2 + 2.4 * sin(uv.x * 1.3) + 1.6 * sin(uv.y * 2.1)); return vec2(smoothstep(0.9, 1.0, v) * 0.16, (1.0 - grid(q, 0.012)) * 0.25 * far); }
   if (id < 5.5) { return vec2(step(0.8, hash2(floor(uv * 16.0))) * 0.55 * far, (1.0 - grid(uv * 0.5, 0.01)) * 0.28 * far); }
   if (id < 6.5) { vec2 q = uv.yx * vec2(5.0, 0.7); q.y += hash2(vec2(floor(q.x), 3.0)); return vec2(hash2(floor(q)) * 0.8, (1.0 - grid(q, 0.03)) * 0.3 * far); }
   if (id < 7.5) { return vec2(hash2(floor(uv * 7.0)) * 0.12, 0.0); }
@@ -380,14 +381,14 @@ export function buildPlace(def: MapDef, space: Space, light: Light, furniture: T
   details(def, space, (x, y) => into(x, y, false));
   for (const [key, b] of bags) {
     const m = new THREE.Mesh(b.build(), still);
-    m.receiveShadow = true;
+    TorchMaps.solid(m);
     (key[0] === "t" ? roofs : group).add(m);
   }
   const spares = new Map<string, THREE.Mesh>();
   for (const [look, b] of waiting) {
     if (!b.pos.length) continue;
     const m = new THREE.Mesh(b.build(), still);
-    m.receiveShadow = true;
+    TorchMaps.solid(m);
     spares.set(look, m);
     group.add(m);
   }
@@ -407,7 +408,7 @@ export function buildPlace(def: MapDef, space: Space, light: Light, furniture: T
   if (panes.pos.length) group.add(new THREE.Mesh(panes.build(), glass));
 
   let gone = false;
-  void furnish(def, furniture, (o) => (gone ? (o as THREE.InstancedMesh).geometry.dispose() : void group.add(o)), (look) => {
+  void furnish(def, furniture, (o) => (gone ? (o as THREE.InstancedMesh).geometry.dispose() : (TorchMaps.solid(o), void group.add(o))), (look) => {
     const m = spares.get(look);
     if (m) group.remove(m), m.geometry.dispose();
   });
@@ -419,24 +420,27 @@ export function buildPlace(def: MapDef, space: Space, light: Light, furniture: T
     for (const s of train()) s.look === "vitre" ? windows.box(s.x - s.hw, s.y - s.hd, s.x + s.hw, s.y + s.hd, s.z0, s.z1, { color: 0xffffff, pat: 0 }) : dress(body, s, amb);
     const simple = new THREE.Mesh(body.build(), still);
     const panes = new THREE.Mesh(windows.build(), glass);
-    simple.receiveShadow = true;
+    TorchMaps.solid(simple);
     rame.add(simple, panes);
     const cars = rame;
     void model("wagon").then((parts) => {
       const geo = parts?.values().next().value;
       if (!geo || gone) return geo?.dispose();
       cars.remove(simple);
-      cars.add(stand(geo, furniture, WAGONS));
+      const own = stand(geo, furniture, WAGONS);
+      TorchMaps.solid(own);
+      cars.add(own);
     });
     rame.visible = false;
     group.add(rame);
   }
-  group.add(...signs(def));
+  group.add(light.air.group, ...signs(def));
   if (amb.sky) group.add(sky(amb.sky, def, amb.sun.from));
   return {
     group, roofs, train: rame, light, still, glass,
     dispose() {
       gone = true;
+      group.remove(light.air.group);
       group.traverse((o) => {
         if (!(o instanceof THREE.Mesh)) return;
         o.geometry.dispose();
