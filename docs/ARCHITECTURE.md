@@ -322,9 +322,15 @@ Budgets par image, mesurés sur la build de production :
 | Jour de paie, moyenne | 1,0 ms (5) | 199 (260) | 113 289 (300 000) | 72 | 33 |
 | Jour de paie, basse | 0,9 ms (5) | 193 (220) | 113 044 (150 000) | 73 | 28 |
 | TheStick | 1,5 ms (4) | 14 (40) | 5 594 (20 000) | 25 | 36 |
-| Shell Heist, haute | 1,4 ms (6) | 134 (260) | 278 237 (600 000) | 117 | 12 |
-| Shell Heist, moyenne | 1,3 ms (6) | 142 (260) | 276 579 (600 000) | 108 | 12 |
-| Shell Heist, basse | 1,1 ms (6) | 78 (200) | 187 832 (350 000) | 88 | 6 |
+| TheHeist, rue, haute | 2,8 ms (6) | 88 (260) | 213 175 (600 000) | 63 | 11 |
+| TheHeist, rue, moyenne | 1,6 ms (6) | 69 (260) | 165 501 (600 000) | 64 | 11 |
+| TheHeist, rue, basse | 2,6 ms (6) | 62 (200) | 146 336 (260 000) | 66 | 5 |
+| TheHeist, casino, haute | 1,6 ms (6) | 84 (260) | 180 355 (600 000) | 72 | 11 |
+| TheHeist, casino, moyenne | 1,5 ms (6) | 81 (260) | 180 341 (600 000) | 72 | 11 |
+| TheHeist, casino, basse | 1,6 ms (6) | 60 (200) | 141 090 (260 000) | 74 | 5 |
+| TheHeist, métro, haute | 1,7 ms (6) | 80 (260) | 151 853 (600 000) | 59 | 11 |
+| TheHeist, métro, moyenne | 1,6 ms (6) | 72 (260) | 117 687 (600 000) | 60 | 11 |
+| TheHeist, métro, basse | 1,5 ms (6) | 52 (200) | 69 626 (260 000) | 65 | 5 |
 
 En 0.7.1, MonoFlop dessinait 667 000 à 670 000 triangles en 293 à 297 appels à tous les crans.
 

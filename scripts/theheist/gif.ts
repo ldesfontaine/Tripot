@@ -45,7 +45,7 @@ const FILMS: Record<string, Film> = {
       T.prop(102, "chevalet", 22.4, 11.3, -1.4);
       T.put(me, 12.6, 8.7, 0.1);
       T.put(g, 32.5, 7.2, 3.14);
-      const way = [[27.2, 7], [20.9, 8.7]];
+      const way = [[27.2, 7], [20.1, 7.9]];
       let leg = 0;
       g.bot = { heard() {}, listen() {}, think: () => {
         const t = T.t();
