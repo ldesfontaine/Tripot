@@ -172,10 +172,10 @@ describe("à 0, 150, 300 et 400 ms, gigue 20 ms et 2 % de perte", () => {
         expect(r.jolts).toBeLessThan(0.06);
         expect(r.down).toBeLessThan(12_000);
       }
-      // Le passé jugé est borné (24 ticks) : jusqu'à 300 ms, un tir droit à l'écran touche presque toujours, et
-      // l'on ne tombe presque jamais une fois à l'abri. Au-delà, c'est la victime que la borne protège.
+      // Jusqu'à 300 ms, un tir droit à l'écran touche presque toujours. Et à toute distance, on ne tombe jamais
+      // une fois à l'abri depuis plus d'un quart de seconde, trajet mis à part.
       if (rtt <= 300) expect(g.hits / Math.max(1, g.aimed)).toBeGreaterThan(g.aimed > 4 ? 0.6 : 0);
-      expect(v.unfair).toBeLessThanOrEqual(Math.max(1, v.taken * 0.2));
+      expect(v.unfair).toBeLessThanOrEqual(rtt > 300 ? 2 : 0);
     }, 30_000);
 });
 /** La grande rue, sans objets dans les jambes. */

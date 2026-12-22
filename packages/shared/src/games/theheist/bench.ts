@@ -28,15 +28,15 @@ export interface Report {
   /** Tirs partis droit sur un voleur à mon écran, et combien ont touché. */
   aimed: number;
   hits: number;
-  /** Coups reçus ; injustes : à l'écran de la victime, elle était à l'abri depuis plus de 650 ms. */
+  /** Coups reçus ; injustes : à l'écran de la victime, elle était à l'abri depuis plus longtemps que le trajet ne l'explique. */
   taken: number;
   unfair: number;
   down: number;
   up: number;
 }
 
-/** Aller du tir, retour de la nouvelle et retard d'affichage : au-delà, le coup viendrait de nulle part. */
-const SHELTER = 650;
+/** Un quart de seconde à découvert sur le serveur, plus mon propre aller-retour : au-delà, le coup viendrait de nulle part. */
+const SHELTER = 320;
 export type Player = (s: Scene, net: HeistClient, t: number) => Input;
 const norm = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
 
@@ -125,7 +125,7 @@ export function runBench(links: Link[], o: { seconds: number; seed?: number; set
         if (e.e === "shot" && e.h === p.i && p.shots > 0) p.shots--, (p.hits += e.n ? 1 : 0);
         if (e.e === "hit" && e.h === p.i) {
           p.taken++;
-          if (now - p.open > SHELTER) p.unfair++;
+          if (now - p.open > SHELTER + p.link.rtt) p.unfair++;
         }
       }
     }

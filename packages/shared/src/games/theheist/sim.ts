@@ -527,7 +527,7 @@ function attack(w: World, a: Actor): void {
     const p = past(w, o.slot, a.view);
     if (p.st === St.Down || o.body.st === St.Down || o.safe > 0) continue;
     const d = p.k >= 0 ? rayThing({ k: p.k, x: p.x, y: p.y, z: p.z, dir: p.dir }, b.x, b.y, ez, u.x, u.y, u.z, 0.04) : rayMan(p, b.x, b.y, ez, u, 0.34 + g.fat);
-    if (d < near) (near = d), (prey = o.slot), (lamp = -1);
+    if (d < near && !sheltered(w, a, o)) (near = d), (prey = o.slot), (lamp = -1);
   }
   const at = { x: b.x + u.x * near, y: b.y + u.y * near, z: ez + u.z * near };
   emit(w, "shot", a.slot, prey >= 0 ? 1 : 0, at);
@@ -538,6 +538,18 @@ function attack(w: World, a: Actor): void {
     relight(w);
     emit(w, "smash", a.slot, lamp, w.def.lamps[lamp]!);
   }
+}
+
+/** À l'abri depuis plus d'un quart de seconde : quoi qu'ait vu le tireur, le coup ne porte plus. */
+const COVER = 14;
+function sheltered(w: World, a: Actor, o: Actor): boolean {
+  const b = a.body;
+  const ez = eyeOf(b);
+  for (const t of [0, COVER / 2, COVER]) {
+    const p = past(w, o.slot, w.tick - t);
+    if (w.space.sees(b.x, b.y, ez, p.x, p.y, p.z + p.h * 0.85) || w.space.sees(b.x, b.y, ez, p.x, p.y, p.z + p.h * 0.3)) return false;
+  }
+  return true;
 }
 
 function strike(w: World, a: Actor): void {

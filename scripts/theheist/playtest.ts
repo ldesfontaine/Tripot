@@ -4,7 +4,7 @@
  * coule que pendant les gestes ; entre deux, la partie est en pause et l'agent regarde la capture. Il ne voit
  * que l'écran : ni l'état du serveur, ni le code, ni les réponses.
  *
- *   tsx scripts/theheist/playtest.ts serve <nom> [--mode=Chasse] [--lieu=Rue] [--manches=2] [--duree=120] [--robots=Normaux]
+ *   tsx scripts/theheist/playtest.ts serve <nom> [--lieu=Casino] [--manches=2] [--duree=180] [--robots=Peu]
  *   tsx scripts/theheist/playtest.ts do <nom> "Z 800 ; souris 40 -5 ; Z+D 400 90 ; E 300 ; clic ; attends 500"
  *   tsx scripts/theheist/playtest.ts stop <nom>
  *
@@ -29,7 +29,7 @@ const [mode, name = "joueur", ...rest] = process.argv.slice(2);
 const dir = path(tmpdir(), "tripot-heist-playtest", name);
 const file = path(dir, "session.json");
 const opt = (k: string, d: string) => rest.find((a) => a.startsWith(`--${k}=`))?.split("=")[1] ?? d;
-const CODES: Record<string, string> = { z: "KeyW", q: "KeyA", s: "KeyS", d: "KeyD", e: "KeyE", c: "KeyC", f: "KeyF", espace: "Space", maj: "ShiftLeft", "échap": "Escape", echap: "Escape", haut: "ArrowUp", bas: "ArrowDown", gauche: "ArrowLeft", droite: "ArrowRight" };
+const CODES: Record<string, string> = { z: "KeyW", q: "KeyA", s: "KeyS", d: "KeyD", e: "KeyE", c: "KeyC", f: "KeyF", "1": "Digit1", "2": "Digit2", espace: "Space", maj: "ShiftLeft", "échap": "Escape", echap: "Escape", haut: "ArrowUp", bas: "ArrowDown", gauche: "ArrowLeft", droite: "ArrowRight" };
 
 interface Seat {
   name: string;
@@ -52,14 +52,14 @@ async function serve(): Promise<void> {
       join(who.slice(0, 16), link, { query: "debug", via, viewport: { width: 1100, height: 700 }, before: async (p: Page) => { await installBlinds(p); await p.addInitScript(() => { localStorage.setItem("tripot.qualite", "moyenne"); Object.defineProperty(navigator, "language", { get: () => "fr-FR" }); Object.defineProperty(navigator, "keyboard", { get: () => undefined }); }); } });
     const host = await enter(name, hostLink);
     const link = await createRoom(host, "theheist");
-    for (const [label, want, min, step] of [["Manches", Number(opt("manches", "2")), 1, 1], ["Durée d'une manche", Number(opt("duree", "120")), 60, 30]] as const) {
+    for (const [label, want, min, step] of [["Manches", Number(opt("manches", "2")), 1, 1], ["Durée d'une manche", Number(opt("duree", "180")), 60, 30]] as const) {
       await setToLimit(host, label);
       for (let k = 0; k < (want - min) / step; k++) {
         await click(host.locator(".field", { hasText: label }) as never, "button[aria-label=plus]");
         await host.waitForTimeout(40);
       }
     }
-    for (const v of [opt("mode", "Chasse"), opt("lieu", "Rue"), opt("robots", "Normaux")]) await click(host, `.seg:text-is("${v}")`);
+    for (const v of [opt("lieu", "Casino"), opt("robots", "Peu")]) await click(host, `.seg:text-is("${v}")`);
     const seats: Seat[] = [{ name, page: host, shots: 0, waiting: null }];
     let relay: { close: () => void } | null = null;
     if (mate) {
@@ -92,7 +92,7 @@ async function serve(): Promise<void> {
       const png = path(folder(s.name), `${String(++s.shots).padStart(3, "0")}.png`);
       await s.page.screenshot({ path: png });
       await blind(s.page, true);
-      const text = await s.page.evaluate(() => [...document.querySelectorAll(".heist-role, .heist-top, .heist-crew, .heist-big:not([hidden]), .heist-tip:not([hidden]), .heist-prompt:not([hidden]), .heist-acts:not([hidden]), .heist-mark:not([hidden]) span, .heist-board:not([hidden]) .heist-card, .toast")].filter((e) => (e as HTMLElement).offsetParent !== null || e.className === "toast").map((e) => (e as HTMLElement).innerText.replace(/\s*\n+\s*/g, " | ")).filter(Boolean).join("\n"));
+      const text = await s.page.evaluate(() => [...document.querySelectorAll(".heist-role, .heist-top, .heist-body:not([hidden]), .heist-crew, .heist-big:not([hidden]), .heist-tip:not([hidden]), .heist-prompt:not([hidden]), .heist-acts:not([hidden]), .heist-mark:not([hidden]) span, .heist-board:not([hidden]) .heist-card, .toast")].filter((e) => (e as HTMLElement).offsetParent !== null || e.className === "toast").map((e) => (e as HTMLElement).innerText.replace(/\s*\n+\s*/g, " | ")).filter(Boolean).join("\n"));
       return `${text}\ncapture : ${png}`;
     };
     /** Tourne le regard en douceur, comme une main sur la souris. */
