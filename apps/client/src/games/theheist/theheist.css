@@ -99,5 +99,5 @@
 .heist-speed { display: flex; align-items: center; gap: var(--s3); font-size: var(--t-s); }
 .heist-speed input { flex: 1; max-width: 260px; accent-color: var(--orange); }
 
-@media (max-height: 700px) { .heist-tip { font-size: 1.15rem; bottom: 88px; } .heist-big h2 { font-size: 1.8rem; } }
+@media (max-height: 700px) { .heist-tip { font-size: 1.15rem; bottom: 120px; } .heist-big h2 { font-size: 1.8rem; } }
 @media (prefers-reduced-motion: reduce) { .heist-top strong.late, .heist-tip, .heist-mark.noise i { animation: none; } }
