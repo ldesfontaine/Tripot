@@ -60,9 +60,9 @@ const freePort = () =>
  * (minuteur, promesse sans suite) compte comme un échec de `run` ; `failed` reçoit la cause.
  * @param {string} tag
  * @param {(b: Bench) => Promise<void>} run
- * @param {{ root?: string, env?: Record<string, string>, launch?: object, failed?: (e: unknown) => void, seed?: (dataDir: string) => unknown, needLink?: boolean }} [options]
+ * @param {{ root?: string, env?: Record<string, string>, nodeArgs?: string[], launch?: object, failed?: (e: unknown) => void, seed?: (dataDir: string) => unknown, needLink?: boolean }} [options]
  */
-export async function withTripot(tag, run, { root = ".", env = {}, launch = {}, failed, seed, needLink = !seed } = {}) {
+export async function withTripot(tag, run, { root = ".", env = {}, nodeArgs = [], launch = {}, failed, seed, needLink = !seed } = {}) {
   const log = (...a) => console.log(`[${tag}]`, ...a);
   mkdirSync(OUT, { recursive: true });
   const dataDir = mkdtempSync(join(tmpdir(), "tripot-e2e-"));
@@ -71,7 +71,7 @@ export async function withTripot(tag, run, { root = ".", env = {}, launch = {}, 
   const base = `http://127.0.0.1:${port}`;
   let server;
   const boot = () => {
-    server = spawn(process.execPath, ["apps/server/dist/index.js"], {
+    server = spawn(process.execPath, [...nodeArgs, "apps/server/dist/index.js"], {
       cwd: resolve(root),
       env: { ...process.env, TRIPOT_PORT: String(port), TRIPOT_DATA_DIR: dataDir, TRIPOT_PUBLIC_URL: base, ...env },
       stdio: ["ignore", "pipe", "inherit"],

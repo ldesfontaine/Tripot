@@ -4,6 +4,7 @@
 # une session supprime tous les processus de son groupe systemd.)
 #   scripts/soak/detached.sh v0.6.1 [heures]
 # Résultat, réécrit après chaque partie : ~/tripot-endurance/<version>/e2e-out/soak-reel.md
+# Mémoire du serveur, une ligne par minute : soak-reel-serveur.jsonl, à côté.
 set -euo pipefail
 
 TAG="${1:?usage : scripts/soak/detached.sh <version> [heures]}"

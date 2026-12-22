@@ -309,7 +309,8 @@ les images par seconde se vérifient sur un vrai PC avec **F2**.
   chiffré dans Chromium.
 - `pnpm soak` : l'équivalent de trois heures sans recharger la page ; échoue si la mémoire monte.
   En durée réelle et détaché de la session : `scripts/soak/detached.sh`. La première ligne du relevé dit
-  « En cours », « Terminé » ou « Planté », avec la cause.
+  « En cours », « Terminé » ou « Planté », avec la cause. La mémoire du serveur y est suivie à part, sans
+  forcer de nettoyage : total et tas après nettoyage, et s'ils plafonnent.
 - `pnpm e2e:interface` : les plateaux à trois tailles d'écran, de 2 à 6 joueurs aux noms longs ; rien ne
   déborde ni ne se chevauche, le détail s'ouvre au survol et au clavier.
 - `pnpm e2e:qualite` : images ralenties exprès, la qualité descend ; fluide, elle remonte ; immobile, le

@@ -229,11 +229,19 @@ const PARTS: Record<string, () => Promise<void>> = {
       await a.waitForTimeout(900);
       await a.screenshot({ path: `${OUT}/salle.png` });
       await click(a, ".chat-toggle");
+      // Sans carte graphique, une image du plateau prend des secondes et bloque la page : passé les portraits
+      // des joueurs, on installe tout sans dessiner, puis on dessine quelques images, et on garde la dernière le temps de la photo.
+      await a.evaluate(() => localStorage.setItem("tripot.qualite", "haute"));
       await start(a);
+      // Attente par minuterie : celle de Playwright compte les images, qui manquent justement ici.
+      const there = (sel: string) => a.waitForFunction((q) => !!document.querySelector(q), sel, { polling: 200, timeout: 60_000 });
+      await there(".seat:nth-child(3) .face canvas");
+      await blind(a, true);
       await click(a, ".bar-btn:has-text('Administration')");
-      await a.waitForSelector(".admin-rooms li");
-      await a.waitForTimeout(3500);
-      // Le plateau vit derrière : on garde sa dernière image le temps de la photo.
+      await there(".admin-rooms li");
+      await a.waitForTimeout(5000);
+      await blind(a, false);
+      for (let k = 0; k < 4; k++) await a.evaluate(() => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 50))));
       await blind(a, true);
       await a.waitForTimeout(500);
       await a.screenshot({ path: `${OUT}/admin.png` });

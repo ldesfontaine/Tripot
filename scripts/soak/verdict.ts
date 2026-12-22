@@ -66,6 +66,51 @@ export function verdict(samples: Sample[]): { ok: boolean; text: string } {
   return { ok, text: `${head}\n\n| Mesure | Au début | À mi-parcours | À la fin | Verdict |\n|---|---:|---:|---:|---|\n${rows.join("\n")}\n` };
 }
 
+/** Une ligne de la sonde du serveur (probe.cjs). `afterGc` : tas après le dernier nettoyage complet. */
+export interface ServerSample {
+  min: number;
+  rss: number;
+  heap: number;
+  heapTotal: number;
+  external: number;
+  afterGc: number | null;
+  majors: number;
+}
+
+/** Hausse par heure en dessous de laquelle on parle de plafond (Mo). */
+const FLAT = { rss: 1, afterGc: 0.5 };
+/** En dessous, la mise en route pèse trop : on ne conclut pas. */
+const SERVER_HOURS = 2;
+
+/**
+ * Le serveur plafonne-t-il ? On compare le dernier quart au précédent, et on ramène l'écart à une heure : une
+ * fuite, même lente, continue ; une mise en route s'arrête.
+ */
+export function serverVerdict(list: ServerSample[]): string {
+  if (!list.length) return "";
+  const n = (v: number | null, d = 1) => (v === null ? "" : v.toLocaleString("fr-FR", { minimumFractionDigits: d, maximumFractionDigits: d }));
+  const last = list.at(-1)!.min;
+  const between = (a: number, b: number) => list.filter((s) => s.min > a && s.min <= b);
+  const mid = (l: ServerSample[], k: "rss" | "afterGc" | "external") => {
+    const v = l.map((s) => s[k]).filter((x): x is number => x !== null);
+    return v.length ? median(v) : null;
+  };
+  const step = last > 180 ? 30 : last > 40 ? 10 : 1;
+  const rows: string[] = [];
+  for (let t = 0; t < last; t += step) {
+    const l = between(t, t + step);
+    if (l.length) rows.push(`| ${t} à ${Math.min(t + step, Math.ceil(last))} min | ${n(mid(l, "rss"))} | ${n(Math.max(...l.map((s) => s.rss)))} | ${n(mid(l, "afterGc"))} | ${n(mid(l, "external"))} | ${l.at(-1)!.majors - (list.filter((s) => s.min <= t).at(-1)?.majors ?? 0)} |`);
+  }
+  const drift = (k: "rss" | "afterGc"): string => {
+    const [a, b] = [mid(between(last * 0.5, last * 0.75), k), mid(between(last * 0.75, last), k)];
+    if (last < SERVER_HOURS * 60) return "trop tôt pour conclure";
+    if (a === null || b === null) return "pas assez de nettoyages pour conclure";
+    const perHour = (b - a) / ((last * 0.25) / 60);
+    return `${perHour <= FLAT[k] ? "plafonne" : "MONTE ENCORE"} (${perHour > 0 ? "+" : ""}${n(perHour, 2)} Mo par heure entre le troisième quart et le dernier)`;
+  };
+  return `## Mémoire du serveur\n\n- Mémoire totale : ${drift("rss")}.\n- Tas après nettoyage : ${drift("afterGc")}.\n\n| Moment | Totale, médiane (Mo) | Totale, pointe | Tas après nettoyage | Hors tas | Nettoyages complets |\n|---|---:|---:|---:|---:|---:|\n${rows.join("\n")}\n`;
+}
+
 export interface Run {
   began: Date;
   hours: number;
@@ -77,7 +122,7 @@ export interface Run {
 const utc = (d: Date): string => `${d.toISOString().slice(0, 16).replace("T", " ")} UTC`;
 
 /** Le relevé complet : la première ligne dit si l'endurance tourne, s'est terminée ou a planté. */
-export function report(samples: Sample[], run: Run): { ok: boolean; text: string } {
+export function report(samples: Sample[], run: Run, server: ServerSample[] = []): { ok: boolean; text: string } {
   const v = verdict(samples);
   const since = `lancé le ${utc(run.began)}`;
   let head: string;
@@ -90,5 +135,5 @@ export function report(samples: Sample[], run: Run): { ok: boolean; text: string
     ok = v.ok;
     head = `Terminé le ${utc(run.end.at)}, ${since} : ${samples.length < ENOUGH ? `trop court pour conclure (il faut ${ENOUGH} parties)` : ok ? "tout est resté stable" : "une valeur monte sans se stabiliser"}.`;
   }
-  return { ok, text: `${head}\n\n${v.text}` };
+  return { ok, text: [head, v.text, serverVerdict(server)].filter(Boolean).join("\n\n") };
 }

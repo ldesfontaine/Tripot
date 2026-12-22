@@ -129,7 +129,7 @@ export class AdminPanel {
   render(data: AdminView): void {
     if (this.el.hidden) return;
     this.alarm.hidden = data.unsaved.length === 0;
-    this.alarm.textContent = `Le serveur n'arrive plus à enregistrer (${data.unsaved.join(", ")}). Les parties continuent, mais un redémarrage les ferait revenir en arrière. Son disque est sans doute plein.`;
+    this.alarm.textContent = !data.unsaved.length ? "" : `Le serveur n'arrive plus à enregistrer (${data.unsaved.join(", ")}). Les parties continuent, mais un redémarrage les ferait revenir en arrière. Son disque est sans doute plein.`;
     this.invites.replaceChildren(
       ...data.invites.map((i) =>
         h("li", {}, h("span", {}, i.label), h("span", { class: "muted" }, `${i.kind === "password" ? "mot de passe" : "invitation"}, ${i.expiresAt ? `jusqu'au ${when(i.expiresAt)}` : "d'avant les comptes"}`), this.ask("Annuler", "Annuler ce lien ?", `Le lien de « ${i.label} » ne marchera plus.`, "Annuler le lien", { t: "admin.revoke", invite: i.id }, true)),
