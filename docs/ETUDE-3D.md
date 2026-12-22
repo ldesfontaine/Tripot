@@ -41,8 +41,8 @@ jouet est voulu, et il se lit bien : on n'y touche que par petites touches.
 | **Anti-répétition** | Une tache lente à l'échelle de la pièce : elle nuance la teinte et efface le motif par endroits. | deux bruits calculés par pixel |
 | **Anti-scintillement** | Le relief trop fin devient de la rugosité ([Tokuyoshi et Kaplanyan, 2019](https://www.jp.square-enix.com/tech/library/pdf/ImprovedGeometricSpecularAA(slides).pdf)). | calcul seul |
 
-**La lumière reste la règle.** Un reflet est toujours rapporté à la lumière reçue à cet endroit : dans le noir, il s'éteint avec elle. Mesuré ici, courant coupé, le mur vaut
-57 au lieu de 59 sur 255, le mur sombre 31 au lieu de 33, le tapis 18 au lieu de 14 : les cachettes gardent la même clarté.
+**La lumière reste la règle.** Un reflet est toujours rapporté à la lumière reçue à cet endroit : dans le noir, il s'éteint avec elle. La clarté moyenne d'une vue du casino bouge de moins
+de 4 % aux lampes. Matière par matière, l'écart est plus grand, et il se surveille : un métal sombre, privé de sa lumière diffuse, tombait au noir et aurait caché une silhouette. Corrigé.
 
 ## 3. Textures compressées sans toucher à la CSP
 
@@ -97,7 +97,14 @@ Sans l'extension, la page garde deux canaux nus : le double de mémoire, et une 
 
 - Le coffret vedette compte pour 19 400 des triangles du cran haut.
 - Le temps de décodage vient de cette machine chargée. Dans le jeu il se passe dans un ouvrier, pendant qu'on joue déjà.
-- **Dans le vrai casino**, au cran haut, au même endroit : 76 dessins et 163 000 triangles, avant comme après.
+- **Dans le vrai casino**, trois joueurs, même endroit : 83 dessins et 180 500 triangles au cran haut, 74 et 167 400 au cran bas, avant comme après (200 triangles de plus). Clarté moyenne de
+  l'image, avant puis après, sur 255 : 26,4 et 26,4 à la scène, 34,6 et 35,4 à la roulette ; au cran bas 31,0 et 30,8, puis 40,9 et 41,4.
+- Ce coin a un seul personnage. Le vrai casino peut montrer trois torches : c'est lui qu'il faudra mesurer sur les PC de Lucas, avec F2.
+
+![Le vrai casino, avant et après, à la même place : cran haut, torche rasante, cran bas](etude-3d/casino.jpg)
+
+*Le vrai casino, mêmes murs et mêmes meubles : seules changent les matières et les ombres au sol. L'écart est plus discret que dans le coin d'essai (4,7 sur 255 en moyenne au cran haut, 5,3 au
+cran bas), parce que la salle se joue dans la pénombre. Le reste viendra des moulures, des modèles et des personnages.*
 
 **Page d'essai** : `tsx scripts/etude/page.ts` donne un seul fichier HTML, à ouvrir d'un double clic. Un bouton mesure tout en trois minutes et le relevé se copie.
 

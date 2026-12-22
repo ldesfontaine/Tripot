@@ -2,11 +2,13 @@
 /*
  * Les matières travaillées du casino, à côté de celles d'avant : mêmes places, même lumière, dans le vrai jeu.
  *   tsx scripts/theheist/matieres.ts --out=<dossier> [--q=haute,basse] [--vues=scene,bar] [--etats=lampes,coupe] [--grande]
- *   tsx scripts/theheist/matieres.ts --marche=<fichier.gif>     le même trajet à la torche, avant puis après
+ *   tsx scripts/theheist/matieres.ts --marche=<dossier> --mode=avant|nouvelles     un trajet à la torche, une image par dixième de seconde
+ *   tsx scripts/theheist/matieres.ts --marche=<dossier> --montage=<fichier.gif>    les deux trajets à la suite
  * Chaque ligne donne appels de dessin et triangles. x est, y nord, z haut.
  */
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, readdirSync } from "node:fs";
 import { gif } from "../lib/gif.ts";
+import { launchBrowser } from "../lib/harness.mjs";
 import { blind } from "../lib/tape.mjs";
 import { studio } from "./plateau.ts";
 
@@ -36,6 +38,13 @@ const clarity = (page: { evaluate: Function }, file: string): Promise<number> =>
 }, `data:image/png;base64,${readFileSync(file).toString("base64")}`);
 const out = arg("out", "e2e-out/matieres");
 mkdirSync(out, { recursive: true });
+const film = arg("marche");
+if (arg("montage")) {
+  const browser = await launchBrowser();
+  await gif(browser, ["avant", "nouvelles"].flatMap((m) => readdirSync(film).filter((f) => f.startsWith(m)).sort().map((f) => readFileSync(`${film}/${f}`))), arg("montage"), 640);
+  await browser.close();
+  process.exit(0);
+}
 const st = await studio();
 /** Passe à l'autre jeu de matières, et prend la sonde quand les feuilles sont là. */
 async function matter(s: Awaited<ReturnType<typeof st.open>>, mode: string): Promise<void> {
@@ -50,12 +59,11 @@ async function matter(s: Awaited<ReturnType<typeof st.open>>, mode: string): Pro
   await s.page.evaluate(() => { const g = (window as any).__heist; g.stage().probeAt = 0; g.stage().probe(g.scene()); });
   await blind(s.page, true);
 }
-const film = arg("marche");
 if (film) {
-  const s = await st.open({ map: "casino", names: ["Ana"], play: true, calm: true, quality: arg("q", "haute") as "haute", width: 800, height: 450, learned: ["objet", "vitrine", "issue", "leurre", "tourne", "tir", "scanner", "fumee"] });
-  const frames: Buffer[] = [];
-  const [x0, y0, cap] = arg("de", "31.4,26.5,3.14").split(",").map(Number) as [number, number, number];
-  for (const mode of ["avant", "nouvelles"]) {
+  mkdirSync(film, { recursive: true });
+  const s = await st.open({ map: "casino", names: ["Ana"], play: true, calm: true, quality: arg("q", "haute") as "haute", width: 640, height: 360, learned: ["objet", "vitrine", "issue", "leurre", "tourne", "tir", "scanner", "fumee"] });
+  const [x0, y0, cap] = arg("de", "31.4,25.7,3.14").split(",").map(Number) as [number, number, number];
+  for (const mode of arg("mode", "avant,nouvelles").split(",")) {
     await matter(s, mode);
     await s.page.evaluate(([x, y, cap, mode]) => {
       const w = (window as any).__world;
@@ -69,7 +77,7 @@ if (film) {
       h.auto(() => {
         const t = (w.tick - t0) / 60;
         // Il longe le mur, et sa torche balaie du lambris au tapis.
-        const yaw = (cap as number) + Math.sin(t * 1.3) * 0.45;
+        const yaw = (cap as number) - 0.4 + Math.sin(t * 1.5) * 0.42;
         Object.assign(h.look, { yaw, pitch: -0.16 + Math.sin(t * 0.9) * 0.12 });
         return { b: B.Key.Move | B.Key.Walk, dir: Math.round(((cap as number) / 6.283185) * 256) & 255, yaw: B.toTurn(yaw), pitch: B.toTurn(h.look.pitch) };
       });
@@ -80,11 +88,8 @@ if (film) {
       document.adoptedStyleSheets = [...document.adoptedStyleSheets, css];
     }, [x0, y0, cap, mode] as const);
     await s.run(300, 50);
-    for (let i = 0; i < Number(arg("images", "36")); i++) await s.run(100, 50), frames.push(await s.page.screenshot({ type: "jpeg", quality: 92 }));
-    console.log(mode, frames.length, "images");
+    for (let i = 0; i < Number(arg("images", "32")); i++) await s.run(100, 50), await s.page.screenshot({ type: "jpeg", quality: 92, path: `${film}/${mode}-${String(i).padStart(2, "0")}.jpg` });
   }
-  await gif(st.browser, frames, film, 680);
-  for (const i of [0.12, 0.3, 0.45, 0.62, 0.8, 0.95]) writeFileSync(`${film}.${Math.round(i * 100)}.jpg`, frames[Math.floor(i * frames.length)]!);
   await st.close();
   process.exit(0);
 }
