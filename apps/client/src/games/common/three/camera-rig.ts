@@ -75,6 +75,7 @@ export class CameraRig {
   /** Taille de l'image, connue une fois la vue d'ensemble cadrée. */
   private size: { w: number; h: number } | null = null;
   private zoom = 1;
+  private sway = 0;
   private readonly orbit = { yaw: 0, pitch: 0 };
   private readonly look = new THREE.Vector3();
   /** Raideur du mouvement (plus grand = plus vif). */
@@ -172,6 +173,7 @@ export class CameraRig {
   update(dt: number, sway = 0): void {
     const { s, goal: g } = this;
     const w = this.stiffness * 1.25;
+    this.sway = sway;
     const yaw = g.yaw + this.orbit.yaw + sway;
     const pan = this.panGoal;
     const n = Math.max(1, Math.round(dt / TICK));
@@ -203,7 +205,7 @@ export class CameraRig {
     const pan = this.panGoal;
     return (
       s.x.near(g.target.x, 0.012) && s.y.near(g.target.y, 0.012) && s.z.near(g.target.z, 0.012) && s.dist.near(g.dist * this.zoom, 0.02) &&
-      s.pitch.near(this.pitchGoal, 0.004) && s.yaw.near(g.yaw + this.orbit.yaw, 0.016) && this.pan.x.near(pan.x, 0.6) && this.pan.y.near(pan.y, 0.6)
+      s.pitch.near(this.pitchGoal, 0.004) && s.yaw.near(g.yaw + this.orbit.yaw + this.sway, 0.005) && this.pan.x.near(pan.x, 0.6) && this.pan.y.near(pan.y, 0.6)
     );
   }
 

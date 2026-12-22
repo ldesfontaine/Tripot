@@ -377,7 +377,14 @@ export class Board3D extends Stage3D {
   /** Pose les marques d'un propriétaire, après avoir retiré celles du précédent. */
   private async take(i: number, pid: string | null, delay = 0): Promise<void> {
     if (delay) await this.wait(delay);
-    if (this.tiles.ownerOf(i)) await this.tween(420, (k) => this.tiles.claim(i, 1 - k));
+    if (this.tiles.ownerOf(i)) {
+      // La dalle se soulève pour quitter son propriétaire : visible même du bout de la table.
+      await this.tween(460, (k) => {
+        this.tiles.bump(i, ease.out(k) * 0.3);
+        this.tiles.claim(i, 1 - k);
+      });
+      void this.tween(700, (k) => this.tiles.bump(i, (1 - ease.drop(k)) * 0.3));
+    }
     this.tiles.setOwner(i, this.ownerOf(pid), this.tiles.pledged(i) && !!pid);
     if (pid) await this.tween(1150, (k) => this.tiles.claim(i, k));
   }
