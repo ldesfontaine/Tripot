@@ -647,6 +647,10 @@ export class HeistClient {
     const r = this.latest?.rows[AT_ACTORS + this.slot];
     return r && r[0]! & Flag.Guard ? Team.Guard : Team.Thief;
   }
+  /** Ce que le serveur m'a envoyé de ce joueur, tel quel : pour vérifier qu'il n'en dit pas trop. */
+  received(slot: number): readonly number[] {
+    return this.latest?.rows[AT_ACTORS + slot] ?? [];
+  }
   /** Est-ce moi qui porte la cible ? */
   get bag(): boolean {
     return this.latest?.rows[AT_SELF]![29] === 1;
