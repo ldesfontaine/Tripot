@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { St, Team, type ActorPose } from "@tripot/shared/theheist";
+import { Cls, St, Team, type ActorPose } from "@tripot/shared/theheist";
 import { Animator, Figures } from "../common/models/figures.js";
 import { loadRig } from "../common/models/glb.js";
 import { dressMaterial } from "../common/models/material.js";
@@ -57,12 +57,9 @@ export class People {
   tint(slot: number, color: number): void {
     this.tints[slot]!.setHex(color);
   }
-  /** Un tir ou une prise se montrent tout de suite, sans attendre l'état. */
+  /** Un coup se montre tout de suite, sans attendre l'état. */
   gesture(slot: number, name: "shoot" | "grab" | "throw"): void {
-    const a = this.animators[slot];
-    if (!a) return;
-    if (name === "grab") a.play("grab", { restart: true, fade: 0.05, speed: 1.6 });
-    else a.upper(name, { restart: true, fade: 0.06 });
+    this.animators[slot]?.upper(name, { restart: true, fade: 0.05, speed: name === "grab" ? 1.7 : 1.2 });
   }
 
   /** `hide` : à ne pas dessiner (ma tête quand la caméra entre dedans). */
@@ -78,19 +75,17 @@ export class People {
       const a = this.animators[p.slot]!;
       const guard = p.team === Team.Guard;
       const fade = mem.seen ? undefined : { fade: 0 };
-      if (p.st === St.Caught) a.play("caught", fade);
+      if (p.st === St.Down) a.play("caught", fade);
       else if (p.st === St.Stun) a.play("stun", fade);
       else if (over) a.play((guard ? 1 : 0) === over.won ? "win" : "lose", fade);
       else if (p.st === St.Search) a.play("search", fade);
       else if (p.st === St.Slide) a.play("slide", { fade: 0.08 });
-      else if (p.st === St.Grab) {
-        if (mem.st !== St.Grab) a.play("grab", { restart: true, fade: 0.05, speed: 1.6 });
-      } else if (p.air) a.play(a.playing === "jump" && a.time > 0.3 ? "fall" : a.playing === "fall" ? "fall" : "jump", { fade: 0.08 });
+      else if (p.air) a.play(a.playing === "jump" && a.time > 0.3 ? "fall" : a.playing === "fall" ? "fall" : "jump", { fade: 0.08 });
       else if (mem.air && a.playing) a.play("land", { fade: 0.06, speed: 1.5 });
-      else if (a.playing && a.playing !== "land" && !(a.playing === "grab" && a.time < 0.4)) a.release();
+      else if (a.playing && a.playing !== "land" ) a.release();
       else if (a.playing === "land" && p.speed > 1) a.release(0.1);
-      a.upper(guard && !over && p.st === St.Free ? "torch" : null);
-      const aim = p.local && look && p.st === St.Free;
+      a.upper(!over && p.st !== St.Down && p.st !== St.Stun && p.st !== St.Search && (guard || p.cls === Cls.Technicien) ? "torch" : null);
+      const aim = p.local && look && (p.st === St.Free || p.st === St.Slide);
       a.lookYaw = aim ? Math.max(-1, Math.min(1, Math.atan2(Math.sin(look.yaw - p.face), Math.cos(look.yaw - p.face)))) : 0;
       a.lookPitch = aim ? -look.pitch * 0.7 : 0;
       a.update(dt, p.speed, p.duck);

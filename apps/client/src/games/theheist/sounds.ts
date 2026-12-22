@@ -1,85 +1,94 @@
-import type { GameEvent } from "@tripot/shared/theheist";
+import { Cls, type GameEvent } from "@tripot/shared/theheist";
 import { noise, tone } from "../../sound.js";
 
 /*
- * Tout est synthétisé. Les pas et le scanner d'abord : ce sont eux qui renseignent. Puis un battement
- * qui s'accélère quand le danger est tout près.
+ * Tout est synthétisé. Les pas et les armes d'abord : ce sont eux qui renseignent. Puis un battement qui
+ * s'accélère quand un vigile est tout près.
  */
 
 const r = Math.random;
+const beep = (list: readonly number[], every: number, dur: number, gain: number, type: OscillatorType = "triangle"): void => list.forEach((f, i) => tone(f, dur, { type, gain, delay: i * every }));
 
-export const say = {
+/** L'arme de chaque classe. */
+function gun(cls: number, g = 1): void {
+  if (cls === Cls.Tireur) tone(1250, 0.12, { type: "sawtooth", gain: 0.055 * g, slide: 0.28 }), noise(0.07, 0.17 * g, 0, 3600);
+  else if (cls === Cls.Costaud) noise(0.22, 0.34 * g, 0, 620), tone(140, 0.2, { type: "square", gain: 0.06 * g, slide: 0.45 });
+  else if (cls === Cls.Technicien) tone(900, 0.06, { type: "square", gain: 0.03 * g, slide: 0.6 }), noise(0.035, 0.09 * g, 0, 5200);
+  else noise(0.13, 0.12 * g, 0, 1500);
+}
+
+/** Mes gestes, tout de suite. */
+const ACTS: Partial<Record<string, () => void>> = {
   swap: () => (tone(300, 0.1, { type: "sine", gain: 0.08, slide: 1.8 }), noise(0.05, 0.1, 0.05, 1600)),
   reveal: () => (tone(520, 0.12, { type: "sine", gain: 0.07, slide: 0.6 }), noise(0.06, 0.08, 0, 2200)),
-  nope: () => tone(170, 0.09, { type: "square", gain: 0.03 }),
+  nope: () => void tone(170, 0.09, { type: "square", gain: 0.03 }),
   jump: () => noise(0.05, 0.06, 0, 900),
-  land: (n: number) => noise(0.06, Math.min(0.2, 0.05 + n * 0.02), 0, 420),
+  land: () => noise(0.06, 0.13, 0, 420),
   slide: () => noise(0.42, 0.13, 0, 1100),
-  search: () => [0, 0.09, 0.2].forEach((d) => noise(0.02, 0.09, d, 3600)),
-  smoke: () => noise(0.8, 0.16, 0, 700),
-  decoy: () => (tone(660, 0.09, { type: "triangle", gain: 0.06, slide: 1.3 }), tone(880, 0.12, { type: "triangle", gain: 0.05, delay: 0.09 })),
-  empty: () => [0, 0.07].forEach((d) => tone(210, 0.05, { type: "square", gain: 0.03, delay: d })),
-  scan: () => tone(500, 0.55, { type: "sine", gain: 0.07, slide: 2.6 }),
-  grab: () => noise(0.12, 0.12, 0, 1500),
-  step: (run: boolean, gain = 1) => noise(0.025, (run ? 0.055 : 0.022) * gain, 0, run ? 700 + r() * 200 : 520),
-  tick: () => tone(980, 0.05, { type: "square", gain: 0.03 }),
-  go: () => [523, 784].forEach((f, i) => tone(f, 0.2, { type: "triangle", gain: 0.08, delay: i * 0.1 })),
-  win: () => [392, 523, 659, 784, 1047].forEach((f, i) => tone(f, i === 4 ? 0.6 : 0.16, { type: "triangle", gain: 0.075, delay: i * 0.11 })),
-  lose: () => [392, 349, 311, 262].forEach((f, i) => tone(f, i === 3 ? 0.6 : 0.2, { type: "triangle", gain: 0.07, delay: i * 0.16 })),
+  work: () => [0, 0.09, 0.2].forEach((d) => noise(0.02, 0.09, d, 3600)),
+  torch: () => noise(0.015, 0.12, 0, 4200),
+  reload: () => [0, 0.32, 0.95].forEach((d, i) => noise(0.03, 0.1 + i * 0.02, d, 2600 - i * 500)),
+  charge: () => (noise(0.7, 0.16, 0, 500), tone(110, 0.6, { type: "sawtooth", gain: 0.04, slide: 1.7 })),
 };
 
-/** Bruits du monde ; `near` : 1 à côté, 0 au loin. `mine` : cela me concerne. */
+export const say = {
+  act: (e: string, cls: number): void => (e === "fire" ? gun(cls) : void ACTS[e]?.()),
+  step: (run: boolean, gain = 1) => noise(0.025, (run ? 0.055 : 0.022) * gain, 0, run ? 700 + r() * 200 : 520),
+  tick: () => tone(980, 0.05, { type: "square", gain: 0.03 }),
+  go: () => beep([523, 784], 0.1, 0.2, 0.08),
+  win: () => beep([392, 523, 659, 784, 1047], 0.11, 0.22, 0.075),
+  lose: () => beep([392, 349, 311, 262], 0.16, 0.26, 0.07),
+};
+
+/** Bruits du monde ; `near` : 1 à côté, 0 au loin. `mine` : c'est moi. */
 export function hear(e: GameEvent, near: number, mine: boolean): void {
   const g = mine ? 1 : near * near;
   switch (e.e) {
-    case "beam":
-      if (g < 0.03) return;
-      tone(1500, 0.13, { type: "sawtooth", gain: 0.05 * g, slide: 0.35 });
-      return noise(0.05, 0.12 * g, 0, 4200);
-    case "unmask":
-      [880, 660].forEach((f, i) => tone(f, 0.16, { type: "square", gain: 0.05 * Math.max(0.4, g), delay: i * 0.1 }));
-      return;
-    case "wrong":
-      [240, 180, 130].forEach((f, i) => tone(f, 0.16, { type: "sawtooth", gain: 0.055 * Math.max(0.35, g), delay: i * 0.12 }));
-      return;
-    case "caught":
-      [330, 262, 196].forEach((f, i) => tone(f, 0.2, { type: "triangle", gain: 0.09, delay: i * 0.12 }));
-      return noise(0.08, 0.14, 0, 1200);
-    case "loot":
-      [1319, 1568].forEach((f, i) => tone(f, 0.22, { type: "sine", gain: 0.05, delay: i * 0.08 }));
-      return;
-    case "deliver":
-      [659, 784, 988, 1319].forEach((f, i) => tone(f, 0.18, { type: "triangle", gain: 0.07, delay: i * 0.07 }));
-      return;
-    case "goal":
-      return say.win();
-    case "scanned":
-      return void tone(1200, 0.3, { type: "sine", gain: 0.07, slide: 0.5 });
-    case "ping":
-      return void tone(700, 0.4, { type: "sine", gain: 0.05 * Math.max(0.3, g), slide: 1.8 });
+    case "fire":
+      return g > 0.01 ? gun(e.n, 0.25 + g) : undefined;
+    case "swing":
+      return void (e.n && noise(0.09, 0.22 * Math.max(0.3, g), 0, e.n === 2 ? 500 : 900));
+    case "hit":
+      return void (tone(mine ? 210 : 340, 0.09, { type: "triangle", gain: 0.1 * Math.max(0.35, g), slide: 0.6 }), noise(0.05, 0.1 * Math.max(0.3, g), 0, 1300));
+    case "down":
+      return void beep([330, 247, 165], 0.09, 0.2, 0.08 * Math.max(0.35, g));
+    case "smash":
+      return void [0, 0.05, 0.11, 0.18].forEach((d, i) => tone(2600 - i * 380 + r() * 200, 0.07, { type: "triangle", gain: 0.05 * Math.max(0.2, g), delay: d }));
+    case "switch":
+      return noise(0.02, 0.16 * Math.max(0.12, g), 0, 3000);
+    case "cut":
+      return e.n ? void (tone(220, 0.8, { type: "sawtooth", gain: 0.06, slide: 0.25 }), noise(0.12, 0.16, 0, 900)) : void tone(110, 0.5, { type: "sawtooth", gain: 0.05, slide: 2.2 });
+    case "pulse":
+      return void (tone(1400, 0.5, { type: "sawtooth", gain: 0.05 * Math.max(0.25, g), slide: 0.12 }), noise(0.25, 0.14 * Math.max(0.25, g), 0.04, 700));
+    case "flare":
+      return void (noise(0.5, 0.14 * Math.max(0.25, g), 0, 2400), tone(700, 0.35, { type: "sine", gain: 0.05 * g, slide: 1.6 }));
+    case "stolen":
+      return void beep([784, 988, 784, 988], 0.16, 0.16, 0.055, "square");
+    case "taken":
+    case "dropped":
+      return void beep(e.e === "taken" ? [659, 880] : [660, 440], 0.09, 0.16, 0.06);
+    case "home":
+      return void (e.n || beep([523, 659, 784], 0.1, 0.2, 0.06));
+    case "back":
+      return void beep([392, 587], 0.08, 0.16, 0.06);
     case "noise":
       // Une vitrine qu'on force cliquette ; le reste, ce sont des pas.
       if (e.n === 2) return [0, 0.09, 0.15].forEach((d, i) => tone(2100 - i * 320, 0.06, { type: "triangle", gain: 0.035 + near * 0.035, delay: d }));
       return say.step(true, 0.6 + near);
-    case "missed":
-      return void (g > 0.05 && noise(0.14, 0.1 * g, 0, 1800));
     case "slip":
       return noise(0.3, 0.2 * Math.max(0.2, g), 0, 500);
     case "event":
-      if (e.n) [440, 554, 659].forEach((f, i) => tone(f, 0.24, { type: "triangle", gain: 0.06, delay: i * 0.1 }));
-      return;
+      return void (e.n && beep([440, 554, 659], 0.1, 0.24, 0.06));
     case "train":
-      if (e.n === 1) [784, 659, 784, 659].forEach((f, i) => tone(f, 0.28, { type: "sine", gain: 0.06, delay: i * 0.32 }));
+      if (e.n === 1) beep([784, 659, 784, 659], 0.32, 0.28, 0.06, "sine");
       else if (e.n === 2 || e.n === 5) noise(1.5, 0.26, 0, 320);
-      else if (e.n === 4) [988, 988, 988].forEach((f, i) => tone(f, 0.12, { type: "square", gain: 0.03, delay: i * 0.2 }));
+      else if (e.n === 4) beep([988, 988, 988], 0.2, 0.12, 0.03, "square");
       return;
     case "jump":
     case "land":
       return void (g > 0.1 && noise(0.05, 0.06 * g, 0, 600));
     case "slide":
       return void (g > 0.08 && noise(0.36, 0.1 * g, 0, 1100));
-    case "smoke":
-      return void (g > 0.05 && noise(0.8, 0.14 * g, 0, 700));
   }
 }
 

@@ -12,12 +12,13 @@ try {
     const [map, rest = ""] = spec.split(":");
     const o = Object.fromEntries(rest.split(",").filter(Boolean).map((x) => x.split("="))) as Record<string, string>;
     const n = (k: string, d: number) => Number(o[k] ?? d);
-    const s = await st.open({ map: map as "rue", play: true, calm: o.vivant !== "1", round: o.garde ? 1 : 0, quality: (o.q as "basse") ?? "haute", width: n("w", 1280), height: n("h", 720), learned: ["objet", "vitrine", "issue", "leurre", "tourne", "tir", "scanner", "fumee"] });
+    const s = await st.open({ map: map as "rue", play: true, calm: o.vivant !== "1", round: o.garde ? 1 : 0, quality: (o.q as "basse") ?? "haute", width: n("w", 1280), height: n("h", 720) });
     await s.page.evaluate(([x, y, z, k, ev]) => {
       const w = (window as any).__world;
       const B = (window as any).__B;
       const b = w.actors[0].body;
       Object.assign(b, { x, y, z, vx: 0, vy: 0, vz: 0, k: k ? B.propIndex(k) : -1 });
+      if (b.k >= 0) b.dis = 9e9;
       if (ev) (w.eventOn = Number(ev)), (w.eventEnd = w.tick + 900), Number(ev) === 3 && (w.space.extra = B.train());
     }, [n("x", 10), n("y", 10), n("z", map === "metro" ? 1.1 : 0), o.k ?? "", o.ev ?? ""] as const);
     await s.look(n("yaw", 0), n("pitch", -0.12));

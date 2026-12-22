@@ -17,10 +17,10 @@ const ACTIONS: { id: Action; label: string; pad: string }[] = [
   { id: "jump", label: "Sauter", pad: "A" },
   { id: "duck", label: "Glisser, s'accroupir", pad: "B" },
   { id: "walk", label: "Marcher sans bruit", pad: "LB" },
-  { id: "use", label: "Prendre l'apparence, voler, attraper", pad: "X" },
-  { id: "main", label: "Fumigène ou tir", pad: "RT" },
-  { id: "alt", label: "Leurre ou scanner", pad: "LT" },
-  { id: "drop", label: "Redevenir humain", pad: "Y" },
+  { id: "use", label: "Agir : voler, interrupteur", pad: "X" },
+  { id: "main", label: "Arme", pad: "RT" },
+  { id: "alt", label: "Pouvoir", pad: "LT" },
+  { id: "drop", label: "Lampe, ou lancer la cible", pad: "Y" },
 ];
 const DEFAULTS: Map_ = {
   up: ["KeyW", "ArrowUp"],
