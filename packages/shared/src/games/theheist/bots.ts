@@ -527,12 +527,16 @@ export class Brain {
     };
     if (b.st === St.Search) {
       // Le travail fait reste fait : on lâche dès qu'un regard approche, on revient après.
-      if (b.loot >= Job.Switch) return this.press(Key.Use, b.face);
+      if (b.loot >= Job.Breaker) return this.press(Key.Use, b.face);
       const coming = near.some((g) => flat(g.s, b) < 13 && Math.abs(wrap(dirTo(g.s, b) - g.face)) < 1.5 && w.space.sees(g.s.x, g.s.y, g.s.z + 1.55, b.x, b.y, b.z + 1));
       return this.press(coming ? 0 : Key.Use, b.face);
     }
     const sides = a.bag ? [this.wayOut(w, b)] : sidesOf(w.def.target);
-    const goal = sides.reduce((p, q) => (flat(b, q) + (bare(q) ? 12 : 0) < flat(b, p) + (bare(p) ? 12 : 0) ? q : p));
+    // À plusieurs, l'un va couper le courant : le vigile qui le rétablit laisse la cible.
+    const mates = w.actors.filter((o) => o.team === Team.Thief && !o.gone).length;
+    const errand = mates > 1 && a.slot === w.actors.find((o) => o.team === Team.Thief && !o.gone && o.body.st !== St.Down)?.slot && !a.bag && !w.cut && w.tick >= w.cutAt && this.patience < 2400;
+    if (errand) this.patience += 4;
+    const goal = errand ? before(w.def.breaker) : sides.reduce((p, q) => (flat(b, q) + (bare(q) ? 12 : 0) < flat(b, p) + (bare(p) ? 12 : 0) ? q : p));
     const hide = (): Input | null => {
       if (!this.flee || w.tick > this.until || flat(b, this.flee) < 0.6) {
         if (this.flee && w.tick < this.until && !near.some((g) => this.faced(w, g.s, g.face, b))) return this.press(0, b.face);
@@ -550,6 +554,14 @@ export class Brain {
     // Tout près du but, on guette le bon moment ; au bout d'une demi-minute, on tente.
     if (!a.bag && flat(b, goal) < 8 && bare(goal) && this.waited < 1800) {
       this.waited++;
+      // Un vigile garde l'endroit : un jeton de l'autre côté, et on attend qu'il aille voir.
+      const g = near.find((q) => flat(q.s, goal) < 9 && !this.faced(w, q.s, q.face, b));
+      if (g && b.cdToss === 0 && this.waited > 24) {
+        const away = dirTo(goal, g.s) + 0.5;
+        this.yaw = wrap(Math.abs(wrap(away - dirTo(b, g.s))) < 1.6 ? away : dirTo(b, g.s));
+        this.pitch = 0.28;
+        return this.press(Key.Drop, b.face);
+      }
       const i = hide();
       if (i) return i;
     }

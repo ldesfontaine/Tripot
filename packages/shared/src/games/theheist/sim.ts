@@ -184,11 +184,18 @@ const HEAL_AFTER = 6 * TICK_RATE;
 export const FEEL = 2.6;
 /** La cible brille : son porteur se voit d'aussi loin, même dans le noir. */
 export const GLINT = 8;
+interface Odds {
+  lives: number;
+  thief: number;
+  guard: number;
+  /** Durée du vol, en proportion : à deux contre un, l'un occupe le vigile, la vitrine résiste plus longtemps. */
+  work?: number;
+}
 /**
  * L'équilibre selon les effectifs, voleurs contre vigiles : retours des voleurs, et attente (s) de chaque camp
  * après un coup. À un contre un, un vigile assommé laisse le temps d'agir ; seul contre deux, il revient vite.
  */
-const ODDS: Record<string, { lives: number; thief: number; guard: number }> = {
+const ODDS: Record<string, Odds> = {
   "1:1": { lives: 5, thief: 4, guard: 10 },
   "2:1": { lives: 5, thief: 7, guard: 5 },
   "2:2": { lives: 11, thief: 4, guard: 12 },
@@ -197,12 +204,12 @@ const ODDS: Record<string, { lives: number; thief: number; guard: number }> = {
 };
 /** Ce que le lieu coûte aux voleurs, en petite et en grande zone : distances, recoins, lampes. */
 const HARD: Record<MapId, [petite: number, grande: number]> = { rue: [0, -0.5], casino: [0, 1], metro: [1, 1] };
-const odds = (w: World): { lives: number; thief: number; guard: number } => {
+const odds = (w: World): Required<Odds> => {
   const n = [0, 0];
   for (const a of w.actors) if (!a.patrol && !a.gone) n[a.team]!++;
   const o = ODDS[`${n[0]}:${n[1]}`] ?? ODDS[n[0]! > n[1]! ? "4:2" : "2:2"]!;
   const hard = HARD[w.def.id][w.small ? 0 : 1];
-  return { lives: Math.round(o.lives * (1 + 0.3 * hard)), thief: Math.max(3, o.thief - hard), guard: Math.max(4, Math.min(15, o.guard + 3 * hard)) };
+  return { work: o.work ?? 1, lives: Math.round(o.lives * (1 + 0.3 * hard)), thief: Math.max(3, o.thief - hard), guard: Math.max(4, Math.min(15, o.guard + 3 * hard)) };
 };
 const BOT_NAMES = ["Nox", "Ruz", "Kit", "Vic"];
 
@@ -751,7 +758,7 @@ function handwork(w: World): void {
       if (p.st !== Prize.Home) continue;
       // Le travail reste acquis si l'on est dérangé ; à deux, on va deux fois plus vite.
       if ((w.tick + a.slot) % 60 === 0) sound(w, w.def.target, 13, 2);
-      p.work += 1 / jobTicks(Job.Target, b.cls);
+      p.work += 1 / (jobTicks(Job.Target, b.cls) * odds(w).work);
       if (p.work < 1) continue;
       for (const o of w.actors) if (o.body.st === St.Search && o.body.loot === Job.Target) (o.body.st = St.Free), (o.body.loot = -1);
       a.tally.stolen++;
