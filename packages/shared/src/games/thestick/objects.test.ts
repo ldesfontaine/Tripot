@@ -167,3 +167,32 @@ describe("les objets glissent à la cadence de l'écran", () => {
     expect(q.jolt).toBeLessThan(40);
   });
 });
+
+describe("un coup se voit tout de suite", () => {
+  it.each([[0, 0], [60, 10], [150, 15], [300, 20]])("chaque coup montré est compté, une seule fois, et l'autre réagit à l'image même : %i ms, gigue %i", (rtt, jitter) => {
+    let shown = 0;
+    let real = 0;
+    let numb = 0;
+    film(rtt, jitter, 60, 60 * 30, 0, (k, host) => {
+      const [a, b] = host.world.fighters;
+      if (k % 90 === 0) {
+        Object.assign(a!, { x: 300, y: 720, vx: 0, vy: 0, act: 0, actT: 0, face: 1, stop: 0, ground: true });
+        b!.dmg = 0;
+      }
+      if (k > 90) Object.assign(b!, { inv: 0 }, k % 90 < 58 ? { x: 350, y: 720, vx: 0, vy: 0, act: 0, stop: 0, ground: true } : {});
+      return k > 180 && k % 90 >= 56 && k % 90 < 60 ? Btn.Attack : 0;
+    }, (t, c, k) => {
+      const rs = c.render(t);
+      if (!rs || k < 180) return;
+      for (const e of c.events.splice(0)) if (e.e === "hit" && e.a === 0) real++;
+      if (!c.touches.length) return;
+      shown += c.touches.length;
+      c.touches.length = 0;
+      if (c.render(t)!.fighters[1]!.stop === 0) numb++;
+    });
+    expect(shown).toBe(18);
+    expect(real).toBeGreaterThanOrEqual(17); // le dernier peut être encore en route
+    expect(real).toBeLessThanOrEqual(18);
+    expect(numb).toBe(0);
+  });
+});

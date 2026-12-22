@@ -6,7 +6,7 @@ import { INK, type Brush } from "./brush.js";
  */
 
 const SIZE = 220;
-const Kind = { Spark: 1, Dust: 2, Ring: 3, Star: 4, Shard: 5, Glow: 6 } as const;
+const Kind = { Spark: 1, Dust: 2, Ring: 3, Star: 4, Shard: 5, Glow: 6, Slash: 7, Chip: 8 } as const;
 
 export class Effects {
   private readonly kind = new Uint8Array(SIZE);
@@ -37,17 +37,34 @@ export class Effects {
     this.color[i] = color;
   }
 
-  /** Coup porté : éclat bref, traits dans le sens du coup, onde si c'est fort. */
-  hit(x: number, y: number, dir: number, power: number, color: number): void {
-    const k = Math.min(1.6, 0.55 + power / 700);
-    this.add(Kind.Star, x, y, Math.random() * 6.28, 0, 25 * k, 95, 0xfff6e6);
-    const n = Math.round((5 + 7 * k) * this.density);
+  /**
+   * Coup porté dans la direction (ux, uy). Trois forces qui se distinguent sans lire un chiffre : 0 un
+   * claquement, 1 un choc (balafre et onde), 2 un coup qui éjecte (grande balafre, gerbe, débris).
+   */
+  hit(x: number, y: number, ux: number, uy: number, level: 0 | 1 | 2, color: number): void {
+    const k = [0.95, 1.4, 2][level]!;
+    const dir = Math.atan2(uy, ux);
+    this.add(Kind.Star, x, y, Math.random() * 6.28, 0, 24 * k, 80 + level * 30, 0xfff6e6);
+    const n = Math.round([8, 14, 24][level]! * this.density);
     for (let q = 0; q < n; q++) {
-      const a = (Math.random() - 0.5) * 2.1;
-      const v = (260 + Math.random() * 560) * k;
-      this.add(Kind.Spark, x, y, Math.cos(a) * v * dir, Math.sin(a) * v - 90, 3 + Math.random() * 2.4, 170 + Math.random() * 150, q % 3 ? color : 0xfff6e6);
+      const a = dir + (Math.random() - 0.5) * (level === 2 ? 1.3 : 1.9);
+      const v = (300 + Math.random() * 620) * k;
+      this.add(Kind.Spark, x, y, Math.cos(a) * v, Math.sin(a) * v - 60, 2.6 + Math.random() * 2.2 + level, 150 + Math.random() * 150 + level * 50, q % 3 ? color : 0xfff6e6);
     }
-    if (power > 430) this.add(Kind.Ring, x, y, 0, 0, 58 * k, 210, 0xfff6e6);
+    if (!level) return;
+    // Une balafre de lumière en travers de l'écran, dans l'axe du coup, et une plus courte qui la croise.
+    this.add(Kind.Slash, x, y, dir, level, level === 2 ? 270 : 150, level === 2 ? 200 : 140, color);
+    this.add(Kind.Slash, x, y, dir + 1.3, level, level === 2 ? 120 : 64, 130, 0xfff6e6);
+    this.add(Kind.Ring, x, y, 0, 0, 50 * k, 200 + level * 50, 0xfff6e6);
+    if (level < 2) return;
+    this.add(Kind.Ring, x, y, 0, 0, 190, 330, color);
+    this.add(Kind.Glow, x, y, 0, 0, 190, 170, color);
+  }
+
+  /** Éclats du décor : morceaux de sol qui sautent et retombent. */
+  chips(x: number, y: number, ux: number, n: number, color: number): void {
+    for (let q = 0; q < Math.ceil(n * this.density); q++)
+      this.add(Kind.Chip, x + (Math.random() - 0.5) * 40, y - 3, ux * (60 + Math.random() * 260) + (Math.random() - 0.5) * 260, -180 - Math.random() * 420, 3.5 + Math.random() * 5, 420 + Math.random() * 300, q % 3 ? color : INK);
   }
 
   dust(x: number, y: number, vx: number, n: number, color: number, size = 9): void {
@@ -104,8 +121,18 @@ export class Effects {
         b.halo(this.x[i]!, this.y[i]!, size * (0.7 + k * 0.3), color, 0.8 * (1 - k));
         continue;
       }
-      const vx = (this.vx[i] = this.vx[i]! * slow);
-      const vy = (this.vy[i] = this.vy[i]! * slow + (kind === Kind.Dust ? -30 : 620) * dt);
+      if (kind === Kind.Slash) {
+        // Il s'ouvre d'un coup, puis s'amincit : la longueur reste, la lumière part.
+        const open = 1 - (1 - Math.min(1, k * 3.2)) ** 2;
+        const thin = (1 - k) ** 1.6 * (this.vy[i]! > 1 ? 17 : 11);
+        b.at(this.x[i]!, this.y[i]!, this.vx[i]!, size * open, thin + 5).points(LENS).fill(INK, 0.5 * (1 - k));
+        b.at(this.x[i]!, this.y[i]!, this.vx[i]!, size * open, thin).points(LENS).fill(color);
+        b.at(this.x[i]!, this.y[i]!, this.vx[i]!, size * open * 0.8, thin * 0.5).points(LENS).fill(0xffffff).home();
+        continue;
+      }
+      const chip = kind === Kind.Chip;
+      const vx = (this.vx[i] = this.vx[i]! * (chip ? 1 - dt : slow));
+      const vy = (this.vy[i] = this.vy[i]! * (chip ? 1 : slow) + (kind === Kind.Dust ? -30 : chip ? 1700 : 620) * dt);
       const x = (this.x[i] = this.x[i]! + vx * dt);
       const y = (this.y[i] = this.y[i]! + vy * dt);
       if (kind === Kind.Dust) b.disc(x, y, size * (0.7 + k * 0.9), color, 0.5 * (1 - k) ** 1.4);
@@ -124,6 +151,8 @@ export class Effects {
   }
 }
 
+/** Lentille effilée aux deux bouts. */
+const LENS = [-1, 0, -0.35, -0.7, 0.15, -1, 0.5, -0.6, 1, 0, 0.5, 0.6, 0.15, 1, -0.35, 0.7];
 const SHARD = [-1, -0.8, 1.1, -0.3, 0.6, 1, -0.7, 0.7];
 const STAR = Array.from({ length: 16 }, (_, k) => {
   const a = (k / 16) * Math.PI * 2;
@@ -138,25 +167,34 @@ function star(b: Brush, x: number, y: number, r: number, a: number, color: numbe
 }
 
 /**
- * Secousse d'écran : une énergie qui retombe vite, jamais un tremblement aléatoire à chaque image. Le
- * réglage du joueur la réduit ou la coupe.
+ * Secousse d'écran : l'image recule d'un coup dans le sens du choc, puis revient en vibrant. Jamais un
+ * tremblement au hasard à chaque image. Le réglage du joueur la réduit ou la coupe.
  */
 export class Shake {
   private energy = 0;
   private t = 0;
+  private ux = 0;
+  private uy = 0;
   x = 0;
   y = 0;
   strength = 1;
 
-  add(v: number): void {
-    this.energy = Math.min(1, Math.max(this.energy, v));
+  add(v: number, ux = 0, uy = 0): void {
+    if (v < this.energy) return;
+    this.energy = Math.min(1, v);
+    this.t = 0;
+    this.ux = ux;
+    this.uy = uy;
   }
 
   update(ms: number): void {
     this.t += ms / 1000;
-    this.energy *= Math.exp(-ms / 105);
-    const e = this.energy ** 1.5 * 15 * this.strength;
-    this.x = Math.sin(this.t * 71) * e;
-    this.y = Math.sin(this.t * 89 + 1.3) * e * 0.75;
+    this.energy *= Math.exp(-ms / 115);
+    const e = this.energy ** 1.4 * 20 * this.strength;
+    const kick = Math.cos(this.t * 62) * e;
+    const side = Math.sin(this.t * 83) * e * 0.55;
+    const free = this.ux || this.uy ? 0 : 1;
+    this.x = kick * this.ux - side * this.uy + free * side * 1.6;
+    this.y = kick * this.uy + side * this.ux + free * kick * 0.6;
   }
 }

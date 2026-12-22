@@ -50,7 +50,7 @@ export function robotKeys(v: RobotView, slot: number, prev: number, mind: RobotM
   const below = solids.filter((s) => top(s, me.x) && s.y >= me.y - 4);
   if (!me.ground && !below.length) {
     // Ce qu'on peut encore atteindre : l'élan actuel, plus un saut en l'air s'il en reste un.
-    const rise = (me.vy < 0 ? me.vy ** 2 / 5200 : 0) + (me.jumps > 0 ? 145 : 0);
+    const rise = (me.vy < 0 ? me.vy ** 2 / 6200 : 0) + (me.jumps > 0 ? 145 : 0);
     const reach = solids.filter((s) => s.y > me.y - rise);
     const near = [...(reach.length ? reach : solids)].sort((a, b) => gap(a, me) - gap(b, me))[0]!;
     const x = Math.max(near.x + 26, Math.min(near.x + near.w - 26, me.x));

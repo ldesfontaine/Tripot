@@ -94,6 +94,12 @@ function face(b: Brush, f: RenderFighter, p: Puppet, now: number, hx: number, hy
   } else if (f.dmg > 120) b.move(px(3, 7), py(3, 7)).line(px(9, 5.5), py(9, 5.5)).stroke(2, INK);
 }
 
+/** Flèche au-dessus de mon bonhomme : à quatre, on se retrouve d'un coup d'œil. */
+export function marker(b: Brush, x: number, y: number, color: number): void {
+  b.at(x, y, 0, 12).points(ARROWHEAD).fill(color).stroke(4, INK).home();
+}
+const ARROWHEAD = [-1, -0.7, 1, -0.7, 0, 0.7];
+
 /** Traînées : le corps projeté derrière, le coup porté devant. À dessiner sous les bonshommes. */
 export function drawTrails(b: Brush, f: RenderFighter, p: Puppet, color: number): void {
   b.home();

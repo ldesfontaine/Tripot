@@ -50,6 +50,8 @@ const EASE = 0.84;
 
 class Track {
   id = 0;
+  /** Numéro propre à l'écran : il ne change pas quand le serveur confirme un lancer. */
+  uid = 0;
   kind = 0;
   sub = 0;
   by = 0;
@@ -179,6 +181,7 @@ export class Objects {
   private readonly p = { x: 0, y: 0 };
   private readonly q = { x: 0, y: 0 };
   private replay = 0;
+  private count = 0;
   private last = -1;
 
   constructor(
@@ -189,6 +192,7 @@ export class Objects {
   private open(): Track {
     const t = this.spare.pop() ?? new Track();
     this.tracks.push(t);
+    t.uid = ++this.count;
     return t;
   }
 
@@ -322,7 +326,7 @@ export class Objects {
       if (flying) this.touch(t, known, bodies);
       const o = (this.out[this.out.length] = this.pool[this.out.length] ??= { id: 0, kind: 0, sub: 0, by: 0, x: 0, y: 0, vx: 0, vy: 0, age: 0, rest: 0 });
       const a = Math.min(Math.floor(t.shown), t.end - 1);
-      o.id = t.seq >= 0 ? -1 - t.seq : t.id;
+      o.id = t.uid;
       o.kind = t.kind;
       o.sub = t.kind === ARROW ? 0 : t.sub;
       o.by = t.by;

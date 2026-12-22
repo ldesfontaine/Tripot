@@ -1,6 +1,6 @@
 import "pixi.js/unsafe-eval";
 import { Application, Container, Sprite, Text, type Texture } from "pixi.js";
-import { Act, ARENA_H, ARENA_W, BOW_MAX, BrClient, HAZARDS, ITEMS, ITEM_NAMES, Item, TICK_MS, WARN, attackRect, bodyRect, hazardPhase, overlap, type BrEvent, type Env, type RenderFighter, type RenderState, type ShownItem, type StickView } from "@tripot/shared";
+import { Act, ARENA_H, ARENA_W, BOW_MAX, BrClient, HARD, HAZARDS, HUGE, ITEMS, ITEM_NAMES, Item, Proj, TICK_MS, WARN, attackDef, hazardPhase, type BrEvent, type Env, type RenderFighter, type RenderState, type ShownItem, type StickView } from "@tripot/shared";
 import type { ClientState } from "../../net/client.js";
 import { palette } from "../../theme.js";
 import { sfx } from "../../sound.js";
@@ -14,7 +14,8 @@ import { ArenaArt } from "./arena-art.js";
 import type { Brush } from "./brush.js";
 import { BrushMesh } from "./brush-mesh.js";
 import { Controls } from "./controls.js";
-import { drawObject, drawStickman, drawTrails } from "./figures.js";
+import { drawObject, drawStickman, drawTrails, marker } from "./figures.js";
+import { Guide } from "./guide.js";
 import { Effects, Shake } from "./fx.js";
 import { darkness, drawHazard, drawHazardFront } from "./hazard-art.js";
 import { Pt, Puppet, type Around } from "./puppet.js";
@@ -31,7 +32,7 @@ import { FRAME } from "./sheet.js";
 
 const ONOMATO = ["PAF !", "BIM !", "VLAN !", "POUF !", "BONK !", "SBAM !", "TCHAC !"];
 /** Mots affichés sur les coups : dessinés une fois, teintés et réutilisés. */
-const WORDS = [...ONOMATO, "KO !", "BOUM !", "GLIIISSE", "DING !", "COUIC !", "À TA PLACE !", ...Object.values(ITEM_NAMES).map((n) => `+ ${n}`)];
+const WORDS = [...ONOMATO, "KO !", "BOUM !", "GLIIISSE", "DING !", "COUIC !", "À TA PLACE !"];
 const WORD_POOL = 10;
 const DEBUG = location.search.includes("debug");
 
@@ -68,8 +69,10 @@ interface Figure {
   color: number;
   /** Distance au sol, pour l'ombre. */
   around: Around;
-  /** Ce qu'il tenait à l'image d'avant. */
+  /** Ce qu'il tenait à l'image d'avant, son dernier lancer, et son élan. */
   item: number;
+  threw: number;
+  was: { vx: number; vy: number; stop: number };
 }
 
 /** Une fiche de joueur : créée une fois, mise à jour seulement quand quelque chose change. */
@@ -97,7 +100,7 @@ export class TheStickScreen implements GameScreen {
   private readonly wordTextures = new Map<string, Texture>();
   private readonly words: Word[] = [];
   private nextWord = 0;
-  /** Tick du dernier mot de coup : jamais deux l'un sur l'autre. */
+  /** Instant du dernier mot de coup : jamais deux l'un sur l'autre. */
   private lastWord = 0;
   private quality = 0;
   private pace: Pace | null = null;
@@ -114,9 +117,8 @@ export class TheStickScreen implements GameScreen {
   private lastInput = performance.now();
   private endTimer = 0;
   private clock = -1;
-  /** Ma frappe en cours a déjà touché à l'écran ; et à quel tick la dernière l'a fait. */
-  private struck = false;
-  private touched = -999;
+  /** Coups que j'ai déjà montrés : sur qui, et à quel tick. */
+  private readonly touched = new Map<number, number>();
   private cam = { x: ARENA_W / 2, y: ARENA_H / 2, z: 1 };
   private destroyed = false;
   private latest: RenderState | null = null;
@@ -124,7 +126,7 @@ export class TheStickScreen implements GameScreen {
   private readonly host = h("div", { class: "stick-stage" });
   private readonly hud = h("div", { class: "stick-hud" });
   private readonly timer = h("div", { class: "stick-timer" });
-  private readonly help = h("div", { class: "stick-help" });
+  private readonly guide = new Guide(this.controls);
   /** Annonce d'un événement, et mode d'emploi de l'objet qu'on vient de ramasser. */
   private readonly alert = h("div", { class: "stick-alert", attrs: { hidden: true, role: "status" } });
   private readonly tip = h("p", { class: "stick-tip", attrs: { hidden: true } });
@@ -139,18 +141,16 @@ export class TheStickScreen implements GameScreen {
   ];
 
   constructor(private readonly deps: GameScreenDeps) {
-    this.el = h("section", { class: "stick" }, this.host, this.timer, this.hud, this.alert, this.tip, this.help, this.endBox);
-    this.renderHelp();
-    // L'aide s'efface seule après quelques secondes de jeu ; « Commandes » la remplace.
-    const hide = window.setTimeout(() => (this.help.hidden = true), 14_000);
+    this.el = h("section", { class: "stick" }, this.host, this.timer, this.hud, this.alert, this.tip, this.guide.card, this.guide.bubble, this.endBox);
+    this.guide.refresh();
+    this.controls.mouse(this.host);
     this.unsub.push(
-      () => clearTimeout(hide),
       deps.client.onGame((v) => this.onView(v as StickView)),
       deps.client.onBinary((data) => this.net?.onSnapshot(data, performance.now())),
     );
     const g = deps.client.state.game;
     if (g) this.onView(g.view as StickView);
-    this.controls.onPad = (name) => deps.toast(`Manette reconnue : ${name}. Bas pour sauter, gauche pour frapper, droite pour ramasser.`);
+    this.controls.onPad = (name) => deps.toast(`Manette reconnue : ${name}. A saute, X frappe et ramasse, B lance.`);
     void this.init();
   }
 
@@ -202,6 +202,7 @@ export class TheStickScreen implements GameScreen {
     const first = !this.view || this.view.arena !== v.arena;
     this.view = v;
     if (!this.net) this.net = new BrClient(this.meSlot >= 0 ? this.meSlot : 99, v.arena);
+    this.net.friends = (slot) => v.mode === "teams" && v.players.find((p) => p.slot === slot)?.team === v.players.find((p) => p.slot === this.meSlot)?.team;
     if (first && this.app) this.setArena(v.arena);
     this.renderEnd();
     if (DEBUG) {
@@ -244,6 +245,7 @@ export class TheStickScreen implements GameScreen {
     if (rs) {
       this.latest = rs;
       const events = this.net!.events;
+      this.touches(rs);
       for (const e of events) this.onEvent(e, rs);
       events.length = 0;
       this.draw(rs, now, dt);
@@ -333,7 +335,7 @@ export class TheStickScreen implements GameScreen {
 
   /** Caméra : cadre tous les bonshommes vivants, zoom borné, mouvements amortis. */
   private frameFighters(rs: RenderState, dt: number): void {
-    let [x0, x1, y0, y1] = [400, 1200, 250, 700];
+    let [x0, x1, y0, y1] = [1e9, -1e9, 1e9, -1e9];
     const ended = this.view?.ended;
     for (const f of rs.fighters) {
       if (f.act === Act.Dead || f.lives <= 0) continue;
@@ -342,23 +344,38 @@ export class TheStickScreen implements GameScreen {
       y0 = Math.min(y0, f.y - 40);
       y1 = Math.max(y1, f.y - 40);
     }
-    let zoom = 1.25;
+    if (x0 > x1) [x0, x1, y0, y1] = [500, 1100, 350, 650];
+    const { width, height } = this.app!.screen;
+    // Panneau étroit de l'entraînement : on suit de près, l'arène entière n'y tiendrait pas.
+    const slim = width < 640;
+    if (!slim) {
+      // Toujours un peu du milieu de l'arène dans le cadre : on sait où est le vide.
+      x0 = Math.min(x0, 900);
+      x1 = Math.max(x1, 700);
+      y1 = Math.max(y1, 560);
+    }
     const star = ended && rs.fighters.find((f) => f.slot === ended.winner);
     if (star && star.act !== Act.Dead) {
       // La manche est finie : on s'approche de celui qui a gagné.
       [x0, x1, y0, y1] = [star.x - 70, star.x + 70, star.y - 90, star.y + 30];
-      zoom = 1.7;
     }
-    const { width, height } = this.app!.screen;
-    const [left, right, top, bottom] = [x0 - 260, x1 + 260, y0 - 220, y1 + 160];
+    // On serre de près quand ils sont au contact ; la même part de monde quelle que soit la taille de l'écran.
+    const zoom = Math.min(width / (star ? 760 : slim ? 470 : 900), height / (star ? 430 : 506));
+    const side = slim ? 90 : 230;
+    const [left, right, top, bottom] = [x0 - side, x1 + side, y0 - 190, y1 + 170];
     const z = Math.max(0.45, Math.min(zoom, width / (right - left), height / (bottom - top)));
     const k = 1 - Math.pow(0.02, dt / 1000);
     this.cam.x += ((left + right) / 2 - this.cam.x) * k;
     this.cam.y += ((top + bottom) / 2 - this.cam.y) * k;
     this.cam.z += (z - this.cam.z) * k;
     this.shaker.update(dt);
-    this.world.scale.set(this.cam.z);
-    this.world.position.set(width / 2 - this.cam.x * this.cam.z + this.shaker.x, height / 2 - this.cam.y * this.cam.z + this.shaker.y);
+    // Gros plan sur un KO : léger, et par-dessus le cadrage habituel, qui n'en garde pas trace.
+    const near = this.calm ? 0 : this.focus * (this.moment.last ? 1 : 0.4);
+    const cz = this.cam.z * (1 + 0.3 * near);
+    const cx = this.cam.x + (this.moment.x - this.cam.x) * 0.55 * near;
+    const cy = this.cam.y + (this.moment.y - this.cam.y) * 0.55 * near;
+    this.world.scale.set(cz);
+    this.world.position.set(width / 2 - cx * cz + this.shaker.x, height / 2 - cy * cz + this.shaker.y);
   }
 
   private draw(rs: RenderState, now: number, dt: number): void {
@@ -377,7 +394,9 @@ export class TheStickScreen implements GameScreen {
     const b = paint.begin();
     art.draw(b, env, rs.hazard, tick, rich);
     drawHazard(b, arena, rs.hazard, tick, env);
-    for (const it of rs.items) this.object(b, it, now);
+    for (const it of rs.items) if (it.kind >= 100) this.object(b, it, now);
+    this.landings(rs);
+    this.drawMoment(b, dt);
     const dark = darkness(rs.hazard, tick);
     art.back.tint = art.front.tint = dark ? (dark < 1 ? 0x6b5a70 : 0x120b16) : 0xffffff;
     if (dark) b.home().rect(FRAME.x, FRAME.y, FRAME.w, FRAME.h, 0x120b16, dark * 0.9);
@@ -393,7 +412,10 @@ export class TheStickScreen implements GameScreen {
       const fig = this.figs.get(f.slot)!;
       if (fig.label.visible && dark < 1) drawTrails(b, f, fig.puppet, fig.color);
     }
-    for (const f of rs.fighters) {
+    // Moi en dernier : jamais caché derrière les autres.
+    for (let k = 0; k <= rs.fighters.length; k++) {
+      const f = k < rs.fighters.length ? rs.fighters[k]! : rs.fighters.find((x) => x.local);
+      if (!f || (f.local && k < rs.fighters.length)) continue;
       const fig = this.figs.get(f.slot)!;
       if (!fig.label.visible) continue;
       // Protégé après sa réapparition : il clignote doucement, cerné d'un anneau.
@@ -401,12 +423,18 @@ export class TheStickScreen implements GameScreen {
       if (!shielded || this.calm || Math.floor(now / 90) % 3) drawStickman(b, f, fig.puppet, fig.color, now, dark, fig.around.gap);
       if (shielded) b.home().ring(f.x, f.y - 42, 58 + Math.sin(now / 110) * 2, 3, 0xfff6e6, Math.min(0.6, f.inv / 60));
       if (dark === 1) fig.label.visible = false;
+      if (f.local && !this.view!.ended) marker(b, f.x, f.y - 138 + (this.calm ? 0 : Math.sin(now / 190) * 3), fig.color);
     }
+    // Au sol, les objets passent devant les jambes : on voit ce qu'on va ramasser.
+    for (const it of rs.items) if (it.kind < 100) this.object(b, it, now);
     drawHazardFront(b, arena, rs.hazard, tick);
     art.weather(b, tick, rich);
-    this.fx.draw(b, dt);
+    this.fx.draw(b, this.moment.gone ? dt : dt * 0.3);
     paint.end();
     this.moveWords(dt);
+    const me = rs.fighters[this.meSlot];
+    const [scale, at] = [this.world.scale.x, this.world.position];
+    this.guide.update(rs, me?.local ? me : undefined, env, now, (me?.x ?? 0) * scale + at.x, ((me?.y ?? 0) - 164) * scale + at.y);
   }
 
   /** Objets au sol à l'image d'avant : x, y… pour savoir d'où vient ce qu'on ramasse. */
@@ -423,6 +451,40 @@ export class TheStickScreen implements GameScreen {
       y += (p.y(Pt.HandA) - y) * k;
     }
     drawObject(b, it, x, y, now);
+  }
+
+  /** Projectiles de l'image d'avant : numéro, x, y, genre. Celui qui disparaît s'est écrasé là. */
+  private readonly flying = new Float32Array(48);
+  private flown = 0;
+
+  private landings(rs: RenderState): void {
+    for (let k = 0; k < this.flown; k++) {
+      const id = this.flying[k * 4]!;
+      if (rs.items.some((it) => it.id === id && it.kind >= 100)) continue;
+      const [x, y, kind] = [this.flying[k * 4 + 1]!, this.flying[k * 4 + 2]!, this.flying[k * 4 + 3]!];
+      const dust = DUST[this.view!.arena] ?? 0xd9c0a8;
+      if (kind === 100 + Proj.Enclume) {
+        this.fx.chips(x, y, 0, 14, dust);
+        this.fx.dust(x, y, 0, 12, dust, 17);
+        this.shaker.add(0.55, 0, 1);
+        sfx.thud(1);
+      } else if (kind === 100 + Proj.Objet) this.fx.chips(x, y, 0, 7, 0xb3a8b8);
+      else if (kind === 100 + Proj.Fleche || kind === 100 + Proj.Ventouse) this.fx.dust(x, y, 0, 3, dust, 7);
+    }
+    this.flown = 0;
+    for (const it of rs.items) {
+      if (it.kind < 100 || this.flown >= 12) continue;
+      const at = this.flown++ * 4;
+      this.flying[at] = it.id;
+      this.flying[at + 1] = it.x;
+      this.flying[at + 2] = it.y;
+      this.flying[at + 3] = it.kind;
+      const fig = this.figs.get(it.by - 1);
+      if (!fig || it.age > 4 || it.id <= fig.threw || it.kind === 100 + Proj.Fleche) continue;
+      fig.threw = it.id;
+      fig.puppet.fling();
+      sfx.throw();
+    }
   }
 
   /** Il vient de prendre quelque chose : l'objet monte du sol à sa main. */
@@ -459,6 +521,7 @@ export class TheStickScreen implements GameScreen {
     if (!visible) return;
     fig.label.position.set(f.x, f.y - 108);
     const dust = DUST[this.view!.arena] ?? 0xd9c0a8;
+    this.crash(f, fig, dust);
     if (puppet.landed > 0.2) this.fx.dust(f.x, f.y, 0, 3 + puppet.landed * 7, dust, 7 + puppet.landed * 6);
     if (puppet.leapt === 1) this.fx.dust(f.x, f.y, -f.vx * 0.2, 4, dust, 8);
     else if (puppet.leapt === 2) this.fx.dust(f.x, f.y + 4, 0, 5, 0xfff6e6, 6);
@@ -469,26 +532,97 @@ export class TheStickScreen implements GameScreen {
     if (puppet.leapt) sfx.step();
     if (puppet.landed > 0.45) sfx.land(puppet.landed);
     if (puppet.swung) sfx.swing(f.item === Item.Epee || f.item === Item.Poele);
-    if (puppet.phase !== 2) this.struck = false;
-    else if (!this.struck) this.contact(f);
   }
 
-  /**
-   * Mon coup touche quelqu'un à l'écran : l'éclat part tout de suite, sans attendre l'aller-retour. Rien
-   * que de l'image : le serveur, qui juge avec ce que je voyais, décide des dégâts.
-   */
-  private contact(f: RenderFighter): void {
-    const box = attackRect(f);
-    if (!box) return;
-    const team = this.view!.players[f.slot]?.team;
-    for (const o of this.latest!.fighters) {
-      if (o.slot === f.slot || o.act === Act.Dead || o.inv > 0 || this.view!.players[o.slot]?.team === team || !overlap(box, bodyRect(o))) continue;
-      this.struck = true;
-      this.touched = this.latest!.tick;
-      this.fx.hit(f.actDir === 1 ? o.x : (o.x + box.x + box.w / 2) / 2, box.y + box.h / 2, f.face, 320, palette.amber);
-      this.shaker.add(0.16);
-      sfx.punch(260);
-      return;
+  /** Mes coups qui viennent de porter à l'écran : tout part tout de suite, le serveur ne décide que des dégâts. */
+  private touches(rs: RenderState): void {
+    const list = this.net!.touches;
+    for (const t of list) {
+      const me = rs.fighters[this.meSlot];
+      if (!me) break;
+      const angle = (attackDef(me).angle * Math.PI) / 180;
+      const [ux, uy] = me.actDir === 1 ? [0, -1] : [Math.cos(angle) * me.face, -Math.sin(angle)];
+      this.touched.set(t.v, rs.tick);
+      this.impact(t.v, t.x, t.y, ux, uy, t.kb, true);
+    }
+    list.length = 0;
+  }
+
+  /** Un coup porte. Trois forces : elles se distinguent à l'éclat, à la secousse, au son et à la déformation. */
+  private impact(slot: number, x: number, y: number, ux: number, uy: number, kb: number, mine: boolean): void {
+    const level = kb >= HUGE ? 2 : kb >= HARD ? 1 : 0;
+    this.fx.hit(x, y, ux, uy, level, level === 2 ? palette.orange : palette.amber);
+    this.figs.get(slot)?.puppet.struck(ux, uy, Math.min(1, kb / 1100));
+    // Les coups des autres secouent moins : à quatre, on suit d'abord les siens.
+    this.shaker.add([0.24, 0.52, 0.95][level]! * (mine ? 1 : 0.5), ux, uy);
+    sfx.punch(level);
+    if (level && performance.now() - this.lastWord > 420) {
+      this.lastWord = performance.now();
+      this.pop(ONOMATO[Math.floor(Math.random() * ONOMATO.length)]!, x - ux * 120, y - 132, level === 2 ? palette.orange : palette.text, level === 2 ? 44 : 27);
+    }
+  }
+
+  /** Ce que soulève un corps projeté : départ, murs et sols qu'il cogne. */
+  private crash(f: RenderFighter, fig: Figure, dust: number): void {
+    const was = fig.was;
+    const speed = Math.hypot(f.vx, f.vy);
+    if (f.act === Act.Stun && f.stop === 0) {
+      if (was.stop > 0 && speed > HARD * 0.8) {
+        this.fx.dust(f.x, f.y - 20, -f.vx * 0.12, 7, dust, 15);
+        if (fig.around.gap < 70) this.fx.chips(f.x, f.y + fig.around.gap, Math.sign(f.vx), 5 + Math.round(speed / 130), dust);
+      } else if (was.vx * f.vx < 0 && Math.abs(was.vx) > 260) {
+        const side = Math.sign(was.vx);
+        this.fx.chips(f.x + side * 18, f.y - 30, -side, 9, dust);
+        this.fx.dust(f.x + side * 14, f.y - 36, -side * 140, 7, dust, 14);
+        this.shaker.add(Math.min(0.7, Math.abs(was.vx) / 1500), side, 0);
+        sfx.thud(Math.min(1, Math.abs(was.vx) / 1200));
+      } else if (was.vy > 500 && f.vy <= 0) {
+        this.fx.chips(f.x, f.y, Math.sign(f.vx), 8, dust);
+        this.fx.dust(f.x, f.y, 0, 9, dust, 15);
+        this.shaker.add(Math.min(0.6, was.vy / 1900), 0, 1);
+        sfx.thud(Math.min(1, was.vy / 1300));
+      }
+    }
+    was.vx = f.vx;
+    was.vy = f.vy;
+    was.stop = f.stop;
+  }
+
+  /** Le KO est joué : le temps se suspend, le décor s'éteint, la caméra s'approche, puis il part. */
+  private readonly moment = { t: 0, length: 0, x: 0, y: 0, last: false, gone: true };
+
+  private suspend(f: RenderFighter, last: boolean): void {
+    if (!this.moment.gone && this.moment.last) return;
+    Object.assign(this.moment, { t: 0, length: (last ? 27 : 16) * TICK_MS, x: f.x, y: f.y - 44, last, gone: false });
+  }
+
+  /** Part du gros plan à cet instant (0 à 1). */
+  private get focus(): number {
+    const m = this.moment;
+    if (m.t >= m.length + 260 || !m.length) return 0;
+    return m.t < m.length ? Math.min(1, m.t / 80) : (1 - (m.t - m.length) / 260) ** 2;
+  }
+
+  private drawMoment(b: Brush, dt: number): void {
+    const m = this.moment;
+    if (!m.length) return;
+    m.t += dt;
+    if (!m.gone && m.t >= m.length) {
+      m.gone = true;
+      sfx.launch();
+      this.shaker.add(1);
+      this.fx.burst(m.x, m.y, 14, 700, 0xfff6e6, 210);
+    }
+    const k = this.focus;
+    if (k <= 0) return;
+    b.home().rect(FRAME.x, FRAME.y, FRAME.w, FRAME.h, 0x1a0f20, k * (m.last ? 0.72 : 0.42));
+    if (this.calm) return;
+    const rays = m.last ? 16 : 9;
+    for (let q = 0; q < rays; q++) {
+      const a = (q / rays) * 6.283 + ((q * 7) % 5) * 0.07;
+      const [c, s] = [Math.cos(a), Math.sin(a)];
+      const from = 120 + ((q * 53) % 60) + (1 - k) * 200;
+      b.beam(m.x + c * from, m.y + s * from, m.x + c * 1300, m.y + s * 1300, 60, 0xffe2b0, 0.34 * k);
     }
   }
 
@@ -497,7 +631,7 @@ export class TheStickScreen implements GameScreen {
     const label = new Text({ text: p?.name ?? "?", style: { fontFamily: "Bricolage Grotesque Variable, sans-serif", fontSize: 20, fontWeight: "700", fill: 0xfff6e6, stroke: { color: 0x22142a, width: 6, join: "round" } } });
     label.anchor.set(0.5, 1);
     this.labels.addChildAt(label, 0);
-    const fig: Figure = { puppet: new Puppet(), label, color: p?.color ?? palette.text, around: { edge: 0, gap: 0, outcome: 0 }, item: 0 };
+    const fig: Figure = { puppet: new Puppet(), label, color: p?.color ?? palette.text, around: { edge: 0, gap: 0, outcome: 0 }, item: 0, threw: 0, was: { vx: 0, vy: 0, stop: 0 } };
     this.figs.set(slot, fig);
     return fig;
   }
@@ -554,19 +688,16 @@ export class TheStickScreen implements GameScreen {
     switch (e.e) {
       case "hit": {
         const v = who(e.v);
-        const a = who(e.a);
-        const side = e.a === e.v ? Math.sign(v?.vx ?? 1) || 1 : (v?.x ?? e.x) >= (a?.x ?? e.x) ? 1 : -1;
+        if (!v) break;
         // Mon coup a déjà fait son éclat quand je l'ai vu toucher ; le serveur ne fait que confirmer.
-        const seen = a?.local === true && a !== v && rs.tick - this.touched < 60;
-        if (seen) this.touched = -999;
-        else this.fx.hit(e.x, e.y, side, e.kb, palette.amber);
-        // Un mot seulement pour les coups qui comptent : en mêlée, ils cacheraient les bonshommes.
-        if (e.kb > 520 && rs.tick - this.lastWord > 22) {
-          this.lastWord = rs.tick;
-          this.pop(ONOMATO[Math.floor(Math.random() * ONOMATO.length)]!, e.x, e.y - 78, e.kb > 800 ? palette.orange : palette.text, e.kb > 800 ? 38 : 26);
+        const shown = e.a === this.meSlot && e.a !== e.v && rs.tick - (this.touched.get(e.v) ?? -999) < 70;
+        this.touched.delete(e.v);
+        if (!shown) {
+          const speed = Math.hypot(v.vx, v.vy) || 1;
+          const side = v.act === Act.Stun ? v.vx / speed : v.x >= e.x ? 0.8 : -0.8;
+          this.impact(e.v, e.x, e.y, side, v.act === Act.Stun ? v.vy / speed : -0.5, e.kb, v.local || e.a === this.meSlot);
         }
-        this.shaker.add(Math.min(0.75, 0.14 + e.kb / 1500));
-        if (!seen || e.kb > 520) sfx.punch(e.kb);
+        if (e.fatal) this.suspend(v, e.fatal === 2);
         break;
       }
       case "ko": {
@@ -580,9 +711,8 @@ export class TheStickScreen implements GameScreen {
       }
       case "pick": {
         const f = who(e.p);
-        if (f) this.pop(`+ ${ITEM_NAMES[e.kind] ?? "?"}`, f.x, f.y - 122, palette.mauveLight, 22);
         if (f?.local) this.explain(e.kind);
-        sfx.coin();
+        else sfx.step();
         break;
       }
       case "fire":
@@ -602,7 +732,8 @@ export class TheStickScreen implements GameScreen {
       }
       case "clang":
         this.fx.burst(e.x, e.y, 7, 300, palette.mauveLight);
-        this.pop("DING !", e.x, e.y - 26, palette.mauveLight, 24);
+        if (performance.now() - this.lastWord > 700) this.pop("DING !", e.x, e.y - 70, palette.mauveLight, 20);
+        this.lastWord = performance.now();
         sfx.clang();
         break;
       case "disarm": {
@@ -693,23 +824,15 @@ export class TheStickScreen implements GameScreen {
     if (!d) return;
     this.tip.replaceChildren(h("strong", {}, d.name), ` ${d.tip}`);
     this.tip.hidden = false;
-    this.help.hidden = true;
     clearTimeout(this.tipTimer);
     this.tipTimer = window.setTimeout(() => (this.tip.hidden = true), 3600);
-  }
-
-  private renderHelp(): void {
-    const c = this.controls;
-    const row = (k: string, what: string) => h("span", {}, h("strong", {}, k), ` ${what}`);
-    clear(this.help);
-    this.help.append(row(`${c.label("left")}, ${c.label("right")}`, "bouger"), row(c.label("jump"), "sauter, deux fois en l'air"), row(c.label("down"), "descendre"), row(c.label("hit"), "frapper"), row(c.label("use"), "ramasser, lancer"), h("span", {}, "Plus ton chiffre monte, plus tu voles loin."));
   }
 
   private showControls(): void {
     const close = modal(this.el, "wide", [
       h("h2", {}, "Commandes"),
-      h("p", { class: "muted" }, "Clique une case, puis presse la touche voulue. Une manette marche dès qu'elle est branchée."),
-      this.controls.editor(() => this.renderHelp()),
+      h("p", { class: "muted" }, "Clique une case, puis presse la touche voulue. La souris marche aussi : clic gauche frappe, clic droit lance. Une manette, dès qu'elle est branchée."),
+      this.controls.editor(() => this.guide.refresh()),
       h("div", { class: "row end" }, h("button", { class: "btn primary", on: { click: () => close() } }, "C'est bon")),
     ]);
   }

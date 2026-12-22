@@ -284,6 +284,15 @@ function hotelStage(s: Sheet, a: ArenaDef): void {
     s.cut("#a03034", (c) => c.rect(r.x, r.y, r.w, 15), NONE).cut("#e0b254", (c) => c.rect(r.x, r.y + 15, r.w, 4), NONE).cut("#cf5a52", (c) => c.rect(r.x, r.y, r.w, 3), NONE);
     s.cut("#6a3a28", (c) => c.rect(r.x, r.y + 70, r.w, 13), { shadow: 4 });
   }
+  // Entre les planchers, la cage d'escalier : du noir, qu'on ne prend pas pour une boiserie.
+  for (const x of [490, 970]) {
+    const pit = s.g.createLinearGradient(0, 690, 0, 860);
+    pit.addColorStop(0, "rgba(16, 7, 14, 0)");
+    pit.addColorStop(0.25, "#12070f");
+    pit.addColorStop(1, "#0b0409");
+    s.cut(pit, (c) => c.rect(x, 690, 140, 380), NONE);
+    for (const e of [x, x + 134]) s.cut("#f0c667", (c) => c.rect(e, 720, 6, 50), NONE);
+  }
   for (const [side, x] of [[1, 40], [-1, 1500]] as const) {
     // Pilier de marbre au-dessus de la porte ; la porte, elle, laisse voir la lumière d'à côté.
     const marble = s.g.createLinearGradient(x, 0, x + 60, 0);
@@ -305,7 +314,7 @@ function hotelStage(s: Sheet, a: ArenaDef): void {
       for (let k = 0; k < r.w / 23; k++) s.cut("#d8a94c", (c) => c.roundRect(r.x + 6 + k * 23, r.y - 34, 6, 36, 3), { shadow: 2 });
       s.cut("#8a5134", (c) => c.roundRect(r.x, r.y - 41, r.w, 9, 4), { shadow: 4 });
     }
-    s.cut("#2b1520", (c) => c.roundRect(r.x - 3, r.y - 3, r.w + 6, 20, 5), { shadow: 10, rim: "" }).cut("#9c5f3c", (c) => c.roundRect(r.x, r.y, r.w, 14, 3), { shadow: 0 }).cut("#c24a48", (c) => c.rect(r.x, r.y, r.w, 5), NONE).cut("#e0b254", (c) => c.rect(r.x, r.y + 11, r.w, 3), NONE);
+    s.cut("#2b1520", (c) => c.roundRect(r.x - 3, r.y - 3, r.w + 6, 20, 5), { shadow: 10, rim: "" }).cut("#9c5f3c", (c) => c.roundRect(r.x, r.y, r.w, 14, 3), { shadow: 0 }).cut(r.y > 500 ? "#ffd98a" : "#c24a48", (c) => c.rect(r.x, r.y, r.w, 5), NONE).cut("#e0b254", (c) => c.rect(r.x, r.y + 11, r.w, 3), NONE);
   }
 }
 

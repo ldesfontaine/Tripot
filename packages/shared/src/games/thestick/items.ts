@@ -54,14 +54,14 @@ export interface AttackDef {
 }
 
 /** Frappes à mains nues : de côté (gauche ou droite) et vers le haut. */
-export const PUNCH: AttackDef = { startup: 5, active: 5, total: 17, box: { x: 10, y: -64, w: 56, h: 32 }, dmg: 6, base: 240, growth: 8, angle: 28 };
-export const PUNCH_UP: AttackDef = { startup: 5, active: 5, total: 18, box: { x: -28, y: -120, w: 56, h: 50 }, dmg: 7, base: 260, growth: 9, angle: 85 };
+export const PUNCH: AttackDef = { startup: 4, active: 4, total: 14, box: { x: 10, y: -64, w: 58, h: 34 }, dmg: 6, base: 300, growth: 8.5, angle: 30 };
+export const PUNCH_UP: AttackDef = { startup: 4, active: 5, total: 15, box: { x: -28, y: -122, w: 56, h: 52 }, dmg: 7, base: 330, growth: 9.5, angle: 84 };
 
 /** Armes : chaque objet a sa frappe de côté ; la frappe haute réutilise la boîte au-dessus de la tête. */
 export const WEAPONS: Record<number, AttackDef> = {
-  [Item.Epee]: { startup: 16, active: 6, total: 40, box: { x: 10, y: -84, w: 78, h: 52 }, dmg: 16, base: 410, growth: 11, angle: 32 },
-  [Item.Poele]: { startup: 8, active: 5, total: 25, box: { x: 12, y: -72, w: 58, h: 44 }, dmg: 9, base: 360, growth: 9, angle: 78 },
-  [Item.Gant]: { startup: 11, active: 4, total: 34, box: { x: 20, y: -68, w: 120, h: 34 }, dmg: 8, base: 480, growth: 8, angle: 14 },
-  [Item.Parapluie]: { startup: 6, active: 5, total: 22, box: { x: 12, y: -66, w: 64, h: 32 }, dmg: 5, base: 300, growth: 7, angle: 42 },
-  [Item.Poulet]: { startup: 4, active: 5, total: 16, box: { x: 10, y: -68, w: 60, h: 36 }, dmg: 2, base: 170, growth: 2, angle: 50 },
+  [Item.Epee]: { startup: 12, active: 6, total: 31, box: { x: 10, y: -84, w: 78, h: 52 }, dmg: 16, base: 520, growth: 12, angle: 33 },
+  [Item.Poele]: { startup: 7, active: 5, total: 21, box: { x: 12, y: -72, w: 58, h: 44 }, dmg: 9, base: 430, growth: 10, angle: 77 },
+  [Item.Gant]: { startup: 9, active: 4, total: 28, box: { x: 20, y: -68, w: 120, h: 34 }, dmg: 8, base: 570, growth: 9, angle: 16 },
+  [Item.Parapluie]: { startup: 5, active: 5, total: 18, box: { x: 12, y: -66, w: 64, h: 32 }, dmg: 5, base: 360, growth: 8, angle: 42 },
+  [Item.Poulet]: { startup: 4, active: 5, total: 14, box: { x: 10, y: -68, w: 60, h: 36 }, dmg: 2, base: 190, growth: 2, angle: 50 },
 };

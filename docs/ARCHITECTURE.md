@@ -193,12 +193,15 @@ graine égale. `sim.ts` (contrôles, physique, coups), `arenas.ts`, `items.ts`, 
 l'arène = une vie ; éjection proportionnelle aux dégâts accumulés. Chacun pour soi (2 à 4), 1 contre 1,
 2 contre 2 sans coups entre coéquipiers.
 
-- **Contrôles** : pleine vitesse et arrêt en 5 ticks ; saut plus ou moins haut selon l'appui ; saut encore
+- **Contrôles** : pleine vitesse en 4 ticks, arrêt en 5 ; saut plus ou moins haut selon l'appui ; saut encore
   possible 6 ticks après un bord ; saut et coup demandés trop tôt gardés 7 ticks ; Bas descend d'une
   plateforme sur un simple appui ; un rebord raté de peu est rattrapé. On frappe du côté où l'on pousse.
+  Frapper devant un objet, les mains vides, le ramasse : une seule touche pour s'armer et se battre.
 - **Coups** : préparation, impact, retour visibles ; tous ceux d'un même tick portent, sans avantage de
-  place ; court arrêt à l'impact ; un coup sans effet se voit (« DING ! ») ; dès le troisième coup encaissé
-  d'affilée, l'étourdissement raccourcit.
+  place ; un coup sans effet se voit (« DING ! ») ; dès le troisième coup encaissé d'affilée, on part plus
+  loin et l'étourdissement raccourcit. L'arrêt à l'impact suit la force (`stopFor`, 3 à 12 ticks), pour les
+  deux. `HARD` et `HUGE` séparent coup faible, fort, et coup qui éjecte. Quand la victime ne peut plus
+  éviter le KO (`doomed`), elle reste suspendue un instant : 16 ticks, 27 si la manche se termine là.
 - **Onze arènes** dont la forme change le jeu : terrasses (Les Toits), bloc central (L'Usine), gouffre (Le
   Volcan), nacelles qui tournent (La Grande Roue), murs à ricochets (La Cave), trampolines (Le Cirque),
   sol qui file et renvoie en arrière (Le Train), glace et télésiège (Les Pistes), monte-charges et poutrelle
@@ -223,12 +226,17 @@ l'arène = une vie ; éjection proportionnelle aux dégâts accumulés. Chacun p
   rejoignent par des ressorts résolus sur le temps écoulé, coudes et genoux suivent. La pose ne retarde ni ne
   modifie rien : elle lit la simulation. `pnpm tsx scripts/art/sheet.ts "scene=stick-planche&page=gestes"`
   en photographie une planche.
-- **Impact** (`fx.ts`) : stock fixe de particules, secousse amortie et réglable (Affichage). Mon coup fait son
-  éclat dès qu'il touche ce que je vois ; le serveur décide du reste.
+- **Impact** (`fx.ts`, `screen.ts`) : trois forces, distinctes par l'éclat, la secousse, le son et la
+  déformation du corps (écrasé par le coup, étiré par le vol). KO joué d'avance : décor éteint, gros plan
+  léger, puis départ. Stock fixe de particules ; secousse réglable (Affichage). Mon coup fait son effet dès
+  qu'il touche ce que je vois, et l'autre se plie aussitôt ; le serveur décide du reste.
 - **Qualité** : haute, moyenne, basse ou automatique (`pace.ts`). Le cran bas plafonne les pixels, fond les
   arrière-plans en une image et retire premier plan et lueurs. « Animations réduites » du système : ni
   salto, ni culbute, ni secousse.
-- `controls.ts` : touches repérées par leur place (AZERTY et QWERTY), modifiables, et manette standard.
+- `controls.ts` : touches repérées par leur place (AZERTY et QWERTY), modifiables, souris, manette standard.
+- `guide.ts` : la carte des touches au début, puis chaque touche rappelée au-dessus du personnage quand elle
+  sert, jusqu'à ce qu'on l'ait assez utilisée. `practice.ts` : entraînement dans la salle d'attente, un vrai
+  match joué dans la page contre un mannequin ; il s'ouvre seul la première fois.
 
 **Plateforme** : interface `RealtimeEngine` (créer, input binaire, pas de simulation, snapshot
 par joueur, vue JSON, abandon). Le serveur fait tourner les matchs à pas fixe (boucle à
@@ -250,6 +258,12 @@ joueur et observateur son snapshot. Un match n'est pas persisté (redémarrage =
   réagit à l'image même de l'appui. **Réconciliation** à chaque snapshot (état serveur au
   dernier input traité + rejeu des inputs en attente), petites corrections lissées.
 - **Interpolation** des autres dans le passé, tampon adaptatif à la gigue mesurée.
+- **Objets et projectiles** (`objects.ts`) : une chute et un vol se calculent. Le client les rejoue avec les
+  fonctions du serveur (`fallItem`, `fly`) et les montre à l'instant exact de l'image ; les états reçus
+  servent à vérifier. Ramasser et lancer sont prédits : l'objet part à l'image suivante, puis le vrai prend
+  sa suite. Chaque objet a son horloge : il apparaît à son point de départ et rattrape le présent en douceur.
+- **Entre deux ticks** : mon bonhomme et les plateformes sont avancés jusqu'à l'instant de l'image. Rien ne
+  garde la cadence de 60 Hz sur un écran à 144 Hz. Mesure : `pnpm objets:stick`.
 - **Rewind des boîtes de coups** : le serveur teste la victime là où l'attaquant la voyait
   (tick d'affichage envoyé avec les inputs), plafonné à 400 ms : ce qu'il faut à 300 ms d'aller-retour.
 - Mesures (`pnpm netcode:stick`, combats de robots dans les six arènes, pertes comprises) :

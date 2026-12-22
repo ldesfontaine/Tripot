@@ -47,11 +47,11 @@ export const HAZARDS: Record<number, HazardDef> = {
   14: { arena: "train", name: "Coup de frein", tip: "Tout part vers l'avant.", active: 200 },
   15: { arena: "pistes", name: "Boule de neige", tip: "Elle grossit en roulant.", active: 190 },
   16: { arena: "pistes", name: "Verglas", tip: "Plus rien n'accroche.", active: 6 * TICK },
-  17: { arena: "chantier", name: "Boule de démolition", tip: "Elle repasse trois fois.", active: 330 },
+  17: { arena: "chantier", name: "Boule de démolition", tip: "Elle balaie le bas trois fois. Monte.", active: 330 },
   18: { arena: "chantier", name: "Béton frais", tip: "Le sol colle aux pieds.", active: 6 * TICK },
   19: { arena: "hotel", name: "Chariot à bagages", tip: "Il ressort par l'autre porte.", active: 5 * TICK },
   20: { arena: "hotel", name: "Le lustre", tip: "Ne reste pas dessous.", active: 270 },
-  21: { arena: "nuages", name: "Vol d'oies", tip: "Laisse-les passer.", active: 5 * TICK },
+  21: { arena: "nuages", name: "Vol d'oies", tip: "Elles frôlent le pont. Saute.", active: 5 * TICK },
   22: { arena: "nuages", name: "Orage", tip: "Quitte les nuages noirs.", active: 260 },
 };
 
@@ -333,9 +333,21 @@ export function geese(hz: Hazard, tick: number): Goose[] {
 export function strikes(a: ArenaDef, hz: Hazard): { cloud: number; at: number }[] {
   const n = a.clouds!.length;
   const first = Math.floor(pick(hz, 1) * n);
-  // Un pas de 1 ou 2 dans la liste : trois nuages, jamais deux fois le même.
-  const step = pick(hz, 2) < 0.5 ? 1 : 2;
-  return [0, 1, 2].map((k) => ({ cloud: (first + k * step) % n, at: WARN + 40 + k * 75 }));
+  // Trois nuages, jamais deux fois le même, dans un sens ou dans l'autre.
+  const step = pick(hz, 2) < 0.5 ? 1 : n - 1;
+  const out: { cloud: number; at: number }[] = [];
+  for (let k = 0; k < 3; k++) {
+    const at = WARN + 40 + k * 75;
+    // Un nuage présent, de l'annonce à l'éclair : la foudre ne tombe pas de nulle part.
+    for (let q = 0; q < n; q++) {
+      const cloud = (first + (k + q) * step) % n;
+      const c = a.clouds![cloud]!;
+      if (out.some((o) => o.cloud === cloud) || cloudAt(c, hz.from + at) <= 0 || cloudAt(c, hz.from + at - 75) <= 0) continue;
+      out.push({ cloud, at });
+      break;
+    }
+  }
+  return out;
 }
 /** Durée de l'éclair (ticks). */
 export const FLASH = 12;
