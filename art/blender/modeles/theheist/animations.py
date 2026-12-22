@@ -524,8 +524,8 @@ clip("releve_arriere", 0.6, {
 }, GARDE)
 clip("releve_avant", 0.6, {
     0.0: SUR_LE_VENTRE,
-    0.16: {"bassin.pl": 66, "bassin.z": -0.46, "bassin.x": 0.10, "torse.pl": -12, "tete.la": 10, "tete.pl": -26, "cou.la": 0, "bras_g.av": 62, "bras_d.av": 62, "bras_g.ec": 26, "bras_d.ec": 26, "avantbras_g.fl": 30, "avantbras_d.fl": 30, "cuisse_g.av": 60, "tibia_g.fl": 92, "cuisse_d.av": 10, "tibia_d.fl": 50, "jambes.k": 0.9, "pied_g.pl": 66, "pied_d.pl": 66, "pied_g.z": 0.085, "pied_d.z": 0.085},
-    0.30: {"pied_g.pl": 24, "pied_d.pl": 30, "pied_g.z": 0.04, "pied_d.z": 0.05},
+    0.16: {"bassin.pl": 66, "bassin.z": -0.425, "bassin.x": 0.10, "torse.pl": -12, "tete.la": 10, "tete.pl": -26, "cou.la": 0, "bras_g.av": 62, "bras_d.av": 62, "bras_g.ec": 26, "bras_d.ec": 26, "avantbras_g.fl": 30, "avantbras_d.fl": 30, "cuisse_g.av": 60, "tibia_g.fl": 92, "cuisse_d.av": 10, "tibia_d.fl": 50, "jambes.k": 0.9, "pied_g.pl": 66, "pied_d.pl": 66, "pied_g.z": 0.085, "pied_d.z": 0.085},
+    0.30: {"pied_g.pl": 24, "pied_d.pl": 30, "pied_g.z": 0.06, "pied_d.z": 0.06},
     0.42: {"pied_g.z": 0.0, "pied_d.z": 0.0},
     0.36: {"bassin.pl": 32, "bassin.z": -0.32, "bassin.x": -0.02, "torse.pl": 16, "tete.pl": -22, "tete.la": 0, "jambes.k": 0, "bras_g.av": 34, "bras_d.av": 28, "bras_g.ec": 20, "bras_d.ec": 22},
     0.6: {k: _leve.get(k, GARDE.get(k, 0.0)) for k in SUR_LE_VENTRE},

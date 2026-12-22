@@ -203,10 +203,13 @@ disposeBackdrop(fond, matiereDuLieu);
 
 ### Petits détails
 
-`theheist/details_<map>.glb` : un nœud par pièce, posées par `games/theheist/details-<map>.ts` et fondues par
-`details.ts`. Images, écrans et affiches sont dessinés au chargement. Une pièce ou une image peut suivre une lampe de la map
-(son rang), le secteur (par défaut) ou sa pile (`PILE`) : `details.setLamps(lampes, secteur)`. Regarder une map :
-`tsx scripts/theheist/visite.ts metro --out=/tmp/visite`.
+La rue et le casino sont habillés en code (`details-rue.ts`, `details-casino.ts`). Le métro pose les pièces de
+`theheist/details_metro.glb`, un nœud par pièce, aux places de `details-metro.ts` ; `details.ts` les fond en peu de maillages.
+Images, écrans et affiches sont dessinés au chargement. Une pièce ou une image peut suivre une lampe de la map
+(son rang), le secteur (par défaut) ou sa pile (`PILE`) : `details.setLamps(lampes, secteur)`.
+
+`tsx scripts/theheist/visite.ts metro --nue --out=/tmp/visite` photographie dix-huit points de vue, sans puis avec les
+détails, et compte appels et triangles. `tsx scripts/theheist/scenes.ts /tmp/scenes` met les quatre classes en scène au casino.
 
 ## Dans le client
 
