@@ -66,6 +66,10 @@ export interface Actor {
   view: number;
   silent: number;
   away: boolean;
+  /** Parti pour de bon : un robot joue à sa place. */
+  gone: boolean;
+  /** Objets qu'un joueur vigile a sous les yeux : il bute sur ceux-là, et pas sur d'autres. */
+  known: Thing[] | null;
   /** Ticks de protection au retour. */
   safe: number;
   /** Démasqué il y a peu : par qui, pour compter les fuites. */
@@ -168,7 +172,7 @@ const BOT_NAMES = ["Nox", "Ruz", "Kit", "Vic", "Zed", "Mara"];
 const tally = (): Tally => ({ loots: 0, value: 0, caught: 0, unmasked: 0, wrong: 0, taken: 0, metres: 0, escapes: 0 });
 
 function actor(slot: number, id: string, name: string, color: number): Actor {
-  return { slot, id, name, color, team: Team.Thief, bot: null, body: newBody(), seq: 0, view: 0, silent: 0, away: false, safe: 0, hunted: 0, aim: { b: 0, dir: 0, yaw: 0, pitch: 0 }, points: 0, tally: tally(), bag: -1, noise: 0 };
+  return { slot, id, name, color, team: Team.Thief, bot: null, body: newBody(), seq: 0, view: 0, silent: 0, away: false, gone: false, known: null, safe: 0, hunted: 0, aim: { b: 0, dir: 0, yaw: 0, pitch: 0 }, points: 0, tally: tally(), bag: -1, noise: 0 };
 }
 
 /** Combien de vigiles humains cette manche, et lesquels. */
@@ -329,7 +333,7 @@ const NO_LOOTS: Loot[] = [];
 export function envFor(w: World, a: Actor): Env {
   return {
     space: w.space,
-    things: w.things,
+    things: a.known ?? w.things,
     team: a.team,
     carry: w.settings.mode === "casse",
     loots: a.bag >= 0 ? NO_LOOTS : w.loots,
@@ -361,7 +365,7 @@ export function playInput(w: World, slot: number, inp: Input, view: number): voi
   a.view = view;
   a.aim = inp;
   a.silent = 0;
-  if (a.away) (a.away = false), (w.dirty = true);
+  if (a.away && !a.gone) (a.away = false), (w.dirty = true);
   const { x, y } = a.body;
   stepBody(a.body, inp, envFor(w, a));
   a.tally.metres += Math.hypot(a.body.x - x, a.body.y - y);
@@ -573,6 +577,7 @@ export function stepWorld(w: World): void {
   w.tick++;
   if (w.phase === Phase.Over) return;
   for (const a of w.actors) {
+    if (a.gone && !a.bot) a.bot = new Brain(new Rng(w.rng.int(2 ** 30)), 1);
     if (a.bot) {
       if (w.phase === Phase.Play || (w.phase === Phase.Brief && a.team === Team.Thief)) playInput(w, a.slot, a.bot.think(w, a), w.tick - 1);
       continue;
