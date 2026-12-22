@@ -11,6 +11,8 @@ pnpm modeles:voir vue.png poubelle,caisse     # face, trois quarts, dos, dessus,
 pnpm modeles:voir pas.png voleur --clips=walk,run    # huit images de chaque animation
 ```
 
+Planches avant et après de chaque famille : [`docs/modeles/`](modeles/).
+
 Options de `modeles:voir` : `--cran=bas`, `--pose=run --t=0.2`, `--pieces=acc_casque`, `--noeuds=plein,vide`,
 `--cols=2`, `--h=300` (hauteur d'une ligne).
 
@@ -56,7 +58,7 @@ def construire(m):
 | Origine | Au sol, au centre de l'emprise. |
 | Fichiers | Un `.glb` par modèle, au nom de l'objet, en ASCII. Ni texture, ni Draco, ni Meshopt. |
 | Couleurs | Par sommet (`COLOR_0`, linéaire), ombre de contact comprise. |
-| Matériaux | `mat`, et `neon` pour les vraies sources de lumière seulement (écran, lampe, voyant). |
+| Matériaux | `mat`, `neon` pour les vraies sources de lumière seulement (écran, lampe, voyant), `joueur` et `joueur_ombre` sur les pièces de plateau. |
 | `_EFFET` | Attribut maison, quatre octets : part teintée par le joueur, lueur / 4, brillance, libre. |
 | Nœuds | Le nom du modèle ; `<nom>_bas` pour le cran bas ; `plein` et `vide` pour un point à voler. |
 | Couleurs du lieu | Les modèles restent neutres : c'est la lumière de chaque map qui donne l'ambiance. |
@@ -66,6 +68,23 @@ def construire(m):
 | Personnage, crans haut et moyen / cran bas | 5 000 / 2 500 |
 | Accessoire de personnage | 700 |
 | Petit objet / moyen / grand | 400 / 900 / 1 800 |
+
+### Pièces de plateau
+
+`monoflop/` : `cagou`, `crabe`, `roussette`, `tortue`, `dugong`, `nautile`, `case`, `maison`, `villa`, `hotel`, `de`.
+`jourdepaie/` : `tasse`, `reveil`, `cactus`, `grille-pain`, `arrosoir`, `lampe`.
+
+- Matériaux : `joueur` (couleur du joueur), `joueur_ombre` (la même à 45 %), `neon` (fenêtre allumée, ampoule,
+  voyant), `mat` pour le reste. `COLOR_0` ne porte alors que l'ombre de contact : multiplier par la couleur.
+  `loadModel` le fait déjà : `tint` vaut 1, et `joueur_ombre` est assombri.
+- Les pions ont un nœud `<nom>_bas` pour le cran bas. Le dé est centré sur l'origine, 1 vers +Y, 2 vers +X, 3 vers +Z.
+- Formes animales : `argile` fond des volumes entre eux ; `yeux` les pose sur la peau (`tripot/plateau.py`).
+
+| Pièce | Triangles, haut / bas | Hauteur | Rayon |
+|---|---:|---:|---:|
+| Pion | 5 000 / 1 300 | 0,53 à 0,64 | 0,27 (tortue, roussette 0,34 ; arrosoir 0,31) |
+| Case, maison, villa, hôtel | 700, 1 000, 1 200, 1 800 | 0,44, 0,34, 0,30, 0,69 | emprise 0,54 × 0,42 |
+| Dé | 2 500 | 0,50 | |
 
 ### Personnages
 

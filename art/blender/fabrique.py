@@ -5,7 +5,8 @@ Un modèle = un fichier modeles/<jeu>/<id>.py, trouvé tout seul, qui donne <jeu
   construire(m)   dessine dans un Modele vide ;          ou
   noeuds()        rend {nom: Modele} s'il y a plusieurs nœuds ;   ou   fichier(g) écrit tout lui-même
   TAILLE          (largeur, profondeur, hauteur) en mètres : vérifiée à 2 cm près, posé au sol
-  TRIANGLES       plafond, vérifié
+  TRIANGLES       plafond, vérifié ; {"": 5000, "_bas": 1200} s'il dépend du cran
+  HAUTEUR, RAYON  (min, max) et rayon au sol, pour les pièces de plateau
 """
 
 import gzip
@@ -53,6 +54,12 @@ for p in choix:
         faux = []
         if t and (abs(l - t[0]) > 0.02 or abs(d - t[1]) > 0.02 or abs(h - t[2]) > 0.02 or abs(s["bas"]) > 0.01):
             faux.append(f"ÉCART taille {l:.2f} × {d:.2f} × {h:.2f}, bas {s['bas']:.2f}, voulu {t}")
+        if isinstance(plafond, dict):
+            plafond = plafond["_bas" if nom.endswith("_bas") else ""]
+        if hasattr(mod, "HAUTEUR") and not (mod.HAUTEUR[0] <= h + s["bas"] <= mod.HAUTEUR[1] and abs(s["bas"]) < 0.01):
+            faux.append(f"ÉCART hauteur {h:.3f}, bas {s['bas']:.3f}, voulu {mod.HAUTEUR}")
+        if hasattr(mod, "RAYON") and s["rayon"] > mod.RAYON + 0.003:
+            faux.append(f"ÉCART rayon {s['rayon']:.3f}, voulu {mod.RAYON}")
         if plafond and s["triangles"] > plafond:
             faux.append(f"ÉCART triangles, plafond {plafond}")
         ecarts += len(faux)

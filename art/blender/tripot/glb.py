@@ -10,6 +10,8 @@ import numpy as np
 
 from .squelette import NOMS, PARENT, RANG, REPOS, REPOS_MONDE, LOCAL
 
+# Matériaux connus du jeu ; `joueur` et `joueur_ombre` ne portent que leur ombre de contact.
+MATIERES = ("mat", "neon", "joueur", "joueur_ombre")
 FLOAT, SHORT, USHORT, BYTE, UBYTE = 5126, 5122, 5123, 5120, 5121
 TYPES = {1: "SCALAR", 3: "VEC3", 4: "VEC4", 16: "MAT4"}
 
@@ -29,6 +31,7 @@ class Glb:
         self.nom, self.bin, self.vues, self.acces = nom, bytearray(), [], []
         self.meshes, self.noeuds, self.racines, self.anims, self.skins = [], [], [], [], []
         self.stats = {}
+        self.mats = []
 
     def donnees(self, a, comp, norm=False, cible=None, bornes=False, pas=0):
         a = np.ascontiguousarray(a)
@@ -53,7 +56,7 @@ class Glb:
         return len(self.acces) - 1
 
     def maillage(self, nom, modele, os=False):
-        """Un nœud, une ou deux primitives : `mat`, et `neon` pour ce qui émet."""
+        """Un nœud, une primitive par matière."""
         tri = np.concatenate([q.tri + d for q, d in zip(modele.pieces, np.cumsum([0] + [len(q.v) for q in modele.pieces]))])
         pos = jeu(np.concatenate([q.v for q in modele.pieces]))
         nor = jeu(np.concatenate([q.n for q in modele.pieces]))
@@ -66,10 +69,10 @@ class Glb:
         if os:
             j, w = poids([x for q in modele.pieces for x in q.w])
             cols += [j, w]
-        neon = fx[:, 0] > 0
+        noms = np.concatenate([q.mat for q in modele.pieces])
         prims = []
-        for mat, garde in ((0, ~neon), (1, neon)):
-            t = tri[garde[tri[:, 0]]]
+        for nomM in MATIERES:
+            t = tri[noms[tri[:, 0]] == nomM]
             if not len(t):
                 continue
             tout = np.concatenate(cols, 1).astype(np.int32)
@@ -92,7 +95,7 @@ class Glb:
                     self.acces[r]["min"], self.acces[r]["max"] = a[:, :3].min(0).tolist(), a[:, :3].max(0).tolist()
                 attr[nomA] = r
             ind = self.donnees(idx, USHORT if idx.dtype == np.uint16 else 5125, cible=34963)
-            prims.append({"attributes": attr, "indices": ind, "material": mat})
+            prims.append({"attributes": attr, "indices": ind, "material": self.matiere(nomM)})
         self.meshes.append({"name": nom, "primitives": prims})
         n = {"name": nom, "mesh": len(self.meshes) - 1}
         if os:
@@ -102,7 +105,12 @@ class Glb:
             n["translation"], n["scale"] = [round(float(x), 6) for x in mil], [ech] * 3
         self.noeuds.append(n)
         self.racines.append(len(self.noeuds) - 1)
-        self.stats[nom] = {"triangles": len(tri), "taille": [round(float(x), 3) for x in hi - lo], "bas": round(float(lo[1]), 3)}
+        self.stats[nom] = {"triangles": len(tri), "taille": [round(float(x), 3) for x in hi - lo], "bas": round(float(lo[1]), 3), "rayon": round(float(np.hypot(pos[:, 0], pos[:, 2]).max()), 3)}
+
+    def matiere(self, nom):
+        if nom not in self.mats:
+            self.mats.append(nom)
+        return self.mats.index(nom)
 
     def os(self):
         if getattr(self, "base", None) is None:
@@ -164,7 +172,7 @@ class Glb:
             "scene": 0,
             "scenes": [{"nodes": self.racines}],
             "nodes": self.noeuds,
-            "materials": [{"name": "mat", "pbrMetallicRoughness": {"metallicFactor": 0, "roughnessFactor": 0.8}}, {"name": "neon", "pbrMetallicRoughness": {"metallicFactor": 0, "roughnessFactor": 1}, "emissiveFactor": [1, 1, 1]}],
+            "materials": [{"name": n, "pbrMetallicRoughness": {"metallicFactor": 0, "roughnessFactor": 0.8}} | ({"emissiveFactor": [1, 1, 1]} if n == "neon" else {}) for n in self.mats],
             "accessors": self.acces,
             "bufferViews": self.vues,
             "buffers": [{"byteLength": len(self.bin)}],
