@@ -1,5 +1,5 @@
 import { ByteReader, ByteWriter } from "../../binary.js";
-import { GRAB_RANGE, KEYS_MAX, St, TICK_RATE, Team, aimOf, aimedThing, eyeOf, nearLoot, fromTurn, newBody, stepBody, type Body, type BodyEvent, type Env, type Input } from "./body.js";
+import { GRAB_RANGE, KEYS_MAX, St, TICK_RATE, Team, aimOf, aimedThing, eyeOf, nearLoot, fromTurn, newBody, stepBody, type Body, type BodyEvent, type Env, type Input, SHOT_TICKS } from "./body.js";
 import { MAP_IDS, loadMap, train, type MapDef } from "./maps.js";
 import { PROPS } from "./props.js";
 import { Rng } from "./rng.js";
@@ -778,7 +778,13 @@ export class HeistClient {
     return out;
   }
 
-  /** L'image à dessiner. `alpha` : avancement (0 à 1) entre mes deux derniers ticks. */
+  /** Poses recyclées d'une image à l'autre : rien ne s'alloue pendant le jeu. */
+  private readonly poses: ActorPose[] = [];
+  private readonly thingPoses: ThingPose[] = [];
+  private readonly cloudPoses: Cloud[] = [];
+  private image: Scene | null = null;
+
+  /** L'image à dessiner, valable jusqu'à l'appel suivant. `alpha` : avancement (0 à 1) entre mes deux derniers ticks. */
   scene(now: number, alpha: number): Scene | null {
     const latest = this.latest;
     if (!latest || !this.ready || !this.map) return null;
@@ -804,61 +810,93 @@ export class HeistClient {
       }
     const t = b.tick > a.tick ? Math.max(0, Math.min(1, (rt - a.tick) / (b.tick - a.tick))) : 0;
     const g = latest.rows[0]!;
-    const actors: ActorPose[] = [];
+    const image = (this.image ??= { tick: 0, phase: 0, phaseEnd: 0, round: 0, rounds: 0, map: this.map.def, casse: false, taken: 0, goal: 0, eventOn: 0, eventEnd: 0, loots: [], humans: 0, actors: [], things: [], clouds: [] });
+    const { actors, things, clouds, loots } = image;
+    actors.length = things.length = clouds.length = 0;
     for (let i = 0; i < g[9]!; i++) {
       const ra = a.rows[AT_ACTORS + i]!;
       const rb = b.rows[AT_ACTORS + i]!;
       const r = t < 0.5 ? ra : rb;
       const near = ra[0]! & Flag.Seen && rb[0]! & Flag.Seen && Math.hypot(ra[1]! - rb[1]!, ra[2]! - rb[2]!) < 2.5 * LOW;
-      const pose: ActorPose = {
-        slot: i,
-        team: latest.rows[AT_ACTORS + i]![0]! & Flag.Guard ? Team.Guard : Team.Thief,
-        seen: (r[0]! & Flag.Seen) !== 0,
-        away: (r[0]! & Flag.Away) !== 0,
-        bot: (r[0]! & Flag.Bot) !== 0,
-        local: false,
-        x: (near ? mix(ra[1]!, rb[1]!, t) : r[1]!) / LOW,
-        y: (near ? mix(ra[2]!, rb[2]!, t) : r[2]!) / LOW,
-        z: (near ? mix(ra[3]!, rb[3]!, t) : r[3]!) / LOW,
-        face: near ? wrapped(ra[4]! / ANG, rb[4]! / ANG, t) : r[4]! / ANG,
-        st: r[5]!,
-        k: r[6]! - 1,
-        pdir: near && ra[6] === rb[6] ? wrapped(ra[7]! / ANG, rb[7]! / ANG, t) : r[7]! / ANG,
-        duck: (r[0]! & Flag.Duck) !== 0,
-        air: (r[0]! & Flag.Air) !== 0,
-        safe: (r[0]! & Flag.Safe) !== 0,
-        bag: r[8] === 1,
-        speed: (near ? mix(ra[9]!, rb[9]!, t) : r[9]!) / 16,
-        loot: r[10]! - 1,
-        shots: r[11]!,
-      };
+      const pose = (this.poses[i] ??= { slot: i } as ActorPose);
+      pose.team = latest.rows[AT_ACTORS + i]![0]! & Flag.Guard ? Team.Guard : Team.Thief;
+      pose.seen = (r[0]! & Flag.Seen) !== 0;
+      pose.away = (r[0]! & Flag.Away) !== 0;
+      pose.bot = (r[0]! & Flag.Bot) !== 0;
+      pose.local = false;
+      pose.x = (near ? mix(ra[1]!, rb[1]!, t) : r[1]!) / LOW;
+      pose.y = (near ? mix(ra[2]!, rb[2]!, t) : r[2]!) / LOW;
+      pose.z = (near ? mix(ra[3]!, rb[3]!, t) : r[3]!) / LOW;
+      pose.face = near ? wrapped(ra[4]! / ANG, rb[4]! / ANG, t) : r[4]! / ANG;
+      pose.st = r[5]!;
+      pose.k = r[6]! - 1;
+      pose.pdir = near && ra[6] === rb[6] ? wrapped(ra[7]! / ANG, rb[7]! / ANG, t) : r[7]! / ANG;
+      pose.duck = (r[0]! & Flag.Duck) !== 0;
+      pose.air = (r[0]! & Flag.Air) !== 0;
+      pose.safe = (r[0]! & Flag.Safe) !== 0;
+      pose.bag = r[8] === 1;
+      pose.speed = (near ? mix(ra[9]!, rb[9]!, t) : r[9]!) / 16;
+      pose.loot = r[10]! - 1;
+      pose.shots = r[11]!;
       const l = this.local;
       if (i === this.slot && l) {
-        Object.assign(pose, { local: true, seen: true, face: l.face, st: l.st, k: l.k, pdir: l.pdir, duck: l.duck === 1, air: !l.ground, speed: Math.hypot(l.vx, l.vy), loot: l.loot, bag: this.bag, shots: Math.floor(l.charge / 420) });
+        pose.local = pose.seen = true;
+        pose.face = l.face;
+        pose.st = l.st;
+        pose.k = l.k;
+        pose.pdir = l.pdir;
+        pose.duck = l.duck === 1;
+        pose.air = !l.ground;
+        pose.speed = Math.hypot(l.vx, l.vy);
+        pose.loot = l.loot;
+        pose.bag = this.bag;
+        pose.shots = Math.floor(l.charge / SHOT_TICKS);
         pose.x = mix(this.before.x, l.x, alpha) + this.smooth.x;
         pose.y = mix(this.before.y, l.y, alpha) + this.smooth.y;
         pose.z = mix(this.before.z, l.z, alpha) + this.smooth.z;
       }
       actors.push(pose);
     }
-    const things: ThingPose[] = [];
     for (let i = 0; i < SLOTS; i++) {
       const ra = a.rows[AT_THINGS + i]!;
       const rb = b.rows[AT_THINGS + i]!;
       const r = t < 0.5 ? ra : rb;
       if (!r[0] || this.taken?.slot === i) continue;
       const near = ra !== rb && ra[0] && rb[0] && Math.hypot(ra[1]! - rb[1]!, ra[2]! - rb[2]!) < 1.6 * LOW;
-      things.push({ slot: i, k: r[0]! - 1, x: (near ? mix(ra[1]!, rb[1]!, t) : r[1]!) / LOW, y: (near ? mix(ra[2]!, rb[2]!, t) : r[2]!) / LOW, z: (near ? mix(ra[3]!, rb[3]!, t) : r[3]!) / LOW, dir: near ? wrapped(ra[4]! / ANG, rb[4]! / ANG, t) : r[4]! / ANG, fake: r[5] === 1 });
+      const o = (this.thingPoses[i] ??= { slot: i, k: -1, x: 0, y: 0, z: 0, dir: 0, fake: false });
+      o.k = r[0]! - 1;
+      o.x = (near ? mix(ra[1]!, rb[1]!, t) : r[1]!) / LOW;
+      o.y = (near ? mix(ra[2]!, rb[2]!, t) : r[2]!) / LOW;
+      o.z = (near ? mix(ra[3]!, rb[3]!, t) : r[3]!) / LOW;
+      o.dir = near ? wrapped(ra[4]! / ANG, rb[4]! / ANG, t) : r[4]! / ANG;
+      o.fake = r[5] === 1;
+      things.push(o);
     }
-    const clouds: Cloud[] = [];
     for (let i = 0; i < MAX_CLOUDS; i++) {
       const c = b.rows[AT_CLOUDS + i]!;
-      if (c[3]) clouds.push({ x: c[0]! / LOW, y: c[1]! / LOW, z: c[2]! / LOW, t: c[3]! * 6 });
+      if (!c[3]) continue;
+      const o = (this.cloudPoses[i] ??= { x: 0, y: 0, z: 0, t: 0 });
+      o.x = c[0]! / LOW;
+      o.y = c[1]! / LOW;
+      o.z = c[2]! / LOW;
+      o.t = c[3] * 6;
+      clouds.push(o);
     }
-    return (this.shown = {
-      tick: rt, phase: g[0]!, phaseEnd: g[1]!, round: g[2]!, rounds: g[11]!, map: this.map.def, casse: g[10] === 1, taken: g[4]!, goal: g[5]!, eventOn: g[6]!, eventEnd: g[7]!,
-      loots: this.map.def.loots.map((_, i) => (g[8]! & (1 << i)) !== 0), humans: g[12]!, actors, things, clouds,
-    });
+    image.tick = rt;
+    image.map = this.map.def;
+    image.casse = g[10] === 1;
+    image.phase = g[0]!;
+    image.phaseEnd = g[1]!;
+    image.round = g[2]!;
+    image.rounds = g[11]!;
+    image.taken = g[4]!;
+    image.goal = g[5]!;
+    image.eventOn = g[6]!;
+    image.eventEnd = g[7]!;
+    image.humans = g[12]!;
+    loots.length = image.map.loots.length;
+    for (let i = 0; i < loots.length; i++) loots[i] = (g[8]! & (1 << i)) !== 0;
+    return (this.shown = image);
   }
 }
 export { newBody };
