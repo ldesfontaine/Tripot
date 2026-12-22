@@ -5,7 +5,7 @@ import { loadModel, loadRig } from "../games/common/models/glb.js";
 import { dressMaterial } from "../games/common/models/material.js";
 import { PostFx } from "../games/common/three/postfx.js";
 import { AMBIANCES, type Night } from "../games/theheist/ambiance.js";
-import { loadBackdrop } from "../games/theheist/fonds.js";
+import { disposeBackdrop, loadBackdrop, type Backdrop } from "../games/theheist/fonds.js";
 import { Objects, pose } from "../games/theheist/objects.js";
 import { LIGHT_PARS, TORCHES } from "../games/theheist/light/shader.js";
 import { Light, bakeSome, buildPlace, placeMaterial } from "../games/theheist/place.js";
@@ -63,6 +63,7 @@ export async function lightStudio(el: HTMLElement): Promise<void> {
   const casting = (): void => props.forEach((o) => light.cast(o.k, pose(m, o.x, o.y, o.z, o.dir)));
   let lieu!: THREE.Group;
   let things!: THREE.Group;
+  let back: Backdrop | null = null;
   const rig = await loadRig("theheist/animations");
   const color = new THREE.Color();
   const m = new THREE.Matrix4();
@@ -70,6 +71,7 @@ export async function lightStudio(el: HTMLElement): Promise<void> {
   const api = {
     /** Ouvre un lieu. `night` remplace des réglages d'ambiance.ts, le temps de l'essai. */
     async open(id: MapId, small: boolean, quality: "haute" | "moyenne" | "basse", night: Partial<Night> = {}, matter: Light["matter"] = {}, seed = 7): Promise<number> {
+      if (back) disposeBackdrop(back), (back = null);
       scene.clear();
       Object.assign(AMBIANCES[id].night, night);
       const t = performance.now();
@@ -98,7 +100,7 @@ export async function lightStudio(el: HTMLElement): Promise<void> {
       props = dress(id, small, new Rng(seed));
       for (const o of props) objects.add(o.k, pose(m, o.x, o.y, o.z, o.dir));
       objects.end();
-      const back = await loadBackdrop(id, objects.material);
+      back = await loadBackdrop(id, objects.material, quality === "basse");
       scene.add(back.group, back.roofs);
       figs = new Figures(rig, 8);
       const mat = dressMaterial(placeMaterial(light, { body: true }), { skin: figs });
@@ -149,6 +151,7 @@ export async function lightStudio(el: HTMLElement): Promise<void> {
       const t = performance.now();
       renderer.info.reset();
       casting();
+      back?.update?.(sec);
       light.frame(renderer, camera, state, { x: s.from[0], y: s.from[1], z: s.from[2] - 1, night: s.night ?? 0 }, sec);
       if (post) post.render(scene, camera);
       else renderer.render(scene, camera);
