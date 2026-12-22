@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { kindsOf } from "../common/matter/kinds.js";
+import { fineMatter } from "./matters.js";
 import { gentle } from "../common/prefs.js";
 
 /*
@@ -62,16 +63,18 @@ class MeshBag {
   }
 
   /** Triangle brut en repère Three.js (x, z, -y) avec normale calculée par cross(b-a, c-a). */
-  tri(a: [number, number, number], b: [number, number, number], c: [number, number, number], color: number, glow = 0): void {
+  tri(a: [number, number, number], b: [number, number, number], c: [number, number, number], color: number, glow = 0, round?: readonly [number, number, number][]): void {
     const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
     const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
     let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
     const l = Math.hypot(nx, ny, nz) || 1;
     nx /= l; ny /= l; nz /= l;
     cTmp.setHex(color);
-    for (const p of [a, b, c]) {
+    for (const [i, p] of [a, b, c].entries()) {
       this.pos.push(p[0], p[1], p[2]);
-      this.nor.push(nx, ny, nz);
+      const r = round?.[i];
+      if (r) this.nor.push(r[0], r[1], r[2]);
+      else this.nor.push(nx, ny, nz);
       this.col.push(cTmp.r, cTmp.g, cTmp.b);
       this.glow.push(glow);
       this.tint.push(0);
@@ -144,10 +147,17 @@ class MeshBag {
       const s_ = pt(uc, clampZ(zc - dz * 0.5), outRec);
       const e_ = pt(clampU(uc + du * 0.5), zc, outRec);
       const w_ = pt(clampU(uc - du * 0.5), zc, outRec);
-      this.tri(m, e_, n_, velvetCol);
-      this.tri(m, s_, e_, velvetCol);
-      this.tri(m, w_, s_, velvetCol);
-      this.tri(m, n_, w_, velvetCol);
+      // Normales bombées : un coussin, pas une pyramide.
+      const swell = (u: number, z: number): [number, number, number] => {
+        const v = tx(nx + rx * u * 0.75, ny + ry * u * 0.75, z * 0.75);
+        const l = Math.hypot(...v);
+        return [v[0] / l, v[1] / l, v[2] / l];
+      };
+      const [o, e, n, w, s] = [swell(0, 0), swell(1, 0), swell(0, 1), swell(-1, 0), swell(0, -1)];
+      this.tri(m, e_, n_, velvetCol, 0, [o, e, n]);
+      this.tri(m, s_, e_, velvetCol, 0, [o, s, e]);
+      this.tri(m, w_, s_, velvetCol, 0, [o, w, s]);
+      this.tri(m, n_, w_, velvetCol, 0, [o, n, w]);
     };
 
     const tack = (ub: number, zb: number): void => {
@@ -1061,7 +1071,8 @@ export function buildCasinoDetails(material: THREE.Material): MapDetails {
     for (let k = 0; k <= nBays; k++) {
       const u = -len * 0.5 + k * bayW;
       const isEnd = k === 0 || k === nBays;
-      const uPos = isEnd ? (k === 0 ? u + 0.03 : u - 0.03) : u;
+      // Aux bouts, quatre millimètres dehors : à fleur du volume, les deux faces scintilleraient.
+      const uPos = isEnd ? (k === 0 ? u + 0.026 : u - 0.026) : u;
       const px = alongX ? cx + uPos : cx;
       const py = alongX ? cy : cy + uPos;
       // Montant noyer 6 cm × 21,2 cm (débord +2,6 cm/face ≤ 3 cm)
@@ -1083,7 +1094,8 @@ export function buildCasinoDetails(material: THREE.Material): MapDetails {
       const rx = -ny, ry = nx;
       const pt = (u: number, z: number, out: number): [number, number, number] => tx(cx + rx * u + nx * out, cy + ry * u + ny * out, z);
       core.quad(pt(-len * 0.5, 0.04, halfT + 0.014), pt(len * 0.5, 0.04, halfT + 0.014), pt(len * 0.5, 0.14, halfT + 0.014), pt(-len * 0.5, 0.14, halfT + 0.014), C.walnut);
-      core.quad(pt(-len * 0.5, 0.14, halfT + 0.006), pt(len * 0.5, 0.14, halfT + 0.006), pt(len * 0.5, 0.87, halfT + 0.006), pt(-len * 0.5, 0.87, halfT + 0.006), C.walnutPanel);
+      // Les matières travaillées ont déjà leur lambris à cette place.
+      if (!fineMatter.get()) core.quad(pt(-len * 0.5, 0.14, halfT + 0.006), pt(len * 0.5, 0.14, halfT + 0.006), pt(len * 0.5, 0.87, halfT + 0.006), pt(-len * 0.5, 0.87, halfT + 0.006), C.walnutPanel);
       core.quad(pt(-len * 0.5, 0.93, halfT + 0.005), pt(len * 0.5, 0.93, halfT + 0.005), pt(len * 0.5, 2.02, halfT + 0.005), pt(-len * 0.5, 2.02, halfT + 0.005), C.velvetDark);
 
       for (let k = 0; k < nBays; k++) {
@@ -1156,6 +1168,8 @@ export function buildCasinoDetails(material: THREE.Material): MapDetails {
     core.box(cx, cy, 0.13, dx + 0.028, dy + 0.028, 0.06, C.walnutLit);
     if (isTall) core.box(cx, cy, h - 0.015, dx + 0.052, dy + 0.052, 0.05, C.walnut);
     core.box(cx, cy, h + 0.012, dx + 0.056, dy + 0.056, isTall ? 0.016 : 0.036, C.brass);
+    // Le laiton n'est qu'un chant : dedans, un plateau de noyer, ou la terre du bac.
+    core.box(cx, cy, h + (isTall ? 0.016 : 0.026), dx - 0.03, dy - 0.03, 0.018, isTall ? C.walnutLit : 0x2a1d16);
     // Chants d'angle verticaux en laiton sur les 4 arêtes (îlots en volume, bacs sur grandes faces)
     if (isTall) {
       for (const sx of [-1, 1]) for (const sy of [-1, 1]) {

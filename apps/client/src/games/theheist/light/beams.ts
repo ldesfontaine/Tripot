@@ -28,7 +28,7 @@ flat in float vDeep; in vec3 vRay; out vec4 o;
 void main() {
   // Un pas de côté différent à chaque pixel : les tranches ne se voient plus.
   float shift = fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715)))) - 0.5;
-  vec3 at = cameraPosition + vRay * (vDeep * (1.0 + 0.9 * shift / uCuts));
+  vec3 at = cameraPosition + vRay * (vDeep * (1.0 + (uShown > 0.5 ? 0.35 : 0.9) * shift / uCuts));
   vec3 p = vec3(at.x, -at.z, at.y);
   if (p.z < 0.0 || p.z > uPaneZ) discard;
   vec2 q = (p.xy + uSilverFrom.xy * ((uPaneZ - p.z) / uSilverFrom.z) - uPane.xy) * uPane.zw;
@@ -38,7 +38,7 @@ void main() {
   // Plus vif quand on regarde vers la lune, et vers le haut, où l'air n'a encore rien rencontré.
   float to = dot(normalize(vec3(vRay.x, -vRay.z, vRay.y)), uSilverFrom);
   vec3 c = uSilver * uHaze * k * dust * (0.55 + 0.75 * to * to) * (0.45 + 0.55 * smoothstep(0.0, 4.0, p.z)) * uGains.y * (17.0 / uCuts);
-  o = vec4(uShown > 0.5 ? pow(c * 0.8, vec3(0.4545)) * 0.62 * pow(uCuts * 0.5, -0.545) : c, 1.0);
+  o = vec4(uShown > 0.5 ? c * 2.6 : c, 1.0); // sans post-traitement, l'écran est déjà converti : une pente moyenne suffit
 }`;
 
 export class Moonbeams {

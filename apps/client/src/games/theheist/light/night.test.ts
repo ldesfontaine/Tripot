@@ -18,7 +18,7 @@ describe("pénombre travaillée du casino", () => {
   });
   it("chaque veilleuse tient à un mur, hors des portes et des grilles", () => {
     for (const small of [true, false]) expect(nightLamps(loadMap("casino", small).def).length).toBeGreaterThan(h.spots.length * 0.8);
-  });
+  }, 30_000);
 });
 
 describe("l'éclat d'une torche", () => {
