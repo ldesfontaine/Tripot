@@ -71,4 +71,18 @@ Des robots ont joué des parties entières avec le vrai moteur, avant tout déco
 - Ensuite : un événement toutes les 3 à 14 s seul, plus à plusieurs ; de la casserole à la voiture en trois nuits.
 - À six, la rue était vide en trois minutes et tout le monde attendait : elle se regarnit maintenant.
 
+## Nom et ton
+
+Affiché : **Shell Heist** (l'identifiant interne reste `bernards`). Ton de casse nocturne, vocabulaire de jeu simple :
+butin, planque, objectif, niveau, amélioration, alerte, repéré. Le comique vient de ce qu'on voit, jamais des textes.
+Les noms de travail de ce document (familles, mue, caprice) ont disparu de l'interface.
+
+| Nom envisagé | Recherche du 22 décembre 2026 (Steam, itch.io, web) |
+|---|---|
+| **Shell Heist** | Aucun jeu trouvé sous ce nom. Retenu. |
+| Night Haul | Déjà pris sur itch.io |
+| Dead Weight | Plusieurs jeux |
+| Undershell | Petits jeux existants |
+| Hide and Loot | Libre, mais ne dit rien du jeu |
+
 Le concept est gardé. Les robots disent que ça marche et que ça bouge, pas que c'est drôle.

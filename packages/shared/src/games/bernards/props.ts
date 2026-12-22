@@ -1,6 +1,6 @@
 /*
  * Catalogue des coquilles. Un objet est à la fois un déguisement (il a l'air d'un objet), un outil
- * (son pouvoir), un butin (les familles qu'il loge) et un fardeau (sa taille). Tout est en données :
+ * (son pouvoir), un butin (sa valeur) et un fardeau (sa taille). Tout est en données :
  * la simulation, l'écran et les robots lisent cette table.
  */
 
@@ -96,12 +96,12 @@ export const propIndex = (id: string): number => PROPS.findIndex((p) => p.id ===
 /** Temps de recharge (ticks) et portée (m) de chaque pouvoir. */
 /** `verb` : ce que ça fait à un poursuivant, dit au moment où il court ; vide : rien d'utile. */
 export const POWERS: Record<Power, { name: string; verb: string; cooldown: number; range: number; lasts: number }> = {
-  clang: { name: "les attirer avec du bruit", verb: "", cooldown: 300, range: 14, lasts: 0 },
-  danse: { name: "les faire danser", verb: "fais-les danser", cooldown: 900, range: 8, lasts: 330 },
-  charme: { name: "les hypnotiser", verb: "hypnotise-les", cooldown: 840, range: 9, lasts: 420 },
-  jet: { name: "filer", verb: "file", cooldown: 360, range: 0, lasts: 48 },
-  flash: { name: "éblouir", verb: "éblouis-les", cooldown: 720, range: 7.5, lasts: 210 },
+  clang: { name: "attirer les gens avec du bruit", verb: "", cooldown: 300, range: 14, lasts: 0 },
+  danse: { name: "faire danser les gens", verb: "fais-les danser", cooldown: 900, range: 8, lasts: 330 },
+  charme: { name: "hypnotiser les gens", verb: "hypnotise-les", cooldown: 840, range: 9, lasts: 420 },
+  jet: { name: "filer d'un coup", verb: "file", cooldown: 360, range: 0, lasts: 48 },
+  flash: { name: "éblouir les gens", verb: "éblouis-les", cooldown: 720, range: 7.5, lasts: 210 },
   fumee: { name: "se cacher dans la fumée", verb: "cache-toi dans la fumée", cooldown: 720, range: 3.4, lasts: 420 },
-  flaque: { name: "les faire glisser", verb: "laisse une flaque", cooldown: 420, range: 1.1, lasts: 900 },
+  flaque: { name: "faire glisser les gens", verb: "laisse une flaque", cooldown: 420, range: 1.1, lasts: 900 },
   essorage: { name: "foncer", verb: "fonce sur eux", cooldown: 600, range: 1.5, lasts: 170 },
 };

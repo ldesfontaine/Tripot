@@ -32,7 +32,7 @@ const DEFAULTS: Map_ = {
   soft: ["ShiftLeft", ""],
 };
 const STORE = "tripot.bernards.touches";
-/** Menu, mesures, son, simulation réseau, choix de la mue : déjà pris par Tripot. */
+/** Menu, mesures, son, simulation réseau, choix de l'amélioration : déjà pris par Tripot. */
 const RESERVED = new Set(["Escape", "F2", "F8", "Digit1", "Digit2", "Digit3"]);
 
 const NAMES: Record<string, string> = { Space: "Espace", ArrowLeft: "←", ArrowRight: "→", ArrowUp: "↑", ArrowDown: "↓", ShiftLeft: "Maj", ShiftRight: "Maj droite", ControlLeft: "Ctrl", ControlRight: "Ctrl droite", AltLeft: "Alt", Enter: "Entrée", Backspace: "Retour", Tab: "Tab", CapsLock: "Verr. maj", Mouse0: "Clic", Mouse1: "Clic molette", Mouse2: "Clic droit", Mouse3: "Souris 4", Mouse4: "Souris 5" };

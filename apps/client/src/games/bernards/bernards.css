@@ -50,7 +50,7 @@
 .bern-crew li { display: flex; align-items: center; gap: var(--s2); }
 .bern-crew .what { color: #d8cbe0; font-size: var(--t-xs); }
 
-.bern-tip { position: absolute; left: 50%; top: 132px; translate: -50% 0; width: max-content; max-width: min(640px, calc(100% - 720px)); text-align: center; font-family: var(--font-display); font-weight: 700; font-size: 1.55rem; line-height: 1.2; text-shadow: 0 2px 0 #1b1026, 0 0 18px rgb(20 8 30 / 0.9); pointer-events: none; animation: rise 0.35s var(--ease); }
+.bern-tip { position: absolute; left: 50%; top: 132px; translate: -50% 0; width: max-content; max-width: min(640px, calc(100% - 720px)); text-align: center; text-wrap: balance; font-family: var(--font-display); font-weight: 700; font-size: 1.55rem; line-height: 1.2; text-shadow: 0 2px 0 #1b1026, 0 0 18px rgb(20 8 30 / 0.9); pointer-events: none; animation: rise 0.35s var(--ease); }
 .bern-tip.warn { color: #ffcf6b; }
 .bern-tip.hot { color: #ff8a7a; }
 .bern .keys { white-space: nowrap; }
@@ -68,6 +68,7 @@
 .bern-way { position: absolute; left: 0; top: 0; width: 0; height: 0; pointer-events: none; font-size: var(--t-xs); font-weight: 700; white-space: nowrap; text-shadow: 0 1px 0 #1b1026, 0 0 8px rgb(20 8 30 / 0.95); will-change: transform; }
 .bern-way span { position: absolute; translate: -50% 20px; }
 .bern-way i { position: absolute; left: -13px; top: -13px; width: 26px; height: 26px; background: #ffb23e; clip-path: polygon(100% 50%, 20% 8%, 42% 50%, 20% 92%); }
+.bern-way.over span { translate: -50% -38px; }
 .bern-way.sniff { color: #9fe8ff; }
 .bern-way.sniff i { background: #9fe8ff; }
 .bern-eye { position: absolute; left: 0; top: 0; display: grid; place-items: center; width: 34px; height: 34px; margin: -17px 0 0 -17px; border-radius: 50%; background: #ffab2e; color: #1b1026; font-family: var(--font-display); font-weight: 800; font-size: 1.3rem; line-height: 1; pointer-events: none; will-change: transform; }
@@ -91,18 +92,18 @@
 
 /* Fin : le bilan à gauche, la planque reste visible derrière. */
 .bern .podium { position: absolute; inset: 0; display: flex; align-items: stretch; background: linear-gradient(90deg, rgb(24 12 32 / 0.95) 0, rgb(24 12 32 / 0.86) 470px, rgb(24 12 32 / 0) 760px); animation: fade 0.8s var(--ease); cursor: default; }
-.bern-end { width: 500px; padding: var(--s6) var(--s6) 76px; display: flex; flex-direction: column; gap: var(--s4); overflow-y: auto; scrollbar-width: thin; }
+.bern-end { width: 500px; margin-bottom: 68px; padding: var(--s6) var(--s6) var(--s3); display: flex; flex-direction: column; gap: var(--s4); overflow-y: auto; scrollbar-width: thin; }
 .bern-end h1 { font-size: 2.75rem; font-weight: 800; }
 .bern-end .big { font-family: var(--font-display); font-size: 5rem; font-weight: 800; line-height: 0.9; color: #ffd23e; font-variant-numeric: tabular-nums; }
 .bern-end ol, .bern-end ul { list-style: none; margin: 0; padding: 0; }
 .bern-end .crew li { display: grid; grid-template-columns: 14px 1fr auto; align-items: center; gap: var(--s2) var(--s3); padding: var(--s1) 0; }
 .bern-end .crew .why { grid-column: 2; color: #cdbfd6; font-size: var(--t-s); margin-top: -8px; }
-.bern-end .album { display: grid; grid-template-columns: repeat(8, 1fr); gap: 2px; }
+.bern-end .album { margin-top: var(--s2); display: grid; grid-template-columns: repeat(8, 1fr); gap: 2px; }
 .bern-end .album canvas { width: 100%; }
 .bern-end .album li { position: relative; opacity: 0.2; filter: brightness(0) invert(0.75); }
 .bern-end .album li.got { opacity: 1; filter: none; }
 .bern-end .album li.new::after { content: "nouveau"; position: absolute; right: 0; bottom: 0; font-size: 0.66rem; font-weight: 700; color: #22142a; background: #ffd23e; border-radius: 4px; padding: 0 4px; }
 
 .bern-how { margin: 0; padding-left: 1.1em; display: flex; flex-direction: column; gap: var(--s1); font-size: var(--t-s); color: var(--text-soft); }
-@media (max-width: 1240px) { .bern-score { width: 250px; } .bern-tip { max-width: calc(100% - 600px); font-size: 1.35rem; } }
-@media (max-height: 760px) { .bern-end h1 { font-size: 2.1rem; } .bern-end .big { font-size: 4rem; } .bern-tip { top: 122px; font-size: 1.3rem; } .bern-end { padding: var(--s5) var(--s6) 76px; } }
+@media (max-width: 1240px) { .bern-acts { font-size: 0.82rem; column-gap: 14px; } .bern-score { width: 250px; } .bern-tip { max-width: calc(100% - 600px); font-size: 1.35rem; } }
+@media (max-height: 760px) { .bern-end h1 { font-size: 2.1rem; } .bern-end .big { font-size: 4rem; } .bern-tip { top: 122px; font-size: 1.3rem; } .bern-end { padding: var(--s5) var(--s6) var(--s3); } }

@@ -89,7 +89,7 @@ export interface CrabEnv {
   limit: number;
   level: number;
   props: readonly Prop[];
-  /** Bouche d'égout où ressortir, s'il y en a une d'ouverte. */
+  /** Bouche d'égout où ressortir ; aucune tant qu'un équipier chargé est à côté : la touche sert à l'aider. */
   exit: { x: number; y: number } | null;
   /** Entre deux nuits : on se promène, on ne vole plus rien. */
   resting: boolean;

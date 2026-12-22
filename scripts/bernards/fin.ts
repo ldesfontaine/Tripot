@@ -1,5 +1,5 @@
 #!/usr/bin/env tsx
-/* Une partie express (deux nuits d'une minute) par l'interface : captures de la salle, du jeu, de la mue et de la fin. */
+/* Une partie express (deux nuits d'une minute) par l'interface : captures de la salle, du jeu, de l'amélioration et de la fin. */
 import { mkdirSync } from "node:fs";
 import { click, createRoom, setToLimit, start, withTripot } from "../lib/harness.mjs";
 import { blind, installBlinds } from "../lib/tape.mjs";
@@ -32,7 +32,7 @@ const code = await withTripot("surprise:fin", async ({ join, hostLink, log }) =>
   await shot("mue");
   await click(a, ".bern-card");
   await a.waitForTimeout(400);
-  if (!(await a.locator(".bern-card.picked").count())) throw new Error("la mue choisie n'est pas marquée");
+  if (!(await a.locator(".bern-card.picked").count())) throw new Error("l'amélioration choisie n'est pas marquée");
   await a.waitForFunction(() => (window as any).__bernards.scene().night === 1, null, { timeout: 40_000 });
   await a.evaluate(() => (window as any).__bernards.autopilot(true));
   await a.waitForTimeout(3000);

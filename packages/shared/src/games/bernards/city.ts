@@ -370,6 +370,17 @@ export function walkable(city: City, broken: Uint8Array, margin = 0.42, crush = 
   return g;
 }
 
+/** Peut-on aller tout droit de l'un à l'autre sur cette grille ? */
+export function straight(grid: Uint8Array, ax: number, ay: number, bx: number, by: number): boolean {
+  const n = Math.ceil(Math.hypot(bx - ax, by - ay) / 0.35);
+  for (let i = 1; i <= n; i++) {
+    const cx = Math.floor(ax + ((bx - ax) * i) / n + HALF_W);
+    const cy = Math.floor(ay + ((by - ay) * i) / n - Y0);
+    if (cx < 0 || cy < 0 || cx >= COLS || cy >= ROWS || !grid[cy * COLS + cx]) return false;
+  }
+  return true;
+}
+
 /** Marque un disque comme infranchissable sur une grille. */
 export function blockDisc(grid: Uint8Array, x: number, y: number, r: number): void {
   for (let cx = Math.max(0, Math.floor(x - r + HALF_W)); cx <= Math.min(COLS - 1, x + r + HALF_W); cx++)

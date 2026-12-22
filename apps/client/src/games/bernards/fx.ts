@@ -9,7 +9,7 @@ import { FAMILIES, Hk, Hs, KINDS, clearRay, sees, type City, type HumanPose, typ
 export const Icon = { Doubt: 0, Alert: 1, Note: 2, Heart: 3, Sleep: 4, Star: 5, Swirl: 6, Eye: 7, Lock: 8, Bark: 9, Hop: 10, Arrow: 11, Scream: 12, Shrug: 13, Call: 14, Bin: 15,
   /** Familles logées, par taille d'objet : 16 + taille. */
   Worth: 16,
-  /** Les mêmes, avec la mue Décoratrice. */
+  /** Les mêmes, avec l'amélioration Receleur. */
   WorthDeco: 24 } as const;
 const ROWS = 8;
 

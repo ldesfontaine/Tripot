@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { LIMITS, NEST, ZONES, findPath, lineOfSight, makeCity, spawnProps, walkable } from "./city.js";
+import { LIMITS, NEST, ZONES, findPath, lineOfSight, makeCity, spawnProps, walkable, straight } from "./city.js";
 import { CrabSt, Key, PropSt, capacity, carrySpeed, toTurn, type Input } from "./crab.js";
 import { Hk, Hs, newHuman, type Human } from "./humans.js";
 import { mueIndex } from "./mues.js";
@@ -78,6 +78,14 @@ describe("la ville", () => {
     }
   }, 20_000);
 
+  it("dit si l'on peut marcher tout droit : la flèche ne vise jamais à travers une boutique", () => {
+    const city = makeCity(3);
+    const grid = walkable(city, new Uint8Array(city.obstacles.length));
+    const o = city.obstacles.find((x) => x.k === "boutique")!;
+    expect(straight(grid, o.x, o.y - o.hd - 1.2, o.x, o.y + o.hd + 1.2)).toBe(false);
+    expect(straight(grid, o.x, o.y - o.hd - 1.2, o.x + 1, o.y - o.hd - 1.2)).toBe(true);
+  });
+
   it("offre chaque nuit de quoi grandir, et garde des objets pour la prochaine partie", () => {
     const seen = new Set<number>();
     for (let seed = 0; seed < 30; seed++) {
@@ -92,7 +100,7 @@ describe("la ville", () => {
 });
 
 describe("la coquille", () => {
-  it("s'enfile, se porte et loge des familles à l'égout", () => {
+  it("s'enfile, se porte et rapporte du butin à la planque", () => {
     const w = empty();
     const n = put(w, "casserole", 0.6, 20);
     settle(w);
@@ -245,6 +253,35 @@ describe("la coquille", () => {
     expect(w.total).toBe(FAMILIES[2] * 2 + GUEST_FAMILIES);
     expect(h.st).toBe(Hs.Guest);
     expect(w.whimDone).toBe(true);
+  });
+
+  it("compte les améliorations de tous les porteurs, quel que soit celui qui arrive le premier", () => {
+    const w = empty(2);
+    const a = put(w, "piano", 0.5, 4.4);
+    w.level = 5;
+    w.whimDone = true;
+    w.crabs[1]!.mues = 1 << mueIndex("deco");
+    for (const c of w.crabs) Object.assign(c, { x: 0.5, y: 4.4, shell: a });
+    w.props[a]!.st = PropSt.Worn;
+    run(w, 120, go(-Math.PI / 2));
+    expect(w.total).toBe(Math.round(FAMILIES[5] * 1.34));
+  });
+
+  it("à la planque, la touche aide un équipier chargé au lieu d'emmener par l'égout", () => {
+    const w = empty(2);
+    startNight(w, 1);
+    w.humans.forEach((h) => (h.st = Hs.Gone));
+    w.props.forEach((p) => (p.st = PropSt.Home));
+    const a = put(w, "chaise", 2.5, 3);
+    w.props[a]!.st = PropSt.Worn;
+    Object.assign(w.crabs[1]!, { x: 2.5, y: 3, shell: a });
+    Object.assign(w.crabs[0]!, { x: 0, y: 0.5 });
+    run(w, 1, press(Key.Use));
+    expect(w.crabs[0]!.y).toBeLessThan(10);
+    Object.assign(w.crabs[1]!, { shell: -1 });
+    run(w, 1);
+    run(w, 1, press(Key.Use));
+    expect(w.crabs[0]!.y).toBeGreaterThan(20);
   });
 
   it("fait grandir toute l'équipe au seuil annoncé", () => {

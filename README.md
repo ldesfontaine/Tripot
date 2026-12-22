@@ -5,7 +5,7 @@ Plateforme privée de jeux multijoueur, sur invitation, **sur PC uniquement**. Q
 - **MonoFlop** : le tour du Caillou, terrain par terrain. Plateau 3D, 2 à 6 joueurs.
 - **Jour de paie** : un mois de courrier, d'affaires et de tuiles sur la table de la cuisine. 2 à 6 joueurs.
 - **TheStick** : baston de bonshommes bâtons en temps réel. 2 à 4 joueurs.
-- **Les Bernards** : des bernard-l'ermite cambriolent une ville de nuit, cachés dans ce qu'ils volent. Coopératif, 1 à 6 joueurs.
+- **Shell Heist** : cambriolage nocturne en temps réel, l'objet volé sert de cachette. Coopératif, 1 à 6 joueurs.
 
 Images et films : [`docs/showcase/`](docs/showcase/README.md).
 

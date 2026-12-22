@@ -59,7 +59,7 @@ async function alone(): Promise<number> {
     await a.evaluate(() => void (navigator.getGamepads = () => []));
     log("manette");
 
-    // 3. Un robot joue par l'écran : des familles sont relogées, la prédiction reste fidèle.
+    // 3. Un robot joue par l'écran : du butin est rapporté, la prédiction reste fidèle.
     await pilot(a, true);
     await a.waitForFunction(() => window.__bernards.scene().total > 0, null, { timeout: 70_000 });
     const c = ((await a.evaluate(() => window.__bernards.corrections())) as number[]).sort((x, y) => x - y);

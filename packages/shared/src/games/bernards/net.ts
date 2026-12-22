@@ -1,5 +1,5 @@
 import { ByteReader, ByteWriter } from "../../binary.js";
-import { HALF_W, LIMITS, MAX_PROPS, findPath, lightAt, makeCity, walkable, type City } from "./city.js";
+import { HALF_W, LIMITS, MAX_PROPS, findPath, straight, lightAt, makeCity, walkable, type City } from "./city.js";
 import { CrabSt, PropSt, TICK_RATE, newCrab, shellInReach, stepCrab, type Crab, type CrabEnv, type CrabEvent, type Input, type Prop } from "./crab.js";
 import { EVENTS, HELP_RANGE, MAX_HUMANS, Phase, createWorld, playInput, stepWorld, type BernardsSettings, type GameEvent, type NightEvent, type Patch, type World } from "./sim.js";
 import { PROPS } from "./props.js";
@@ -466,7 +466,7 @@ export class BernardsClient {
       limit: LIMITS[Math.min(2, s.rows[0]![2]!)]!,
       level: s.rows[0]![3]!,
       props: this.props,
-      exit: s.rows[0]![2]! > 0 ? this.city.exits[Math.min(2, s.rows[0]![2]!) - 1]! : null,
+      exit: s.rows[0]![2]! > 0 && !this.mateLoaded(crab, count) ? this.city.exits[Math.min(2, s.rows[0]![2]!) - 1]! : null,
       resting: s.rows[0]![0] !== Phase.Night,
       others: (slot, prop) => {
         let n = 0;
@@ -706,16 +706,30 @@ export class BernardsClient {
     if (!c || !this.latest) return { x, y, total: 0 };
     const size = withSize || (c.shell >= 0 ? PROPS[this.props[c.shell]!.k]!.size : 1);
     const limit = LIMITS[Math.min(2, this.latest.rows[0]![2]!)]!;
-    const path = findPath(walkable(this.city, this.broken, size >= 5 ? 1.25 : size >= 3 ? 0.75 : 0.42, size >= 5), c.x, c.y, x, y, limit);
+    const grid = walkable(this.city, this.broken, size >= 5 ? 1.25 : size >= 3 ? 0.75 : 0.42, size >= 5);
+    const path = findPath(grid, c.x, c.y, x, y, limit);
     let total = 0;
     let from: { x: number; y: number } = c;
+    let hidden = false;
     let aim: { x: number; y: number } | null = null;
     for (const p of path) {
       total += Math.hypot(p.x - from.x, p.y - from.y);
-      if (!aim && total >= ahead) aim = p;
+      // Le point le plus loin où l'on va tout droit : viser derrière un angle ferait marcher contre un mur.
+      if (!aim || (!hidden && total <= ahead + 1 && straight(grid, c.x, c.y, p.x, p.y))) aim = p;
+      else hidden = true;
       from = p;
     }
     return { ...(aim ?? path.at(-1) ?? { x, y }), total: total || Math.hypot(x - c.x, y - c.y) };
+  }
+
+  /** Un équipier qui porte quelque chose, tout près de moi. Même règle que le serveur. */
+  private mateLoaded(crab: (i: number) => ArrayLike<number>, count: number): boolean {
+    const c = this.local;
+    for (let i = 0; c && i < count; i++) {
+      const r = crab(i);
+      if (i !== this.slot && !r[20] && r[6]! >= 0 && Math.hypot(r[0]! / POS - c.x, r[1]! / POS - c.y) < HELP_RANGE) return true;
+    }
+    return false;
   }
 
   /** Éclairage là où je suis : 0 dans l'ombre, 1 en pleine lumière. */

@@ -7,7 +7,7 @@ import { Rng } from "./rng.js";
 
 /*
  * Le monde autoritaire des Bernards : horloge des nuits, crabes, humains, objets. Coopératif : tout ce
- * qui est rapporté à l'égout loge des familles et fait grandir toute l'équipe.
+ * qui est rapporté à l'égout devient du butin et fait monter toute l'équipe de niveau.
  */
 
 export const Phase = { Night: 0, Moult: 1, Over: 2 } as const;
@@ -120,7 +120,7 @@ export const MAX_LEVEL = 5;
 const LEVEL_AT = [0, 0, 8, 26, 68, 150];
 export const crowdFactor = (players: number): number => 1 + (players - 1) * 0.62;
 export const levelAt = (level: number, players: number): number => (level > MAX_LEVEL ? Infinity : Math.round(LEVEL_AT[level]! * crowdFactor(players)));
-/** Objectif de chaque nuit, en familles (seul, nuit de cinq minutes). */
+/** Objectif de chaque nuit, en butin (seul, nuit de cinq minutes). */
 const GOALS = [28, 58, 105, 135];
 
 export interface World {
@@ -349,7 +349,7 @@ function envFor(w: World, c: CrabFull): CrabEnv {
     limit: w.limit,
     level: w.level,
     props: w.props,
-    exit: w.night > 0 ? w.city.exits[Math.min(2, w.night) - 1]! : null,
+    exit: w.night > 0 && !w.crabs.some((o) => o !== c && o.shell >= 0 && !o.away && Math.hypot(o.x - c.x, o.y - c.y) < HELP_RANGE) ? w.city.exits[Math.min(2, w.night) - 1]! : null,
     resting: w.phase !== Phase.Night,
     others: (slot, prop) => w.crabs.reduce((n, o) => n + (o.slot !== slot && o.shell === prop && !o.away ? 1 : 0), 0),
     helpers: (slot, x, y) => w.crabs.reduce((n, o) => n + (o.slot !== slot && !o.away && o.st === CrabSt.Free && o.shell < 0 && Math.hypot(o.x - x, o.y - y) < HELP_RANGE ? 1 : 0), 0),
@@ -461,7 +461,8 @@ function deliver(w: World, c: CrabFull, n: number): void {
   const p = w.props[n]!;
   const crew = w.crabs.filter((o) => o === c || o.shell === n);
   const guest = p.guest;
-  const gain = familiesFor(w, p.k, guest >= 0, c.mues);
+  // Les améliorations de tous ceux qui portent comptent, peu importe qui arrive le premier.
+  const gain = familiesFor(w, p.k, guest >= 0, crew.reduce((m, o) => m | o.mues, 0));
   if (p.k === w.whim) w.whimDone = true;
   p.st = PropSt.Home;
   p.on = 0;
@@ -864,7 +865,7 @@ export function titlesOf(crabs: readonly { slot: number; tally: Tally }[]): stri
   award((t) => t.tripped, (t) => `${t.tripped} personnes mises à terre`, 3);
   award((t) => t.pinched, (t) => `${t.pinched} personnes pincées`, 3);
   award((t) => t.carried, (t) => `Déplacé ${t.carried} fois avec son objet`, 2);
-  award((t) => t.families, (t) => `Plus gros butin : ${t.families}`);
+  if (crabs.length > 1) award((t) => t.families, (t) => `Plus gros butin : ${t.families}`);
   award((t) => t.metres, (t) => `${Math.round(t.metres)} mètres parcourus`, 300);
   crabs.forEach((c) => (out[c.slot] ||= `${c.tally.objects} objet${c.tally.objects > 1 ? "s" : ""} volé${c.tally.objects > 1 ? "s" : ""}`));
   return out;
