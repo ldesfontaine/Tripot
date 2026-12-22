@@ -67,7 +67,7 @@ class Walker {
       this.from = { x: b.x, y: b.y };
     }
     const under = nav.at(b.x, b.y, b.z);
-    let hop = next.z - b.z > 0.35 && next.z - b.z < 1.1 && Math.hypot(next.x - b.x, next.y - b.y) < 1;
+    let hop = next.z - b.z > 0.35 && next.z - b.z < 2.2 && Math.hypot(next.x - b.x, next.y - b.y) < 1.3;
     if (this.sideTicks > 0) {
       this.sideTicks--;
       dir += this.side;

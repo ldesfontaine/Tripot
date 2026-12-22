@@ -116,6 +116,8 @@ const LAP = 0.05;
 /** Passage dans un mur : début, fin, hauteur. À `CRAWL`, on n'y passe qu'à plat ventre. */
 type Gap = [from: number, to: number, h?: number];
 export const CRAWL = 1.02;
+/** La même, au niveau du quai du métro. */
+const high = (x: number, y: number): GateDef => ({ kind: "grille", x, y, z0: 1.1, z1: 1.1 + CRAWL, w: 1, along: "x" });
 const grate = (x: number, y: number, along: "x" | "y"): GateDef => ({ kind: "grille", x, y, z0: 0, z1: CRAWL, w: 1, along });
 
 /** Atelier : pose des boîtes par leurs coins, et des murs percés. */
@@ -419,20 +421,47 @@ function metro(b: Builder): Base {
   b.box("mur", 0, 0, w, 0.6, 0, T).box("mur", 0, d - 0.6, w, d, 0, T).box("mur", 0, 0.6, 0.6, 14, 0, T).box("mur", 0, 17, 0.6, d - 0.6, 0, T).box("mur", w - 0.6, 0.6, w, 14, 0, T).box("mur", w - 0.6, 17, w, d - 0.6, 0, T);
   b.box("tunnel", 0, 14, 0.6, 17, 0, T).box("tunnel", w - 0.6, 14, w, 17, 0, T);
   // Les quais ; aux deux bouts, une rampe de service remonte de la fosse.
-  b.box("quai", 0.6, 0.6, 53.6, 14, 0, P).box("quai", 53.6, 0.6, w - 0.6, 10.6, 0, P).box("rampe", 53.6, 10.6, w - 0.6, 14, 0, P, { ramp: 4 });
+  // Sous le quai sud, un tunnel de service : de la voie jusque derrière les guichets, à plat ventre.
+  b.box("quai", 0.6, 0.6, 21.75, 14, 0, P).box("quai", 22.75, 0.6, 53.6, 14, 0, P).box("quai", 21.75, 0.6, 22.75, 1.3, 0, P).box("quai", 21.75, 2.7, 22.75, 14, CRAWL, P).box("quai", 21.75, 1.3, 22.75, 2, 0, 0.55);
+  b.box("quai", 53.6, 0.6, w - 0.6, 10.6, 0, P).box("rampe", 53.6, 10.6, w - 0.6, 14, 0, P, { ramp: 4 });
   b.box("quai", 2.4, 17, w - 0.6, d - 0.6, 0, P).box("quai", 0.6, 20.4, 2.4, d - 0.6, 0, P).box("rampe", 0.6, 17, 2.4, 20.4, 0, P, { ramp: 2 });
   // Côté sud : la salle des billets, derrière ses portiques.
-  b.wallX("carrelage", 0.6, w - 0.6, 6.15, P, 4.6, [[9, 14], [27, 28.8], [41, 46]], 0.3, 2.8);
+  const gates: GateDef[] = [
+    { ...grate(22.25, 13.9, "x"), z1: CRAWL }, ...[16.25, 38.75].map((x) => high(x, 6.15)), ...[12.25, 33.25, 51.75].map((x) => high(x, 25.15)), high(40.25, 28.65), high(10.25, 28.65),
+  ];
+  b.wallX("carrelage", 0.6, w - 0.6, 6.15, P, 4.6, [[9, 14], [15.75, 16.75, CRAWL], [27, 28.8], [38.25, 39.25, CRAWL], [41, 46]], 0.3, 2.8);
   for (const x of GATES) for (let k = 0; k < 3; k++) for (const e of [-1, 1]) b.box("portique", x + k * 1.6 + e * 0.66 - 0.14, 5.55, x + k * 1.6 + e * 0.66 + 0.14, 6.75, P, P + 1.04);
   b.box("kiosque", 18, 1.6, 21.4, 3.8, P, P + 2.5).box("kiosque", 33.6, 1.6, 37, 3.8, P, P + 2.5);
   for (const x of [6, 14.6, 41.4, 50]) b.box("pilier", x - 0.35, 9.4, x + 0.35, 10.1, P, T);
   for (const x of [8, 15, 41, 49]) b.box("pilier", x - 0.35, 20.6, x + 0.35, 21.3, P, T);
   // Côté nord : le quai, un couloir technique, quatre locaux.
-  b.wallX("carrelage", 0.6, w - 0.6, 25.15, P, 4.6, [[4.4, 6.4], [21.6, 23.4], [46.6, 48.6]]);
-  b.wallX("technique", 0.6, w - 0.6, 28.65, P, 4.6, [[6.8, 8.4], [19, 20.6], [34.4, 36], [50, 51.6]]);
+  b.wallX("carrelage", 0.6, w - 0.6, 25.15, P, 4.6, [[4.4, 6.4], [11.75, 12.75, CRAWL], [21.6, 23.4], [32.75, 33.75, CRAWL], [46.6, 48.6], [51.25, 52.25, CRAWL]]);
+  b.wallX("technique", 0.6, w - 0.6, 28.65, P, 4.6, [[6.8, 8.4], [9.75, 10.75, CRAWL], [19, 20.6], [34.4, 36], [39.75, 40.75, CRAWL], [50, 51.6]]);
   b.wallY("technique", 28.8, d - 0.6, 14, P, 4.6, [[30, 31.6]]).wallY("technique", 28.8, d - 0.6, 28, P, 4.6, [[30, 31.6]]).box("rideau", 27.9, 30, 28.1, 31.6, P + 1.02, P + 2.4).wallY("technique", 28.8, d - 0.6, 42, P, 4.6, [[30, 31.6]]);
   b.box("dalle", 0.6, 25, w - 0.6, d - 0.6, 4.6, 4.8);
   b.box("caisson", 9.4, 31, 12.4, 32.2, P, P + 1.2).box("caisson", 22, 29.6, 25.6, 30.4, P, P + 1.7).box("caisson", 32, 31.2, 33.6, 32.2, P, P + 1.7);
+  // Les couverts : cloisons d'affichage et distributeurs dans la salle, abris sur les quais, casiers dans les locaux.
+  const screen = (x0: number, y0: number, x1: number, y1: number): void => void b.box("panneau", x0, y0, x1, y1, P, P + 2.1);
+  const low = (x0: number, y0: number, x1: number, y1: number): void => void b.box("bac", x0, y0, x1, y1, P, P + 1);
+  screen(15, 0.7, 15.16, 3.4);
+  screen(24.2, 2.9, 24.36, 5.95);
+  screen(31.6, 2.9, 31.76, 5.95);
+  screen(39.6, 0.7, 39.76, 3.4);
+  low(25.4, 4.9, 26.6, 5.5);
+  low(29.4, 4.9, 30.6, 5.5);
+  low(47.4, 3, 48, 5);
+  low(7, 3, 7.6, 5);
+  // La cible, dans une cloison à deux faces, dans la salle comme dans le local technique.
+  for (const [x, y] of [[28, 3.2], [37, 30.9]] as const) screen(x - 2.4, y - 0.08, x - 0.62, y + 0.08), screen(x + 0.62, y - 0.08, x + 2.4, y + 0.08);
+  for (const x of [10.4, 33.4, 46]) screen(x, 7.6, x + 0.16, 10.4);
+  for (const x of [11.4, 26.8, 44.6]) screen(x, 20, x + 0.16, 23);
+  low(29.4, 7.2, 31, 7.8);
+  low(19, 7.2, 20.6, 7.8);
+  low(20, 19.6, 21.6, 20.2);
+  low(37.4, 22.6, 39, 23.2);
+  // Le couloir technique, en chicane.
+  for (const [x, n] of [[9.4, 0], [17, 1], [29.6, 0], [38, 1], [45, 0]] as const) screen(x, n ? 27 : 25.3, x + 0.16, n ? 28.5 : 26.8);
+  low(30, 29.4, 31.4, 30);
   // La passerelle : on la prend en long, le long des quais.
   const Z = 5.1;
   b.box("dalle", 26, 9.6, 30, 21.4, 4.9, Z);
@@ -461,7 +490,7 @@ function metro(b: Builder): Base {
     { x: 50.0, y: 30.8, z: 4.0, r: 3.6, color: 0xd88848, power: 0.32, zone: 5, mains: false, solid: true },
   ];
   return {
-    id: "metro", name: "Le métro", w, d, solids: b.solids, gates: [], event: "rame", ceiling: T,
+    id: "metro", name: "Le métro", w, d, solids: b.solids, gates, event: "rame", ceiling: T,
     lamps,
     signs: [
       { x: 28, y: 6.33, z: 4.1, dir: N, w: 5, text: "TERMINUS" }, { x: 11.5, y: 5.98, z: 4.25, dir: S, w: 4, text: "QUAI A" }, { x: 43.5, y: 5.98, z: 4.25, dir: S, w: 4, text: "QUAI B" },
@@ -570,9 +599,9 @@ const PLANS: Record<MapId, { petite: Plan; grande: Plan; breaker: Spot }> = {
   metro: {
     breaker: at(20, 24.98, S, PLATFORM),
     petite: {
-      target: at(28, 1.9, N, PLATFORM),
+      target: { ...at(28, 3.2, N, PLATFORM), two: true },
       exits: [way(3, 9, E, "au bout du quai, côté ouest", 1.4, PLATFORM), way(53.2, 8, W, "au bout du quai, côté est", 1.4, PLATFORM)],
-      thieves: [at(24, 23, W, PLATFORM), at(33, 23.6, E, PLATFORM), at(12.6, 19, E, PLATFORM), at(44, 19, W, PLATFORM)],
+      thieves: [at(24, 23, W, PLATFORM), at(6.4, 11.6, E, PLATFORM), at(49.4, 11.6, W, PLATFORM), at(43, 19, W, PLATFORM)],
       guards: [at(24, 4.4, N, PLATFORM), at(32.4, 4.6, N, PLATFORM), at(28, 8.4, N, PLATFORM)],
       patrols: [[[8, 8.2], [28, 8], [48, 8.2], [28, 12.6]]],
       // Le couloir de service est fermé.
@@ -581,7 +610,7 @@ const PLANS: Record<MapId, { petite: Plan; grande: Plan; breaker: Spot }> = {
       },
     },
     grande: {
-      target: at(37, 31.9, S, PLATFORM),
+      target: { ...at(37, 30.9, S, PLATFORM), two: true },
       exits: [way(3, 9, E, "au bout du quai, côté ouest", 1.4, PLATFORM), way(53.2, 8, W, "au bout du quai, côté est", 1.4, PLATFORM)],
       thieves: [at(24, 4.4, N, PLATFORM), at(30.6, 4.4, N, PLATFORM), at(11.5, 3, N, PLATFORM), at(44, 3, N, PLATFORM)],
       guards: [at(38, 26.8, W, PLATFORM), at(22, 26.8, E, PLATFORM), at(33, 30, E, PLATFORM)],
