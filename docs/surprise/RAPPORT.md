@@ -12,9 +12,12 @@ Joueur loin, pour essayer : `TRIPOT_LAG_MS=75 TRIPOT_JITTER_MS=15 TRIPOT_LOSS=0.
 
 ## Ce qui change
 
-- Le quatrième jeu est refait : voleurs déguisés contre vigiles, à la troisième personne, seul ou jusqu'à six, robots compris.
-- Deux modes, **Chasse** et **Casse** ; trois lieux, **rue marchande**, **casino**, **station de métro**, chacun avec son événement.
-- Personnages, animations, objets et décors modelés par l'atelier ; lumière propre à chaque lieu, aucun néon.
+- Le quatrième jeu est refait : deux équipes, **une** cible à voler puis à sortir par la seule issue ouverte, à la troisième personne.
+- **La lumière décide de qui se voit** : lampes torches, interrupteurs, disjoncteur, lampes qu'on casse. Le serveur n'envoie jamais la place
+  d'un joueur qu'on ne voit pas.
+- Deux classes par camp ; la métamorphose est devenue un pouvoir de dix secondes. Personne n'attend plus de quinze secondes.
+- Trois lieux, casino, rue marchande et station de métro, chacun en deux tailles selon le nombre de joueurs.
+- Aucun robot ne prend la place d'un joueur ; une ronde lente dans les grandes zones, réglable.
 - Plateforme : le mot de bienvenue ne s'ouvre plus par-dessus une salle rejointe ou une partie reprise. Le jeu et ses modèles se
   chargent pendant l'attente en salle.
 
@@ -49,20 +52,7 @@ Tableau dans [`ARCHITECTURE.md`](../ARCHITECTURE.md). À 300 ms : réaction imm�
 
 Agents Sonnet 5.6 neufs, sans explication, dans un vrai navigateur au ralenti.
 
-**Premier cycle**, quatre personnes : une seule en Chasse (rue), une paire dont une à 300 ms (casino), une seule au Casse (métro).
-Tout le monde a compris son but à la première image. Meilleur moment, cité par les quatre : devenir un objet au milieu des mêmes.
-
-| Ce qui n'allait pas | Ce qui a changé |
-|---|---|
-| Vigile : on erre, sans piste (3 sur 4) | Le scanner dit aussi de quel côté ; une vitrine qu'on force s'entend et se voit ; vitrine vidée signalée 9 s |
-| Les robots finissaient la manche en 35 s, les humains regardaient | Les voleurs robots se cachent entre deux coups ; manches de 70 à 115 s |
-| Un tir ne disait rien | « Un vrai », « raté » ou « trop loin », à l'endroit visé ; temps offert et temps perdu affichés à côté du chrono |
-| On suit des repères à travers les murs, on se perd | Chevrons au sol vers la première vitrine, puis vers l'issue ; étage indiqué ; conseil devant un rideau baissé |
-| Pris de dos sans rien voir venir | Un vigile proche et hors champ est signalé au bord de l'écran |
-| Caméra collée à la nuque, personnage qui disparaît | Dos au mur, la caméra monte |
-| On traversait les vitrines ; une caisse s'appelait « vitrine » | Vitrines solides, vidées par devant ; chaque point a son nom |
-| Points incompréhensibles, négatifs | Jamais sous zéro, barème dans « Commandes », égalité annoncée |
-| Le mot de bienvenue s'ouvrait par-dessus la partie | Il attend de savoir si l'on reste à l'accueil |
+La version précédente avait eu un premier cycle de quatre personnes ; ses règles ont disparu, il ne compte plus ici.
 
 SECOND
 

@@ -7,6 +7,7 @@ import type { ClientState } from "../../net/client.js";
 import { segmented, modal } from "../../ui/kit.js";
 import { clear, dot, h, typo } from "../../ui/dom.js";
 import { FAST, qualityPref } from "../common/prefs.js";
+import { BRIGHT, brightness } from "./light/eye.js";
 import type { GameScreen, GameScreenDeps } from "../registry.js";
 import { Controls, type Action } from "./keys.js";
 import { Pulse, hear, say } from "./sounds.js";
@@ -635,6 +636,9 @@ export class TheHeistScreen implements GameScreen {
       this.sens = Number(speed.value);
       localStorage.setItem(SPEED, speed.value);
     });
+    const bright = h("input", { attrs: { type: "range", min: BRIGHT.min, max: BRIGHT.max, step: BRIGHT.step, "aria-label": "Luminosité" } });
+    bright.value = String(brightness.get());
+    bright.addEventListener("input", () => brightness.set(Number(bright.value)));
     const info = h("p", { class: "muted small" });
     const quality = (): void => void (info.textContent = `Qualité 3D${qualityPref.get() === "auto" ? " : s'adapte à la machine" : ""}. En ce moment : ${this.stage?.qualityName ?? "haute"}.`);
     quality();
@@ -649,6 +653,8 @@ export class TheHeistScreen implements GameScreen {
       ),
       this.keys.editor(() => (this.actsKey = ""), (why) => this.deps.toast(why)),
       h("label", { class: "heist-speed" }, "Vitesse de la souris", speed),
+      h("label", { class: "heist-speed" }, "Luminosité", bright),
+      h("p", { class: "muted small" }, "Elle éclaircit le lieu. Un joueur caché reste caché."),
       h("div", { class: "row wrap" }, segmented(["auto", "haute", "moyenne", "basse"] as const, qualityPref.get(), (q) => (qualityPref.set(q), this.stage?.applyQuality(), quality()))),
       info,
       h("div", { class: "row end" }, h("button", { class: "btn primary", on: { click: () => (close(), this.lock()) } }, "Reprendre")),
@@ -682,7 +688,8 @@ export class TheHeistScreen implements GameScreen {
         scene: () => this.latest,
         local: () => this.net?.local ?? null,
         net: () => this.net,
-        nav: () => loadMap(this.latest!.map.id).nav,
+        rows: (slot: number) => this.net?.received(slot) ?? [],
+        nav: () => loadMap(this.latest!.map.id, this.latest!.map.small).nav,
         corrections: () => this.net?.corrections.slice() ?? [],
         view: () => this.view,
         stage: () => this.stage,

@@ -51,8 +51,8 @@
 .heist-act .cool { width: 44px; height: 5px; border-radius: 3px; background: rgb(253 247 238 / 0.24); overflow: hidden; }
 .heist-act .cool i { display: block; height: 100%; background: #cfc4d3; transform-origin: left; }
 .heist-act.ready .cool i { background: var(--amber); }
-.heist-shots { display: flex; gap: 5px; align-items: center; margin-left: -8px; }
-.heist-shots i { width: 11px; height: 18px; border-radius: 3px; background: linear-gradient(0deg, var(--amber) calc(var(--k, 0) * 100%), rgb(253 247 238 / 0.22) 0); }
+.heist-shots { display: flex; gap: 4px; align-items: center; }
+.heist-shots i { width: 7px; height: 16px; border-radius: 3px; background: linear-gradient(0deg, var(--amber) calc(var(--k, 0) * 100%), rgb(253 247 238 / 0.22) 0); }
 
 .heist-big { position: absolute; left: 50%; top: 24%; translate: -50% 0; text-align: center; }
 .heist-big.low { top: auto; bottom: 190px; }

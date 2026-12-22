@@ -5,7 +5,7 @@ import { LIT } from "./light.js";
 import { DECOR, MAP_IDS, before, dress, loadMap } from "./maps.js";
 import { PROPS, propIndex } from "./props.js";
 import { Rng } from "./rng.js";
-import { How, Phase, Prize, Train, canSee, createWorld, guardsOf, playInput, record, startRound, stepWorld, titlesOf, type HeistSettings, type World } from "./sim.js";
+import { How, Phase, Prize, Train, canSee, createWorld, guardsOf, leave, playInput, record, startRound, stepWorld, titlesOf, type HeistSettings, type World } from "./sim.js";
 import { Space, thingGap, type Thing } from "./space.js";
 
 const SET: HeistSettings = { maxPlayers: 6, map: "casino", rounds: 4, roundSec: 180, robots: "aucun" };
@@ -480,4 +480,28 @@ describe("la fin", () => {
       expect(titlesOf(w.actors).every(Boolean)).toBe(true);
     }
   }, 30_000);
+});
+
+describe("un joueur s'en va", () => {
+  it("à deux, un robot tient son camp et lui reste absent", () => {
+    const w = world(2);
+    leave(w, w.actors[1]!);
+    for (let i = 0; i < 120; i++) stepWorld(w);
+    expect(w.actors[1]).toMatchObject({ away: true, left: true, gone: false });
+    expect(w.actors[1]!.bot).not.toBeNull();
+  });
+  it("aux manches suivantes, chaque camp a toujours quelqu'un, et il ne revient pas", () => {
+    for (const humans of [2, 3, 4, 6])
+      for (let out = 0; out < humans; out++) {
+        const w = world(humans);
+        leave(w, w.actors[out]!);
+        for (let round = 1; round < 6; round++) {
+          w.maps = Array(6).fill("casino");
+          startRound(w, round);
+          const on = (team: number) => w.actors.filter((a) => a.team === team && !a.gone).length;
+          expect([on(Team.Thief) > 0, on(Team.Guard) > 0], `${humans} joueurs, ${out} parti, manche ${round}`).toEqual([true, true]);
+          expect(w.actors[out]).toMatchObject({ away: true, gone: true });
+        }
+      }
+  });
 });

@@ -127,7 +127,7 @@ Le jeu se lit à l'écran : l'agent joue donc dans un vrai navigateur, avec de v
 coule que pendant ses gestes ; entre deux, la partie est en pause et il regarde la capture.
 
 ```sh
-tsx scripts/theheist/playtest.ts serve lea --mode=Chasse --lieu=Rue --manches=2      # garde la main : à lancer à part
+tsx scripts/theheist/playtest.ts serve lea --lieu=Casino --manches=2      # garde la main : à lancer à part
 tsx scripts/theheist/playtest.ts do lea "Z 800 ; souris 40 -5 ; Z+D 400 90 ; E ; clic"
 tsx scripts/theheist/playtest.ts stop lea
 ```

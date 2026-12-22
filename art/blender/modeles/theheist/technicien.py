@@ -3,14 +3,14 @@
 import math
 
 from tripot.armes import COQUE, GRIS, NOIR, ORANGE, crosse, en_main
-from tripot.corps import TEINTE, TEINTE_SOMBRE, TETE, bras, chaussures, jambes, yeux
+from tripot.corps import DOUBLURE, ETOFFE, TEINTE_SOMBRE, TETE, bras, chaussures, jambes, yeux
 from tripot.forme import Modele, Peinture, Section as S, Volume
 from tripot.squelette import colonne
 
 SQUELETTE = True
 TRIANGLES = {"": 5000, "_bas": 2500, "pistolet": 700}
-TOILE = Peinture(0x4F6B8C, usure=0.25)
-TOILE_SOMBRE = Peinture(0x3B5270, usure=0.25)
+TOILE = Peinture(0x44566E, usure=0.25)
+TOILE_SOMBRE = Peinture(0x334256, usure=0.25)
 CUIR = Peinture(0x7A5234, usure=0.4)
 CHEVEUX = Peinture(0x2E2422, usure=0)
 PEAU = Peinture(0xC98E66, usure=0)
@@ -28,12 +28,11 @@ def technicien(q):
     with m.lie(colonne):
         m.volume(Volume([S(0.735, 0.10, 0.150, 0.115), S(0.79, 0.140, 0.186, 0.150), S(0.88, 0.140, 0.180, 0.146), S(0.960, 0.126, 0.162, 0.128)]), TOILE, tranches=3, tour=14, bouts=(0.02, 0))
         pull = Volume([S(0.900, 0.128, 0.160, 0.130), S(0.98, 0.122, 0.154, 0.122), S(1.08, 0.132, 0.174, 0.130), S(1.165, 0.136, 0.192, 0.136), S(1.225, 0.118, 0.186, 0.128), S(1.268, 0.092, 0.142, 0.104), S(1.325, 0.070, 0.078, 0.078)])
-        m.volume(pull, TEINTE, tranches=5, tour=14)
+        m.volume(pull, ETOFFE, tranches=5, tour=14)
         # Bavette et sa poche, bretelles croisées dans le dos.
         m.applique(pull, TOILE, -0.86, 0.86, 0.945, 1.160, e=0.014, n=6, nu=5, nv=2)
         if m.fin:
             m.applique(pull, TOILE_SOMBRE, -0.46, 0.46, 1.040, 1.125, e=0.022, n=6, nu=3, nv=1)
-        m.applique(pull, TOILE, math.pi - 0.95, math.pi + 0.95, 0.945, 1.040, e=0.012, n=6, nu=5, nv=1)
         t = pull.en_z
         m.volume(Volume([S(0.905, 0.146, 0.184, 0.150), S(0.945, 0.140, 0.176, 0.144)]), CUIR, tranches=1, tour=16)
     with m.lie("torse"):
@@ -60,7 +59,7 @@ def technicien(q):
         if m.fin:
             m.tore(0.052, 0.022, ORANGE, at=(0.010, -0.196, 0.852), rot=(90, 0, 8), seg=10, rond=4)
     # Manches retroussées ; au poignet gauche, le bracelet à impulsion.
-    bras(m, TEINTE, Peinture(0x4A4A52, usure=0.2), r=1.02, poignet=PEAU, poings="dg", tissu_bas=PEAU)
+    bras(m, ETOFFE, Peinture(0x4A4A52, usure=0.2), r=1.02, poignet=PEAU, poings="dg", tissu_bas=PEAU)
     with m.lie("avantbras_g"):
         m.tour([(0.050, 0.772), (0.066, 0.776), (0.066, 0.846), (0.052, 0.850)], NOIR, at=(0, 0.175, 0), seg=12)
         m.tour([(0.0665, 0.800), (0.0690, 0.802), (0.0690, 0.822), (0.0665, 0.824)], Peinture(0x7FE3F2, lueur=1.5, usure=0), at=(0, 0.175, 0), seg=12)
@@ -70,7 +69,7 @@ def technicien(q):
         m.volume(Volume([S(1.27, 0.060, 0.062, 0.064), S(1.41, 0.062, 0.062, 0.064)]), PEAU, tranches=1, tour=10)
         # Col du pull.
         if m.fin:
-            m.tore(0.088, 0.022, TEINTE_SOMBRE, at=(0.0, 0, 1.305), rot=(0, 8, 0), ech=(1, 1.05, 1), seg=14, rond=4)
+            m.tore(0.088, 0.022, DOUBLURE, at=(0.0, 0, 1.305), rot=(0, 8, 0), ech=(1, 1.05, 1), seg=14, rond=4)
     with m.lie("tete"):
         with m.eclaire(0.35):
             m.volume(TETE, PEAU, tranches=8, tour=14)

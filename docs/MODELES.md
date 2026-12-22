@@ -138,7 +138,8 @@ Un fichier par classe : le corps, le corps du cran bas, l'arme. Même squelette 
 | `ombre.glb` | `ombre`, `ombre_bas`, `matraque` | `bout_arme` | capuche, courte cape, écharpe qui traîne ; dos libre |
 | `technicien.glb` | `technicien`, `technicien_bas`, `pistolet` | `bout_arme`, `bout_impulsion` (poignet gauche) | cheveux en bataille, lunettes relevées, sac à outils ; dos libre |
 
-`TEINTE` porte la couleur du joueur sur les quatre. Les accessoires `acc_*` du voleur vont aussi sur la capuche de l'Ombre.
+`TEINTE` porte la couleur du joueur sur les quatre. Les voleurs la portent en sourdine : étoffe sombre, liserés
+et écharpe plus francs. `voleur.glb` et `vigile.glb` ne servent plus en jeu.
 Un point d'attache est un os, une position et une direction : `figs.point(slot, points.get("bout_lampe")!, at, vers)` les
 rend dans le repère du personnage, après `figs.put`.
 
@@ -202,10 +203,13 @@ disposeBackdrop(fond, matiereDuLieu);
 
 ### Petits détails
 
-`theheist/details_<map>.glb` : un nœud par pièce, posées par `games/theheist/details-<map>.ts` et fondues par
-`details.ts`. Images, écrans et affiches sont dessinés au chargement. Une pièce ou une image peut suivre une lampe de la map
-(son rang), le secteur (par défaut) ou sa pile (`PILE`) : `details.setLamps(lampes, secteur)`. Regarder une map :
-`tsx scripts/theheist/visite.ts metro --out=/tmp/visite`.
+La rue et le casino sont habillés en code (`details-rue.ts`, `details-casino.ts`). Le métro pose les pièces de
+`theheist/details_metro.glb`, un nœud par pièce, aux places de `details-metro.ts` ; `details.ts` les fond en peu de maillages.
+Images, écrans et affiches sont dessinés au chargement. Une pièce ou une image peut suivre une lampe de la map
+(son rang), le secteur (par défaut) ou sa pile (`PILE`) : `details.setLamps(lampes, secteur)`.
+
+`tsx scripts/theheist/visite.ts metro --nue --out=/tmp/visite` photographie dix-huit points de vue, sans puis avec les
+détails, et compte appels et triangles. `tsx scripts/theheist/scenes.ts /tmp/scenes` met les quatre classes en scène au casino.
 
 ## Dans le client
 

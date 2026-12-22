@@ -1,5 +1,5 @@
 /*
- * Les objets de TheHeist : à la fois décor, déguisement et, en mode Casse, butin. Les tailles sont celles
+ * Les objets de TheHeist : à la fois décor et déguisement. Les tailles sont celles
  * des collisions ; les modèles s'y adaptent. Mètres, origine au sol, avant vers +Y du plan.
  */
 
@@ -16,7 +16,7 @@ export interface PropDef {
   h: number;
   /** Rond : une collision en cylindre. */
   round: boolean;
-  /** 1 petit, 2 moyen, 3 gros : vitesse sous ce déguisement, et valeur au Casse. */
+  /** 1 petit, 2 moyen, 3 gros : vitesse sous ce déguisement. */
   size: 1 | 2 | 3;
   /** Maps où on le trouve ; vide : partout. */
   maps: readonly MapId[];

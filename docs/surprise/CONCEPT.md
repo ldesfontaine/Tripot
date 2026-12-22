@@ -1,72 +1,77 @@
 # TheHeist : concept et choix
 
-Quatrième jeu de Tripot. Des voleurs prennent l'apparence d'objets, vident des vitrines et sortent les sacs ; des
-vigiles observent, tirent sur ce qui leur paraît louche et courent après ceux qu'ils démasquent.
+Deux équipes, une cible, et la lumière entre les deux. Les voleurs prennent la cible et la sortent par la seule issue ouverte ;
+les vigiles tiennent jusqu'au bout. **On ne voit que ce qui est éclairé.**
 
 ## D'où il vient
 
-Les bêtas 1 et 2 étaient un casse coopératif vu de dessus, avec des crabes. Lucas a gardé l'idée de
-l'objet qui sert de cachette et demandé un vrai jeu de cache-cache : plus de mouvement, des humains, plus de crabes, des
-lieux vraiment différents. Tout a été refait, sauf ce qui avait fait ses preuves : prédiction locale, instantanés en
-delta, jugement avec ce que le joueur voyait, qualité automatique.
+La première version était un casse coopératif vu de dessus, la deuxième un cache-cache où des voleurs déguisés vidaient des
+vitrines. Lucas a joué à la deuxième : trop de robots, trop d'aides à l'écran, un objectif dilué. Sa demande : une équipe vole
+**une** chose et l'extrait, la métamorphose devient un pouvoir de temps en temps, la lumière compte, des classes des deux côtés.
+Le corps, le réseau, le secret, les lieux et les modèles ont servi à nouveau ; les règles et les robots ont été refaits.
 
-## La boucle
+## Une manche
 
-**Chasse** : quatre voleurs contre deux vigiles, robots compris. Manches de deux minutes et demie, rôles qui tournent.
+1. **Neuf secondes de préparation.** On choisit sa classe. Les vigiles survolent le lieu.
+2. **Voler** la cible, dans sa vitrine : trois secondes de travail, deux pour un Technicien.
+3. **Sortir.** Une des deux issues s'ouvre, tirée au sort, annoncée à tout le monde. Le porteur est plus lent, la cible brille : il se
+   voit, et ne peut plus se métamorphoser. Il peut la lancer à un équipier.
+4. Un vigile qui touche la cible au sol la renvoie à sa place deux secondes plus tard.
 
-1. Dix secondes de préparation. Les vigiles survolent le lieu et le retiennent ; les voleurs entrent et se cachent.
-2. Un voleur redevient humain pour vider une vitrine : trois secondes et demie sans bouger, puis l'alarme.
-3. Il sort le sac par une des trois issues, plus lent. Cinq à sept sacs selon le lieu, et les voleurs gagnent.
-4. Un vigile tire sur ce qui lui paraît louche. Juste : le voleur est démasqué et n'a que quelques secondes pour semer la
-   poursuite. Faux : six secondes offertes aux voleurs, et le vigile reste sonné.
-5. Pris, on revient trois secondes plus tard par une autre entrée ; l'équipe perd neuf secondes, le butin retourne en vitrine.
+Les vigiles gagnent au temps, ou quand il ne reste ni voleur debout ni retour. Assommé, on revient vite et loin de l'adversaire ; seuls
+les retours des voleurs sont comptés. Personne n'attend plus de quinze secondes.
 
-**Casse** : tous voleurs, contre des vigiles robots. L'objet qu'on porte est à la fois la cachette et le butin : plus il est
-gros, plus il vaut, plus il ralentit. Tout se vend au fourgon.
+## La lumière
 
-## Deux modes, et pourquoi les deux restent
+| | Voit un adversaire |
+|---|---|
+| **Vigile** | en vue directe, s'il est éclairé (lampe torche, lampe du lieu, éclair de tir, fusée), ou à moins de 2,6 m |
+| **Voleur** | en vue directe, dans sa vision de nuit (17 ou 13 m), ou plus loin si le vigile est éclairé ou sa lampe allumée |
 
-La consigne était de renoncer à l'un des deux plutôt que d'en livrer deux moyens. La Chasse est le cœur. Le Casse partage tout
-avec elle (lieux, corps, vigiles, outils) et change une seule règle : ce qu'on imite, on l'emporte. C'est ce qui reste quand on
-joue seul ou qu'on n'a pas envie de s'affronter. Les mesures des deux sont dans [`RAPPORT.md`](RAPPORT.md).
+Tout se joue là-dessus : interrupteurs, disjoncteur, lampes qu'une balle casse, impulsion du Technicien, fusée du Tireur. Un tir éclaire
+celui qui tire. Une lampe torche trouve les voleurs et trahit son porteur ; on peut l'éteindre. Ce qui paraît sombre l'est
+vraiment : l'image et les règles font le même calcul.
+
+## Quatre classes
+
+| Classe | En une ligne | Arme | Pouvoir |
+|---|---|---|---|
+| **Tireur** | Précis de loin | Fusil, trois touches | Fusée éclairante |
+| **Costaud** | Redoutable de près | Canon à air, une touche à moins de 3 m | Charge |
+| **Ombre** | Frappe dans le dos | Matraque : un coup par derrière, deux de face | Métamorphose, dix secondes |
+| **Technicien** | Fait tomber la nuit | Pistolet, quatre touches | Impulsion qui éteint les lampes |
+
+**Contre le vigile planté devant la cible** : il ne voit que devant sa lampe, il s'entend approcher, et un coup dans le dos l'assomme.
+Rester immobile est la pire façon de garder quelque chose.
+
+## Ce qui a disparu, et pourquoi
+
+- Les robots qui complétaient les équipes : dès que chaque camp a un joueur, il n'y a plus que des joueurs. Une ronde lente gêne les
+  voleurs dans les grandes zones, réglable.
+- Le chemin au sol, les étiquettes, les conseils à répétition : on se repère par le lieu et la lumière.
+- Le second mode : un seul, bien fini.
+
+## Trois lieux, deux tailles
+
+Jusqu'à quatre joueurs, des accès sont fermés, la cible et les sorties sont plus proches : personne ne se cherche longtemps.
+
+| Lieu | Cible | Événement |
+|---|---|---|
+| **Casino** | La caisse de jetons, sur le podium ou dans le coffre | Jackpot : le vacarme couvre les pas |
+| **Rue marchande**, le soir | Le collier de la bijouterie | Averse : elle couvre les pas |
+| **Station de métro** | La mallette, au guichet ou au local technique | La rame : à quai, on la traverse ; en marche, elle balaie la voie |
+
+## Juste à distance
+
+- **Rien de ce qu'on ne voit pas n'est envoyé.** Un test compare les octets reçus par un vigile : un voleur qui passe dans le noir devant lui
+  donne les mêmes messages qu'une pièce vide ; déguisé et éclairé, les mêmes qu'un vrai objet.
+- **Un tir se juge avec ce que montrait l'écran du tireur**, quatre dixièmes de seconde en arrière au plus, et jamais sur quelqu'un à l'abri
+  depuis plus d'un quart de seconde.
+- **Une main rapide n'a pas de passe-droit** : garder le clic tire aussi vite que le marteler, et ni la glissade ni les sauts répétés ne font
+  courir plus vite. À l'inverse, une touche pressée un peu trop tôt n'est jamais perdue.
 
 ## Caméra : derrière l'épaule
 
-Les deux vues ont été construites et essayées sur la même map, avec les mêmes règles.
-
-| | Derrière l'épaule | Vue du dessus |
-|---|---|---|
-| Se cacher | On juge sa cachette avec les yeux du vigile : même hauteur, mêmes angles. | On voit tout, le vigile aussi : une cachette n'existe que par convention. |
-| Surveiller | Regarder d'un côté, c'est tourner le dos à l'autre. | Un coup d'œil suffit, la tension disparaît. |
-| Lieux | Une rue, un balcon, une passerelle se lisent d'instinct. | Une façade mange la moitié de l'image, un étage cache l'autre. |
-| Tirer | On vise ce qu'on soupçonne. | Un clic sur une carte. |
-
-![Derrière l'épaule](captures/camera-epaule.png)
-![Vue du dessus](captures/camera-dessus.png)
-
-La vue du dessus sert encore : c'est le survol des vigiles pendant la préparation.
-
-## Trois lieux, trois circulations
-
-| Lieu | On y circule | Événement |
-|---|---|---|
-| **Rue marchande**, fin d'après-midi | Deux voies parallèles, reliées par quatre boutiques traversantes et une terrasse. On coupe, on contourne. | **Averse** : on voit moins loin, les pas ne s'entendent plus. |
-| **Casino**, en soirée | Une grande salle au centre, un balcon qui la surplombe, des coulisses derrière. On est vu d'en haut. | **Jackpot** : tout tremble, un objet qui bouge ne se remarque plus. |
-| **Station de métro**, heure creuse | Deux quais séparés par une fosse. On passe par la passerelle, en sautant, ou par la rame. | **Rame** : à quai, on la traverse ; en mouvement, elle balaie la voie. |
-
-Ambiances : [`docs/AMBIANCES.md`](../AMBIANCES.md).
-
-## Ce qui rend la chasse juste
-
-- **Rien ne trahit un voleur caché.** Le serveur envoie au vigile une ligne « objet, position, direction », la même pour un
-  vrai carton et pour un joueur. Un test compare les octets : à scène égale, ils sont identiques.
-- **Ce qu'on n'a pas vu n'est pas envoyé.** Un objet qui a bougé hors de vue reste à son ancienne place chez le vigile
-  jusqu'à ce qu'il la regarde de nouveau.
-- **Accuser tout le monde fait perdre.** Trois charges, du temps offert, un vigile sonné : des robots qui tirent sur tout
-  laissent gagner les voleurs quatre fois sur cinq.
-- **À distance**, un tir se juge avec ce que le vigile voyait, et une prise doit aussi paraître vraie chez le voleur.
-- **Pas d'attente** : personne n'est éliminé.
-
-## Nom
-
-Affiché : **TheHeist**, identifiant `theheist`. Interface sobre, phrases courtes, une consigne à la fois.
+Comparée à une vue du dessus avec les mêmes règles ([épaule](captures/camera-epaule.png), [dessus](captures/camera-dessus.png)). De
+derrière, éclairer un côté c'est tourner le dos à l'autre, une façade se lit d'instinct, et l'on vise ce qu'on soupçonne. La vue
+du dessus sert encore au survol des vigiles pendant la préparation.

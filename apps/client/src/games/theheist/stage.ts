@@ -14,6 +14,7 @@ import { buildCasinoDetails, type MapDetails } from "./details-casino.js";
 import { buildRueDetails } from "./details-rue.js";
 import { Doors } from "./doors.js";
 import { Gear, PRIZE } from "./gear.js";
+import { Lamps } from "./lamps.js";
 import { Light, bakeSome, buildPlace, type Place } from "./place.js";
 
 /*
@@ -71,6 +72,7 @@ export class Stage {
   private space: Space | null = null;
   private readonly spots = new Spots();
   private gear: Gear | null = null;
+  private lamps: Lamps | null = null;
   /** Habillage du lieu, et l'état des lampes qu'il montre. */
   private dressing: MapDetails | null = null;
   private lampsShown = new Int8Array(0);
@@ -132,6 +134,7 @@ export class Stage {
     this.objects?.dispose();
     this.people?.dispose();
     if (this.gear) this.scene.remove(this.gear.group), this.gear.dispose();
+    if (this.lamps) this.scene.remove(this.lamps.group), this.lamps.dispose();
     if (this.dressing) this.scene.remove(this.dressing.group), this.dressing.dispose();
     for (const o of [this.place?.group, this.objects?.group, this.people?.group, ...this.loots.flatMap((l) => [l.full, l.empty])]) if (o) this.scene.remove(o);
     this.people = null;
@@ -145,7 +148,8 @@ export class Stage {
     this.objects = new Objects(light);
     this.place = buildPlace(def, space, light, this.objects.material);
     this.gear = new Gear(def, space, this.objects.material);
-    this.scene.add(this.place.group, this.objects.group, this.gear.group);
+    this.lamps = new Lamps(def, space, this.objects.material);
+    this.scene.add(this.place.group, this.objects.group, this.gear.group, this.lamps.group);
     this.details = buildDetails(def.id, light);
     this.details.setLow(this.quality === LOWEST);
     this.place.group.add(this.details.group);
@@ -384,6 +388,7 @@ export class Stage {
     const kept = s.prize.st === Prize.Home;
     for (const l of this.loots) (l.full.visible = kept), (l.empty.visible = !kept);
     this.gear?.frame(s, this.dist < 0.6 && !this.above ? me.slot : -1, this.time);
+    this.lamps?.frame(s);
     this.details?.setLamps(s.light.lamps, !s.cut);
     this.trail(s, sec);
     this.doors.frame(s.phase <= Phase.Play ? s.exit : -1, CALM.matches ? 0 : this.time);
@@ -507,9 +512,17 @@ export class Stage {
       const bx = ax + sy * side;
       const by = ay - cy * side;
       const free = space.ray(bx, by, az, bx - cy * cp * (wantDist + 0.3), by - sy * cp * (wantDist + 0.3), az - sp * (wantDist + 0.3), false) - 0.28;
-      const d = Math.max(0.25, Math.min(wantDist, free));
-      // On se rapproche d'un coup, on recule en douceur.
-      this.dist = d < this.dist ? d : this.dist + (d - this.dist) * Math.min(1, sec * 7);
+      // Un montant de porte ou un pilier tout près du regard mangerait la moitié de l'image : on passe devant, en glissant.
+      let open = free;
+      for (const k of WHISKERS) {
+        const [wx, wy] = [bx + sy * k, by - cy * k];
+        if (space.ray(bx, by, az, wx, wy, az, false) < Math.abs(k) - 0.01) continue; // le mur qu'on longe ne gêne pas
+        open = Math.min(open, space.ray(wx, wy, az, wx - cy * cp * wantDist, wy - sy * cp * wantDist, az - sp * wantDist, false) - 0.1);
+      }
+      const hard = Math.max(0.25, Math.min(wantDist, free));
+      const d = Math.max(0.25, Math.min(hard, open));
+      // On se rapproche d'un coup devant un mur, on recule en douceur.
+      this.dist = Math.min(hard, this.dist + (d - this.dist) * Math.min(1, sec * (d < this.dist ? 14 : 7)));
       this.shake = CALM.matches ? 0 : this.shake * Math.pow(0.002, sec);
       const shx = this.shake * Math.sin(this.time * 71);
       const shy = this.shake * Math.cos(this.time * 83);
@@ -663,6 +676,7 @@ export class Stage {
     this.fx.dispose();
     this.spots.dispose();
     this.gear?.dispose();
+    this.lamps?.dispose();
     this.dressing?.dispose();
     this.doors.dispose();
     this.scene.traverse((o) => o instanceof THREE.Mesh && o.geometry.dispose());
@@ -673,5 +687,7 @@ export class Stage {
     stopReporting("lieu");
   }
 }
+/** Écarts de part et d'autre du regard où rien ne doit s'interposer (m). */
+const WHISKERS = [0.34, -0.34];
 const RAIN = new THREE.Color(0x1f2936);
 import { train as loadMapTrain } from "@tripot/shared/theheist";
