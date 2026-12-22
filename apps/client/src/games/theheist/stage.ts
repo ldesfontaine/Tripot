@@ -409,7 +409,7 @@ export class Stage {
     if (this.pending) this.switchLevel(now, s.actors.some((a) => a.seen && a.k < 0 && a.team !== me.team && Math.hypot(a.x - me.x, a.y - me.y) < 9));
     for (const t of s.light.torches) {
       const a = s.actors[t.slot];
-      if (a && this.people?.tip(a, "bout_lampe", v)) place.light.lens(t.slot, v);
+      if (a?.seen && this.people?.tip(a, "bout_lampe", v)) place.light.lens(t.slot, v);
     }
     if (!this.lit) (this.lit = true), place.light.settle(s.light);
     place.light.frame(this.renderer, this.camera, s.light, { x: me.x, y: me.y, z: me.z, night: CLASSES[me.cls]?.night ?? 0 }, sec);
@@ -572,6 +572,8 @@ export class Stage {
   // --- Événements -----------------------------------------------------------------------------------------------
 
   play(e: GameEvent, s: Scene, now: number, mine: boolean): void {
+    // Entendu sans être vu : sa place n'est qu'une direction, il n'y a rien à montrer.
+    if (e.h < 0 && HEARD.has(e.e)) return;
     const a = e.h >= 0 ? s.actors[e.h] : undefined;
     const at = a?.seen ? { x: a.x, y: a.z, z: -a.y } : { x: e.x, y: e.z, z: -e.y };
     const puff = (n = 12): void => this.fx.burst(at.x, at.y + 0.5, at.z, n, { speed: 1.9, up: 1.2, life: 0.42, size: 0.42, colors: [0xefe9e0, 0xd8cfc4], grow: 0.9, a: 0.6, soft: true });
@@ -691,6 +693,7 @@ export class Stage {
     stopReporting("lieu");
   }
 }
+const HEARD = new Set<GameEvent["e"]>(["fire", "swing", "pulse", "hit", "down", "slip"]);
 /** Écarts de part et d'autre du regard où rien ne doit s'interposer (m). */
 const WHISKERS = [0.34, -0.34];
 const RAIN = new THREE.Color(0x1f2936);
