@@ -503,15 +503,20 @@ def ecrit(nom, taille, tuiles, qualite):
     a = np.concatenate([np.concatenate(t[2:], 1), np.concatenate(t[:2], 1)], 0)  # bas en premier
     im = bpy.data.images.new(nom, a.shape[1], a.shape[0])
     im.colorspace_settings.name = "Non-Color"
-    im.pixels.foreach_set(np.repeat(a[..., None], 4, 2).astype(np.float32).ravel())
-    s = bpy.context.scene
-    s.view_settings.view_transform = "Raw"
-    s.render.image_settings.file_format = "WEBP"
-    s.render.image_settings.color_mode = "RGB"
-    s.render.image_settings.quality = qualite
+    v = np.repeat(a[..., None], 4, 2).astype(np.float32)
+    v[..., 3] = 1
+    im.pixels.foreach_set(v.ravel())
+    # `save`, pas `save_render` : le second applique la conversion d'affichage et change les valeurs.
+    im.file_format = "WEBP"
     f = SORTIE / f"{nom}-{taille}.webp"
-    im.save_render(str(f), scene=s)
+    im.save(filepath=str(f), quality=qualite)
     bpy.data.images.remove(im)
+    # Un relief décalé penche toutes les normales sans rien casser d'évident : on relit ce qu'on vient d'écrire.
+    lu = image(f)[..., 0]
+    h = lu.shape[0] // 2
+    for k, (y, x) in enumerate(((h, 0), (h, h), (0, 0), (0, h))):
+        ecart = abs(float(lu[y + MARGE : y + h - MARGE, x + MARGE : x + h - MARGE].mean() - tuiles[k].mean())) * 255
+        assert ecart < 1.5, f"{f.name}, tuile {k} : {ecart:.1f} de décalage à la relecture"
     return f.stat().st_size
 
 

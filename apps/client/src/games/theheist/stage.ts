@@ -1,9 +1,12 @@
 import * as THREE from "three";
-import { CLASSES, MAP_IDS, MAX_ACTORS, Cls, PLATFORM, PROPS, Phase, Prize, St, TALL, TRACK, Team, Train, eyeOf, loadMap, propRadius, type ActorPose, type GameEvent, type MapDef, type Scene, type Space } from "@tripot/shared/theheist";
+import { CLASSES, MAP_IDS, MAX_ACTORS, Cls, PLATFORM, PROPS, Phase, Prize, St, TALL, TRACK, Team, Train, eyeOf, fieldOf, loadMap, propRadius, type ActorPose, type GameEvent, type MapDef, type Scene, type Solid, type Space } from "@tripot/shared/theheist";
 import { reportFrame, stopReporting } from "../../perf.js";
 import { FAST, qualityPref } from "../common/prefs.js";
 import { Pace, firstLevel, pixelRatio } from "../common/three/pace.js";
+import { Surface, type Room } from "../common/matter/surface.js";
 import { PostFx } from "../common/three/postfx.js";
+import { Grounds } from "./light/grounds.js";
+import { fineMatter } from "./matters.js";
 import { AMBIANCES } from "./ambiance.js";
 import { buildDetails, type DetailSet } from "./details.js";
 import { disposeBackdrop, loadBackdrop } from "./fonds.js";
@@ -35,11 +38,19 @@ const LEVELS = [
 const LOWEST = LEVELS.length - 1;
 const LEVEL_OF = { auto: 0, haute: 0, moyenne: 1, basse: 2 } as const;
 const AUTO_KEY = "tripot.theheist.cran";
+
+/** Pour chaque lieu prêt : la boîte où se cherchent les reflets, et d'où on les prend. Repère des règles. */
+const ROOMS: Partial<Record<MapDef["id"], { box: [number, number, number, number, number, number]; at: [number, number, number] }>> = {
+  casino: { box: [12, 8, 0, 34, 28, 6.4], at: [20.4, 18.4, 2.4] },
+};
 const CALM_AFTER = 1500;
 const CALM_FRAME = 1000 / 24;
 const HOLD_MS = 4000;
 const COMPILE_MS = 800;
 const FADE_MS = 450;
+
+/** Objets sur pieds : la lumière passe dessous. */
+const LEGGED = new Set(["chaise", "tabouret", "banc", "chariot", "chevalet"]);
 
 /** « Réduire les animations » : ni secousse, ni survol tournant, ni lumière qui bat. */
 const CALM = matchMedia("(prefers-reduced-motion: reduce)");
@@ -77,6 +88,13 @@ export class Stage {
   private dressing: MapDetails | null = null;
   private lampsShown = new Int8Array(0);
   private readonly doors = new Doors();
+  /** Feuilles et sonde des matières travaillées ; absentes, celles d'avant. */
+  private surface: Surface | null = null;
+  private grounds: Grounds | null = null;
+  /** La sonde attend que le lieu soit meublé. */
+  private probeAt = 0;
+  /** Tables du décor, qui font de l'ombre comme les objets. */
+  private tables: readonly Solid[] = [];
   private building = 0;
   private post: PostFx | null = null;
   private quality = 0;
@@ -145,6 +163,16 @@ export class Stage {
     const light = new Light(def);
     this.lit = false;
     light.detail(LEVELS[this.quality]!.name);
+    if (this.grounds) this.scene.remove(this.grounds.mesh), this.grounds.dispose();
+    this.grounds = null;
+    if (ROOMS[def.id] && fineMatter.get() && !FAST) {
+      this.surface ??= new Surface(this.renderer);
+      void this.surface.load(this.sheetSide()).catch(() => {});
+      light.surface = this.surface.uniforms;
+      this.grounds = new Grounds(def, fieldOf(def), light.uniforms, light.level);
+      this.scene.add(this.grounds.mesh);
+      this.probeAt = 3;
+    }
     this.objects = new Objects(light);
     this.place = buildPlace(def, space, light, this.objects.material);
     this.gear = new Gear(def, space, this.objects.material);
@@ -169,6 +197,7 @@ export class Stage {
     if (moon) this.sun.position.set(moon.from[0], moon.from[2], -moon.from[1]);
     this.setShade();
     this.buildLoots(def);
+    this.tables = def.solids.filter((q) => q.look === "tapis" || q.look === "roulette");
     this.doors.open(def.exits);
     const id = this.building;
     void this.objects.load();
@@ -187,6 +216,34 @@ export class Stage {
       this.scene.add(p.group);
     });
     this.wake();
+  }
+
+  /** Rouvre le lieu avec l'autre jeu de matières. */
+  applyMatter(): void {
+    if (this.map) this.map = null;
+    this.wake();
+  }
+  private sheetSide(): 512 | 1024 {
+    return this.quality === 0 ? 1024 : 512;
+  }
+  /** Prend la sonde une fois le lieu meublé : lampes allumées, personnages et objets absents. */
+  private probe(s: Scene): void {
+    const room = ROOMS[s.map.id];
+    if (!room || !this.surface || !this.place) return;
+    const { light } = this.place;
+    const { box: b, at } = room;
+    const hidden = [this.objects?.group, this.people?.group, this.grounds?.mesh, this.spots.mesh, this.mark, this.fx.group, light.air.group].filter((o): o is THREE.Mesh => !!o && o.visible);
+    for (const o of hidden) o.visible = false;
+    const roofs = this.place.roofs.visible;
+    this.place.roofs.visible = true;
+    light.settle({ ...s.light, lamps: new Uint8Array(s.map.lamps.length).fill(1), torches: [], flashes: [] });
+    light.refresh();
+    light.frame(this.renderer, this.camera, { lamps: new Uint8Array(s.map.lamps.length).fill(1), torches: [], flashes: [] }, { x: at[0], y: at[1], z: 0, night: 0 }, 0);
+    const box: Room = { low: new THREE.Vector3(b[0], b[2], -b[4]), high: new THREE.Vector3(b[3], b[5], -b[1]), at: new THREE.Vector3(at[0], at[2], -at[1]) };
+    this.surface.look(this.scene, box);
+    this.place.roofs.visible = roofs;
+    for (const o of hidden) o.visible = true;
+    light.settle(s.light);
   }
 
   private setShade(): void {
@@ -271,6 +328,7 @@ export class Stage {
       this.post = null;
     }
     this.place?.light.detail(l.name);
+    if (this.place?.light.surface) void this.surface?.load(this.sheetSide()).catch(() => {});
     this.fx.sparse = level === LOWEST;
     this.people?.setLow(level === LOWEST);
     this.details?.setLow(level === LOWEST);
@@ -360,8 +418,10 @@ export class Stage {
     const nearby = (x: number, y: number, z: number): boolean => near(x, y, z) || place.light.touches(x, y, z + 0.8);
 
     objects.begin();
-    const { spots } = this;
+    const { spots, grounds } = this;
     spots.begin();
+    grounds?.begin();
+    if (grounds) for (const t of this.tables) grounds.add(t.x, t.y, t.z0, 0, t.hw, t.hd, t.z1 - t.z0 - 0.05, false);
     // Vibration du jackpot : tout tremble pareil, vrai ou faux.
     const buzz = s.map.event === "jackpot" && s.eventOn ? (CALM.matches ? 0.006 : 0.018) : 0;
     const put = (key: string, k: number, x: number, y: number, z: number, dir: number): void => {
@@ -378,13 +438,21 @@ export class Stage {
       place.light.cast(k, pose(m, x + j, y, z, dir, sx, sy));
       if (!shown) return;
       objects.add(k, m);
-      spots.add(x, z, -y, PROPS[k]!.hw * 3, PROPS[k]!.hd * 3, dir + Math.PI / 2);
+      const p = PROPS[k]!;
+      if (grounds) grounds.add(x, y, z, dir - Math.PI / 2, p.hw * (p.round ? 0.8 : 0.94), p.hd * (p.round ? 0.8 : 0.94), Math.min(1.1, p.h * (LEGGED.has(p.id) ? 0.55 : 0.8)), !LEGGED.has(p.id));
+      else spots.add(x, z, -y, p.hw * 3, p.hd * 3, dir + Math.PI / 2);
     };
     for (const t of s.things) put(`t${t.slot}`, t.k, t.x, t.y, t.z, t.dir);
     for (const a of s.actors) if (a.seen && a.k >= 0 && !(a.slot === watch && this.dist < 0.7 && !this.above)) put(`a${a.slot}`, a.k, a.x, a.y, a.z, a.pdir);
     objects.end();
-    for (const a of s.actors) if (a.seen && a.k < 0 && near(a.x, a.y, a.z)) spots.add(a.x, a.air ? this.space!.groundAt(a.x, a.y, a.z, 0.2) : a.z, -a.y, 1.05, 1.05, 0);
+    for (const a of s.actors) if (a.seen && a.k < 0 && near(a.x, a.y, a.z)) {
+        const floor = a.air ? this.space!.groundAt(a.x, a.y, a.z, 0.2) : a.z;
+        // Sous un personnage, le contact seul : sa silhouette projetée vient de light/shadows.ts.
+        if (grounds) grounds.add(a.x, a.y, floor, a.face, 0.15, 0.17, 0.02, true);
+        else spots.add(a.x, floor, -a.y, 1.05, 1.05, 0);
+      }
     spots.end();
+    grounds?.end();
 
     const colors = this.colors();
     for (const a of s.actors) this.people?.tint(a.slot, colors[a.slot] ?? 0xffffff);
@@ -412,6 +480,8 @@ export class Stage {
       if (a?.seen && this.people?.tip(a, "bout_lampe", v)) place.light.lens(t.slot, v);
     }
     if (!this.lit) (this.lit = true), place.light.settle(s.light);
+    // Les feuilles arrivées, une image de plus pour les modèles, puis la sonde.
+    if (this.probeAt > 0 && this.surface?.sheets.ready && this.people && --this.probeAt === 0) this.probe(s);
     place.light.frame(this.renderer, this.camera, s.light, { x: me.x, y: me.y, z: me.z, night: CLASSES[me.cls]?.night ?? 0 }, sec);
     this.render();
     // Les lieux des manches suivantes, un peu à chaque image : changer de map ne fige rien.
@@ -684,6 +754,8 @@ export class Stage {
     this.gear?.dispose();
     this.lamps?.dispose();
     this.dressing?.dispose();
+    this.grounds?.dispose();
+    this.surface?.dispose();
     this.doors.dispose();
     this.scene.traverse((o) => o instanceof THREE.Mesh && o.geometry.dispose());
     this.mark.material.dispose();

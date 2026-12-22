@@ -102,6 +102,8 @@ export class Light {
   readonly time = u(0);
   /** Entrées de matière du décor (shader.ts) : relief et brillance, en GLSL. À fixer avant de bâtir le lieu. */
   matter: { relief?: string; gloss?: string } = {};
+  /** Feuilles de matières et reflets (light/surface.ts) ; rien : les matières d'avant. À fixer avant de bâtir le lieu. */
+  surface: Record<string, { value: unknown }> | null = null;
   /** Force des lampes à l'image seulement (le jackpot la fait battre). */
   gain = 1;
   private readonly target: THREE.WebGLRenderTarget;

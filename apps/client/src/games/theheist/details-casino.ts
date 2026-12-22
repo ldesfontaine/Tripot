@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { kindsOf } from "../common/matter/kinds.js";
 import { gentle } from "../common/prefs.js";
 
 /*
@@ -95,6 +96,7 @@ class MeshBag {
     g.setAttribute("color", new THREE.BufferAttribute(new Float32Array(this.col), 3));
     g.setAttribute("glow", new THREE.BufferAttribute(new Float32Array(this.glow), 1));
     g.setAttribute("tint", new THREE.BufferAttribute(new Float32Array(this.tint), 1));
+    g.setAttribute("kind", new THREE.BufferAttribute(kindsOf(this.col, 1), 1));
     g.computeBoundingSphere();
     return g;
   }

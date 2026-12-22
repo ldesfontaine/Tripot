@@ -1,6 +1,6 @@
-import { bc5, moitie, octetsBc5, type Canaux } from "./bc5.js";
+import { bc5, moitie, octetsBc5, type Canaux } from "../../games/common/matter/bc5.js";
 import { MATIERES, type Matiere } from "./matiere.glsl.js";
-import infos from "./feuilles/feuilles.json";
+import infos from "../../games/common/matter/sheets/sheets.json";
 
 /*
  * Étude 3D : les feuilles de matières. Deux textures à étages, communes à tout le lieu : changer de matière ne change ni de
@@ -9,7 +9,7 @@ import infos from "./feuilles/feuilles.json";
 
 export type Couche = keyof typeof infos;
 export const COUCHES = Object.keys(infos) as Couche[];
-const URLS = import.meta.glob<string>("./feuilles/*.webp", { query: "?url", import: "default", eager: true });
+const URLS = import.meta.glob<string>("../../games/common/matter/sheets/*.webp", { query: "?url", import: "default", eager: true });
 
 /** Réglage d'une matière : sa couche, la force de son relief, métal, rugosité ajoutée, duvet d'étoffe, peau. */
 interface Reglage {
@@ -101,7 +101,7 @@ async function decoupe(url: string, n: number): Promise<{ c: Canaux; octets: num
 export async function charge(cote: 512 | 1024, compressees: boolean, bois?: Bois): Promise<Feuilles> {
   const L = COUCHES.length;
   const t0 = performance.now();
-  const lues = await Promise.all(COUCHES.map((c) => decoupe(c === "noyer" && bois ? ESSAIS[`./essais/${bois}-${cote}.webp`]! : URLS[`./feuilles/${c}-${cote}.webp`]!, cote)));
+  const lues = await Promise.all(COUCHES.map((c) => decoupe(c === "noyer" && bois ? ESSAIS[`./essais/${bois}-${cote}.webp`]! : URLS[`../../games/common/matter/sheets/${c}-${cote}.webp`]!, cote)));
   const t1 = performance.now();
   const etages: Etage[] = [];
   let niveau = lues.map((l) => l.c);

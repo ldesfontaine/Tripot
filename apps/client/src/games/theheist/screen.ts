@@ -11,6 +11,7 @@ import { BRIGHT, brightness } from "./light/eye.js";
 import type { GameScreen, GameScreenDeps } from "../registry.js";
 import { Controls, type Action } from "./keys.js";
 import { Pulse, hear, say } from "./sounds.js";
+import { fineMatter } from "./matters.js";
 import type { Look, Stage } from "./stage.js";
 
 /*
@@ -657,6 +658,7 @@ export class TheHeistScreen implements GameScreen {
       h("p", { class: "muted small" }, "Elle éclaircit le lieu. Un joueur caché reste caché."),
       h("div", { class: "row wrap" }, segmented(["auto", "haute", "moyenne", "basse"] as const, qualityPref.get(), (q) => (qualityPref.set(q), this.stage?.applyQuality(), quality()))),
       info,
+      h("div", { class: "row wrap" }, h("span", { class: "muted small" }, "Matières du casino"), segmented(["nouvelles", "avant"] as const, fineMatter.get() ? "nouvelles" : "avant", (q) => (fineMatter.set(q === "nouvelles"), this.stage?.applyMatter()))),
       h("div", { class: "row end" }, h("button", { class: "btn primary", on: { click: () => (close(), this.lock()) } }, "Reprendre")),
     ], () => {
       this.closeMenu = null;

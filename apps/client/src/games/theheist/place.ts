@@ -4,6 +4,8 @@ import { LIGHT_PARS, shadeOf } from "./light/shader.js";
 import type { Light } from "./light/lighting.js";
 import { AMBIANCES, METRO, Pat, type Ambiance, type Skin } from "./ambiance.js";
 import { FRONTS, LUSTRES, WAGONS, furnish, lots, place as stand } from "./furnish.js";
+import { kindOf, kindOfPaint, type Kind } from "../common/matter/kinds.js";
+import { surfaceOf } from "./light/surface.js";
 import { model } from "./objects.js";
 
 /*
@@ -47,10 +49,12 @@ vec2 pattern(float id, vec3 p, vec3 n) {
 export function placeMaterial(light: Light, o: { still?: boolean; bulbs?: boolean; body?: boolean } = {}): THREE.MeshLambertMaterial {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true });
   const still = !!o.still;
+  /** Matières travaillées : relief, rugosité, reflets. Sinon, celles d'avant : teinte et motif. */
+  const fine = !!light.surface;
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, light.uniforms);
+    Object.assign(s.uniforms, light.uniforms, light.surface);
     s.vertexShader = s.vertexShader
-      .replace("#include <common>", `#include <common>\nvarying vec3 vPlace; varying vec3 vFacing;${still ? "\nuniform float uLevel[48]; attribute vec4 alt; attribute float pat; varying vec3 vAlt; varying float vPat; varying float vLit;" : ""}${o.body ? "\nvarying float vFade;" : ""}`)
+      .replace("#include <common>", `#include <common>\nvarying vec3 vPlace; varying vec3 vFacing;${still ? "\nuniform float uLevel[48]; attribute vec4 alt; attribute float pat; varying vec3 vAlt; varying float vPat; varying float vLit;" : ""}${o.body ? "\nvarying float vFade;" : ""}${fine ? "\nattribute float kind; varying vec3 vLocal; varying vec3 vBare; flat varying float vKind;" : ""}`)
       .replace(
         "#include <project_vertex>",
         `#include <project_vertex>
@@ -62,7 +66,8 @@ export function placeMaterial(light: Light, o: { still?: boolean; bulbs?: boolea
         #endif
         vPlace = (modelMatrix * placePos).xyz;
         vFacing = mat3(modelMatrix) * placeN;
-        ${still ? "vAlt = alt.rgb; vPat = pat; vLit = alt.a > 1.5 ? uLevel[int(alt.a + 0.5) - 2] : 1.0;" : ""}${o.body ? "vFade = fract(row) * 1.0101;" : ""}`,
+        ${still ? "vAlt = alt.rgb; vPat = pat; vLit = alt.a > 1.5 ? uLevel[int(alt.a + 0.5) - 2] : 1.0;" : ""}${o.body ? "vFade = fract(row) * 1.0101;" : ""}
+        ${fine ? "vLocal = position; vBare = normal; vKind = kind;" : ""}`,
       );
     s.fragmentShader = s.fragmentShader
       .replace(
@@ -73,20 +78,29 @@ export function placeMaterial(light: Light, o: { still?: boolean; bulbs?: boolea
         ${still && light.matter.gloss ? `#define GLOSS ${light.matter.gloss}` : ""}
         ${LIGHT_PARS}
         ${still ? `varying vec3 vAlt; varying float vPat; varying float vLit;\n${PATTERN}` : ""}${o.body ? "varying float vFade;" : ""}
-        ${shadeOf(still ? "0.3" : "0.12")}`,
+        ${fine ? surfaceOf(still ? "0.3" : "0.12") : shadeOf(still ? "0.3" : "0.12")}`,
       )
       .replace("#include <color_fragment>", `${o.body ? "if (vFade < 0.99 && vFade <= fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715))))) discard;" : ""}
-#include <color_fragment>\n${still ? "vec2 pt = pattern(floor(vPat + 0.5), vPlace, normalize(vFacing)); diffuseColor.rgb = mix(diffuseColor.rgb, vAlt, pt.x) * (1.0 - pt.y);" : ""}`)
+#include <color_fragment>\n${still && !fine ? "vec2 pt = pattern(floor(vPat + 0.5), vPlace, normalize(vFacing)); diffuseColor.rgb = mix(diffuseColor.rgb, vAlt, pt.x) * (1.0 - pt.y);" : ""}`)
       .replace(
         "#include <opaque_fragment>",
-        `outgoingLight = shadeHere(diffuseColor.rgb, ${still ? "vColor.rgb" : "diffuseColor.rgb"});
+        `outgoingLight = ${fine ? "surfaceHere(diffuseColor.rgb)" : `shadeHere(diffuseColor.rgb, ${still ? "vColor.rgb" : "diffuseColor.rgb"})`};
         ${still ? "if (abs(vPat - 12.0) < 0.5) outgoingLight = diffuseColor.rgb * mix(0.05, 1.5, vLit);" : `float edge = pow(1.0 - saturate(dot(normalize(vNormal), normalize(vViewPosition))), 3.0);
-        outgoingLight += uRim * edge * 0.35;`}
+        outgoingLight += uRim * edge * ${fine ? "0.16" : "0.35"};`}
         #include <opaque_fragment>`,
       );
   };
-  m.customProgramCacheKey = () => `heist:${still ? `${light.matter.relief}:${light.matter.gloss}` : ""}:${!!o.bulbs}:${!!o.body}`;
+  m.customProgramCacheKey = () => `heist:${fine}:${still ? `${light.matter.relief}:${light.matter.gloss}` : ""}:${!!o.bulbs}:${!!o.body}`;
   return m;
+}
+
+/** De quoi est faite une face : son motif le dit, sinon sa peinture. */
+function skinKind(color: number, skin: Skin, along: 0 | 1 | 2): number {
+  const of: Record<number, Kind> = { [Pat.Carpet]: "moquette", [Pat.Marble]: "marbre", [Pat.Wood]: "noyer", [Pat.Stripes]: "noyer", [Pat.Metal]: "acier", [Pat.Glow]: "lueur" };
+  const known = skin.kind ?? of[skin.pat];
+  if (known) return kindOf(known, known === "moquette" || known === "marbre" ? 0 : along);
+  col.setHex(color);
+  return skin.pat === Pat.Plaster ? kindOf("platre", 0) : kindOf(kindOfPaint(col.r, col.g, col.b), along);
 }
 
 /** Rassemble des volumes en une géométrie, par sommets non partagés. */
@@ -96,9 +110,14 @@ class Bag {
   col: number[] = [];
   alt: number[] = [];
   pat: number[] = [];
+  kind: number[] = [];
 
   quad(a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, d: THREE.Vector3, color: number, skin: Skin, shade = 1): void {
     const n = new THREE.Vector3().subVectors(b, a).cross(new THREE.Vector3().subVectors(d, a)).normalize();
+    // Le fil du bois suit le grand côté.
+    const long = a.distanceToSquared(b) >= a.distanceToSquared(d) ? b : d;
+    const [lx, ly, lz] = [Math.abs(long.x - a.x), Math.abs(long.y - a.y), Math.abs(long.z - a.z)];
+    const kind = skinKind(color, skin, lx >= ly && lx >= lz ? 0 : ly >= lz ? 1 : 2);
     for (const p of [a, b, c, a, c, d]) {
       this.pos.push(p.x, p.y, p.z);
       this.nor.push(n.x, n.y, n.z);
@@ -107,6 +126,7 @@ class Bag {
       col.setHex(skin.alt ?? color).multiplyScalar(shade);
       this.alt.push(col.r, col.g, col.b, skin.lamp === undefined ? 1 : skin.lamp + 2);
       this.pat.push(skin.pat);
+      this.kind.push(kind);
     }
   }
 
@@ -116,7 +136,7 @@ class Bag {
     const around: [[number, number], [number, number]][] = [[[x0, y0], [x1, y0]], [[x1, y0], [x1, y1]], [[x1, y1], [x0, y1]], [[x0, y1], [x0, y0]]];
     const cut = skin.base !== undefined && z1 - z0 > 1.6 && !o.bare ? z0 + 0.95 : z0;
     for (const [a, b] of around) {
-      if (cut > z0) side(a, b, z0, cut, skin.base!, { color: skin.base!, pat: Pat.Plain });
+      if (cut > z0) side(a, b, z0, cut, skin.base!, { color: skin.base!, pat: Pat.Plain, ...(skin.panel ? { kind: skin.panel } : {}) });
       side(a, b, cut, z1, skin.color, skin);
     }
     const top = o.top ?? skin;
@@ -136,13 +156,14 @@ class Bag {
       this.col.push(col.r, col.g, col.b);
       this.alt.push(col.r, col.g, col.b, 1);
       this.pat.push(Pat.Plain);
+      this.kind.push(0);
     }
     g.dispose();
   }
 
   build(): THREE.BufferGeometry {
     const g = new THREE.BufferGeometry();
-    for (const [k, v, n] of [["position", this.pos, 3], ["normal", this.nor, 3], ["color", this.col, 3], ["alt", this.alt, 4], ["pat", this.pat, 1]] as const) g.setAttribute(k, new THREE.BufferAttribute(new Float32Array(v), n));
+    for (const [k, v, n] of [["position", this.pos, 3], ["normal", this.nor, 3], ["color", this.col, 3], ["alt", this.alt, 4], ["pat", this.pat, 1], ["kind", this.kind, 1]] as const) g.setAttribute(k, new THREE.BufferAttribute(new Float32Array(v), n));
     g.computeBoundingSphere();
     return g;
   }

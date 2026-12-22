@@ -60,7 +60,7 @@ def construire(m):
 | Fichiers | Un `.glb` par modèle, au nom de l'objet, en ASCII. Ni texture, ni Draco, ni Meshopt. |
 | Couleurs | Par sommet (`COLOR_0`, linéaire), ombre de contact comprise. |
 | Matériaux | `mat`, `neon` pour les vraies sources de lumière seulement (écran, lampe, voyant), `joueur` et `joueur_ombre` sur les pièces de plateau. |
-| `_EFFET` | Attribut maison, quatre octets : part teintée par le joueur, lueur / 4, brillance, libre. |
+| `_EFFET` | Attribut maison, quatre octets : part teintée par le joueur, lueur / 4, brillance, matière (numéro × 4 + sens du fil, `tripot/matieres.py`). |
 | Nœuds | Le nom du modèle ; `<nom>_bas` pour le cran bas ; `plein` et `vide` pour un point à voler. |
 | Couleurs du lieu | Les modèles restent neutres : c'est la lumière de chaque map qui donne l'ambiance. |
 
