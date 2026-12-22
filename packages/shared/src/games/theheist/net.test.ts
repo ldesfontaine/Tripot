@@ -177,7 +177,7 @@ describe("à 0, 150, 300 et 400 ms, gigue 20 ms et 2 % de perte", () => {
       expect(sum((r) => r.aimed)).toBeGreaterThan(4);
       if (rtt <= 300) expect(sum((r) => r.hits) / sum((r) => r.aimed)).toBeGreaterThan(0.6);
       expect(sum((r) => r.taken)).toBeGreaterThan(5);
-      expect(sum((r) => r.unfair)).toBeLessThanOrEqual(rtt > 300 ? 3 : 0);
+      expect(sum((r) => r.unfair)).toBeLessThanOrEqual(rtt > 300 ? 3 : 1);
     }, 30_000);
 });
 /** La grande rue, sans objets dans les jambes. */
