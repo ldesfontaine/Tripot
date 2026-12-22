@@ -36,11 +36,15 @@ const WATCH: { key: Key; label: string; abs: number; rel: number; digits: number
   { key: "stateKo", label: "Sauvegarde (Ko)", abs: 8, rel: 0.1, digits: 1 },
 ];
 
+/** En dessous, un quart ne contient pas les trois jeux : on comparerait un plateau à un combat. */
+export const ENOUGH = 12;
+
 const median = (a: number[]): number => [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)] ?? 0;
 
 export function verdict(samples: Sample[]): { ok: boolean; text: string } {
   const quarter = (from: number, to: number, list: Sample[]) => list.slice(Math.floor(list.length * from), Math.max(Math.floor(list.length * from) + 1, Math.ceil(list.length * to)));
-  let ok = samples.length >= 6;
+  const enough = samples.length >= ENOUGH;
+  let ok = enough;
   const rows: string[] = [];
   for (const w of WATCH) {
     const groups = w.perGame ? [...new Set(samples.map((s) => s.game))].map((g) => [`${w.label}, ${g}`, samples.filter((s) => s.game === g)] as const) : [[w.label, samples] as const];
@@ -51,7 +55,7 @@ export function verdict(samples: Sample[]): { ok: boolean; text: string } {
       const good = end - mid <= Math.max(w.abs, mid * w.rel);
       ok &&= good;
       const f = (v: number) => v.toLocaleString("fr-FR", { minimumFractionDigits: w.digits, maximumFractionDigits: w.digits });
-      rows.push(`| ${label} | ${f(first)} | ${f(mid)} | ${f(end)} | ${good ? "stable" : "MONTE"} |`);
+      rows.push(`| ${label} | ${f(first)} | ${f(mid)} | ${f(end)} | ${!enough ? "trop tôt" : good ? "stable" : "MONTE"} |`);
     }
   }
   const last = samples.at(-1)!;

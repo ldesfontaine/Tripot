@@ -17,7 +17,7 @@ import { BotClient } from "../lib/bot-client.ts";
 import { JOUR_DE_PAIE, MONOFLOP, FIGHT_PILOT, autoplay } from "../lib/bots.mjs";
 import { click, createRoom, setToLimit, start, withTripot } from "../lib/harness.mjs";
 import { installTurbo } from "./turbo.mjs";
-import { verdict, type Sample } from "./verdict.ts";
+import { ENOUGH, verdict, type Sample } from "./verdict.ts";
 
 const arg = (k: string) => process.argv.find((a) => a.startsWith(`--${k}`))?.split("=")[1];
 const real = process.argv.includes("--real");
@@ -120,6 +120,7 @@ const code = await withTripot(
     const v = verdict(samples);
     log(v.text);
     writeFileSync(`e2e-out/${out}.md`, `Terminé le ${new Date().toISOString()}.\n\n${v.text}`);
+    if (samples.length < ENOUGH) throw new Error(`trop court pour conclure : il faut ${ENOUGH} parties`);
     if (!v.ok) throw new Error("la mémoire monte sans se stabiliser");
   },
   { seed: (d: string) => (dataDir = d), needLink: true, root: process.env.SOAK_ROOT ?? "." },
