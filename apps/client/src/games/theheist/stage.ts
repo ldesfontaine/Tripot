@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { MAX_ACTORS, PLATFORM, PROPS, Phase, St, TALL, TRACK, Team, Train, eyeOf, loadMap, propRadius, type ActorPose, type GameEvent, type MapDef, type Scene, type Space } from "@tripot/shared/theheist";
+import { MAP_IDS, MAX_ACTORS, PLATFORM, PROPS, Phase, St, TALL, TRACK, Team, Train, eyeOf, loadMap, propRadius, type ActorPose, type GameEvent, type MapDef, type Scene, type Space } from "@tripot/shared/theheist";
 import { reportFrame, stopReporting } from "../../perf.js";
 import { FAST, qualityPref } from "../common/prefs.js";
 import { Pace, firstLevel, pixelRatio } from "../common/three/pace.js";
@@ -9,7 +9,7 @@ import { disposeBackdrop, loadBackdrop } from "./fonds.js";
 import { Effects, Spots } from "./fx.js";
 import { Objects, model, pose } from "./objects.js";
 import { People } from "./people.js";
-import { bakeLight, buildPlace, soft, type Place } from "./place.js";
+import { bakeLight, bakeSome, buildPlace, soft, type Place } from "./place.js";
 
 /*
  * La scène 3D : caméra derrière l'épaule, lieu, objets, personnages. Elle ne décide de rien, elle montre
@@ -128,7 +128,7 @@ export class Stage {
     const { space } = loadMap(def.id);
     this.space = space;
     const amb = AMBIANCES[def.id];
-    const light = bakeLight(def, space);
+    const light = bakeLight(def);
     this.objects = new Objects(light);
     this.place = buildPlace(def, space, light, this.objects.material);
     this.scene.add(this.place.group, this.objects.group);
@@ -380,6 +380,8 @@ export class Stage {
     if (now - this.activeAt < CALM_AFTER) this.watch(dt, now);
     if (this.pending) this.switchLevel(now, s.actors.some((a) => a.seen && a.k < 0 && a.team !== me.team && Math.hypot(a.x - me.x, a.y - me.y) < 9));
     this.render();
+    // Les lieux des manches suivantes, un peu à chaque image : changer de map ne fige rien.
+    if (!FAST && s.phase < Phase.Over) MAP_IDS.every((id) => bakeSome(id, 1.5));
     const { render, memory } = this.renderer.info;
     reportFrame("lieu", started, { calls: render.calls, triangles: render.triangles, geometries: memory.geometries, textures: memory.textures, level: this.qualityName });
   }

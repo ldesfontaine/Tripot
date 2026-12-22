@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { PLATFORM, POSTS, TRACK, topAt, train, type MapDef, type Solid, type Space } from "@tripot/shared/theheist";
+import { PLATFORM, POSTS, TRACK, loadMap, topAt, train, type MapDef, type MapId, type Solid, type Space } from "@tripot/shared/theheist";
 import { AMBIANCES, METRO, Pat, type Ambiance, type Skin } from "./ambiance.js";
 import { FRONTS, LUSTRES, WAGONS, furnish, lots, place as stand } from "./furnish.js";
 import { model } from "./objects.js";
@@ -37,7 +37,27 @@ export function soft(c: THREE.Color, k: number): THREE.Color {
   return c.setRGB(c.r + (top - c.r) * k, c.g + (top - c.g) * k, c.b + (top - c.b) * k);
 }
 
-export function bakeLight(def: MapDef, space: Space): Light {
+/** Cartes de lumière finies, et celle en cours : un lieu ne se calcule qu'une fois par page. */
+const baked = new Map<string, Uint8Array>();
+const baking = new Map<string, Generator<void, Uint8Array>>();
+/** Avance le calcul d'un lieu pendant `ms` au plus. Vrai quand il est prêt. */
+export function bakeSome(id: MapId, ms: number): boolean {
+  if (baked.has(id)) return true;
+  let g = baking.get(id);
+  if (!g) {
+    const { def, space } = loadMap(id);
+    baking.set(id, (g = lightRows(def, space)));
+  }
+  const until = performance.now() + ms;
+  do {
+    const r = g.next();
+    if (r.done) return baked.set(id, r.value), baking.delete(id), true;
+  } while (performance.now() < until);
+  return false;
+}
+
+/** La lumière d'un lieu, une demi-ligne à la fois. */
+function* lightRows(def: MapDef, space: Space): Generator<void, Uint8Array> {
   const amb = AMBIANCES[def.id];
   const w = def.w * RES;
   const h = def.d * RES;
@@ -51,6 +71,7 @@ export function bakeLight(def: MapDef, space: Space): Light {
   for (let layer = 0; layer < 2; layer++)
     for (let j = 0; j < h; j++)
       for (let i = 0; i < w; i++) {
+        if (i % 48 === 0) yield;
         const x = (i + 0.5) / RES;
         const y = (j + 0.5) / RES;
         let z = floors[layer]!;
@@ -85,7 +106,16 @@ export function bakeLight(def: MapDef, space: Space): Light {
         data[at + 2] = Math.min(255, b * 130);
         data[at + 3] = lit * 63.75;
       }
-  const t = new THREE.DataTexture(data, w, h * 2, THREE.RGBAFormat);
+  return data;
+}
+
+export function bakeLight(def: MapDef): Light {
+  bakeSome(def.id, Infinity);
+  const amb = AMBIANCES[def.id];
+  const floors = FLOORS[def.id]!;
+  const w = def.w * RES;
+  const h = def.d * RES;
+  const t = new THREE.DataTexture(baked.get(def.id)!, w, h * 2, THREE.RGBAFormat);
   t.magFilter = t.minFilter = THREE.LinearFilter;
   t.needsUpdate = true;
   return { tex: { value: t }, box: { value: new THREE.Vector4(1 / def.w, 1 / def.d, h, 0) }, split: { value: (floors[0] + floors[1]) / 2 + 1.1 }, power: { value: amb.lamps[0]!.power * 1.9 }, rich: { value: 1 }, time: { value: 0 }, rim: { value: new THREE.Color(amb.rim) }, sunlight: { value: 1 } };
@@ -323,8 +353,8 @@ function dress(bag: Bag, s: Solid, amb: Ambiance): void {
     if (s.z0 > 0.1) {
       for (let k = 0; k < 7; k++) {
         const a = k * 2.4;
-        const f = k ? 0.34 : 0;
-        bag.blob(s.x + Math.cos(a) * s.hw * f, s.y + Math.sin(a) * s.hd * f, s.z0 + 0.35 + (k / 7) * (s.z1 - s.z0 - 0.6), s.hw * (0.82 - k * 0.045), k % 2 ? 0x5e7c4e : 0x4e6b44);
+        const f = k ? 0.26 : 0;
+        bag.blob(s.x + Math.cos(a) * s.hw * f, s.y + Math.sin(a) * s.hd * f, s.z0 + 0.35 + (k / 7) * (s.z1 - s.z0 - 0.6), s.hw * (0.76 - k * 0.045), k % 2 ? 0x5e7c4e : 0x4e6b44);
       }
       return;
     }

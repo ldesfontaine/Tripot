@@ -32,7 +32,7 @@ const TOOLS = `({
 
 const FILMS: Record<string, Film> = {
   cachette: {
-    map: "rue", round: 0, seconds: 8.6, learned: KNOWN, calm: true, act: (w, B, T) => {
+    map: "rue", round: 0, seconds: 9.2, learned: KNOWN, calm: true, act: (w, B, T) => {
       const K = B.Key;
       const h = (window as any).__heist;
       const me = w.actors[0];
@@ -40,22 +40,23 @@ const FILMS: Record<string, Film> = {
       w.actors.forEach((a: any, i: number) => i && T.put(a, 3 + i, 31.5, 0));
       T.put(other, 4, 25.5, 0);
       T.clear(18, 8, 9);
-      T.prop(100, "frigo", 20.9, 10.5, -1.57);
-      T.prop(101, "borne", 17.2, 10.9, 0);
-      T.prop(102, "chevalet", 22.2, 10.9, -1.4);
+      T.prop(100, "frigo", 20.1, 11.2, -1.57);
+      T.prop(101, "borne", 17.4, 11.6, 0);
+      T.prop(102, "chevalet", 22.4, 11.3, -1.4);
       T.put(me, 12.6, 8.7, 0.1);
       T.put(g, 32.5, 7.2, 3.14);
-      const way = [[27.4, 7.1], [20.4, 7.2]];
+      const way = [[27.2, 7], [20.9, 8.7]];
       let leg = 0;
       g.bot = { heard() {}, listen() {}, think: () => {
         const t = T.t();
         if (leg < way.length) {
           const to = { x: way[leg]![0]!, y: way[leg]![1]! };
           if (Math.hypot(to.x - g.body.x, to.y - g.body.y) < 0.4) leg++;
-          return T.act(t < 0.4 ? 0 : t < 2.6 ? K.Move : K.Move | K.Walk, T.dir(g.body, to));
+          return T.act(leg ? K.Move | K.Walk : K.Move, T.dir(g.body, to));
         }
-        if (t < 6.6) return T.act(0, 0, T.dir(g.body, me.body) + Math.sin(t * 3) * 0.12, -0.2);
-        return T.act(K.Move | K.Walk, 3.3);
+        // Il s'arrête, éclaire le frigo, hésite, et repart par où il est venu.
+        if (t < 6.3) return T.act(0, 0, T.dir(g.body, me.body) + Math.sin(t * 3) * 0.12, -0.2);
+        return T.act(K.Move | K.Walk, T.dir(g.body, { x: 27.2, y: 7 }));
       } };
       h.hold(true);
       h.auto(() => {
@@ -64,14 +65,14 @@ const FILMS: Record<string, Film> = {
         const turnTo = (yaw: number, k = 0.05) => void (h.look.yaw += Math.atan2(Math.sin(yaw - h.look.yaw), Math.cos(yaw - h.look.yaw)) * k);
         if (b.k < 0) {
           turnTo(0.02);
-          const to = { x: 19.1, y: 9.5 };
+          const to = { x: 18.7, y: 9.6 };
           if (Math.hypot(to.x - b.x, to.y - b.y) > 0.35) return T.act(K.Move, T.dir(b, to));
-          const f = { x: 20.9, y: 10.5 };
+          const f = { x: 20.1, y: 11.2 };
           return T.act(w.tick % 8 < 4 ? K.Use : 0, 0, T.dir(b, f), -0.25);
         }
         // Caché : on suit le vigile des yeux, sans bouger d'un centimètre.
-        turnTo(Math.max(-0.75, Math.min(0.1, T.dir(b, g.body) * 0.5)), 0.03);
-        if (t > 7.5) return T.act(K.Move, 0.0);
+        turnTo(Math.max(-0.5, Math.min(0.1, T.dir(b, g.body) * 0.6)), 0.03);
+        if (t > 7.6) return T.act(K.Move, -0.25);
         return T.act(0, 0);
       });
     },
@@ -88,7 +89,7 @@ const FILMS: Record<string, Film> = {
       T.prop(101, "borne", 25, 14.6, 0);
       T.prop(102, "carton", 23.4, 13.7, 0.2);
       T.prop(103, "caisse", 27.6, 26.9, 0);
-      T.put(me, 24.1, 9.7, 1.57);
+      T.put(me, 19.4, 11.7, 0.35);
       T.put(th, 24.5, 13.5, -1.5, B.propIndex("poubelle"));
       let out = -1;
       th.bot = { heard() {}, listen() {}, think: () => {
@@ -109,16 +110,16 @@ const FILMS: Record<string, Film> = {
         const yaw = T.dir(b, o);
         const d = Math.hypot(o.x - b.x, o.y - b.y);
         const pitch = Math.atan2(o.z + 0.45 - b.z - 1.55, d);
-        if (o.k >= 0) return T.act(t > 0.9 && w.tick % 10 < 5 ? K.Main : 0, yaw, yaw, pitch);
+        if (o.k >= 0) return T.act(t < 0.7 ? K.Move | K.Walk : t > 1.1 && w.tick % 10 < 5 ? K.Main : 0, 0.1, yaw, pitch);
         if (o.st === B.St.Caught) return T.act(0, yaw);
         const under = b.y > 14.2 && b.y < 16.6;
-        const dir = b.y < 16.8 ? T.dir(b, { x: 24.2, y: 17.4 }) : b.y < 24.4 && o.x > 25.4 ? T.dir(b, { x: 24.6, y: 25.2 }) : yaw;
+        const dir = b.y < 13 && b.x < 23.8 ? T.dir(b, { x: 24.1, y: 12.6 }) : b.y < 16.8 ? T.dir(b, { x: 24.2, y: 17.4 }) : b.y < 24.4 && o.x > 25.4 ? T.dir(b, { x: 24.6, y: 25.2 }) : yaw;
         return T.act(K.Move | (under ? K.Duck : 0) | (d < 2.1 && w.tick % 10 < 5 ? K.Use : 0), dir);
       });
     },
   },
   rame: {
-    map: "metro", round: 0, seconds: 9.4, learned: KNOWN, calm: true, act: (w, B, T) => {
+    map: "metro", round: 0, seconds: 7.8, learned: KNOWN, calm: true, act: (w, B, T) => {
       const K = B.Key;
       const h = (window as any).__heist;
       const me = w.actors[0];
