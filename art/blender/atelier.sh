@@ -8,8 +8,10 @@ image=tripot-atelier:5.2.6
 docker image inspect "$image" >/dev/null 2>&1 || docker build -t "$image" art/blender
 sortie=${ATELIER_SORTIE:-art/blender/sortie}
 mkdir -p "$sortie" apps/client/public/models
+# Le conteneur ne suit pas l'appelant : on lui passe les cœurs auxquels celui-ci a droit.
+coeurs=$(sed -n 's/^Cpus_allowed_list:[[:space:]]*//p' /proc/self/status)
 exec nice docker run --rm --init --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
-  --user "$(id -u):$(id -g)" --cpus "${ATELIER_COEURS:-3}" --memory 4g --pids-limit 256 \
+  --user "$(id -u):$(id -g)" --cpuset-cpus "$coeurs" --cpus "${ATELIER_COEURS:-3}" --memory 4g --pids-limit 256 \
   --tmpfs /tmp:rw,noexec,nosuid,size=512m \
   -v "$PWD/art/blender:/atelier/sources:ro" \
   -v "$PWD/apps/client/public/models:/atelier/models:rw" \
