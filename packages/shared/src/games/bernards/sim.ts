@@ -1,4 +1,4 @@
-import { HALF_W, LIMITS, NEST, ZONES, makeCity, resolve, spawnProps, walkable, zoneAt, type City, type Point } from "./city.js";
+import { HALF_W, LIMITS, NEST, ZONES, makeCity, resolve, roomy, spawnProps, walkable, zoneAt, type City, type Point } from "./city.js";
 import { CrabSt, DT, PropSt, TICK_RATE, crabRadius, newCrab, stepCrab, type Crab, type CrabEnv, type CrabEvent, type Input, type Prop } from "./crab.js";
 import { Hk, Hs, newHuman, noise, perceive, release, setState, stepHuman, tumble, type Human, type HumanKind } from "./humans.js";
 import { MUES, hasMue, mueIndex } from "./mues.js";
@@ -730,12 +730,39 @@ export function stepWorld(w: World): void {
   record(w, w.tick);
   judgeGrabs(w);
   if (w.tick % 6 === 0) perceive(w, 6);
+  if (w.tick % 90 === 0) restock(w);
   if (w.tick % 60 === 0) {
     w.alarm = Math.max(0, w.alarm - 0.45);
     shows(w);
     patrol(w);
   }
   if (w.tick >= w.phaseEnd) endNight(w);
+}
+
+/**
+ * La rue se regarnit : à six, un quartier est vide en trois minutes. Quand il reste moins d'objets portables
+ * que de crabes, à peu près, un nouveau apparaît, loin de tout le monde.
+ */
+function restock(w: World): void {
+  const top = w.level + 1;
+  const left = w.props.reduce((n, p) => n + (p.st === PropSt.Rest && PROPS[p.k]!.size <= top ? 1 : 0), 0);
+  if (left >= 3 + w.crabs.length) return;
+  const n = w.props.findIndex((p) => p.st === PropSt.Home);
+  if (n < 0) return;
+  // Des petites choses surtout : les grosses prises restent celles qu'on a repérées au début de la nuit.
+  const zone = w.rng.int(Math.min(2, w.night) + 1);
+  const size = Math.max(1, Math.min(zone + 2, w.level) - w.rng.weighted([2, 3, 2]));
+  const kinds = PROPS.map((_, k) => k).filter((k) => PROPS[k]!.size === size && !PROPS[k]!.sleeper);
+  const k = w.rng.pick(kinds);
+  const r = PROPS[k]!.r;
+  for (let t = 0; t < 12; t++) {
+    const s = w.rng.pick(w.city.spots[zone]!);
+    if (w.crabs.some((c) => Math.hypot(c.x - s.x, c.y - s.y) < 14) || w.humans.some((h) => Math.hypot(h.x - s.x, h.y - s.y) < r + 0.8)) continue;
+    if (!roomy(w.city, s.x, s.y, r) || w.props.some((p) => p.st !== PropSt.Home && Math.hypot(p.x - s.x, p.y - s.y) < r + PROPS[p.k]!.r + 0.35)) continue;
+    w.props[n] = { k, x: s.x, y: s.y, dir: s.dir, st: PropSt.Rest, on: 0, guest: -1, cool: 0 };
+    w.homes[n] = { x: s.x, y: s.y };
+    return;
+  }
 }
 
 /** Rendez-vous de la nuit : le tonnerre qui éclaire tout, la fanfare qui fait danser. */

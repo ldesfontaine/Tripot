@@ -106,7 +106,23 @@ export function posterBernards(el: HTMLElement): void {
 /** Page d'atelier : ?scene=bernards&seed=&night=&t=&players=. Laisse la main au script par `window.__still`. */
 export async function openAtelier(el: HTMLElement, q: URLSearchParams): Promise<void> {
   const n = (k: string, d: number) => Number(q.get(k) ?? d);
-  const s = openStill(el, { seed: n("seed", 7), night: n("night", 0), players: n("players", 3) });
+  const o = { seed: n("seed", 7), night: n("night", 0), players: n("players", 3) };
+  // `moment=caught` : cherche la première fois que cela m'arrive, puis revient un peu avant.
+  const moment = q.get("moment");
+  if (moment) {
+    const scout = openStill(el, o);
+    let when = n("t", 0);
+    scout.step(when * 1000, false);
+    const world = scout.host as unknown as { events: { e: string; h: number; n: number }[] };
+    search: for (; when < 280; when += 0.05) {
+      scout.step(50, false);
+      const c = scout.host.world.crabs[0]!;
+      for (const e of world.events) if (e.e === moment && (e.n === 0 || e.h === 0 || Math.hypot((scout.host.world.humans[e.h]?.x ?? 99) - c.x, (scout.host.world.humans[e.h]?.y ?? 99) - c.y) < 5)) break search;
+    }
+    scout.stage.destroy();
+    q.set("t", String(Math.max(0, when - n("before", 2.5))));
+  }
+  const s = openStill(el, o);
   // Sans dessiner d'abord : le rendu logiciel est lent, la simulation non.
   s.step(n("t", 0) * 1000, false);
   const at = q.get("at")?.split("_").map(Number);

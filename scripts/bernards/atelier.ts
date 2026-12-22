@@ -58,7 +58,11 @@ try {
     page.on("console", (m) => m.type() === "error" && console.error(name, m.text()));
     await page.addInitScript((q) => localStorage.setItem("tripot.qualite", q), o.q ?? "haute");
     await page.goto(`${vite.resolvedUrls!.local[0]}art.html?scene=bernards&${new URLSearchParams(o)}`);
-    await page.waitForFunction(() => (window as any).__ready, null, { timeout: 60_000 });
+    // Vite recharge parfois la page une fois, le temps de préparer ses dépendances.
+    for (let k = 0; k < 2; k++) {
+      await page.waitForFunction(() => (window as any).__still, null, { timeout: 60_000 });
+      await page.waitForTimeout(1500);
+    }
     if (o.do) await page.evaluate(SCENES[o.do]!);
     await page.screenshot({ path: `${out}/${name}.png` });
     console.log(name, JSON.stringify(await page.evaluate(() => { const w = (window as any).__still.host.world; return { shell: w.crabs[0].shell, x: w.crabs[0].x | 0, y: w.crabs[0].y | 0, level: w.level, loot: w.loot.length }; })));

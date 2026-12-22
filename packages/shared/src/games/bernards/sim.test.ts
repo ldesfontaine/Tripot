@@ -99,7 +99,6 @@ describe("la coquille", () => {
     expect(w.props[n]!.y).toBeLessThan(18);
     run(w, 400, go(-Math.PI / 2));
     expect(w.crabs[0]!.shell).toBe(-1);
-    expect(w.props[n]!.st).toBe(PropSt.Home);
     expect(w.total).toBeGreaterThanOrEqual(FAMILIES[1]);
     expect(w.loot).toHaveLength(1);
   });
@@ -406,6 +405,18 @@ describe("la partie", () => {
     settle(w);
     expect(w.crabs[0]!.shell).toBeGreaterThanOrEqual(0);
     expect(w.crabs[0]!.cd).toBeGreaterThan(left - 60);
+  });
+
+  it("regarnit la rue quand il n'y a plus rien à voler, jamais sous les yeux d'un crabe", () => {
+    const w = empty();
+    const before = w.props.filter((p) => p.st === PropSt.Rest).length;
+    run(w, 1800);
+    const fresh = w.props.filter((p) => p.st === PropSt.Rest);
+    expect(fresh.length).toBeGreaterThan(before + 2);
+    for (const p of fresh) {
+      expect(PROPS[p.k]!.size).toBeLessThanOrEqual(w.level + 1);
+      expect(Math.hypot(p.x - w.crabs[0]!.x, p.y - w.crabs[0]!.y)).toBeGreaterThan(8);
+    }
   });
 
   it("applique les mues", () => {

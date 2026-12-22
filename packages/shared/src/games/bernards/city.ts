@@ -458,6 +458,9 @@ const COUNT_NEW = 21;
 const COUNT_OLD = 12;
 export const MAX_PROPS = 96;
 
+/** Assez de place pour poser un objet de ce rayon ? */
+export const roomy = (city: City, x: number, y: number, r: number): boolean => city.obstacles.every((o) => distanceTo(o, x, y) > r - 0.25);
+
 /** Les objets de la nuit, à l'identique partout. D'une partie à l'autre, le catalogue change. */
 export function spawnProps(city: City, night: number, players: number, bonus: boolean): PropSpawn[] {
   const pick = new Rng(city.seed ^ 0x51ab);
@@ -474,7 +477,6 @@ export function spawnProps(city: City, night: number, players: number, bonus: bo
     if (!bag?.length) bags.set(size, (bag = rng.shuffle(ofSize(size).filter((k) => !banned.has(k)))));
     return bag.pop()!;
   };
-  const roomy = (x: number, y: number, r: number) => city.obstacles.every((o) => distanceTo(o, x, y) > r - 0.25);
   const zones = Math.min(night, 2);
   for (let zone = 0; zone <= zones; zone++) {
     const slots = rng.shuffle([...city.spots[zone]!]);
@@ -485,7 +487,7 @@ export function spawnProps(city: City, night: number, players: number, bonus: bo
       const k = draw(size);
       const r = PROPS[k]!.r;
       // Un gros objet a besoin de place : le premier emplacement assez dégagé.
-      const at = slots.findIndex((s) => roomy(s.x, s.y, r) && out.every((o) => Math.hypot(o.x - s.x, o.y - s.y) > r + PROPS[o.k]!.r + 0.35));
+      const at = slots.findIndex((s) => roomy(city, s.x, s.y, r) && out.every((o) => Math.hypot(o.x - s.x, o.y - s.y) > r + PROPS[o.k]!.r + 0.35));
       if (at < 0) continue;
       const s = slots.splice(at, 1)[0]!;
       out.push({ k, x: s.x, y: s.y, dir: s.dir });
