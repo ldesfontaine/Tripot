@@ -164,9 +164,8 @@ describe("à 0, 150, 300 et 400 ms, gigue 20 ms et 2 % de perte", () => {
   for (const rtt of [0, 150, 300, 400])
     it(`${rtt} ms : réaction immédiate, prédiction fidèle, tirs justes des deux côtés`, () => {
       const link = { rtt, jitter: rtt ? 20 : 0, loss: rtt ? 0.02 : 0 };
-      const { reports } = runBench([link, link], { seconds: 30, seed: rtt + 1, setup: (h) => open(h.world) });
-      const [g, v] = reports as [(typeof reports)[0], (typeof reports)[0]];
-      for (const r of [g, v]) {
+      const all = [1, 2, 3, 4].map((seed) => runBench([link, link], { seconds: 30, seed: rtt + seed, setup: (h) => open(h.world) }).reports);
+      for (const r of all.flat()) {
         expect(r.reaction).toBeLessThanOrEqual(1);
         expect(r.median).toBeLessThan(0.02);
         expect(r.jolts).toBeLessThan(0.06);
@@ -174,8 +173,11 @@ describe("à 0, 150, 300 et 400 ms, gigue 20 ms et 2 % de perte", () => {
       }
       // Jusqu'à 300 ms, un tir droit à l'écran touche presque toujours. Et à toute distance, on ne tombe jamais
       // une fois à l'abri depuis plus d'un quart de seconde, trajet mis à part.
-      if (rtt <= 300) expect(g.hits / Math.max(1, g.aimed)).toBeGreaterThan(g.aimed > 4 ? 0.6 : 0);
-      expect(v.unfair).toBeLessThanOrEqual(rtt > 300 ? 2 : 0);
+      const sum = (f: (r: (typeof all)[0][0]) => number): number => all.flat().reduce((n, r) => n + f(r), 0);
+      expect(sum((r) => r.aimed)).toBeGreaterThan(4);
+      if (rtt <= 300) expect(sum((r) => r.hits) / sum((r) => r.aimed)).toBeGreaterThan(0.6);
+      expect(sum((r) => r.taken)).toBeGreaterThan(5);
+      expect(sum((r) => r.unfair)).toBeLessThanOrEqual(rtt > 300 ? 3 : 0);
     }, 30_000);
 });
 /** La grande rue, sans objets dans les jambes. */

@@ -329,7 +329,6 @@ function metro(b: Builder): Base {
   b.box("escalier", 18.6, 9.6, 26, 11.6, P, Z, { ramp: 1 }).box("escalier", 30, 19.4, 37.4, 21.4, P, Z, { ramp: 3 });
   b.rail(26, 11.7, 26, 21.4, Z).rail(30, 9.6, 30, 19.3, Z).rail(26, 9.6, 30, 9.6, Z).rail(26, 21.4, 30, 21.4, Z);
   b.box("banquette", 27.4, 13.6, 28.6, 17.4, Z, Z + 0.55);
-  const z = P + 3.4;
   // Éclairage de secours : des rampes froides espacées, une fosse sombre, un couloir presque noir.
   const lamps: Lamp[] = [
     { x: 28.0, y: 2.8, z: 4.4, r: 5.2, color: 0xd8eef8, power: 0.90, zone: 0, mains: true, solid: false },
