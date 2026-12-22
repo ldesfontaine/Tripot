@@ -519,11 +519,11 @@ export function omens(b: Brush, a: ArenaDef, hz: Hazard | null, tick: number): v
     case Hz.Traverse: {
       // Son bout dépasse et tremble au bord de l'écran, à la hauteur où elle passera.
       const p = beamAt(a, hz, tick);
-      const edge = p.dir > 0 ? -BEAM.w + 14 + warn * 34 : ARENA_W - 14 - warn * 34;
+      const edge = p.dir > 0 ? -BEAM.w + 10 + warn * 70 : ARENA_W - 10 - warn * 70;
       const x = on ? p.x : edge + Math.sin(tick * 1.4) * 4;
-      for (const d of [70, BEAM.w - 70]) chain(b, x + d + p.dir * -60, -520, x + d, p.y, tone.body);
+      for (const d of [40, BEAM.w - 40]) chain(b, x + d + p.dir * -60, -520, x + d, p.y, tone.body);
       b.rect(x, p.y, BEAM.w, BEAM.h, tone.body).rect(x, p.y, BEAM.w, 5, 0x2a3140);
-      for (let k = 0; k < 7; k++) b.disc(x + 50 + k * 60, p.y + 17, 6, 0x2a3140);
+      for (let k = 0; k < 4; k++) b.disc(x + 48 + k * 55, p.y + 17, 6, 0x2a3140);
       const tip = p.dir > 0 ? x + BEAM.w - 26 : x;
       b.rect(tip, p.y, 26, BEAM.h, tone.edge);
     }

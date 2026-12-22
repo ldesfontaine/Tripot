@@ -9,7 +9,7 @@ répartis dans le monde (150 à 300 ms d'aller-retour, gigue, pertes).
 |---|---|---|---|
 | `monoflop` | **MonoFlop** | « Le Tour du Caillou » : une boucle de 38 cases autour d'une île. On achète, on bâtit, on enchérit, on négocie, on fait la coutume dans les tribus. | Plateau 3D |
 | `jour-de-paie` | **Jour de paie** | Un bloc-calendrier sur la table de la cuisine : trente et un jours de courrier, d'affaires et de tuiles, puis la paie. | Plateau 3D |
-| `thestick` | **TheStick** | Baston de bonshommes bâtons dans un théâtre de papier. | Temps réel 2D |
+| `thestick` | **TheStick** | Baston de stickmen en manches éclair. | Temps réel 2D |
 | `theheist` | **TheHeist** | Des voleurs dans le noir, des vigiles avec une lampe, une seule cible à sortir. Quatre classes, trois lieux. | Temps réel 3D |
 
 Règles, cartes, plateaux, personnages, textes, sons et visuels sont propres à Tripot : voir
@@ -202,50 +202,60 @@ crayon, quatre pioches, piste du dé dans les cases vides, bocal de la cagnotte,
 ## 9. TheStick et netcode temps réel
 
 **Jeu** : brawler 2D de profil, stickmen uniquement, simulation à pas fixe de 60 Hz, déterministe à
-graine égale. `sim.ts` (contrôles, physique, coups), `arenas.ts`, `items.ts`, `hazards.ts`. Chute hors de
-l'arène = une vie ; éjection proportionnelle aux dégâts accumulés. Chacun pour soi (2 à 4), 1 contre 1,
+graine égale. `sim.ts` (contrôles, physique, coups), `arenas.ts`, `items.ts`, `hazards.ts`. Un match est une
+suite de manches éclair, chacune dans une autre arène : une vie, dernier debout, premier à cinq. On repart
+1,7 s après le KO (`INTERVAL`). `BrHost` garde le compte et recrée un monde ; chaque paquet porte le numéro
+de sa manche. L'ancienne manche à plusieurs vies reste en réglage. Chacun pour soi (2 à 4), 1 contre 1,
 2 contre 2 sans coups entre coéquipiers.
 
 - **Contrôles** : pleine vitesse en 4 ticks, arrêt en 5 ; saut plus ou moins haut selon l'appui ; saut encore
   possible 6 ticks après un bord ; saut et coup demandés trop tôt gardés 7 ticks ; Bas descend d'une
   plateforme sur un simple appui ; un rebord raté de peu est rattrapé. On frappe du côté où l'on pousse.
   Frapper devant un objet, les mains vides, le ramasse : une seule touche pour s'armer et se battre.
-- **Coups** : préparation, impact, retour visibles ; tous ceux d'un même tick portent, sans avantage de
-  place ; un coup sans effet se voit (« DING ! ») ; dès le troisième coup encaissé d'affilée, on part plus
-  loin et l'étourdissement raccourcit. L'arrêt à l'impact suit la force (`stopFor`, 3 à 12 ticks), pour les
-  deux. `HARD` et `HUGE` séparent coup faible, fort, et coup qui éjecte. Quand la victime ne peut plus
-  éviter le KO (`doomed`), elle reste suspendue un instant : 16 ticks, 27 si la manche se termine là.
-- **Onze arènes** dont la forme change le jeu : terrasses (Les Toits), bloc central (L'Usine), gouffre (Le
-  Volcan), nacelles qui tournent (La Grande Roue), murs à ricochets (La Cave), trampolines (Le Cirque),
-  sol qui file et renvoie en arrière (Le Train), glace et télésiège (Les Pistes), monte-charges et poutrelle
-  qui balance (Le Chantier), deux portes qui communiquent (L'Hôtel), nuages qui se dissipent (Les Nuages).
-  Plateformes mobiles, nuages et lustre sont des fonctions pures du tick ou du compteur de l'arène ;
-  `envAt` garde les derniers décors calculés, que la prédiction redemande à chaque paquet.
-- **Événements** (deux par arène, option) : le serveur tire lequel, quand, et un nombre ; tout le reste est
-  une fonction pure du tick (`envAt`, `dangersAt`). Annoncés 1,5 s avant, 8 s au plus.
-- **Treize objets**, chacun avec un usage et un défaut (`ITEMS`). `robot.ts` est le robot de combat des
-  mesures et des parcours : il voit ce que voit un joueur et tient des touches.
+- **Se rattraper** : s'agripper à un rebord en allant vers lui, à une chaîne en tenant Haut (`Act.Hang`) ;
+  double saut ; résister un peu à une projection. En se relevant, on est intouchable 16 ticks.
+- **Coups** : tous ceux d'un même tick portent, sans avantage de place ; dès le troisième encaissé
+  d'affilée, on part plus loin et l'étourdissement raccourcit. L'arrêt à l'impact suit la force (`stopFor`,
+  3 à 12 ticks), pour les deux. `HARD` et `HUGE` séparent coup faible, fort, et coup qui éjecte. Quand la
+  victime ne peut plus éviter le KO (`doomed`), elle reste suspendue : 16 ticks, 27 si la manche finit là.
+- **Onze arènes**, chacune avec un élément physique qui change la façon de se battre : poutrelle qui balance,
+  porte et assomme (Le Chantier), verrière qui se fissure (Les Toits), caisses à envoyer dans les jambes
+  (L'Usine), dalles fragiles (Le Volcan), nacelles (La Grande Roue), murs à ricochets et tonneaux (La Cave),
+  trapèze et toiles tendues (Le Cirque), sol qui file (Le Train), glace et télésiège (Les Pistes), portes qui
+  communiquent (L'Hôtel), nuages qui se dissipent (Les Nuages). Tout ce qui bouge est une fonction pure du
+  tick ou du compteur de l'arène ; les dalles fissurées voyagent dans le snapshot. `envAt` garde les derniers
+  décors calculés, que la prédiction redemande à chaque paquet.
+- **Neuf événements**, possibles partout : vent, plateforme qui s'écroule, pluie d'objets, panne de lumière,
+  gravité faible, verglas, sol qui rebondit, poutre géante, ralenti. Le serveur tire lequel, quand, et un
+  nombre ; le reste est une fonction pure du tick. Le décor prévient une seconde avant, jamais un texte ;
+  jamais deux fois de suite. Réglage : aucun, quelques-uns, beaucoup. Au ralenti, `Env.pace` raccourcit le pas
+  et `Env.beat` dit quels ticks comptent pour les durées.
+- **Objets solides** (`SHAPES`, `tumble`) : une arme lâchée ou lancée, une caisse, une poutre sont des
+  rectangles qui tournent, tapent par un coin, glissent et se couchent. Quatorze objets à ramasser, chacun avec
+  un usage et un défaut (`ITEMS`) ; une arme lancée se ramasse encore.
+- `robot.ts` est le robot de combat des mesures et des parcours : il voit ce que voit un joueur et tient des
+  touches.
 
 Équilibre : `pnpm balance:stick`. Réseau : `pnpm netcode:stick`.
 
-**Écran** (`apps/client/src/games/thestick/`) : PixiJS pour les images et la caméra, le reste à la main.
+**Écran** (`apps/client/src/games/thestick/`) : des aplats, sans aucune image. Tout, décor compris, est écrit
+à chaque image dans un seul tampon de sommets réutilisé (`brush.ts`) et part en un appel de dessin PixiJS.
 
-- **Décor** (`sheet.ts`, `scenes.ts`, `lieux.ts`) : des plans découpés, texturés et ombrés une fois dans des
-  canvas, limités à la zone qu'ils peignent, puis décalés selon la caméra.
-- **Tout ce qui bouge** (`brush.ts`) : bonshommes, objets, dangers, plateformes, météo, étincelles sont
-  écrits dans un seul tampon de sommets réutilisé, envoyé en un appel de dessin. Couleurs prémultipliées :
-  l'encre couvre, les lueurs s'ajoutent, dans le même maillage. Aucun objet créé par image.
-- **Squelettes** (`puppet.ts`) : l'état du combat donne une pose cible ; mains, pieds, bassin et buste la
-  rejoignent par des ressorts résolus sur le temps écoulé, coudes et genoux suivent. La pose ne retarde ni ne
-  modifie rien : elle lit la simulation. `pnpm tsx scripts/art/sheet.ts "scene=stick-planche&page=gestes"`
-  en photographie une planche.
-- **Impact** (`fx.ts`, `screen.ts`) : trois forces, distinctes par l'éclat, la secousse, le son et la
-  déformation du corps (écrasé par le coup, étiré par le vol). KO joué d'avance : décor éteint, gros plan
-  léger, puis départ. Stock fixe de particules ; secousse réglable (Affichage). Mon coup fait son effet dès
-  qu'il touche ce que je vois, et l'autre se plie aussitôt ; le serveur décide du reste.
-- **Qualité** : haute, moyenne, basse ou automatique (`pace.ts`). Le cran bas plafonne les pixels, fond les
-  arrière-plans en une image et retire premier plan et lueurs. « Animations réduites » du système : ni
-  salto, ni culbute, ni secousse.
+- **Lieux** (`flat.ts`) : trois plans de silhouettes presque ton sur ton, des plateformes sombres coiffées de
+  la seule couleur vive du lieu (`TONES`), une ou deux masses de cette couleur. Vignettage et grain sont
+  calculés par le nuanceur, sans passe de plus. Les annonces d'événements y sont aussi.
+- **Stickmen** (`figures.ts`, `body.ts`) : une tête ronde et des traits. Le corps est physique : onze points,
+  dix os, des muscles qui tirent chaque point vers la posture du moment. Le tonus baisse quand il est touché ;
+  éjecté ou assommé, il est à zéro : c'est un pantin. Tout est calculé chez chaque joueur à partir de l'état
+  du combat, rien ne passe par le réseau et aucune commande n'attend. `hurtRect` suit ce qu'on voit ;
+  `body.test.ts` mesure l'écart.
+- **Objets** (`things.ts`) : silhouettes sombres, une touche claire.
+- **Impact** (`fx.ts`, `screen.ts`) : éclats blancs, un arc net, secousse dans le sens du coup, trois forces
+  distinctes. KO joué d'avance : décor assombri, gros plan léger, puis départ. Aucun texte pendant l'action ;
+  un grand mot à la fin de la manche. Mon coup fait son effet dès qu'il touche ce que je vois ; le serveur
+  décide du reste.
+- **Qualité** : haute, moyenne, basse ou automatique (`pace.ts`). Le cran bas plafonne les pixels et allège les
+  particules. « Animations réduites » du système : ni culbute, ni secousse, ni gros plan.
 - `controls.ts` : touches repérées par leur place (AZERTY et QWERTY), modifiables, souris, manette standard.
 - `guide.ts` : la carte des touches au début, puis chaque touche rappelée au-dessus du personnage quand elle
   sert, jusqu'à ce qu'on l'ait assez utilisée. `practice.ts` : entraînement dans la salle d'attente, un vrai

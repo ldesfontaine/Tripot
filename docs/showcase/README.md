@@ -1,5 +1,25 @@
 # Tripot en images
 
+## 0.8.0 : TheStick, redessiné
+
+De vrais stickmen : une tête ronde et des traits, sur un corps physique qui bascule, s'enroule et retombe.
+Des lieux en aplats, une seule couleur vive chacun, un élément physique chacun. La vraie simulation, jouée par
+des robots.
+
+| Le Chantier | Les Toits | L'Usine |
+|---|---|---|
+| ![Le Chantier](thestick-chantier.gif) | ![Les Toits](thestick-toits.gif) | ![L'Usine](thestick-usine.gif) |
+| **Le Volcan** | **La Grande Roue** | **La Cave** |
+| ![Le Volcan](thestick-volcan.gif) | ![La Grande Roue](thestick-roue.gif) | ![La Cave](thestick-cave.gif) |
+| **Le Cirque** | **Le Train** | **Les Pistes** |
+| ![Le Cirque](thestick-cirque.gif) | ![Le Train](thestick-train.gif) | ![Les Pistes](thestick-pistes.gif) |
+| **L'Hôtel** | **Les Nuages** | |
+| ![L'Hôtel](thestick-hotel.gif) | ![Les Nuages](thestick-nuages.gif) | |
+
+| Les objets | Les événements : poutre géante, panne de lumière, ralenti, pluie d'objets |
+|---|---|
+| ![Les objets](thestick-objets.gif) | ![Les événements](thestick-evenements.gif) |
+
 ## 0.8.0-beta.3 : MonoFlop et Jour de paie bougent mieux
 
 Toutes les animations refaites, les pièces modelées à l'atelier, une lumière propre à chaque lieu : fin d'après-midi au
@@ -65,23 +85,6 @@ Le même plateau au cran de qualité bas, pour un laptop : 317 000 triangles et 
 image, contre 670 000 et 293 en 0.7.1. Il se règle seul, ou à la main dans Affichage.
 
 ![Cran bas](monoflop-cran-bas.png)
-
-## 0.7.1 : TheStick
-
-Contrôles refaits, trois arènes de plus, deux événements par arène, sept objets de plus. Filmé à horloge
-virtuelle : la vraie simulation, jouée par des robots.
-
-| La Grande Roue s'emballe | La Cave : un tonneau, puis plus de lumière |
-|---|---|
-| ![La Grande Roue](thestick-roue.gif) | ![La Cave](thestick-cave.gif) |
-
-| Le Cirque : l'éléphant est en retard | Les objets : parapluie, échasse, extincteur, enclume, poulet, ventouse, chapeau |
-|---|---|
-| ![Le Cirque](thestick-cirque.gif) | ![Les objets](thestick-objets.gif) |
-
-| Les Toits | L'Usine | Le Volcan |
-|---|---|---|
-| ![Toits](thestick-toits.png) | ![Usine](thestick-usine.png) | ![Volcan](thestick-volcan.png) |
 
 ## 0.7.0 : le plateau d'abord
 

@@ -750,6 +750,17 @@ describe("TheStick : la force se lit", () => {
     }
   });
 
+  it("frappe celui qui est au contact, même passé dans son dos, sauf si l'on pousse ailleurs", () => {
+    const back = (keys: number) => {
+      const w = duel(44);
+      Object.assign(w.fighters[0]!, { x: 760, face: 1 });
+      Object.assign(w.fighters[1]!, { x: 716 });
+      return run(w, 10, [keys]).some((e) => e.e === "hit" && e.a === 0);
+    };
+    expect(back(Btn.Attack)).toBe(true);
+    expect(back(Btn.Attack | Btn.Right)).toBe(false);
+  });
+
   it("Frapper ramasse l'objet à ses pieds, puis frappe avec", () => {
     const w = duel(300);
     const a = w.fighters[0]!;

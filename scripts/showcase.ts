@@ -288,17 +288,17 @@ const PARTS: Record<string, () => Promise<void>> = {
     // Une scène par lieu, une pour les objets, une pour les événements : des robots, des manches qui s'enchaînent.
     // `seed` retrouve toujours le même combat ; `cues` : à quel tick, quel événement.
     const all: { name: string; arena: string; seed: number; seats?: number; ticks?: number; cues?: [number, number][]; gifts?: number[] }[] = [
-      { name: "chantier", arena: "chantier", seed: 1 },
-      { name: "toits", arena: "toits", seed: 2 },
-      { name: "usine", arena: "usine", seed: 3 },
-      { name: "volcan", arena: "volcan", seed: 4 },
-      { name: "roue", arena: "roue", seed: 5 },
-      { name: "cave", arena: "cave", seed: 6 },
-      { name: "cirque", arena: "cirque", seed: 7 },
-      { name: "train", arena: "train", seed: 8 },
-      { name: "pistes", arena: "pistes", seed: 9 },
-      { name: "hotel", arena: "hotel", seed: 10 },
-      { name: "nuages", arena: "nuages", seed: 11 },
+      { name: "chantier", arena: "chantier", seed: 57 },
+      { name: "toits", arena: "toits", seed: 15 },
+      { name: "usine", arena: "usine", seed: 4 },
+      { name: "volcan", arena: "volcan", seed: 34 },
+      { name: "roue", arena: "roue", seed: 30 },
+      { name: "cave", arena: "cave", seed: 17 },
+      { name: "cirque", arena: "cirque", seed: 40 },
+      { name: "train", arena: "train", seed: 40 },
+      { name: "pistes", arena: "pistes", seed: 44 },
+      { name: "hotel", arena: "hotel", seed: 58 },
+      { name: "nuages", arena: "nuages", seed: 6 },
       { name: "objets", arena: "usine", seed: 12, ticks: 560, gifts: [Item.Canon, Item.Grappin, Item.Boomerang, Item.Poisson, Item.Bombe, Item.Gant, Item.Pogo, Item.Epee, Item.Arc, Item.Parapluie, Item.Poele, Item.Chapeau] },
       { name: "evenements", arena: "chantier", seed: 13, ticks: 900, cues: [[10, Hz.Traverse], [230, Hz.Noir], [460, Hz.Ralenti], [680, Hz.Averse]] },
     ];

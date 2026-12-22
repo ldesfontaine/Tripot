@@ -5,6 +5,7 @@ import { THROWN } from "./items.js";
 import { Objects, subOf, type ShownItem, type SnapItem } from "./objects.js";
 import {
   Act,
+  aimAt,
   attackDef,
   attackRect,
   ball,
@@ -173,6 +174,8 @@ export interface InputFrame {
   buttons: number;
   /** Chez le client : arrêt à l'impact que ce tick a déclenché à l'écran (jamais envoyé). */
   stop?: number;
+  /** Et le sens pris pour viser l'adversaire au contact (0 : inchangé). */
+  side?: -1 | 0 | 1;
   /** Et qui il a touché, pour ne pas le retoucher en rejouant. */
   mask?: number;
 }
@@ -758,6 +761,11 @@ export class BrClient {
   /** Coéquipiers, que mes coups traversent. */
   friends: (slot: number) => boolean = () => false;
 
+  /** Adversaires debout, là où je les vois. */
+  private foes(): RenderFighter[] {
+    return this.shown.fighters.filter((o) => o.slot !== this.slot && o.act !== Act.Dead && o.lives > 0 && !this.friends(o.slot));
+  }
+
   /** Mon coup touche-t-il quelqu'un à l'écran ? Alors je m'arrête sur l'impact, comme le fera le serveur. */
   private touch(f: Fighter, frame: InputFrame): void {
     frame.stop = 0;
@@ -808,6 +816,8 @@ export class BrClient {
     const tick = this.nextTick++;
     const hook = f.act !== Act.Stun && f.act !== Act.Dead ? this.objects.hooked(tick) : null;
     if (hook) reel(f, hook.x, hook.y);
+    frame.side ??= aimAt(f, frame.buttons, this.foes());
+    if (frame.side) f.face = frame.side;
     const found = wantsItem(f, frame.buttons) ? this.objects.take(f, tick, frame.seq, reaches) : 0;
     const out = stepFighter(f, found ? frame.buttons & ~Btn.Attack : frame.buttons, this.env(tick));
     if (found) {

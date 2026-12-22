@@ -27,17 +27,16 @@ Plateforme privée de jeux multijoueur, sur invitation, **sur PC uniquement**. Q
 
 ### TheStick
 
-Onze arènes, chacune avec sa façon de circuler et ses deux événements.
+Des stickmen en trait, mous comme des pantins. Une vie par manche, une autre arène à chaque fois, et on repart
+tout de suite.
 
-| Le Train | Les Pistes |
+| Le Chantier | L'Hôtel |
 |---|---|
-| ![Le Train](docs/showcase/thestick-train.gif) | ![Les Pistes](docs/showcase/thestick-pistes.gif) |
-| **Le Chantier** | **L'Hôtel** |
 | ![Le Chantier](docs/showcase/thestick-chantier.gif) | ![L'Hôtel](docs/showcase/thestick-hotel.gif) |
-| **Les Nuages** | **La Grande Roue** |
-| ![Les Nuages](docs/showcase/thestick-nuages.gif) | ![La Grande Roue](docs/showcase/thestick-roue.gif) |
-| **La mêlée de près** | **Les objets** |
-| ![La mêlée](docs/showcase/thestick-melee.gif) | ![Les objets](docs/showcase/thestick-objets.gif) |
+| **La Grande Roue** | **Les Nuages** |
+| ![La Grande Roue](docs/showcase/thestick-roue.gif) | ![Les Nuages](docs/showcase/thestick-nuages.gif) |
+| **Les objets** | **Les événements** |
+| ![Les objets](docs/showcase/thestick-objets.gif) | ![Les événements](docs/showcase/thestick-evenements.gif) |
 
 ### TheHeist (bêta)
 

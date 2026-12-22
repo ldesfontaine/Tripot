@@ -26,7 +26,7 @@ void main() {
   float edge = min(1.0, dot(p, p) * 0.5);
   float shade = 1.0 - 0.55 * pow(edge, 1.3);
   float n = fract(sin(dot(floor(gl_FragCoord.xy * 0.75) + uSeed, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
-  finalColor = vec4(vColor.rgb * shade + n * 0.03 * vColor.a, vColor.a);
+  finalColor = vec4(vColor.rgb * shade + n * 0.022 * vColor.a, vColor.a);
 }`;
 
 export class BrushMesh {

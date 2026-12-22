@@ -13,8 +13,8 @@ const GIFTS = [Item.Epee, Item.Banane, Item.Poele, Item.Bombe, Item.Gant, Item.A
 export function practice(me: { name: string; color: number }): { el: HTMLElement; destroy: () => void } {
   const host = new BrHost([{ id: "moi", ...me }, { id: "mannequin", name: "Mannequin", color: 0x9c93a6 }], { mode: "ffa", lives: 99, roundSec: 3600, items: false, events: "aucun", arena: "usine" }, Math.floor(Math.random() * 1e9));
   const [mine, dummy] = host.world.fighters;
-  Object.assign(mine!, { x: 420, y: 720, face: 1 });
-  Object.assign(dummy!, { x: 620, y: 720, face: -1 });
+  Object.assign(mine!, { x: 440, y: 700, face: 1 });
+  Object.assign(dummy!, { x: 660, y: 700, face: -1 });
   const view: StickView = { arena: "usine", mode: "ffa", roundSec: 3600, ended: null, round: 0, wins: [0, 0], goal: 1, last: -1, how: { by: -1, src: 0 }, players: host.world.fighters.map((f) => ({ id: f.id, slot: f.slot, name: f.name, color: f.color, team: f.team })) };
   let feed: (bytes: Uint8Array) => void = () => {};
   const client = {

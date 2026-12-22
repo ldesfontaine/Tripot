@@ -891,6 +891,9 @@ export function stepWorld(w: World, played: Played[], late: readonly number[] = 
 
 /** Un pas d'un bonhomme, et ses intentions (tirer, ramasser, lancer). */
 function control(w: World, f: Fighter, buttons: number, env: Env, ev: BrEvent[]): void {
+  const back = f.viewTick < 0 ? 0 : Math.max(0, Math.min(MAX_REWIND_TICKS, w.tick - f.viewTick));
+  const side = aimAt(f, buttons, w.fighters.filter((o) => o !== f && !friendly(f, o) && o.act !== Act.Dead).map((o) => (back ? pastPos(w, o.slot, back) : null) ?? o));
+  if (side) f.face = side;
   const it = wantsItem(f, buttons) ? w.items.find((i) => i.kind < HEAVY && reaches(f, i)) : undefined;
   const out = stepFighter(f, it ? buttons & ~Btn.Attack : buttons, env);
   if (it) {
@@ -1073,6 +1076,23 @@ export const reaches = (f: { x: number; y: number }, i: { x: number; y: number }
 
 /** Frapper, les mains vides, devant un objet : il le ramasse. Une seule touche suffit pour s'armer et se battre. */
 export const wantsItem = (f: Fighter, buttons: number): boolean => f.item === Item.None && !!(buttons & ~f.prevButtons & Btn.Attack) && f.act === Act.Free && f.cd <= 1 && f.stop === 0;
+
+/**
+ * Frapper sans pousser de côté vise l'adversaire au contact, même s'il vient de passer dans son dos : on
+ * tapait trop souvent dans le vide. Rend le sens à prendre, ou 0.
+ */
+export function aimAt(f: Fighter, buttons: number, foes: Iterable<{ x: number; y: number }>): -1 | 0 | 1 {
+  if (!(buttons & ~f.prevButtons & Btn.Attack) || buttons & (Btn.Left | Btn.Right | Btn.Up) || f.act !== Act.Free) return 0;
+  let best = 76;
+  let side: -1 | 0 | 1 = 0;
+  for (const o of foes) {
+    const d = Math.abs(o.x - f.x);
+    if (d >= best || d < 3 || Math.abs(o.y - f.y) > 70) continue;
+    best = d;
+    side = o.x > f.x ? 1 : -1;
+  }
+  return side === f.face ? 0 : side;
+}
 
 /** Il prend l'objet en main, avec ce qu'il lui reste d'usages. */
 export function grab(f: Fighter, kind: number, uses = ITEMS[kind]?.uses ?? 1): void {
