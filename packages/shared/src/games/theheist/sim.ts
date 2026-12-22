@@ -160,8 +160,6 @@ const HW = 10;
 export const REWIND = 24;
 export const BRIEF_TICKS = 9 * TICK_RATE;
 export const SCORE_TICKS = 7 * TICK_RATE;
-/** Retour en jeu : les voleurs plus vite, mais leur nombre est compté. */
-export const BACK_TICKS = [5 * TICK_RATE, 8 * TICK_RATE] as const;
 const SAFE_TICKS = 2.5 * TICK_RATE;
 const HOME_TICKS = 2 * TICK_RATE;
 const LOST_TICKS = 25 * TICK_RATE;
@@ -174,8 +172,22 @@ const HIT_REST = 100;
 const HEAL_AFTER = 6 * TICK_RATE;
 /** Un vigile distingue une silhouette d'aussi près même dans le noir. */
 export const FEEL = 2.6;
-/** Retours des voleurs, selon leur nombre. */
-const LIVES = [0, 5, 8, 11, 14, 16, 18] as const;
+/**
+ * L'équilibre selon les effectifs, voleurs contre vigiles : retours des voleurs, et attente (s) de chaque camp
+ * après un coup. À un contre un, un vigile assommé laisse le temps d'agir ; seul contre deux, il revient vite.
+ */
+const ODDS: Record<string, { lives: number; thief: number; guard: number }> = {
+  "1:1": { lives: 5, thief: 4, guard: 10 },
+  "2:1": { lives: 5, thief: 7, guard: 5 },
+  "2:2": { lives: 11, thief: 4, guard: 12 },
+  "3:2": { lives: 11, thief: 5, guard: 11 },
+  "4:2": { lives: 11, thief: 6, guard: 8 },
+};
+const odds = (w: World): { lives: number; thief: number; guard: number } => {
+  const n = [0, 0];
+  for (const a of w.actors) if (!a.patrol && !a.gone) n[a.team]!++;
+  return ODDS[`${n[0]}:${n[1]}`] ?? ODDS[n[0]! > n[1]! ? "4:2" : "2:2"]!;
+};
 const BOT_NAMES = ["Nox", "Ruz", "Kit", "Vic"];
 
 const tally = (): Tally => ({ stolen: 0, out: 0, downs: 0, fell: 0, home: 0, dark: 0, metres: 0 });
@@ -195,7 +207,7 @@ export function createWorld(players: { id: string; name: string; color: number }
   const rng = new Rng(seed);
   const order = settings.map === "hasard" ? rng.shuffle([...MAP_IDS]) : [settings.map];
   const maps = Array.from({ length: settings.rounds }, (_, i) => order[i % order.length]!);
-  const small = players.length <= 3;
+  const small = players.length <= 4;
   const first = loadMap(maps[0]!, small);
   const w: World = {
     seed, rng, settings, tick: 0, phase: Phase.Brief, phaseEnd: 0, round: 0, maps, small, def: first.def, space: first.space, nav: first.nav, things: [], heavy: new Float32Array(0),
@@ -231,8 +243,7 @@ export function startRound(w: World, round: number): void {
   if (w.humans === 1) for (let i = 0; i < (chosen.length ? (w.settings.robots === "aucun" ? 1 : 2) : 1); i++) join(w, chosen.length ? Team.Thief : Team.Guard, chosen.length ? BOT_NAMES[i]! : "Vigile", false, i);
   const rounds = w.settings.robots === "aucun" ? 0 : Math.min(def.patrols.length, (w.small ? 0 : 1) + (plus ? 1 : 0));
   for (let i = 0; i < rounds; i++) join(w, Team.Guard, `Ronde ${i + 1}`, true, i);
-  const thieves = w.actors.filter((a) => a.team === Team.Thief).length;
-  w.lives = w.livesMax = LIVES[thieves]!;
+  w.lives = w.livesMax = odds(w).lives;
 
   const doors = [w.rng.shuffle([...def.thieves]), w.rng.shuffle([...def.guards])] as const;
   const used = [0, 0];
@@ -592,7 +603,7 @@ function down(w: World, o: Actor, by: Actor | null): void {
   b.vx = b.vy = 0;
   b.loot = -1;
   release(w, o, false);
-  o.back = BACK_TICKS[o.team as 0 | 1];
+  o.back = (o.team === Team.Thief ? odds(w).thief : odds(w).guard) * TICK_RATE;
   o.tally.fell++;
   if (by && by !== o) (by.tally.downs++, (by.points += o.patrol ? 0 : 1));
   emit(w, "down", o.slot, by?.slot ?? -1, b);
@@ -665,9 +676,9 @@ function handwork(w: World): void {
     if (b.loot === Job.Target) {
       if (p.st !== Prize.Home) continue;
       // Le travail reste acquis si l'on est dérangé ; à deux, on va deux fois plus vite.
-      if (Math.floor(p.work) % 60 === 20) sound(w, w.def.target, 13, 2);
-      p.work += 240 / jobTicks(Job.Target, b.cls);
-      if (p.work < 240) continue;
+      if ((w.tick + a.slot) % 60 === 0) sound(w, w.def.target, 13, 2);
+      p.work += 1 / jobTicks(Job.Target, b.cls);
+      if (p.work < 1) continue;
       for (const o of w.actors) if (o.body.st === St.Search && o.body.loot === Job.Target) (o.body.st = St.Free), (o.body.loot = -1);
       a.tally.stolen++;
       a.points += 2;
