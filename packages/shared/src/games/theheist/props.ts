@@ -55,8 +55,6 @@ export const PROPS: readonly PropDef[] = [
 ];
 
 export const propIndex = (id: string): number => PROPS.findIndex((p) => p.id === id);
-/** Butin rapporté au fourgon, par taille. */
-export const VALUE = [0, 2, 4, 8] as const;
 /** Rayon du corps d'un voleur déguisé : il passe où l'objet passerait de face. */
 export const propRadius = (k: number): number => Math.max(0.16, Math.min(PROPS[k]!.hw, PROPS[k]!.hd) * 0.95);
 export const kindsOf = (map: MapId): number[] => PROPS.map((_, k) => k).filter((k) => !PROPS[k]!.maps.length || PROPS[k]!.maps.includes(map));
