@@ -146,6 +146,10 @@ class Builder {
     if (at < y1) this.box(look, x - t / 2, at, x + t / 2, y1, z0, z1);
     return this;
   }
+  /** Un plancher percé d'un trou. */
+  slab(look: string, x0: number, y0: number, x1: number, y1: number, z0: number, z1: number, [a, b, c, d]: readonly [number, number, number, number]): this {
+    return this.box(look, x0, y0, a, y1, z0, z1).box(look, c, y0, x1, y1, z0, z1).box(look, a, y0, c, b, z0, z1).box(look, a, d, c, y1, z0, z1);
+  }
   rail(x0: number, y0: number, x1: number, y1: number, z: number): this {
     return this.box("rail", Math.min(x0, x1) - 0.04, Math.min(y0, y1) - 0.04, Math.max(x0, x1) + 0.04, Math.max(y0, y1) + 0.04, z, z + 0.9, { clear: true });
   }
@@ -246,14 +250,17 @@ function casino(b: Builder): Base {
   b.wallX("coulisse", 0.6, w - 0.6, 31, 0, H, [[7, 8.6], [22, 24], [36, 37.6]]);
   b.wallY("coulisse", 31, d - 0.6, 17, 0, H, [[35, 36.8], [37.75, 38.75, CRAWL]]).wallY("coulisse", 31, d - 0.6, 29, 0, H, [[33.4, 35.2], [37.4, 39]]);
   const gates: GateDef[] = [
-    ...[9.75, 17.25, 36.75].map((x) => grate(x, 8, "x")), ...[9.25, 22.25, 37.25].map((x) => grate(x, 28, "x")), grate(12, 17.75, "y"), grate(34, 17.75, "y"), grate(17, 38.25, "y"),
+    ...[9.75, 17.25, 36.75].map((x) => grate(x, 8, "x")), ...[9.25, 22.25, 37.25].map((x) => grate(x, 28, "x")), grate(12, 17.75, "y"), grate(34, 17.75, "y"), grate(17, 38.25, "y"), { ...grate(28.25, 31.1, "x"), z0: 3.6, z1: 3.6 + CRAWL },
     { kind: "porte", x: 12, y: 23.05, z0: 0, z1: 2.4, w: 1.6, along: "y" }, { kind: "porte", x: 34, y: 13.05, z0: 0, z1: 2.4, w: 1.6, along: "y" },
     // Le passe-plat du bar.
     { kind: "volet", x: 34, y: 20.25, z0: 1, z1: 2, w: 1.4, along: "y" },
   ];
   // Le balcon : trois côtés et les coulisses, autour du vide de la grande salle.
-  b.box("dalle", 0.6, 0.6, 12, 31.15, H, H + 0.2).box("dalle", 34, 0.6, w - 0.6, 31.15, H, H + 0.2).box("dalle", 12, 0.6, 34, 8, H, H + 0.2).box("dalle", 12, 28, 34, 31.15, H, H + 0.2);
-  b.box("dalle", 0.6, 31.15, w - 0.6, d - 0.6, H, H + 0.2).wallX("mur", 0.6, w - 0.6, 31.1, H + 0.2, 7.2);
+  // Deux puits dans le balcon, au-dessus de l'entrée : on en saute.
+  b.slab("dalle", 0.6, 0.6, 12, 31.15, H, H + 0.2, [4.4, 4.4, 5.6, 5.6]).slab("dalle", 34, 0.6, w - 0.6, 31.15, H, H + 0.2, [40.4, 4.4, 41.6, 5.6]).box("dalle", 12, 0.6, 34, 8, H, H + 0.2).box("dalle", 12, 28, 34, 31.15, H, H + 0.2);
+  // Les combles : une grille au fond du balcon nord, et une trappe qui tombe dans le dos de la cible.
+  b.slab("dalle", 0.6, 31.15, w - 0.6, d - 0.6, H, H + 0.2, [26.4, 37.8, 27.6, 39]).wallX("mur", 0.6, w - 0.6, 31.1, H + 0.2, 7.2, [[27.75, 28.75, CRAWL]]);
+  b.box("cloison", 20, 31.2, 20.2, d - 0.6, H + 0.2, 7.2).box("cloison", 31, 31.2, 31.2, d - 0.6, H + 0.2, 7.2);
   b.box("escalier", 12, 25.6, 19, 27.6, 0, H + 0.2, { ramp: 3 }).box("escalier", 27, 8.4, 34, 10.4, 0, H + 0.2, { ramp: 1 });
   const z = H + 0.2;
   b.rail(12, 8, 12, 25.5, z).rail(34, 10.5, 34, 28, z).rail(12, 8, 34, 8, z).rail(12, 28, 34, 28, z).rail(12, 27.7, 12, 28, z);
@@ -276,6 +283,8 @@ function casino(b: Builder): Base {
   low(25.8, 32.6, 27.6, 33.4);
   island(10.6, 33.2, 13.4, 34.1);
   low(30.6, 32.4, 32.6, 33.1);
+  // Un écran derrière la porte du coffre : du couloir, on ne voit pas qui y entre par les côtés.
+  screen(21.4, 33.7, 24.6, 33.86);
   // L'entrée.
   screen(12.9, 4.6, 13.06, 7.85);
   screen(32.94, 4.6, 33.1, 7.85);

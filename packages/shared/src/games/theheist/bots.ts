@@ -466,7 +466,7 @@ export class Brain {
       const q = w.nav.nodes[n]!;
       // Debout sur un meuble, on se voit de partout.
       const floor = w.def.id === "metro" ? PLATFORM : 0;
-      let c = (litNode(w, n) > LIT ? 2.4 : 0) + (q.z > floor + 0.6 && q.z < floor + 1.9 && Math.abs(topDrop(w, q)) > 0.5 ? 6 : 0);
+      let c = (litNode(w, n) > LIT ? 2.4 : 0) + (q.z > floor + 0.6 && q.z < floor + 2.6 && Math.abs(topDrop(w, q)) > 0.5 ? 6 : 0);
       for (const t of this.tastes) if (flat(t, q) < 7 && Math.abs(t.z - q.z) < 2) c += 1.1;
       for (const g of guards) {
         const d = flat(g.s, q);
@@ -518,7 +518,7 @@ export class Brain {
     // Accroupi là où cela suffit à disparaître : derrière un couvert bas, ou sous la scène.
     const tall = near.some((g) => w.space.sees(g.s.x, g.s.y, g.s.z + 1.55, b.x, b.y, b.z + 1.46));
     const squat = near.some((g) => w.space.sees(g.s.x, g.s.y, g.s.z + 1.55, b.x, b.y, b.z + 0.8));
-    return { ...i, b: i.b | (guards.some((g) => flat(g.s, b) < 11) ? Key.Walk : 0) | (tall && !squat ? Key.Duck : 0) };
+    return { ...i, b: i.b | (guards.some((g) => flat(g.s, b) < 11) || (!a.bag && flat(b, goal) < 17) ? Key.Walk : 0) | (tall && !squat ? Key.Duck : 0) };
   }
   /** L'endroit le plus proche que ces vigiles ne voient pas. */
   private cover(w: World, b: P3, guards: { s: Sight; face: number }[]): P3 {
