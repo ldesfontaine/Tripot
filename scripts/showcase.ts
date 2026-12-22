@@ -2,7 +2,7 @@
 /*
  * Captures et films du showcase, pris dans Chromium sur la build de production. Les plateaux sont
  * filmés à horloge virtuelle : la cadence du film est celle du jeu, même si le rendu logiciel de
- * cette machine est lent. Usage : pnpm build && pnpm showcase [porte|lobby|monoflop|jour-de-paie|thestick|admin…]
+ * cette machine est lent. Usage : pnpm build && pnpm showcase [lobby|monoflop|jour-de-paie|thestick|admin…]
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";

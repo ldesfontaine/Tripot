@@ -76,7 +76,10 @@ describe("migration depuis les invitations", () => {
     expect((await v.session()).body).toEqual({ me: null, empty: true });
     expect((await v.post("signup", { token, name: "Lucas", password: GOOD, keep: true })).body.admin).toBe(true);
     expect((await v.session()).body.empty).toBe(false);
-    for (const t of [spare, again]) expect((await v.post("link", { token: t })).status).toBe(410);
+    await own.restart();
+    expect(readdirSync(own.dir)).not.toContain("avant-comptes");
+    const w = new Visitor(own.url);
+    for (const t of [spare, again]) expect((await w.post("link", { token: t })).status).toBe(410);
     await own.close();
   });
 

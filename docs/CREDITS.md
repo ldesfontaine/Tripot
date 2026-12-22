@@ -13,12 +13,7 @@ Tout ce qu'on voit et entend dans Tripot est fait pour Tripot.
 | Règles, cases et histoires de MonoFlop | Lucas et ses amis (projet d'origine), puis règles propres à Tripot. Les noms de lieux sont de vrais lieux de Nouvelle-Calédonie. |
 | Pack de cartes de Jour de paie | Fourni par Lucas, effets et prix ajustés pour les 0.6.0 et 0.6.1. |
 
-Aucune image générée par un modèle d'images, aucun asset graphique ou sonore téléchargé.
-
-La liste des mots de passe refusés (`apps/server/src/accounts/common-passwords.json`) est tirée de deux listes
-publiques, filtrées et fondues en une : [SecLists](https://github.com/danielmiessler/SecLists) (liste des
-100 000 plus courants du NCSC, licence MIT, © Daniel Miessler) et
-[Richelieu](https://github.com/tarraschk/richelieu) (20 000 plus courants en France, licence CC BY 4.0).
+Aucune image générée par un modèle d'images, aucun asset téléchargé.
 
 ## Logiciels et polices
 
@@ -27,3 +22,10 @@ publiques, filtrées et fondues en une : [SecLists](https://github.com/danielmie
 | Three.js, PixiJS, zod, ws, Vite, Vitest, esbuild, tsx, gifenc | MIT |
 | TypeScript, Playwright | Apache 2.0 |
 | Bricolage Grotesque, DM Sans, JetBrains Mono (servies en local, via Fontsource) | SIL Open Font License 1.1 |
+
+## Données
+
+La liste des mots de passe refusés (`apps/server/src/accounts/common-passwords.json`) est tirée de deux listes
+publiques, filtrées et fondues en une : [SecLists](https://github.com/danielmiessler/SecLists) (liste des
+100 000 plus courants du NCSC, licence MIT, © Daniel Miessler) et
+[Richelieu](https://github.com/tarraschk/richelieu) (20 000 plus courants en France, licence CC BY 4.0).

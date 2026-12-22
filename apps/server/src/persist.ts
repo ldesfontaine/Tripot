@@ -54,6 +54,8 @@ const SnapshotSchema = z.object({
 export class StateFile {
   readonly path: string;
 
+  /** Vrai si la sauvegarde lue date d'avant les comptes. */
+  old = false;
   /** Places d'avant les comptes trouvées par load(). */
   oldSeats: OldSeat[] = [];
 
@@ -67,6 +69,7 @@ export class StateFile {
     try {
       const { sessions, ...rest } = SnapshotSchema.parse(JSON.parse(readFileSync(this.path, "utf8")));
       if (rest.v === 2) return { ...rest, sessions: z.array(SessionSchema).parse(sessions) } as unknown as LobbySnapshot;
+      this.old = true;
       const old = z.array(OldSessionSchema).parse(sessions);
       const playing = new Map(rest.rooms.filter((r) => r.phase === "playing").map((r) => [r.code, r]));
       this.oldSeats = old

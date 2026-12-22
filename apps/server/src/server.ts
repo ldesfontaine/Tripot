@@ -81,7 +81,6 @@ const BEFORE_ACCOUNTS = "avant-comptes";
 export function createTripotServer(config: ServerConfig, invites: InviteStore, log: Logger = () => {}) {
   securePrivateDir(config.dataDir);
   const accounts = new AccountStore(config.dataDir);
-  if (!accounts.list().length && keepCopy(config.dataDir, BEFORE_ACCOUNTS, ["invites.json", "state.json"])) log(`Données d'avant les comptes copiées dans ${BEFORE_ACCOUNTS}/.`);
   const audit = new AuditLog(config.dataDir);
   const logins = new LoginStore(
     config.dataDir,
@@ -321,6 +320,8 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, l
     { maxRooms: config.limits.maxRooms, rng: (n) => randomInt(n), adminHandler: (s, a) => handleAdmin(s, a), canWatch: (s) => isAdmin(s) },
   );
   const saved = stateFile.load(log);
+  // Rien n'a encore été réécrit : la copie est bien celle d'avant.
+  if ((stateFile.old || invites.active().some((i) => i.expiresAt === null)) && keepCopy(config.dataDir, BEFORE_ACCOUNTS, ["invites.json", "state.json"])) log(`Données d'avant les comptes copiées dans ${BEFORE_ACCOUNTS}/.`);
   if (saved) {
     lobby.restore(saved);
     log(`Reprise de ${lobby.rooms.size} salon(s) sauvegardé(s).`);
