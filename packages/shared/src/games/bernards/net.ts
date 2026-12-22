@@ -1,7 +1,8 @@
 import { ByteReader, ByteWriter } from "../../binary.js";
-import { HALF_W, LIMITS, MAX_PROPS, makeCity, type City } from "./city.js";
+import { HALF_W, LIMITS, MAX_PROPS, findPath, makeCity, walkable, type City } from "./city.js";
 import { CrabSt, PropSt, TICK_RATE, newCrab, shellInReach, stepCrab, type Crab, type CrabEnv, type CrabEvent, type Input, type Prop } from "./crab.js";
 import { EVENTS, HELP_RANGE, MAX_HUMANS, Phase, createWorld, playInput, stepWorld, type BernardsSettings, type GameEvent, type NightEvent, type Patch, type World } from "./sim.js";
+import { PROPS } from "./props.js";
 
 /*
  * Netcode des Bernards, pensé pour 300 ms d'aller-retour, de la gigue et des pertes (TCP : une perte
@@ -23,7 +24,7 @@ const OP_SNAPSHOT = 2;
 export const EVENT_NAMES: readonly GameEvent["e"][] = [
   "enter", "leave", "toobig", "home", "power", "pinch", "bump", "signal", "crush",
   "scream", "bark", "love", "spotted", "reach", "trip", "slip", "dumped", "shrug", "putback", "taken", "sat", "locked", "saved",
-  "caught", "splash", "miss", "slippery", "pinched", "kick", "grow", "thunder", "music", "dawn", "patrol", "knock", "missing",
+  "caught", "splash", "miss", "slippery", "pinched", "kick", "grow", "thunder", "music", "dawn", "patrol", "knock", "missing", "startled",
 ];
 
 export const seqNewer = (a: number, b: number): boolean => {
@@ -693,6 +694,24 @@ export class BernardsClient {
     const c = this.local;
     if (!c || !this.latest || c.shell >= 0 || c.st !== CrabSt.Free) return { i: -1, big: false };
     return shellInReach(c, this.env(() => {}));
+  }
+
+  /** Point à viser, `ahead` mètres plus loin sur le chemin qui mène là-bas avec ma coquille. */
+  wayTo(x: number, y: number, ahead: number): { x: number; y: number } {
+    const c = this.local;
+    if (!c || !this.latest) return { x, y };
+    const size = c.shell >= 0 ? PROPS[this.props[c.shell]!.k]!.size : 1;
+    const limit = LIMITS[Math.min(2, this.latest.rows[0]![2]!)]!;
+    const path = findPath(walkable(this.city, this.broken, size >= 5 ? 1.25 : size >= 3 ? 0.75 : 0.42, size >= 5), c.x, c.y, x, y, limit);
+    let left = ahead;
+    let from: { x: number; y: number } = c;
+    for (const p of path) {
+      const d = Math.hypot(p.x - from.x, p.y - from.y);
+      if (d >= left) return p;
+      left -= d;
+      from = p;
+    }
+    return path.at(-1) ?? { x, y };
   }
 
   /** Heure du serveur, sans le retard d'affichage : pour les comptes à rebours. */

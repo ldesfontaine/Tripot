@@ -96,12 +96,12 @@ export const propIndex = (id: string): number => PROPS.findIndex((p) => p.id ===
 /** Temps de recharge (ticks) et portée (m) de chaque pouvoir. */
 /** `verb` : ce que ça fait à un poursuivant, dit au moment où il court ; vide : rien d'utile. */
 export const POWERS: Record<Power, { name: string; verb: string; cooldown: number; range: number; lasts: number }> = {
-  clang: { name: "Vacarme", verb: "", cooldown: 300, range: 14, lasts: 0 },
-  danse: { name: "Musique", verb: "fais-les danser", cooldown: 900, range: 8, lasts: 330 },
-  charme: { name: "Hypnose", verb: "hypnotise-les", cooldown: 840, range: 9, lasts: 420 },
-  jet: { name: "Propulsion", verb: "file d'un trait", cooldown: 360, range: 0, lasts: 48 },
-  flash: { name: "Éclair", verb: "éblouis-les", cooldown: 720, range: 7.5, lasts: 210 },
-  fumee: { name: "Fumée", verb: "disparais dans la fumée", cooldown: 720, range: 3.4, lasts: 420 },
-  flaque: { name: "Flaque", verb: "laisse une flaque derrière toi", cooldown: 420, range: 1.1, lasts: 900 },
-  essorage: { name: "Essorage", verb: "fonce dans le tas", cooldown: 600, range: 1.5, lasts: 170 },
+  clang: { name: "faire du bruit", verb: "", cooldown: 300, range: 14, lasts: 0 },
+  danse: { name: "les faire danser", verb: "fais-les danser", cooldown: 900, range: 8, lasts: 330 },
+  charme: { name: "les hypnotiser", verb: "hypnotise-les", cooldown: 840, range: 9, lasts: 420 },
+  jet: { name: "filer", verb: "file d'un trait", cooldown: 360, range: 0, lasts: 48 },
+  flash: { name: "éblouir", verb: "éblouis-les", cooldown: 720, range: 7.5, lasts: 210 },
+  fumee: { name: "se cacher dans la fumée", verb: "disparais dans la fumée", cooldown: 720, range: 3.4, lasts: 420 },
+  flaque: { name: "les faire glisser", verb: "laisse une flaque derrière toi", cooldown: 420, range: 1.1, lasts: 900 },
+  essorage: { name: "foncer dans le tas", verb: "fonce dans le tas", cooldown: 600, range: 1.5, lasts: 170 },
 };

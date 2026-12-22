@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { CrabSt, DAWN_TICKS, Hk, Hs, MAX_HUMANS, NEST, POWERS, PROPS, Phase, PropSt, capacity, type City, type GameEvent, type Loot, type Scene } from "@tripot/shared/bernards";
+import { CrabSt, DAWN_TICKS, Hk, Hs, MAX_HUMANS, NEST, POWERS, PROPS, Phase, PropSt, capacity, crabRadius, type City, type GameEvent, type Loot, type Scene } from "@tripot/shared/bernards";
 import { reportFrame, stopReporting } from "../../perf.js";
 import { FAST, qualityPref } from "../common/prefs.js";
 import { PostFx } from "../common/three/postfx.js";
@@ -54,6 +54,7 @@ export class Stage {
   readonly fx = new Effects();
   private readonly shells: Batch[];
   private readonly rings: THREE.InstancedMesh;
+  private readonly here: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
   private readonly hemi = new THREE.HemisphereLight(NIGHT.sky, NIGHT.soil, 1.4);
   private readonly moon = new THREE.DirectionalLight(NIGHT.moon, 1.25);
   private post: PostFx | null = null;
@@ -101,6 +102,12 @@ export class Stage {
     ring.rotateX(-Math.PI / 2);
     this.rings = new THREE.InstancedMesh(ring, new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.8, depthWrite: false }), 24);
     this.rings.setColorAt(0, tone);
+    const thin = new THREE.RingGeometry(0.93, 1, 48);
+    thin.rotateX(-Math.PI / 2);
+    this.here = new THREE.Mesh(thin, new THREE.MeshBasicMaterial({ color: colors[Math.max(0, mySlot)] ?? 0xffffff, transparent: true, opacity: 0.38, depthTest: false, depthWrite: false }));
+    this.here.matrixAutoUpdate = false;
+    this.here.renderOrder = 15;
+    this.scene.add(this.here);
     this.rings.frustumCulled = false;
     this.rings.renderOrder = 3;
     this.scene.background = NIGHT.back.clone();
@@ -112,7 +119,7 @@ export class Stage {
     this.moon.shadow.radius = 4;
     this.scene.add(this.town.group, this.crowd.group, this.crabs.group, this.fx.group, this.rings, this.hemi, this.moon, this.moon.target, ...this.shells.map((b) => b.mesh));
     const depthOnly = new THREE.MeshBasicMaterial({ colorWrite: false, transparent: true });
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < 9; i++) {
       const mat = cityMaterial(this.light);
       mat.transparent = true;
       const depth = new THREE.Mesh(new THREE.BufferGeometry(), depthOnly);
@@ -416,6 +423,14 @@ export class Stage {
         if (d < 6.5 && !(p.k === s.whim && !s.whimDone)) this.worth.push({ size: def.size, x: p.x, y: def.h + 0.42, z: -p.y, heavy: over === 1 });
       });
     }
+    // Où je suis, même sous un auvent ou dans la foule.
+    if (me && me.fly < 0 && s.phase === Phase.Night) {
+      const r = (me.shell >= 0 ? PROPS[s.props[me.shell]!.k]!.r : crabRadius(s.level)) * 1.45;
+      m.makeScale(r, 1, r);
+      m.setPosition(me.x, 0.05, -me.y);
+      this.here.matrix.copy(m);
+      this.here.visible = true;
+    } else this.here.visible = false;
     this.rings.count = n;
     this.rings.visible = n > 0;
     if (n) this.rings.instanceMatrix.needsUpdate = this.rings.instanceColor!.needsUpdate = true;
@@ -589,7 +604,9 @@ export class Stage {
       // La caméra regarde vers le nord, d'en haut : un décor de hauteur h cache ce qui le suit sur 0,75 h environ.
       const behind = c.y - (o.y - o.hd);
       const over = hide && o.mesh.visible && Math.abs(c.x - o.x) < o.hw + r + 0.25 && behind > -0.2 && c.y - r - (o.y + o.hd) < o.h * 0.75;
-      const want = over ? 0.14 : 1;
+      // Les grands toits au sud mangent la rue : ceux d'à côté s'allègent aussi.
+      const beside = hide && o.h > 3.6 && !over && behind > 0 && behind < 12 && Math.abs(c.x - o.x) < o.hw + 9;
+      const want = over ? 0.14 : beside ? 0.4 : 1;
       let g = this.ghosts.find((x) => x.of === o);
       if (!g && want === 1) continue;
       if (!g) {
@@ -635,6 +652,8 @@ export class Stage {
       tz = 0.6;
       want = 17;
     }
+    // Au bord du canal, on regarde la ville plutôt que l'eau.
+    if (s.phase === Phase.Night && c.fly < 0) tz = Math.min(tz, -2.6);
     want *= this.zoom;
     const far = Math.hypot(tx - this.look.x, tz - this.look.z) > 30;
     const k = far ? 1 : 1 - Math.exp(-dt * 8);
@@ -691,7 +710,7 @@ export class Stage {
     }
     // Un repère au bord reste hors des textes : sous le score et le chrono, au-dessus des commandes.
     if (inside && (off || py < 176)) {
-      px = Math.max(90, Math.min(w - 90, px));
+      px = Math.max(128, Math.min(w - 128, px));
       py = Math.max(206, Math.min(hh - 128, py));
     }
     return { x: px, y: py, off };
@@ -713,6 +732,8 @@ export class Stage {
     this.rings.geometry.dispose();
     (this.rings.material as THREE.Material).dispose();
     this.rings.dispose();
+    this.here.geometry.dispose();
+    this.here.material.dispose();
     this.mat.dispose();
     this.light.pools.value.dispose();
     this.moon.dispose();

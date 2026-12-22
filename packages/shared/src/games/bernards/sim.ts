@@ -26,7 +26,7 @@ export interface GameEvent {
   e:
     | CrabEvent["e"]
     | "scream" | "bark" | "love" | "spotted" | "reach" | "trip" | "slip" | "dumped" | "shrug" | "putback" | "taken" | "sat" | "locked" | "saved"
-    | "caught" | "splash" | "miss" | "slippery" | "pinched" | "kick" | "grow" | "thunder" | "music" | "dawn" | "patrol" | "knock" | "missing";
+    | "caught" | "splash" | "miss" | "slippery" | "pinched" | "kick" | "grow" | "thunder" | "music" | "dawn" | "patrol" | "knock" | "missing" | "startled";
   /** Humain, ou crabe pour les événements de crabe. */
   h: number;
   n: number;
@@ -62,6 +62,9 @@ export interface CrabFull extends Crab {
   flyFrom: Point;
   flyTo: Point;
   soaped: boolean;
+  /** Indulgence restante après une prise (ticks), et sommeil en cours. */
+  mercy: number;
+  nap: number;
   wish: Point;
   tally: Tally;
 }
@@ -101,11 +104,17 @@ export const HIST = 64;
 const GRAB_WAIT = 48;
 /** Longueur de la fente (m) : rattrape une coquille chargée qui fuit tout droit, pas un pas de côté. */
 const LUNGE = 1.95;
-export const MOULT_TICKS = 24 * TICK_RATE;
+/** Le temps de choisir une mue : large quand on est seul, personne n'attend. */
+export const MOULT_TICKS = 30 * TICK_RATE;
+const MOULT_ALONE = 90 * TICK_RATE;
+/** Dormir jusqu'à l'aube : tout le monde à l'égout, tassé, objectif atteint, pendant ce temps. */
+const NAP_TICKS = 100;
+/** Après une prise, les regards se calment un moment. */
+export const MERCY_TICKS = 20 * TICK_RATE;
 export const DAWN_TICKS = 25 * TICK_RATE;
 export const MAX_LEVEL = 5;
 /** Familles à loger pour passer au niveau suivant (seul ; plus à plusieurs). */
-const LEVEL_AT = [0, 0, 8, 32, 90, 200];
+const LEVEL_AT = [0, 0, 8, 26, 68, 150];
 export const crowdFactor = (players: number): number => 1 + (players - 1) * 0.62;
 export const levelAt = (level: number, players: number): number => (level > MAX_LEVEL ? Infinity : Math.round(LEVEL_AT[level]! * crowdFactor(players)));
 /** Objectif de chaque nuit, en familles (seul, nuit de cinq minutes). */
@@ -200,6 +209,8 @@ export function createWorld(players: { id: string; name: string; color: number }
       flyFrom: { x: 0, y: 0 },
       flyTo: { x: 0, y: 0 },
       soaped: false,
+      mercy: 0,
+      nap: 0,
       wish: { x: 0, y: 0 },
       tally: { families: 0, objects: 0, biggest: -1, flung: 0, tripped: 0, guests: 0, carried: 0, pinched: 0, metres: 0 },
     })),
@@ -237,7 +248,7 @@ function crowdOf(w: World): HumanKind[] {
   const pool = [Hk.Passant, Hk.Chic, Hk.Agent, Hk.Fetard, Hk.Livreur, Hk.Scotche, Hk.Chien] as const;
   const vogue = w.rng.pick(pool.slice(1));
   const weights = pool.map((k) => (k === vogue ? 4 : k === Hk.Chien ? 0.6 : 1.4));
-  for (let i = 0, dogs = 0; i < [4, 6, 9][Math.min(2, w.night)]!; i++) {
+  for (let i = 0, dogs = 0; i < [4, 9, 12][Math.min(2, w.night)]!; i++) {
     let k: HumanKind = pool[w.rng.weighted(weights)]!;
     if (k === Hk.Chien && dogs++ >= 2) k = Hk.Passant;
     list.push(k);
@@ -263,7 +274,7 @@ export function startNight(w: World, night: number): void {
   w.patches = [];
   w.grabs = [];
   w.sight = w.event === "panne" ? 0.68 : w.event === "orage" ? 0.85 : 1;
-  w.vigilance = { distraits: 0.7, normaux: 1, mefiants: 1.35 }[w.settings.crowd] * (night === 0 ? 0.8 : 1);
+  w.vigilance = { distraits: 0.7, normaux: 1, mefiants: 1.35 }[w.settings.crowd] * [0.85, 1.2, 1.35][zone]!;
   w.nextShow = w.tick + 20 * TICK_RATE;
   w.broken.fill(0);
   w.grid = walkable(w.city, w.broken);
@@ -276,7 +287,8 @@ export function startNight(w: World, night: number): void {
   w.humans = [];
   const crowd = crowdOf(w);
   crowd.forEach((k, i) => {
-    const z = i % 3 === 0 ? w.rng.int(zone + 1) : zone;
+    // Un humain sur deux reste sur le chemin du retour : rentrer chargé doit rester une aventure.
+    const z = zone > 0 && i % 2 === 0 ? w.rng.int(zone) : zone;
     const spots = w.city.pois.filter((p) => p.zone === z && p.y > ZONES[z]![0] + 4);
     const apart = spots.filter((p) => w.humans.every((h) => Math.hypot(h.x - p.x, h.y - p.y) > 2.2));
     const p = w.rng.pick(apart.length ? apart : spots);
@@ -373,6 +385,7 @@ export function playInput(w: World, slot: number, inp: Input, view: number): voi
     if (c.boost > 0 && c.boostK === 2) knockAround(w, c, 1.5);
   }
   c.peak = Math.max(c.peak, Math.hypot(c.vx, c.vy));
+  c.nap = w.phase === Phase.Night && w.gained >= w.goal && c.duck && c.shell < 0 && Math.hypot(c.x - NEST.x, c.y - NEST.y) < NEST.r ? c.nap + 1 : 0;
 }
 
 function knockAround(w: World, c: CrabFull, range: number): void {
@@ -517,6 +530,12 @@ function power(w: World, c: CrabFull, n: number): void {
       addPatch(w, { k: 1, x: p.x, y: p.y, t: lasts, uses: 99, by: c.slot });
       break;
     case "flaque":
+      // Qui est déjà dessus glisse aussitôt.
+      within(w, p.x, p.y, 1.9, (_h, i) => {
+        w.emit({ e: "slip", h: i, n: 0 });
+        c.tally.tripped++;
+        tumble(w, i, 140);
+      });
       addPatch(w, { k: 0, x: p.x, y: p.y, t: lasts, uses: 2, by: c.slot });
       break;
     case "jet":
@@ -621,6 +640,7 @@ function fling(w: World, c: CrabFull, i: number): void {
   c.cd = 0;
   w.emit({ e: "caught", h: i, n: c.slot });
   c.tally.flung++;
+  c.mercy = MERCY_TICKS;
   const quick = hasMue(c.mues, "ricochet");
   c.shell = -1;
   c.st = CrabSt.Flung;
@@ -674,7 +694,7 @@ function endNight(w: World): void {
     return;
   }
   w.phase = Phase.Moult;
-  w.phaseEnd = w.tick + MOULT_TICKS;
+  w.phaseEnd = w.tick + (w.crabs.length > 1 ? MOULT_TICKS : MOULT_ALONE);
   for (const c of w.crabs) {
     const a = (c.slot / w.crabs.length) * Math.PI * 2 + 0.6;
     c.x = NEST.x + Math.cos(a) * 1.4;
@@ -692,6 +712,7 @@ export function stepWorld(w: World): void {
   if (w.phase === Phase.Over) return;
   for (const c of w.crabs) {
     c.silent++;
+    if (c.mercy > 0) c.mercy--;
     // Plus de nouvelles : il se tasse dans sa coquille, et ne freine personne.
     if (c.silent > 90) {
       c.duck = 1;
@@ -750,6 +771,8 @@ export function stepWorld(w: World): void {
     shows(w);
     patrol(w);
   }
+  // Objectif atteint et tout le monde couché : on ne fait pas attendre l'aube.
+  if (w.phaseEnd - w.tick > 60 && w.crabs.some((c) => !c.away) && w.crabs.every((c) => c.away || c.nap > NAP_TICKS)) w.phaseEnd = w.tick + 60;
   if (w.tick >= w.phaseEnd) endNight(w);
 }
 

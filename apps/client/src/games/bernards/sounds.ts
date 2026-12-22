@@ -96,6 +96,9 @@ export function hear(e: GameEvent, near: number): void {
       voice(240, 1.35, 0.3);
       voice(300, 0.8, 0.35, 0.3);
       break;
+    case "startled":
+      voice(420, 1.9, 0.14);
+      break;
     case "spotted":
       voice(280, 1.8, 0.16);
       voice(420, 1.1, 0.3, 0.15);

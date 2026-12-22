@@ -8,7 +8,7 @@ export interface MueDef {
 
 export const MUES: readonly MueDef[] = [
   { id: "velours", name: "Pattes de velours", text: "Les regards se remplissent deux fois moins vite." },
-  { id: "haltere", name: "Haltérophile", text: "Tu portes une taille de plus que les autres." },
+  { id: "haltere", name: "Haltérophile", text: "Tu portes une taille de plus." },
   { id: "sprint", name: "Mollets d'acier", text: "Tout nu, tu cours un tiers plus vite." },
   { id: "pince", name: "Grosse pince", text: "Ton pincement porte plus loin et fait sauter deux fois plus longtemps." },
   { id: "savon", name: "Carapace savonnée", text: "La première prise de chaque nuit te glisse entre les mains." },

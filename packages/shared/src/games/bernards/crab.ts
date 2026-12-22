@@ -121,7 +121,7 @@ export function carrySpeed(size: number, cap: number, wheels: boolean): number {
   const over = size - cap;
   if (over > 1) return 0.8;
   if (over === 1) return wheels ? 3 : 2.3;
-  return [3.8, 4.4, 4.9][Math.min(2, -over)]! + (wheels ? 1.1 : 0);
+  return [4.1, 4.6, 5][Math.min(2, -over)]! + (wheels ? 1.1 : 0);
 }
 
 export const nakedSpeed = (c: Crab): number => (hasMue(c.mues, "sprint") ? 7.4 : 5.6);
@@ -154,7 +154,7 @@ function slideSide(city: City, o: Obstacle, x: number, y: number, along: boolean
   if (o.k === "casino") return 0;
   if (o.k === "boutique") {
     const gate = city.gates[o.y < 50 ? 0 : 1]!.reduce((a, b) => (Math.abs(b - x) < Math.abs(a - x) ? b : a));
-    return Math.abs(gate - x) < 7 ? Math.sign(gate - x) : 0;
+    return Math.sign(gate - x);
   }
   return along ? Math.sign(x - o.x) || 1 : Math.sign(y - o.y) || 1;
 }
@@ -291,7 +291,8 @@ export function stepCrab(c: Crab, input: Input, env: CrabEnv): void {
     const p = env.props[i]!;
     if (i === c.shell || p.st !== PropSt.Rest) continue;
     const size = PROPS[p.k]!.size;
-    if (size < 3 || (def && def.size >= 5)) continue;
+    // Tout petit, on passe sous un parasol ou un chariot ; chargé, on contourne.
+    if (size < (under ? 4 : 3) || (def && def.size >= 5)) continue;
     const dx = c.x - p.x;
     const dy = c.y - p.y;
     const min = PROPS[p.k]!.r * 0.85 + r;

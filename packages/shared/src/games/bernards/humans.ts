@@ -144,6 +144,11 @@ export function perceive(w: World, every: number): void {
       else shown = speed < 0.35 ? 0 : speed < 2.3 ? 0.42 : 1;
       if (def?.trust) shown *= 0.45;
       if (hasMue(c.mues, "velours")) shown *= 0.5;
+      // Une grosse prise se remarque davantage ; un crabe tout juste repêché, moins.
+      if (def && speed >= 0.35) shown *= 0.85 + def.size * 0.08;
+      if (c.mercy > 0) shown *= 0.45;
+      // Première nuit : la ville se réveille doucement.
+      if (w.night === 0) shown *= Math.min(1, 0.5 + (w.tick / (150 * 60)) * 0.5);
       if (shown > 0 && w.crabs.some((o) => o.shell >= 0 && PROPS[w.props[o.shell]!.k]!.shade && Math.hypot(o.x - c.x, o.y - c.y) < 2.4)) shown *= 0.3;
     }
     const tick = Math.max(0, w.tick - 45, Math.min(w.tick, c.view));
@@ -366,7 +371,14 @@ function react(w: World, i: number, slot: number): void {
   h.target = slot;
   h.last = { x: c.x, y: c.y };
   h.lost = 0;
-  if (h.k === Hk.Chic) {
+  if (c.shell < 0 && h.k !== Hk.Vigile && h.k !== Hk.Chic && h.k !== Hk.Fetard && h.k !== Hk.Chien) {
+    // Un crabe tout nu ? Il sursaute, et c'est tout. Seuls les vigiles courent après.
+    setState(h, Hs.Hop, 45);
+    h.target = -1;
+    h.gauge.fill(0);
+    h.bored = 400;
+    w.emit({ e: "startled", h: i, n: slot });
+  } else if (h.k === Hk.Chic) {
     setState(h, Hs.Flee, 260);
     const away = Math.atan2(h.y - c.y, h.x - c.x);
     h.goal = { x: h.x + Math.cos(away) * 14, y: Math.max(10, h.y + Math.sin(away) * 14) };

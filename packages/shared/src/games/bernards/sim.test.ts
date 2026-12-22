@@ -232,6 +232,7 @@ describe("la coquille", () => {
 describe("le regard", () => {
   const watched = (inp: Input, id = "seau", ticks = 90): number => {
     const w = empty();
+    w.night = 1; // la première nuit commence plus doucement
     put(w, id, 0.4, 20);
     settle(w);
     const h = someone(w, Hk.Passant, 0, 24, -Math.PI / 2);
@@ -427,6 +428,44 @@ describe("la partie", () => {
     playInput(w, 1, go(Math.PI / 2), w.tick);
     expect(w.crabs[1]!.away).toBe(false);
     expect(w.results).toHaveLength(1);
+  });
+
+  it("laisse finir une nuit réussie quand tout le monde dort à l'égout, jamais avant", () => {
+    const w = empty(2);
+    w.crabs.forEach((c, i) => Object.assign(c, { x: i, y: 0.5 }));
+    run(w, 200, press(Key.Duck), press(Key.Duck));
+    expect(w.phase).toBe(Phase.Night);
+    w.gained = w.goal;
+    run(w, 200, press(Key.Duck), still);
+    expect(w.phase).toBe(Phase.Night);
+    run(w, 200, press(Key.Duck), press(Key.Duck));
+    expect(w.phase).toBe(Phase.Moult);
+  });
+
+  it("devient plus indulgente après une prise, et ne poursuit pas un crabe tout nu", () => {
+    const gaugeAfter = (mercy: number) => {
+      const w = empty();
+      w.night = 1;
+      w.crabs[0]!.mercy = mercy;
+      put(w, "seau", 0.4, 20);
+      settle(w);
+      const h = someone(w, Hk.Passant, 0, 25, -Math.PI / 2);
+      h.look = -Math.PI / 2;
+      run(w, 24, go(0));
+      return h.gauge[0]!;
+    };
+    expect(gaugeAfter(2000)).toBeLessThan(gaugeAfter(0) * 0.7);
+    const w = empty();
+    w.night = 1;
+    const h = someone(w, Hk.Passant, 0, 23, -Math.PI / 2);
+    h.look = -Math.PI / 2;
+    let chased = false;
+    for (let t = 0; t < 400; t++) {
+      run(w, 1, go(t % 60 < 30 ? 0 : Math.PI));
+      chased ||= h.st === Hs.Chase;
+    }
+    expect(heard(w, "startled")).toBe(true);
+    expect(chased).toBe(false);
   });
 
   it("laisse la recharge à l'objet : en sortir et y rentrer ne la raccourcit pas", () => {

@@ -13,6 +13,7 @@
 .bern-alarm.hot { box-shadow: inset 0 0 120px 18px #ff2f3f; }
 
 .bern-score { position: absolute; left: var(--s5); top: var(--s4); width: 300px; pointer-events: none; }
+.bern-score .now { display: flex; align-items: baseline; gap: var(--s2); font-family: var(--font-display); font-weight: 700; font-size: var(--t-m); white-space: nowrap; }
 .bern-score strong { display: block; font-family: var(--font-display); font-weight: 800; font-size: var(--t-xxl); line-height: 0.95; font-variant-numeric: tabular-nums; transition: transform 0.35s var(--ease); transform-origin: left center; }
 .bern-score strong.bump { transform: scale(1.22); color: #ffd23e; }
 .bern-score p { font-size: var(--t-s); }
