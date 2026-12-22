@@ -628,6 +628,8 @@ export function mapDef(id: MapId, small = false): MapDef {
   const l = plan.target;
   const along = Math.abs(Math.cos(l.dir)) > 0.5;
   b.solids.push({ x: l.x, y: l.y, hw: along ? 0.3 : 0.6, hd: along ? 0.6 : 0.3, z0: l.z, z1: l.z + 1.1, look: "vitrine" });
+  // À deux faces, un panneau la surmonte : d'un côté, on ne voit pas les mains qui se servent de l'autre.
+  if (l.two) b.solids.push({ x: l.x, y: l.y, hw: along ? 0.08 : 0.66, hd: along ? 0.66 : 0.08, z0: l.z + 1.12, z1: l.z + 2.1, look: id === "metro" ? "panneau" : "paravent" });
   const zones = ZONES[id];
   const switches = zones.flatMap((q, zone) => (q.switches ?? []).map(([x, y, dir, floor]) => ({ x, y, z: floor ?? (id === "metro" ? PLATFORM : 0), dir, zone })));
   return { ...base, ...plan, breaker: PLANS[id].breaker, zones, switches, small };

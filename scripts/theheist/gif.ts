@@ -32,7 +32,10 @@ const TOOLS = `({
     const b = a.body; const nav = w.nav;
     if (Math.hypot(to.x - b.x, to.y - b.y) < 0.35) return null;
     const p = nav.path(nav.at(b.x, b.y, b.z), nav.at(to.x, to.y, to.z ?? b.z)) ?? [];
-    let n = p.map((i) => nav.nodes[i]).find((q) => Math.hypot(q.x - b.x, q.y - b.y) > 0.45) ?? to;
+    const l = p.map((i) => nav.nodes[i]);
+    const far = (q) => Math.hypot(q.x - b.x, q.y - b.y);
+    const k = l.reduce((m, q, i) => (far(q) < far(l[m]) ? i : m), 0);
+    const n = l.slice(k).find((q) => far(q) > 0.4) ?? to;
     const here = nav.nodes[nav.at(b.x, b.y, b.z)];
     return this.act(B.Key.Move | keys | (n.low || here?.low ? B.Key.Duck : 0), Math.atan2(n.y - b.y, n.x - b.x));
   },
@@ -80,7 +83,8 @@ const FILMS: Record<string, Film> = {
           return i ?? T.act(0, b.face);
         }
         if (leg < way.length) {
-          const i = T.go(me, way[leg]);
+          // Accroupi avant la scène : en courant, on monterait dessus.
+          const i = T.go(me, way[leg], leg === 3 ? K.Duck : 0);
           if (!i) leg++;
           else return look(b.face, 0.05), i;
         }
