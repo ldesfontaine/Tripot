@@ -1,7 +1,7 @@
 import { loadMap } from "./maps.js";
 import type { Space } from "./space.js";
 import { LagQueue } from "../../lag.js";
-import { Key, St, Team, toTurn, type Input } from "./body.js";
+import { Key, St, Team, heightOf, toTurn, type Body, type Input } from "./body.js";
 import { Cls } from "./classes.js";
 import { HeistClient, HeistHost, TICK_MS, type Scene } from "./net.js";
 import { Rng } from "./rng.js";
@@ -54,11 +54,46 @@ export type Player = (s: Scene, net: HeistClient, t: number) => Input;
 const norm = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
 
 /** Une partie de mon corps dépasse-t-elle : la tête derrière un muret, une épaule entre deux piliers ? */
-function exposed(space: Space, a: { x: number; y: number; z: number }, me: { x: number; y: number; z: number }): boolean {
+function exposed(space: Space, a: { x: number; y: number; z: number }, me: Body): boolean {
   const d = Math.hypot(me.x - a.x, me.y - a.y) || 1;
   const [ox, oy] = [(-(me.y - a.y) / d) * 0.3, ((me.x - a.x) / d) * 0.3];
-  return [-1, 0, 1].some((k) => [1, 1.5].some((z) => space.sees(a.x, a.y, a.z + 1.5, me.x + ox * k, me.y + oy * k, me.z + z)));
+  return [-1, 0, 1].some((k) => [0.57, 0.86].some((z) => space.sees(a.x, a.y, a.z + 1.5, me.x + ox * k, me.y + oy * k, me.z + heightOf(me) * z)));
 }
+
+/** De quoi se cacher au dernier moment, posé dans la grande rue : un muret où l'on s'accroupit, un pilier dont on sort. */
+export type Cover = "muret" | "pilier";
+const SPOT = { x: 22, y: 11.5 } as const;
+/** Joue `run` avec ce couvert en place, puis le retire : les lieux sont partagés par tout le processus. */
+export function behind<T>(cover: Cover, run: () => T): T {
+  const { def } = loadMap("rue", true);
+  const was = def.solids;
+  def.solids = [...was, cover === "muret" ? { ...SPOT, hw: 0.15, hd: 0.9, z0: 0, z1: 1, look: "bac" } : { ...SPOT, hw: 0.35, hd: 0.35, z0: 0, z1: 3.3, look: "pilier" }];
+  try {
+    return run();
+  } finally {
+    def.solids = was;
+  }
+}
+/** Trajet écrit d'avance : caché une seconde et demie, à découvert une demi-seconde, et de nouveau à couvert. */
+export function peeker(cover: Cover): Player {
+  return (_s, net, t) => {
+    const b = net.local!;
+    const out = t % 120 >= 90;
+    const to = { x: SPOT.x + 0.85, y: SPOT.y - (cover === "pilier" && out ? 1.5 : 0) };
+    const d = Math.hypot(to.x - b.x, to.y - b.y);
+    return { b: (d > 0.1 ? Key.Move : 0) | (cover === "muret" && !out ? Key.Duck : 0), dir: Math.round((Math.atan2(to.y - b.y, to.x - b.x) / (2 * Math.PI)) * 256) & 255, yaw: toTurn(Math.PI), pitch: 0 };
+  };
+}
+/** Un vigile posté qui guette ce couvert, et tire dès qu'il voit quelqu'un. */
+export function sniper(): Player {
+  return (s, net) => {
+    const b = net.local!;
+    const o = s.actors.find((a) => a.team === Team.Thief && a.vis > 0.6 && a.st !== St.Down);
+    const [x, y, z] = o ? [o.x, o.y, o.z + (o.duck ? 0.6 : 1.15)] : [SPOT.x + 0.85, SPOT.y, 1.1];
+    return { b: o ? Key.Main : 0, dir: 0, yaw: toTurn(Math.atan2(y - b.y, x - b.x)), pitch: toTurn(Math.atan2(z - b.z - 1.55, Math.hypot(x - b.x, y - b.y))) };
+  };
+}
+export const postedAt = { guard: { x: 14, y: SPOT.y }, thief: { x: SPOT.x + 0.85, y: SPOT.y } } as const;
 
 /** Un vigile qui suit et tire sur ce qu'il voit. */
 export function chaser(): Player {
@@ -123,6 +158,8 @@ export function runBench(links: Link[], o: { seconds: number; seed?: number; set
       const me = p.net.local;
       let input: Input = { b: 0, dir: 0, yaw: 0, pitch: 0 };
       if (s && me) {
+        // Avant ma première image, rien ne peut me paraître juste ou injuste.
+        if (p.open < 0) p.open = now;
         input = p.play(s, p.net, t);
         if (p.pressed < 0 && input.b & Key.Move && me.st === St.Free) (p.pressed = t), (p.x = me.x), (p.y = me.y);
         const space = p.net.space!;

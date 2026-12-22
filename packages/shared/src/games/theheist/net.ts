@@ -770,7 +770,9 @@ export class HeistClient {
     this.clock(s.tick, now);
     for (const ev of s.events) {
       if (ev.h === this.slot && MINE.has(ev.e)) continue;
-      this.queue.push({ at: NOW.has(ev.e) ? 0 : s.tick, ev });
+      // Le coup que je reçois se montre tout de suite : attendre l'heure du décor ferait croire qu'on tombe une fois caché.
+      const mine = ev.h === this.slot && (ev.e === "hit" || ev.e === "down");
+      this.queue.push({ at: NOW.has(ev.e) || mine ? 0 : s.tick, ev });
     }
     if (this.queue.length > 80) this.queue.splice(0, this.queue.length - 80);
     this.reconcile(s);
