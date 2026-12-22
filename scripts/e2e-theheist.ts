@@ -375,9 +375,9 @@ async function quality(): Promise<number> {
       return seen.at(-1)!;
     };
     const pixels = () => p.evaluate(() => { const c = document.querySelector<HTMLCanvasElement>(".heist-stage canvas")!; return c.width * c.height; });
-    log(`densité ${await p.evaluate(() => `${devicePixelRatio}, fenêtre ${innerWidth} × ${innerHeight}, toiles ${[...document.querySelectorAll("canvas")].map((c) => `${c.className} ${c.width}×${c.height} pour ${c.clientWidth}`).join(" ; ")}`)}`);
-    const full = await settled();
+    // Tout de suite : sans carte graphique, la qualité peut descendre pendant qu'on attend les modèles.
     const big = await pixels();
+    const full = await settled();
     await p.evaluate(() => ((window as unknown as { __slow: number }).__slow = 60));
     await level("moyenne");
     await level("basse");
