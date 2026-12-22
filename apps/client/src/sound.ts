@@ -128,6 +128,12 @@ export const sfx = {
   },
   /** Un objet empoigné. */
   pick: () => (tone(310, 0.06, { type: "triangle", gain: 0.12, slide: 1.6, attack: 0.002 }), noise(0.03, 0.09, 0, 2100)),
+  /** Une dalle qui cède. */
+  shatter: () => {
+    noise(0.12, 0.3, 0, 3400);
+    noise(0.35, 0.16, 0.03, 1300);
+    [2100, 2700, 1700].forEach((f, k) => tone(f, 0.09, { type: "triangle", gain: 0.05, delay: 0.02 + k * 0.03 }));
+  },
   throw: () => noise(0.12, 0.09, 0, 1100),
   /** Un bras qui fend l'air ; plus l'arme est lourde, plus c'est grave. */
   swing: (heavy: boolean) => noise(heavy ? 0.13 : 0.07, heavy ? 0.05 : 0.03, 0, heavy ? 700 : 1500),

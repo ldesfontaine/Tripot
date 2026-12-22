@@ -14,10 +14,9 @@ import type { Brush } from "./brush.js";
 import { BrushMesh } from "./brush-mesh.js";
 import { Controls } from "./controls.js";
 import { bright, drawStickman, drawTrails, marker } from "./figures.js";
-import { TONES, backdrop, stage } from "./flat.js";
+import { backdrop, darkness, omens, stage, toneOf } from "./flat.js";
 import { Effects, Shake } from "./fx.js";
 import { Guide } from "./guide.js";
-import { darkness, drawHazard, drawHazardFront } from "./hazard-art.js";
 import { drawLoose } from "./things.js";
 
 /*
@@ -48,6 +47,8 @@ const LEVELS = [
   { name: "basse", ratio: 1, pixels: 1_300_000, density: 0.5 },
 ] as const;
 const LOWEST = LEVELS.length - 1;
+/** Couleur d'une silhouette, pendant une panne de lumière. */
+const SHADE = 0x050609;
 /** Cran trouvé en automatique pour ce jeu, gardé d'une partie à l'autre. */
 const AUTO_KEY = "tripot.2d.cran";
 /** Laisse voir la danse du vainqueur avant le classement (ms). */
@@ -177,6 +178,7 @@ export class TheStickScreen implements GameScreen {
       this.flown = this.lain = 0;
       this.began = performance.now();
       this.word.hidden = true;
+      this.whole.clear();
       Object.assign(this.moment, { length: 0, gone: true });
     }
     this.renderScore(v);
@@ -346,13 +348,15 @@ export class TheStickScreen implements GameScreen {
     const arena = ARENAS[this.view!.arena] ?? ARENAS.toits!;
 
     const b = paint.begin();
+    const dark = darkness(rs.hazard, tick);
     backdrop(b, arena, this.cam, tick);
-    stage(b, arena, env, tick);
-    drawHazard(b, arena.id, rs.hazard, tick, env);
+    // Plus de lumière : une lueur au fond, et tout ce qui est devant n'est qu'une ombre.
+    if (dark) b.home().rect(-900, -900, ARENA_W + 1800, ARENA_H + 1800, 0x07090d, dark * 0.9);
+    if (dark === 1) b.halo(ARENA_W / 2, 470, 860, 0x8d8a92, 0.62);
+    stage(b, arena, env, tick, rs.hazard, this.net!.cracks);
+    this.shatter(env, arena.fragile);
     this.landings(rs);
     this.drawMoment(b, dt);
-    const dark = darkness(rs.hazard, tick);
-    if (dark) b.home().rect(-900, -900, ARENA_W + 1800, ARENA_H + 1800, 0x05080c, dark * 0.86);
     for (const f of rs.fighters) this.pose(f, env, dt);
     for (const it of rs.items) this.object(b, it, now);
     this.lain = 0;
@@ -371,11 +375,13 @@ export class TheStickScreen implements GameScreen {
       if (!f || (f.local && k < rs.fighters.length) || !this.seen(f)) continue;
       const fig = this.figs.get(f.slot)!;
       // Protégé après son apparition : il clignote.
-      if (f.inv <= RISING || this.calm || Math.floor(now / 70) % 3) drawStickman(b, f, fig.body, fig.color, now);
-      const fresh = 1 - (now - this.began - 1500) / 600;
+      if (f.inv <= RISING || this.calm || Math.floor(now / 70) % 3) drawStickman(b, f, fig.body, dark === 1 ? SHADE : fig.color, now);
+      // Dans le noir, seule cette flèche dit encore qui l'on est.
+      const fresh = dark === 1 ? 0.8 : 1 - (now - this.began - 1500) / 600;
       if (f.local && fresh > 0) marker(b, f.x, f.y - 104 + (this.calm ? 0 : Math.sin(now / 160) * 3), fig.color, Math.min(1, fresh));
     }
-    drawHazardFront(b, arena.id, rs.hazard, tick);
+    omens(b, arena, rs.hazard, tick);
+    if (rs.hazard && env.pace < 1) this.linger(b, rs, dt);
     this.fx.draw(b, this.moment.gone ? dt : dt * 0.3);
     paint.end();
     const me = rs.fighters[this.meSlot];
@@ -402,6 +408,10 @@ export class TheStickScreen implements GameScreen {
       x += (p.x(Pt.HandA) - x) * k;
       y += (p.y(Pt.HandA) - y) * k;
     }
+    if (it.kind === 100 + Proj.Grappin) {
+      const hand = this.figs.get(it.by - 1)?.body;
+      if (hand) b.home().move(hand.x(Pt.HandA), hand.y(Pt.HandA)).line(x, y).stroke(2.4, 0x0c1119);
+    }
     drawLoose(b, it, x, y, now);
   }
 
@@ -420,7 +430,12 @@ export class TheStickScreen implements GameScreen {
         this.fx.dust(x, y, 0, 12, dust, 17);
         this.shaker.add(0.55, 0, 1);
         sfx.thud(1);
-      } else if (kind === 100 + Proj.Fleche || kind === 100 + Proj.Ventouse) this.fx.dust(x, y, 0, 3, dust, 7);
+      } else if (kind === 100 + Proj.Fleche || kind === 100 + Proj.Grappin) this.fx.dust(x, y, 0, 3, 0xe8edf2, 4);
+      else if (kind === 100 + Proj.Boulet) {
+        this.fx.chips(x, y, 0, 12, dust);
+        this.shaker.add(0.5, 0, 1);
+        sfx.thud(1);
+      }
     }
     this.flown = 0;
     for (const it of rs.items) {
@@ -449,8 +464,36 @@ export class TheStickScreen implements GameScreen {
     }
   }
 
+  /** Dalles fragiles debout à l'image d'avant : celle qui vient de céder vole en éclats. */
+  private readonly whole = new Map<number, { x: number; y: number; w: number }>();
+  private shatter(env: Env, fragile: readonly number[] | undefined): void {
+    for (const i of fragile ?? []) {
+      const s = env.solids[i];
+      const was = this.whole.get(i);
+      if (s && s.y < 3000) {
+        this.whole.set(i, { x: s.x, y: s.y, w: s.w });
+        continue;
+      }
+      if (!was) continue;
+      this.whole.delete(i);
+      for (let k = 0; k < was.w / 60; k++) this.fx.chips(was.x + 30 + k * 60, was.y + 6, 0, 4, k % 2 ? this.dust : 0xffffff);
+      sfx.shatter();
+    }
+  }
+
+  /** Au ralenti, chaque corps laisse des images de lui derrière. */
+  private linger(b: Brush, rs: RenderState, dt: number): void {
+    this.ghost += dt;
+    if (this.ghost > 90) {
+      this.ghost = 0;
+      for (const f of rs.fighters) if (this.seen(f)) this.fx.dust(f.x, f.y - 40, 0, 1, this.figs.get(f.slot)!.color, 5);
+    }
+    void b;
+  }
+  private ghost = 0;
+
   private get dust(): number {
-    return TONES[this.view!.arena]?.edge ?? 0xcfd6dd;
+    return toneOf(this.view!.arena).edge;
   }
 
   /** Met à jour un corps et ce qu'il soulève : poussière, bruits. */
@@ -610,9 +653,18 @@ export class TheStickScreen implements GameScreen {
         if (f) sfx.pick();
         break;
       }
-      case "fire":
-        sfx.bow(e.power);
+      case "fire": {
+        if (e.power <= 100) {
+          sfx.bow(e.power);
+          break;
+        }
+        // Coup de canon : une gerbe à la gueule, et la secousse du recul.
+        const f = who(e.p);
+        if (f) this.fx.hit(f.x + (f.actDir ? 0 : f.face * 40), f.y - (f.actDir === 1 ? 92 : f.actDir === 2 ? 0 : 46), f.actDir ? 0 : f.face, f.actDir === 1 ? -1 : f.actDir === 2 ? 1 : 0, 1, 0xffb84a);
+        this.shaker.add(f?.local ? 0.6 : 0.3, f ? -f.face : 0, 0);
+        sfx.boom();
         break;
+      }
       case "boom":
         this.fx.burst(e.x, e.y, 30, 900, 0xffb040, 120);
         this.shaker.add(0.85);

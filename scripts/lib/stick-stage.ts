@@ -107,7 +107,7 @@ export async function stickStage(browser: Browser, arena: string, names: string[
   const events: BrEvent[] = [];
   let turned = false;
   const tick = (): Uint8Array | null => {
-    const view: RobotView = { arena: world.arena, tick: world.tick, solids: envAt(ARENAS[world.arena]!, world.hazard, world.tick, world.wheel).solids, hazard: world.hazard, fighters: world.fighters.map((f) => ({ ...f })), items: world.items.map((i) => ({ ...i })), friends: () => false };
+    const view: RobotView = { arena: world.arena, tick: world.tick, solids: envAt(ARENAS[world.arena]!, world.hazard, world.tick, world.wheel, world.cracks).solids, cracks: [...world.cracks], hazard: world.hazard, fighters: world.fighters.map((f) => ({ ...f })), items: world.items.map((i) => ({ ...i })), friends: () => false };
     past.push(view);
     if (past.length > 12) past.shift();
     seq++;

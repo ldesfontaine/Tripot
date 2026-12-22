@@ -133,7 +133,7 @@ export class Guide {
     if (f.item && this.needs("toss") && now - this.itemSince < 4200) {
       if (THROWN[f.item]) return "*hit| lance";
       if (f.item === Item.Arc) return "*hit| tiens, puis lâche";
-      if (f.item === Item.Extincteur) return "*hit| tiens";
+      if (f.item === Item.Canon) return "*hit| tire";
       return "*hit| frappe  |*use| lance";
     }
     for (const o of rs.fighters) {

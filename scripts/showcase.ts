@@ -4,12 +4,12 @@
  * filmés à horloge virtuelle : la cadence du film est celle du jeu, même si le rendu logiciel de
  * cette machine est lent. Usage : pnpm build && pnpm showcase [lobby|monoflop|planches|jour-de-paie|thestick]
  */
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { createRequire } from "node:module";
+import { mkdirSync, writeFileSync } from "node:fs";
 import type { Browser, Page } from "playwright-core";
 import { Act, Hz, ITEMS, Item, TILES, type JourDePaie, type MonoFlop } from "../packages/shared/src/index.ts";
 import { COASTS, REEFS } from "../apps/client/src/games/monoflop/scene/caledonie-data.ts";
 import { BotClient } from "./lib/bot-client.ts";
+import { gif } from "./lib/gif.ts";
 import { click, createRoom, launchBrowser, ready, start, withTripot } from "./lib/harness.mjs";
 import { jourDePaieStep, monoflopStep } from "./lib/robots.ts";
 import { stickStage } from "./lib/stick-stage.ts";
@@ -20,43 +20,6 @@ const OUT = "docs/showcase";
 mkdirSync(OUT, { recursive: true });
 const VIEW = { width: 1440, height: 900 };
 const NAMES = ["Ana", "Bob", "Cleo", "Dan"];
-
-const GIF_MAX = 5_000_000;
-
-/** Convertit des images JPEG en GIF, dans une page ; trop lourd, il est refait plus petit. */
-async function gif(browser: Browser, frames: Buffer[], file: string, width: number, fps: number): Promise<void> {
-  const page = await browser.newPage();
-  const lib = readFileSync(createRequire(import.meta.url).resolve("gifenc").replace(/gifenc\.js$/, "gifenc.esm.js"), "utf8");
-  await page.evaluate(async (src) => void Object.assign(window, { G: await import(`data:text/javascript;base64,${src}`) }), Buffer.from(lib).toString("base64"));
-  let out: Buffer;
-  do {
-    await page.evaluate(() => void Object.assign(window, { enc: (window as unknown as { G: any }).G.GIFEncoder() }));
-    for (const f of frames)
-      await page.evaluate(async ([b64, w, delay]) => {
-        const { G, enc } = window as unknown as { G: any; enc: any };
-        const bmp = await createImageBitmap(await (await fetch(`data:image/jpeg;base64,${b64}`)).blob());
-        const h = Math.round((bmp.height / bmp.width) * (w as number));
-        const g = new OffscreenCanvas(w as number, h).getContext("2d")!;
-        g.imageSmoothingQuality = "high";
-        g.drawImage(bmp, 0, 0, w as number, h);
-        const { data } = g.getImageData(0, 0, w as number, h);
-        const palette = G.quantize(data, 128, { format: "rgb565" });
-        enc.writeFrame(G.applyPalette(data, palette, "rgb565"), w, h, { palette, delay });
-      }, [f.toString("base64"), width, 1000 / fps] as const);
-    const b64 = await page.evaluate(() => {
-      const { enc } = window as unknown as { enc: any };
-      enc.finish();
-      const b: Uint8Array = enc.bytes();
-      let s = "";
-      for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192));
-      return btoa(s);
-    });
-    out = Buffer.from(b64, "base64");
-    width = Math.round((width * 0.92) / 2) * 2;
-  } while (out.length > GIF_MAX);
-  writeFileSync(file, out);
-  await page.close();
-}
 
 /** Ouvre une partie mise en scène, dans la peau d'Ana, et fige l'horloge. */
 async function openScene(browser: Browser, base: string, viewport = VIEW, speed = "normale"): Promise<Page> {
@@ -316,7 +279,7 @@ const PARTS: Record<string, () => Promise<void>> = {
     const scenes = chosen.length ? all.filter((x) => chosen.includes(x.name)) : all;
     const browser = await launchBrowser();
     const shoot = async (sc: (typeof scenes)[number]) => {
-      const s = await stickStage(browser, sc.arena, NAMES, { width: 1120, height: 700, settings: { events: false, items: !sc.items } });
+      const s = await stickStage(browser, sc.arena, NAMES, { width: 1120, height: 700, settings: { events: "aucun", items: !sc.items } });
       s.page.setDefaultTimeout(120_000);
       await s.page.evaluate(() => document.querySelectorAll<HTMLElement>(".stick-keys, .stick-hint").forEach((e) => (e.style.display = "none")));
       await s.play(sc.close ? 60 : 100);

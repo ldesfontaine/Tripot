@@ -1,7 +1,7 @@
 import { Btn } from "../../binary.js";
 import { ARENA_H, ARENA_W, BLAST, arenaOf, clocked, type ArenaDef, type Rect, type Solid } from "./arenas.js";
-import { Hz, WARN, dangersAt, envAt, hazardPhase, hazardsOf, wheelAt, wheelRate, type Env, type Hazard } from "./hazards.js";
-import { ITEMS, ITEM_KINDS, Item, PUNCH, PUNCH_UP, Proj, SHAPES, THROWN, WEAPONS, type AttackDef } from "./items.js";
+import { CRACK, GONE, HAZARD_KINDS, Hz, WARN, dangersAt, envAt, hazardPhase, wheelAt, wheelRate, type Env, type Hazard } from "./hazards.js";
+import { HEAVY, ITEMS, ITEM_KINDS, Item, PUNCH, PUNCH_UP, Proj, SHAPES, THROWN, WEAPONS, type AttackDef } from "./items.js";
 
 /*
  * Simulation de TheStick : brawler 2D de profil, uniquement des bonshommes bâtons.
@@ -12,6 +12,8 @@ import { ITEMS, ITEM_KINDS, Item, PUNCH, PUNCH_UP, Proj, SHAPES, THROWN, WEAPONS
 
 export const TICK_RATE = 60;
 export const DT = 1 / TICK_RATE;
+/** Durée du pas en cours : plus courte quand tout va au ralenti. Posée à l'entrée de chaque calcul de mouvement. */
+let dt = DT;
 
 export const BODY_W = 34;
 export const BODY_H = 78;
@@ -50,9 +52,9 @@ const RESPAWN_INV = 100;
 /** Objets au sol en même temps, au plus. */
 const MAX_ITEMS = 3;
 const ITEM_LIFE = 14 * TICK_RATE;
-/** Mèche du pétard, et portée de la ventouse (ticks). */
-export const FUSE = 80;
-export const PLUNGE = 24;
+/** Mèche de la bombe une fois collée, et portée du grappin (ticks). */
+export const FUSE = 66;
+export const PLUNGE = 22;
 /** Arc : charge maximale (1,5 s). */
 export const BOW_MAX = 90;
 /**
@@ -62,7 +64,7 @@ export const BOW_MAX = 90;
 export const MAX_REWIND_TICKS = 24;
 const HISTORY = 36;
 
-export const Act = { Free: 0, Attack: 1, Charge: 2, Stun: 3, Dead: 4, Spray: 5, Hang: 6 } as const;
+export const Act = { Free: 0, Attack: 1, Charge: 2, Stun: 3, Dead: 4, Hang: 6 } as const;
 export type ActKind = (typeof Act)[keyof typeof Act];
 
 /** Origine d'un coup ou d'un KO : 0 poing, 1 à 99 objet, 100 et plus événement (100 + son numéro). */
@@ -159,8 +161,12 @@ export interface Projectile {
   vx: number;
   vy: number;
   life: number;
-  /** Puissance (charge de l'arc normalisée 0..1). */
+  /** Puissance (charge de l'arc normalisée 0..1) ; boomerang : 1 s'il est parti vers la droite. */
   power: number;
+  /** Déjà touchés dans ce sens (un bit par joueur). */
+  hits: number;
+  /** Bombe collée : à qui ; -1 au décor. */
+  on: number;
 }
 
 export type BrEvent =
@@ -190,8 +196,10 @@ export interface BrSettings {
   lives: number;
   roundSec: number;
   items: boolean;
-  /** Événements de l'arène. */
-  events?: boolean;
+  /** Événements : aucun, quelques-uns, beaucoup. */
+  events?: "aucun" | "normal" | "beaucoup";
+  /** Dernier événement de la manche précédente, pour ne pas le revoir tout de suite. */
+  lastHazard?: number;
   arena: string;
   /** Manches à gagner pour remporter le match (1 par défaut : une seule manche). */
   rounds?: number;
@@ -210,10 +218,13 @@ export interface World {
   nextItemTick: number;
   hazard: Hazard | null;
   nextHazardTick: number;
+  lastHazard: number;
   /** Joueurs déjà touchés par chaque danger de l'événement en cours. */
   hazardHits: number[];
   /** Compteur de la grande roue. */
   wheel: number;
+  /** Dalles fragiles : tick où chacune s'est fissurée (0 : entière). */
+  cracks: number[];
   rng: number;
   /** Positions passées (rewind des boîtes de coups). */
   history: { tick: number; pos: { x: number; y: number; alive: boolean }[] }[];
@@ -277,14 +288,16 @@ export function createWorld(players: { id: string; name: string; color: number }
         kos: 0,
       };
     }),
-    items: [],
+    items: (arena.loose ?? []).map((o, k) => loosen(o.kind, o.x, o.y, { id: k + 1, life: 1e9 })),
     projectiles: [],
-    nextId: 1,
+    nextId: 1 + (arena.loose?.length ?? 0),
     nextItemTick: 5 * TICK_RATE,
     hazard: null,
-    nextHazardTick: 9 * TICK_RATE,
+    nextHazardTick: (settings.events === "beaucoup" ? 2 : 6) * TICK_RATE,
+    lastHazard: settings.lastHazard ?? 0,
     hazardHits: [],
     wheel: 0,
+    cracks: (arena.fragile ?? []).map(() => 0),
     rng: seed >>> 0,
     history: [],
     ended: null,
@@ -339,6 +352,8 @@ export interface StepOut {
   fired: number;
   /** Bouton « Utiliser » pressé (ramasser / lancer). */
   used: boolean;
+  /** Coup de canon. */
+  shot: boolean;
   bounced: boolean;
 }
 
@@ -350,30 +365,33 @@ const heavy = (f: Pick<Fighter, "item">): boolean => f.item === Item.Enclume;
  * du client : ne dépend que du bonhomme, de son input et du décor à ce tick.
  */
 export function stepFighter(f: Fighter, buttons: number, env: Env): StepOut {
-  const out: StepOut = { jumped: false, fired: -1, used: false, bounced: false };
+  const out: StepOut = { jumped: false, fired: -1, used: false, shot: false, bounced: false };
   const pressed = buttons & ~f.prevButtons;
-  f.prevButtons = buttons;
+  dt = DT * env.pace;
+  // Au ralenti, ramasser et lancer attendent le prochain temps fort : l'appui n'est pas perdu.
+  f.prevButtons = env.beat ? buttons : buttons & ~(pressed & Btn.Use);
   // Une touche pressée trop tôt n'est jamais perdue : elle attend quelques ticks son moment.
-  f.jumpBuf = pressed & Btn.Jump ? BUFFER : Math.max(0, f.jumpBuf - 1);
-  f.hitBuf = pressed & Btn.Attack ? BUFFER : Math.max(0, f.hitBuf - 1);
+  const tick = env.beat ? 1 : 0;
+  f.jumpBuf = pressed & Btn.Jump ? BUFFER : Math.max(0, f.jumpBuf - tick);
+  f.hitBuf = pressed & Btn.Attack ? BUFFER : Math.max(0, f.hitBuf - tick);
   if (f.act === Act.Dead) return out;
   if (f.stop > 0) {
-    f.stop--;
+    f.stop -= tick;
     if (f.ground) carry(f, BODY_W / 2, env);
     return out;
   }
-  if (f.inv > 0) f.inv--;
-  if (f.cd > 0) f.cd--;
-  if (f.drop > 0) f.drop--;
-  f.coyote = f.ground ? COYOTE : Math.max(0, f.coyote - 1);
+  if (f.inv > 0) f.inv -= tick;
+  if (f.cd > 0) f.cd -= tick;
+  if (f.drop > 0) f.drop -= tick;
+  f.coyote = f.ground ? COYOTE : Math.max(0, f.coyote - tick);
 
   const dir = (buttons & Btn.Right ? 1 : 0) - (buttons & Btn.Left ? 1 : 0);
   if (f.act === Act.Hang && hang(f, buttons, dir, env, out)) return out;
-  act(f, buttons, pressed, dir, out);
+  if (env.beat) act(f, buttons, pressed, dir, out);
   if (f.act === Act.Stun) {
-    f.vx *= f.ground ? 0.94 : 0.985;
+    f.vx *= f.ground ? 0.94 ** env.pace : 0.985 ** env.pace;
     // Projeté, on n'est pas tout à fait passager : pousser vers l'arène raccourcit le vol.
-    if (!f.ground && dir && Math.sign(f.vx) !== dir) f.vx += dir * DRIFT * DT;
+    if (!f.ground && dir && Math.sign(f.vx) !== dir) f.vx += dir * DRIFT * dt;
   }
   else {
     run(f, dir, env);
@@ -387,9 +405,9 @@ export function stepFighter(f: Fighter, buttons: number, env: Env): StepOut {
   const glide = f.item === Item.Parapluie && free && !!(buttons & Btn.Jump) && f.vy > 0;
   const pull = GRAVITY * env.gravity * (heavy(f) ? 1.5 : fast ? 1.6 : 1);
   const limit = glide ? 170 : heavy(f) ? 1750 : fast ? FAST_FALL : env.gravity < 1 ? MAX_FALL * 0.5 : MAX_FALL;
-  f.vy = Math.min(limit, f.vy + pull * DT);
+  f.vy = Math.min(limit, f.vy + pull * dt);
   // Le vent porte surtout ceux qui sont en l'air, et un parapluie deux fois plus.
-  if (env.wind) f.vx += env.wind * (f.ground ? 0.25 : heavy(f) ? 0.2 : f.item === Item.Parapluie ? 2 : 1) * DT;
+  if (env.wind) f.vx += env.wind * (f.ground ? 0.25 : heavy(f) ? 0.2 : f.item === Item.Parapluie ? 2 : 1) * dt;
   moveAndCollide(f, env, buttons, down, out);
   if (f.act === Act.Free && !f.ground && f.cd === 0 && !heavy(f)) grip(f, buttons, dir, env);
   return out;
@@ -406,7 +424,7 @@ function grip(f: Fighter, buttons: number, dir: number, env: Env): void {
   if (f.vy > -80)
     for (let k = 0; k < env.solids.length; k++) {
       const s = env.solids[k]!;
-      if (s.drag || s.bounce || hands < s.y - 12 || hands > s.y + 10 + f.vy * DT) continue;
+      if (s.drag || s.bounce || hands < s.y - 12 || hands > s.y + 10 + f.vy * dt) continue;
       const edge = want > 0 ? s.x - BODY_W / 2 : s.x + s.w + BODY_W / 2;
       if (Math.abs(f.x - edge) > 15) continue;
       return hold(f, 0, k, want as 1 | -1);
@@ -435,14 +453,14 @@ function hang(f: Fighter, buttons: number, dir: number, env: Env, out: StepOut):
     if (!s) return drop(f, 0);
     x = f.face > 0 ? s.x - BODY_W / 2 : s.x + s.w + BODY_W / 2;
     y = s.y;
-    vx = (s.dx ?? 0) / DT;
+    vx = (s.dx ?? 0) / dt;
   } else {
     const r = env.ropes?.[Math.floor(f.charge / 1000)];
     if (!r) return drop(f, 0);
     const q = (f.charge % 1000) / 900;
     x = r.x0 + (r.x1 - r.x0) * q;
     y = r.y0 + (r.y1 - r.y0) * q;
-    vx = (r.dx / DT) * q;
+    vx = (r.dx / dt) * q;
     if (dir) f.face = dir as 1 | -1;
   }
   // La plateforme a filé, ou n'est plus là où il la tenait.
@@ -491,19 +509,10 @@ function act(f: Fighter, buttons: number, pressed: number, dir: number, out: Ste
       f.charge = 0;
       f.cd = 12;
     }
-  } else if (f.act === Act.Spray) {
-    // Extincteur : la poussée va dans les deux sens.
-    if (f.actDir === 0 && f.vx * f.face > -330) f.vx -= f.face * (f.ground ? 7600 : 1900) * DT;
-    if (f.actDir === 1) f.vy += 900 * DT;
-    spend(f);
-    if (!held || f.item === Item.None) {
-      f.act = Act.Free;
-      f.cd = 6;
-    }
   }
   if (f.act !== Act.Free || f.cd > 0) return;
-  // L'arc et l'extincteur se tiennent : un appui bref gardé en mémoire ne les déclenche pas.
-  const holds = f.item === Item.Arc || f.item === Item.Extincteur;
+  // L'arc se tient : un appui bref gardé en mémoire ne le bande pas.
+  const holds = f.item === Item.Arc;
   if (f.hitBuf > 0 && (!holds || held)) {
     f.hitBuf = 0;
     if (THROWN[f.item]) {
@@ -513,7 +522,17 @@ function act(f: Fighter, buttons: number, pressed: number, dir: number, out: Ste
     }
     // On frappe du côté où l'on pousse, même en se retournant au même instant.
     if (dir) f.face = dir as 1 | -1;
-    f.act = f.item === Item.Arc ? Act.Charge : f.item === Item.Extincteur ? Act.Spray : Act.Attack;
+    if (f.item === Item.Canon) {
+      // Le recul est la moitié de l'arme : vers le bas, le boulet sert de saut.
+      f.actDir = buttons & Btn.Up ? 1 : buttons & Btn.Down && !f.ground ? 2 : 0;
+      out.shot = true;
+      if (f.actDir === 0) (f.vx = -f.face * 820), (f.vy = Math.min(f.vy, -210));
+      else f.vy = f.actDir === 1 ? Math.max(f.vy, 520) : -1120;
+      f.ground = f.rising = false;
+      f.cd = 34;
+      return;
+    }
+    f.act = f.item === Item.Arc ? Act.Charge : Act.Attack;
     f.actT = 0;
     f.charge = 0;
     f.hitMask = 0;
@@ -538,19 +557,18 @@ function spend(f: Fighter): void {
 function run(f: Fighter, dir: number, env: Env): void {
   const busy = f.act !== Act.Free;
   const grip = !f.ground || !env.ice ? 1 : env.ice === "partout" ? GLAZE : standingOn(f, env)?.ice ? ICE : 1;
-  const mud = env.sticky && f.ground ? 0.5 : 1;
-  const speed = RUN * mud * (f.act === Act.Charge ? 0.45 : f.act === Act.Spray ? 0.5 : 1) * (heavy(f) ? 0.55 : 1);
+  const speed = RUN * (f.act === Act.Charge ? 0.45 : 1) * (heavy(f) ? 0.55 : 1);
   if (dir === 0) {
-    const dec = (f.ground ? FRICTION * grip : Math.abs(f.vx) > RUN * 1.1 ? AIR_DRAG * 0.4 : AIR_DRAG) * DT;
+    const dec = (f.ground ? FRICTION * grip : Math.abs(f.vx) > RUN * 1.1 ? AIR_DRAG * 0.4 : AIR_DRAG) * dt;
     f.vx = Math.abs(f.vx) <= dec ? 0 : f.vx - Math.sign(f.vx) * dec;
     return;
   }
   if (f.act === Act.Free || f.act === Act.Charge) f.face = dir as 1 | -1;
   const control = (busy ? 0.6 : 1) * (grip < 1 ? grip * 1.9 : 1);
-  if (Math.sign(f.vx) !== dir) f.vx += dir * (f.ground ? GROUND_ACCEL + FRICTION * 0.5 : AIR_ACCEL * 1.3) * control * DT;
-  else if (Math.abs(f.vx) < speed) f.vx = dir * Math.min(speed, Math.abs(f.vx) + (f.ground ? GROUND_ACCEL : AIR_ACCEL) * control * DT);
+  if (Math.sign(f.vx) !== dir) f.vx += dir * (f.ground ? GROUND_ACCEL + FRICTION * 0.5 : AIR_ACCEL * 1.3) * control * dt;
+  else if (Math.abs(f.vx) < speed) f.vx = dir * Math.min(speed, Math.abs(f.vx) + (f.ground ? GROUND_ACCEL : AIR_ACCEL) * control * dt);
   // Plus vite que la course (éjection) : on freine doucement.
-  else f.vx = dir * Math.max(speed, Math.abs(f.vx) - (f.ground ? FRICTION * 0.6 * grip : AIR_DRAG) * DT);
+  else f.vx = dir * Math.max(speed, Math.abs(f.vx) - (f.ground ? FRICTION * 0.6 * grip : AIR_DRAG) * dt);
 }
 
 function jump(f: Fighter, buttons: number, env: Env, out: StepOut): void {
@@ -561,11 +579,11 @@ function jump(f: Fighter, buttons: number, env: Env, out: StepOut): void {
     f.coyote = 0;
     f.vy = Math.max(f.vy, 90);
   }
-  if (f.jumpBuf > 0 && f.act !== Act.Attack && f.act !== Act.Spray) {
+  if (f.jumpBuf > 0 && f.act !== Act.Attack) {
     const floor = f.ground || f.coyote > 0;
     if (floor || (f.jumps > 0 && !heavy(f))) {
       if (!floor) f.jumps--;
-      f.vy = -(floor ? JUMP_V : AIR_JUMP_V) * (heavy(f) ? 0.8 : 1) * (floor && env.sticky ? 0.84 : 1);
+      f.vy = -(floor ? JUMP_V : AIR_JUMP_V) * (heavy(f) ? 0.8 : 1);
       f.ground = false;
       f.coyote = f.jumpBuf = f.drop = 0;
       f.rising = true;
@@ -594,7 +612,7 @@ function carry(f: { x: number; y: number }, half: number, env: Env): void {
     return Math.abs(f.y - (o.y - (o.dy ?? 0))) < 1.5 && f.x + half > x && f.x - half < x + o.w;
   });
   if (!s) return;
-  f.x += (s.dx ?? 0) + (s.slide ?? 0) * DT;
+  f.x += (s.dx ?? 0) + (s.slide ?? 0) * dt;
   f.y += s.dy ?? 0;
 }
 
@@ -602,7 +620,7 @@ function moveAndCollide(f: Fighter, env: Env, buttons: number, down: boolean, ou
   const wasGround = f.ground;
   if (wasGround) carry(f, BODY_W / 2, env);
   const prevBottom = f.y;
-  f.x += f.vx * DT;
+  f.x += f.vx * dt;
   for (const s of env.solids) {
     if (s.thin || s.bounce || !overlap(bodyRect(f), s)) continue;
     // Raté de peu : les pieds accrochent le rebord.
@@ -617,7 +635,7 @@ function moveAndCollide(f: Fighter, env: Env, buttons: number, down: boolean, ou
     f.vx = f.act === Act.Stun ? -f.vx * 0.72 : 0;
   }
   if (env.doors) cross(f, env.doors);
-  f.y += f.vy * DT;
+  f.y += f.vy * dt;
   f.ground = false;
   // Tenir Bas en l'air traverse tout ; au sol, un appui suffit à descendre d'une plateforme.
   const through = f.drop > 0 || (down && !wasGround);
@@ -639,6 +657,8 @@ function moveAndCollide(f: Fighter, env: Env, buttons: number, down: boolean, ou
   }
   if (!f.ground) return;
   f.jumps = 1;
+  // Le sol rebondit : plus haut si l'on tient Sauter.
+  if (env.hop && f.act !== Act.Stun) return spring(f, f.y, buttons & Btn.Jump ? 1330 : 700, out);
   // Échasse à ressort : chaque pas est un bond.
   if (f.item === Item.Pogo && f.act !== Act.Stun) {
     spring(f, f.y, buttons & Btn.Jump ? 1450 : 830, out);
@@ -666,11 +686,11 @@ function scrape(f: Fighter, y: number, speed: number, out: StepOut): void {
   // Assez haut pour repasser le bord d'un wagon : entre deux voitures, on ne reste pas prisonnier.
   spring(f, y, 1420, out);
   // D'autant plus loin qu'on est amoché : on ne rebondit pas indéfiniment derrière le train.
-  f.vx = speed * (0.5 + f.dmg * 0.007);
+  f.vx = speed * (0.6 + f.dmg * 0.012);
   f.act = Act.Stun;
   f.actT = 22;
   f.charge = 0;
-  if (f.inv === 0) f.dmg = Math.min(999, f.dmg + 7);
+  if (f.inv === 0) f.dmg = Math.min(999, f.dmg + 11);
 }
 
 function land(f: Fighter, y: number): void {
@@ -733,7 +753,7 @@ function doomed(w: World, v: Fighter, env: Env): 0 | 1 | 2 {
 /** Le coup est porté : l'annoncer. S'il est fatal, la victime reste suspendue un instant avant de partir. */
 function tell(w: World, ev: BrEvent[], a: number, v: Fighter, x: number, y: number, kb: number): void {
   const arena = arenaOf(w);
-  const fatal = kb < HARD ? 0 : doomed(w, v, envAt(arena, w.hazard, w.tick, w.wheel));
+  const fatal = kb < HARD ? 0 : doomed(w, v, envAt(arena, w.hazard, w.tick, w.wheel, w.cracks));
   if (fatal) v.stop = fatal === 2 ? 27 : 16;
   ev.push({ e: "hit", a, v: v.slot, x, y, kb: Math.round(kb), fatal });
 }
@@ -775,11 +795,8 @@ export function stepWorld(w: World, played: Played[], late: readonly number[] = 
   const ev: BrEvent[] = [];
   const arena = arenaOf(w);
   if (!w.ended) scheduleHazard(w);
-  if (w.hazard?.kind === Hz.Poutre && w.tick === w.hazard.from + WARN) {
-    const { roll } = w.hazard;
-    w.items.push(loosen(Item.Poutre, 520 + (roll % 560), -260, { id: w.nextId++, a: (roll % 628) / 100, va: ((roll >> 4) % 7) - 3, life: 20 * TICK_RATE }));
-  }
-  const env = envAt(arena, w.hazard, w.tick, w.wheel);
+  if (w.hazard?.kind === Hz.Averse && !w.ended) downpour(w);
+  const env = envAt(arena, w.hazard, w.tick, w.wheel, w.cracks);
 
   // 1. Contrôle + physique, puis coups. Un retardataire rattrape ses pas un par un, chacun avec le décor
   // de son propre tick : il obtient exactement ce que son écran lui a montré, coups compris.
@@ -795,7 +812,7 @@ export function stepWorld(w: World, played: Played[], late: readonly number[] = 
       if (f.act === Act.Dead) f.prevButtons = b;
       else {
         const back = rounds - 1 - r + (late[f.slot] ?? 0);
-        control(w, f, b, back ? envAt(arena, w.hazard, w.tick - back, clocked(arena) ? wheelAt(w.hazard, w.tick, w.wheel, w.tick - back) : 0) : env, ev);
+        control(w, f, b, back ? envAt(arena, w.hazard, w.tick - back, clocked(arena) ? wheelAt(w.hazard, w.tick, w.wheel, w.tick - back) : 0, w.cracks) : env, ev);
       }
       return true;
     });
@@ -808,9 +825,16 @@ export function stepWorld(w: World, played: Played[], late: readonly number[] = 
     ev.push({ e: "respawn", p: f.slot });
   }
 
-  // 2. Mousse et dangers de l'arène.
+  // Une dalle fragile se fissure dès qu'on y pose le pied ; elle revient plus tard.
+  arena.fragile?.forEach((i, k) => {
+    const c = w.cracks[k]!;
+    const s = env.solids[i]!;
+    if (c && w.tick >= c + CRACK + GONE) w.cracks[k] = 0;
+    else if (!c && w.fighters.some((f) => f.ground && f.act !== Act.Dead && Math.abs(f.y - s.y) < 2 && f.x > s.x - 14 && f.x < s.x + s.w + 14)) w.cracks[k] = Math.max(1, w.tick);
+  });
+
+  // 2. Dangers du lieu et de l'événement.
   shove(w, arena, env, ev);
-  sprays(w);
   hazards(w, arena, ev);
 
   // 3. Projectiles et pièges.
@@ -820,7 +844,7 @@ export function stepWorld(w: World, played: Played[], late: readonly number[] = 
   {
     if (w.settings.items && w.tick >= w.nextItemTick) {
       w.nextItemTick = w.tick + (4 + rand(w, 3)) * TICK_RATE;
-      if (w.items.length < MAX_ITEMS) {
+      if (w.items.filter((i) => i.kind < HEAVY).length < MAX_ITEMS) {
         const sp = arena.itemSpawns[rand(w, arena.itemSpawns.length)]!;
         w.items.push(loosen(1 + rand(w, ITEM_KINDS), sp.x, sp.y - 260, { id: w.nextId++, a: rand(w, 628) / 100, va: rand(w, 9) - 4, vx: rand(w, 121) - 60 }));
       }
@@ -867,7 +891,7 @@ export function stepWorld(w: World, played: Played[], late: readonly number[] = 
 
 /** Un pas d'un bonhomme, et ses intentions (tirer, ramasser, lancer). */
 function control(w: World, f: Fighter, buttons: number, env: Env, ev: BrEvent[]): void {
-  const it = wantsItem(f, buttons) ? w.items.find((i) => i.kind !== Item.Poutre && reaches(f, i)) : undefined;
+  const it = wantsItem(f, buttons) ? w.items.find((i) => i.kind < HEAVY && reaches(f, i)) : undefined;
   const out = stepFighter(f, it ? buttons & ~Btn.Attack : buttons, env);
   if (it) {
     f.prevButtons = buttons;
@@ -880,20 +904,34 @@ function control(w: World, f: Fighter, buttons: number, env: Env, ev: BrEvent[])
     w.projectiles.push({ ...p, id: w.nextId++ });
     ev.push({ e: "fire", p: f.slot, power: Math.round(p.power * 100) });
   }
+  if (out.shot) {
+    w.projectiles.push({ ...ball(f), id: w.nextId++ });
+    ev.push({ e: "fire", p: f.slot, power: 200 });
+  }
   if (out.used) use(w, f, ev);
 }
 
-/** Tire un événement de temps en temps, jamais deux à la fois. */
+/** Tire un événement de temps en temps : jamais deux à la fois, jamais deux fois le même de suite. */
 function scheduleHazard(w: World): void {
+  const often = w.settings.events === "beaucoup";
   if (w.hazard && hazardPhase(w.hazard, w.tick).over) {
+    w.lastHazard = w.hazard.kind;
     w.hazard = null;
-    w.nextHazardTick = w.tick + (8 + rand(w, 7)) * TICK_RATE;
+    w.nextHazardTick = w.tick + Math.round((often ? 1.5 + rand(w, 3) : 5 + rand(w, 5)) * TICK_RATE);
   }
-  if (!w.settings.events || w.hazard || w.tick < w.nextHazardTick) return;
-  const list = hazardsOf(w.arena);
-  if (!list.length) return;
+  if (!w.settings.events || w.settings.events === "aucun" || w.hazard || w.tick < w.nextHazardTick) return;
+  const list = HAZARD_KINDS.filter((k) => k !== w.lastHazard && (k !== Hz.Verglas || !arenaOf(w).solids.some((s) => s.ice)));
   w.hazard = { kind: list[rand(w, list.length)]!, from: w.tick, roll: rand(w, 65_536) };
   w.hazardHits = [];
+}
+
+/** Il pleut des objets : de quoi s'armer, et de quoi se faire assommer. */
+function downpour(w: World): void {
+  const { t, on } = hazardPhase(w.hazard, w.tick);
+  if (!on || (t - WARN) % 18 !== 0) return;
+  const heavyOne = rand(w, 10) < 4;
+  const kind = heavyOne ? [Item.Poutre, Item.Caisse, Item.Tonneau][rand(w, 3)]! : 1 + rand(w, ITEM_KINDS);
+  w.items.push(loosen(kind, 260 + rand(w, 1081), -220, { id: w.nextId++, a: rand(w, 628) / 100, va: rand(w, 11) - 5, vx: rand(w, 161) - 80, vy: 260, life: 9 * TICK_RATE }));
 }
 
 /**
@@ -922,7 +960,7 @@ function melee(w: World, attackers: Fighter[], ev: BrEvent[]): void {
     const kb = strike(v, a, a.item, def, a.actDir === 1 ? (v.x >= a.x ? 0.3 : -0.3) : a.face);
     tell(w, ev, a.slot, v, box.x + box.w / 2, box.y + box.h / 2, kb);
     pause.set(a, Math.max(pause.get(a) ?? 0, stopFor(force({ dmg: v.dmg - def.dmg, item: v.item }, def))));
-    if (a.item === Item.Poulet && v.item) dropItem(w, v, ev);
+    if (a.item === Item.Poisson && v.item) dropItem(w, v, ev);
   }
   for (const a of new Set(landed.map((l) => l.a))) {
     if (a.act === Act.Attack) a.stop = pause.get(a)!;
@@ -933,7 +971,7 @@ function melee(w: World, attackers: Fighter[], ev: BrEvent[]): void {
 /** Ce qu'un objet lancé, ou une poutre qui tombe, fait à qui il cogne : selon son poids et sa vitesse. */
 function bump(w: World, o: Loose, ev: BrEvent[]): void {
   const speed = Math.hypot(o.vx, o.vy) + Math.abs(o.va) * 6;
-  const heavyOne = o.kind === Item.Poutre;
+  const heavyOne = o.kind >= HEAVY;
   if (speed < (heavyOne ? 330 : 420)) {
     if (speed < 200) o.owner = -1;
     if (o.rest > 0) (o.owner = -1), (o.hits = 0);
@@ -977,7 +1015,7 @@ function whack(w: World, a: Fighter, box: Rect): boolean {
   return any;
 }
 
-/** Le poulet surprend tellement que l'autre lâche ce qu'il tient. */
+/** Giflé par un poisson, on lâche ce qu'on tient. */
 function dropItem(w: World, v: Fighter, ev: BrEvent[]): void {
   ev.push({ e: "disarm", v: v.slot, kind: v.item });
   w.items.push(loosen(v.item, v.x, v.y - 44, { id: w.nextId++, vx: v.vx * 0.5, vy: -330, va: v.face * -9, uses: v.uses, hits: 0xf00 }));
@@ -1000,27 +1038,6 @@ function stomps(w: World, movers: Fighter[], ev: BrEvent[]): void {
     a.stop = 3;
     a.jumps = 1;
     spend(a);
-  }
-}
-
-/** Mousse d'extincteur : pousse sans blesser ni étourdir. */
-function sprays(w: World): void {
-  for (const a of w.fighters) {
-    if (a.act !== Act.Spray) continue;
-    const cone = a.actDir === 1 ? { x: a.x - 55, y: a.y - 330, w: 110, h: 250 } : { x: a.face > 0 ? a.x + 12 : a.x - 262, y: a.y - 100, w: 250, h: 90 };
-    for (const v of w.fighters) {
-      if (v === a || friendly(a, v) || v.act === Act.Dead || v.inv > 0 || !overlap(cone, bodyRect(v))) continue;
-      const k = heavy(v) ? 0.3 : 1;
-      if (a.actDir === 1) v.vy -= 4300 * k * DT;
-      else {
-        // Au sol, il faut d'abord vaincre ses semelles.
-        v.vx += a.face * (v.ground ? 9500 : 5200) * k * DT;
-        v.vx = Math.max(-760, Math.min(760, v.vx));
-        if (!v.ground) v.vy -= 700 * k * DT;
-      }
-      v.lastHitter = a.slot;
-      v.lastSrc = Item.Extincteur;
-    }
   }
 }
 
@@ -1077,9 +1094,9 @@ export function hurl(f: Fighter): Loose {
 
 /** Il lance ce qu'il tient. Joué aussi par le client, qui voit son lancer partir à l'image suivante. */
 export function toss(f: Fighter): Projectile {
-  const kind = THROWN[f.item] ?? Proj.Objet;
+  const kind = THROWN[f.item]!;
   const up = f.prevButtons & Btn.Up;
-  const flat = kind === Proj.Ventouse;
+  const flat = kind === Proj.Grappin || kind === Proj.Boomerang;
   const p: Projectile = {
     id: 0,
     kind,
@@ -1087,19 +1104,23 @@ export function toss(f: Fighter): Projectile {
     owner: f.slot,
     x: f.x + f.face * 18,
     y: f.y - 60,
-    vx: f.face * (flat ? (up ? 500 : 1400) : up ? 200 : 780) + f.vx * (flat ? 0 : 0.5),
-    vy: flat ? (up ? -1100 : -40) : up ? -980 : -300,
-    life: kind === Proj.Petard ? FUSE : flat ? PLUNGE : 240,
-    power: 0,
+    vx: f.face * (kind === Proj.Boomerang ? 1250 : flat ? (up ? 900 : 1700) : up ? 200 : 780) + f.vx * (flat ? 0 : 0.5),
+    vy: kind === Proj.Boomerang ? (up ? -420 : 0) : flat ? (up ? -1350 : -60) : up ? -980 : -300,
+    life: kind === Proj.Grappin ? PLUNGE : 240,
+    // Le boomerang retient de quel côté il est parti.
+    power: kind === Proj.Boomerang && f.face > 0 ? 1 : 0,
+    hits: 0,
+    on: -1,
   };
+  if (kind === Proj.Boomerang) p.life = f.uses;
   // L'enclume ne se lance pas, elle se lâche.
   if (kind === Proj.Enclume) Object.assign(p, { x: f.x + f.face * 26, y: f.y - 30, vx: f.vx * 0.3, vy: 120 });
-  if (flat && f.uses > 1) f.uses--;
+  if (kind === Proj.Grappin && f.uses > 1) f.uses--;
   else {
     f.item = Item.None;
     f.uses = 0;
   }
-  f.cd = flat ? 18 : 8;
+  f.cd = kind === Proj.Grappin ? 22 : 8;
   return p;
 }
 
@@ -1108,7 +1129,24 @@ export function loose(f: Fighter, charge: number): Projectile {
   const p = Math.round(charge * 100) / 100;
   const speed = 220 + 1450 * p * p;
   const ang = f.actDir === 1 ? (-75 * Math.PI) / 180 : (-6 * Math.PI) / 180;
-  return { id: 0, kind: Proj.Fleche, item: Item.Arc, owner: f.slot, x: f.x + f.face * 20, y: f.y - 58, vx: Math.cos(ang) * speed * (f.actDir === 1 ? 0.25 * f.face : f.face), vy: Math.sin(ang) * speed, life: 180, power: p };
+  return { id: 0, kind: Proj.Fleche, item: Item.Arc, owner: f.slot, x: f.x + f.face * 20, y: f.y - 58, vx: Math.cos(ang) * speed * (f.actDir === 1 ? 0.25 * f.face : f.face), vy: Math.sin(ang) * speed, life: 180, power: p, hits: 0, on: -1 };
+}
+
+/** Le boulet, et une charge de moins. */
+export function ball(f: Fighter): Projectile {
+  const d = f.actDir;
+  const p: Projectile = { id: 0, kind: Proj.Boulet, item: Item.Canon, owner: f.slot, x: f.x + (d ? 0 : f.face * 34), y: f.y - (d === 1 ? 96 : d === 2 ? -6 : 46), vx: d ? 0 : f.face * 1500, vy: d === 1 ? -1450 : d === 2 ? 1300 : -90, life: 120, power: 0, hits: 0, on: -1 };
+  spend(f);
+  return p;
+}
+
+/** Le grappin a mordu en (x, y) : il s'y tire. */
+export function reel(f: Fighter, x: number, y: number): void {
+  const [dx, dy] = [x - f.x, y - (f.y - 50)];
+  const l = Math.hypot(dx, dy) || 1;
+  f.vx = (dx / l) * 1080;
+  f.vy = Math.min(-160, (dy / l) * 1180 - 120);
+  Object.assign(f, { ground: false, jumps: 1, coyote: 0, rising: false });
 }
 
 const corner = { x: 0, y: 0 };
@@ -1118,22 +1156,23 @@ const corner = { x: 0, y: 0 };
  * par le serveur et rejoué chez chaque joueur : même départ, même trajectoire.
  */
 export function tumble(o: Pick<Loose, "kind" | "x" | "y" | "vx" | "vy" | "a" | "va" | "rest">, env: Env): void {
+  dt = DT * env.pace;
   const { l, t, bounce } = SHAPES[o.kind] ?? SHAPES[Item.Epee]!;
   if (o.rest > 12) {
     // Couché : il suit ce qui le porte, tant que quelque chose le porte.
     const foot = { x: o.x, y: o.y + t };
     const s = env.solids.find((q) => !q.drag && Math.abs(foot.y - (q.y - (q.dy ?? 0))) < 2.5 && o.x > q.x - (q.dx ?? 0) - 2 && o.x < q.x - (q.dx ?? 0) + q.w + 2);
     if (s) {
-      o.x += (s.dx ?? 0) + (s.slide ?? 0) * DT;
+      o.x += (s.dx ?? 0) + (s.slide ?? 0) * dt;
       o.y = s.y - t;
       return;
     }
     o.rest = 0;
   }
-  o.vy = Math.min(1500, o.vy + 2300 * env.gravity * DT);
-  o.x += o.vx * DT;
-  o.y += o.vy * DT;
-  o.a += o.va * DT;
+  o.vy = Math.min(1500, o.vy + 2300 * env.gravity * dt);
+  o.x += o.vx * dt;
+  o.y += o.vy * dt;
+  o.a += o.va * dt;
   if (env.doors) cross(o, env.doors);
   const c = Math.cos(o.a);
   const n = Math.sin(o.a);
@@ -1153,7 +1192,7 @@ export function tumble(o: Pick<Loose, "kind" | "x" | "y" | "vx" | "vy" | "a" | "
       const up = corner.y - s.y;
       let [nx, ny, deep] = [0, -1, up];
       if (s.thin) {
-        if (vy < 0 || up > vy * DT + 9) continue;
+        if (vy < 0 || up > vy * dt + 9) continue;
       } else {
         const west = corner.x - s.x;
         const east = s.x + s.w - corner.x;
@@ -1165,7 +1204,7 @@ export function tumble(o: Pick<Loose, "kind" | "x" | "y" | "vx" | "vy" | "a" | "
       o.x += nx * deep * 0.8;
       o.y += ny * deep * 0.8;
       if (ny === -1) touching = true;
-      const [sx, sy] = [(s.dx ?? 0) / DT + (s.slide ?? 0) + (s.drag ?? 0) * 0.6, (s.dy ?? 0) / DT];
+      const [sx, sy] = [(s.dx ?? 0) / dt + (s.slide ?? 0) + (s.drag ?? 0) * 0.6, (s.dy ?? 0) / dt];
       const vn = (vx - sx) * nx + (vy - sy) * ny;
       if (vn >= 0) continue;
       const arm = rx * ny - ry * nx;
@@ -1196,22 +1235,27 @@ export function tumble(o: Pick<Loose, "kind" | "x" | "y" | "vx" | "vy" | "a" | "
 
 /** Un pas de vol. Renvoie la surface touchée, s'il y en a une. */
 export function fly(p: Pick<Projectile, "kind" | "x" | "y" | "vx" | "vy" | "power">, env: Env): Solid | null {
-  const grav = (p.kind === Proj.Fleche ? 1700 - 1100 * p.power : p.kind === Proj.Ventouse ? 0 : p.kind === Proj.Enclume ? 3000 : 1600) * env.gravity;
-  p.vy = Math.min(1600, p.vy + grav * DT);
-  p.x += p.vx * DT;
+  dt = DT * env.pace;
+  const grav = (p.kind === Proj.Fleche ? 1700 - 1100 * p.power : p.kind === Proj.Grappin || p.kind === Proj.Boomerang ? 0 : p.kind === Proj.Boulet ? 500 : p.kind === Proj.Enclume ? 3000 : 1600) * env.gravity;
+  // Il freine, s'arrête, revient.
+  if (p.kind === Proj.Boomerang) p.vx += (p.power > 0.5 ? -1 : 1) * 2100 * dt;
+  p.vy = Math.min(1600, p.vy + grav * dt);
+  p.x += p.vx * dt;
   if (env.doors) cross(p, env.doors);
-  p.y += p.vy * DT;
+  p.y += p.vy * dt;
   for (const s of env.solids) if (!s.thin && p.x + 4 > s.x && p.x - 4 < s.x + s.w && p.y + 4 > s.y && p.y - 4 < s.y + s.h) return s;
-  if (p.vy > 0) for (const s of env.solids) if (s.thin && p.x >= s.x && p.x <= s.x + s.w && p.y >= s.y && p.y - p.vy * DT <= s.y) return s;
+  if (p.vy > 0) for (const s of env.solids) if (s.thin && p.x >= s.x && p.x <= s.x + s.w && p.y >= s.y && p.y - p.vy * dt <= s.y) return s;
   return null;
 }
 
-/** La banane se pose et devient une pelure piège. */
+/** La banane se pose et devient une pelure ; la bombe colle là où elle touche. */
 export function settle(p: Pick<Projectile, "kind" | "y" | "vx" | "vy">, s: Solid): void {
-  p.kind = Proj.Pelure;
-  p.y = s.y;
+  if (p.kind === Proj.Banane) p.y = s.y;
+  p.kind = p.kind === Proj.Banane ? Proj.Pelure : Proj.Collee;
   p.vx = p.vy = 0;
 }
+/** Ces deux-là restent où elles touchent. */
+export const settles = (kind: number): boolean => kind === Proj.Banane || kind === Proj.Bombe;
 
 /** Posée, la pelure suit ce qui la porte. */
 export const rest = (p: { x: number; y: number }, env: Env): void => carry(p, 10, env);
@@ -1223,7 +1267,7 @@ function use(w: World, f: Fighter, ev: BrEvent[]): void {
     else w.items.push({ ...hurl(f), id: w.nextId++ });
     return;
   }
-  const it = w.items.find((i) => i.kind !== Item.Poutre && reaches(f, i));
+  const it = w.items.find((i) => i.kind < HEAVY && reaches(f, i));
   if (it) take(w, f, it, ev);
 }
 
@@ -1237,6 +1281,16 @@ function stepProjectiles(w: World, env: Env, ev: BrEvent[]): void {
   for (const p of [...w.projectiles]) {
     const owner = w.fighters[p.owner];
     const gone = () => (w.projectiles = w.projectiles.filter((x) => x !== p));
+    if (p.kind === Proj.Collee) {
+      const f = p.on >= 0 ? w.fighters[p.on] : undefined;
+      if (f && f.act !== Act.Dead) (p.x = f.x), (p.y = f.y - 46);
+      else rest(p, env);
+      if (env.beat && --p.life <= 0) {
+        explode(w, p, ev);
+        gone();
+      }
+      continue;
+    }
     if (p.kind === Proj.Pelure) {
       rest(p, env);
       // Pelure posée : le premier qui marche dessus glisse.
@@ -1255,13 +1309,38 @@ function stepProjectiles(w: World, env: Env, ev: BrEvent[]): void {
       continue;
     }
     const hitSolid = fly(p, env);
-    p.life--;
+    if (p.kind !== Proj.Boomerang) p.life--;
     const victim = w.fighters.find((f) => f.slot !== p.owner && f.act !== Act.Dead && f.inv === 0 && !(owner && friendly(owner, f)) && overlap(hurtRect(f), { x: p.x - 8, y: p.y - 8, w: 16, h: 16 }));
-    if (p.kind === Proj.Petard) {
-      if (victim || hitSolid || p.life <= 0 || p.y > BLAST.bottom) {
-        explode(w, p, ev);
+    if (p.kind === Proj.Boomerang) {
+      // Au demi-tour il peut toucher à nouveau ; et qui l'a lancé le rattrape au vol.
+      if ((p.vx > 0) !== p.power > 0.5 && !(p.hits & 256)) p.hits = 256;
+      if (p.hits & 256 && owner && owner.act !== Act.Dead && owner.item === Item.None && reaches(owner, p)) {
+        grab(owner, Item.Boomerang, p.life);
         gone();
+        continue;
       }
+      if (hitSolid || p.x < BLAST.left || p.x > BLAST.right) {
+        if (hitSolid && p.life > 1) w.items.push(loosen(Item.Boomerang, p.x - p.vx * DT, p.y, { id: w.nextId++, vx: -p.vx * 0.2, vy: -200, va: 9, uses: p.life - 1 }));
+        gone();
+        continue;
+      }
+      if (victim && !(p.hits & (1 << victim.slot))) {
+        p.hits |= 1 << victim.slot;
+        const kb = strike(victim, owner ?? null, Item.Boomerang, { dmg: 8, base: 330, growth: 8, angle: 34 }, Math.sign(p.vx) || 1);
+        tell(w, ev, p.owner, victim, p.x, p.y, kb);
+      }
+      continue;
+    }
+    if (p.kind === Proj.Bombe) {
+      if (victim) Object.assign(p, { kind: Proj.Collee, on: victim.slot, vx: 0, vy: 0, life: FUSE });
+      else if (hitSolid) (settle(p, hitSolid), (p.life = FUSE));
+      else if (p.y > BLAST.bottom) gone();
+      continue;
+    }
+    if (p.kind === Proj.Grappin && hitSolid && !victim) {
+      if (owner && owner.act !== Act.Dead && owner.act !== Act.Stun) reel(owner, p.x, p.y);
+      ev.push({ e: "clang", x: Math.round(p.x), y: Math.round(p.y) });
+      gone();
       continue;
     }
     if (victim?.item === Item.Parapluie && victim.act === Act.Free && Math.sign(p.vx) === -victim.face && p.kind !== Proj.Enclume) {
@@ -1282,7 +1361,9 @@ function stepProjectiles(w: World, env: Env, ev: BrEvent[]): void {
         const [blow, dirX]: [Blow, number] =
           p.kind === Proj.Fleche
             ? [{ dmg: 4 + 10 * p.power, base: 150 + 450 * p.power, growth: 7, angle: 20 }, toward]
-            : p.kind === Proj.Ventouse && owner
+            : p.kind === Proj.Boulet
+              ? [{ dmg: 14, base: 520, growth: 9.5, angle: 24 }, toward]
+            : p.kind === Proj.Grappin && owner
               ? // Tiré vers le lanceur, d'autant plus fort qu'il est loin ; toujours pareil, blessé ou non.
                 [{ dmg: 3, base: 260 + Math.min(620, Math.abs(owner.x - victim.x) * 1.35), growth: 0, angle: 22 }, owner.x >= victim.x ? 1 : -1]
               : p.kind === Proj.Enclume
@@ -1295,7 +1376,7 @@ function stepProjectiles(w: World, env: Env, ev: BrEvent[]): void {
       continue;
     }
     if (hitSolid) {
-      if (p.kind === Proj.Banane) {
+      if (settles(p.kind)) {
         settle(p, hitSolid);
         p.life = 10 * TICK_RATE;
       } else gone();
@@ -1313,7 +1394,7 @@ function explode(w: World, p: Projectile, ev: BrEvent[]): void {
     const dx = f.x - p.x;
     const dy = f.y - 40 - p.y;
     if (Math.hypot(dx, dy) > 120) continue;
-    const kb = strike(f, owner ?? null, Item.Petard, { dmg: 12, base: 440, growth: 8.5, angle: 55 }, dx >= 0 ? 1 : -1);
+    const kb = strike(f, owner && owner !== f ? owner : null, Item.Bombe, { dmg: 12, base: 440, growth: 8.5, angle: 55 }, dx >= 0 ? 1 : -1);
     tell(w, ev, p.owner, f, p.x, p.y, kb);
   }
 }

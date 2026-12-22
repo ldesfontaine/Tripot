@@ -61,7 +61,7 @@ function fight(arena: string, seats: number, seed: number, over: Partial<BrSetti
   const hitAt = w.fighters.map(() => -999);
   const chain = w.fighters.map(() => 0);
   while (!w.ended) {
-    const view: RobotView = { arena, tick: w.tick, solids: envAt(ARENAS[arena]!, w.hazard, w.tick, w.wheel).solids, hazard: w.hazard && { ...w.hazard }, fighters: w.fighters.map((f) => ({ ...f })), items: w.items.map((i) => ({ ...i })), friends: () => false };
+    const view: RobotView = { arena, tick: w.tick, solids: envAt(ARENAS[arena]!, w.hazard, w.tick, w.wheel, w.cracks).solids, cracks: [...w.cracks], hazard: w.hazard && { ...w.hazard }, fighters: w.fighters.map((f) => ({ ...f })), items: w.items.map((i) => ({ ...i })), friends: () => false };
     past.push(view);
     if (past.length > REACTION) past.shift();
     // Les autres avec retard, soi-même tout de suite.

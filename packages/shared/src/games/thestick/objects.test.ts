@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Btn } from "../../binary.js";
+import "./flat-ground.js";
 import { Item, Proj } from "./items.js";
 import { BrClient, BrHost, TICK_MS } from "./net.js";
 import { loosen } from "./sim.js";
@@ -21,8 +22,8 @@ function film(rtt: number, jitter: number, hz: number, ticks: number, watcher: 0
   let rnd = 91;
   const random = () => ((rnd = (rnd * 16807) % 2147483647) / 2147483647);
   const ids = ["a", "b"];
-  const host = new BrHost(ids.map((id, color) => ({ id, name: id, color })), { mode: "ffa", lives: 9, roundSec: 600, items: true, events: false, arena: "usine" }, 3);
-  const clients = [new BrClient(0, "usine"), new BrClient(1, "usine")];
+  const host = new BrHost(ids.map((id, color) => ({ id, name: id, color })), { mode: "ffa", lives: 9, roundSec: 600, items: true, events: "aucun", arena: "banc" }, 3);
+  const clients = [new BrClient(0, "banc"), new BrClient(1, "banc")];
   const wires = [0, 1, 2, 3].map(() => ({ list: [] as { at: number; run: () => void }[], last: 0 }));
   let now = 0;
   const post = (k: number, run: () => void) => {
@@ -76,7 +77,7 @@ describe("les objets glissent à la cadence de l'écran", () => {
     const falls: Frame[][] = [];
     let id = 0;
     film(rtt, jitter, hz, 60 * 9, 1, (k, host) => {
-      if (k > 150 && k % 100 === 0) host.world.items = [loosen(1 + ((k / 100) % 13), 620, 500, { id: host.world.nextId++, life: 800 })];
+      if (k > 150 && k % 100 === 0) host.world.items = [loosen(1 + ((k / 100) % 14), 800, 470, { id: host.world.nextId++, life: 800 })];
       return 0;
     }, (t, c, k) => {
       const it = c.render(t)?.items[0];
@@ -88,8 +89,8 @@ describe("les objets glissent à la cadence de l'écran", () => {
     expect(falls.length).toBeGreaterThan(3);
     for (const fall of falls) {
       // Il apparaît à son vrai point de départ, même loin du serveur.
-      expect(fall[0]!.y).toBeLessThan(508);
-      const down = fall.slice(0, fall.findIndex((f) => f.y > 708));
+      expect(fall[0]!.y).toBeLessThan(478);
+      const down = fall.slice(0, fall.findIndex((f) => f.y > 660));
       const q = smooth(down, hz, (f) => f.y);
       expect(q.frozen).toBe(0);
       expect(q.back).toBe(0);
@@ -101,17 +102,17 @@ describe("les objets glissent à la cadence de l'écran", () => {
     }
   });
 
-  it.each(LINKS)("un lancer, une banane et un pétard volent droit chez les deux joueurs : %i ms, gigue %i, %i Hz", (rtt, jitter, hz) => {
+  it.each(LINKS)("un lancer, une banane et une bombe volent droit chez les deux joueurs : %i ms, gigue %i, %i Hz", (rtt, jitter, hz) => {
     for (const watcher of [0, 1] as const)
-      for (const kind of [Item.Poele, Item.Banane, Item.Petard]) {
+      for (const kind of [Item.Poele, Item.Banane, Item.Bombe]) {
         const path: Frame[] = [];
         let pressed = -1;
         let away = -1;
         film(rtt, jitter, hz, 280, watcher, (k, host) => {
-          if (k === 120) Object.assign(host.world.fighters[0]!, { x: 230, y: 720, vx: 0, vy: 0, face: 1, item: kind, uses: 1 });
+          if (k === 120) Object.assign(host.world.fighters[0]!, { x: 600, y: 690, vx: 0, vy: 0, face: 1, item: kind, uses: 1 });
           return k === 200 ? Btn.Use : 0;
         }, (t, c, k) => {
-          const it = c.render(t)?.items.find((i) => (i.kind >= 100 && i.kind !== 100 + Proj.Pelure) || (i.kind < 100 && i.by > 0));
+          const it = c.render(t)?.items.find((i) => (i.kind >= 100 && i.kind !== 100 + Proj.Pelure && i.kind !== 100 + Proj.Collee) || (i.kind < 100 && i.by > 0));
           if (k === 200 && pressed < 0) pressed = t;
           if (!it) return;
           if (away < 0) away = t;
@@ -119,10 +120,10 @@ describe("les objets glissent à la cadence de l'écran", () => {
         });
         expect(path.length).toBeGreaterThan(8);
         // Une arme lancée tournoie, puis rebondit : on juge son vol, jusqu'au premier choc.
-        const wall = path.findIndex((f) => f.x > 655);
+        const wall = path.findIndex((f) => f.x > 1040);
         if (kind === Item.Poele) path.length = Math.min(wall < 0 ? path.length : wall, Math.round(hz * 0.16));
-        // Un pétard s'immobilise contre le sol le temps qu'arrive son explosion.
-        const flight = path.filter((f, k) => k === 0 || f.x - path[k - 1]!.x > 0.02 || kind !== Item.Petard);
+        // Une bombe colle au sol le temps qu'arrive son explosion.
+        const flight = path.filter((f, k) => k === 0 || f.x - path[k - 1]!.x > 0.02 || kind !== Item.Bombe);
         // Au contact, il s'arrête net au bon endroit : les dernières images ne comptent pas.
         const q = smooth(flight.slice(0, -4), hz, (f) => f.x);
         expect(q.frozen).toBe(0);
@@ -139,8 +140,8 @@ describe("les objets glissent à la cadence de l'écran", () => {
     let twice = 0;
     let lost = 0;
     film(rtt, jitter, 60, 260, 0, (k, host) => {
-      if (k === 100) host.world.items = [loosen(Item.Epee, 380, 720, { id: 70, life: 800 })];
-      if (k === 100) Object.assign(host.world.fighters[0]!, { x: 380, y: 720, vx: 0, vy: 0 });
+      if (k === 100) host.world.items = [loosen(Item.Epee, 800, 680, { id: 70, life: 800 })];
+      if (k === 100) Object.assign(host.world.fighters[0]!, { x: 800, y: 690, vx: 0, vy: 0 });
       return k === 200 ? Btn.Use : 0;
     }, (t, c, k) => {
       const rs = c.render(t);
@@ -159,11 +160,11 @@ describe("les objets glissent à la cadence de l'écran", () => {
   it("mon bonhomme avance à chaque image d'un écran à 144 Hz", () => {
     const xs: Frame[] = [];
     film(60, 10, 144, 200, 0, (k, host) => {
-      if (k === 100) Object.assign(host.world.fighters[0]!, { x: 300, y: 720, vx: 0, vy: 0 });
+      if (k === 100) Object.assign(host.world.fighters[0]!, { x: 600, y: 690, vx: 0, vy: 0 });
       return k > 140 ? Btn.Right : 0;
     }, (t, c, k) => {
       const f = c.render(t)?.fighters[0];
-      if (f && k > 160 && f.x < 660) xs.push({ t, x: f.x, y: f.y, kind: 0 });
+      if (f && k > 160 && f.x < 1040) xs.push({ t, x: f.x, y: f.y, kind: 0 });
     });
     const q = smooth(xs, 144, (f) => f.x);
     expect(q.frozen).toBe(0);
@@ -180,10 +181,10 @@ describe("un coup se voit tout de suite", () => {
     film(rtt, jitter, 60, 60 * 30, 0, (k, host) => {
       const [a, b] = host.world.fighters;
       if (k % 90 === 0) {
-        Object.assign(a!, { x: 300, y: 720, vx: 0, vy: 0, act: 0, actT: 0, face: 1, stop: 0, ground: true });
+        Object.assign(a!, { x: 700, y: 690, vx: 0, vy: 0, act: 0, actT: 0, face: 1, stop: 0, ground: true });
         b!.dmg = 0;
       }
-      if (k > 90) Object.assign(b!, { inv: 0 }, k % 90 < 58 ? { x: 350, y: 720, vx: 0, vy: 0, act: 0, stop: 0, ground: true } : {});
+      if (k > 90) Object.assign(b!, { inv: 0 }, k % 90 < 58 ? { x: 750, y: 690, vx: 0, vy: 0, act: 0, stop: 0, ground: true } : {});
       return k > 180 && k % 90 >= 56 && k % 90 < 60 ? Btn.Attack : 0;
     }, (t, c, k) => {
       const rs = c.render(t);

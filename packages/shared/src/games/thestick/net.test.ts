@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Btn } from "../../binary.js";
+import "./flat-ground.js";
 import { BrClient, BrHost, SNAPSHOT_EVERY, TICK_MS, decodeInputPacket, decodeSnapshot, encodeInputPacket, encodeSnapshot, quantize, type QF } from "./net.js";
 import { measure } from "./bench.js";
 import { MAX_REWIND_TICKS, createWorld } from "./sim.js";
@@ -8,7 +9,7 @@ const PLAYERS = [
   { id: "a", name: "Ana", color: 1 },
   { id: "b", name: "Bob", color: 2 },
 ];
-const SETTINGS = { mode: "ffa" as const, lives: 3, roundSec: 180, items: false, arena: "toits" };
+const SETTINGS = { mode: "ffa" as const, lives: 3, roundSec: 180, items: false, arena: "banc" };
 
 describe("codec : inputs", () => {
   it("fait l'aller-retour d'un paquet d'inputs redondant", () => {
@@ -68,7 +69,7 @@ function bench(oneWayMs: number, jitterMs: number, seed = 1) {
   let rnd = seed;
   const random = () => ((rnd = (rnd * 16807) % 2147483647) / 2147483647);
   const host = new BrHost(PLAYERS, SETTINGS, 7);
-  const clients = [new BrClient(0, "toits"), new BrClient(1, "toits")];
+  const clients = [new BrClient(0, "banc"), new BrClient(1, "banc")];
   type Msg = { at: number; run: () => void };
   const links: { q: Msg[]; last: number }[] = Array.from({ length: 4 }, () => ({ q: [], last: 0 }));
   let now = 0;

@@ -1,12 +1,13 @@
 import { BinOp, Btn, ByteReader, ByteWriter } from "../../binary.js";
 import { arenaOf, clocked, moving, type ArenaDef, type Solid } from "./arenas.js";
 import { HAZARDS, envAt, wheelAt, type Env, type Hazard } from "./hazards.js";
-import { Proj, THROWN } from "./items.js";
-import { Objects, type ShownItem, type SnapItem } from "./objects.js";
+import { THROWN } from "./items.js";
+import { Objects, subOf, type ShownItem, type SnapItem } from "./objects.js";
 import {
   Act,
   attackDef,
   attackRect,
+  ball,
   force,
   notePast,
   overlap,
@@ -19,6 +20,7 @@ import {
   hurtRect,
   loose,
   reaches,
+  reel,
   stepFighter,
   stepWorld,
   toss,
@@ -222,6 +224,8 @@ export interface Snapshot {
   /** Événement de l'arène annoncé ou en cours, et compteur de la roue à ce tick. */
   hazard: Hazard | null;
   wheel: number;
+  /** Dalles fragiles (voir World.cracks). */
+  cracks?: readonly number[];
   fighters: QF[];
   items: SnapItem[];
   events: BrEvent[];
@@ -242,7 +246,9 @@ export function encodeSnapshot(s: Snapshot, base: QF[] | null): Uint8Array {
     .u8(s.winner + 1)
     .u8(s.hazard?.kind ?? 0);
   if (s.hazard) w.varuint(s.hazard.from).u16(s.hazard.roll);
-  w.svar(s.wheel).u8(s.fighters.length);
+  w.svar(s.wheel).u8(s.cracks?.length ?? 0);
+  for (const c of s.cracks ?? []) w.varuint(c);
+  w.u8(s.fighters.length);
   const changed: { slot: number; mask: number }[] = [];
   s.fighters.forEach((q, slot) => {
     const b = base?.[slot];
@@ -332,6 +338,7 @@ export function decodeSnapshot(data: Uint8Array, baseOf: (id: number) => QF[] | 
     if (kind && !HAZARDS[kind]) return null;
     const hazard = kind ? { kind, from: r.varuint(), roll: r.u16() } : null;
     const wheel = r.svar();
+    const cracks = Array.from({ length: Math.min(8, r.u8()) }, () => r.varuint());
     const n = r.u8();
     if (n > 8) return null;
     let base: QF[] | undefined;
@@ -386,7 +393,7 @@ export function decodeSnapshot(data: Uint8Array, baseOf: (id: number) => QF[] | 
       else return null;
     }
     if (r.remaining !== 0) return null;
-    return { round, id, baseId, tick, ackSeq, late, ticksLeft, winner, hazard, wheel, fighters, items, events };
+    return { round, id, baseId, tick, ackSeq, late, ticksLeft, winner, hazard, wheel, cracks, fighters, items, events };
   } catch {
     return null;
   }
@@ -479,8 +486,9 @@ export class BrHost {
     this.since = 0;
     this.round++;
     const arena = this.settings.pool ? this.draw() : this.settings.arena;
+    const lastHazard = this.world.hazard?.kind ?? this.world.lastHazard;
     const gone = this.world.fighters.map((f) => f.kos);
-    this.world = createWorld(this.players, { ...this.settings, arena }, this.random(2 ** 31 - 2) + 1);
+    this.world = createWorld(this.players, { ...this.settings, arena, lastHazard }, this.random(2 ** 31 - 2) + 1);
     this.world.fighters.forEach((f, k) => (f.kos = gone[k]!));
     for (const r of this.remotes.values()) {
       if (r.gone) this.retire(r.slot);
@@ -571,7 +579,7 @@ export class BrHost {
     const ghost = { ...f };
     const w = this.world;
     const arena = arenaOf(w);
-    for (let k = silent; k > 0; k--) stepFighter(ghost, f.prevButtons, envAt(arena, w.hazard, w.tick - k, clocked(arena) ? wheelAt(w.hazard, w.tick, w.wheel, w.tick - k) : 0));
+    for (let k = silent; k > 0; k--) stepFighter(ghost, f.prevButtons, envAt(arena, w.hazard, w.tick - k, clocked(arena) ? wheelAt(w.hazard, w.tick, w.wheel, w.tick - k) : 0, w.cracks));
     return ghost;
   }
 
@@ -599,10 +607,11 @@ export class BrHost {
       winner: w.ended?.winner ?? -1,
       hazard: w.hazard,
       wheel: w.wheel,
+      cracks: [...w.cracks],
       fighters,
       items: [
         ...w.items.map((i) => ({ id: i.id, kind: i.kind, sub: 0, by: i.owner + 1, x: i.x, y: i.y, vx: Math.round(i.vx), vy: Math.round(i.vy), a: i.a % (Math.PI * 2), va: i.va })),
-        ...w.projectiles.map((p) => ({ id: p.id, kind: 100 + p.kind, sub: p.kind === Proj.Fleche ? Math.round(p.power * 100) : p.item, by: p.owner + 1, x: p.x, y: p.y, vx: Math.round(p.vx), vy: Math.round(p.vy), a: 0, va: 0 })),
+        ...w.projectiles.map((p) => ({ id: p.id, kind: 100 + p.kind, sub: subOf(p), by: p.owner + 1, x: p.x, y: p.y, vx: Math.round(p.vx), vy: Math.round(p.vy), a: 0, va: 0 })),
       ],
       events: this.events,
     };
@@ -661,7 +670,7 @@ export interface RenderState {
  * Client réseau d'un match : prédiction + réconciliation du bonhomme local, interpolation des
  * autres, horloge serveur estimée. Pur (aucun DOM) : testable sous Node.
  */
-const NOTHING = { ice: undefined, sticky: undefined, doors: undefined };
+const NOTHING = { ice: undefined, hop: undefined, doors: undefined, ropes: undefined };
 /** Événements et corrections gardés en mémoire côté client. */
 const MAX_EVENTS = 64;
 
@@ -674,7 +683,7 @@ export class BrClient {
   private lastSnapId = NO_BASE;
   private needFull = true;
   /** Dernier état connu du décor (événement, roue) ; tout tick voisin s'en déduit. */
-  private decor: { tick: number; hazard: Hazard | null; wheel: number } = { tick: 0, hazard: null, wheel: 0 };
+  private decor: { tick: number; hazard: Hazard | null; wheel: number; cracks: readonly number[] } = { tick: 0, hazard: null, wheel: 0, cracks: [] };
   /** Tick où le serveur jouera mon prochain input, et avance moyenne sur lui (ticks). */
   private nextTick = 0;
   private lead = 0;
@@ -731,7 +740,12 @@ export class BrClient {
   /** Le décor à un tick donné, calculé comme sur le serveur. */
   env(tick: number): Env {
     const d = this.decor;
-    return envAt(this.arena, d.hazard, tick, clocked(this.arena) ? wheelAt(d.hazard, d.tick, d.wheel, tick) : 0);
+    return envAt(this.arena, d.hazard, tick, clocked(this.arena) ? wheelAt(d.hazard, d.tick, d.wheel, tick) : 0, d.cracks);
+  }
+
+  /** Quand chaque dalle fragile s'est fissurée (0 : entière). */
+  get cracks(): readonly number[] {
+    return this.decor.cracks;
   }
 
   /** Tick auquel on montre le décor : celui de mon bonhomme prédit, ou celui des autres si je regarde. */
@@ -763,7 +777,7 @@ export class BrClient {
   }
 
   private readonly solids: Solid[] = [];
-  private readonly drawn: Env = { solids: [], wind: 0, gravity: 1 };
+  private readonly drawn: Env = { solids: [], wind: 0, gravity: 1, pace: 1, beat: true };
 
   /** Le décor entre deux ticks, pour le dessin : une plateforme glisse aussi bien à 60 qu'à 144 Hz. */
   scene(tick: number): Env {
@@ -792,6 +806,8 @@ export class BrClient {
   /** Un pas de mon bonhomme, avec ce que ses mains font : ramasser et lancer n'attendent pas le serveur. */
   private play(f: Fighter, frame: InputFrame): void {
     const tick = this.nextTick++;
+    const hook = f.act !== Act.Stun && f.act !== Act.Dead ? this.objects.hooked(tick) : null;
+    if (hook) reel(f, hook.x, hook.y);
     const found = wantsItem(f, frame.buttons) ? this.objects.take(f, tick, frame.seq, reaches) : 0;
     const out = stepFighter(f, found ? frame.buttons & ~Btn.Attack : frame.buttons, this.env(tick));
     if (found) {
@@ -801,6 +817,7 @@ export class BrClient {
     if (frame.stop === undefined) this.touch(f, frame);
     else f.hitMask |= frame.mask ?? 0;
     if (frame.stop) f.stop = frame.stop;
+    if (out.shot) this.objects.launch(ball(f), tick, frame.seq);
     if (out.fired >= 0) this.objects.launch(loose(f, out.fired), tick, frame.seq);
     if (!out.used) return;
     if (f.item) this.objects.launch(THROWN[f.item] ? toss(f) : hurl(f), tick, frame.seq);
@@ -820,7 +837,7 @@ export class BrClient {
     if (this.lastSnapId !== NO_BASE && !seqNewer(s.id, this.lastSnapId)) return false;
     this.needFull = false;
     this.lastSnapId = s.id;
-    this.decor = { tick: s.tick, hazard: s.hazard, wheel: s.wheel };
+    this.decor = { tick: s.tick, hazard: s.hazard, wheel: s.wheel, cracks: s.cracks ?? [] };
     this.snaps.set(s.id, s);
     this.snaps.delete((s.id - SNAP_HISTORY) & 0xffff);
     this.buffer.push(s);
@@ -910,8 +927,8 @@ export class BrClient {
     const k = Math.pow(0.82, dtMs / TICK_MS);
     this.smooth.x *= k;
     this.smooth.y *= k;
-    const g = Math.pow(0.86, dtMs / TICK_MS);
-    const h = Math.pow(0.905, dtMs / TICK_MS);
+    const g = Math.pow(0.905, dtMs / TICK_MS);
+    const h = Math.pow(0.915, dtMs / TICK_MS);
     for (const [slot, c] of this.catchUp) {
       c.x *= h;
       c.y *= h;

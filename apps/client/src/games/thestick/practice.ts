@@ -8,10 +8,10 @@ import { TheStickScreen } from "./screen.js";
  */
 
 /** Ce qui tombe, dans l'ordre : d'abord ce qui se comprend sans mode d'emploi. */
-const GIFTS = [Item.Epee, Item.Banane, Item.Poele, Item.Petard, Item.Gant, Item.Arc, Item.Parapluie, Item.Ventouse];
+const GIFTS = [Item.Epee, Item.Banane, Item.Poele, Item.Bombe, Item.Gant, Item.Arc, Item.Canon, Item.Grappin];
 
 export function practice(me: { name: string; color: number }): { el: HTMLElement; destroy: () => void } {
-  const host = new BrHost([{ id: "moi", ...me }, { id: "mannequin", name: "Mannequin", color: 0x9c93a6 }], { mode: "ffa", lives: 99, roundSec: 3600, items: false, events: false, arena: "usine" }, Math.floor(Math.random() * 1e9));
+  const host = new BrHost([{ id: "moi", ...me }, { id: "mannequin", name: "Mannequin", color: 0x9c93a6 }], { mode: "ffa", lives: 99, roundSec: 3600, items: false, events: "aucun", arena: "usine" }, Math.floor(Math.random() * 1e9));
   const [mine, dummy] = host.world.fighters;
   Object.assign(mine!, { x: 420, y: 720, face: 1 });
   Object.assign(dummy!, { x: 620, y: 720, face: -1 });
@@ -38,7 +38,7 @@ export function practice(me: { name: string; color: number }): { el: HTMLElement
       const w = host.world;
       if (w.tick >= next && w.items.length < 2 && !mine!.item) {
         next = w.tick + 260;
-        w.items.push(loosen(GIFTS[gift++ % GIFTS.length]!, gift % 2 ? 540 : 1060, 420, { id: w.nextId++, va: 4, life: 900 }));
+        w.items.push(loosen(GIFTS[gift++ % GIFTS.length]!, gift % 2 ? 500 : 620, 420, { id: w.nextId++, va: 4, life: 900 }));
       }
       // Le mannequin garde ses coups : on sent la différence entre le premier et le dixième.
       if (dummy!.dmg > 160 && dummy!.act !== 4 && dummy!.ground) dummy!.dmg = 0;

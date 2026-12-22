@@ -4,7 +4,7 @@
  * régulière ?) et le temps entre la touche et ce qui change à l'écran.
  * Usage : pnpm objets:stick
  */
-import { Act, BrClient, BrHost, Btn, Item, TICK_MS } from "../packages/shared/src/index.ts";
+import { Act, BrClient, BrHost, Btn, Item, TICK_MS, loosen } from "../packages/shared/src/index.ts";
 
 interface Out {
   /** Images où un objet en vol n'a pas bougé alors qu'il aurait dû (%). */
@@ -19,7 +19,7 @@ interface Out {
 function run(rtt: number, jitter: number, hz: number, mine: boolean): Out {
   let rnd = 77;
   const random = () => ((rnd = (rnd * 16807) % 2147483647) / 2147483647);
-  const host = new BrHost([{ id: "a", name: "a", color: 0 }, { id: "b", name: "b", color: 1 }], { mode: "ffa", lives: 9, roundSec: 600, items: false, events: false, arena: "usine" }, 3);
+  const host = new BrHost([{ id: "a", name: "a", color: 0 }, { id: "b", name: "b", color: 1 }], { mode: "ffa", lives: 9, roundSec: 600, items: false, events: "aucun", arena: "usine" }, 3);
   const c = new BrClient(mine ? 0 : 1, "usine");
   const thrower = mine ? c : new BrClient(0, "usine");
   const all = mine ? [c] : [c, thrower];
@@ -49,8 +49,8 @@ function run(rtt: number, jitter: number, hz: number, mine: boolean): Out {
     const beat = k % 120;
     Object.assign(B!, { x: 1500, y: 300, vy: 0, inv: 50 });
     if (k > 150 && beat === 0) {
-      Object.assign(A!, { x: 380, y: 720, vx: 0, vy: 0, ground: true, act: Act.Free, item: Item.None, uses: 0, face: 1 });
-      host.world.items = [{ id: host.world.nextId++, kind: Item.Poele, x: 380, y: 720, vy: 0, life: 600 }];
+      Object.assign(A!, { x: 420, y: 700, vx: 0, vy: 0, ground: true, act: Act.Free, item: Item.None, uses: 0, face: 1 });
+      host.world.items = [loosen(Item.Poele, 420, 690, { id: host.world.nextId++, life: 600 })];
     }
     let keys = 0;
     if (k > 150 && beat === 60) (keys = Btn.Use), (want = now);
@@ -71,7 +71,7 @@ function run(rtt: number, jitter: number, hz: number, mine: boolean): Out {
       const rs = c.render(t);
       if (!rs || k < 150) continue;
       if (mine && want >= 0 && rs.fighters[0]!.item) (grab.push(t - want), (want = -1));
-      const p = rs.items.find((i) => i.kind >= 100);
+      const p = rs.items.find((i) => i.by > 0 && i.age < 18);
       if (mine && pressed >= 0 && p) (toss.push(t - pressed), (pressed = -1));
       if (!p) {
         last = null;

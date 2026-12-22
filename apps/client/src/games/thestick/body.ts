@@ -446,11 +446,6 @@ export class Body {
       this.hand(0, nx, ny, high ? d * 6 : d * 28, high ? -27 : 0, 2, d);
       this.hand(1, nx, ny, high ? d * 4 : d * (20 - 24 * c), high ? -20 + 22 * c : 0, 1.6, d);
       this.toolGoal = high ? this.facing(-Math.PI / 2, d) : this.facing(0, d);
-    } else if (f.act === Act.Spray) {
-      const kick = Math.sin(this.time * 55) * 1.5;
-      this.hand(0, nx, ny, f.actDir ? d * 7 : d * 23 + kick, f.actDir ? -20 : 8, 1.8, d);
-      this.hand(1, nx, ny, d * 8, 15, 1.2, d);
-      this.toolGoal = f.actDir ? this.facing(-Math.PI / 2, d) : this.facing(0, d);
     }
   }
 
@@ -470,7 +465,7 @@ export class Body {
         return set(running ? 9 : 14, 14, running ? -2.3 : -0.8);
       case Item.Poele:
         return set(15, 15, -0.5);
-      case Item.Poulet:
+      case Item.Poisson:
         return set(14, 12, -1.1);
       case Item.Arc:
         return set(15, 13, 0.4);
@@ -482,9 +477,11 @@ export class Body {
           return set(3, -28, -Math.PI / 2, 2);
         }
         return set(17, 8, 0);
-      case Item.Extincteur:
-        this.hand(1, nx, ny, d * 6, 20, 1, d);
-        return set(16, 15, 0);
+      case Item.Canon:
+      case Item.Grappin:
+        this.hand(1, nx, ny, d * 19, 12, 1, d);
+        // Le recul : l'arme se cabre, puis revient.
+        return set(f.cd > 20 && f.item === Item.Canon ? 6 : 13, 11, f.actDir === 1 && f.cd > 12 ? -Math.PI / 2 : f.actDir === 2 && f.cd > 12 ? Math.PI / 2 : f.cd > 20 && f.item === Item.Canon ? -0.7 : 0, 1.3);
       case Item.Pogo:
         this.hand(1, nx, ny, d * 12, 13, 1.4, d);
         return set(14, 12, 0, 1.4);
@@ -512,7 +509,7 @@ export class Body {
     const main: 0 | 1 = f.item || !this.side ? 0 : 1;
     const other: 0 | 1 = main ? 0 : 1;
     const high = f.actDir === 1;
-    const blade = f.item === Item.Epee || f.item === Item.Poele || f.item === Item.Poulet;
+    const blade = f.item === Item.Epee || f.item === Item.Poele || f.item === Item.Poisson;
     if (this.phase === 1) {
       const w = clamp(f.actT / a.startup, 0, 1);
       if (high) this.hand(main, nx, ny, d * 9, 24, 2.4, d);
@@ -640,7 +637,7 @@ export class Body {
   private trails(f: RenderFighter, flung: boolean): void {
     const kick = !f.item && !f.ground && f.actDir === 0;
     const hand = kick ? Pt.FootA : f.item || !this.side ? Pt.HandA : Pt.HandB;
-    const len = f.item === Item.Epee ? 58 : f.item === Item.Poele ? 50 : f.item === Item.Parapluie ? 47 : f.item === Item.Poulet ? 52 : 0;
+    const len = f.item === Item.Epee ? 58 : f.item === Item.Poele ? 50 : f.item === Item.Parapluie ? 47 : f.item === Item.Poisson ? 52 : 0;
     const hx = this.x(hand);
     const hy = this.y(hand);
     const now = this.time * 1000;

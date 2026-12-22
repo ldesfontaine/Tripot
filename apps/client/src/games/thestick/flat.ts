@@ -1,10 +1,11 @@
-import { ARENA_H, ARENA_W, ropesOf, type ArenaDef, type Env, type Solid } from "@tripot/shared";
+import { ARENA_H, ARENA_W, BEAM, CRACK, FADING, Hz, WARN, beamAt, broken, cloudAt, falling, hazardPhase, hazardSide, ropesOf, type ArenaDef, type Env, type Hazard, type Solid } from "@tripot/shared";
 import { mixed, type Brush } from "./brush.js";
 
 /*
  * Les lieux de TheStick, en aplats. Peu de choses : de grandes silhouettes presque ton sur ton au fond, du
- * vide, et quelques plateformes épaisses et sombres coiffées d'une couleur vive, la seule du lieu. Tout est
- * tracé au pinceau à chaque image, avec le reste : aucune texture, net à toute taille.
+ * vide, quelques plateformes épaisses et sombres coiffées d'une couleur vive, la seule du lieu, et une ou
+ * deux masses de cette couleur. Tout est tracé au pinceau à chaque image, avec le reste : aucune texture,
+ * net à toute taille. Les joueurs restent ce qu'il y a de plus clair à l'écran.
  */
 
 export interface Tone {
@@ -24,81 +25,359 @@ export interface Tone {
 
 export const TONES: Record<string, Tone> = {
   chantier: { sky: 0x4b4740, far: 0x545047, mid: 0x3f3b34, near: 0x322f29, haze: 0x6a6457, body: 0x12110f, edge: 0x2f74f2, mark: 0x2b2824 },
-  // Tons d'attente des autres lieux, avant leur dessin propre.
-  toits: { sky: 0x4a4668, far: 0x534f73, mid: 0x3f3b5a, near: 0x35314d, haze: 0x6b6390, body: 0x14121f, edge: 0x5fd0c5, mark: 0x2b2740 },
-  usine: { sky: 0x5b5346, far: 0x655c4e, mid: 0x4e473b, near: 0x423c32, haze: 0x7b6f5c, body: 0x17140f, edge: 0x8fd14f, mark: 0x302a22 },
-  volcan: { sky: 0x4d4247, far: 0x574a50, mid: 0x41373c, near: 0x362e32, haze: 0x6d5960, body: 0x151012, edge: 0xff6a3d, mark: 0x2d2427 },
-  roue: { sky: 0x7a6a55, far: 0x86745d, mid: 0x6a5b48, near: 0x5a4d3d, haze: 0xa08a6c, body: 0x1b1610, edge: 0xff5d7a, mark: 0x3a3026 },
-  cave: { sky: 0x3b4640, far: 0x434f48, mid: 0x323c36, near: 0x2a322d, haze: 0x536258, body: 0x0e1310, edge: 0xd9c24a, mark: 0x222a25 },
-  cirque: { sky: 0x55405f, far: 0x5f486a, mid: 0x483651, near: 0x3c2d44, haze: 0x775a85, body: 0x160f1a, edge: 0xffc83d, mark: 0x2e2235 },
-  train: { sky: 0xa98f6a, far: 0xb59a74, mid: 0x957d5b, near: 0x7e694c, haze: 0xcdb287, body: 0x1f1811, edge: 0xd8472f, mark: 0x44372a },
-  pistes: { sky: 0x8ea6b8, far: 0x9ab1c2, mid: 0x7d95a7, near: 0x6b8295, haze: 0xb4c8d6, body: 0x16202b, edge: 0xf6fbff, mark: 0x32414f },
-  hotel: { sky: 0x4f5a4a, far: 0x596553, mid: 0x434d3f, near: 0x384035, haze: 0x6d7b64, body: 0x11150f, edge: 0xe0b254, mark: 0x282f24 },
-  nuages: { sky: 0xc49a94, far: 0xd0a8a0, mid: 0xb28883, near: 0x9b7470, haze: 0xe6c0b2, body: 0x2a1c22, edge: 0xfff0d6, mark: 0x4d3840 },
+  toits: { sky: 0x3b415a, far: 0x444a66, mid: 0x32374d, near: 0x272b3d, haze: 0x5f5f86, body: 0x0f111a, edge: 0xc93f2e, mark: 0x232739 },
+  usine: { sky: 0x574e3e, far: 0x625846, mid: 0x4a4234, near: 0x3a3429, haze: 0x796c54, body: 0x14110c, edge: 0xf0dcae, mark: 0x2d271e },
+  volcan: { sky: 0x3a3130, far: 0x443a38, mid: 0x2f2827, near: 0x241e1e, haze: 0x6e3a2e, body: 0x0f0c0c, edge: 0xf0371f, mark: 0x2a2221 },
+  roue: { sky: 0x7a6144, far: 0x866b4c, mid: 0x68523a, near: 0x54422f, haze: 0xa58457, body: 0x17110b, edge: 0x5a45e0, mark: 0x33281c },
+  cave: { sky: 0x413f3b, far: 0x4a4743, mid: 0x343230, near: 0x282624, haze: 0x6d5f47, body: 0x100f0e, edge: 0xb3223f, mark: 0x292724 },
+  cirque: { sky: 0x47344e, far: 0x523d5a, mid: 0x3a2a40, near: 0x2d2032, haze: 0x6f5480, body: 0x130c15, edge: 0xf7efe0, mark: 0x2a1e2e },
+  train: { sky: 0x84683f, far: 0x907347, mid: 0x6f5735, near: 0x59462c, haze: 0xb0905a, body: 0x18110a, edge: 0xc92a1b, mark: 0x35281a },
+  pistes: { sky: 0x546b82, far: 0x60788f, mid: 0x485d72, near: 0x3b4e61, haze: 0x7f9ab0, body: 0x111a24, edge: 0xffffff, mark: 0x263443 },
+  hotel: { sky: 0x655240, far: 0x705c48, mid: 0x554534, near: 0x433629, haze: 0x9a7a50, body: 0x15100b, edge: 0x8436b5, mark: 0x30261c },
+  nuages: { sky: 0x94685c, far: 0xa07466, mid: 0x82594f, near: 0x6d4a42, haze: 0xc79480, body: 0x1f1416, edge: 0x2746c8, mark: 0x3a2829 },
 };
+export const toneOf = (id: string): Tone => TONES[id] ?? TONES.chantier!;
 
 /** Hasard fixe : le même décor à chaque image. */
 const hash = (n: number): number => {
   const s = Math.sin(n * 127.1 + 311.7) * 43758.5453;
   return s - Math.floor(s);
 };
+const wrap = (v: number, n: number): number => ((v % n) + n) % n;
 
 const L = -700;
 const R = ARENA_W + 700;
 const FLOOR = ARENA_H + 700;
+const TOP = -900;
 
 /** Décalage d'un plan selon la caméra : 0 collé à l'écran, 1 à la profondeur du jeu. */
 const drift = (b: Brush, cam: { x: number; y: number }, k: number): Brush => b.shift((cam.x - ARENA_W / 2) * (1 - k), (cam.y - ARENA_H / 2) * (1 - k));
 
+/** Relief qui remplit le bas de l'écran. */
+function ground(b: Brush, color: number, at: (x: number) => number, step = 40): void {
+  // Tranche par tranche : le contour entier serait trop long à découper.
+  for (let x = L; x < R; x += step) b.start().line(x, at(x)).line(x + step + 0.6, at(x + step + 0.6)).line(x + step + 0.6, FLOOR).line(x, FLOOR).close().fill(color);
+}
+const quad = (b: Brush, color: number, ...p: number[]): void => void b.points(p).fill(color);
+
+type Paint = (b: Brush, t: Tone, cam: { x: number; y: number }, tick: number) => void;
+
+/** Ce qu'il y a derrière : trois plans, jamais plus. */
+const BACKS: Record<string, Paint> = {
+  chantier(b, t, cam) {
+    drift(b, cam, 0.2);
+    for (let k = 0; k < 9; k++) {
+      const x = -420 + k * 285 + hash(k) * 90;
+      const w = 130 + hash(k + 5) * 120;
+      const y = 250 + hash(k + 9) * 260;
+      quad(b, t.far, x, y + hash(k + 2) * 40, x + w, y, x + w + 14, FLOOR, x - 14, FLOOR);
+    }
+    drift(b, cam, 0.42);
+    for (const [x, w, y, n] of [[-330, 470, 330, 7], [1420, 520, 210, 8]] as const) {
+      for (let k = 0; k < n; k++) b.rect(x, y + k * 128, w, 20, t.mid);
+      for (let k = 0; k < 4; k++) b.rect(x + 16 + k * ((w - 60) / 3), y, 26, FLOOR, t.mid);
+    }
+    b.rect(1106, -500, 30, FLOOR + 500, t.mid).rect(1160, -500, 30, FLOOR + 500, t.mid);
+    for (let k = 0; k < 15; k++) b.move(k % 2 ? 1121 : 1175, -480 + k * 92).line(k % 2 ? 1175 : 1121, -388 + k * 92).stroke(13, t.mid);
+    drift(b, cam, 0.7);
+    ground(b, t.near, (x) => 880 - Math.sin(x * 0.0079 + 0.6) * 24 - Math.sin(x * 0.02) * 13);
+  },
+  toits(b, t, cam) {
+    // Une mer de toits pointus et de cheminées, une grosse lune.
+    drift(b, cam, 0.12).disc(1180, 210, 118, mixed(t.haze, 0xffffff, 0.16));
+    drift(b, cam, 0.25);
+    for (let k = 0; k < 11; k++) {
+      const x = -520 + k * 250;
+      const y = 400 + hash(k + 3) * 130;
+      quad(b, t.far, x, y + 90, x + 120, y, x + 250, y + 96, x + 250, FLOOR, x, FLOOR);
+      b.rect(x + 160, y - 34, 30, 120, t.far);
+    }
+    drift(b, cam, 0.5);
+    for (let k = 0; k < 8; k++) {
+      const x = -560 + k * 350 + hash(k) * 60;
+      const y = 590 + hash(k + 13) * 90;
+      quad(b, t.mid, x, y + 120, x + 150, y, x + 330, y + 130, x + 330, FLOOR, x, FLOOR);
+      b.rect(x + 210, y - 40, 40, 150, t.mid).rect(x + 203, y - 50, 54, 13, t.mid);
+    }
+    drift(b, cam, 0.75);
+    ground(b, t.near, (x) => 880 + (Math.floor((x + 2000) / 160) % 2) * 26, 80);
+  },
+  usine(b, t, cam, tick) {
+    // De grandes roues dentées qui tournent à peine, des cuves, des tuyaux.
+    drift(b, cam, 0.2);
+    for (const [x, y, r, n, v] of [[330, 330, 215, 14, 1], [1290, 440, 280, 18, -0.8]] as const) {
+      b.disc(x, y, r, t.far);
+      for (let k = 0; k < n; k++) b.at(x, y, (k / n) * 6.283 + (tick / 900) * v).rect(r - 14, -20, 44, 40, t.far);
+      b.home().disc(x, y, r * 0.36, t.sky);
+    }
+    drift(b, cam, 0.45);
+    for (const [x, w, y] of [[-260, 230, 470], [30, 170, 580], [1390, 250, 430], [1690, 190, 560]] as const) b.box(x, y, w, 900, 34).fill(t.mid);
+    for (const y of [150, 205]) b.move(L, y).line(520, y).line(560, y + 40).line(560, 330).stroke(26, t.mid).move(R, y).line(1120, y).stroke(26, t.mid);
+    drift(b, cam, 0.72);
+    ground(b, t.near, (x) => 870 - (Math.floor((x + 3000) / 200) % 3) * 24, 100);
+  },
+  volcan(b, t, cam, tick) {
+    // Le cratère au loin, des orgues de basalte, et une lueur qui respire.
+    drift(b, cam, 0.15);
+    quad(b, t.far, 60, FLOOR, 560, 330, 690, 372, 860, 366, 1000, 318, 1560, FLOOR);
+    b.halo(780, 330, 300 + Math.sin(tick / 40) * 26, 0xff5a2a, 0.3);
+    drift(b, cam, 0.48);
+    for (let k = 0; k < 15; k++) {
+      const x = k < 8 ? -640 + k * 92 : 1240 + (k - 8) * 104;
+      const y = 380 + Math.abs(k < 8 ? k - 2 : k - 11) * 62 + hash(k) * 60;
+      quad(b, t.mid, x, y + 24, x + 42, y, x + 92, y + 20, x + 92, FLOOR, x, FLOOR);
+    }
+    drift(b, cam, 0.8);
+    ground(b, t.near, (x) => 905 - Math.sin(x * 0.01) * 16);
+    // La coulée, tout en bas.
+    ground(b, t.edge, (x) => 968 + Math.sin(x * 0.012 + tick / 50) * 9);
+  },
+  roue(b, t, cam) {
+    // Fin d'après-midi : collines molles et chapiteaux au loin.
+    drift(b, cam, 0.12).disc(430, 330, 96, mixed(t.haze, 0xffffff, 0.2));
+    drift(b, cam, 0.22);
+    ground(b, t.far, (x) => 610 - Math.sin(x * 0.0035 + 1) * 90);
+    drift(b, cam, 0.45);
+    for (const [x, w, y] of [[-420, 330, 560], [40, 240, 640], [1330, 270, 610], [1650, 340, 540]] as const) {
+      quad(b, t.mid, x, y + 90, x + w / 2, y - 50, x + w, y + 90, x + w - 24, FLOOR, x + 24, FLOOR);
+      b.rect(x + w / 2 - 3, y - 92, 6, 50, t.mid);
+    }
+    drift(b, cam, 0.75);
+    ground(b, t.near, (x) => 868 - Math.sin(x * 0.006 + 2) * 28);
+  },
+  cave(b, t, cam) {
+    // Voûtes de pierre, casiers à bouteilles, une ampoule nue.
+    drift(b, cam, 0.25);
+    for (let k = 0; k < 5; k++) {
+      const x = -330 + k * 480;
+      b.start().line(x, FLOOR).line(x, 380).arc(x + 190, 380, 190, Math.PI, Math.PI * 2, 18).line(x + 380, FLOOR).close().fill(t.far);
+    }
+    drift(b, cam, 0.5);
+    for (const x0 of [230, 1010]) for (let q = 0; q < 4; q++) for (let k = 0; k < 6; k++) b.ring(x0 + k * 62, 420 + q * 62, 24, 10, t.mid);
+    for (const x of [-420, 1700]) b.rect(x, TOP, 330, FLOOR, t.mid);
+    drift(b, cam, 0.8);
+    ground(b, t.near, () => 872);
+    b.rect(L, TOP, R - L, 830, t.near);
+  },
+  cirque(b, t, cam) {
+    // Le chapiteau vu du dedans : de longs pans qui montent vers le mât.
+    drift(b, cam, 0.2);
+    for (let k = -7; k < 7; k += 2) quad(b, t.far, 800 + k * 34, TOP, 800 + (k + 1) * 34, TOP, 800 + (k + 1) * 330, 640, 800 + k * 330, 640);
+    drift(b, cam, 0.5);
+    for (const s of [-1, 1]) {
+      // Rideaux tirés.
+      quad(b, t.mid, 800 + s * 1500, TOP, 800 + s * 640, TOP, 800 + s * 700, 260, 800 + s * 860, 560, 800 + s * 900, FLOOR, 800 + s * 1500, FLOOR);
+    }
+    drift(b, cam, 0.75);
+    // Le public : des têtes, rien que des têtes.
+    ground(b, t.near, () => 900);
+    for (let k = 0; k < 46; k++) b.disc(L + 40 + k * 66 + hash(k) * 22, 896 + hash(k + 60) * 12, 25 + hash(k + 9) * 8, t.near);
+  },
+  train(b, t, cam, tick) {
+    // Le désert file : buttes lentes, poteaux rapides.
+    drift(b, cam, 0.1).disc(1230, 170, 84, mixed(t.haze, 0xffffff, 0.22));
+    drift(b, cam, 0.25);
+    for (let k = 0; k < 6; k++) {
+      const x = 2350 - wrap(k * 520 + tick * 0.7, 3120);
+      const [w, y] = [230 + hash(k) * 150, 350 + hash(k + 4) * 150];
+      quad(b, t.far, x, y + 60, x + 20, y, x + w, y + 10, x + w + 30, y + 90, x + w + 110, FLOOR, x - 90, FLOOR);
+    }
+    drift(b, cam, 0.5);
+    ground(b, t.mid, (x) => 720 - Math.sin((x + tick * 2.2) * 0.0061) * 34);
+    for (let k = 0; k < 6; k++) {
+      const x = 2350 - wrap(k * 540 + tick * 7, 3240);
+      b.rect(x, 330, 15, 700, t.near).rect(x - 48, 366, 111, 11, t.near);
+    }
+  },
+  pistes(b, t, cam) {
+    // Trois montagnes, des sapins : des triangles.
+    drift(b, cam, 0.15);
+    quad(b, t.far, -500, FLOOR, 130, 190, 760, FLOOR);
+    quad(b, t.far, 640, FLOOR, 1210, 90, 1900, FLOOR);
+    quad(b, mixed(t.haze, 0xffffff, 0.3), 1210, 90, 1298, 224, 1244, 200, 1206, 246, 1160, 198, 1118, 230);
+    quad(b, mixed(t.haze, 0xffffff, 0.3), 130, 190, 196, 300, 142, 276, 96, 316, 58, 306);
+    drift(b, cam, 0.45);
+    ground(b, t.mid, (x) => 690 - Math.sin(x * 0.0032 + 2.4) * 90);
+    for (let k = 0; k < 16; k++) {
+      const x = -560 + k * 170 + hash(k) * 70;
+      const y = 700 - Math.sin(x * 0.0032 + 2.4) * 90;
+      const h = 90 + hash(k + 7) * 70;
+      quad(b, t.near, x - h * 0.32, y, x, y - h, x + h * 0.32, y);
+    }
+    drift(b, cam, 0.75);
+    ground(b, t.near, (x) => 890 - Math.sin(x * 0.005) * 22);
+  },
+  hotel(b, t, cam) {
+    // Un hall : papier rayé, grandes fenêtres éteintes, cadres de travers.
+    drift(b, cam, 0.3);
+    for (let k = 0; k < 20; k++) b.rect(L + k * 150, TOP, 62, FLOOR, t.far);
+    drift(b, cam, 0.55);
+    for (const x of [330, 1080]) {
+      b.start().line(x, 560).line(x, 260).arc(x + 95, 260, 95, Math.PI, Math.PI * 2, 14).line(x + 190, 560).close().fill(t.mid);
+      b.rect(x + 90, 170, 10, 390, t.far).rect(x, 330, 190, 10, t.far);
+    }
+    for (const [x, y, w, h, a] of [[640, 250, 120, 150, -0.05], [850, 300, 130, 96, 0.07]] as const) b.at(x + w / 2, y + h / 2, a).rect(-w / 2, -h / 2, w, h, t.mid).rect(-w / 2 + 13, -h / 2 + 13, w - 26, h - 26, t.far).home();
+    b.rect(L, 590, R - L, 16, t.mid);
+  },
+  nuages(b, t, cam, tick) {
+    // Lever de soleil sur une mer de coton.
+    drift(b, cam, 0.1).disc(430, 520, 130, mixed(t.haze, 0xffffff, 0.25));
+    const bank = (y: number, r: number, color: number, v: number, seed: number) => {
+      for (let k = 0; k < 17; k++) b.disc(-700 + wrap(k * 186 + hash(k + seed) * 60 + tick * v, 3100), y + hash(k + seed + 5) * 40, r * (0.75 + hash(k + seed + 9) * 0.5), color);
+      b.rect(L, y + r * 0.35, R - L, 1200, color);
+    };
+    drift(b, cam, 0.25);
+    bank(690, 104, t.far, 0.06, 1);
+    drift(b, cam, 0.5);
+    bank(800, 112, t.mid, 0.12, 40);
+    drift(b, cam, 0.8);
+    bank(930, 118, t.near, 0.2, 80);
+  },
+};
+
 export function backdrop(b: Brush, a: ArenaDef, cam: { x: number; y: number }, tick: number): void {
-  const t = TONES[a.id] ?? TONES.chantier!;
-  b.home().rect(L, -900, R - L, FLOOR + 900, t.sky);
-  drift(b, cam, 0.1).halo(900, 420, 900, t.haze, 0.42);
-  drift(b, cam, 0.2);
-  // Tours lointaines, de guingois : une ville en travaux dans la brume.
-  for (let k = 0; k < 9; k++) {
-    const x = -420 + k * 285 + hash(k) * 90;
-    const w = 130 + hash(k + 5) * 120;
-    const y = 250 + hash(k + 9) * 260;
-    b.start().line(x, y + hash(k + 2) * 40).line(x + w, y).line(x + w + 14, FLOOR).line(x - 14, FLOOR).close().fill(t.far);
-  }
-  drift(b, cam, 0.42);
-  // Une carcasse d'immeuble, ses planchers à nu, et l'ombre d'une grue.
-  for (const [x, w, y, n] of [[-330, 470, 330, 7], [1420, 520, 210, 8]] as const) {
-    for (let k = 0; k < n; k++) b.rect(x, y + k * 128, w, 20, t.mid);
-    for (let k = 0; k < 4; k++) b.rect(x + 16 + k * ((w - 60) / 3), y, 26, FLOOR, t.mid);
-  }
-  b.rect(1106, -500, 30, FLOOR + 500, t.mid).rect(1160, -500, 30, FLOOR + 500, t.mid);
-  for (let k = 0; k < 15; k++) b.move(k % 2 ? 1121 : 1175, -480 + k * 92).line(k % 2 ? 1175 : 1121, -388 + k * 92).stroke(13, t.mid);
-  drift(b, cam, 0.7);
-  // Tas de gravats, tout en bas, et une masse sombre dans un coin.
-  b.start().line(L, FLOOR);
-  for (let k = 0; k <= 60; k++) b.line(L + ((R - L) * k) / 60, 880 - Math.sin(k * 0.37 + 0.6) * 24 - Math.sin(k * 0.91) * 13);
-  b.line(R, FLOOR).close().fill(t.near);
-  b.start().line(1470, -900).line(1700, 140).line(1640, 420).line(1790, 690).line(R, 760).line(R, -900).close().fill(t.near);
+  const t = toneOf(a.id);
+  b.home().rect(L, TOP, R - L, FLOOR - TOP, t.sky);
+  drift(b, cam, 0.1).halo(860, 430, 900, t.haze, 0.42);
+  (BACKS[a.id] ?? BACKS.chantier!)(b, t, cam, tick);
   b.shift(0, 0);
-  void tick;
 }
 
+/**
+ * Les masses de couleur du lieu, derrière les plateformes : un ou deux objets pleins, propres à chaque
+ * endroit, à la profondeur du jeu. Du décor : on passe devant.
+ */
+const PROPS: Record<string, (b: Brush, t: Tone, tick: number, env: Env) => void> = {
+  chantier(b, t, tick) {
+    // Un grand panneau rond planté sur le bloc de gauche, barré d'une flèche.
+    b.move(184, 604).line(178, 470).stroke(11, mixed(t.edge, t.body, 0.55));
+    b.disc(176, 408, 72, t.edge);
+    b.at(176, 408, -0.06).rect(-40, -9, 52, 18, t.body).points([8, -26, 44, 0, 8, 26]).fill(t.body).home();
+    // Une bâche accrochée au bloc de droite, qui claque un peu.
+    const w = (k: number) => Math.sin(tick / 23 + k * 1.3) * 5;
+    b.start().line(1338, 604).line(1462, 604).line(1468 + w(1), 700).line(1450 + w(2), 790).line(1426 + w(2), 752).line(1400 + w(3), 812).line(1372 + w(3), 760).line(1348 + w(4), 778).line(1334 + w(4), 690).close().fill(t.edge);
+  },
+  toits(b, t, tick) {
+    // Un château d'eau sur pilotis à gauche ; du linge qui sèche à droite.
+    for (const x of [252, 300, 348]) b.rect(x, 520, 8, 144, mixed(t.edge, t.body, 0.6));
+    b.rect(232, 400, 144, 128, t.edge).points([222, 402, 304, 340, 386, 402]).fill(t.edge).rect(232, 444, 144, 8, t.body);
+    b.move(1080, 660).line(1080, 540).stroke(7, t.body).move(1370, 660).line(1370, 540).stroke(7, t.body).move(1080, 548).curve(1225, 580, 1370, 548, 10).stroke(3, t.body);
+    for (let k = 0; k < 4; k++) {
+      const x = 1112 + k * 62;
+      const s = Math.sin(tick / 26 + k * 0.9) * 7;
+      b.points([x, 558 + (k % 3) * 3, x + 40, 560 + (k % 3) * 3, x + 40 + s, 618 + (k % 2) * 14, x + s, 616 + (k % 2) * 14]).fill(t.edge);
+    }
+  },
+  usine(b, t, tick) {
+    // Une cloche d'alerte, et une cheminée qui fume.
+    b.rect(1286, 330, 74, 194, t.edge).rect(1276, 318, 94, 20, t.edge).rect(1286, 392, 74, 12, t.body);
+    for (let k = 0; k < 4; k++) {
+      const q = wrap(tick / 260 + k * 0.25, 1);
+      b.disc(1323 + q * 90 + Math.sin(k * 2 + q * 4) * 14, 300 - q * 230, 14 + q * 34, t.edge, 0.55 * (1 - q));
+    }
+    b.move(320, TOP).line(320, 330).stroke(5, t.body).start().arc(320, 372, 50, Math.PI, Math.PI * 2, 14).line(380, 392).line(260, 392).close().fill(t.edge).disc(320, 398, 11, t.body);
+  },
+  volcan(b, t, tick) {
+    // Deux filets de lave coulent des grands blocs.
+    for (const [x, w, y] of [[250, 46, 676], [1290, 62, 676]] as const) {
+      b.start().line(x, y).line(x + w, y);
+      for (let k = 0; k <= 6; k++) b.line(x + w - 5 + Math.sin(k + tick / 30) * 5, y + 30 + k * 56);
+      for (let k = 6; k >= 0; k--) b.line(x + 6 + Math.sin(k * 1.3 + tick / 34) * 5, y + 30 + k * 56);
+      b.close().fill(t.edge);
+    }
+    b.halo(800, 980, 560, t.edge, 0.28);
+  },
+  roue(b, t, _tick, env) {
+    // La roue : une jante, des rayons, un moyeu. Les nacelles y pendent vraiment.
+    const c = { x: 800, y: 480 };
+    b.move(c.x, c.y).line(650, FLOOR).stroke(20, mixed(t.edge, t.body, 0.45)).move(c.x, c.y).line(950, FLOOR).stroke(20, mixed(t.edge, t.body, 0.45));
+    b.ring(c.x, c.y, 285, 13, t.edge).ring(c.x, c.y, 120, 9, t.edge);
+    for (let k = 0; k < 6; k++) {
+      const s = env.solids[3 + k];
+      if (s) b.move(c.x, c.y).line(s.x + s.w / 2, s.y).stroke(6, t.edge);
+    }
+    b.disc(c.x, c.y, 30, t.edge).disc(c.x, c.y, 12, t.body);
+  },
+  cave(b, t) {
+    // Un tonneau énorme couché contre le mur du fond, et sa flaque.
+    b.oval(330, 560, 128, 130, t.edge).oval(330, 560, 98, 100, mixed(t.edge, t.body, 0.25)).rect(322, 640, 16, 26, t.body);
+    b.points([1240, 690, 1262, 470, 1290, 420, 1290, 370, 1318, 370, 1318, 420, 1346, 470, 1368, 690]).fill(t.edge).rect(1262, 530, 84, 62, t.body);
+  },
+  cirque(b, t, tick) {
+    // Les mâts rayés, et une guirlande de fanions.
+    for (const x of [500, 1078]) {
+      b.rect(x, TOP, 22, 660 - TOP, t.body);
+      for (let k = 0; k < 9; k++) b.points([x, 610 - k * 84, x + 22, 584 - k * 84, x + 22, 620 - k * 84, x, 646 - k * 84]).fill(t.edge);
+    }
+    for (let k = 0; k < 13; k++) {
+      const q = k / 12;
+      const [x, y] = [522 + q * 556, 150 + Math.sin(q * Math.PI) * 62];
+      const s = Math.sin(tick / 30 + k) * 4;
+      b.points([x - 14, y, x + 14, y, x + s, y + 34]).fill(k % 2 ? t.edge : t.body);
+    }
+  },
+  train(b, t, tick) {
+    // La locomotive crache devant ; un fanion claque à l'arrière.
+    for (let k = 0; k < 5; k++) {
+      const q = wrap(tick / 130 + k * 0.2, 1);
+      b.disc(1330 - q * 1000, 470 - Math.sin(q * 2.4) * 150, 26 + q * 60, t.edge, 0.5 * (1 - q));
+    }
+    b.rect(1296, 474, 62, 110, t.edge).rect(1284, 460, 86, 20, t.edge);
+    // La potence du wagon-grue, d'où pend la charge.
+    b.rect(1086, 40, 20, 544, t.body).rect(690, 40, 460, 20, t.body);
+    b.move(1096, 190).line(960, 56).stroke(9, t.body);
+    b.rect(216, 440, 8, 142, t.body);
+    const f = (k: number) => Math.sin(tick / 5 - k * 0.9) * 8;
+    b.start().line(220, 444).line(160, 452 + f(1)).line(96, 446 + f(2)).line(112, 474 + f(2)).line(92, 502 + f(2)).line(160, 508 + f(1)).line(220, 502).close().fill(t.edge);
+  },
+  pistes(b, t, tick) {
+    // Le câble du télésiège, et un bonhomme de neige qui n'a rien demandé.
+    b.move(L, 246).line(R, 246).stroke(5, t.body);
+    b.disc(1330, 566, 46, t.edge).disc(1330, 498, 33, t.edge).disc(1330, 448, 24, t.edge).points([1332, 444, 1366, 452, 1332, 456]).fill(t.body).disc(1322, 442, 3, t.body);
+    for (let k = 0; k < 90; k++) b.disc(wrap(k * 337.3 + tick * (0.8 + (k % 4) * 0.3), 2500) - 450, wrap(k * 211.7 + tick * (1.3 + (k % 3) * 0.5), 1300) - 250, 1.6 + (k % 3), t.edge, 0.7);
+  },
+  hotel(b, t, tick) {
+    // Deux grands rideaux, et les portes : ce qui sort par l'une rentre par l'autre.
+    for (const s of [-1, 1]) {
+      const x = 800 + s * 640;
+      const w = Math.sin(tick / 60 + s) * 4;
+      b.start().line(x + s * 40, TOP).line(x - s * 110, TOP).line(x - s * 100, 200).line(x - s * 60 + w, 380).line(x + s * 40, 440).close().fill(t.edge);
+      const d = s < 0 ? 40 : 1500;
+      b.rect(d, 490, 60, 212, mixed(t.edge, 0xffffff, 0.25)).halo(d + 30, 596, 120, t.edge, 0.7).rect(d - 8, 482, 76, 12, t.edge);
+    }
+  },
+  nuages(b, t, _tick, env) {
+    // Deux montgolfières portent les nacelles ; le grand pont pend sous un dirigeable.
+    for (let k = 0; k < 2; k++) {
+      const s = env.solids[1 + k];
+      if (!s) continue;
+      const x = s.x + s.w / 2;
+      for (const d of [-80, 80]) b.move(x + d, s.y).line(x + d * 0.9, s.y - 190).stroke(3, t.body);
+      b.oval(x, s.y - 300, 128, 144, t.edge).points([x - 104, s.y - 220, x + 104, s.y - 220, x + 40, s.y - 130, x - 40, s.y - 130]).fill(t.edge);
+      b.oval(x, s.y - 300, 42, 143, mixed(t.edge, 0xffffff, 0.18));
+    }
+    for (const x of [560, 800, 1040]) b.move(x, 672).line(800 + (x - 800) * 1.3, TOP).stroke(4, t.body);
+  },
+};
+
 /** Une plateforme : un corps sombre, une tranche vive qui bave un peu, deux ou trois marques. */
-export function slab(b: Brush, s: Solid, t: Tone, seed: number): void {
-  const deep = s.thin ? 19 : Math.min(64, s.h + 6);
+export function slab(b: Brush, s: Solid, t: Tone, seed: number, wave = 0, tick = 0): void {
+  if (s.y > 3000) return;
+  const deep = s.thin ? 19 : s.h > 300 ? s.h : s.h + 6;
   b.rect(s.x, s.y + 2, s.w, deep, t.body);
-  if (!s.thin)
+  if (!s.thin && s.w > 100)
     for (let k = 0; k < s.w / 74; k++) {
       const h = hash(seed * 17 + k);
       if (h > 0.5 && k * 74 + 60 < s.w) b.rect(s.x + 14 + k * 74 + h * 14, s.y + 30 + (k % 2) * 9, 14 + h * 10, 5, t.mark);
     }
-  // La couleur : peinte sur le dessus, coupée en biseaux inégaux dessous.
-  b.start().line(s.x - 3, s.y).line(s.x + s.w + 3, s.y);
+  // La couleur : peinte sur le dessus, coupée en biseaux inégaux dessous. Quand le sol rebondit, elle ondule.
+  const lift = (x: number) => (wave ? Math.sin(x * 0.05 + tick * 0.33) * wave : 0);
   const n = Math.max(2, Math.round(s.w / 34));
-  for (let k = n; k >= 0; k--) {
-    const x = s.x - 3 + ((s.w + 6) * k) / n;
-    const d = (s.thin ? 8 : 12) + hash(seed * 31 + k) * (s.thin ? 3 : 9);
-    b.line(Math.min(s.x + s.w + 3, x + (k === 0 ? 0 : 5)), s.y + d);
-    if (k) b.line(x - 11, s.y + d - 1);
+  for (let k = 0; k < n; k++) {
+    const [x0, x1] = [s.x - 3 + ((s.w + 6) * k) / n, s.x - 3 + ((s.w + 6) * (k + 1)) / n];
+    const d = (q: number) => (s.thin ? 8 : 12) + hash(seed * 31 + q) * (s.thin ? 3 : 9);
+    b.points([x0, s.y + lift(x0) - wave, x1 + 0.5, s.y + lift(x1) - wave, x1 + 0.5, s.y + d(k + 1), x0, s.y + d(k)]).fill(t.edge);
   }
-  b.close().fill(t.edge);
 }
 
 /** Chaîne : des maillons qui se suivent, un sur deux vu de côté. Elle part de (x0, y0) et pend jusqu'à (x1, y1). */
@@ -108,38 +387,153 @@ export function chain(b: Brush, x0: number, y0: number, x1: number, y1: number, 
   const n = Math.max(1, Math.round(l / 21));
   for (let k = 0; k < n; k++) {
     const q = (k + 0.5) / n;
-    b.at(x0 + (x1 - x0) * q, y0 + (y1 - y0) * q, a);
+    const y = y0 + (y1 - y0) * q;
+    if (y < -140) continue;
+    b.at(x0 + (x1 - x0) * q, y, a);
     if (k % 2) b.move(-11, 0).line(11, 0).stroke(4.5, color);
     else b.box(-13, -6, 26, 12, 6).stroke(4, color);
   }
   b.home();
 }
 
-export function stage(b: Brush, a: ArenaDef, env: Env, tick = 0): void {
-  const t = TONES[a.id] ?? TONES.chantier!;
-  const first = a.solids.length;
-  props(b, a, t, tick);
-  env.solids.forEach((s, k) => {
-    const m = a.movers?.[k - first];
-    if (m?.kind === "swing") {
-      // Une poutrelle au bout de deux chaînes : elles se rejoignent plus haut, hors du cadre.
-      for (const r of ropesOf(m, s)) chain(b, r.x0, r.y0, r.x1, r.y1, t.body);
-    } else if (m?.kind === "lift") for (const x of [s.x + 14, s.x + s.w - 14]) b.rect(x - 2, -900, 4, s.y + 900, t.body);
-    slab(b, s, t, k + 1);
-  });
+/** Nuage solide : des boules coiffées d'un dessus plat ; il s'effiloche avant de lâcher. */
+function puff(b: Brush, x: number, y: number, w: number, k: number, tick: number): void {
+  if (k <= 0) {
+    if (k < -0.75) for (let q = 0; q < 4; q++) b.disc(x + (w * (q + 0.5)) / 4 + Math.sin(tick / 20 + q) * 9, y + 16 + (q % 2) * 13, 7, 0xfff1e4, (-k - 0.75) * 1.7);
+    return;
+  }
+  const shiver = k < 0.99 ? Math.sin(tick * 0.8) * 3 * (1 - k) : 0;
+  for (let q = 0; q < 5; q++) b.oval(x + (w * (q + 0.5)) / 5 + shiver + (1 - k) * (q - 2) * 15, y + 15, (w / 5) * (0.5 + 0.35 * k), 19 * (0.5 + 0.5 * k), 0xfff1e4, 0.35 + 0.65 * k);
+  if (k > 0.3) b.rect(x + 6 + shiver, y, w - 12, 9, 0xffffff, Math.min(1, k * 1.2));
 }
 
-/**
- * Les masses de couleur du lieu, derrière les plateformes : un ou deux objets pleins, propres à chaque
- * endroit, à la profondeur du jeu. Du décor : on passe devant.
- */
-function props(b: Brush, a: ArenaDef, t: Tone, tick: number): void {
-  if (a.id !== "chantier") return;
-  // Un grand panneau rond planté sur le bloc de gauche, barré d'une flèche.
-  b.move(214, 604).line(208, 470).stroke(11, mixed(t.edge, t.body, 0.55));
-  b.disc(206, 408, 72, t.edge);
-  b.at(206, 408, -0.06).rect(-40, -9, 52, 18, t.body).points([8, -26, 44, 0, 8, 26]).fill(t.body).home();
-  // Une bâche accrochée au bloc de droite, qui claque un peu.
-  const w = (k: number) => Math.sin(tick / 23 + k * 1.3) * 5;
-  b.start().line(1328, 604).line(1452, 604).line(1458 + w(1), 700).line(1440 + w(2), 790).line(1416 + w(2), 752).line(1390 + w(3), 812).line(1362 + w(3), 760).line(1338 + w(4), 778).line(1324 + w(4), 690).close().fill(t.edge);
+/** Le lieu, tel que le combat le connaît, et les signes qui annoncent ce qui arrive. */
+export function stage(b: Brush, a: ArenaDef, env: Env, tick = 0, hz: Hazard | null = null, cracks: readonly number[] = []): void {
+  const t = toneOf(a.id);
+  const first = a.solids.length;
+  const { t: ht, on, over } = hazardPhase(hz, tick);
+  const warned = !!hz && !over && ht >= 0;
+  PROPS[a.id]?.(b, t, tick, env);
+  const shaky = warned && hz!.kind === Hz.Eboulement ? falling(a, hz!) : -1;
+  const wave = warned && hz!.kind === Hz.Rebond ? (on ? 5 : (ht / WARN) * 4) : 0;
+  const movers = a.movers?.length ?? 0;
+  const wheel = a.wheel?.count ?? 0;
+  env.solids.forEach((s, k) => {
+    const m = a.movers?.[k - first];
+    if (m?.kind === "swing") for (const r of ropesOf(m, s)) chain(b, r.x0, r.y0, r.x1, r.y1, t.body);
+    else if (m?.kind === "line") b.move(s.x + s.w / 2, 246).line(s.x + s.w / 2, s.y - 30).line(s.x + 14, s.y - 2).stroke(4, t.body).move(s.x + s.w / 2, s.y - 30).line(s.x + s.w - 14, s.y - 2).stroke(4, t.body);
+    // Les nuages ont leur propre forme.
+    if (k >= first + movers + wheel) return;
+    if (s.drag) {
+      // Le ballast qui file.
+      b.rect(L, s.y, R - L, 400, t.body);
+      for (let q = 0; q < 34; q++) b.rect(R - wrap(q * 93 + tick * 19, R - L), s.y + 8 + (q % 4) * 15, 46 + (q % 3) * 22, 5, q % 5 ? t.mark : t.edge);
+      return;
+    }
+    if (s.bounce) {
+      // Une toile tendue sur deux pieds, ses ressorts dessous.
+      for (const x of [s.x + 14, s.x + s.w - 26]) b.rect(x, s.y + 6, 12, 300, t.body);
+      b.rect(s.x, s.y, s.w, 11, t.edge);
+      for (let x = s.x + 34; x < s.x + s.w - 30; x += 30) b.move(x, s.y + 12).line(x + 7, s.y + 20).line(x - 5, s.y + 28).line(x + 5, s.y + 36).stroke(2.6, t.body);
+      return;
+    }
+    const f = a.fragile?.indexOf(k) ?? -1;
+    if (f >= 0) return glass(b, s, t, cracks[f] ?? 0, tick);
+    if (k === shaky && !on) {
+      // Elle tremble et perd des miettes : dans une seconde, elle n'est plus là.
+      const q = ht / WARN;
+      b.shift(Math.sin(tick * 1.7) * 3.4 * q, Math.cos(tick * 2.3) * 1.8 * q);
+      slab(b, s, t, k + 1);
+      b.shift(0, 0);
+      for (let c = 0; c < 9 * q; c++) {
+        const d = wrap(tick * 7 + c * 53, 130);
+        b.rect(s.x + hash(c + 3) * s.w, s.y + 40 + d, 6, 6, t.body, 1 - d / 130);
+      }
+      return;
+    }
+    slab(b, s, t, k + 1, wave, tick);
+    if (warned && hz!.kind === Hz.Verglas) frost(b, s, on ? 1 : ht / WARN, tick);
+  });
+  for (const c of a.clouds ?? []) puff(b, c.x, c.y, c.w, cloudAt(c, tick), tick);
+  void FADING;
+}
+
+/** Dalle fragile : une vitre sombre au bord vif, que les fissures gagnent. */
+function glass(b: Brush, s: Solid, t: Tone, crack: number, tick: number): void {
+  if (broken(crack, tick)) return;
+  const age = crack ? Math.min(1, (tick - crack) / CRACK) : 0;
+  const j = age ? Math.sin(tick * 1.9) * 2 * age : 0;
+  b.shift(0, j);
+  b.rect(s.x, s.y, s.w, 13, mixed(t.edge, t.body, 0.42)).rect(s.x, s.y, s.w, 4, t.edge);
+  for (let x = s.x + 60; x < s.x + s.w - 20; x += 60) b.rect(x - 2, s.y + 3, 4, 10, t.body);
+  for (let k = 0; k < 9 * age; k++) {
+    const x = s.x + 14 + hash(k + s.x) * (s.w - 28);
+    b.move(x, s.y).line(x + 5 - hash(k) * 10, s.y + 6).line(x + 4 - hash(k + 4) * 14, s.y + 13).stroke(2, 0xffffff);
+  }
+  b.shift(0, 0);
+}
+
+/** Verglas : une pellicule blanche gagne tout, avec des reflets qui filent. */
+function frost(b: Brush, s: Solid, k: number, tick: number): void {
+  if (s.y > 3000 || s.h > 300) return;
+  b.rect(s.x - 3, s.y - 2, (s.w + 6) * k, 9, 0xe9f3fb);
+  for (let q = 0; q < (s.w * k) / 90; q++) b.points([s.x + 16 + q * 90, s.y + 6, s.x + 30 + q * 90, s.y + 6, s.x + 23 + q * 90, s.y + 18 + (q % 3) * 6]).fill(0xe9f3fb);
+  if (k >= 1) b.rect(s.x + wrap(tick * 6 + s.y, Math.max(1, s.w - 40)), s.y - 1, 40, 3, 0xffffff);
+}
+
+/** Ce qui passe devant les joueurs : vent, poussières qui montent, poutre qui traverse, averse qui menace. */
+export function omens(b: Brush, a: ArenaDef, hz: Hazard | null, tick: number): void {
+  const { t, on, over } = hazardPhase(hz, tick);
+  if (!hz || over || t < 0) return;
+  const tone = toneOf(a.id);
+  const warn = Math.min(1, t / WARN);
+  b.home();
+  switch (hz.kind) {
+    case Hz.Vent: {
+      const dir = hazardSide(hz);
+      const n = on ? 34 : Math.round(warn * 12);
+      for (let k = 0; k < n; k++) {
+        const v = on ? 27 + (k % 5) * 4 : 9;
+        const q = wrap(k * 311 + t * v, 2300) - 350;
+        const x = dir > 0 ? q : ARENA_W - q;
+        const y = 60 + ((k * 137) % 800) + Math.sin(t / 9 + k) * 8;
+        b.move(x, y).line(x - dir * (on ? 90 : 34), y + 4).stroke(on ? 2.6 : 2, 0xffffff, on ? 0.42 : 0.3);
+      }
+      return;
+    }
+    case Hz.Plume: {
+      const n = on ? 44 : Math.round(warn * 22);
+      for (let k = 0; k < n; k++) b.disc(((k * 263) % 1640) - 20 + Math.sin(t / 40 + k) * 22, 900 - wrap(t * (1.2 + (k % 4) * 0.5) + k * 173, 960), 2.4 + (k % 3), 0xffffff, 0.55);
+      return;
+    }
+    case Hz.Averse: {
+      // De la poussière tombe du plafond par colonnes : ça craque là-haut.
+      if (on) return;
+      for (let k = 0; k < 14 * warn; k++) {
+        const x = 260 + ((k * 397) % 1080);
+        const y = wrap(t * 9 + k * 71, 420) - 60;
+        b.move(x, y).line(x, y - 34).stroke(3, tone.edge, 0.7 * (1 - y / 400));
+      }
+      return;
+    }
+    case Hz.Traverse: {
+      // Son bout dépasse et tremble au bord de l'écran, à la hauteur où elle passera.
+      const p = beamAt(a, hz, tick);
+      const edge = p.dir > 0 ? -BEAM.w + 14 + warn * 34 : ARENA_W - 14 - warn * 34;
+      const x = on ? p.x : edge + Math.sin(tick * 1.4) * 4;
+      for (const d of [70, BEAM.w - 70]) chain(b, x + d + p.dir * -60, -520, x + d, p.y, tone.body);
+      b.rect(x, p.y, BEAM.w, BEAM.h, tone.body).rect(x, p.y, BEAM.w, 5, 0x2a3140);
+      for (let k = 0; k < 7; k++) b.disc(x + 50 + k * 60, p.y + 17, 6, 0x2a3140);
+      const tip = p.dir > 0 ? x + BEAM.w - 26 : x;
+      b.rect(tip, p.y, 26, BEAM.h, tone.edge);
+    }
+  }
+}
+
+/** Panne de lumière : 0 rien, entre deux ça clignote, 1 il ne reste que des silhouettes. */
+export function darkness(hz: Hazard | null, tick: number): number {
+  const { t, on, over } = hazardPhase(hz, tick);
+  if (hz?.kind !== Hz.Noir || over || t < 0) return 0;
+  if (on) return 1;
+  return t > 14 && Math.sin((t * t) / 90) > 0.35 ? 0.6 : 0;
 }

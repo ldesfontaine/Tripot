@@ -36,7 +36,7 @@ export function measure(link: Link | readonly [Link, Link], arena: string, secon
   let rnd = seed * 48271 + 11;
   const random = () => ((rnd = (rnd * 16807) % 2147483647) / 2147483647);
   const players = ["a", "b"].map((id, k) => ({ id, name: id, color: k }));
-  const host = new BrHost(players, { mode: "ffa", lives: 9, roundSec: 600, items: true, events: true, arena, ...over }, seed);
+  const host = new BrHost(players, { mode: "ffa", lives: 9, roundSec: 600, items: true, events: "normal", arena, ...over }, seed);
   const clients = [new BrClient(0, arena), new BrClient(1, arena)];
   const queues: { list: { at: number; run: () => void }[]; last: number }[] = Array.from({ length: 4 }, () => ({ list: [], last: 0 }));
   let now = 0;
@@ -67,13 +67,12 @@ export function measure(link: Link | readonly [Link, Link], arena: string, secon
       const me = c.local;
       if (rs && me) {
         const stage = Math.round(c.stageTick(now));
-        const view = { arena, tick: stage, solids: c.env(stage).solids, hazard: rs.hazard, fighters: rs.fighters, items: rs.items.filter((it) => it.kind < 100), friends: () => false };
+        const view = { arena, tick: stage, solids: c.env(stage).solids, hazard: rs.hazard, cracks: c.cracks, fighters: rs.fighters, items: rs.items.filter((it) => it.kind < 100), friends: () => false };
         keys[i] = robotKeys(view, i, keys[i]!, minds[i]!);
         const mine = rs.fighters[i]!;
         const before = shown[i];
-        const calm = me.act !== Act.Stun && me.act !== Act.Dead && me.stop === 0 && me.inv === 0 && host.world.fighters[i]!.act !== Act.Stun && host.world.fighters[1 - i]!.act !== Act.Spray;
-        // Il pousse, il avance, et pourtant l'image recule de plus d'un pas de course : c'est le défaut qu'on
-        // traque. La mousse d'extincteur, elle, repousse pour de bon.
+        const calm = me.act !== Act.Stun && me.act !== Act.Dead && me.stop === 0 && me.inv === 0 && host.world.fighters[i]!.act !== Act.Stun;
+        // Il pousse, il avance, et pourtant l'image recule de plus d'un pas de course : c'est le défaut qu'on traque.
         if (before && calm && before.stun === 0) {
           const push = (keys[i]! & 2 ? 1 : 0) - (keys[i]! & 1 ? 1 : 0);
           if (push && Math.sign(me.vx) === push && (mine.x - before.x) * push < -10) snaps++;

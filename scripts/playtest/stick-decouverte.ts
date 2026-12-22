@@ -63,7 +63,7 @@ if (mode === "salle") {
       return { coup: (s.hit ?? 0) + (s.up ?? 0), objet: s.take ?? 0, lancer: s.toss ?? 0 };
     });
 } else {
-  const s = await stickStage(browser, "toits", ["Sacha", "Moi"], { width: 1366, height: 768, player: { rtt: 25, jitter: 3, loss: 0 }, settings: { events: false } });
+  const s = await stickStage(browser, "toits", ["Sacha", "Moi"], { width: 1366, height: 768, player: { rtt: 25, jitter: 3, loss: 0 }, settings: { events: "aucun" } });
   page = s.page;
   tidy = () => s.close();
   play = (n) => s.play(n);

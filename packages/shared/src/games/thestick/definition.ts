@@ -16,8 +16,8 @@ export const TheStickSettingsSchema = z.strictObject({
   lives: int(1, 9, 1),
   roundSec: int(30, 600, 60),
   items: z.boolean().default(true),
-  /** Événements propres à chaque arène (vent, engrenage, éléphant…). */
-  events: z.boolean().default(true),
+  /** Événements au hasard (vent, panne de lumière, pluie d'objets…). Un ancien réglage oui ou non reste compris. */
+  events: z.preprocess((v) => (v === true ? "normal" : v === false ? "aucun" : v), z.enum(["aucun", "normal", "beaucoup"])).default("normal"),
   arena: z.enum(["hasard", ...(ARENA_IDS as [string, ...string[]])]).default("hasard"),
 });
 export type TheStickSettings = z.infer<typeof TheStickSettingsSchema>;
@@ -93,8 +93,18 @@ export const theStickGame = defineGame({
     { key: "rounds", label: "Manches à gagner", type: "int", min: 1, max: 15, step: 1 },
     { key: "lives", label: "Vies par manche", type: "int", min: 1, max: 9, step: 1 },
     { key: "roundSec", label: "Durée d'une manche, au plus", type: "int", min: 30, max: 600, step: 30, unit: "s" },
-    { key: "items", label: "Objets à ramasser", type: "bool", hint: "Épée, banane, parapluie, enclume… treize en tout, chacun avec son défaut." },
-    { key: "events", label: "Événements de l'arène", type: "bool", hint: "Annoncés une seconde et demie avant, courts, et toujours évitables." },
+    { key: "items", label: "Objets à ramasser", type: "bool", hint: "Épée, grappin, canon, poisson, enclume… quatorze en tout, chacun avec son défaut." },
+    {
+      key: "events",
+      label: "Événements",
+      type: "enum",
+      options: [
+        { value: "aucun", label: "Aucun" },
+        { value: "normal", label: "Quelques-uns" },
+        { value: "beaucoup", label: "Beaucoup" },
+      ],
+      hint: "Coup de vent, panne de lumière, pluie d'objets, tout au ralenti… Le décor prévient une seconde avant.",
+    },
     {
       key: "arena",
       label: "Arène",
