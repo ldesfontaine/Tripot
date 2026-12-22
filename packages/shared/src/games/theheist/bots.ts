@@ -1,6 +1,7 @@
 import { Job, Key, St, Team, disguiseFrom, eyeOf, heightOf, nearJob, toTurn, type Input } from "./body.js";
 import { CLASSES, Cls } from "./classes.js";
-import { PLATFORM, TRACK, before, type Spot } from "./maps.js";
+import { LIT } from "./light.js";
+import { PLATFORM, TRACK, before, fieldOf, type Spot } from "./maps.js";
 import type { Rng } from "./rng.js";
 import { BRIEF_TICKS, Phase, Prize, canSee, type Actor, type World } from "./sim.js";
 
@@ -79,6 +80,19 @@ class Walker {
 }
 const onRail = (n: P3): boolean => n.y > TRACK.y0 && n.y < TRACK.y1 && n.z < PLATFORM - 0.1;
 
+/** Lumière des lampes à chaque nœud, sans les torches : ce qu'un voleur lit du décor. Refaite quand une lampe change. */
+const glare = new WeakMap<World, { rev: number; def: unknown; at: Float32Array }>();
+const none: never[] = [];
+function litNode(w: World, n: number): number {
+  let g = glare.get(w);
+  if (!g || g.rev !== w.lampRev || g.def !== w.def) glare.set(w, (g = { rev: w.lampRev, def: w.def, at: new Float32Array(w.nav.nodes.length).fill(-1) }));
+  if (g.at[n]! < 0) {
+    const q = w.nav.nodes[n]!;
+    g.at[n] = fieldOf(w.def).at(q.x, q.y, q.z + 1.2, { lamps: w.light.lamps, torches: none, flashes: none });
+  }
+  return g.at[n]!;
+}
+
 interface Skill {
   /** Ticks entre voir et agir. */
   react: number;
@@ -121,6 +135,9 @@ export class Brain {
   private chase = 0;
   private flee: P3 | null = null;
   private drift = 0;
+  /** Ce voleur-là commence par éteindre. */
+  private readonly dark: boolean;
+  private patience = 0;
   private readonly wall: number;
 
   constructor(
@@ -131,6 +148,7 @@ export class Brain {
     this.walker = new Walker(rng);
     this.skill = SKILLS[role];
     this.wall = rng.int(1000);
+    this.dark = rng.chance(0.6);
   }
 
   listen(x: number, y: number, z: number, tick: number): void {
@@ -139,7 +157,7 @@ export class Brain {
   }
 
   think(w: World, a: Actor): Input {
-    if (this.started !== w.round) (this.started = w.round), this.seen.clear(), (this.post = this.flee = this.hint = null), (this.yaw = a.body.face), (this.chase = 0), (this.until = 0), this.walker.reset();
+    if (this.started !== w.round) (this.started = w.round), this.seen.clear(), (this.post = this.flee = this.hint = null), (this.yaw = a.body.face), (this.chase = this.patience = 0), (this.until = 0), this.walker.reset();
     const b = a.body;
     if (b.st === St.Down || b.st === St.Stun) return this.press(0, b.face);
     this.watch(w, a);
@@ -320,9 +338,11 @@ export class Brain {
     const f = this.foe(w, a, 200);
     const fresh = f && w.tick - f.s.tick < 6 ? f : null;
     // Regardé : un vigile tourné vers moi, assez près pour que ça compte.
-    const watched = !!fresh && fresh.d < 15 && Math.abs(wrap(dirTo(fresh.s, b) - fresh.o.body.face)) < 0.5;
+    // Et je sais si je suis dans la lumière.
+    const watched = !!fresh && fresh.d < 15 && (a.lit >= LIT || fresh.d < 3.4) && Math.abs(wrap(dirTo(fresh.s, b) - fresh.o.body.face)) < 0.5;
     const danger = (n: number): number => {
       const q = w.nav.nodes[n]!;
+      if (litNode(w, n) > LIT) return a.bag ? 0.6 : 2.2;
       for (const s of this.seen.values()) if (w.tick - s.tick < 200 && flat(s, q) < 6) return 5;
       return 0;
     };
@@ -357,6 +377,22 @@ export class Brain {
     if (w.phase === Phase.Brief) {
       const wait = this.post ?? (this.post = this.around(w, before(w.def.target), 16));
       return w.phaseEnd - w.tick > BRIEF_TICKS * 0.7 ? this.press(0, b.face) : (this.head(w, a, wait, Key.Walk) ?? this.press(0, b.face));
+    }
+    // Faire le noir d'abord : l'interrupteur de la pièce, ou ses lampes, une par une.
+    const zone = w.def.zones.findIndex((z) => inBox(w.def.target, z.box));
+    if (this.dark && zone >= 0 && w.zoneOn[zone] && !w.cut && b.st !== St.Search && !fresh) {
+      const lever = w.def.switches.findIndex((s) => s.zone === zone);
+      if (lever >= 0 && w.nav.at(w.def.switches[lever]!.x, w.def.switches[lever]!.y, w.def.switches[lever]!.z) >= 0 && this.patience++ < 1500) return this.job(w, a, Job.Switch + lever, w.def.switches[lever]!);
+    }
+    if (b.st === St.Search && b.loot >= Job.Breaker) return this.press(Key.Use, b.face);
+    if (def.id === Cls.Technicien && b.cdMain === 0 && b.ammo > 2 && b.st !== St.Search && !fresh && this.skill.wit > 0.4) {
+      const lamp = w.def.lamps.findIndex((l, i) => !l.solid && w.light.lamps[i] && flat(l, w.def.target) < 8 && flat(l, b) < 12 && w.space.sees(b.x, b.y, eyeOf(b), l.x, l.y, l.z));
+      if (lamp >= 0) {
+        const l = w.def.lamps[lamp]!;
+        const [yaw, pitch] = [dirTo(b, l), Math.atan2(l.z - eyeOf(b), flat(b, l))];
+        this.look(yaw, pitch);
+        return this.press(Math.abs(wrap(yaw - this.yaw)) < 0.03 && Math.abs(pitch - this.pitch) < 0.03 ? Key.Main : 0, b.face);
+      }
     }
     if (def.id === Cls.Technicien && b.cdAlt === 0 && flat(b, w.def.target) < 7 && b.st !== St.Search && this.rng.chance(0.04 * this.skill.wit)) return this.press(Key.Alt, b.face);
     if (b.st === St.Search) return this.press(Key.Use, b.face);

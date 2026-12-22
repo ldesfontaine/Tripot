@@ -140,6 +140,8 @@ export interface World {
   dead: Int32Array;
   light: { lamps: Uint8Array; torches: Torch[]; flashes: Flash[] };
   glows: Glow[];
+  /** Change à chaque lampe allumée ou éteinte. */
+  lampRev: number;
   jobs: [Env["jobs"], Env["jobs"]];
   /** Événement de la map : en cours jusqu'à `eventEnd`, prochain à `eventAt`. */
   eventOn: number;
@@ -158,7 +160,8 @@ const HW = 10;
 export const REWIND = 24;
 export const BRIEF_TICKS = 9 * TICK_RATE;
 export const SCORE_TICKS = 7 * TICK_RATE;
-export const BACK_TICKS = 8 * TICK_RATE;
+/** Retour en jeu : les voleurs plus vite, mais leur nombre est compté. */
+export const BACK_TICKS = [5 * TICK_RATE, 8 * TICK_RATE] as const;
 const SAFE_TICKS = 2.5 * TICK_RATE;
 const HOME_TICKS = 2 * TICK_RATE;
 const LOST_TICKS = 25 * TICK_RATE;
@@ -172,7 +175,7 @@ const HEAL_AFTER = 6 * TICK_RATE;
 /** Un vigile distingue une silhouette d'aussi près même dans le noir. */
 export const FEEL = 2.6;
 /** Retours des voleurs, selon leur nombre. */
-const LIVES = [0, 4, 6, 8, 10, 12, 14] as const;
+const LIVES = [0, 5, 8, 11, 14, 16, 18] as const;
 const BOT_NAMES = ["Nox", "Ruz", "Kit", "Vic"];
 
 const tally = (): Tally => ({ stolen: 0, out: 0, downs: 0, fell: 0, home: 0, dark: 0, metres: 0 });
@@ -197,7 +200,7 @@ export function createWorld(players: { id: string; name: string; color: number }
   const w: World = {
     seed, rng, settings, tick: 0, phase: Phase.Brief, phaseEnd: 0, round: 0, maps, small, def: first.def, space: first.space, nav: first.nav, things: [], heavy: new Float32Array(0),
     actors: players.map((p, i) => actor(i, p.id, p.name, p.color)), humans: players.length, prize: { st: 0, x: 0, y: 0, z: 0, by: -1, t: 0, work: 0 }, exit: -1, lives: 0, livesMax: 0,
-    cut: false, cutAt: 0, zoneOn: new Uint8Array(0), broken: new Uint8Array(0), dead: new Int32Array(0), light: { lamps: new Uint8Array(0), torches: [], flashes: [] }, glows: [], jobs: [[], []],
+    cut: false, cutAt: 0, zoneOn: new Uint8Array(0), broken: new Uint8Array(0), dead: new Int32Array(0), light: { lamps: new Uint8Array(0), torches: [], flashes: [] }, glows: [], lampRev: 0, jobs: [[], []],
     eventOn: 0, eventEnd: 0, eventAt: 0, hist: new Float32Array(HIST * MAX_ACTORS * HW), events: [], results: [], dirty: true,
   };
   startRound(w, 0);
@@ -309,6 +312,7 @@ export function past(w: World, slot: number, tick: number): { x: number; y: numb
 /** État des lampes : interrupteur de la zone, disjoncteur, casse, impulsion. */
 export function relight(w: World): void {
   const { lamps } = w.light;
+  w.lampRev++;
   w.def.lamps.forEach((l, i) => (lamps[i] = w.zoneOn[l.zone] && !(w.cut && l.mains) && !w.broken[i] && w.dead[i]! <= w.tick ? 1 : 0));
 }
 
@@ -588,7 +592,7 @@ function down(w: World, o: Actor, by: Actor | null): void {
   b.vx = b.vy = 0;
   b.loot = -1;
   release(w, o, false);
-  o.back = BACK_TICKS;
+  o.back = BACK_TICKS[o.team as 0 | 1];
   o.tally.fell++;
   if (by && by !== o) (by.tally.downs++, (by.points += o.patrol ? 0 : 1));
   emit(w, "down", o.slot, by?.slot ?? -1, b);

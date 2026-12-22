@@ -43,9 +43,9 @@ export interface ClassDef {
 
 const rad = Math.PI / 180;
 export const CLASSES: readonly ClassDef[] = [
-  { id: 0, team: 1, name: "Tireur", line: "Précis de loin.", power: "Fusée éclairante", hp: 100, run: 5.2, torch: { range: 14, half: 14 * rad, power: 1.1 }, night: 0, weapon: { melee: false, range: 24, damage: 50, far: 50, near: 24, fat: 0.05, every: 34, mag: 6, reload: 96 }, cd: 1080 },
-  { id: 1, team: 1, name: "Costaud", line: "Redoutable de près.", power: "Charge", hp: 150, run: 4.9, torch: { range: 8.5, half: 30 * rad, power: 1.1 }, night: 0, weapon: { melee: false, range: 8, damage: 100, far: 18, near: 3.6, fat: 0.4, every: 58, mag: 4, reload: 110 }, cd: 600 },
-  { id: 2, team: 0, name: "Ombre", line: "Frappe dans le dos.", power: "Métamorphose", hp: 100, run: 5.6, torch: null, night: 17, weapon: { melee: true, range: 1.9, damage: 40, far: 40, near: 1.9, fat: 0.3, every: 30, mag: 1, reload: 0 }, cd: 900 },
+  { id: 0, team: 1, name: "Tireur", line: "Précis de loin.", power: "Fusée éclairante", hp: 100, run: 5.2, torch: { range: 14, half: 14 * rad, power: 1.1 }, night: 0, weapon: { melee: false, range: 24, damage: 34, far: 34, near: 24, fat: 0.05, every: 34, mag: 6, reload: 96 }, cd: 1080 },
+  { id: 1, team: 1, name: "Costaud", line: "Redoutable de près.", power: "Charge", hp: 150, run: 4.9, torch: { range: 8.5, half: 30 * rad, power: 1.1 }, night: 0, weapon: { melee: false, range: 8, damage: 100, far: 16, near: 3, fat: 0.4, every: 58, mag: 4, reload: 110 }, cd: 600 },
+  { id: 2, team: 0, name: "Ombre", line: "Frappe dans le dos.", power: "Métamorphose", hp: 100, run: 5.6, torch: null, night: 17, weapon: { melee: true, range: 1.9, damage: 55, far: 55, near: 1.9, fat: 0.3, every: 30, mag: 1, reload: 0 }, cd: 900 },
   { id: 3, team: 0, name: "Technicien", line: "Fait tomber la nuit.", power: "Impulsion", hp: 100, run: 5.35, torch: null, night: 13, weapon: { melee: false, range: 16, damage: 20, far: 12, near: 9, fat: 0.06, every: 15, mag: 8, reload: 84 }, cd: 1080 },
 ];
 
