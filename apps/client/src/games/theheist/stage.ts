@@ -6,7 +6,7 @@ import { Pace, firstLevel, pixelRatio } from "../common/three/pace.js";
 import { PostFx } from "../common/three/postfx.js";
 import { AMBIANCES } from "./ambiance.js";
 import { buildDetails, type DetailSet } from "./details.js";
-import { disposeBackdrop, loadBackdrop } from "./fonds.js";
+import { disposeBackdrop, loadBackdrop, type Backdrop } from "./fonds.js";
 import { Effects, Spots } from "./fx.js";
 import { Objects, model, pose } from "./objects.js";
 import { People } from "./people.js";
@@ -75,6 +75,7 @@ export class Stage {
   private lamps: Lamps | null = null;
   /** Habillage du lieu, et l'état des lampes qu'il montre. */
   private dressing: MapDetails | null = null;
+  private backdrop: Backdrop | null = null;
   private lampsShown = new Int8Array(0);
   private readonly doors = new Doors();
   private building = 0;
@@ -136,6 +137,7 @@ export class Stage {
     if (this.gear) this.scene.remove(this.gear.group), this.gear.dispose();
     if (this.lamps) this.scene.remove(this.lamps.group), this.lamps.dispose();
     if (this.dressing) this.scene.remove(this.dressing.group), this.dressing.dispose();
+    if (this.backdrop) this.backdrop.dispose?.(), (this.backdrop = null);
     for (const o of [this.place?.group, this.objects?.group, this.people?.group, ...this.loots.flatMap((l) => [l.full, l.empty])]) if (o) this.scene.remove(o);
     this.people = null;
     this.map = def;
@@ -174,9 +176,9 @@ export class Stage {
     void this.objects.load();
     const { place } = this;
     const inside = this.objects.material;
-    void loadBackdrop(def.id, inside).then((f) => {
+    void loadBackdrop(def.id, inside, this.quality === LOWEST).then((f) => {
       if (id !== this.building) return disposeBackdrop(f, inside);
-      // Posé dans le lieu : il se libère avec lui.
+      this.backdrop = f;
       place.group.add(f.group);
       place.roofs.add(f.roofs);
     });
@@ -275,6 +277,7 @@ export class Stage {
     this.people?.setLow(level === LOWEST);
     this.details?.setLow(level === LOWEST);
     this.dressing?.setLow(level === LOWEST);
+    this.backdrop?.setLow?.(level === LOWEST);
     this.resize();
   }
   private watch(dt: number, now: number): void {
@@ -403,6 +406,7 @@ export class Stage {
       this.mark.position.set(target.x, target.z + 0.03, -target.y);
     } else this.mark.visible = false;
     this.furnish(s, CALM.matches ? 0 : sec);
+    this.backdrop?.update?.(CALM.matches ? 0 : sec);
     this.fx.frame(sec, s.glows, this.time);
 
     if (now - this.activeAt < CALM_AFTER) this.watch(dt, now);
@@ -684,6 +688,7 @@ export class Stage {
     this.gear?.dispose();
     this.lamps?.dispose();
     this.dressing?.dispose();
+    this.backdrop?.dispose?.();
     this.doors.dispose();
     this.scene.traverse((o) => o instanceof THREE.Mesh && o.geometry.dispose());
     this.mark.material.dispose();

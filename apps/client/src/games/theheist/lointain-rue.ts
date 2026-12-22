@@ -25,6 +25,7 @@ export interface LointainStats {
 
 export interface RueLointain {
   readonly group: THREE.Group;
+  setLow?(low: boolean): void;
   update(sec: number): void;
   setTime(t: number): void;
   stats(): LointainStats;
@@ -160,6 +161,28 @@ class SkyBag {
       const p0 = tx(cx + Math.cos(a0) * r, cy + Math.sin(a0) * r, z0);
       const p1 = tx(cx + Math.cos(a1) * r, cy + Math.sin(a1) * r, z0);
       this.tri(p0, p1, tip, hex, 0.94 + 0.08 * Math.cos(a0), g);
+    }
+  }
+
+  /** Houppier d'arbre organique à facettes (double couronne + sommet bombé, zéro cube vert). */
+  crown(cx: number, cy: number, cz: number, rx: number, ry: number, rz: number, hex: number, rot = 0): void {
+    const seg = 7;
+    const ring = (zr: number, sr: number, ph: number): [number, number, number][] =>
+      Array.from({ length: seg }, (_, k) => {
+        const a = (k / seg) * Math.PI * 2 + rot + ph;
+        const wob = 0.88 + 0.22 * Math.sin(a * 3 + cx);
+        return tx(cx + Math.cos(a) * rx * sr * wob, cy + Math.sin(a) * ry * sr * wob, cz + rz * zr);
+      });
+    const bot = tx(cx, cy, cz - rz * 0.72);
+    const top = tx(cx, cy, cz + rz * 1.05);
+    const r0 = ring(-0.22, 0.92, 0);
+    const r1 = ring(0.42, 0.78, 0.42);
+    for (let k = 0; k < seg; k++) {
+      const n = (k + 1) % seg;
+      const sh = 0.88 + 0.16 * Math.cos((k / seg) * Math.PI * 2);
+      this.tri(bot, r0[n]!, r0[k]!, hex, sh * 0.8);
+      this.quad(r0[k]!, r0[n]!, r1[n]!, r1[k]!, hex, sh);
+      this.tri(r1[k]!, r1[n]!, top, hex, sh * 1.12);
     }
   }
 
@@ -816,10 +839,12 @@ function buildDetailedFirstRingAndLandmarks(includeFar3D: boolean): { solid: THR
             const cu = -w * 0.5 + (c + 0.5) * (w / cols);
             const wx = faceX + st.dx * cu + nx * 0.04;
             const wy = faceY + st.dy * cu + ny * 0.04;
-            // Appui + linteau pierre + volets ouverts colorés + fenêtre Interior Mapping 3D (environ 22 % allumées)
+            // Appui + linteau pierre + volets ouverts colorés + fenêtre Interior Mapping 3D
+            // Plus de fenêtres allumées au 1er rang de la grande rue (sud & est) pour la rendre vivante
+            const litRate = st.yaw === Math.PI || st.yaw === -Math.PI / 2 ? 0.36 : 0.24;
             bag.box(wx + nx * 0.05, wy + ny * 0.05, fz - 0.86, 1.12, 0.16, 0.10, trimCol, st.yaw);
             bag.frontPlate(wx, wy, fz + 0.84, 1.12, 0.14, st.yaw, trimCol);
-            const isLit = rng() < 0.22 ? 1 : 0;
+            const isLit = rng() < litRate ? 1 : 0;
             win.add(wx + nx * 0.01, wy + ny * 0.01, fz, 0.92, 1.56, st.yaw, bIdx * 17 + fl * 5 + c * 13 + 1, isLit, rng(), 0.78 + rng() * 0.55);
             if ((c + fl + bIdx) % 4 !== 0) {
               for (const s of [-1, 1]) {
@@ -900,11 +925,18 @@ function buildDetailedFirstRingAndLandmarks(includeFar3D: boolean): { solid: THR
     }
   }
 
-  // Arbres asymétriques du square au nord
-  for (const [ax, ay, sc] of [[18.2, 40.5, 1.05], [24.2, 43.2, 1.25], [29.8, 41.2, 0.92], [21.5, 48.2, 1.15]] as const) {
-    bag.box(ax, ay, 2.2 * sc, 0.4, 0.4, 4.4 * sc, 0x45352c);
-    bag.box(ax, ay, 5.2 * sc, 2.9 * sc, 2.6 * sc, 2.4 * sc, 0x263c32, ax * 0.4);
-    bag.box(ax + 0.75 * sc, ay - 0.45 * sc, 6.4 * sc, 2.0 * sc, 1.8 * sc, 1.8 * sc, 0x2f483a, ax * 0.9);
+  // Arbres organiques à silhouettes découpées dans le square au nord (troncs effilés + houppiers polylobés, zéro cube vert)
+  for (const [ax, ay, sc, tint] of [
+    [18.0, 40.5, 1.05, 0x263f33],
+    [23.8, 43.0, 1.30, 0x2e4a3b],
+    [29.6, 41.0, 0.95, 0x22382e],
+    [21.2, 47.8, 1.18, 0x294336],
+    [27.2, 47.2, 1.10, 0x314d3d],
+  ] as const) {
+    bag.spire(ax, ay, 0, 0.32 * sc, 5.2 * sc, 6, 0x3d2e26, 0);
+    bag.crown(ax, ay, 4.9 * sc, 2.0 * sc, 1.9 * sc, 1.75 * sc, tint, ax * 0.7);
+    bag.crown(ax + 0.85 * sc, ay - 0.4 * sc, 5.9 * sc, 1.45 * sc, 1.35 * sc, 1.3 * sc, tint + 0x050806, ax * 1.3);
+    bag.crown(ax - 0.75 * sc, ay + 0.45 * sc, 5.4 * sc, 1.3 * sc, 1.25 * sc, 1.15 * sc, tint - 0x030403, ax * 2.1);
   }
 
   // Deuxième rang 3D : repères élancés (clocher + grue treillis) pour une vraie parallaxe avec la ville Blender derrière
@@ -972,16 +1004,17 @@ export async function buildRueLointain(mode: LointainMode, low: boolean): Promis
   const usedTextures: string[] = [];
   const warmVariant = mode === "hybride_chaud";
 
-  const addRing = (r: number, h: number, yBase: number, segs: number, mat: THREE.ShaderMaterial, name: string): void => {
+  const addRing = (r: number, h: number, yBase: number, segs: number, mat: THREE.ShaderMaterial, name: string, rotY = 0): void => {
     const geo = new THREE.CylinderGeometry(r, r, h, segs, 1, true);
     const mesh = new THREE.Mesh(geo, mat);
     mesh.position.set(24, yBase + h * 0.5, -17);
+    mesh.rotation.y = rotY;
     mesh.name = name;
     group.add(mesh);
     disposables.push(geo, mat);
   };
 
-  // CRAN BAS (tous modes hybride/cartes) : 2 appels de dessin (couronne Blender 1024x256 + ciel/lune), zéro maquette 3D plate !
+  // CRAN BAS (tous modes hybride/cartes) : 2 appels de dessin (couronne Blender 1024x256 bien cadrée + ciel/lune), zéro maquette 3D plate !
   if (low && mode !== "silhouettes") {
     const skyLow = makeNightSkyDome(timeU, true, warmVariant);
     group.add(skyLow);
@@ -990,7 +1023,8 @@ export async function buildRueLointain(mode: LointainMode, low: boolean): Promis
     const tLow = await loadWebp(`${TEX_BASE}/ville_basse_col.webp`, true);
     usedTextures.push("ville_basse_col.webp");
     disposables.push(tLow);
-    addRing(46, 26, 3.0, 28, makeBlenderRingMaterial(tLow, null, 0.34, 0, 2, warmVariant), "ring-blender-basse");
+    // Rotation calibrée (0.72 rad) pour cadrer la grue et le clocher au centre de la vue terrasse sans bord coupé
+    addRing(46, 26, 3.0, 28, makeBlenderRingMaterial(tLow, null, 0.34, 0, 2, warmVariant), "ring-blender-basse", 0.72);
 
     return {
       group,

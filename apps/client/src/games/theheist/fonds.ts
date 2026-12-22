@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { loadModel } from "../common/models/glb.js";
 import { modelMaterial } from "../common/models/material.js";
+import { buildRueLointain, type RueLointain } from "./lointain-rue.js";
 
 /*
  * Arrière-plans des trois lieux : hors du jeu, sans collision, un appel de dessin par module. Repère des maps :
@@ -15,24 +16,6 @@ const E = 0;
 const N = Math.PI / 2;
 const W = Math.PI;
 const S = -Math.PI / 2;
-
-const RUE: Record<string, Spot[]> = (() => {
-  // Trois façades en alternance au-dessus des murs : 6,5 m au sud, à l'est et à l'ouest, 5 m au nord.
-  const out: Record<string, Spot[]> = { fond_immeuble_a: [], fond_immeuble_b: [], fond_immeuble_c: [] };
-  const put = (kinds: string, f: (k: number) => Spot) => [...kinds].forEach((k, i) => out[`fond_immeuble_${k}`]!.push(f(i)));
-  put("abcabc", (k) => [4 + k * 8, -0.4, 6.4, N]);
-  put("cabab", (k) => [-3, 4 + k * 8, 6.4, E]);
-  put("bcaba", (k) => [51, 4 + k * 8, 6.4, W]);
-  put("ba", (k) => [4 + k * 8, 37, 4.9, S]);
-  put("ca", (k) => [36 + k * 8, 37, 4.9, S]);
-  return {
-    ...out,
-    // Au nord, une trouée : le square, puis la tour et les toits du quartier.
-    fond_arbre: [[19, 39, 0, S], [24.5, 41.5, 0, E, 1.15, 1.1, 1.15], [29.5, 39.5, 0, N], [22, 47, 0, W, 1.2, 1.25, 1.2], [30.5, 48, 0, S, 1.25, 1.2, 1.25]],
-    fond_horloge: [[27, 66, 0, S]],
-    fond_toits: [[8, 76, 0, S], [42, 72, 0, S]],
-  };
-})();
 
 const CASINO: Record<string, Spot[]> = (() => {
   // Un plafond de 8 × 6 caissons sous les poutres du lieu ; la verrière en remplace douze, au-dessus de la grande salle.
@@ -68,28 +51,70 @@ const METRO: Record<string, Spot[]> = {
   fond_direction: [[11, 11.5, 4.4, E], [45, 11.5, 4.4, E], [11, 19.8, 4.4, E], [45, 19.8, 4.4, E]],
 };
 
-/** Tous les modules, pour les charger d'avance. */
-export const backdropModels = (): string[] => Object.values(SPOTS).flatMap((s) => Object.keys(s));
-const SPOTS: Record<MapId, Record<string, Spot[]>> = { rue: RUE, casino: CASINO, metro: METRO };
+/** Tous les modules GLB d'arrière-plan, pour les charger d'avance (la rue utilise son lointain hybride WebP + 3D). */
+export const backdropModels = (): string[] => [...Object.keys(CASINO), ...Object.keys(METRO)];
+const SPOTS: Record<Exclude<MapId, "rue">, Record<string, Spot[]>> = { casino: CASINO, metro: METRO };
 /** Ce qui couvre le lieu : à cacher avec les plafonds pour les vues d'en haut. */
 const ROOF = new Set(["fond_caisson", "fond_verriere", "fond_voute"]);
 
 export interface Backdrop {
   group: THREE.Group;
   roofs: THREE.Group;
+  setLow?(low: boolean): void;
+  update?(sec: number): void;
+  dispose?(): void;
 }
 
 const q = new THREE.Quaternion();
 const UP = new THREE.Vector3(0, 1, 0);
 
 /**
- * Charge et pose l'arrière-plan d'un lieu. `inside` : la matière du lieu, pour les intérieurs, dont les lampes sont
- * peintes ; dehors, le soleil de la scène suffit. Un module absent est sauté, jamais bloquant.
+ * Charge et pose l'arrière-plan d'un lieu. `inside` : la matière du lieu, pour les intérieurs.
+ * La rue utilise le lointain hybride chaud (cran haut/moyen) et les cartes Blender (cran bas),
+ * avec bascule à la volée via `setLow`.
  */
-export async function loadBackdrop(id: MapId, inside?: THREE.Material): Promise<Backdrop> {
+export async function loadBackdrop(id: MapId, inside?: THREE.Material, low = false): Promise<Backdrop> {
+  if (id === "rue") {
+    const group = new THREE.Group();
+    const roofs = new THREE.Group();
+    let curLow = low;
+    let disposed = false;
+    let active: RueLointain | null = await buildRueLointain("hybride_chaud", low);
+    group.add(active.group);
+    let switching = 0;
+    return {
+      group,
+      roofs,
+      setLow(next: boolean): void {
+        if (next === curLow || disposed) return;
+        curLow = next;
+        const seq = ++switching;
+        void buildRueLointain("hybride_chaud", next).then((built) => {
+          if (disposed || seq !== switching) return built.dispose();
+          if (active) {
+            group.remove(active.group);
+            active.dispose();
+          }
+          active = built;
+          group.add(built.group);
+        });
+      },
+      update(sec: number): void {
+        active?.update(sec);
+      },
+      dispose(): void {
+        disposed = true;
+        switching++;
+        if (active) {
+          group.remove(active.group);
+          active.dispose();
+          active = null;
+        }
+      },
+    };
+  }
   const out: Backdrop = { group: new THREE.Group(), roofs: new THREE.Group() };
-  const own = id === "rue" || !inside;
-  const mat = own ? modelMaterial() : inside;
+  const mat = inside ?? modelMaterial();
   await Promise.all(
     Object.entries(SPOTS[id]).map(async ([name, spots]) => {
       const model = await loadModel(`theheist/${name}`).catch(() => null);
@@ -109,6 +134,7 @@ export async function loadBackdrop(id: MapId, inside?: THREE.Material): Promise<
 
 /** Rend les géométries ; la matière du lieu reste à son propriétaire. */
 export function disposeBackdrop(b: Backdrop, inside?: THREE.Material): void {
+  if (b.dispose) return b.dispose();
   for (const o of [...b.group.children, ...b.roofs.children] as THREE.InstancedMesh[]) {
     o.geometry.dispose();
     if (o.material !== inside) (o.material as THREE.Material).dispose();
