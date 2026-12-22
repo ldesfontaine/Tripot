@@ -1,5 +1,6 @@
 import { LagQueue } from "../../lag.js";
 import { Key, St, Team, toTurn, type Input } from "./body.js";
+import { Cls } from "./classes.js";
 import { HeistClient, HeistHost, TICK_MS, type Scene } from "./net.js";
 import { Rng } from "./rng.js";
 import { Phase, type HeistSettings } from "./sim.js";
@@ -7,7 +8,7 @@ import { Phase, type HeistSettings } from "./sim.js";
 /*
  * Banc réseau à temps virtuel : un vrai hôte, de vrais clients, le modèle de latence de la plateforme
  * (aller, gigue, perte retransmise à la TCP) entre les deux. Les joueurs simulés ne lisent que l'écran de leur
- * client. On mesure ce qu'un joueur ressent, et si prises et accusations sont justes vues de chez lui.
+ * client. On mesure ce qu'un joueur ressent, et si les tirs sont justes vus de chez lui.
  */
 
 export interface Link {
@@ -27,31 +28,32 @@ export interface Report {
   /** Tirs partis droit sur un voleur à mon écran, et combien ont touché. */
   aimed: number;
   hits: number;
-  /** Prises subies ; injustes : le vigile était loin ou caché par un mur sur mon écran. */
-  caught: number;
+  /** Coups reçus ; injustes : à l'écran de la victime, elle était à l'abri depuis plus longtemps que le trajet ne l'explique. */
+  taken: number;
   unfair: number;
   down: number;
   up: number;
 }
 
+/** Un quart de seconde à découvert sur le serveur, plus mon propre aller-retour : au-delà, le coup viendrait de nulle part. */
+const SHELTER = 320;
 export type Player = (s: Scene, net: HeistClient, t: number) => Input;
 const norm = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
 
-/** Un vigile qui poursuit et tire sur ce qu'il voit bouger ; un voleur qui court entre des points. */
+/** Un vigile qui suit et tire sur ce qu'il voit. */
 export function chaser(): Player {
   return (s, net, t) => {
     const b = net.local!;
     let best = -1;
     let near = 99;
-    for (const a of s.actors) if (a.team === Team.Thief && a.seen && a.k < 0 && a.st !== St.Caught && !a.safe) {
+    for (const a of s.actors) if (a.team === Team.Thief && a.vis > 0.6 && a.k < 0 && a.st !== St.Down && !a.safe) {
       const d = Math.hypot(a.x - b.x, a.y - b.y);
       if (d < near) (near = d), (best = a.slot);
     }
-    if (best < 0) return { b: Key.Move, dir: Math.floor(t / 90) * 47 & 255, yaw: (Math.floor(t / 90) * 47 & 255) * 16, pitch: 0 };
+    if (best < 0) return { b: Key.Move, dir: (Math.floor(t / 90) * 47) & 255, yaw: ((Math.floor(t / 90) * 47) & 255) * 16, pitch: 0 };
     const o = s.actors[best]!;
     const yaw = Math.atan2(o.y - b.y, o.x - b.x);
-    const fire = near < 2.1 ? Key.Use : near < 9 && t % 40 === 0 ? Key.Main : 0;
-    return { b: Key.Move | (t % 2 ? fire : fire & Key.Main), dir: Math.round((yaw / (2 * Math.PI)) * 256) & 255, yaw: toTurn(yaw), pitch: toTurn(Math.atan2(o.z + 1 - b.z - 1.55, near)) };
+    return { b: (near > 5 ? Key.Move : 0) | (near < 18 ? Key.Main : 0), dir: Math.round((yaw / (2 * Math.PI)) * 256) & 255, yaw: toTurn(yaw), pitch: toTurn(Math.atan2(o.z + 0.9 - b.z - 1.55, near)) };
   };
 }
 export function runner(seed: number): Player {
@@ -72,10 +74,16 @@ export function runner(seed: number): Player {
 export function runBench(links: Link[], o: { seconds: number; seed?: number; settings?: Partial<HeistSettings>; round?: number; setup?: (h: HeistHost) => void; players?: Player[] }): { reports: Report[]; host: HeistHost } {
   const rng = new Rng(o.seed ?? 5);
   const ids = links.map((_, i) => `p${i}`);
-  const host = new HeistHost(ids.map((id) => ({ id, name: id, color: 0 })), { maxPlayers: 6, mode: "chasse", map: "rue", rounds: 4, roundSec: 300, guards: "normale", ...o.settings }, 77 + (o.seed ?? 0));
+  const host = new HeistHost(ids.map((id) => ({ id, name: id, color: 0 })), { maxPlayers: 6, map: "rue", rounds: 4, roundSec: 300, robots: "aucun", ...o.settings }, 77 + (o.seed ?? 0));
   const w = host.world;
   w.phase = Phase.Play;
   w.phaseEnd = w.tick + 99999;
+  w.lives = 9999;
+  w.eventAt = 1e9;
+  // Le banc mesure le réseau : toutes les lampes allumées, un tireur et un voleur.
+  w.light.lamps.fill(1);
+  w.zoneOn.fill(1);
+  w.actors[0]!.pick = [Cls.Technicien, Cls.Tireur];
   o.setup?.(host);
   let now = 0;
   const timers: { at: number; k: number; fn: () => void }[] = [];
@@ -83,7 +91,7 @@ export function runBench(links: Link[], o: { seconds: number; seed?: number; set
   const deps = { now: () => now, random: () => rng.next(), setTimer: (fn: () => void, ms: number) => timers.push({ at: now + ms, k: order++, fn }) };
   const players = links.map((link, i) => {
     const lag = { latencyMs: link.rtt / 2, jitterMs: link.jitter, loss: link.loss };
-    return { i, link, net: new HeistClient(i, i + 1), play: o.players?.[i] ?? (w.actors[i]!.team === Team.Guard ? chaser() : runner(40 + i)), up: new LagQueue(lag, deps), down: new LagQueue(lag, deps), phase: rng.range(0, TICK_MS), bytesUp: 0, bytesDown: 0, pressed: -1, reaction: -1, x: 0, y: 0, aimed: 0, hits: 0, caught: 0, unfair: 0, near: [] as { at: number; d: number }[], shots: [] as number[] };
+    return { i, link, net: new HeistClient(i, i + 1), play: o.players?.[i] ?? (w.actors[i]!.team === Team.Guard ? chaser() : runner(40 + i)), up: new LagQueue(lag, deps), down: new LagQueue(lag, deps), phase: rng.range(0, TICK_MS), bytesUp: 0, bytesDown: 0, pressed: -1, reaction: -1, x: 0, y: 0, aimed: 0, hits: 0, taken: 0, unfair: 0, open: -1e9, shots: 0 };
   });
   for (let t = 0; t < o.seconds * 60; t++) {
     now = t * TICK_MS;
@@ -97,14 +105,15 @@ export function runBench(links: Link[], o: { seconds: number; seed?: number; set
       if (s && me) {
         input = p.play(s, p.net, t);
         if (p.pressed < 0 && input.b & Key.Move && me.st === St.Free) (p.pressed = t), (p.x = me.x), (p.y = me.y);
-        for (const a of s.actors) if (a.team !== p.net.team && a.seen) p.near.push({ at: now, d: Math.hypot(a.x - me.x, a.y - me.y) + Math.abs(a.z - me.z) });
-        while (p.near.length && p.near[0]!.at < now - 900) p.near.shift();
-        // Le tir part-il droit sur un voleur, à l'écran ?
-        if (input.b & Key.Main && me.cdMain === 0 && me.charge >= 420) {
+        const space = p.net.space!;
+        // Découvert : un adversaire me voit d'une ligne droite, tel que je le vois.
+        for (const a of s.actors) if (a.team !== p.net.team && a.vis > 0.5 && a.st !== St.Down && space.sees(a.x, a.y, a.z + 1.5, me.x, me.y, me.z + 1)) p.open = now;
+        // Le tir part-il droit sur un voleur bien visible, à l'écran ?
+        if (input.b & Key.Main && me.cdMain <= 1 && me.reload === 0 && me.ammo > 0 && me.st === St.Free) {
           const yaw = (input.yaw / 4096) * 2 * Math.PI;
-          const o2 = s.actors.find((a) => a.team === Team.Thief && a.seen && a.k < 0 && !a.safe && a.st !== St.Caught && Math.hypot(a.x - me.x, a.y - me.y) < 8.5 && Math.hypot(a.x - me.x, a.y - me.y) > 2.6 && Math.abs(norm(Math.atan2(a.y - me.y, a.x - me.x) - yaw)) < 0.02);
+          const o2 = s.actors.find((a) => a.team === Team.Thief && a.vis > 0.9 && a.k < 0 && !a.safe && a.st !== St.Down && Math.hypot(a.x - me.x, a.y - me.y) < 16 && Math.abs(norm(Math.atan2(a.y - me.y, a.x - me.x) - yaw)) < 0.015);
           const d = o2 ? Math.hypot(o2.x - me.x, o2.y - me.y) : 0;
-          if (o2 && p.net.space!.ray(me.x, me.y, me.z + 1.55, o2.x, o2.y, o2.z + 1, false) > d - 0.4 && !s.things.some((q) => Math.hypot(q.x - me.x, q.y - me.y) < d && Math.abs(norm(Math.atan2(q.y - me.y, q.x - me.x) - yaw)) < 0.3)) (p.aimed++, p.shots.push(t));
+          if (o2 && space.ray(me.x, me.y, me.z + 1.55, o2.x, o2.y, o2.z + 0.9, false) > d - 0.4 && !s.things.some((q) => Math.hypot(q.x - me.x, q.y - me.y) < d && Math.abs(norm(Math.atan2(q.y - me.y, q.x - me.x) - yaw)) < 0.3)) p.aimed++, p.shots++;
         }
       }
       const data = p.net.tickInput(input, at);
@@ -113,12 +122,10 @@ export function runBench(links: Link[], o: { seconds: number; seed?: number; set
       p.up.push(() => void host.input(ids[p.i]!, data));
       p.net.mine.length = 0;
       for (const e of p.net.takeEvents(at)) {
-        if (e.e === "beam" && e.h === p.i && e.n === 1 && p.shots.length) p.shots.shift(), p.hits++;
-        else if (e.e === "beam" && e.h === p.i && p.shots.length) p.shots.shift();
-        if (e.e === "caught" && e.h === p.i) {
-          p.caught++;
-          // Bras et élan portent à 2,3 m, plus ce qu'on a couru pendant l'aller : au-delà, c'était injuste.
-          if (Math.min(99, ...p.near.map((q) => q.d)) > 4) p.unfair++;
+        if (e.e === "shot" && e.h === p.i && p.shots > 0) p.shots--, (p.hits += e.n ? 1 : 0);
+        if (e.e === "hit" && e.h === p.i) {
+          p.taken++;
+          if (now - p.open > SHELTER + p.link.rtt) p.unfair++;
         }
       }
     }
@@ -132,7 +139,7 @@ export function runBench(links: Link[], o: { seconds: number; seed?: number; set
   }
   const reports = players.map((p): Report => {
     const c = [...p.net.corrections].sort((a, b) => a - b);
-    return { link: p.link, team: w.actors[p.i]!.team, reaction: p.reaction, median: c[Math.floor(c.length / 2)] ?? 0, p99: c[Math.floor(c.length * 0.99)] ?? 0, jolts: c.filter((x) => x > 0.3).length / Math.max(1, c.length), aimed: p.aimed, hits: p.hits, caught: p.caught, unfair: p.unfair, down: p.bytesDown / o.seconds, up: p.bytesUp / o.seconds };
+    return { link: p.link, team: w.actors[p.i]!.team, reaction: p.reaction, median: c[Math.floor(c.length / 2)] ?? 0, p99: c[Math.floor(c.length * 0.99)] ?? 0, jolts: c.filter((x) => x > 0.3).length / Math.max(1, c.length), aimed: p.aimed, hits: p.hits, taken: p.taken, unfair: p.unfair, down: p.bytesDown / o.seconds, up: p.bytesUp / o.seconds };
   });
   return { reports, host };
 }

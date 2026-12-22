@@ -68,7 +68,9 @@ def construire(m):
 |---|---:|
 | Personnage, crans haut et moyen / cran bas | 5 000 / 2 500 |
 | Accessoire de personnage | 700 |
+| Arme | 900 |
 | Petit objet / moyen / grand | 400 / 900 / 1 800 |
+| Socle de la cible, sortie | 2 400 |
 
 ### Pièces de plateau
 
@@ -125,6 +127,62 @@ def construire(m):
 
 Les repères sont dans `extras` de chaque animation, donc dans `clip.info`.
 
+### Les quatre classes
+
+Un fichier par classe : le corps, le corps du cran bas, l'arme. Même squelette et mêmes plafonds que ci-dessus.
+
+| Fichier | Nœuds | Points d'attache | Silhouette |
+|---|---|---|---|
+| `tireur.glb` | `tireur`, `tireur_bas`, `fusil` | `bout_arme`, `bout_lampe` (sous le canon) | fine, longue visière, queue de cheval, brassard clair |
+| `costaud.glb` | `costaud`, `costaud_bas`, `canon` | `bout_arme`, `bout_lampe` (épaule gauche) | large, casque rond, sac et couverture roulée |
+| `ombre.glb` | `ombre`, `ombre_bas`, `matraque` | `bout_arme` | capuche, courte cape, écharpe qui traîne ; dos libre |
+| `technicien.glb` | `technicien`, `technicien_bas`, `pistolet` | `bout_arme`, `bout_impulsion` (poignet gauche) | cheveux en bataille, lunettes relevées, sac à outils ; dos libre |
+
+`TEINTE` porte la couleur du joueur sur les quatre. Les accessoires `acc_*` du voleur vont aussi sur la capuche de l'Ombre.
+Un point d'attache est un os, une position et une direction : `figs.point(slot, points.get("bout_lampe")!, at, vers)` les
+rend dans le repère du personnage, après `figs.put`.
+
+`equipement.glb` : `fusee` (éclairante), `flechette`, `etoiles` (à faire tourner au-dessus d'un assommé, origine au centre),
+`lampe_sol` (éclats sous une lampe brisée).
+
+| Clip | Durée | Joué par | Repère utile |
+|---|---:|---|---|
+| `long_tenu`, `long_marche`, `long_course` | boucle | `upper` | fusil devant, à toutes les allures ; `_marche` et `_course` suivent la foulée |
+| `long_tir`, `long_recharge` | 0,36 s, 1,4 s | `upper` | `fire` à 0 s ; `loaded` à 0,96 s |
+| `court_tenu`, `court_marche`, `court_course` | boucle | `upper` | canon, main gauche dessous |
+| `court_tir`, `court_recharge` | 0,5 s, 1,4 s | `upper` | fort recul |
+| `pistolet_tenu`, `pistolet_marche`, `pistolet_course` | boucle | `upper` | bras droit seul, le gauche court |
+| `pistolet_tir`, `pistolet_recharge` | 0,24 s, 1,4 s | `upper` | |
+| `matraque_coup` | 0,35 s | `upper` | `hit` à 0,14 s |
+| `impulsion` | 0,4 s | `upper` | `pulse` à 0,18 s, poing gauche levé |
+| `charge` | 0,44 s, boucle | `play` | épaule droite devant |
+| `tombe_avant`, `tombe_arriere` | 0,7 s, tient la fin | `play` | frappé dans le dos : `tombe_avant` |
+| `releve_avant`, `releve_arriere` | 0,6 s | `play` | repart de la pose au sol |
+
+```ts
+a.lookPitch = visee;                                       // le buste, l'arme et sa lampe suivent la visée
+a.upper(v < 0.4 ? "long_tenu" : v < 4 ? "long_marche" : "long_course");   // à chaque image, sans coût
+a.upper("long_tir", { restart: true, fade: 0.04 });         // un tir va au bout, puis l'arme tenue reprend
+a.upper("long_recharge", { restart: true, speed: 1.4 / 1.6 });   // pour une recharge de 1,6 s
+a.flinch();                                                 // touché : 0,2 s, les mains gardent l'arme
+```
+
+Une arme tenue garde le buste d'aplomb : elle vise à 6° près de `lookPitch` quoi que fassent les jambes.
+
+### Cibles, sorties, lumières
+
+| Fichier | Nœuds | Origine et taille |
+|---|---|---|
+| `socle_collier`, `socle_jetons`, `socle_mallette` | `plein`, `vide` | au sol, 1,20 × 0,60 × 1,10 m |
+| `cible_collier`, `cible_jetons`, `cible_mallette` | un seul | posée ; 0,5 m au plus ; dans le dos : os `sac`, base à (0, -0,29, -0,10) m, tournée d'un demi-tour |
+| `sortie_rue`, `sortie_casino`, `sortie_metro` | `ferme`, `ouvert` | au sol, dos au mur (le mur est à l'arrière de l'origine) ; 2,0 × 2,4 m au plus, 0,33 de saillie |
+| `tableau` | `allume`, `coupe` | au pied du mur ; le coffret va de 1 à 1,90 m, saillie 0,15 |
+| `interrupteur` | `allume`, `eteint` | centre, contre le mur ; éteint, une veilleuse orange le signale |
+| `lampe_rue`, `lampe_casino`, `lampe_metro` | `entiere`, `cassee` | le bas de la source, là où est la lampe de la map |
+
+**Éteindre une lueur.** `dressMaterial(mat, { allume: true })` lit un attribut d'instance `allume` (0 à 1) qui multiplie les
+lueurs : un seul maillage pour des lampes allumées et éteintes. Éteint, il reste la couleur du verre, éclairée comme le reste.
+
 ### Arrière-plans
 
 Fichiers `theheist/fond_*.glb`, posés par `games/theheist/fonds.ts` : hors du jeu, sans collision, un appel de
@@ -141,6 +199,13 @@ disposeBackdrop(fond, matiereDuLieu);
 | Rue | trois immeubles (au-dessus des murs), arbre, tour d'horloge, toits lointains | 6 | 18 000 |
 | Casino | caissons, verrière, corniche, baies drapées, nez de mezzanine, mur du bar | 6 | 21 500 |
 | Métro | voûte, murs du fond, colliers de piliers, deux tunnels, tuyaux, panneaux suspendus | 7 | 12 000 |
+
+### Petits détails
+
+`theheist/details_<map>.glb` : un nœud par pièce, posées par `games/theheist/details-<map>.ts` et fondues par
+`details.ts`. Images, écrans et affiches sont dessinés au chargement. Une pièce ou une image peut suivre une lampe de la map
+(son rang), le secteur (par défaut) ou sa pile (`PILE`) : `details.setLamps(lampes, secteur)`. Regarder une map :
+`tsx scripts/theheist/visite.ts metro --out=/tmp/visite`.
 
 ## Dans le client
 

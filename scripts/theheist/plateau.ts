@@ -12,7 +12,6 @@ import { blind, freeze, installBlinds, installClock, step } from "../lib/tape.mj
 
 export interface Setup {
   map: "rue" | "casino" | "metro";
-  mode?: "chasse" | "casse";
   names?: string[];
   round?: number;
   seed?: number;
@@ -67,7 +66,7 @@ export async function studio(): Promise<Studio> {
       }, [s.learned ?? [], s.quality ?? "moyenne"] as const);
       await page.goto(`${base}art.html?debug`);
       await page.waitForFunction(() => (window as any).__ready, null, { timeout: 60_000 });
-      await page.evaluate(async ([names, map, mode, seed, round, root, calm]) => {
+      await page.evaluate(async ([names, map, seed, round, root, calm]) => {
         const load = (p: string) => import(/* @vite-ignore */ p);
         for (const css of ["base", "platform", "table", "stick"]) await load(`/src/styles/${css}.css`);
         const B = await load(`/@fs${root}/packages/shared/src/games/theheist/index.ts`);
@@ -75,10 +74,10 @@ export async function studio(): Promise<Studio> {
         const { TheHeistScreen } = await load("/src/games/theheist/screen.ts");
         const colors = [0xd96542, 0x4f8fd6, 0xe8b04a, 0x8fb85a, 0xc77dd0, 0xf2e6d8];
         const ids = (names as string[]).map((_, i) => `p${i}`);
-        const host = new B.HeistHost(ids.map((id, i) => ({ id, name: (names as string[])[i], color: colors[i] })), { maxPlayers: 6, mode, map, rounds: 4, roundSec: 150, guards: "normale" }, seed);
+        const host = new B.HeistHost(ids.map((id, i) => ({ id, name: (names as string[])[i], color: colors[i] })), { maxPlayers: 6, map, rounds: 4, roundSec: 180, robots: "aucun" }, seed);
         const w = host.world;
         if (round) B.startRound(w, round);
-        if (calm) w.actors.forEach((a: any) => a.bot && (a.bot = { think: () => ({ b: 0, dir: 0, yaw: 0, pitch: 0 }), heard() {}, listen() {} }));
+        if (calm) w.actors.forEach((a: any) => a.bot && (a.bot = { think: () => ({ b: 0, dir: 0, yaw: 0, pitch: 0 }), listen() {} }));
         const view = () => D.theHeistGame.realtime.view(host, "p0");
         const onGame = new Set<(v: unknown) => void>();
         const onBinary = new Set<(d: Uint8Array) => void>();
@@ -105,7 +104,7 @@ export async function studio(): Promise<Studio> {
           }
         }, 8);
         Object.assign(window, { __world: w, __B: B, __hostOf: host });
-      }, [s.names ?? ["Ana"], s.map, s.mode ?? "chasse", s.seed ?? 7, s.round ?? 0, resolve("."), !!s.calm] as const);
+      }, [s.names ?? ["Ana"], s.map, s.seed ?? 7, s.round ?? 0, resolve("."), !!s.calm] as const);
       await page.waitForFunction(() => !!(window as any).__heist?.scene(), null, { timeout: 60_000 });
       // Modèles et lumière se chargent en temps réel, avant de figer l'horloge.
       await blind(page, true);
@@ -119,7 +118,7 @@ export async function studio(): Promise<Studio> {
         }
       };
       const world = <T,>(f: (w: any, B: any) => T): Promise<T> => page.evaluate((src) => new Function("w", "B", `return (${src})(w, B)`)((window as any).__world, (window as any).__B) as T, f.toString());
-      if (s.play) await world((w, B) => ((w.phase = B.Phase.Play), (w.phaseEnd = w.tick + 150 * 60)));
+      if (s.play) await world((w, B) => ((w.phase = B.Phase.Play), (w.phaseEnd = w.tick + 180 * 60)));
       if (s.set) await world(s.set);
       await run(400);
       return {

@@ -1,8 +1,8 @@
 import * as THREE from "three";
-import { SMOKE_R, SMOKE_TICKS, type Cloud } from "@tripot/shared/theheist";
+import type { GlowPose } from "@tripot/shared/theheist";
 
 /*
- * Effets : particules, fumée, tirs, anneaux. Des panneaux face caméra dans un seul appel de dessin, tirés
+ * Effets : particules, tirs, fusées, anneaux. Des panneaux face caméra dans un seul appel de dessin, tirés
  * d'une réserve fixe : rien ne se crée en jeu.
  */
 
@@ -134,32 +134,23 @@ export class Effects {
     g.mesh.visible = true;
   }
 
-  /** Fumigènes : bouffées réparties dans la boule, stables d'une image à l'autre. */
-  private smoke(clouds: readonly Cloud[], time: number, from: number, clear: THREE.Vector3 | null): number {
-    let n = from;
-    for (const k of clouds) {
-      const age = (SMOKE_TICKS - k.t) / 60;
-      const r = SMOKE_R * Math.min(1, 0.35 + age * 1.6);
-      const a = Math.min(1, age * 4) * Math.min(1, k.t / 70);
-      // Le voleur voit à travers sa propre fumée, le vigile non.
-      const veil = clear ? 0.16 + 0.34 * Math.min(1, Math.max(0, Math.hypot(clear.x - k.x, clear.z + k.y) - 2.2) / 3.5) : 0.5;
-      const count = this.sparse ? 16 : 28;
-      for (let i = 0; i < count && n < MAX; i++, n++) {
-        const t = i * 2.399;
-        const h = ((i * 0.618) % 1) * 2.1;
-        const d = r * Math.sqrt((i + 0.5) / count) * 0.85;
-        this.at.setXYZW(n, k.x + Math.cos(t + time * 0.12) * d, k.z + 0.2 + h, -(k.y + Math.sin(t + time * 0.12) * d), 1.9 + (i % 4) * 0.35);
-        const g = 0.72 + (i % 5) * 0.035;
-        this.look.setXYZW(n, g, g, g * 1.02, veil * a);
-        this.soft.setX(n, 1);
+  /** Fusées éclairantes au sol, éclairs de tir : un cœur vif et un halo. */
+  private shine(glows: readonly GlowPose[], time: number): number {
+    let n = 0;
+    for (const k of glows) {
+      const flare = k.kind === 1;
+      const a = Math.min(1, k.left / 6) * (flare ? 0.85 + 0.15 * Math.sin(time * 31 + k.x) : 1);
+      for (const [size, alpha, soft] of flare ? ([[0.16, 1, 0], [0.9, 0.55, 1], [2.6, 0.16, 1]] as const) : ([[0.5, 0.8, 1], [1.6, 0.22, 1]] as const)) {
+        this.at.setXYZW(n, k.x, k.z - (flare ? 0.55 : 0), -k.y, size);
+        this.look.setXYZW(n, 1, flare ? 0.62 : 0.86, flare ? 0.36 : 0.6, alpha * a);
+        this.soft.setX(n++, soft);
       }
     }
     return n;
   }
 
-  /** `clear` : caméra d'un voleur, pour qui la fumée proche s'éclaircit. */
-  frame(dt: number, clouds: readonly Cloud[], time: number, clear: THREE.Vector3 | null = null): void {
-    let n = this.smoke(clouds, time, 0, clear);
+  frame(dt: number, glows: readonly GlowPose[], time: number): void {
+    let n = this.shine(glows, time);
     for (const b of this.bits) {
       if (b.life <= 0) continue;
       b.life -= dt;

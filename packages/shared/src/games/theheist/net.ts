@@ -110,7 +110,7 @@ function readSelf(r: Row): Body {
 const moreRow = (a: Actor, w: World): number[] => {
   const b = a.body;
   const busy = b.st === St.Search && b.loot >= 0;
-  const done = !busy ? 0 : b.loot === Job.Target ? w.prize.work / 240 : a.hold / jobTicks(b.loot, b.cls);
+  const done = !busy ? 0 : b.loot === Job.Target ? w.prize.work : a.hold / jobTicks(b.loot, b.cls);
   return [a.safe, a.back, Math.round(Math.min(1, done) * 100), a.pick[0], a.pick[1], Math.min(100, Math.round(a.lit * 100))];
 };
 

@@ -2,7 +2,7 @@ import * as THREE from "three";
 
 /*
  * Matière des modèles de l'atelier. `dressMaterial` ajoute à n'importe quel matériau éclairé de Three.js ce que
- * portent les géométries : la lueur, la part teintée par le joueur, et le squelette lu dans une texture.
+ * portent les géométries : la lueur (que l'attribut d'instance `allume` peut éteindre), la part teintée par le joueur, et le squelette lu dans une texture.
  */
 
 export interface SkinSource {
@@ -26,7 +26,7 @@ mat4 skinOf() {
   return m;
 }`;
 
-export function dressMaterial<M extends THREE.Material>(mat: M, o: { skin?: SkinSource; paint?: boolean } = {}): M {
+export function dressMaterial<M extends THREE.Material>(mat: M, o: { skin?: SkinSource; paint?: boolean; allume?: boolean } = {}): M {
   const before = mat.onBeforeCompile;
   const key = mat.customProgramCacheKey.bind(mat);
   const paint = o.paint !== false;
@@ -34,11 +34,11 @@ export function dressMaterial<M extends THREE.Material>(mat: M, o: { skin?: Skin
     before.call(mat, s, r);
     let head = "#include <common>";
     if (paint) {
-      head += "\nattribute float glow; attribute float tint; varying float vLueur;";
+      head += `\nattribute float glow; attribute float tint; varying float vLueur;${o.allume ? " attribute float allume;" : ""}`;
       s.vertexShader = s.vertexShader.replace(
         "#include <color_vertex>",
         `#include <color_vertex>
-        vLueur = glow;
+        vLueur = glow${o.allume ? " * allume" : ""};
         #ifdef USE_INSTANCING_COLOR
           vColor.rgb = color.rgb * mix(vec3(1.0), instanceColor.rgb, tint);
         #endif`,
@@ -54,7 +54,7 @@ export function dressMaterial<M extends THREE.Material>(mat: M, o: { skin?: Skin
     }
     s.vertexShader = s.vertexShader.replace("#include <common>", head);
   };
-  mat.customProgramCacheKey = () => `${key()}:atelier:${paint}:${!!o.skin}`;
+  mat.customProgramCacheKey = () => `${key()}:atelier:${paint}:${!!o.skin}:${!!o.allume}`;
   return mat;
 }
 

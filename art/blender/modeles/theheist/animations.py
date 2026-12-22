@@ -340,6 +340,193 @@ clip("lookout", 3.6, {
     2.5: {"torse.la": -30, "tete.la": -26, "bassin.la": -8, "bras_g.ec": -4, "torse.pl": 8},
     3.0: {"torse.la": -30, "tete.la": -26, "bassin.la": -8, "bras_g.ec": -4, "torse.pl": 8},
 }, LAMPE, boucle=True, ips=12, plus=souffle(1.8, 0.7))
+
+# --- Les classes : armes tenues, tirs, rechargements ------------------------------------------------------------------
+# `bras` : bras menés par le geste (g, d) ; `aplomb` : le buste garde son orientation et suit la visée, quoi que fassent
+# les jambes. Une arme tenue pointe donc toujours là où regarde le joueur, et sa lampe avec elle.
+
+LONG = avec(GARDE, bassin__la=-10, torse__la=-34, torse__pl=4, cou__la=16, tete__la=24, tete__pl=0, tete__ro=6, pied_g__x=0.12, pied_d__x=-0.12, bassin__z=-0.045,
+            poing__x=0.17, poing__y=-0.125, poing__z=1.095, canon__la=0, canon__mo=0, canon__ro=0, appui__x=0.255, appui__y=0, appui__z=0.028)
+COURT = avec(GARDE, bassin__la=-8, torse__la=-24, torse__pl=7, cou__la=12, tete__la=16, tete__pl=-4, pied_g__x=0.11, pied_d__x=-0.11, pied_g__y=0.07, pied_d__y=-0.07, bassin__z=-0.07,
+             poing__x=0.235, poing__y=-0.145, poing__z=1.060, canon__la=0, canon__mo=0, canon__ro=0, appui__x=0.140, appui__y=0, appui__z=-0.050)
+PISTOLET = avec(GARDE, bassin__la=4, torse__la=14, torse__pl=5, cou__la=-6, tete__la=-10, tete__pl=0, poing__x=0.350, poing__y=-0.085, poing__z=1.165, canon__la=0, canon__mo=0, canon__ro=0, bras_g__av=10, avantbras_g__fl=42)
+
+
+def arme(nom, d, cles, base, bras="gd", boucle=False, **k):
+    clip(nom, d, cles, base, boucle=boucle, bras=bras, aplomb=True, **k)
+
+
+def respire(d, k=1.0):
+    def f(t, p):
+        a = TAU * t / d
+        p["poing.z"] += 0.006 * k * sin(a)
+        p["canon.mo"] += 0.7 * k * sin(a - 0.5)
+        p["torse.pl"] -= 1.0 * k * sin(a)
+
+    return f
+
+
+def ballant(k=1.0):
+    """L'arme suit le pas, avec un temps de retard. Ces clips avancent avec la foulée, pas avec l'horloge."""
+    def f(t, p):
+        a = TAU * t / 0.5
+        p["poing.z"] += 0.011 * k * cos(2 * a - 0.9)
+        p["poing.y"] += 0.010 * k * sin(a - 0.6)
+        p["poing.x"] += 0.006 * k * sin(2 * a)
+        p["canon.mo"] += 1.6 * k * cos(2 * a - 1.6)
+        p["canon.ro"] += 3.0 * k * sin(a - 0.8)
+        p["torse.la"] += 3.0 * k * cos(a)
+
+    return f
+
+
+for nom, base, course in (("long", LONG, {"poing.x": 0.135, "poing.z": 1.03, "torse.pl": 14, "tete.pl": -10}), ("court", COURT, {"poing.x": 0.225, "poing.z": 1.02, "torse.pl": 16, "tete.pl": -12}), ("pistolet", PISTOLET, {"poing.x": 0.270, "poing.z": 1.08, "torse.pl": 12, "tete.pl": -8})):
+    b = "d" if nom == "pistolet" else "gd"
+    arme(f"{nom}_tenu", 2.4, {}, base, b, boucle=True, ips=10, plus=respire(2.4))
+    arme(f"{nom}_marche", 0.5, {}, base, b, boucle=True, ips=24, plus=ballant(0.7), pas=True)
+    arme(f"{nom}_course", 0.5, {}, avec(base, course), b, boucle=True, ips=24, plus=ballant(1.5), pas=True)
+
+_p = lambda b, *ks: {k: b.get(k, 0.0) for k in ks}
+_l = _p(LONG, "poing.x", "poing.z", "canon.mo", "canon.ro", "torse.pl", "torse.la", "tete.pl", "bassin.x")
+arme("long_tir", 0.36, {
+    0.0: _l,
+    0.035: {"poing.x": 0.095, "poing.z": 1.115, "canon.mo": 9, "canon.ro": -5, "torse.pl": -5, "torse.la": -42, "tete.pl": -5, "bassin.x": -0.02},
+    0.15: {"poing.x": 0.155, "poing.z": 1.100, "canon.mo": 2.5, "torse.pl": 1, "torse.la": -35},
+    0.36: _l,
+}, LONG, fire=0.0)
+_c = _p(COURT, "poing.x", "poing.z", "canon.mo", "canon.ro", "torse.pl", "torse.la", "tete.pl", "bassin.x", "bassin.z")
+arme("court_tir", 0.5, {
+    0.0: _c,
+    0.045: {"poing.x": 0.125, "poing.z": 1.125, "canon.mo": 26, "canon.ro": -10, "torse.pl": -15, "torse.la": -40, "tete.pl": -10, "bassin.x": -0.05, "bassin.z": -0.10},
+    0.16: {"poing.x": 0.190, "poing.z": 1.085, "canon.mo": 10, "torse.pl": -3, "torse.la": -29},
+    0.30: {"poing.x": 0.245, "poing.z": 1.045, "canon.mo": -3, "torse.pl": 10},
+    0.5: _c,
+}, COURT, fire=0.0)
+_s = _p(PISTOLET, "poing.x", "poing.z", "canon.mo", "torse.pl", "torse.la", "tete.pl")
+arme("pistolet_tir", 0.24, {
+    0.0: _s,
+    0.035: {"poing.x": 0.300, "poing.z": 1.195, "canon.mo": 21, "torse.pl": 0, "torse.la": 8, "tete.pl": -3},
+    0.12: {"poing.x": 0.338, "poing.z": 1.175, "canon.mo": 6, "torse.pl": 4},
+    0.24: _s,
+}, PISTOLET, "d", fire=0.0)
+
+# Rechargement, 1,4 s : l'arme bascule, la main gauche va à la ceinture, revient, enclenche d'un coup sec.
+_L = {"libre.k": 0.0, "libre.x": 0.30, "libre.y": 0.02, "libre.z": 1.05, **_l, "poing.y": -0.125, "canon.la": 0}
+arme("long_recharge", 1.4, {
+    0.0: _L,
+    0.18: {"canon.ro": 24, "canon.mo": 16, "canon.la": 8, "poing.x": 0.15, "poing.z": 1.08, "libre.k": 0.4, "tete.pl": 14},
+    0.42: {"libre.k": 1.0, "libre.x": 0.150, "libre.y": 0.125, "libre.z": 0.900, "torse.la": -28},
+    0.56: {"libre.k": 1.0, "libre.x": 0.150, "libre.y": 0.125, "libre.z": 0.890},
+    0.86: {"libre.k": 1.0, "libre.x": 0.285, "libre.y": -0.060, "libre.z": 1.000, "torse.la": -36},
+    0.96: {"libre.k": 1.0, "libre.x": 0.285, "libre.y": -0.070, "libre.z": 1.075, "canon.mo": 21, "poing.z": 1.105, "canon.ro": 20, "tete.pl": 12},
+    1.18: {"libre.k": 0.0, "canon.ro": -4, "canon.mo": -3, "canon.la": 0, "poing.x": 0.18, "poing.z": 1.085, "tete.pl": 0},
+    1.4: _L,
+}, LONG, loaded=0.96)
+_C = {"libre.k": 0.0, "libre.x": 0.32, "libre.y": 0.05, "libre.z": 1.0, **_c, "poing.y": -0.145, "canon.la": 0}
+arme("court_recharge", 1.4, {
+    0.0: _C,
+    0.20: {"canon.mo": 34, "canon.ro": 16, "poing.x": 0.215, "poing.z": 1.02, "libre.k": 0.5, "tete.pl": 12},
+    0.44: {"libre.k": 1.0, "libre.x": 0.170, "libre.y": 0.200, "libre.z": 0.900},
+    0.58: {"libre.k": 1.0, "libre.x": 0.170, "libre.y": 0.200, "libre.z": 0.890},
+    0.86: {"libre.k": 1.0, "libre.x": 0.350, "libre.y": -0.050, "libre.z": 1.040},
+    0.96: {"libre.k": 1.0, "libre.x": 0.330, "libre.y": -0.080, "libre.z": 1.105, "canon.mo": 40, "torse.pl": 0},
+    1.18: {"libre.k": 0.0, "canon.mo": -5, "canon.ro": -4, "poing.x": 0.25, "poing.z": 1.035, "torse.pl": 11, "tete.pl": -4},
+    1.4: _C,
+}, COURT, loaded=0.96)
+# Au pistolet, la main gauche ne tient pas l'arme : elle ne fait que recharger.
+_P = {"libre.k": 1.0, "libre.x": 0.10, "libre.y": 0.24, "libre.z": 0.93, **_s, "poing.y": -0.085, "canon.la": 0, "canon.ro": 0}
+arme("pistolet_recharge", 1.4, {
+    0.0: _P,
+    0.18: {"poing.x": 0.250, "poing.y": -0.040, "poing.z": 1.120, "canon.mo": 42, "canon.la": 26, "canon.ro": -18, "tete.pl": 14},
+    0.44: {"libre.x": 0.060, "libre.y": 0.225, "libre.z": 0.905},
+    0.56: {"libre.x": 0.060, "libre.y": 0.225, "libre.z": 0.900},
+    0.84: {"libre.x": 0.255, "libre.y": 0.035, "libre.z": 1.120, "poing.x": 0.250, "canon.mo": 42},
+    0.95: {"libre.x": 0.250, "libre.y": 0.010, "libre.z": 1.155, "poing.z": 1.135, "canon.mo": 47, "canon.la": 26, "canon.ro": -18, "poing.y": -0.040, "tete.pl": 12},
+    1.18: {"libre.x": 0.140, "libre.y": 0.200, "libre.z": 0.980, "canon.mo": -4, "canon.la": 0, "canon.ro": 0, "poing.x": 0.36, "poing.y": -0.085, "poing.z": 1.155},
+    1.4: _P,
+}, avec(PISTOLET, appui__x=0.0, appui__y=0.0, appui__z=0.0), loaded=0.95)
+
+# --- Pouvoirs et coups --------------------------------------------------------------------------------------------------
+
+_g = _p(GARDE, "torse.la", "torse.pl", "tete.la", "tete.pl", "bras_d.av", "bras_d.ec", "bras_d.to", "avantbras_d.fl", "main_d.ro", "bassin.x")
+arme("matraque_coup", 0.35, {
+    0.0: _g,
+    0.09: {"torse.la": -34, "torse.pl": -8, "tete.la": 22, "bras_d.av": 148, "bras_d.ec": 34, "bras_d.to": 0, "avantbras_d.fl": 96, "main_d.ro": 18, "bassin.x": -0.02},
+    0.16: {"torse.la": 26, "torse.pl": 20, "tete.la": -16, "tete.pl": -14, "bras_d.av": 74, "bras_d.ec": 0, "bras_d.to": 20, "avantbras_d.fl": 14, "main_d.ro": -34, "bassin.x": 0.05},
+    0.22: {"torse.la": 34, "torse.pl": 24, "bras_d.av": 40, "bras_d.ec": -8, "avantbras_d.fl": 26, "main_d.ro": -20},
+    0.35: _g,
+}, GARDE, "d", hit=0.14)
+_i = _p(PISTOLET, "torse.la", "torse.pl", "torse.ro", "tete.pl", "poing.x", "poing.z", "canon.mo", "bras_g.av", "bras_g.ec", "bras_g.to", "avantbras_g.fl", "main_g.pl")
+arme("impulsion", 0.4, {
+    0.0: _i,
+    0.08: {"bras_g.av": 60, "bras_g.ec": 26, "avantbras_g.fl": 126, "torse.pl": 12, "torse.la": 4, "tete.pl": 2, "poing.x": 0.26, "poing.z": 1.02},
+    0.18: {"bras_g.av": 168, "bras_g.ec": 8, "bras_g.to": 0, "avantbras_g.fl": 6, "torse.pl": -8, "torse.ro": 6, "torse.la": -8, "tete.pl": -20, "main_g.pl": 0, "poing.x": 0.24, "poing.z": 0.98, "canon.mo": -24},
+    0.27: {"bras_g.av": 166, "bras_g.ec": 10, "avantbras_g.fl": 10, "torse.pl": -7, "torse.ro": 6, "tete.pl": -18},
+    0.4: _i,
+}, PISTOLET, pulse=0.18)
+
+
+def fonce(f):
+    p = allure(7.0, 0.44, 0.27, 0.32, 0.22, 48, 84, -0.115, 0.030, 0.9 + math.pi, 44, 30, 70, 9, 0.014, -0.02)(f)
+    a = TAU * f
+    # Épaule droite en avant, tête rentrée derrière elle, l'arme serrée contre le ventre.
+    p["torse.la"] = 40 + 5 * cos(a)
+    p["torse.pl"] = 22 + 3 * cos(2 * a)
+    p["bassin.la"] += 8
+    p["cou.la"], p["tete.la"], p["tete.pl"], p["tete.ro"] = -18, -22, -24, -8
+    p["epaule_d.av"] = 14
+    p |= {"poing.x": 0.300, "poing.y": 0.020, "poing.z": 0.905 + 0.012 * cos(2 * a), "canon.la": 62, "canon.mo": -14, "canon.ro": 0}
+    return p
+
+
+cycle("charge", 0.44, fonce, speed=7.0, steps=[0.0, 0.5])
+
+# --- Assommé : on tombe, on reste, on se relève -----------------------------------------------------------------------------
+
+LIBRE = {"cuisse_g.av": 20, "cuisse_d.av": -6, "cuisse_g.ec": 4, "cuisse_d.ec": 4, "tibia_g.fl": 26, "tibia_d.fl": 20, "pied_g.pl": 0, "pied_d.pl": 0}
+SUR_LE_DOS = {
+    "bassin.z": -0.655, "bassin.x": -0.22, "bassin.pl": -87, "bassin.la": 6, "dos.pl": 0, "torse.pl": 2, "torse.la": 8, "cou.pl": 4, "tete.pl": 8, "tete.la": 24, "jambes.k": 1,
+    "cuisse_g.av": 46, "cuisse_g.ec": 14, "tibia_g.fl": 92, "pied_g.pl": 30, "cuisse_d.av": 5, "cuisse_d.ec": 16, "tibia_d.fl": 8, "pied_d.pl": 18,
+    "bras_g.av": 6, "bras_g.ec": 88, "bras_g.to": 0, "avantbras_g.fl": 34, "bras_d.av": 6, "bras_d.ec": 70, "bras_d.to": 0, "avantbras_d.fl": 16, "main_g.pl": 14, "main_d.pl": 10,
+}
+SUR_LE_VENTRE = {
+    "bassin.z": -0.635, "bassin.x": 0.20, "bassin.pl": 88, "bassin.la": -6, "dos.pl": -2, "torse.pl": -2, "torse.la": -5, "cou.pl": -4, "cou.la": 16, "tete.pl": -4, "tete.la": 62, "jambes.k": 1,
+    "cuisse_g.av": -2, "cuisse_g.ec": 20, "tibia_g.fl": 30, "pied_g.pl": 56, "cuisse_d.av": -2, "cuisse_d.ec": 8, "tibia_d.fl": 6, "pied_d.pl": 62,
+    "bras_g.av": 8, "bras_g.ec": 118, "bras_g.to": 0, "avantbras_g.fl": 26, "bras_d.av": 8, "bras_d.ec": 58, "bras_d.to": 0, "avantbras_d.fl": 20, "main_g.pl": 0, "main_d.pl": 0,
+}
+_debout = {k: LIBRE.get(k, GARDE.get(k, 0.0)) for k in SUR_LE_DOS} | {"jambes.k": 0}
+clip("tombe_arriere", 0.7, {
+    0.0: _debout,
+    # Le choc à la tête, les genoux lâchent, le bassin touche, puis le dos et les bras.
+    0.09: {"tete.pl": -26, "torse.pl": -16, "bassin.pl": -4, "bassin.x": -0.03, "bassin.z": -0.05, "bras_g.av": 40, "bras_d.av": 46, "bras_g.ec": 46, "bras_d.ec": 44, "jambes.k": 0},
+    0.26: {"bassin.pl": -34, "bassin.x": -0.17, "bassin.z": -0.34, "torse.pl": -4, "tete.pl": 16, "jambes.k": 0.75, "bras_g.av": 74, "bras_d.av": 78, "cuisse_g.av": 66, "cuisse_d.av": 58, "tibia_g.fl": 70, "tibia_d.fl": 56},
+    0.42: {"bassin.pl": -78, "bassin.z": -0.660, "bassin.x": -0.22, "jambes.k": 1, "cuisse_g.av": 82, "cuisse_d.av": 60, "tibia_g.fl": 80, "tibia_d.fl": 40, "tete.pl": 20, "bras_g.av": 56, "bras_d.av": 50},
+    0.52: {"bassin.pl": -88, "bassin.z": -0.645, "tete.pl": -2, "torse.pl": 0, "bras_g.av": 8, "bras_d.av": 4, "cuisse_g.av": 60, "cuisse_d.av": 26, "tibia_g.fl": 96},
+    0.7: SUR_LE_DOS,
+}, GARDE, hold=True)
+clip("tombe_avant", 0.7, {
+    0.0: {k: _debout.get(k, GARDE.get(k, 0.0)) for k in SUR_LE_VENTRE},
+    0.09: {"tete.pl": 30, "tete.la": 6, "torse.pl": 18, "bassin.pl": 8, "bassin.x": 0.03, "bassin.z": -0.07, "bras_g.av": -24, "bras_d.av": -28, "bras_g.ec": 30, "bras_d.ec": 30, "jambes.k": 0},
+    0.28: {"bassin.pl": 38, "bassin.x": 0.13, "bassin.z": -0.33, "torse.pl": 6, "jambes.k": 0.7, "cuisse_g.av": 24, "cuisse_d.av": 10, "tibia_g.fl": 86, "tibia_d.fl": 80, "bras_g.av": 50, "bras_d.av": 40, "tete.la": 26, "tete.pl": 6},
+    0.44: {"bassin.pl": 80, "bassin.z": -0.615, "bassin.x": 0.19, "jambes.k": 1, "cuisse_g.av": -6, "cuisse_d.av": -12, "tibia_g.fl": 48, "tibia_d.fl": 34, "bras_g.av": 24, "bras_d.av": 20, "tete.la": 58, "torse.pl": -8},
+    0.54: {"bassin.pl": 88, "bassin.z": -0.630, "torse.pl": 0, "tibia_g.fl": 58, "tibia_d.fl": 30},
+    0.7: SUR_LE_VENTRE,
+}, GARDE, hold=True)
+_leve = {k: GARDE.get(k, 0.0) for k in SUR_LE_DOS} | {"jambes.k": 0, **{k: LIBRE[k] for k in LIBRE if not k.startswith("pied")}}
+clip("releve_arriere", 0.6, {
+    0.0: SUR_LE_DOS,
+    0.18: {"bassin.pl": -38, "bassin.z": -0.555, "bassin.x": -0.20, "torse.pl": 26, "dos.pl": 14, "tete.pl": 10, "tete.la": 0, "cuisse_g.av": 92, "tibia_g.fl": 118, "cuisse_d.av": 80, "tibia_d.fl": 112, "bras_g.ec": 34, "bras_d.ec": 34, "bras_g.av": 30, "bras_d.av": -30, "jambes.k": 1},
+    0.25: {"bassin.z": -0.43},
+    0.30: {"jambes.k": 0},
+    0.36: {"bassin.pl": 24, "bassin.z": -0.36, "bassin.x": -0.07, "torse.pl": 18, "dos.pl": 10, "tete.pl": -16, "jambes.k": 0, "bras_g.av": 40, "bras_d.av": 16, "bras_g.ec": 22, "bras_d.ec": 26},
+    0.6: _leve,
+}, GARDE)
+clip("releve_avant", 0.6, {
+    0.0: SUR_LE_VENTRE,
+    0.16: {"bassin.pl": 66, "bassin.z": -0.50, "bassin.x": 0.10, "torse.pl": -12, "tete.la": 10, "tete.pl": -26, "cou.la": 0, "bras_g.av": 62, "bras_d.av": 62, "bras_g.ec": 26, "bras_d.ec": 26, "avantbras_g.fl": 30, "avantbras_d.fl": 30, "cuisse_g.av": 60, "tibia_g.fl": 92, "cuisse_d.av": 10, "tibia_d.fl": 50, "jambes.k": 0.8},
+    0.36: {"bassin.pl": 32, "bassin.z": -0.32, "bassin.x": -0.02, "torse.pl": 16, "tete.pl": -22, "tete.la": 0, "jambes.k": 0, "bras_g.av": 34, "bras_d.av": 28, "bras_g.ec": 20, "bras_d.ec": 22},
+    0.6: {k: _leve.get(k, GARDE.get(k, 0.0)) for k in SUR_LE_VENTRE},
+}, GARDE)
 del miroir
 
 

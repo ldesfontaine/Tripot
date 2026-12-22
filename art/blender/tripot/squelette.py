@@ -114,12 +114,79 @@ def rotations(p):
     base = Matrix.Translation(LOCAL["bassin"] + bassin) @ rot["bassin"].to_matrix().to_4x4()
     for c, s in (("g", 1), ("d", -1)):
         jambe(p, c, s, base, rot)
+    if "poing.x" in p:
+        tenue(p, rot, bassin)
     return rot, bassin
+
+
+# --- Tenir une arme ----------------------------------------------------------------------------------------
+# Repère d'une arme : x vers la bouche, z vers le haut, origine au milieu du poing droit. Bras le long du corps, elle
+# pointe vers le sol, dans l'axe de l'avant-bras.
+POING = {"g": Vector((0.005, -0.015, -0.055)), "d": Vector((0.005, 0.015, -0.055))}
+ARME_EN_MAIN = Quaternion(Y, R(90))
+
+
+def axes(x, y, z):
+    return Matrix((x, y, z)).transposed().to_quaternion()
+
+
+def tenue(p, rot, bassin):
+    """Les deux bras vont chercher l'arme : `poing.x/.y/.z` place la main droite (repère du personnage), `canon.la/.mo/.ro`
+    oriente l'arme, `appui.x/.y/.z` place la main gauche sur elle (repère de l'arme, paume dessous). `libre.x/.y/.z` et
+    `libre.k` (0 à 1) détachent la main gauche vers un autre point du personnage."""
+    g = lambda k, d=0.0: p.get(k, d)
+    arme = Quaternion(Z, R(g("canon.la"))) @ Quaternion(Y, -R(g("canon.mo"))) @ Quaternion(X, R(g("canon.ro")))
+    poing = Vector((g("poing.x"), g("poing.y"), g("poing.z")))
+    vers(rot, bassin, "d", poing, arme @ ARME_EN_MAIN.inverted(), Vector((-0.35, -0.75, -1.0 + g("coude_d.z"))))
+    if "appui.x" not in p:
+        return
+    doigts = Vector((0.45, -0.88, 0.12)).normalized()
+    paume = axes(Vector((0, 0, 1)).cross(doigts).normalized(), Vector((0, 0, 1)).cross(doigts).cross(doigts).normalized(), -doigts)
+    k = g("libre.k")
+    but = (poing + arme @ Vector((g("appui.x"), g("appui.y"), g("appui.z")))).lerp(Vector((g("libre.x"), g("libre.y"), g("libre.z"))), k)
+    vers(rot, bassin, "g", but, arme @ paume, Vector((-0.2, 0.75, -1.0)), k)
+
+
+def vers(rot, bassin, c, poing, main, coude, souple=0.0):
+    """Cinématique inverse d'un bras : le milieu du poing atteint `poing`, la main prend l'orientation `main`.
+    `souple` : 1 laisse la main dans l'axe de l'avant-bras."""
+    m = monde(rot, bassin)
+    ep = m[f"epaule_{c}"]
+    s = ep @ LOCAL[f"bras_{c}"]
+    v = poing - main @ (POING[c] * (1 - souple * 0.5)) - s
+    l = max(0.08, min(v.length, (BRAS + AVANTBRAS) * 0.998))
+    v.normalize()
+    d = (coude - v * coude.dot(v)).normalized()
+    a = math.acos(max(-1, min(1, (BRAS**2 + l * l - AVANTBRAS**2) / (2 * BRAS * l))))
+    pointe = s + (v * math.cos(a) + d * math.sin(a)) * BRAS
+    fin = s + v * l
+    haut, bas = (s - pointe).normalized(), (pointe - fin).normalized()
+    # L'avant-bras plie vers l'avant du bras : son x regarde du côté de la main.
+    x = -bas - haut * -bas.dot(haut)
+    x = x.normalized() if x.length > 1e-4 else -d
+    y = haut.cross(x)
+    qb = axes(x, y, haut)
+    qa = axes(y.cross(bas).normalized(), y, bas)
+    qe = ep.to_quaternion()
+    rot[f"bras_{c}"] = qe.inverted() @ qb
+    rot[f"avantbras_{c}"] = qb.inverted() @ qa
+    rot[f"main_{c}"] = qa.inverted() @ main.slerp(qa, souple) if main.dot(qa) >= 0 else qa.inverted() @ main.slerp(-qa, souple)
 
 
 def jambe(p, c, s, base, rot):
     """Cinématique inverse à deux os : la cheville atteint sa cible, le genou regarde devant."""
     g = lambda k, d=0.0: p.get(f"pied_{c}.{k}", d)
+    if "jambes.k" in p:
+        # Des pieds posés (0) aux jambes libres (1) : pour tomber et se relever.
+        poses = []
+        for libre in (False, True):
+            r = {}
+            jambe({k: v for k, v in p.items() if k != "jambes.k" and (libre or not k.startswith(("cuisse_", "tibia_")))}, c, s, base, r)
+            poses.append(r)
+        for os in poses[0]:
+            a, b = poses[0][os], poses[1][os]
+            rot[os] = a.slerp(b if a.dot(b) >= 0 else -b, min(1, max(0, p["jambes.k"])))
+        return
     if p.get(f"cuisse_{c}.av") is not None:
         # Jambe libre : angles directs, dans le repère du bassin.
         q = lambda k: p.get(k, 0.0)

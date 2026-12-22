@@ -102,7 +102,7 @@ export const REACH = 3.6;
 export const LOOT_REACH = 1.6;
 /** Ce qui se fait en gardant E : ouvrir la vitrine, toucher au disjoncteur, puis aux interrupteurs (indices suivants). */
 export const Job = { Target: 0, Breaker: 1, Switch: 2 } as const;
-export const jobTicks = (job: number, cls: number): number => (job === Job.Target ? (cls === Cls.Technicien ? 150 : 240) : job === Job.Breaker ? 80 : 10);
+export const jobTicks = (job: number, cls: number): number => (job === Job.Target ? (cls === Cls.Technicien ? 120 : 180) : job === Job.Breaker ? 80 : 10);
 /** Une touche pressée un peu tôt compte encore : rien ne se perd entre deux gestes. */
 const GRACE = 8;
 /** Sans tirer pendant ce temps, l'arme se recharge toute seule. */

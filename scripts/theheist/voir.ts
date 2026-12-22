@@ -1,7 +1,7 @@
 #!/usr/bin/env tsx
 /*
  * Regarder TheHeist dans la vraie page : une partie seul contre des robots, des captures à la demande.
- *   pnpm build && tsx scripts/theheist/voir.ts [--map=rue] [--mode=chasse] [--q=moyenne] [--out=/tmp/th] [--w=1280 --h=720] [--at="x,y,yaw,pitch[,objet]" …] [--dessus]
+ *   pnpm build && tsx scripts/theheist/voir.ts [--map=rue] [--q=moyenne] [--out=/tmp/th] [--w=1280 --h=720] [--at="x,y,yaw,pitch[,objet]" …] [--dessus]
  * `--at` pose le joueur (le serveur de cet essai obéit à une aide de mise en place, absente du jeu).
  */
 import { mkdirSync } from "node:fs";
@@ -15,7 +15,6 @@ const code = await withTripot("theheist", async ({ join, hostLink, log }) => {
   await createRoom(page, "theheist");
   const names = { rue: "Rue", casino: "Casino", metro: "Métro", hasard: "Au hasard" } as Record<string, string>;
   await click(page, `.seg:text-is("${names[arg("map", "rue")]}")`);
-  if (arg("mode", "chasse") === "casse") await click(page, '.seg:text-is("Casse")');
   await start(page);
   await page.waitForFunction(() => !!(window as any).__heist?.local(), null, { timeout: 60_000 });
   await page.waitForTimeout(3500);

@@ -33,6 +33,7 @@ interface Gltf {
   skins?: { joints: number[]; inverseBindMatrices: number }[];
   accessors: Accessor[];
   bufferViews: { byteOffset?: number; byteLength: number; byteStride?: number }[];
+  extras?: { points?: Record<string, { os: string; at: [number, number, number]; vers: [number, number, number] }> };
   animations?: { name: string; extras: ClipInfo; channels: { sampler: number; target: { node: number; path: string } }[]; samplers: { input: number; output: number }[] }[];
 }
 
@@ -66,7 +67,15 @@ export interface Rig {
   clips: Map<string, Clip>;
 }
 
+/** Point d'attache, dans le repère de son os au repos zéro : `to` est la direction du tir ou du faisceau. */
+export interface Anchor {
+  bone: string;
+  at: THREE.Vector3;
+  to: THREE.Vector3;
+}
+
 export interface Model {
+  points: Map<string, Anchor>;
   /** Une géométrie par nœud, sous son nom. */
   parts: Map<string, THREE.BufferGeometry>;
 }
@@ -176,7 +185,8 @@ export async function loadModel(path: string): Promise<Model> {
     geo.computeBoundingSphere();
     parts.set(node.name, geo);
   }
-  return { parts };
+  const points = new Map(Object.entries(f.g.extras?.points ?? {}).map(([k, p]) => [k, { bone: p.os, at: new THREE.Vector3(...p.at), to: new THREE.Vector3(...p.vers) }]));
+  return { parts, points };
 }
 
 function world(g: Gltf, i: number): THREE.Matrix4 {

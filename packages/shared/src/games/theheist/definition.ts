@@ -57,7 +57,7 @@ export const theHeistGame = defineGame({
       key: "robots", label: "Gardes robots", type: "enum",
       options: [
         { value: "aucun", label: "Aucun", hint: "Rien que des joueurs. Seul, un adversaire robot quand même." },
-        { value: "peu", label: "Peu", hint: "Une ronde lente à partir de quatre joueurs." },
+        { value: "peu", label: "Peu", hint: "Une ronde lente à partir de cinq joueurs." },
         { value: "plus", label: "Plus", hint: "Une ronde de plus." },
       ],
     },

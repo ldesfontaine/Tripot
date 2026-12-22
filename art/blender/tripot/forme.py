@@ -14,7 +14,7 @@ import numpy as np
 from mathutils import Euler, Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
-from .squelette import VERS_REPOS
+from .squelette import VERS_REPOS, ZERO
 
 TAU = math.tau
 
@@ -158,6 +158,7 @@ class Modele:
         self.os = None
         # Force de l'ombre de contact : baisse sur un visage, qui doit rester lisible.
         self.creux = 1.0
+        self.points = {}
 
     # --- Repères ---------------------------------------------------------------------------------------
 
@@ -173,6 +174,11 @@ class Modele:
         avant, self.os = self.os, os
         yield self
         self.os = avant
+
+    def repere(self, nom, at, vers=(1, 0, 0)):
+        """Nomme un point du repère courant, attaché à l'os courant : bout d'une arme, d'une lampe."""
+        m = self.pile[-1]
+        self.points[nom] = (self.os, m @ Vector(at) - ZERO[self.os], (m.to_3x3() @ Vector(vers)).normalized())
 
     @contextmanager
     def eclaire(self, k):
@@ -199,7 +205,7 @@ class Modele:
             k = haut if haut and v.co.z > 0 else (1, 1)
             v.co = Vector((v.co.x * dx * k[0], v.co.y * dy * k[1], v.co.z * dz + (dz / 2 if pied else 0)))
         b = min(dx, dy, dz) * 0.16 if b is None else min(b, min(dx, dy, dz) * 0.49)
-        if not self.fin and min(dx, dy, dz) < 0.07:
+        if not self.fin and min(dx, dy, dz) < 0.12:
             b = 0
         use = biseaute(bm, b, seg or 1) if b > 0 else set()
         if bombe:
