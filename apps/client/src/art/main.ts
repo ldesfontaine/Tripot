@@ -29,4 +29,5 @@ if (scene === "judas") {
 if (scene === "monoflop") await posterMonoflop(host, window.__views!.monoflop);
 if (scene === "jour-de-paie") await posterJourDePaie(host, window.__views!.jdp);
 if (scene === "thestick") await posterTheStick(host);
+if (scene === "modeles") await (await import("./modeles.js")).reviewModels(host, new URLSearchParams(location.search));
 window.__ready = true;

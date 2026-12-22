@@ -10,9 +10,6 @@ import { placeMaterial, type Light } from "./place.js";
  * matière, même ombre. Un modèle de l'atelier s'il est livré, sinon des formes simples de la même taille.
  */
 
-/** Modèles livrés par les ateliers. Les autres gardent leurs formes simples. */
-export const READY = new Set(["poubelle", "plante", "carton", "caisse", "tabouret", "cone", "boissons", "extincteur", "banc"]);
-
 /** Lit un modèle, ou rien : un modèle absent ne doit jamais empêcher de jouer. */
 export async function model(id: string): Promise<Map<string, THREE.BufferGeometry> | null> {
   try {
@@ -24,7 +21,7 @@ export async function model(id: string): Promise<Map<string, THREE.BufferGeometr
 
 type G = THREE.BufferGeometry;
 /** Ajoute lueur et teinte à une pièce peinte, comme en portent les modèles. */
-function part(g: G, color: number, at: [number, number, number] = [0, 0, 0], glow = 0): G {
+export function part(g: G, color: number, at: [number, number, number] = [0, 0, 0], glow = 0): G {
   const out = paint(g, color, at);
   const n = out.attributes.position!.count;
   out.setAttribute("glow", new THREE.BufferAttribute(new Float32Array(n).fill(glow), 1));
@@ -116,7 +113,6 @@ export class Objects {
   /** Remplace les formes simples par les modèles livrés. */
   async load(): Promise<void> {
     await Promise.all(PROPS.map(async (p, k) => {
-      if (!READY.has(p.id)) return;
       const parts = await model(p.id);
       const geo = parts?.get(p.id) ?? parts?.values().next().value;
       if (!geo) return;

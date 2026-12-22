@@ -1,6 +1,8 @@
 import * as THREE from "three";
-import { PLATFORM, TRACK, topAt, train, type MapDef, type Solid, type Space } from "@tripot/shared/theheist";
+import { PLATFORM, POSTS, TRACK, topAt, train, type MapDef, type Solid, type Space } from "@tripot/shared/theheist";
 import { AMBIANCES, METRO, Pat, type Ambiance, type Skin } from "./ambiance.js";
+import { FRONTS, LUSTRES, WAGONS, furnish, lots, place as stand } from "./furnish.js";
+import { model } from "./objects.js";
 
 /*
  * Le lieu : ses volumes habillés, et sa lumière. Tout ce qui ne bouge pas est fondu en quelques maillages.
@@ -100,6 +102,7 @@ vec2 pattern(float id, vec3 p, vec3 n) {
   if (id < 7.5) { return vec2(hash2(floor(uv * 7.0)) * 0.12, 0.0); }
   if (id < 8.5) { vec2 q = uv * vec2(4.0, 11.0); q.x += 0.5 * mod(floor(q.y), 2.0); return vec2(hash2(floor(q)) * 0.9, (1.0 - grid(q, 0.07)) * 0.28 * far); }
   if (id < 9.5) { float r = abs(fract(uv.x * 4.0) - 0.5); return vec2(smoothstep(0.1, 0.2, r) * 0.8, (1.0 - smoothstep(0.0, 0.06, r)) * 0.18 * far); }
+  if (id > 11.5) return vec2(0.0);
   if (id < 10.5) { return vec2(step(0.62, hash2(floor(uv * 9.0))), hash2(floor(uv * 14.0)) * 0.3); }
   return vec2(step(0.5, fract(uv.x * 1.4)), 0.0);
 }`;
@@ -153,6 +156,7 @@ export function placeMaterial(light: Light, o: { still?: boolean } = {}): THREE.
         outgoingLight += diffuseColor.rgb * place.rgb * uPower * (0.55 + 0.6 * up);
         float edge = pow(1.0 - saturate(dot(normalize(vNormal), normalize(vViewPosition))), 3.0);
         outgoingLight += uRim * edge * (0.25 + place.a * 0.4) * ${still ? "0.35" : "0.9"};
+        ${still ? "if (vPat > 11.5) outgoingLight = diffuseColor.rgb * 1.35;" : ""}
         #include <opaque_fragment>`,
       );
   };
@@ -203,8 +207,31 @@ class Bag {
   }
 }
 
+/** Chaque boutique a sa façade ; on s'oriente à la couleur. */
+const SHOPS: Skin[] = [
+  { color: 0xe4d8c4, pat: Pat.Plaster, alt: 0xd3c5ad, base: 0xa85d44 },
+  { color: 0xc98f62, pat: Pat.Brick, alt: 0xb67c50, base: 0x5c4a40 },
+  { color: 0x8ba0a8, pat: Pat.Plaster, alt: 0x7a9099, base: 0x35627a },
+  { color: 0xd8b878, pat: Pat.Plaster, alt: 0xc9a662, base: 0x4d7a5e },
+];
+const shopAt = (x: number): Skin => SHOPS[x < 13 ? 0 : x < 24.2 ? 1 : x < 35 ? 2 : 3]!;
+
+/** Façades de la rue : le mur recule d'un demi-mètre derrière les modules de l'atelier. */
+function facades(def: MapDef): Solid[] {
+  if (def.id !== "rue") return def.solids;
+  const out: Solid[] = [];
+  for (const s of def.solids) {
+    const front = s.look === "facade" && s.z0 === 0;
+    if (front && s.y === 2 && s.hw > 5) out.push({ ...s, y: 1.72, hd: 1.72, z1: 4 }, { ...s, z0: 4 });
+    else if (front && s.hw === 0.3) out.push({ ...s, z0: 4 }, { ...s, y: 9 - 6.5, hd: 1.5 + 1, z1: 4 }, { ...s, y: (13 + def.d) / 2, hd: (def.d - 13) / 2, z1: 4 }, { ...s, x: s.x < 9 ? 0.02 : def.w - 0.02, hw: 0.02, y: 9, hd: 4, z1: 4 });
+    else out.push(s);
+  }
+  for (const f of FRONTS) out.push(f.rot === Math.PI ? { x: f.x, y: 3.72, hw: 2, hd: 0.28, z0: 0, z1: 4, look: `front${f.kind}` } : { x: f.x, y: f.y, hw: 0.28, hd: 2, z0: 0, z1: 4, look: `front${f.kind}` });
+  return out;
+}
+
 function dress(bag: Bag, s: Solid, amb: Ambiance): void {
-  const skin = amb.skins[s.look] ?? { color: 0xff00ff, pat: Pat.Plain };
+  const skin = s.look === "boutique" ? shopAt(s.x) : (amb.skins[s.look] ?? { color: 0xff00ff, pat: Pat.Plain });
   const [x0, y0, x1, y1] = [s.x - s.hw, s.y - s.hd, s.x + s.hw, s.y + s.hd];
   if (s.ramp) {
     // Un escalier : des marches pleines ; le corps, lui, glisse sur la pente.
@@ -260,9 +287,9 @@ export interface Place {
 const TILE = 13;
 const ROOF = new Set(["dalle"]);
 
-export function buildPlace(def: MapDef, space: Space): Place {
+/** `furniture` : matière des modèles, partagée avec les objets. */
+export function buildPlace(def: MapDef, space: Space, light: Light, furniture: THREE.Material): Place {
   const amb = AMBIANCES[def.id];
-  const light = bakeLight(def, space);
   const still = placeMaterial(light, { still: true });
   const glass = new THREE.MeshBasicMaterial({ color: 0xcfe4ee, transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide });
   const group = new THREE.Group();
@@ -282,7 +309,14 @@ export function buildPlace(def: MapDef, space: Space): Place {
       into(x, y, false).quad(three(x, y, 0), three(x1, y, 0), three(x1, y1, 0), three(x, y1, 0), amb.floor.color, amb.floor);
     }
   const panes = new Bag();
-  for (const s of def.solids) {
+  // Ce que remplace un modèle attend à part : on l'efface quand le modèle est posé.
+  const waiting = new Map<string, Bag>(lots(def).flatMap((l) => (l.look ? [[l.look, new Bag()] as const] : [])));
+  for (const s of facades(def)) {
+    const spare = waiting.get(s.look);
+    if (spare) {
+      dress(spare, s, amb);
+      continue;
+    }
     if (s.look === "vitre") {
       panes.box(s.x - s.hw, s.y - s.hd, s.x + s.hw, s.y + s.hd, s.z0, s.z1, { color: 0xffffff, pat: 0 });
       continue;
@@ -296,11 +330,19 @@ export function buildPlace(def: MapDef, space: Space): Place {
         dress(into(part.x, part.y, ROOF.has(s.look)), part, amb);
       }
   }
-  details(def, (x, y) => into(x, y, false));
+  details(def, space, (x, y) => into(x, y, false));
   for (const [key, b] of bags) {
     const m = new THREE.Mesh(b.build(), still);
     m.receiveShadow = true;
     (key[0] === "t" ? roofs : group).add(m);
+  }
+  const spares = new Map<string, THREE.Mesh>();
+  for (const [look, b] of waiting) {
+    if (!b.pos.length) continue;
+    const m = new THREE.Mesh(b.build(), still);
+    m.receiveShadow = true;
+    spares.set(look, m);
+    group.add(m);
   }
   // Plafonds : des lieux clos, qu'on ouvre pour le survol.
   if (def.indoor) {
@@ -317,20 +359,28 @@ export function buildPlace(def: MapDef, space: Space): Place {
   }
   if (panes.pos.length) group.add(new THREE.Mesh(panes.build(), glass));
 
+  let gone = false;
+  void furnish(def, furniture, (o) => (gone ? (o as THREE.InstancedMesh).geometry.dispose() : void group.add(o)), (look) => {
+    const m = spares.get(look);
+    if (m) group.remove(m), m.geometry.dispose();
+  });
   let rame: THREE.Group | null = null;
   if (def.event === "rame") {
     rame = new THREE.Group();
     const body = new Bag();
     const windows = new Bag();
     for (const s of train()) s.look === "vitre" ? windows.box(s.x - s.hw, s.y - s.hd, s.x + s.hw, s.y + s.hd, s.z0, s.z1, { color: 0xffffff, pat: 0 }) : dress(body, s, amb);
-    // Bande de ligne et rampes lumineuses de la voiture.
-    for (let k = 0; k < 3; k++) {
-      const x = TRACK.x0 + 1 + k * 16;
-      for (const y of [14.17, 16.8]) body.box(x, y, x + 15.8, y + 0.03, PLATFORM + 2.2, PLATFORM + 2.42, { color: k % 2 ? METRO.b : METRO.a, pat: 0 });
-    }
-    const m = new THREE.Mesh(body.build(), still);
-    m.receiveShadow = true;
-    rame.add(m, new THREE.Mesh(windows.build(), glass));
+    const simple = new THREE.Mesh(body.build(), still);
+    const panes = new THREE.Mesh(windows.build(), glass);
+    simple.receiveShadow = true;
+    rame.add(simple, panes);
+    const cars = rame;
+    void model("wagon").then((parts) => {
+      const geo = parts?.values().next().value;
+      if (!geo || gone) return geo?.dispose();
+      cars.remove(simple);
+      cars.add(stand(geo, furniture, WAGONS));
+    });
     rame.visible = false;
     group.add(rame);
   }
@@ -339,18 +389,88 @@ export function buildPlace(def: MapDef, space: Space): Place {
   return {
     group, roofs, train: rame, light, still, glass,
     dispose() {
+      gone = true;
       group.traverse((o) => {
         if (!(o instanceof THREE.Mesh)) return;
         o.geometry.dispose();
-        for (const m of [o.material].flat() as THREE.MeshBasicMaterial[]) m.map?.dispose(), m.dispose();
+        if (o instanceof THREE.InstancedMesh) o.dispose();
+        for (const m of [o.material].flat() as THREE.MeshBasicMaterial[]) if (m !== furniture) m.map?.dispose(), m.dispose();
       });
       light.tex.value.dispose();
     },
   };
 }
 
+/** Une source visible sous chaque lampe : la lumière vient toujours de quelque part. */
+function fixtures(def: MapDef, space: Space, into: (x: number, y: number) => Bag): void {
+  const amb = AMBIANCES[def.id];
+  const glow: Skin = { color: amb.torch, pat: Pat.Glow };
+  const hung = (b: Bag, x: number, y: number, z: number, top: number, metal: Skin): void => {
+    if (top - z > 0.12) b.box(x - 0.015, y - 0.015, x + 0.015, y + 0.015, z, top, metal);
+  };
+  for (const l of def.lamps) {
+    const b = into(l.x, l.y);
+    const up = l.z + space.ray(l.x, l.y, l.z, l.x, l.y, l.z + 6, false);
+    const roof = def.indoor ? Math.min(up, def.id === "casino" ? 7.2 : 6) : up;
+    if (def.id === "metro") {
+      const metal: Skin = { color: 0x596673, pat: Pat.Plain };
+      const z = Math.min(roof - 0.1, l.z + 0.35);
+      b.box(l.x - 1.5, l.y - 0.13, l.x + 1.5, l.y + 0.13, z, z + 0.09, metal);
+      b.box(l.x - 1.42, l.y - 0.08, l.x + 1.42, l.y + 0.08, z - 0.05, z, l.mains ? glow : { color: 0xffc878, pat: Pat.Glow }, { under: true });
+      for (const k of [-1.1, 1.1]) hung(b, l.x + k, l.y, z + 0.09, roof, metal);
+    } else if (def.id === "casino") {
+      if (LUSTRES.some(([x, y]) => Math.hypot(x - l.x, y - l.y) < 4) && l.z > 3.2 && l.z < 6) continue;
+      const brass: Skin = { color: 0xb68b40, pat: Pat.Plain };
+      const z = Math.min(roof - 0.06, l.z + 0.5);
+      b.box(l.x - 0.3, l.y - 0.3, l.x + 0.3, l.y + 0.3, z, z + 0.06, brass, { under: true });
+      b.box(l.x - 0.22, l.y - 0.22, l.x + 0.22, l.y + 0.22, z - 0.05, z, glow, { under: true });
+      hung(b, l.x, l.y, z + 0.06, roof, brass);
+    } else {
+      const iron: Skin = { color: 0x2e3237, pat: Pat.Plain };
+      if (POSTS.some(([x, y]) => x === l.x && y === l.y)) continue;
+      let [x, y, z] = [l.x, l.y, l.z];
+      if (up - l.z < 1.2) (z = up - 0.42), hung(b, x, y, z + 0.2, up, iron);
+      else {
+        // Dehors : la lanterne se fixe au mur le plus proche, au bout d'une potence.
+        let best = 4.5;
+        let to = [0, 0];
+        for (const d of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+          const gap = space.ray(l.x, l.y, l.z - 0.3, l.x + d[0] * 5, l.y + d[1] * 5, l.z - 0.3, false);
+          if (gap < best) (best = gap), (to = [d[0], d[1]]);
+        }
+        if (best >= 4.5) continue;
+        x += to[0]! * (best - 0.35);
+        y += to[1]! * (best - 0.35);
+        z -= 0.3;
+        b.box(Math.min(x, x + to[0]! * 0.35) - 0.02, Math.min(y, y + to[1]! * 0.35) - 0.02, Math.max(x, x + to[0]! * 0.35) + 0.02, Math.max(y, y + to[1]! * 0.35) + 0.02, z + 0.24, z + 0.28, iron, { under: true });
+      }
+      b.box(x - 0.09, y - 0.09, x + 0.09, y + 0.09, z - 0.08, z + 0.16, glow, { under: true });
+      b.box(x - 0.13, y - 0.13, x + 0.13, y + 0.13, z + 0.16, z + 0.24, iron, { under: true });
+      b.box(x - 0.11, y - 0.11, x + 0.11, y + 0.11, z - 0.12, z - 0.08, iron, { under: true });
+    }
+  }
+}
+
+/** Fenêtre à volets, posée sur un mur dont l'avant regarde `dir` (0 est, 1 nord, 2 ouest, 3 sud). */
+function pane(b: Bag, x: number, y: number, z: number, dir: number, shutter: number): void {
+  const [nx, ny] = [[1, 0], [0, 1], [-1, 0], [0, -1]][dir] as [number, number];
+  const slab = (a0: number, a1: number, z0: number, z1: number, out: number, color: number): void => {
+    const [ax, ay] = [Math.abs(ny), Math.abs(nx)];
+    const xs = [x + ax * a0, x + ax * a1 + nx * out];
+    const ys = [y + ay * a0, y + ay * a1 + ny * out];
+    b.box(Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys), z0, z1, { color, pat: Pat.Plain }, { under: true });
+  };
+  slab(-0.5, 0.5, z, z + 1.35, 0.03, 0x33434f);
+  slab(-0.03, 0.03, z, z + 1.35, 0.05, 0xefe6d5);
+  slab(-0.5, 0.5, z + 0.85, z + 0.9, 0.05, 0xefe6d5);
+  slab(-0.6, 0.6, z - 0.08, z, 0.12, 0xc9bda8);
+  slab(-0.98, -0.52, z, z + 1.35, 0.06, shutter);
+  slab(0.52, 0.98, z, z + 1.35, 0.06, shutter);
+}
+
 /** Marquages et finitions qui n'arrêtent personne. */
-function details(def: MapDef, into: (x: number, y: number) => Bag): void {
+function details(def: MapDef, space: Space, into: (x: number, y: number) => Bag): void {
+  fixtures(def, space, into);
   const flat = (x0: number, y0: number, x1: number, y1: number, z: number, c: number): void => into((x0 + x1) / 2, (y0 + y1) / 2).quad(three(x0, y0, z), three(x1, y0, z), three(x1, y1, z), three(x0, y1, z), c, { color: c, pat: 0 });
   if (def.id === "metro") {
     for (let x = 0.6; x < def.w - 1; x += 8) {
@@ -364,6 +484,8 @@ function details(def: MapDef, into: (x: number, y: number) => Bag): void {
     // Trottoirs, passage piéton, bandes au sol du parking.
     for (let x = 0.6; x < 47; x += 11.7) flat(x, 11.4, x + 11.7, 13, 0.012, 0xc4b9a8), flat(x, 4, x + 11.7, 5.2, 0.012, 0xc4b9a8);
     for (let k = 0; k < 8; k++) flat(23.4, 5.5 + k * 0.76, 25.1, 5.9 + k * 0.76, 0.014, 0xe9e2d4);
+    for (const [x0, x1, y, dir, z] of [[1.6, 13, 4, 1, 4.75], [15.4, 33, 4, 1, 4.75], [35.4, 47, 4, 1, 4.75], [2, 46, 33.4, 3, 3.1]] as const) for (let x = x0, k = 0; x < x1; x += 2.75, k++) pane(into(x, y), x, y, z, dir, [0x4d7a5e, 0x35627a, 0x8a5f3c][Math.floor(x / 9) % 3]!);
+    for (let y = 6; y < 33; y += 3) pane(into(0, y), 0.6, y, 4.75, 0, 0x35627a), pane(into(47, y), 47.4, y, 4.75, 2, 0x4d7a5e);
     for (let x = 26.4; x < 42; x += 3.6) flat(x, 29.6, x + 0.1, 33, 0.014, 0xe9e2d4);
   } else {
     // L'allée de marbre, de l'entrée au coffre.
@@ -421,7 +543,7 @@ function signs(def: MapDef): THREE.Object3D[] {
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 4;
-  return [new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: t, side: THREE.DoubleSide }))];
+  return [new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: t }))];
 }
 
 function sky(k: { top: number; mid: number; low: number }, def: MapDef): THREE.Mesh {

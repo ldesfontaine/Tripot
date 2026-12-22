@@ -8,7 +8,7 @@ import { AMBIANCES } from "./ambiance.js";
 import { Effects } from "./fx.js";
 import { Objects, model, pose } from "./objects.js";
 import { People } from "./people.js";
-import { buildPlace, type Place } from "./place.js";
+import { bakeLight, buildPlace, type Place } from "./place.js";
 
 /*
  * La scène 3D : caméra derrière l'épaule, lieu, objets, personnages. Elle ne décide de rien, elle montre
@@ -121,8 +121,9 @@ export class Stage {
     const { space } = loadMap(def.id);
     this.space = space;
     const amb = AMBIANCES[def.id];
-    this.place = buildPlace(def, space);
-    this.objects = new Objects(this.place.light);
+    const light = bakeLight(def, space);
+    this.objects = new Objects(light);
+    this.place = buildPlace(def, space, light, this.objects.material);
     this.scene.add(this.place.group, this.objects.group);
     this.scene.background = new THREE.Color(amb.back);
     Object.assign(this.scene.fog as THREE.Fog, { near: amb.fog[1], far: amb.fog[2] });
@@ -177,7 +178,7 @@ export class Stage {
       return { full, empty };
     });
     const id = this.building;
-    void Promise.all(LOOT_MODELS.map((n) => (n ? model(n) : null))).then((sets) => {
+    void Promise.all(LOOT_MODELS.map((n) => model(n))).then((sets) => {
       if (id !== this.building || !this.objects) return;
       const mat = this.objects.material;
       this.loots.forEach((g, i) => {
@@ -590,6 +591,6 @@ export class Stage {
   }
 }
 const RAIN = new THREE.Color(0x8b98a3);
-/** Modèles des points à voler, quand ils seront livrés. */
-const LOOT_MODELS: (string | null)[] = [];
+/** Points à voler, en alternance. */
+const LOOT_MODELS = ["vitrine", "enregistreuse"] as const;
 import { train as loadMapTrain } from "@tripot/shared/theheist";

@@ -63,7 +63,7 @@ export interface MapDef {
 /** Teintes des lampes : dorées dans la rue et au casino, froides au métro, ambre dans ses couloirs de service. */
 const LAMPS = {
   rue: { rose: 0xffd9a8, orange: 0xffb866, violet: 0xffe6c4, ambre: 0xffcf86, blanc: 0xffe6c4 },
-  casino: { rose: 0xffe0a4, orange: 0xffc063, violet: 0xf3d9a0, ambre: 0xffd27d, blanc: 0xffeccb },
+  casino: { rose: 0xffe6c0, orange: 0xffd59a, violet: 0xf6e3c0, ambre: 0xffdca4, blanc: 0xfff0d8 },
   metro: { rose: 0xe6f4fa, orange: 0xf5b864, violet: 0xdcecf5, ambre: 0xf2f8fc, blanc: 0xe6f4fa },
 } as const;
 
@@ -107,6 +107,9 @@ class Builder {
 
 const lamp = (x: number, y: number, z: number, r: number, color: number, power = 1, mains = true): Lamp => ({ x, y, z, r, color, power, mains });
 
+/** Lampadaires de la rue. */
+export const POSTS = [[13.4, 6.4], [21, 10.6], [27.4, 6], [34.6, 6.4]] as const;
+
 function rue(): MapDef {
   const b = new Builder();
   const w = 48;
@@ -147,6 +150,7 @@ function rue(): MapDef {
   b.box("kiosque", 9, 7.4, 11.6, 9.6, 0, 2.7).box("kiosque", 35.6, 7.4, 38.2, 9.6, 0, 2.7);
   b.box("jardiniere", 22, 7.8, 26, 9.2, 0, 0.55).box("jardiniere", 23.4, 8, 24.6, 9, 0.55, 2.3);
   b.box("voiture", 15, 5.6, 19.2, 7.4, 0, 1.4).box("voiture", 29, 9.6, 33.2, 11.4, 0, 1.4);
+  for (const [x, y] of POSTS) b.box("lampadaire", x - 0.14, y - 0.14, x + 0.14, y + 0.14, 0, 3.6);
   const lamps = [
     ...shops.flatMap(([x0, x1], i) => [
       lamp((x0 + x1) / 2, 12.2, 3.1, 8, [LAMPS.rue.rose, LAMPS.rue.ambre, LAMPS.rue.violet, LAMPS.rue.orange][i]!, 1.5),
@@ -157,7 +161,7 @@ function rue(): MapDef {
     lamp(13.2, 18, 3.2, 6, LAMPS.rue.orange, 0.8), lamp(24.2, 18, 3.2, 6, LAMPS.rue.violet, 0.8), lamp(35, 18, 3.2, 6, LAMPS.rue.rose, 0.8),
     lamp(5, 25.4, 3.4, 8, LAMPS.rue.violet, 1), lamp(18, 25.4, 3.4, 8, LAMPS.rue.rose, 1), lamp(43, 25.4, 3.4, 8, LAMPS.rue.ambre, 1),
     lamp(10, 31, 4, 9, LAMPS.rue.orange, 1), lamp(20.5, 31, 4, 6, LAMPS.rue.violet, 0.8), lamp(32, 30, 4, 9, LAMPS.rue.rose, 0.9), lamp(43, 29.6, 3.4, 8, LAMPS.rue.ambre, 1.3, false),
-    lamp(30, 16, 5.6, 9, LAMPS.rue.orange, 1),
+    lamp(30, 16, 5.6, 9, LAMPS.rue.orange, 1), ...POSTS.map(([x, y]) => lamp(x, y, 3.2, 6, LAMPS.rue.ambre, 0.8)),
   ];
   return {
     id: "rue", name: "La rue", w, d, solids: b.solids, event: "averse", indoor: false,
@@ -198,12 +202,12 @@ function casino(): MapDef {
   b.rail(12, 8, 12, 25.5, z).rail(34, 10.5, 34, 28, z).rail(12, 8, 34, 8, z).rail(12, 28, 34, 28, z).rail(12, 27.7, 12, 28, z);
   // La grande salle.
   b.box("podium", 21, 16, 25, 20, 0, 0.8).box("colonne", 22.4, 17.4, 23.6, 18.6, 0.8, 5);
-  b.box("roulette", 16, 13, 18.4, 15.4, 0, 0.85).box("roulette", 28, 19.6, 30.4, 22, 0, 0.85).box("tapis", 16, 20.4, 18.2, 21.6, 0, 0.85).box("tapis", 28, 14.2, 30.2, 15.4, 0, 0.85).box("tapis", 21.9, 11.2, 24.1, 12.4, 0, 0.85).box("tapis", 21.9, 23.6, 24.1, 24.8, 0, 0.85);
+  b.box("roulette", 16, 13, 18.4, 15.4, 0, 0.85).box("roulette", 28, 19.6, 30.4, 22, 0, 0.85).box("tapis", 16.1, 20.45, 18.1, 21.55, 0, 0.85).box("tapis", 28.1, 14.25, 30.1, 15.35, 0, 0.85).box("tapis", 22, 11.25, 24, 12.35, 0, 0.85).box("tapis", 22, 23.65, 24, 24.75, 0, 0.85);
   for (const [x, y] of [[14.6, 10.6], [31.4, 12.6], [14.6, 23.6], [31.4, 25.4]] as const) b.box("colonne", x - 0.35, y - 0.35, x + 0.35, y + 0.35, 0, 7.2);
   // Les machines, à l'ouest ; le bar, à l'est.
   for (const y of [12, 16.4, 20.8, 25]) b.box("rangee", 3.6, y - 0.2, 8.6, y + 0.2, 0, 1.3);
   b.box("comptoir", 42.4, 12, 43.2, 24, 0, 1.1).box("comptoir", 43.2, 12, 45.4, 12.7, 0, 1.1);
-  b.box("sofa", 36, 17, 36.9, 19.4, 0, 0.8).box("sofa", 36, 20.4, 36.9, 22.8, 0, 0.8).box("tapis", 38.4, 18.6, 39.6, 20.6, 0, 0.75);
+  b.box("sofa", 36, 17, 36.9, 19.4, 0, 0.8).box("sofa", 36, 20.4, 36.9, 22.8, 0, 0.8).box("tapis", 38.45, 18.6, 39.55, 20.6, 0, 0.85);
   // L'entrée.
   b.box("comptoir", 14, 2.6, 18, 3.4, 0, 1.1).box("comptoir", 28, 2.6, 32, 3.4, 0, 1.1).box("jardiniere", 22, 3.6, 24, 5, 0, 0.6);
   // Le coffre, derrière sa grille.
@@ -241,6 +245,8 @@ function casino(): MapDef {
 }
 
 export const PLATFORM = 1.1;
+/** Premier passage de chaque ligne de portiques : trois de front, tous les 1,60 m. */
+export const GATES = [9.9, 41.9] as const;
 /** La fosse, et l'emprise de la rame à quai. */
 export const TRACK = { y0: 14, y1: 17, x0: 3, x1: 53 } as const;
 
@@ -257,7 +263,7 @@ function metro(): MapDef {
   b.box("quai", 2.4, 17, w - 0.6, d - 0.6, 0, P).box("quai", 0.6, 20.4, 2.4, d - 0.6, 0, P).box("rampe", 0.6, 17, 2.4, 20.4, 0, P, { ramp: 2 });
   // Côté sud : la salle des billets, derrière ses portiques.
   b.wallX("carrelage", 0.6, w - 0.6, 6.15, P, 4.6, [[9, 14], [27, 28.8], [41, 46]], 0.3, 2.8);
-  for (const x of [9, 41]) for (let k = 1; k < 5; k++) b.box("portique", x + k - 0.12, 5.6, x + k + 0.12, 6.9, P, P + 1);
+  for (const x of GATES) for (let k = 0; k < 3; k++) for (const e of [-1, 1]) b.box("portique", x + k * 1.6 + e * 0.66 - 0.14, 5.55, x + k * 1.6 + e * 0.66 + 0.14, 6.75, P, P + 1.04);
   b.box("kiosque", 18, 1.6, 21.4, 3.8, P, P + 2.5).box("kiosque", 33.6, 1.6, 37, 3.8, P, P + 2.5);
   for (const x of [6, 14.6, 41.4, 50]) b.box("pilier", x - 0.35, 9.4, x + 0.35, 10.1, P, T);
   for (const x of [8, 15, 41, 49]) b.box("pilier", x - 0.35, 20.6, x + 0.35, 21.3, P, T);
@@ -306,16 +312,16 @@ export function train(): Solid[] {
   const P = PLATFORM;
   for (let k = 0; k < 3; k++) {
     const x = TRACK.x0 + 1 + k * 16;
-    b.box("wagon", x, 14.2, x + 15.8, 16.8, 0.5, P).box("wagon", x, 14.2, x + 15.8, 16.8, P + 2.6, P + 2.9);
+    const x1 = x + 15.96;
+    b.box("wagon", x, 14.2, x1, 16.8, 0.5, P).box("wagon", x, 14.2, x1, 16.8, P + 2.15, P + 2.6);
     for (const y of [14.2, 16.7]) {
       let at = x;
-      for (const door of [2.6, 7.1, 11.6]) {
-        b.box("wagon", at, y, x + door, y + 0.1, P, P + 0.9).box("vitre", at, y, x + door, y + 0.1, P + 0.9, P + 2.1, { clear: true }).box("wagon", at, y, x + door, y + 0.1, P + 2.1, P + 2.6);
+      for (const door of [2.95, 7.15, 11.35]) {
+        b.box("wagon", at, y, x + door, y + 0.1, P, P + 0.9).box("vitre", at, y, x + door, y + 0.1, P + 0.9, P + 1.9, { clear: true }).box("wagon", at, y, x + door, y + 0.1, P + 1.9, P + 2.15);
         at = x + door + 1.7;
       }
-      b.box("wagon", at, y, x + 15.8, y + 0.1, P, P + 2.6);
+      b.box("wagon", at, y, x1, y + 0.1, P, P + 2.15);
     }
-    b.box("banquette", x + 5, 14.3, x + 6.8, 14.75, P, P + 0.5).box("banquette", x + 9.4, 16.2, x + 11.2, 16.7, P, P + 0.5);
   }
   return b.solids;
 }
