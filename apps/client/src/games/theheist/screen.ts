@@ -100,6 +100,8 @@ export class TheHeistScreen implements GameScreen {
   private readonly shown: Record<string, { at: number; n: number }> = {};
   private tipKey = "";
   private tipUntil = 0;
+  /** Temps de jeu hors pauses : les conseils ne s'usent pas pendant qu'on attend. */
+  private played = 0;
   private lastAdvice = { key: "", at: -1e9 };
   private hudKey = "";
   private actsKey = "";
@@ -265,7 +267,8 @@ export class TheHeistScreen implements GameScreen {
     const dt = Math.min(250, now - this.last);
     this.last = now;
     const paused = !!this.deps.client.state.room?.paused;
-    if (paused && this.tipUntil) this.tipUntil += dt;
+    if (!paused) this.played += dt;
+    else if (this.tipUntil) this.tipUntil += dt;
     const pad = this.keys.pad();
     if (!this.closeMenu && (pad.look.x || pad.look.y)) this.turnBy((-pad.look.x * dt) / 1000, (pad.look.y * dt) / -1000);
     const { net, stage } = this;
@@ -464,7 +467,7 @@ export class TheHeistScreen implements GameScreen {
     this.renderActs(s, me);
     this.renderBoard(s, me);
     this.steps(s, me, dt);
-    this.advise(s, me, target, threat, now);
+    if (!this.deps.client.state.room?.paused) this.advise(s, me, target, threat);
   }
 
   /** Vigile proche ou lancé à ma poursuite. */
@@ -658,8 +661,9 @@ export class TheHeistScreen implements GameScreen {
   }
 
   /** La bonne phrase au bon moment : une seule, puis un silence. */
-  private advise(s: Scene, me: ActorPose, target: { loot: number; thing: Thing | null }, threat: { near: number; chased: boolean; d: number }, now: number): void {
-    if (this.tipUntil && now < this.tipUntil) return;
+  private advise(s: Scene, me: ActorPose, target: { loot: number; thing: Thing | null }, threat: { near: number; chased: boolean; d: number }): void {
+    if (this.tipUntil && performance.now() < this.tipUntil) return;
+    const now = this.played;
     if (this.slot < 0 || s.phase > Phase.Play || me.st === St.Caught) return this.tell("", "", 0);
     const L = this.learned;
     const once = (key: string, text: string, cls = ""): void => {
