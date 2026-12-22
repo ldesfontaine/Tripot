@@ -214,3 +214,35 @@ Les objets-déguisements doivent rester **immédiatement identifiables comme for
 ### Points d'attention
 - La teinte d'occlusion (`common/three/postfx.ts`) et le liseré (`theheist/place.ts`) sont des réglages par lieu : `theheist/ambiance.ts`.
 - **Budget cran bas (laptop iGPU)** : `PostFx` désactivé, `rich = 0`, 1 seule `DirectionalLight` à carte d'ombres `1024`, 0 lumière ponctuelle, et 1 seule passe de texture au sol (`CanvasTexture` générée une fois au chargement de la map).
+
+---
+
+## 6. Version pénombre / nuit (règle de lumière)
+
+La lumière devient une mécanique de jeu : un joueur n'est visible que lorsqu'il est éclairé, et les vigiles fouillent les zones sombres à la lampe torche (Tireur : portée ~14 m, demi-angle 14° ; Costaud : portée ~8 m, demi-angle 30° ; fusée éclairante au sol 8 s ; éclairs de tir).
+
+### Principes communs
+- **Jamais de noir complet** : les murs, encadrements de portes, escaliers et passages restent toujours lisibles sur un écran de laptop même disjoncteur coupé (plan ambiant minimum calibré autour de `hemi` 0,44–0,48).
+- **Chemins éclairés et chemins sombres** : les lampes forment des îlots francs (rayons 3,4 à 6,4 m) séparés par de vrais couloirs d'ombre reliant cibles, sorties et tableau électrique.
+- **Commutation individuelle** : chaque lampe porte `zone` (interrupteur mural), `mains` (coupée par le disjoncteur) et `solid` (incassable vs cassable), avec état éteint sur les parties lumineuses des décors.
+- **Repères sans étiquettes** : les étiquettes HUD disparaissant, chaque zone est identifiable à l'œil nu par ses repères architecturaux et sa température lumineuse.
+
+### Réglages de base proposés (`ambiance.ts`, à caler sur le nouveau calcul)
+
+| Paramètre | Rue marchande (nuit) | Casino (fermé) | Station de métro (secours) |
+|---|---|---|---|
+| Moment | Nuit claire, lune bleutée douce | Salle fermée après service, veilleuses | Fin de service, éclairage de secours froid |
+| `scene.background` | `#0C1320` (+ dôme nuit) | `#0C0908` | `#0C1116` |
+| Ciel (`sky`) | Zénith `#09101A`, mi-ciel `#132033`, horizon `#203247` | Clos (`null`) | Clos (`null`) |
+| `fog` | `#101926`, `26 → 82` | `#120D0B`, `20 → 62` | `#10171E`, `24 → 72` |
+| `hemi` (ciel / sol / force) | `#3B5880` / `#222E3D`, `0.50` | `#4D3E32` / `#26181B`, `0.48` | `#3A4F5E` / `#202A33`, `0.46` |
+| `sun` (lune ou voûte faible) | `#8AB2E6`, `0.45`, oblique | `#9A8262`, `0.26`, plongeant | `#7A99AD`, `0.30`, plongeant |
+| Lampes principales (`mains: true`) | Lampadaires & vitrines ambre `#FFCF82` / `#FFE4B0` (`0.65–0.95`, r 4–5,2 m) | Tables & podium `#FFD59A` (`0.90–1.05`, r 4,2–6,4 m), machines `#FFC878` (`0.58`) | Rampes quais `#D2EAF5` (`0.60–0.90`, grésillement léger), couloir technique `#E6A256` (`0.36`, presque noir) |
+| Veilleuses (`mains: false`) | Sorties galerie, cour et fourgon `#A8D8B0` (`0.38–0.42`, r 3,4–3,8 m) | Sorties & escalier `#A8D8B0` / `#D9A86C` (`0.35–0.38`, r 3,4–3,6 m) | Sorties `#9CE8B4` (`0.36`), feux tunnel `#58C97E` / `#E0584A` (`0.45`) |
+| `rim` / `shade` (AO) | `#2A3E58` / `#141D2B` | `#4E3922` / `#1D1013` | `#223646` / `#141C24` |
+| Torches vigiles (`torch`) | `#FFF1D0` (chaud, tranche sur la lune bleue) | `#FFF3D8` (ivoire, tranche sur le bordeaux sombre) | `#F2FAFF` (blanc franc sur le béton froid) |
+
+### Repères visuels et zones d'ombre clés
+- **Rue** : guirlandes éteignables, plaques bleues `RUE DES ARCADES`, horloge de la Galerie, quatre boutiques distinctes (Bijoux, Disques/vinyles, Bar/ardoise, Brocante), antenne rouge sur la terrasse, conduits électriques menant au disjoncteur `(9,6 ; 23,02)` dans la ruelle sombre.
+- **Casino** : couronne-horloge 4 faces sur la colonne centrale, tables de jeu en îlots lumineux cassables, aile Machines ouest (affiches 777, rangées laiton, mur ouest sombre vers sortie `1,9 ; 26,4`), aile Bar est (tireuse, bouteilles, conduits vers le disjoncteur `34,17 ; 26,6` dans le coin sombre), balcon VIP champagne, coulisses à tuyaux et coffre zébré.
+- **Métro** : quai A bleu / quai B orange, fosse sombre entre les quais, feux de tunnel vert/rouge fixes pour s'orienter même disjoncteur coupé, couloir technique nord quasi noir à deux appliques ambre faibles.

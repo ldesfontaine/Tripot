@@ -2,10 +2,8 @@ import * as THREE from "three";
 import type { MapId } from "@tripot/shared/theheist";
 import { loadModel } from "../common/models/glb.js";
 import { dressMaterial } from "../common/models/material.js";
-import { CASINO } from "./details-casino.js";
 import { SECTEUR, type Details, type Dessin, type Pose } from "./details-base.js";
 import { METRO } from "./details-metro.js";
-import { RUE } from "./details-rue.js";
 import { pose } from "./objects.js";
 import { placeMaterial, type Light } from "./place.js";
 
@@ -17,7 +15,9 @@ import { placeMaterial, type Light } from "./place.js";
  * Repère des maps : x est, y nord, z haut ; `dir` est la direction que regarde l'avant de la pièce ou de l'image.
  */
 
-const LIEUX: Record<MapId, Details> = { rue: RUE, casino: CASINO, metro: METRO };
+/** La rue et le casino ont leur propre habillage (details-rue.ts, details-casino.ts), dessiné en code. */
+const VIDE: Details = { pieces: {}, grandes: new Set(), coupe: [4, 2], dessins: {}, collages: [], mobiles: [], vapeurs: [] };
+const LIEUX: Record<MapId, Details> = { rue: VIDE, casino: VIDE, metro: METRO };
 /** Fichiers à charger d'avance. */
 export const detailModels = (): string[] => (Object.keys(LIEUX) as MapId[]).filter((id) => Object.keys(LIEUX[id].pieces).length || LIEUX[id].mobiles.length).map((id) => `details_${id}`);
 

@@ -10,6 +10,8 @@ import { disposeBackdrop, loadBackdrop } from "./fonds.js";
 import { Effects, Spots } from "./fx.js";
 import { Objects, model, pose } from "./objects.js";
 import { People } from "./people.js";
+import { buildCasinoDetails, type MapDetails } from "./details-casino.js";
+import { buildRueDetails } from "./details-rue.js";
 import { Doors } from "./doors.js";
 import { Gear, PRIZE } from "./gear.js";
 import { bakeLight, bakeSome, buildPlace, soft, type Place } from "./place.js";
@@ -67,6 +69,9 @@ export class Stage {
   private space: Space | null = null;
   private readonly spots = new Spots();
   private gear: Gear | null = null;
+  /** Habillage du lieu, et l'état des lampes qu'il montre. */
+  private dressing: MapDetails | null = null;
+  private lampsShown = new Int8Array(0);
   private readonly doors = new Doors();
   private building = 0;
   private post: PostFx | null = null;
@@ -130,10 +135,11 @@ export class Stage {
     this.objects?.dispose();
     this.people?.dispose();
     if (this.gear) this.scene.remove(this.gear.group), this.gear.dispose();
+    if (this.dressing) this.scene.remove(this.dressing.group), this.dressing.dispose();
     for (const o of [this.place?.group, this.objects?.group, this.people?.group, ...this.loots.flatMap((l) => [l.full, l.empty])]) if (o) this.scene.remove(o);
     this.people = null;
     this.map = def;
-    const { space } = loadMap(def.id);
+    const { space } = loadMap(def.id, def.small);
     this.space = space;
     const amb = AMBIANCES[def.id];
     const light = bakeLight(def);
@@ -144,6 +150,9 @@ export class Stage {
     this.details = buildDetails(def.id, light);
     this.details.setLow(this.quality === LOWEST);
     this.place.group.add(this.details.group);
+    this.dressing = def.id === "casino" ? buildCasinoDetails(this.objects.material) : def.id === "rue" ? buildRueDetails(this.objects.material) : null;
+    this.lampsShown = new Int8Array(def.lamps.length).fill(-1);
+    if (this.dressing) this.dressing.setLow(this.quality === LOWEST), this.scene.add(this.dressing.group);
     this.scene.background = new THREE.Color(amb.back);
     Object.assign(this.scene.fog as THREE.Fog, { near: amb.fog[1], far: amb.fog[2] });
     (this.scene.fog as THREE.Fog).color.setHex(amb.fog[0]);
@@ -265,6 +274,7 @@ export class Stage {
     this.fx.sparse = level === LOWEST;
     this.people?.setLow(level === LOWEST);
     this.details?.setLow(level === LOWEST);
+    this.dressing?.setLow(level === LOWEST);
     this.resize();
   }
   private watch(dt: number, now: number): void {
@@ -390,6 +400,7 @@ export class Stage {
       this.mark.scale.setScalar(r + Math.sin(now * 0.008) * 0.02);
       this.mark.position.set(target.x, target.z + 0.03, -target.y);
     } else this.mark.visible = false;
+    this.furnish(s, CALM.matches ? 0 : sec);
     this.fx.frame(sec, s.glows, this.time);
 
     if (now - this.activeAt < CALM_AFTER) this.watch(dt, now);
@@ -399,6 +410,17 @@ export class Stage {
     if (!FAST && s.phase < Phase.Over) MAP_IDS.every((id) => bakeSome(id, 1.5));
     const { render, memory } = this.renderer.info;
     reportFrame("lieu", started, { calls: render.calls, triangles: render.triangles, geometries: memory.geometries, textures: memory.textures, level: this.qualityName });
+  }
+
+  /** Les luminaires du décor suivent les lampes des règles, seulement quand l'une change. */
+  private furnish(s: Scene, sec: number): void {
+    const { dressing, lampsShown } = this;
+    if (!dressing) return;
+    const { lamps } = s.light;
+    let changed = false;
+    for (let i = 0; i < lamps.length; i++) if (lampsShown[i] !== lamps[i]) (lampsShown[i] = lamps[i]!), dressing.setLampLit(i, lamps[i] === 1), (changed = true);
+    if (changed) s.map.zones.forEach((_, z) => dressing.setZoneLit(z, s.map.lamps.some((l, i) => l.zone === z && l.mains && lamps[i])));
+    dressing.update(sec);
   }
 
   private render(): void {
@@ -656,6 +678,7 @@ export class Stage {
     this.fx.dispose();
     this.spots.dispose();
     this.gear?.dispose();
+    this.dressing?.dispose();
     this.doors.dispose();
     this.scene.traverse((o) => o instanceof THREE.Mesh && o.geometry.dispose());
     this.mark.material.dispose();
