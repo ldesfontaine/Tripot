@@ -1,7 +1,7 @@
 #!/usr/bin/env tsx
 /*
  * Équilibre de TheHeist, mesuré par des robots à toutes les places, avec le vrai moteur et sans rendu.
- *   tsx scripts/theheist/equilibre.ts [--joueurs=2] [--parties=6] [--map=casino] [--robots=peu] [--niveau=vif|normal] [--duree=180]
+ *   tsx scripts/theheist/equilibre.ts [--joueurs=2] [--parties=6] [--map=casino] [--robots=peu] [--niveau=vif|normal] [--vigile=normal] [--voleur=prudent] [--duree=180]
  * `vif` : réaction de 180 ms, visée sûre, pouvoirs utilisés dès qu'ils servent.
  */
 import { Brain, type Role } from "../../packages/shared/src/games/theheist/bots.ts";
@@ -13,6 +13,9 @@ const arg = (k: string, d: string) => process.argv.find((a) => a.startsWith(`--$
 const humans = Number(arg("joueurs", "2"));
 const games = Number(arg("parties", "6"));
 const role = arg("niveau", "vif") as Role;
+/** Un niveau par camp : un voleur patient face à un vigile moyen, par exemple. */
+const roles = [arg("voleur", role), arg("vigile", role)] as [Role, Role];
+let fades = 0;
 const sum = { rounds: 0, won: 0, secs: 0, how: [0, 0, 0], stolen: 0, firstTheft: 0, thefts: 0, quiet: 0 };
 const by = CLASSES.map(() => ({ downs: 0, fell: 0, seats: 0, won: 0 }));
 let ticks = 0;
@@ -28,7 +31,7 @@ for (let g = 0; g < games; g++) {
     if (w.round !== round) {
       round = w.round;
       from = 0;
-      for (const a of w.actors) if (a.slot < humans) (a.bot = new Brain(new Rng(rng.int(1e9)), role, a.slot)), (a.pick = [2 + rng.int(2), rng.int(2)]);
+      for (const a of w.actors) if (a.slot < humans) (a.bot = new Brain(new Rng(rng.int(1e9)), roles[a.team as 0 | 1], a.slot)), (a.pick = [2 + rng.int(2), rng.int(2)]);
     }
     if (w.phase === Phase.Play && !from) (from = w.tick), (last = w.tick);
     const before = w.results.length;
@@ -37,6 +40,7 @@ for (let g = 0; g < games; g++) {
     const dt = performance.now() - t0;
     if (w.tick > 200) (spent += dt), ticks++, (worst = Math.max(worst, dt));
     for (const e of w.events) {
+      if (e.e === "fade" && e.n) fades++;
       if (e.e === "down") {
         by[w.actors[e.h]!.body.cls]!.fell++;
         if (e.n >= 0) by[w.actors[e.n]!.body.cls]!.downs++;
@@ -56,4 +60,4 @@ for (let g = 0; g < games; g++) {
   }
 }
 const n = (v: number, d = sum.rounds) => (v / Math.max(1, d)).toFixed(1);
-console.log(`${arg("map", "casino")}, ${humans} j., ${role} : ${sum.rounds} manches, voleurs ${Math.round((sum.won / sum.rounds) * 100)} % (sortie ${sum.how[0]}, temps ${sum.how[1]}, plus personne ${sum.how[2]}) | ${n(sum.secs)} s, vols ${n(sum.stolen)}, vol après ${n(sum.firstTheft, sum.thefts)} s | silence max ${(sum.quiet / 60).toFixed(0)} s | ${CLASSES.map((c, i) => `${c.name} ${n(by[i]!.downs, by[i]!.seats)}/${n(by[i]!.fell, by[i]!.seats)}`).join(", ")} | ${((spent / ticks) * 1000).toFixed(0)} µs/tick, pire ${worst.toFixed(0)} ms`);
+console.log(`${arg("map", "casino")}, ${humans} j., ${role} : ${sum.rounds} manches, voleurs ${Math.round((sum.won / sum.rounds) * 100)} % (sortie ${sum.how[0]}, temps ${sum.how[1]}, plus personne ${sum.how[2]}) | ${n(sum.secs)} s, vols ${n(sum.stolen)}, vol après ${n(sum.firstTheft, sum.thefts)} s | silence max ${(sum.quiet / 60).toFixed(0)} s, noirs ${n(fades)} | ${CLASSES.map((c, i) => `${c.name} ${n(by[i]!.downs, by[i]!.seats)}/${n(by[i]!.fell, by[i]!.seats)}`).join(", ")} | ${((spent / ticks) * 1000).toFixed(0)} µs/tick, pire ${worst.toFixed(0)} ms`);
