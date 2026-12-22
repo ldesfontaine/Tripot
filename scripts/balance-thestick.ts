@@ -52,7 +52,7 @@ interface Fight {
 }
 
 function fight(arena: string, seats: number, seed: number, over: Partial<BrSettings> = {}): Fight {
-  const w = createWorld(Array.from({ length: seats }, (_, k) => ({ id: `r${k}`, name: `R${k}`, color: k })), { mode: "ffa", lives: 3, roundSec: 180, items: true, events: true, arena, ...over }, seed);
+  const w = createWorld(Array.from({ length: seats }, (_, k) => ({ id: `r${k}`, name: `R${k}`, color: k })), { mode: "ffa", lives: Number(process.env.VIES ?? 1), roundSec: 60, items: true, events: true, arena, ...over }, seed);
   const minds: RobotMind[] = w.fighters.map((_, k) => ({ random: rng(seed * 31 + k), greed: ((seed + k) % 3) / 2, caution: 0.7 }));
   const keys = w.fighters.map(() => 0);
   const past: RobotView[] = [];

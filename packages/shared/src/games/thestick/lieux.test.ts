@@ -78,10 +78,10 @@ describe("lieux : règles propres", () => {
     expect(w.fighters[0]!.x - x).toBeGreaterThan(40);
   });
 
-  it("Le Chantier : les monte-charges portent sans secouer, dans les deux sens", () => {
+  it("Le Chantier : la poutrelle suspendue porte sans secouer, d'un bout à l'autre de sa course", () => {
     const w = world("chantier");
-    const lift = () => envAt(ARENAS.chantier!, null, w.tick, w.wheel).solids[4]!;
-    put(w, 0, 375, lift().y);
+    const beam = () => envAt(ARENAS.chantier!, null, w.tick, w.wheel).solids[3]!;
+    put(w, 0, beam().x + 120, beam().y);
     for (let k = 0; k < 420; k++) {
       stepWorld(w, [0, 0]);
       expect(w.fighters[0]!.ground, `tick ${k}`).toBe(true);

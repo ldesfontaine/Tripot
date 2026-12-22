@@ -1,7 +1,7 @@
 import { Btn } from "../../binary.js";
 import { ARENA_H, ARENA_W, BLAST, arenaOf, clocked, type ArenaDef, type Rect, type Solid } from "./arenas.js";
-import { dangersAt, envAt, hazardPhase, hazardsOf, wheelAt, wheelRate, type Env, type Hazard } from "./hazards.js";
-import { ITEMS, ITEM_KINDS, Item, PUNCH, PUNCH_UP, Proj, THROWN, WEAPONS, type AttackDef } from "./items.js";
+import { Hz, WARN, dangersAt, envAt, hazardPhase, hazardsOf, wheelAt, wheelRate, type Env, type Hazard } from "./hazards.js";
+import { ITEMS, ITEM_KINDS, Item, PUNCH, PUNCH_UP, Proj, SHAPES, THROWN, WEAPONS, type AttackDef } from "./items.js";
 
 /*
  * Simulation de TheStick : brawler 2D de profil, uniquement des bonshommes bâtons.
@@ -120,14 +120,29 @@ export interface Fighter {
   kos: number;
 }
 
-export interface GroundItem {
+/** Objet libre : un solide posé, en l'air ou lancé (voir SHAPES). x, y : son milieu. */
+export interface Loose {
   id: number;
   kind: number;
   x: number;
   y: number;
+  vx: number;
   vy: number;
+  /** Angle et vitesse de rotation (radians). */
+  a: number;
+  va: number;
   life: number;
+  uses: number;
+  /** Qui l'a lancé ou frappé, tant qu'il file ; -1 sinon. */
+  owner: number;
+  /** Ticks passés immobile. */
+  rest: number;
+  /** Déjà touchés par cet élan (un bit par joueur). */
+  hits: number;
 }
+
+/** Un objet libre, tout juste lâché. */
+export const loosen = (kind: number, x: number, y: number, over: Partial<Loose> = {}): Loose => ({ id: 0, kind, x, y, vx: 0, vy: 0, a: 0, va: 0, life: ITEM_LIFE, uses: ITEMS[kind]?.uses ?? 1, owner: -1, rest: 0, hits: 0, ...over });
 
 export interface Projectile {
   id: number;
@@ -174,6 +189,10 @@ export interface BrSettings {
   /** Événements de l'arène. */
   events?: boolean;
   arena: string;
+  /** Manches à gagner pour remporter le match (1 par défaut : une seule manche). */
+  rounds?: number;
+  /** Arènes entre lesquelles tourner d'une manche à l'autre ; absent : toujours la même. */
+  pool?: readonly string[];
 }
 
 export interface World {
@@ -181,7 +200,7 @@ export interface World {
   arena: string;
   settings: BrSettings;
   fighters: Fighter[];
-  items: GroundItem[];
+  items: Loose[];
   projectiles: Projectile[];
   nextId: number;
   nextItemTick: number;
@@ -282,6 +301,15 @@ export function bodyRect(f: { x: number; y: number }): Rect {
   return { x: f.x - BODY_W / 2, y: f.y - BODY_H, w: BODY_W, h: BODY_H };
 }
 
+/**
+ * Là où un coup le touche : ce qu'on voit de lui. Debout, un corps droit ; projeté, il se ramasse et
+ * tourne ; affalé, il est couché et les coups hauts passent au-dessus.
+ */
+export function hurtRect(f: { x: number; y: number; act: number; ground: boolean }): Rect {
+  if (f.act !== Act.Stun) return bodyRect(f);
+  return f.ground ? { x: f.x - 32, y: f.y - 40, w: 64, h: 40 } : { x: f.x - 28, y: f.y - BODY_H + 6, w: 56, h: 62 };
+}
+
 /** Frappe effectivement utilisée par un bonhomme (arme tenue, direction). */
 export function attackDef(f: Pick<Fighter, "item" | "actDir">): AttackDef {
   const w = WEAPONS[f.item];
@@ -337,7 +365,7 @@ export function stepFighter(f: Fighter, buttons: number, env: Env): StepOut {
 
   const dir = (buttons & Btn.Right ? 1 : 0) - (buttons & Btn.Left ? 1 : 0);
   act(f, buttons, pressed, dir, out);
-  if (f.act === Act.Stun) f.vx *= 0.98;
+  if (f.act === Act.Stun) f.vx *= f.ground ? 0.94 : 0.985;
   else {
     run(f, dir, env);
     jump(f, buttons, env, out);
@@ -590,15 +618,18 @@ interface Blow {
   angle: number;
 }
 
+/** Manches d'une vie : on part loin, vite. */
+const POWER = 1.2;
+
 /** Force d'un coup (px/s), avant les séries : de base, puis proportionnelle aux dégâts accumulés. */
-export const force = (v: { dmg: number; item: number }, b: Pick<Blow, "dmg" | "base" | "growth">): number => (b.base + b.growth * Math.min(999, v.dmg + b.dmg)) * (v.item === Item.Enclume ? 0.35 : 1);
+export const force = (v: { dmg: number; item: number }, b: Pick<Blow, "dmg" | "base" | "growth">): number => (b.base + b.growth * Math.min(999, v.dmg + b.dmg)) * POWER * (v.item === Item.Enclume ? 0.35 : 1);
 
 /** Arrêt à l'impact (ticks) : un coup faible claque, un coup fort suspend le temps. Celui qui frappe s'arrête aussi. */
-export const stopFor = (kb: number): number => Math.round(Math.max(3, Math.min(12, 1 + kb / 90)));
+export const stopFor = (kb: number): number => Math.round(Math.max(3, Math.min(12, 1 + kb / 115)));
 
 /** Sous cette force, un coup faible ; au-dessus de la seconde, un coup qui éjecte. */
-export const HARD = 640;
-export const HUGE = 1000;
+export const HARD = 760;
+export const HUGE = 1200;
 
 /** Ce qui l'attend, s'il ne reprend pas la main avant de sortir de l'arène : 1 KO certain, 2 KO qui finit la manche. */
 function doomed(w: World, v: Fighter, env: Env): 0 | 1 | 2 {
@@ -655,10 +686,14 @@ export type Played = number | undefined | readonly number[];
 
 /** Un tick du monde. played[slot] : voir Played ; late[slot] : pas qu'il a encore de retard après ce tick. */
 export function stepWorld(w: World, played: Played[], late: readonly number[] = []): BrEvent[] {
+  // La manche gagnée, le monde continue de vivre le temps du mot de la fin : on ne fige rien.
   const ev: BrEvent[] = [];
-  if (w.ended) return ev;
   const arena = arenaOf(w);
-  scheduleHazard(w);
+  if (!w.ended) scheduleHazard(w);
+  if (w.hazard?.kind === Hz.Poutre && w.tick === w.hazard.from + WARN) {
+    const { roll } = w.hazard;
+    w.items.push(loosen(Item.Poutre, 520 + (roll % 560), -260, { id: w.nextId++, a: (roll % 628) / 100, va: ((roll >> 4) % 7) - 3, life: 20 * TICK_RATE }));
+  }
   const env = envAt(arena, w.hazard, w.tick, w.wheel);
 
   // 1. Contrôle + physique, puis coups. Un retardataire rattrape ses pas un par un, chacun avec le décor
@@ -696,16 +731,17 @@ export function stepWorld(w: World, played: Played[], late: readonly number[] = 
   stepProjectiles(w, env, ev);
 
   // 4. Objets au sol : apparition, chute.
-  if (w.settings.items) {
-    if (w.tick >= w.nextItemTick) {
+  {
+    if (w.settings.items && w.tick >= w.nextItemTick) {
       w.nextItemTick = w.tick + (3 + rand(w, 3)) * TICK_RATE;
       if (w.items.length < MAX_ITEMS) {
         const sp = arena.itemSpawns[rand(w, arena.itemSpawns.length)]!;
-        w.items.push({ id: w.nextId++, kind: 1 + rand(w, ITEM_KINDS), x: sp.x, y: sp.y - 220, vy: 0, life: ITEM_LIFE });
+        w.items.push(loosen(1 + rand(w, ITEM_KINDS), sp.x, sp.y - 260, { id: w.nextId++, a: rand(w, 628) / 100, va: rand(w, 9) - 4, vx: rand(w, 121) - 60 }));
       }
     }
     for (const it of [...w.items]) {
-      fallItem(it, env);
+      tumble(it, env);
+      bump(w, it, ev);
       if (--it.life <= 0 || it.y > BLAST.bottom) w.items = w.items.filter((x) => x !== it);
     }
   }
@@ -731,6 +767,7 @@ export function stepWorld(w: World, played: Played[], late: readonly number[] = 
   w.history[w.tick % HISTORY] = { tick: w.tick, pos: w.fighters.map((f) => ({ x: f.x, y: f.y, alive: f.act !== Act.Dead })) };
   if (clocked(arena)) w.wheel += wheelRate(w.hazard, w.tick);
   w.tick++;
+  if (w.ended) return ev;
   const aliveTeams = new Set(w.fighters.filter((f) => f.lives > 0).map((f) => f.team));
   if (aliveTeams.size <= 1 || w.tick >= w.endTick) {
     const score = (f: Fighter) => (w.settings.mode === "teams" ? w.fighters.filter((g) => g.team === f.team).reduce((a, g) => a + g.lives, 0) : f.lives);
@@ -744,7 +781,7 @@ export function stepWorld(w: World, played: Played[], late: readonly number[] = 
 
 /** Un pas d'un bonhomme, et ses intentions (tirer, ramasser, lancer). */
 function control(w: World, f: Fighter, buttons: number, env: Env, ev: BrEvent[]): void {
-  const it = wantsItem(f, buttons) ? w.items.find((i) => reaches(f, i)) : undefined;
+  const it = wantsItem(f, buttons) ? w.items.find((i) => i.kind !== Item.Poutre && reaches(f, i)) : undefined;
   const out = stepFighter(f, it ? buttons & ~Btn.Attack : buttons, env);
   if (it) {
     f.prevButtons = buttons;
@@ -782,11 +819,12 @@ function melee(w: World, attackers: Fighter[], ev: BrEvent[]): void {
   for (const a of attackers) {
     const box = attackRect(a);
     if (!box) continue;
+    whack(w, a, box);
     const back = a.viewTick < 0 ? 0 : Math.max(0, Math.min(MAX_REWIND_TICKS, w.tick - a.viewTick));
     for (const v of w.fighters) {
       if (v === a || friendly(a, v) || v.act === Act.Dead || a.hitMask & (1 << v.slot)) continue;
       const seen = (back > 0 ? pastPos(w, v.slot, back) : null) ?? { x: v.x, y: v.y, alive: true };
-      if (!seen.alive || !overlap(box, bodyRect(seen))) continue;
+      if (!seen.alive || !overlap(box, hurtRect({ ...v, x: seen.x, y: seen.y }))) continue;
       a.hitMask |= 1 << v.slot;
       // Encore protégé après sa réapparition : le coup ne fait rien, et ça se voit.
       if (v.inv > 0) ev.push({ e: "clang", x: box.x + box.w / 2, y: box.y + box.h / 2 });
@@ -806,10 +844,57 @@ function melee(w: World, attackers: Fighter[], ev: BrEvent[]): void {
   }
 }
 
+/** Ce qu'un objet lancé, ou une poutre qui tombe, fait à qui il cogne : selon son poids et sa vitesse. */
+function bump(w: World, o: Loose, ev: BrEvent[]): void {
+  const speed = Math.hypot(o.vx, o.vy) + Math.abs(o.va) * 6;
+  const heavyOne = o.kind === Item.Poutre;
+  if (speed < (heavyOne ? 330 : 420)) {
+    if (speed < 200) o.owner = -1;
+    if (o.rest > 0) (o.owner = -1), (o.hits = 0);
+    return;
+  }
+  // Un objet qui tombe tout seul ne blesse que s'il est lourd.
+  if (o.owner < 0 && !heavyOne) return;
+  const { l, t, mass } = SHAPES[o.kind]!;
+  const owner = w.fighters[o.owner] ?? null;
+  for (const f of w.fighters) {
+    if (o.hits & (1 << f.slot) || f.act === Act.Dead || f.inv > 0 || (owner && friendly(owner, f))) continue;
+    const body = hurtRect(f);
+    let hit = false;
+    for (let k = -1; k <= 1 && !hit; k += 0.5) hit = overlap(body, { x: o.x + Math.cos(o.a) * l * k - t, y: o.y + Math.sin(o.a) * l * k - t, w: t * 2, h: t * 2 });
+    if (!hit) continue;
+    o.hits |= 1 << f.slot;
+    const push = Math.sign(o.vx) || (f.x >= o.x ? 1 : -1);
+    const kb = strike(f, owner, o.kind, { dmg: 6 + mass * 4, base: 260 + Math.min(900, speed) * 0.22 * (0.6 + mass * 0.4), growth: 7, angle: 36 }, push);
+    tell(w, ev, owner ? owner.slot : f.slot, f, o.x, o.y, kb);
+    o.vx *= heavyOne ? 0.7 : -0.28;
+    o.vy = heavyOne ? o.vy * 0.8 : -230;
+    o.va *= -0.6;
+  }
+}
+
+/** Les coups portent aussi sur les objets : ils partent dans le sens du poing, et deviennent dangereux. */
+function whack(w: World, a: Fighter, box: Rect): boolean {
+  let any = false;
+  for (const o of w.items) {
+    const { l, mass } = SHAPES[o.kind]!;
+    if (o.hits & (256 << a.slot) || !overlap(box, { x: o.x - l * 0.8, y: o.y - 14, w: l * 1.6, h: 28 })) continue;
+    const v = 980 / (0.5 + mass * 0.5);
+    o.vx = a.actDir === 1 ? o.vx * 0.3 : a.face * v;
+    o.vy = a.actDir === 1 ? -v : -v * 0.42;
+    o.va = a.face * (13 / (0.6 + mass * 0.4));
+    o.rest = 0;
+    o.owner = a.slot;
+    o.hits = (1 << a.slot) | (256 << a.slot);
+    any = true;
+  }
+  return any;
+}
+
 /** Le poulet surprend tellement que l'autre lâche ce qu'il tient. */
 function dropItem(w: World, v: Fighter, ev: BrEvent[]): void {
   ev.push({ e: "disarm", v: v.slot, kind: v.item });
-  w.items.push({ id: w.nextId++, kind: v.item, x: v.x, y: v.y - 40, vy: -260, life: ITEM_LIFE });
+  w.items.push(loosen(v.item, v.x, v.y - 44, { id: w.nextId++, vx: v.vx * 0.5, vy: -330, va: v.face * -9, uses: v.uses, hits: 0xf00 }));
   v.item = Item.None;
   v.uses = 0;
 }
@@ -865,15 +950,27 @@ function hazards(w: World, arena: ArenaDef, ev: BrEvent[]): void {
 }
 
 /** Cet objet est-il à portée de main ? */
-export const reaches = (f: { x: number; y: number }, i: { x: number; y: number }): boolean => overlap(bodyRect(f), { x: i.x - 24, y: i.y - 44, w: 48, h: 48 });
+export const reaches = (f: { x: number; y: number }, i: { x: number; y: number }): boolean => Math.abs(i.x - f.x) < 42 && i.y > f.y - BODY_H - 14 && i.y < f.y + 16;
 
 /** Frapper, les mains vides, devant un objet : il le ramasse. Une seule touche suffit pour s'armer et se battre. */
 export const wantsItem = (f: Fighter, buttons: number): boolean => f.item === Item.None && !!(buttons & ~f.prevButtons & Btn.Attack) && f.act === Act.Free && f.cd <= 1 && f.stop === 0;
 
-/** Il prend l'objet en main. */
-export function grab(f: Fighter, kind: number): void {
+/** Il prend l'objet en main, avec ce qu'il lui reste d'usages. */
+export function grab(f: Fighter, kind: number, uses = ITEMS[kind]?.uses ?? 1): void {
   f.item = kind;
-  f.uses = ITEMS[kind]?.uses ?? 1;
+  f.uses = uses;
+}
+
+/** Une arme lancée redevient un objet libre : elle tournoie, cogne, retombe, et se ramasse encore. */
+export function hurl(f: Fighter): Loose {
+  const up = f.prevButtons & Btn.Up;
+  const heft = SHAPES[f.item]!.mass;
+  const speed = 1120 / (0.75 + heft * 0.25);
+  const o = loosen(f.item, f.x + f.face * 20, f.y - 58, { vx: f.face * (up ? speed * 0.28 : speed) + f.vx * 0.45, vy: up ? -speed * 0.95 : -190, a: f.face > 0 ? 0 : Math.PI, va: f.face * 17, uses: f.uses, owner: f.slot, hits: 1 << f.slot });
+  f.item = Item.None;
+  f.uses = 0;
+  f.cd = 8;
+  return o;
 }
 
 /** Il lance ce qu'il tient. Joué aussi par le client, qui voit son lancer partir à l'image suivante. */
@@ -912,17 +1009,87 @@ export function loose(f: Fighter, charge: number): Projectile {
   return { id: 0, kind: Proj.Fleche, item: Item.Arc, owner: f.slot, x: f.x + f.face * 20, y: f.y - 58, vx: Math.cos(ang) * speed * (f.actDir === 1 ? 0.25 * f.face : f.face), vy: Math.sin(ang) * speed, life: 180, power: p };
 }
 
-/** Un pas d'un objet au sol : il tombe, rebondit un peu, puis suit ce qui le porte. */
-export function fallItem(it: { x: number; y: number; vy: number }, env: Env): void {
-  carry(it, 10, env);
-  it.vy = Math.min(900, it.vy + 1500 * DT);
-  const ny = it.y + it.vy * DT;
-  const floor = env.solids.find((s) => it.x >= s.x && it.x <= s.x + s.w && it.y <= s.y + 1.5 && ny >= s.y);
-  if (!floor) it.y = ny;
-  else {
-    it.y = floor.y;
-    it.vy = it.vy > 260 ? -it.vy * 0.34 : 0;
+const corner = { x: 0, y: 0 };
+
+/**
+ * Un pas d'un objet libre : pesanteur, rotation, chocs par ses quatre coins, frottement, puis repos. Joué
+ * par le serveur et rejoué chez chaque joueur : même départ, même trajectoire.
+ */
+export function tumble(o: Pick<Loose, "kind" | "x" | "y" | "vx" | "vy" | "a" | "va" | "rest">, env: Env): void {
+  const { l, t, bounce } = SHAPES[o.kind] ?? SHAPES[Item.Epee]!;
+  if (o.rest > 12) {
+    // Couché : il suit ce qui le porte, tant que quelque chose le porte.
+    const foot = { x: o.x, y: o.y + t };
+    const s = env.solids.find((q) => !q.drag && Math.abs(foot.y - (q.y - (q.dy ?? 0))) < 2.5 && o.x > q.x - (q.dx ?? 0) - 2 && o.x < q.x - (q.dx ?? 0) + q.w + 2);
+    if (s) {
+      o.x += (s.dx ?? 0) + (s.slide ?? 0) * DT;
+      o.y = s.y - t;
+      return;
+    }
+    o.rest = 0;
   }
+  o.vy = Math.min(1500, o.vy + 2300 * env.gravity * DT);
+  o.x += o.vx * DT;
+  o.y += o.vy * DT;
+  o.a += o.va * DT;
+  if (env.doors) cross(o, env.doors);
+  const c = Math.cos(o.a);
+  const n = Math.sin(o.a);
+  const inertia = (l * l + t * t) / 2.4;
+  let touching = false;
+  for (const s of env.solids) {
+    if (o.x + l + t < s.x || o.x - l - t > s.x + s.w || o.y + l + t < s.y || o.y - l - t > s.y + s.h) continue;
+    for (let k = 0; k < 4; k++) {
+      const [u, v] = [k & 1 ? l : -l, k & 2 ? t : -t];
+      const rx = u * c - v * n;
+      const ry = u * n + v * c;
+      corner.x = o.x + rx;
+      corner.y = o.y + ry;
+      if (corner.x < s.x || corner.x > s.x + s.w || corner.y < s.y || corner.y > s.y + s.h) continue;
+      const vx = o.vx - o.va * ry;
+      const vy = o.vy + o.va * rx;
+      const up = corner.y - s.y;
+      let [nx, ny, deep] = [0, -1, up];
+      if (s.thin) {
+        if (vy < 0 || up > vy * DT + 9) continue;
+      } else {
+        const west = corner.x - s.x;
+        const east = s.x + s.w - corner.x;
+        const down = s.y + s.h - corner.y;
+        if (west < deep && west < east) [nx, ny, deep] = [-1, 0, west];
+        else if (east < deep) [nx, ny, deep] = [1, 0, east];
+        if (down < deep) [nx, ny, deep] = [0, 1, down];
+      }
+      o.x += nx * deep * 0.8;
+      o.y += ny * deep * 0.8;
+      if (ny === -1) touching = true;
+      const [sx, sy] = [(s.dx ?? 0) / DT + (s.slide ?? 0) + (s.drag ?? 0) * 0.6, (s.dy ?? 0) / DT];
+      const vn = (vx - sx) * nx + (vy - sy) * ny;
+      if (vn >= 0) continue;
+      const arm = rx * ny - ry * nx;
+      const j = (-(1 + (vn < -170 ? bounce : 0)) * vn) / (1 + (arm * arm) / inertia);
+      // Frottement : au plus la moitié de l'appui.
+      const vt = (vx - sx) * -ny + (vy - sy) * nx;
+      const grip = rx * nx + ry * ny;
+      const f = Math.max(-0.5 * j, Math.min(0.5 * j, -vt / (1 + (grip * grip) / inertia)));
+      const [ix, iy] = [nx * j - ny * f, ny * j + nx * f];
+      o.vx += ix;
+      o.vy += iy;
+      o.va += (rx * iy - ry * ix) / inertia;
+    }
+  }
+  o.va = Math.max(-22, Math.min(22, o.va * (touching ? 0.93 : 0.999)));
+  if (!touching || Math.abs(o.vx) + Math.abs(o.vy) > 70 || Math.abs(o.va) > 1.6) {
+    o.rest = 0;
+    return;
+  }
+  // Presque arrêté : il finit de se coucher à plat.
+  const flat = Math.round(o.a / Math.PI) * Math.PI;
+  o.a += (flat - o.a) * 0.25;
+  o.vx *= 0.8;
+  if (++o.rest <= 12) return;
+  o.a = flat;
+  o.vx = o.vy = o.va = 0;
 }
 
 /** Un pas de vol. Renvoie la surface touchée, s'il y en a une. */
@@ -950,15 +1117,16 @@ export const rest = (p: { x: number; y: number }, env: Env): void => carry(p, 10
 /** Ramasser l'objet sous ses pieds, ou lancer celui qu'on tient. */
 function use(w: World, f: Fighter, ev: BrEvent[]): void {
   if (f.item !== Item.None) {
-    w.projectiles.push({ ...toss(f), id: w.nextId++ });
+    if (THROWN[f.item]) w.projectiles.push({ ...toss(f), id: w.nextId++ });
+    else w.items.push({ ...hurl(f), id: w.nextId++ });
     return;
   }
-  const it = w.items.find((i) => reaches(f, i));
+  const it = w.items.find((i) => i.kind !== Item.Poutre && reaches(f, i));
   if (it) take(w, f, it, ev);
 }
 
-function take(w: World, f: Fighter, it: GroundItem, ev: BrEvent[]): void {
-  grab(f, it.kind);
+function take(w: World, f: Fighter, it: Loose, ev: BrEvent[]): void {
+  grab(f, it.kind, it.uses);
   w.items = w.items.filter((x) => x !== it);
   ev.push({ e: "pick", p: f.slot, kind: it.kind });
 }
@@ -986,7 +1154,7 @@ function stepProjectiles(w: World, env: Env, ev: BrEvent[]): void {
     }
     const hitSolid = fly(p, env);
     p.life--;
-    const victim = w.fighters.find((f) => f.slot !== p.owner && f.act !== Act.Dead && f.inv === 0 && !(owner && friendly(owner, f)) && overlap(bodyRect(f), { x: p.x - 8, y: p.y - 8, w: 16, h: 16 }));
+    const victim = w.fighters.find((f) => f.slot !== p.owner && f.act !== Act.Dead && f.inv === 0 && !(owner && friendly(owner, f)) && overlap(hurtRect(f), { x: p.x - 8, y: p.y - 8, w: 16, h: 16 }));
     if (p.kind === Proj.Petard) {
       if (victim || hitSolid || p.life <= 0 || p.y > BLAST.bottom) {
         explode(w, p, ev);

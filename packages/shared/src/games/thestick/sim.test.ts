@@ -4,7 +4,7 @@ import { theStickGame } from "./definition.js";
 import { ARENAS, ARENA_IDS } from "./arenas.js";
 import { HAZARDS, Hz, WARN, dangersAt, envAt, hazardPhase, hazardsOf, rollerAt } from "./hazards.js";
 import { Item, PUNCH, Proj } from "./items.js";
-import { Act, BOW_MAX, HARD, HUGE, MAX_REWIND_TICKS, RUN, TICK_RATE, createWorld, stepWorld, type BrSettings, type World } from "./sim.js";
+import { Act, BOW_MAX, HARD, HUGE, MAX_REWIND_TICKS, RUN, TICK_RATE, createWorld, loosen, stepWorld, type BrSettings, type World } from "./sim.js";
 
 const P = (n: number) => Array.from({ length: n }, (_, k) => ({ id: `p${k}`, name: `P${k}`, color: k }));
 
@@ -149,7 +149,7 @@ describe("TheStick : objets à la con", () => {
   it("ramasse un objet au sol avec Utiliser, puis le lance", () => {
     const w = duel(300);
     const a = w.fighters[0]!;
-    w.items.push({ id: 99, kind: Item.Poele, x: a.x, y: a.y, vy: 0, life: 600 });
+    w.items.push(loosen(Item.Poele, a.x, a.y, { id: 99, life: 600 }));
     const ev = stepWorld(w, [Btn.Use]);
     expect(ev.some((e) => e.e === "pick" && e.kind === Item.Poele)).toBe(true);
     expect(a.item).toBe(Item.Poele);
@@ -157,7 +157,12 @@ describe("TheStick : objets à la con", () => {
     run(w, 12, [0]);
     stepWorld(w, [Btn.Use]);
     expect(a.item).toBe(Item.None);
-    expect(w.projectiles.some((p) => p.kind === Proj.Objet && p.item === Item.Poele)).toBe(true);
+    // Elle tournoie, retombe, et l'on peut la reprendre avec les usages qui lui restaient.
+    const pan = w.items.find((i) => i.kind === Item.Poele)!;
+    expect(pan.owner).toBe(0);
+    run(w, 200, [0]);
+    expect(pan.rest).toBeGreaterThan(0);
+    expect(pan.owner).toBe(-1);
   });
 
   it("la poêle envoie en l'air, le gant à ressort très loin à l'horizontale", () => {
@@ -670,7 +675,7 @@ describe("TheStick : la force se lit", () => {
   it("Frapper ramasse l'objet à ses pieds, puis frappe avec", () => {
     const w = duel(300);
     const a = w.fighters[0]!;
-    w.items.push({ id: 99, kind: Item.Epee, x: a.x + 10, y: a.y, vy: 0, life: 600 });
+    w.items.push(loosen(Item.Epee, a.x + 10, a.y, { id: 99, life: 600 }));
     stepWorld(w, [Btn.Attack]);
     expect(a.item).toBe(Item.Epee);
     expect(a.act).toBe(Act.Free);

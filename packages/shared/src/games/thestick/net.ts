@@ -1,13 +1,12 @@
 import { BinOp, Btn, ByteReader, ByteWriter } from "../../binary.js";
 import { arenaOf, clocked, moving, type ArenaDef, type Solid } from "./arenas.js";
 import { HAZARDS, envAt, wheelAt, type Env, type Hazard } from "./hazards.js";
-import { Proj } from "./items.js";
+import { Proj, THROWN } from "./items.js";
 import { Objects, type ShownItem, type SnapItem } from "./objects.js";
 import {
   Act,
   attackDef,
   attackRect,
-  bodyRect,
   force,
   notePast,
   overlap,
@@ -16,6 +15,8 @@ import {
   TICK_RATE,
   createWorld,
   grab,
+  hurl,
+  hurtRect,
   loose,
   reaches,
   stepFighter,
@@ -175,13 +176,15 @@ export interface InputFrame {
 }
 
 export interface InputPacket {
+  /** Manche jouée : un paquet de la précédente, encore en route, ne compte plus. */
+  round?: number;
   ackSnap: number;
   viewTick: number;
   inputs: InputFrame[];
 }
 
 export function encodeInputPacket(p: InputPacket): Uint8Array {
-  const w = new ByteWriter(8 + p.inputs.length * 3).u8(BinOp.Input).u16(p.ackSnap & 0xffff).varuint(Math.max(0, p.viewTick)).u8(p.inputs.length);
+  const w = new ByteWriter(9 + p.inputs.length * 3).u8(BinOp.Input).u8((p.round ?? 0) & 0xff).u16(p.ackSnap & 0xffff).varuint(Math.max(0, p.viewTick)).u8(p.inputs.length);
   for (const i of p.inputs) w.u16(i.seq & 0xffff).u8(i.buttons & 0xff);
   return w.finish();
 }
@@ -190,6 +193,7 @@ export function decodeInputPacket(data: Uint8Array): InputPacket | null {
   try {
     const r = new ByteReader(data);
     if (r.u8() !== BinOp.Input) return null;
+    const round = r.u8();
     const ackSnap = r.u16();
     const viewTick = r.varuint();
     const n = r.u8();
@@ -197,7 +201,7 @@ export function decodeInputPacket(data: Uint8Array): InputPacket | null {
     const inputs: InputFrame[] = [];
     for (let k = 0; k < n; k++) inputs.push({ seq: r.u16(), buttons: r.u8() });
     if (r.remaining !== 0) return null;
-    return { ackSnap, viewTick, inputs };
+    return { round, ackSnap, viewTick, inputs };
   } catch {
     return null;
   }
@@ -206,6 +210,7 @@ export function decodeInputPacket(data: Uint8Array): InputPacket | null {
 // --- Snapshots -----------------------------------------------------------------
 
 export interface Snapshot {
+  round?: number;
   id: number;
   baseId: number;
   tick: number;
@@ -227,6 +232,7 @@ const EV = { hit: 1, ko: 2, pick: 3, jump: 4, respawn: 5, end: 6, fire: 7, boom:
 export function encodeSnapshot(s: Snapshot, base: QF[] | null): Uint8Array {
   const w = new ByteWriter(64)
     .u8(BinOp.Snapshot)
+    .u8((s.round ?? 0) & 0xff)
     .u16(s.id & 0xffff)
     .u16(base ? s.baseId & 0xffff : NO_BASE)
     .varuint(s.tick)
@@ -256,10 +262,14 @@ export function encodeSnapshot(s: Snapshot, base: QF[] | null): Uint8Array {
   }
   w.u8(Math.min(255, s.items.length));
   for (const it of s.items.slice(0, 255)) {
-    // Un objet au sol n'a ni auteur ni élan de côté : un drapeau suffit à le dire immobile.
-    w.varuint(it.id).u8(it.kind | (it.vy || it.vx ? 0x80 : 0)).svar(it.x * 4).svar(it.y * 4);
-    if (it.vy || it.vx) w.svar(it.vx).svar(it.vy);
-    if (it.kind >= 100) w.u8(it.sub).u8(it.by);
+    // Un drapeau suffit à dire un objet couché : ni élan, ni rotation, ni auteur.
+    const free = it.kind < 100;
+    const moving = it.vy || it.vx || it.va;
+    w.varuint(it.id).u8(it.kind | (moving ? 0x80 : 0)).svar(it.x * 4).svar(it.y * 4);
+    if (free) w.svar(it.a * 200);
+    if (moving) w.svar(it.vx).svar(it.vy);
+    if (free && moving) w.svar(it.va * 100).u8(it.by);
+    if (!free) w.u8(it.sub).u8(it.by);
   }
   const evs = s.events.slice(0, 255);
   w.u8(evs.length);
@@ -310,6 +320,7 @@ export function decodeSnapshot(data: Uint8Array, baseOf: (id: number) => QF[] | 
   try {
     const r = new ByteReader(data);
     if (r.u8() !== BinOp.Snapshot) return null;
+    const round = r.u8();
     const id = r.u16();
     const baseId = r.u16();
     const tick = r.varuint();
@@ -343,9 +354,12 @@ export function decodeSnapshot(data: Uint8Array, baseOf: (id: number) => QF[] | 
     for (let k = 0; k < ni; k++) {
       const id = r.varuint();
       const head = r.u8();
-      const it: SnapItem = { id, kind: head & 0x7f, sub: 0, by: 0, x: r.svar() / 4, y: r.svar() / 4, vx: 0, vy: 0 };
+      const it: SnapItem = { id, kind: head & 0x7f, sub: 0, by: 0, x: r.svar() / 4, y: r.svar() / 4, vx: 0, vy: 0, a: 0, va: 0 };
+      const free = it.kind < 100;
+      if (free) it.a = r.svar() / 200;
       if (head & 0x80) (it.vx = r.svar()), (it.vy = r.svar());
-      if (it.kind >= 100) (it.sub = r.u8()), (it.by = r.u8());
+      if (free && head & 0x80) (it.va = r.svar() / 100), (it.by = r.u8());
+      if (!free) (it.sub = r.u8()), (it.by = r.u8());
       items.push(it);
     }
     const events: BrEvent[] = [];
@@ -372,7 +386,7 @@ export function decodeSnapshot(data: Uint8Array, baseOf: (id: number) => QF[] | 
       else return null;
     }
     if (r.remaining !== 0) return null;
-    return { id, baseId, tick, ackSeq, late, ticksLeft, winner, hazard, wheel, fighters, items, events };
+    return { round, id, baseId, tick, ackSeq, late, ticksLeft, winner, hazard, wheel, fighters, items, events };
   } catch {
     return null;
   }
@@ -382,6 +396,9 @@ export function decodeSnapshot(data: Uint8Array, baseOf: (id: number) => QF[] | 
 
 /** Trou de réseau couvert sans deviner (ticks, 430 ms : un paquet perdu puis renvoyé à 300 ms) ; au-delà, le bonhomme s'arrête et joue la suite. */
 const PATIENCE = 26;
+
+/** Temps du mot de la fin avant la manche suivante (ticks). */
+export const INTERVAL = 100;
 
 interface Remote {
   slot: number;
@@ -395,11 +412,23 @@ interface Remote {
   lastQueued: number;
   ackSnap: number;
   started: boolean;
+  /** Il a quitté le match : absent de toutes les manches suivantes. */
+  gone?: boolean;
 }
 
 /** État serveur d'un match : monde autoritaire + files d'inputs + historique des snapshots. */
 export class BrHost {
-  readonly world: World;
+  world: World;
+  /** Manche en cours (à partir de 0), manches gagnées par chacun, et fin du match. */
+  round = 0;
+  readonly wins: number[];
+  over = false;
+  /** Le dernier KO : par qui (-1 : personne), avec quoi. Le mot de la fin en dépend. */
+  how = { by: -1, src: 0 };
+  /** Ticks écoulés depuis la fin de la manche. */
+  private since = 0;
+  private bag: string[] = [];
+  private dice: number;
   private readonly remotes = new Map<string, Remote>();
   /** Snapshots passés : ce que chacun montre aux autres, et sa vérité à lui. */
   private readonly history = new Map<number, { shown: QF[]; real: QF[] }>();
@@ -407,9 +436,65 @@ export class BrHost {
   private current: Snapshot | null = null;
   private events: BrEvent[] = [];
 
-  constructor(players: { id: string; name: string; color: number }[], settings: BrSettings, seed: number) {
-    this.world = createWorld(players, settings, seed);
+  constructor(
+    private readonly players: { id: string; name: string; color: number }[],
+    private readonly settings: BrSettings,
+    seed: number,
+  ) {
+    this.dice = seed >>> 0 || 1;
+    this.wins = players.map(() => 0);
+    this.world = createWorld(players, settings.pool ? { ...settings, arena: this.draw() } : settings, seed);
     players.forEach((p, slot) => this.remotes.set(p.id, { slot, queue: [], late: 0, skip: 0, silent: 0, lastQueued: 0, ackSnap: NO_BASE, started: false }));
+  }
+
+  private random(n: number): number {
+    this.dice = (Math.imul(this.dice, 48271) >>> 0) % 2147483647 || 1;
+    return this.dice % n;
+  }
+
+  /** Une autre arène que la dernière ; toutes passent avant qu'une revienne. */
+  private draw(): string {
+    const pool = this.settings.pool!;
+    if (!this.bag.length) {
+      this.bag = [...pool];
+      for (let k = this.bag.length - 1; k > 0; k--) {
+        const j = this.random(k + 1);
+        [this.bag[k], this.bag[j]] = [this.bag[j]!, this.bag[k]!];
+      }
+      if (this.bag.length > 1 && this.bag.at(-1) === (this.world as World | undefined)?.arena) this.bag.unshift(this.bag.pop()!);
+    }
+    return this.bag.pop()!;
+  }
+
+  /** Manche finie : on compte, on laisse le mot de la fin s'afficher, puis on repart ailleurs. */
+  private turn(): boolean {
+    const end = this.world.ended;
+    if (!end) return false;
+    if (this.since++ === 0) {
+      for (const f of this.world.fighters) if (f.team === end.team) this.wins[f.slot]!++;
+      if (this.wins.some((n) => n >= (this.settings.rounds ?? 1))) this.over = true;
+      return true;
+    }
+    if (this.over || this.since < INTERVAL) return false;
+    this.since = 0;
+    this.round++;
+    const arena = this.settings.pool ? this.draw() : this.settings.arena;
+    const gone = this.world.fighters.map((f) => f.kos);
+    this.world = createWorld(this.players, { ...this.settings, arena }, this.random(2 ** 31 - 2) + 1);
+    this.world.fighters.forEach((f, k) => (f.kos = gone[k]!));
+    for (const r of this.remotes.values()) {
+      if (r.gone) this.retire(r.slot);
+      Object.assign(r, { queue: [], late: 0, skip: 0, silent: 0, lastQueued: 0, ackSnap: NO_BASE, started: false });
+    }
+    this.history.clear();
+    this.events = [];
+    this.current = null;
+    return true;
+  }
+
+  /** Match fini, et son dernier mot affiché : le serveur peut s'arrêter de calculer. */
+  get done(): boolean {
+    return this.over && this.since > INTERVAL;
   }
 
   slotOf(playerId: string): number | undefined {
@@ -421,6 +506,7 @@ export class BrHost {
     const r = this.remotes.get(playerId);
     const p = decodeInputPacket(data);
     if (!r || !p) return false;
+    if (p.round !== (this.round & 0xff)) return true;
     const f = this.world.fighters[r.slot]!;
     // Tick vu à l'écran : borné (on ne croit pas le client au-delà de la fenêtre de rewind).
     f.viewTick = Math.min(this.world.tick, Math.max(this.world.tick - 60, p.viewTick));
@@ -437,13 +523,18 @@ export class BrHost {
     return true;
   }
 
+  /** Vrai une fois : la manche ou le match vient de changer d'état, la vue est à renvoyer. */
+  turned = false;
+
   /** Avance d'un tick : un input par joueur, plus ceux qu'il avait en retard. */
   step(): BrEvent[] {
+    this.turned = this.turn();
     const played: Played[] = [];
     for (const r of this.remotes.values()) played[r.slot] = this.feed(r);
     const ev = stepWorld(this.world, played, [...this.remotes.values()].map((r) => r.late));
     this.events.push(...ev);
-    if (this.world.tick % SNAPSHOT_EVERY === 0 || this.world.ended) this.capture();
+    if (!this.since) for (const e of ev) if (e.e === "ko") this.how = { by: e.by === e.v ? -1 : e.by, src: e.src };
+    if (this.world.tick % SNAPSHOT_EVERY === 0 || ev.some((e) => e.e === "end")) this.capture();
     return ev;
   }
 
@@ -498,6 +589,7 @@ export class BrHost {
     this.history.delete((this.snapId - SNAP_HISTORY) & 0xffff);
     const w = this.world;
     this.current = {
+      round: this.round,
       id: this.snapId,
       baseId: NO_BASE,
       tick: w.tick,
@@ -509,8 +601,8 @@ export class BrHost {
       wheel: w.wheel,
       fighters,
       items: [
-        ...w.items.map((i) => ({ id: i.id, kind: i.kind, sub: 0, by: 0, x: i.x, y: i.y, vx: 0, vy: Math.round(i.vy) })),
-        ...w.projectiles.map((p) => ({ id: p.id, kind: 100 + p.kind, sub: p.kind === Proj.Fleche ? Math.round(p.power * 100) : p.item, by: p.owner + 1, x: p.x, y: p.y, vx: Math.round(p.vx), vy: Math.round(p.vy) })),
+        ...w.items.map((i) => ({ id: i.id, kind: i.kind, sub: 0, by: i.owner + 1, x: i.x, y: i.y, vx: Math.round(i.vx), vy: Math.round(i.vy), a: i.a % (Math.PI * 2), va: i.va })),
+        ...w.projectiles.map((p) => ({ id: p.id, kind: 100 + p.kind, sub: p.kind === Proj.Fleche ? Math.round(p.power * 100) : p.item, by: p.owner + 1, x: p.x, y: p.y, vx: Math.round(p.vx), vy: Math.round(p.vy), a: 0, va: 0 })),
       ],
       events: this.events,
     };
@@ -540,10 +632,12 @@ export class BrHost {
   forfeit(playerId: string): void {
     const r = this.remotes.get(playerId);
     if (!r) return;
-    const f = this.world.fighters[r.slot]!;
-    f.lives = 0;
-    f.act = Act.Dead;
-    f.actT = 0;
+    r.gone = true;
+    this.retire(r.slot);
+  }
+
+  private retire(slot: number): void {
+    Object.assign(this.world.fighters[slot]!, { lives: 0, act: Act.Dead, actT: 0 });
   }
 }
 
@@ -614,6 +708,7 @@ export class BrClient {
   constructor(
     readonly slot: number,
     arenaId: string,
+    readonly round = 0,
   ) {
     this.arena = arenaOf({ arena: arenaId });
     this.objects = new Objects(slot, (tick) => this.env(tick));
@@ -656,7 +751,7 @@ export class BrClient {
     if (!box) return;
     const def = attackDef(f);
     for (const o of this.shown.fighters) {
-      if (o.slot === this.slot || o.act === Act.Dead || o.lives <= 0 || o.inv > 0 || f.hitMask & (1 << o.slot) || this.friends(o.slot) || !overlap(box, bodyRect(o))) continue;
+      if (o.slot === this.slot || o.act === Act.Dead || o.lives <= 0 || o.inv > 0 || f.hitMask & (1 << o.slot) || this.friends(o.slot) || !overlap(box, hurtRect(o))) continue;
       f.hitMask |= 1 << o.slot;
       frame.mask = f.hitMask;
       const kb = force(o, def);
@@ -708,7 +803,7 @@ export class BrClient {
     if (frame.stop) f.stop = frame.stop;
     if (out.fired >= 0) this.objects.launch(loose(f, out.fired), tick, frame.seq);
     if (!out.used) return;
-    if (f.item) this.objects.launch(toss(f), tick, frame.seq);
+    if (f.item) this.objects.launch(THROWN[f.item] ? toss(f) : hurl(f), tick, frame.seq);
     else {
       const kind = this.objects.take(f, tick, frame.seq, reaches);
       if (kind) grab(f, kind);
@@ -721,7 +816,7 @@ export class BrClient {
       this.needFull = true;
       return false;
     }
-    if (!s) return false;
+    if (!s || s.round !== (this.round & 0xff)) return false;
     if (this.lastSnapId !== NO_BASE && !seqNewer(s.id, this.lastSnapId)) return false;
     this.needFull = false;
     this.lastSnapId = s.id;
@@ -803,6 +898,7 @@ export class BrClient {
       this.play(this.local, frame);
     }
     return encodeInputPacket({
+      round: this.round,
       ackSnap: this.needFull ? NO_BASE : this.lastSnapId,
       viewTick: Math.max(0, Math.round(this.renderTick(now))),
       inputs: this.pending.slice(-4),

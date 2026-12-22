@@ -11,7 +11,7 @@ const DT = 1 / TICK;
 /** Chaque événement est annoncé une seconde et demie avant d'agir. */
 export const WARN = 90;
 
-export const Hz = { Vent: 1, Fil: 2, Tapis: 3, Engrenage: 4, Geyser: 5, Cailloux: 6, Emballe: 7, Envers: 8, Tonneau: 9, Noir: 10, Elephant: 11, Plume: 12, Pont: 13, Frein: 14, Neige: 15, Verglas: 16, Demolition: 17, Beton: 18, Chariot: 19, Lustre: 20, Oies: 21, Orage: 22 } as const;
+export const Hz = { Vent: 1, Fil: 2, Tapis: 3, Engrenage: 4, Geyser: 5, Cailloux: 6, Emballe: 7, Envers: 8, Tonneau: 9, Noir: 10, Elephant: 11, Plume: 12, Pont: 13, Frein: 14, Neige: 15, Verglas: 16, Demolition: 17, Beton: 18, Chariot: 19, Lustre: 20, Oies: 21, Orage: 22, Poutre: 23 } as const;
 
 export interface Hazard {
   kind: number;
@@ -47,12 +47,13 @@ export const HAZARDS: Record<number, HazardDef> = {
   14: { arena: "train", name: "Coup de frein", tip: "Tout part vers l'avant.", active: 200 },
   15: { arena: "pistes", name: "Boule de neige", tip: "Elle grossit en roulant.", active: 190 },
   16: { arena: "pistes", name: "Verglas", tip: "Plus rien n'accroche.", active: 6 * TICK },
-  17: { arena: "chantier", name: "Boule de démolition", tip: "Elle balaie le bas trois fois. Monte.", active: 330 },
+  17: { arena: "ancien chantier", name: "Boule de démolition", tip: "Elle balaie le bas trois fois. Monte.", active: 330 },
   18: { arena: "chantier", name: "Béton frais", tip: "Le sol colle aux pieds.", active: 6 * TICK },
   19: { arena: "hotel", name: "Chariot à bagages", tip: "Il ressort par l'autre porte.", active: 5 * TICK },
   20: { arena: "hotel", name: "Le lustre", tip: "Ne reste pas dessous.", active: 270 },
   21: { arena: "nuages", name: "Vol d'oies", tip: "Elles frôlent le pont. Saute.", active: 5 * TICK },
   22: { arena: "nuages", name: "Orage", tip: "Quitte les nuages noirs.", active: 260 },
+  23: { arena: "chantier", name: "Une poutre lâche", tip: "Lève la tête.", active: 3 * TICK },
 };
 
 export const hazardsOf = (arena: string): number[] => Object.keys(HAZARDS).map(Number).filter((k) => HAZARDS[k]!.arena === arena);

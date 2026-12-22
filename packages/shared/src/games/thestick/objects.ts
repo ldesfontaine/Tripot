@@ -1,6 +1,6 @@
 import type { Env } from "./hazards.js";
-import { Proj } from "./items.js";
-import { FUSE, PLUNGE, bodyRect, fallItem, fly, rest, settle, type Projectile } from "./sim.js";
+import { Item, Proj } from "./items.js";
+import { FUSE, PLUNGE, fly, hurtRect, rest, settle, tumble, type Loose, type Projectile } from "./sim.js";
 
 /*
  * Objets et projectiles côté client. Le serveur n'envoie que des états, trente fois par seconde ; les
@@ -12,7 +12,7 @@ import { FUSE, PLUNGE, bodyRect, fallItem, fly, rest, settle, type Projectile } 
  * en douceur le présent de mon bonhomme : à 300 ms aussi, on le voit quitter la main.
  */
 
-/** Objet visible : objet au sol (kind = Item) ou projectile (kind = 100 + Proj, sub = objet lancé). */
+/** Objet visible : objet libre (kind = Item) ou projectile (kind = 100 + Proj, sub = objet lancé). */
 export interface SnapItem {
   id: number;
   kind: number;
@@ -24,6 +24,9 @@ export interface SnapItem {
   y: number;
   vx: number;
   vy: number;
+  /** Objet libre : angle et vitesse de rotation (radians). */
+  a: number;
+  va: number;
 }
 
 /** Ce que l'écran dessine. */
@@ -36,6 +39,7 @@ export interface ShownItem {
   y: number;
   vx: number;
   vy: number;
+  a: number;
   /** Depuis quand il est là, et depuis quand il est posé (ticks, à l'horloge de l'objet). */
   age: number;
   rest: number;
@@ -63,7 +67,7 @@ class Track {
   replay = 0;
   /** État calculé le plus loin, et son tick. */
   tick = 0;
-  readonly now = { kind: 0, x: 0, y: 0, vx: 0, vy: 0, power: 0 };
+  readonly now = { kind: 0, x: 0, y: 0, vx: 0, vy: 0, power: 0, a: 0, va: 0, rest: 0 };
   /** Premier tick connu ; tick où il s'est écrasé. */
   first = 0;
   end = Infinity;
@@ -71,6 +75,7 @@ class Track {
   private limit = Infinity;
   private readonly xs = new Float32Array(RING);
   private readonly ys = new Float32Array(RING);
+  private readonly as = new Float32Array(RING);
   /** Instant affiché, naissance, et tick où il s'est posé. */
   shown = 0;
   born = 0;
@@ -82,7 +87,7 @@ class Track {
   halted = false;
   passed = 0;
 
-  start(kind: number, sub: number, by: number, x: number, y: number, vx: number, vy: number, tick: number): void {
+  start(kind: number, sub: number, by: number, x: number, y: number, vx: number, vy: number, tick: number, a = 0, va = 0): void {
     this.seq = this.taken = -1;
     this.born = this.shown = tick;
     this.ox = this.oy = 0;
@@ -91,14 +96,18 @@ class Track {
     this.sub = sub;
     this.by = by;
     this.limit = kind === 100 + Proj.Petard ? tick + FUSE : kind === 100 + Proj.Ventouse ? tick + PLUNGE : Infinity;
-    this.set(kind, x, y, vx, vy, tick);
+    this.set(kind, x, y, vx, vy, tick, a, va);
   }
 
   /** Repart d'un état connu ; les ticks d'avant sont oubliés. */
-  set(kind: number, x: number, y: number, vx: number, vy: number, tick: number): void {
+  set(kind: number, x: number, y: number, vx: number, vy: number, tick: number, a = 0, va = 0): void {
     this.kind = kind;
     const n = this.now;
-    n.kind = kind - 100;
+    n.kind = kind < 100 ? kind : kind - 100;
+    n.a = a;
+    n.va = va;
+    // Un état sans élan est celui d'un objet couché.
+    n.rest = kind < 100 && !vx && !vy && !va ? 99 : 0;
     n.x = x;
     n.y = y;
     n.vx = vx;
@@ -114,6 +123,7 @@ class Track {
     const i = this.tick % RING;
     this.xs[i] = this.now.x;
     this.ys[i] = this.now.y;
+    this.as[i] = this.now.a;
     this.first = Math.max(this.first, this.tick - RING + 1);
   }
 
@@ -126,8 +136,8 @@ class Track {
       if (this.tick < this.end) {
         const e = env(this.tick);
         if (this.kind < 100) {
-          fallItem(n, e);
-          if (n.vy === 0) this.down = this.down < 0 ? this.tick : this.down;
+          tumble(n, e);
+          if (n.rest > 12) this.down = this.down < 0 ? this.tick : this.down;
           else this.down = -1;
         } else if (this.kind === FLESH) rest(n, e);
         else {
@@ -150,6 +160,12 @@ class Track {
     return this.ys[Math.max(this.first, Math.min(this.tick, tick)) % RING]!;
   }
 
+  angle(t: number): number {
+    const k = t - Math.floor(t);
+    const a = this.as[Math.max(this.first, Math.min(this.tick, Math.floor(t))) % RING]!;
+    return a + (this.as[Math.max(this.first, Math.min(this.tick, Math.floor(t) + 1)) % RING]! - a) * k;
+  }
+
   /** Position entre deux ticks. Une porte franchie ne se traverse pas au ralenti. */
   at(t: number, out: { x: number; y: number }): void {
     const a = Math.floor(t);
@@ -170,6 +186,7 @@ interface Body {
   y: number;
   lives: number;
   act: number;
+  ground: boolean;
   inv: number;
 }
 
@@ -208,9 +225,9 @@ export class Objects {
       let t = this.tracks.find((x) => x.seq < 0 && x.id === it.id);
       if (!t) {
         // Mon lancer, déjà parti à l'écran : le vrai objet prend sa suite.
-        t = this.tracks.find((x) => x.seq >= 0 && done(x.seq) && it.by === this.me + 1 && it.sub === x.sub && it.kind >= 100);
+        t = this.tracks.find((x) => x.seq >= 0 && done(x.seq) && it.by === this.me + 1 && it.sub === x.sub && it.kind === x.kind);
         if (t) t.seq = -1;
-        else (t = this.open()).start(it.kind, it.sub, it.by, it.x, it.y, it.vx, it.vy, tick);
+        else (t = this.open()).start(it.kind, it.sub, it.by, it.x, it.y, it.vx, it.vy, tick, it.a, it.va);
         t.id = it.id;
       }
       t.taken = -1;
@@ -230,7 +247,7 @@ export class Objects {
     if (alive && t.kind === it.kind && tick >= t.first && Math.abs(t.x(tick) - it.x) < 2.5 && Math.abs(t.y(tick) - it.y) < 2.5) return;
     t.at(t.shown, this.p);
     // Lancer joué un peu plus tard par le serveur : même trajectoire, décalée dans le temps.
-    if (t.kind === it.kind && it.kind >= 100 && it.kind !== FLESH) {
+    if (t.kind === it.kind && (it.kind >= 100 || it.by) && it.kind !== FLESH) {
       let [best, near] = [tick, 10];
       for (let k = t.first; k <= t.tick; k++) {
         const d = Math.abs(t.x(k) - it.x) + Math.abs(t.y(k) - it.y);
@@ -239,7 +256,7 @@ export class Objects {
       t.shown += tick - best;
     }
     t.sub = it.sub;
-    t.set(it.kind, it.x, it.y, it.vx, it.vy, tick);
+    t.set(it.kind, it.x, it.y, it.vx, it.vy, tick, it.a, it.va);
     t.shown = Math.max(tick, t.shown);
     t.reach(Math.ceil(t.shown) + 1, this.env);
     t.at(t.shown, this.q);
@@ -264,7 +281,7 @@ export class Objects {
   /** L'objet au sol que cette commande ramasse, s'il y en a un. */
   take(f: { x: number; y: number }, tick: number, seq: number, reaches: (f: { x: number; y: number }, i: { x: number; y: number }) => boolean): number {
     for (const t of this.tracks) {
-      if (t.kind >= 100 || t.taken >= 0 || tick < t.first) continue;
+      if (t.kind >= 100 || t.kind === Item.Poutre || t.taken >= 0 || tick < t.first) continue;
       t.reach(tick, this.env);
       this.p.x = t.x(tick);
       this.p.y = t.y(tick);
@@ -276,17 +293,19 @@ export class Objects {
   }
 
   /** Mon lancer part. `tick` : celui où le serveur jouera la commande. */
-  launch(p: Projectile, tick: number, seq: number): void {
-    const kind = 100 + p.kind;
-    const sub = p.kind === Proj.Fleche ? Math.round(p.power * 100) : p.item;
+  launch(p: Projectile | Loose, tick: number, seq: number): void {
+    const free = "va" in p;
+    const kind = free ? p.kind : 100 + p.kind;
+    const sub = free ? 0 : p.kind === Proj.Fleche ? Math.round(p.power * 100) : p.item;
+    const [a, va] = free ? [p.a, p.va] : [0, 0];
     let t = this.tracks.find((x) => x.seq === seq);
     if (!t) {
       t = this.open();
-      t.start(kind, sub, this.me + 1, p.x, p.y, p.vx, p.vy, tick);
+      t.start(kind, sub, this.me + 1, p.x, p.y, p.vx, p.vy, tick, a, va);
       t.seq = seq;
     } else if (t.first > tick || Math.abs(t.x(tick) - p.x) + Math.abs(t.y(tick) - p.y) > 3) {
       t.at(t.shown, this.p);
-      t.set(kind, p.x, p.y, p.vx, p.vy, tick);
+      t.set(kind, p.x, p.y, p.vx, p.vy, tick, a, va);
       t.reach(Math.ceil(t.shown) + 1, this.env);
       t.at(t.shown, this.q);
       t.ox += this.p.x - this.q.x;
@@ -299,7 +318,7 @@ export class Objects {
 
   /** Quelqu'un vient-il de lancer quelque chose ? Sa main est donc déjà vide. */
   threw(slot: number): boolean {
-    return this.tracks.some((t) => t.by === slot + 1 && t.kind >= 100 && t.shown - t.born < 20);
+    return this.tracks.some((t) => t.by === slot + 1 && t.shown - t.born < 20);
   }
 
   /**
@@ -319,12 +338,12 @@ export class Objects {
       t.ox *= fade;
       t.oy *= fade;
       if (t.taken >= 0) continue;
-      const flying = t.kind >= 100 && t.kind !== FLESH;
+      const flying = t.kind >= 100 ? t.kind !== FLESH : t.by > 0 && t.down < 0;
       // Écrasé contre le décor. Un pétard, lui, reste là jusqu'à son explosion.
       if (t.shown >= t.end && t.kind !== 100 + Proj.Petard) continue;
       t.at(Math.min(t.shown, t.end), this.p);
       if (flying) this.touch(t, known, bodies);
-      const o = (this.out[this.out.length] = this.pool[this.out.length] ??= { id: 0, kind: 0, sub: 0, by: 0, x: 0, y: 0, vx: 0, vy: 0, age: 0, rest: 0 });
+      const o = (this.out[this.out.length] = this.pool[this.out.length] ??= { id: 0, kind: 0, sub: 0, by: 0, x: 0, y: 0, vx: 0, vy: 0, a: 0, age: 0, rest: 0 });
       const a = Math.min(Math.floor(t.shown), t.end - 1);
       o.id = t.uid;
       o.kind = t.kind;
@@ -334,6 +353,7 @@ export class Objects {
       o.y = this.p.y + t.oy;
       o.vx = (t.x(a + 1) - t.x(a)) * 60;
       o.vy = (t.y(a + 1) - t.y(a)) * 60;
+      o.a = t.kind < 100 ? t.angle(Math.min(t.shown, t.end)) : Math.atan2(o.vy, o.vx);
       o.age = t.shown - t.born;
       o.rest = t.down < 0 ? 0 : Math.max(0, t.shown - t.down);
     }
@@ -351,7 +371,7 @@ export class Objects {
       if (f.slot === t.by - 1 || t.passed & (1 << f.slot) || f.lives <= 0 || f.act === 4 || f.inv > 0) continue;
       // Les autres entre eux : l'arbitre est déjà passé, inutile de deviner.
       if (t.by !== this.me + 1 && f.slot !== this.me) continue;
-      const b = bodyRect(f);
+      const b = hurtRect(f);
       if (this.p.x + 8 < b.x || this.p.x - 8 > b.x + b.w || this.p.y + 8 < b.y || this.p.y - 8 > b.y + b.h) continue;
       t.passed |= 1 << f.slot;
       t.halted = true;

@@ -145,9 +145,11 @@ export class BotClient {
   /** TheStick : 60 paquets par seconde, joués par le robot de combat. */
   private playStick(v: StickView): void {
     if (v.ended) return this.stopStick();
-    if (this.stickTimer) return;
+    // Nouvelle manche : autre arène, nouveau client de match.
+    if (this.stickTimer && this.stick?.round === v.round) return;
+    this.stopStick();
     const slot = v.players.find((p) => p.id === this.id)?.slot ?? 0;
-    const net = (this.stick = new BrClient(slot, v.arena));
+    const net = (this.stick = new BrClient(slot, v.arena, v.round));
     const team = (k: number) => v.players.find((p) => p.slot === k)?.team;
     const mind = { random: Math.random, greed: Math.random(), caution: 0.7 };
     let keys = 0;
