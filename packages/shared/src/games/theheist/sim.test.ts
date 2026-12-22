@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Key, SHOTS, SHOT_TICKS, St, Team, aimedThing, newBody, stepBody, toTurn, type Env, type Input } from "./body.js";
-import { DECOR, MAP_IDS, dress, loadMap } from "./maps.js";
+import { DECOR, MAP_IDS, before, dress, loadMap } from "./maps.js";
 import { PROPS, propIndex } from "./props.js";
 import { Rng } from "./rng.js";
 import { Phase, SQUAD, Train, createWorld, guardsOf, playInput, startRound, stepWorld, titlesOf, type HeistSettings, type World } from "./sim.js";
@@ -94,7 +94,7 @@ describe("les maps", () => {
   it.each(MAP_IDS)("%s : tout ce qui compte s'atteint à pied, dans les deux sens", (id) => {
     const { def, nav } = loadMap(id);
     const from = nav.at(def.guards[0]!.x, def.guards[0]!.y, def.guards[0]!.z);
-    for (const s of [...def.thieves, ...def.guards, ...def.loots, ...def.exits]) {
+    for (const s of [...def.thieves, ...def.guards, ...def.loots.map(before), ...def.exits]) {
       const n = nav.at(s.x, s.y, s.z);
       expect(n, JSON.stringify(s)).toBeGreaterThanOrEqual(0);
       expect(nav.path(from, n), `aller ${JSON.stringify(s)}`).not.toBeNull();
@@ -170,6 +170,14 @@ describe("la Chasse", () => {
     expect(w.actors[1]!.bag).toBe(-1);
   });
 
+  it("ne se vide pas de dos, à travers le mur où elle s'adosse", () => {
+    const w = world();
+    const l = w.loots[0]!;
+    put(w, 1, l.x - Math.cos(l.dir) * 1.1, l.y - Math.sin(l.dir) * 1.1);
+    run(w, 60, { 1: { ...none, b: Key.Use } });
+    expect(l.work).toBe(0);
+  });
+
   it("le tir démasque un voleur, qui peut fuir ; la prise le renvoie jouer ailleurs et rend le butin", () => {
     const w = world();
     const [g, v] = [w.actors[0]!, w.actors[1]!];
@@ -204,13 +212,15 @@ describe("la Chasse", () => {
       put(w, 0, 20, 6.4);
       w.things[0] = { k: propIndex("poubelle"), x: 25, y: 6.4, z: 0, dir: 0, fake };
       w.phaseEnd = w.tick + 3000;
+      // Un point perdu, jamais sous zéro.
+      g.points = fake ? 0 : 2;
       const left = w.phaseEnd - w.tick;
       run(w, 1, { 0: { b: Key.Main, dir: 0, yaw: 0, pitch: toTurn(-0.2) } });
       expect(heard(w, "wrong")).toBe(true);
       expect(g.body.st).toBe(St.Stun);
       expect(g.body.charge).toBeLessThan((SHOTS - 1) * SHOT_TICKS + 5);
       expect(w.phaseEnd - w.tick).toBeGreaterThan(left + 250);
-      expect(g.points).toBe(-1);
+      expect(g.points).toBe(fake ? 0 : 1);
     }
   });
 

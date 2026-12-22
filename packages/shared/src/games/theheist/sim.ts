@@ -164,7 +164,7 @@ const WRONG_STUN = 84;
 const SAFE_TICKS = 150;
 export const SHOT_RANGE = 10;
 /** Sacs à sortir pendant une manche de Chasse : la rue et la station ont plus d'issues à couvert que le casino. */
-export const BAGS: Record<MapId, number> = { rue: 5, casino: 4, metro: 6 };
+export const BAGS: Record<MapId, number> = { rue: 6, casino: 5, metro: 6 };
 /** Valeur d'un sac au Casse. */
 export const BAG = 10;
 /** Effectif d'une Chasse, robots compris. */
