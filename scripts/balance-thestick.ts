@@ -100,7 +100,7 @@ function fight(arena: string, seats: number, seed: number, over: Partial<BrSetti
 }
 
 /** Part des victoires de chaque départ, parmi les combats où quelqu'un y commençait. */
-const places = (f: Fight[], seats: number): string => ARENAS[CHOSEN[0]!]!.spawns.map((_, p) => {
+const places = (f: Fight[]): string => ARENAS[CHOSEN[0]!]!.spawns.map((_, p) => {
   const here = f.filter((x) => x.starts.includes(p));
   return here.length ? pc(here.filter((x) => x.starts[x.winner] === p).length, here.length) : "";
 }).filter(Boolean).join(" ");
@@ -116,7 +116,7 @@ for (const seats of SEATS) {
   for (const id of CHOSEN) {
     const f = all.filter((x) => x.arena === id);
     const k = f.flatMap((x) => x.kos);
-    console.log(`  ${ARENAS[id]!.name.padEnd(18)} ${`${Math.round(med(f.map((x) => x.sec)))} s`.padStart(9)} ${pc(f.filter((x) => x.timeout).length, f.length).padStart(13)} ${(k.length / f.length).toFixed(1).padStart(10)} ${pc(k.filter((s) => s < 0).length, k.length).padStart(12)} ${pc(k.filter((s) => s >= HAZARD_SRC).length, k.length).padStart(14)}   ${places(f, seats).padStart(29)} ${`${Math.max(...f.map((x) => x.stuck)).toFixed(0)} s`.padStart(17)}`);
+    console.log(`  ${ARENAS[id]!.name.padEnd(18)} ${`${Math.round(med(f.map((x) => x.sec)))} s`.padStart(9)} ${pc(f.filter((x) => x.timeout).length, f.length).padStart(13)} ${(k.length / f.length).toFixed(1).padStart(10)} ${pc(k.filter((s) => s < 0).length, k.length).padStart(12)} ${pc(k.filter((s) => s >= HAZARD_SRC).length, k.length).padStart(14)}   ${places(f).padStart(29)} ${`${Math.max(...f.map((x) => x.stuck)).toFixed(0)} s`.padStart(17)}`);
   }
   console.log(`\n  origine des KO (${kos.length})`);
   const by = new Map<number, number>();

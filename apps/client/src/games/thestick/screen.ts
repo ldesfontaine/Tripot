@@ -32,6 +32,7 @@ const ONOMATO = ["PAF !", "BIM !", "VLAN !", "POUF !", "BONK !", "SBAM !", "TCHA
 /** Mots affichés sur les coups : dessinés une fois, teintés et réutilisés. */
 const WORDS = [...ONOMATO, "KO !", "BOUM !", "GLIIISSE", "DING !", "COUIC !", "À TA PLACE !", ...Object.values(ITEM_NAMES).map((n) => `+ ${n}`)];
 const WORD_POOL = 10;
+const DEBUG = location.search.includes("debug");
 
 /**
  * Crans de qualité. Le jeu est en deux dimensions : ce qui coûte à une petite puce graphique, c'est le
@@ -176,12 +177,17 @@ export class TheStickScreen implements GameScreen {
     const now = performance.now();
     const dt = Math.min(250, now - this.lastInput);
     this.lastInput = now;
-    const paused = this.deps.client.state.room?.paused;
+    // Banc d'essai : les paquets passent par un lien simulé, au rythme d'une horloge virtuelle.
+    const tap = DEBUG ? (window as unknown as { __stickTap?: (bytes: Uint8Array) => void }).__stickTap : undefined;
+    const paused = !tap && this.deps.client.state.room?.paused;
     if (!this.net || paused || this.view?.ended) return;
     this.acc += dt;
     while (this.acc >= TICK_MS) {
       this.acc -= TICK_MS;
-      if (this.meSlot >= 0) this.deps.client.sendBinary(this.net.tickInput(this.controls.read(), now));
+      if (this.meSlot < 0) continue;
+      const bytes = this.net.tickInput(this.controls.read(), now);
+      if (tap) tap(bytes);
+      else this.deps.client.sendBinary(bytes);
     }
   };
 
@@ -195,7 +201,7 @@ export class TheStickScreen implements GameScreen {
     if (!this.net) this.net = new BrClient(this.meSlot >= 0 ? this.meSlot : 99, v.arena);
     if (first && this.app) this.setArena(v.arena);
     this.renderEnd();
-    if (location.search.includes("debug")) {
+    if (DEBUG) {
       (window as unknown as { __thestick: unknown }).__thestick = {
         slot: () => this.meSlot,
         local: () => (this.net?.local ? { x: this.net.local.x, y: this.net.local.y, dmg: this.net.local.dmg } : null),
@@ -214,6 +220,8 @@ export class TheStickScreen implements GameScreen {
         },
         /** Film à horloge virtuelle : les snapshots arrivent par ici, au rythme de la caméra. */
         feed: (bytes: number[]) => this.net?.onSnapshot(new Uint8Array(bytes), performance.now()),
+        /** Où regarde la caméra : pour suivre l'action de près dans un film. */
+        camera: () => ({ ...this.cam, w: this.app?.screen.width ?? 0, h: this.app?.screen.height ?? 0 }),
         pending: () => this.net?.pendingCount ?? 0,
         corrections: () => this.net?.corrections.slice(-50) ?? [],
       };

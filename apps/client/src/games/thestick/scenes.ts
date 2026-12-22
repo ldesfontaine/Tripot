@@ -100,7 +100,7 @@ export function volcan(l: Look, sheet: NewSheet, out: Layer[]): void {
   const cone = (x: number) => 230 + Math.abs(x - 800) ** 1.13 * 0.32 - (Math.abs(x - 800) < 120 ? (120 - Math.abs(x - 800)) * -0.38 : 0) + Math.sin(x * 0.021) * 13;
   far.cut("rgba(232, 150, 96, 0.55)", (g) => {
     for (let q = 0; q < 5; q++) oval(g, 800 + Math.sin(q * 1.9) * 60, 150 - q * 78, 92 + q * 26, 54 + q * 8);
-  }, { shadow: 20, rim: "rgba(255,220,170,0.4)" });
+  }, { shadow: 20, rim: "" });
   far.cut(l.far, skyline(cone, 10));
   for (const [s, w] of [[-1, 34], [0.35, 24], [1, 28]] as const)
     far.cut("#e07a3c", (g) => {

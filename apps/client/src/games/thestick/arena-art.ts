@@ -12,9 +12,9 @@ import { BOTTOM, FRAME, Sheet, paperGrain, skyline, type Layer, type Look, type 
  */
 
 const LOOKS: Record<string, Look> = {
-  toits: { sky: ["#3b2a4d", "#a86a6b"], far: "#6d4a66", mid: "#553a5a", near: "#40294a", board: "#a87850", boardTop: "#d9824f", string: "#2b1a33" },
+  toits: { sky: ["#1e2f57", "#5f6b9c", "#e6a586"], far: "#4d5f8a", mid: "#38476f", near: "#28345a", board: "#a87850", boardTop: "#d9824f", string: "#2b1a33" },
   usine: { sky: ["#4a3140", "#b0824f"], far: "#7d5a4f", mid: "#614248", near: "#48303f", board: "#8f6b58", boardTop: "#e0a944", string: "#2b1a33" },
-  roue: { sky: ["#2f2247", "#b5705f"], far: "#5e4268", mid: "#4c3358", near: "#3a2549", board: "#a5735a", boardTop: "#e8b04a", string: "#2b1a33" },
+  roue: { sky: ["#e59a5c", "#f6cf8e", "#fbe9bf"], far: "#c9806a", mid: "#a3585a", near: "#7a3b4a", board: "#a5735a", boardTop: "#e8b04a", string: "#2b1a33" },
   cave: { sky: ["#241626", "#5a3a3c"], far: "#4d3237", mid: "#3f2730", near: "#2c1a26", board: "#7d5b50", boardTop: "#c98a5a", string: "#1d1019" },
   cirque: { sky: ["#4a2038", "#c07050"], far: "#7a3448", mid: "#612a42", near: "#45203a", board: "#b07a58", boardTop: "#e8b04a", string: "#2b1426" },
   volcan: { sky: ["#3a1f33", "#9c4a45"], far: "#74384a", mid: "#592a40", near: "#411d33", board: "#7a4f55", boardTop: "#c9503a", string: "#2b1426" },
@@ -273,7 +273,7 @@ export class ArenaArt {
 
   /** Passage au cran bas en pleine partie (ou retour) : les fonds déjà peints sont fondus par la carte graphique. */
   simplify(renderer: Renderer, on: boolean): void {
-    const plain = (l: Layer) => l.factor < 0.9 && !l.scroll;
+    const plain = (l: Layer) => l.factor < 0.9 && l.scroll < 1;
     if (on && !this.merged && this.placed.filter((p) => plain(p.layer)).length > 1) {
       const group = new Container();
       for (const { sprite, layer } of this.placed) {
@@ -289,7 +289,11 @@ export class ArenaArt {
       this.back.addChildAt(this.merged, 0);
     }
     if (this.merged) this.merged.visible = on;
-    for (const { sprite, layer } of this.placed) if (plain(layer) && this.merged) sprite.visible = !on;
+    for (const { sprite, twin, layer } of this.placed)
+      if (plain(layer) && this.merged) {
+        sprite.visible = !on;
+        if (twin) twin.visible = !on;
+      }
     this.front.visible = !on;
     this.move();
   }
@@ -311,7 +315,8 @@ function flatten(layers: Layer[]): Layer[] {
   const flat = new Sheet(0.4, document.createElement("canvas"));
   const kept: Layer[] = [];
   for (const l of layers) {
-    if (l.factor >= 0.9 || l.scroll) {
+    // Un lointain qui défile à peine peut s'arrêter ; seul le plan proche garde son mouvement.
+    if (l.factor >= 0.9 || l.scroll >= 1) {
       kept.push(l);
       continue;
     }
@@ -333,17 +338,22 @@ function plank(b: Brush, x: number, y: number, w: number, tilt: number, color: n
 
 function wheel(b: Brush, a: ArenaDef, solids: readonly Solid[], first: number): void {
   const w = a.wheel!;
-  b.ring(w.x, w.y + 4, w.r, 13, 0x3a2549).ring(w.x, w.y + 4, w.r, 5, 0x8a5a6a);
+  b.ring(w.x, w.y + 4, w.r, 14, INK).ring(w.x, w.y + 4, w.r, 6, 0xf3e2c0);
   for (let k = 0; k < w.count; k++) {
     const s = solids[first + k]!;
-    b.move(w.x, w.y + 4).line(s.x + s.w / 2, s.y + 4).stroke(5, 0x6b4a63).disc(s.x + s.w / 2, s.y + 4, 10, 0xe8b04a);
+    b.move(w.x, w.y + 4).line(s.x + s.w / 2, s.y + 4).stroke(8, INK).move(w.x, w.y + 4).line(s.x + s.w / 2, s.y + 4).stroke(3.5, 0xd9c09a).inked(s.x + s.w / 2, s.y + 4, 11, 0xd9573f, 4);
   }
-  b.disc(w.x, w.y + 4, 26, 0x5a3a5a).disc(w.x, w.y + 4, 11, 0xe8b04a);
+  b.inked(w.x, w.y + 4, 27, 0xd9573f, 5).disc(w.x, w.y + 4, 11, 0xf3e2c0);
   for (let k = 0; k < w.count; k++) {
     const s = solids[first + k]!;
     plank(b, s.x + s.w / 2, s.y, s.w, 0, 0xa5735a, 0xe8b04a);
   }
-  for (const r of a.solids) if (r.thin) for (let q = 0; q < 2; q++) b.move(q ? r.x + r.w - 22 : r.x + 22, FRAME.y).line(q ? r.x + r.w - 22 : r.x + 22, r.y + 2).stroke(2.5, 0x2b1a33);
+  for (const r of a.solids) {
+    if (!r.thin) continue;
+    for (let q = 0; q < 2; q++) b.move(q ? r.x + r.w - 22 : r.x + 22, FRAME.y).line(q ? r.x + r.w - 22 : r.x + 22, r.y + 2).stroke(2.5, 0x2b1a33);
+    // La plateforme du milieu passe devant le moyeu.
+    plank(b, r.x + r.w / 2, r.y, r.w, 0, 0xa5735a, 0xe8b04a);
+  }
 }
 
 /** Traverses et cailloux qui filent sous le train. */

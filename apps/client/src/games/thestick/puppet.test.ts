@@ -30,11 +30,13 @@ describe("squelette : continuité", () => {
     for (const item of [0, ...Object.keys(ITEMS).map(Number)]) {
       const { w, f, p, see } = setup({ item, uses: 200 });
       let keys = 0;
+      let worst = { over: 0, what: "" };
+      const before = new Float32Array(p.pts.length);
       for (let t = 0; t < 600; t++) {
         if (t % 9 === 0) keys = Math.floor(rnd() * 128);
         const { x, y } = f;
         const act = f.act;
-        const before = Float32Array.from(p.pts);
+        before.set(p.pts);
         stepWorld(w, [keys, 0]);
         if (item && !f.item) Object.assign(f, { item, uses: 200 });
         if (f.act === Act.Dead) Object.assign(f, { act: Act.Free, x: 700, y: 400, lives: 9 });
@@ -42,8 +44,10 @@ describe("squelette : continuité", () => {
         if (Math.abs(f.x - x) > 60 || Math.abs(f.y - y) > 60) continue;
         // Un poing qui part ou une culbute vont vite ; une pose qui saute irait bien plus vite encore.
         const limit = f.act === Act.Attack || act === Act.Attack || p.spin ? 44 : 36;
-        expect(leap(p, before, f.x - x, f.y - y), `objet ${item}, tick ${t}, touches ${keys}`).toBeLessThan(limit);
+        const over = leap(p, before, f.x - x, f.y - y) / limit;
+        if (over > worst.over) worst = { over, what: `objet ${item}, tick ${t}, touches ${keys}` };
       }
+      expect(worst.over, worst.what).toBeLessThan(1);
     }
   });
 
@@ -85,6 +89,17 @@ describe("squelette : justesse", () => {
       p.update(see(), 1000 / 60, FLOOR);
       expect(Math.max(p.y(Pt.FootA), p.y(Pt.FootB))).toBeLessThan(f.y + 1);
     }
+  });
+
+  it("un rebord rattrapé de justesse se monte en souplesse", () => {
+    const { f, p, see } = setup({ ground: false, y: 706, vy: 200, vx: 300 });
+    for (let k = 0; k < 5; k++) p.update(see(), 1000 / 60, FLOOR);
+    const head = p.y(Pt.Head);
+    Object.assign(f, { ground: true, y: 690, vy: 0, vx: 0 });
+    p.update(see(), 1000 / 60, FLOOR);
+    expect(Math.abs(p.y(Pt.Head) - head)).toBeLessThan(12);
+    for (let k = 0; k < 40; k++) p.update(see(), 1000 / 60, FLOOR);
+    expect(Math.abs(p.y(Pt.FootA) - f.y)).toBeLessThan(1.5);
   });
 
   it("se retourne en passant par la face, et se remet d'aplomb après une projection", () => {

@@ -199,8 +199,12 @@ l'arène = une vie ; éjection proportionnelle aux dégâts accumulés. Chacun p
 - **Coups** : préparation, impact, retour visibles ; tous ceux d'un même tick portent, sans avantage de
   place ; court arrêt à l'impact ; un coup sans effet se voit (« DING ! ») ; dès le troisième coup encaissé
   d'affilée, l'étourdissement raccourcit.
-- **Six arènes** dont la forme change le jeu : terrasses (Les Toits), bloc central (L'Usine), gouffre (Le
-  Volcan), nacelles qui tournent (La Grande Roue), murs à ricochets (La Cave), trampolines (Le Cirque).
+- **Onze arènes** dont la forme change le jeu : terrasses (Les Toits), bloc central (L'Usine), gouffre (Le
+  Volcan), nacelles qui tournent (La Grande Roue), murs à ricochets (La Cave), trampolines (Le Cirque),
+  sol qui file et renvoie en arrière (Le Train), glace et télésiège (Les Pistes), monte-charges et poutrelle
+  qui balance (Le Chantier), deux portes qui communiquent (L'Hôtel), nuages qui se dissipent (Les Nuages).
+  Plateformes mobiles, nuages et lustre sont des fonctions pures du tick ou du compteur de l'arène ;
+  `envAt` garde les derniers décors calculés, que la prédiction redemande à chaque paquet.
 - **Événements** (deux par arène, option) : le serveur tire lequel, quand, et un nombre ; tout le reste est
   une fonction pure du tick (`envAt`, `dangersAt`). Annoncés 1,5 s avant, 8 s au plus.
 - **Treize objets**, chacun avec un usage et un défaut (`ITEMS`). `robot.ts` est le robot de combat des
@@ -208,12 +212,23 @@ l'arène = une vie ; éjection proportionnelle aux dégâts accumulés. Chacun p
 
 Équilibre : `pnpm balance:stick`. Réseau : `pnpm netcode:stick`.
 
-**Écran** (`apps/client/src/games/thestick/`) : PixiJS. Le décor est un théâtre de papier
-(`arena-art.ts`) : quatre à cinq plans découpés, texturés et ombrés une seule fois dans des canvas,
-décalés selon la caméra. Bonshommes au trait d'encre (`figures.ts`). Étincelles et mots viennent
-d'un stock fixe ; les fiches de score ne touchent au DOM que si un chiffre change. `hazard-art.ts` dessine
-les événements avec les mêmes fonctions que la simulation. `controls.ts` : touches repérées par leur place
-(AZERTY et QWERTY), modifiables, et manette standard.
+**Écran** (`apps/client/src/games/thestick/`) : PixiJS pour les images et la caméra, le reste à la main.
+
+- **Décor** (`sheet.ts`, `scenes.ts`, `lieux.ts`) : des plans découpés, texturés et ombrés une fois dans des
+  canvas, limités à la zone qu'ils peignent, puis décalés selon la caméra.
+- **Tout ce qui bouge** (`brush.ts`) : bonshommes, objets, dangers, plateformes, météo, étincelles sont
+  écrits dans un seul tampon de sommets réutilisé, envoyé en un appel de dessin. Couleurs prémultipliées :
+  l'encre couvre, les lueurs s'ajoutent, dans le même maillage. Aucun objet créé par image.
+- **Squelettes** (`puppet.ts`) : l'état du combat donne une pose cible ; mains, pieds, bassin et buste la
+  rejoignent par des ressorts résolus sur le temps écoulé, coudes et genoux suivent. La pose ne retarde ni ne
+  modifie rien : elle lit la simulation. `pnpm tsx scripts/art/sheet.ts "scene=stick-planche&page=gestes"`
+  en photographie une planche.
+- **Impact** (`fx.ts`) : stock fixe de particules, secousse amortie et réglable (Affichage). Mon coup fait son
+  éclat dès qu'il touche ce que je vois ; le serveur décide du reste.
+- **Qualité** : haute, moyenne, basse ou automatique (`pace.ts`). Le cran bas plafonne les pixels, fond les
+  arrière-plans en une image et retire premier plan et lueurs. « Animations réduites » du système : ni
+  salto, ni culbute, ni secousse.
+- `controls.ts` : touches repérées par leur place (AZERTY et QWERTY), modifiables, et manette standard.
 
 **Plateforme** : interface `RealtimeEngine` (créer, input binaire, pas de simulation, snapshot
 par joueur, vue JSON, abandon). Le serveur fait tourner les matchs à pas fixe (boucle à
@@ -225,7 +240,7 @@ joueur et observateur son snapshot. Un match n'est pas persisté (redémarrage =
 - **Inputs** : 60 paquets/s d'environ 12 octets, échantillonnés sur une minuterie dédiée
   (indépendante de la fréquence d'affichage), chacun répétant les 4 derniers inputs.
   Le serveur consomme un input par tick et par joueur.
-- **Paquet perdu** : le serveur ne devine pas. Il attend jusqu'à 330 ms, puis rejoue tous les pas en retard,
+- **Paquet perdu** : le serveur ne devine pas. Il attend jusqu'à 430 ms, puis rejoue tous les pas en retard,
   chacun avec le décor et les coups de son propre tick : le joueur obtient ce que son écran lui a montré.
   Pendant ce temps, les autres voient la suite probable de son geste, et c'est là qu'on peut le toucher.
 - **Snapshots** : 30 Hz, binaires, en **delta par rapport au dernier snapshot acquitté par ce
@@ -236,7 +251,7 @@ joueur et observateur son snapshot. Un match n'est pas persisté (redémarrage =
   dernier input traité + rejeu des inputs en attente), petites corrections lissées.
 - **Interpolation** des autres dans le passé, tampon adaptatif à la gigue mesurée.
 - **Rewind des boîtes de coups** : le serveur teste la victime là où l'attaquant la voyait
-  (tick d'affichage envoyé avec les inputs), plafonné à 250 ms.
+  (tick d'affichage envoyé avec les inputs), plafonné à 400 ms : ce qu'il faut à 300 ms d'aller-retour.
 - Mesures (`pnpm netcode:stick`, combats de robots dans les six arènes, pertes comprises) :
 
   | Aller-retour, gigue, pertes | Correction médiane et 95e centile | Reculs chez soi | Sauts de l'autre |

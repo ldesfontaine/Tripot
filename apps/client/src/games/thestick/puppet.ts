@@ -124,6 +124,10 @@ export class Puppet {
   private runFor = 0;
   private landFor = 1;
   private throwFor = 1;
+  /** Rebord rattrapé de justesse : temps depuis, et hauteur qu'il reste à monter à l'image. */
+  private heaveFor = 1;
+  private rise = 0;
+  private wasY = 0;
   private hurtFor = 1;
   private kind = 0;
   private kindFor = 1;
@@ -152,6 +156,13 @@ export class Puppet {
     this.landFor += dt;
     this.throwFor += dt;
     this.hurtFor += dt;
+    this.heaveFor += dt;
+    this.rise *= Math.exp(-dt * 24);
+    if (f.ground && !this.wasGround && this.wasY - f.y > 4 && this.wasY - f.y < 24) {
+      // Les pieds ont accroché le rebord : il s'y hisse au lieu d'y apparaître.
+      this.heaveFor = 0;
+      this.rise = this.wasY - f.y;
+    }
     if (f.ground && !this.wasGround) {
       // Réception : le bassin encaisse, d'autant plus que la chute était rapide.
       this.landed = clamp(this.fall / 1300, 0.12, 1);
@@ -221,6 +232,16 @@ export class Puppet {
       legs = 30;
     }
     if (f.item && f.act !== Act.Stun) this.hold(f, t, kind === 2);
+    if (this.heaveFor < 0.16 && f.ground && free) {
+      const k = 1 - this.heaveFor / 0.16;
+      g[HY] = g[HY]! + 11 * k;
+      g[LEAN] = g[LEAN]! + 0.5 * k;
+      g[MAX] = lerp(g[MAX]!, 14, k);
+      g[MAY] = lerp(g[MAY]!, 25, k);
+      g[MBX] = lerp(g[MBX]!, 7, k);
+      g[MBY] = lerp(g[MBY]!, 26, k);
+      g[FAY] = g[FAY]! - 12 * k;
+    }
     if (this.throwFor < 0.2 && free) {
       const k = 1 - this.throwFor / 0.2;
       g[MAX] = lerp(g[MAX]!, 31, k);
@@ -300,6 +321,7 @@ export class Puppet {
     this.wasJumps = f.jumps;
     this.wasItem = f.item;
     this.wasX = f.x;
+    this.wasY = f.y;
     this.fall = Math.max(0, f.vy);
   }
 
@@ -319,7 +341,9 @@ export class Puppet {
     this.wasJumps = f.jumps;
     this.wasItem = f.item;
     this.wasX = f.x;
-    this.landFor = this.throwFor = this.hurtFor = 1;
+    this.wasY = f.y;
+    this.rise = 0;
+    this.landFor = this.throwFor = this.hurtFor = this.heaveFor = 1;
   }
 
   private set(hx: number, hy: number, lean: number, ax: number, ay: number, bx: number, by: number): void {
@@ -719,7 +743,7 @@ export class Puppet {
     const c = Math.cos(this.spin);
     const s = Math.sin(this.spin);
     this.pts[i * 2] = f.x + px * c - py * s;
-    this.pts[i * 2 + 1] = f.y + CORE + px * s + py * c;
+    this.pts[i * 2 + 1] = f.y + this.rise + CORE + px * s + py * c;
   }
 
   /** Membre à deux os : pose l'articulation du milieu et l'extrémité (ramenée à portée). */

@@ -9,7 +9,7 @@ libre de droits.
 | Tracé des côtes de Nouvelle-Calédonie et de la barrière de corail | [Natural Earth](https://www.naturalearthdata.com/) 1:10m, domaine public. Simplifié et mis en place par `scripts/art/geography.ts` ; relief et couleurs inventés pour le jeu. |
 | Textures (bois, natte, eau, toile cirée, papier, enduit) | Calculées en code (`common/three/textures.ts` et scènes). |
 | Pictogrammes, logo, icône | Dessinés à la main en tracés vectoriels. |
-| Décors, événements et objets de TheStick | Inventés pour Tripot, dessinés en code (`arena-art.ts`, `hazard-art.ts`, `figures.ts`). |
+| Décors, événements et objets de TheStick | Inventés pour Tripot, dessinés en code (`lieux.ts`, `scenes.ts`, `arena-art.ts`, `hazard-art.ts`, `figures.ts`). |
 | Ville, foule, crabes et objets de Shell Heist | Modelés et peints en code (`apps/client/src/games/bernards/`). L'univers (la Basse-Ville, ses métiers, ses enseignes) est inventé pour Tripot. |
 | Porte, affiches et mur du lobby (`apps/client/public/art/*.webp`) | Rendus de nos propres scènes, par `pnpm art`. |
 | Sons et musique | Synthétisés à la volée (`sound.ts`, `bernards/sounds.ts`), aucun fichier. |

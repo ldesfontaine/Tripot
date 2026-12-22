@@ -14,9 +14,9 @@ import { blind, installBlinds } from "./lib/tape.mjs";
 
 const wanted = process.argv[2] && process.argv[2] !== "toutes" ? process.argv[2].split(",") : ARENA_IDS;
 const quality = process.argv[3] ?? "haute";
-const SECONDS = 7;
+const SECONDS = 4;
 
-interface Row { arena: string; cpu: number; fps: number; alloc: number; calls: number; triangles: number; textures: number; build: number }
+interface Row { arena: string; cpu: number; fps: number; alloc: number; calls: number; triangles: number; textures: number; build: number; paint: number }
 const rows: Row[] = [];
 
 async function one(arena: string): Promise<void> {
@@ -41,7 +41,15 @@ async function one(arena: string): Promise<void> {
             due = Math.max(due + 1000 / 60, t);
             const run = queue;
             queue = [];
+            const at = performance.now();
             for (const f of run) f(t);
+            // Peinture : on force la fin du dessin en relisant un pixel. Sans carte graphique, c'est le processeur qui peint.
+            const s = window as unknown as { __paint?: { ms: number; n: number }; __gl?: WebGL2RenderingContext };
+            if (!s.__paint || !run.length) return;
+            s.__gl ??= document.querySelector<HTMLCanvasElement>(".stick-stage canvas")!.getContext("webgl2")!;
+            s.__gl.readPixels(0, 0, 1, 1, s.__gl.RGBA, s.__gl.UNSIGNED_BYTE, new Uint8Array(4));
+            s.__paint.ms += performance.now() - at;
+            s.__paint.n++;
           };
           window.requestAnimationFrame = (f) => (queue.push(f) === 1 && raf(turn), 1);
           // Octets envoyés à la carte graphique en textures.
@@ -112,7 +120,13 @@ async function one(arena: string): Promise<void> {
     const f3 = await page.evaluate(() => (window as any).__frames);
     const { profile } = await cdp.send("HeapProfiler.stopSampling");
     const size = (n: any): number => n.selfSize + n.children.reduce((a: number, c: any) => a + size(c), 0);
-    rows.push({ arena, cpu: (t1 - t0) / (f1 - f0), fps: (f1 - f0) / SECONDS, alloc: size(profile.head) / (f3 - f2) / 1024, calls, triangles, textures: (await page.evaluate(() => (window as any).__tex)) / 1e6, build: await page.evaluate(() => (performance.getEntriesByName("décor").at(-1)?.duration ?? 0)) });
+    await blind(page, false);
+    await page.waitForTimeout(500);
+    await page.evaluate(() => ((window as any).__paint = { ms: 0, n: 0 }));
+    await page.waitForTimeout(4000);
+    const paint = await page.evaluate(() => { const p = (window as any).__paint; (window as any).__paint = undefined; return p.ms / Math.max(1, p.n); });
+    await blind(page, true);
+    rows.push({ paint, arena, cpu: (t1 - t0) / (f1 - f0), fps: (f1 - f0) / SECONDS, alloc: size(profile.head) / (f3 - f2) / 1024, calls, triangles, textures: (await page.evaluate(() => (window as any).__tex)) / 1e6, build: await page.evaluate(() => (performance.getEntriesByName("décor").at(-1)?.duration ?? 0)) });
     if (process.env.PROFIL) {
       const mem = new Map<string, number>();
       const walk = (n: any) => { const c = n.callFrame; const key = `${c.functionName || "(anonyme)"} ${c.url.split("/").pop()}:${c.columnNumber}`; mem.set(key, (mem.get(key) ?? 0) + n.selfSize); n.children.forEach(walk); };
@@ -134,9 +148,10 @@ async function one(arena: string): Promise<void> {
   if (code) throw new Error(`échec : ${arena}`);
 }
 
-for (let k = 0; k < wanted.length; k += 3) await Promise.all(wanted.slice(k, k + 3).map(one));
+// Une page à la fois : la peinture occupe tous les cœurs qu'on lui laisse.
+for (const a of wanted) await one(a);
 const n = (v: number, d = 0) => v.toLocaleString("fr-FR", { minimumFractionDigits: d, maximumFractionDigits: d });
-console.log(`qualité ${quality}, 1920 × 1080, quatre combattants\n| Arène | Calcul par image | Mémoire allouée par image | Appels de dessin | Triangles | Textures envoyées |\n|---|---:|---:|---:|---:|---:|`);
-for (const r of rows.sort((a, b) => wanted.indexOf(a.arena) - wanted.indexOf(b.arena))) console.log(`| ${r.arena} | ${n(r.cpu, 2)} ms | ${n(r.alloc, 1)} Ko | ${n(r.calls)} | ${n(r.triangles)} | ${n(r.textures, 1)} Mo |`);
+console.log(`qualité ${quality}, 1920 × 1080, quatre combattants\n| Arène | Calcul par image | Mémoire allouée par image | Appels de dessin | Triangles | Textures envoyées | Peinture sans carte graphique |\n|---|---:|---:|---:|---:|---:|---:|`);
+for (const r of rows.sort((a, b) => wanted.indexOf(a.arena) - wanted.indexOf(b.arena))) console.log(`| ${r.arena} | ${n(r.cpu, 2)} ms | ${n(r.alloc, 1)} Ko | ${n(r.calls)} | ${n(r.triangles)} | ${n(r.textures, 1)} Mo | ${n(r.paint, 0)} ms |`);
 console.error(rows.map((r) => `${r.arena} ${r.fps.toFixed(0)} images/s mesurées`).join(", "));
 process.exit(0);
