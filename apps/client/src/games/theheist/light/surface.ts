@@ -7,7 +7,7 @@ import { TORCHES } from "./shader.js";
  * Une matière sous la lumière du jeu. La part diffuse suit `shadeHere` (shader.ts) : mêmes grilles, même cône, mêmes seuils.
  * S'y ajoutent le relief, l'éclat des lampes et des torches, et le reflet du lieu. Rien ne brille là où la lumière ne va pas.
  */
-export const surfaceOf = (reach: string): string => /* glsl */ `
+export const surfaceOf = (reach: string, still: boolean): string => /* glsl */ `
 ${MATTER_PARS}
 ${NIGHT_PARS}
 varying vec3 vLocal; varying vec3 vBare; flat varying float vKind;
@@ -84,7 +84,8 @@ vec3 surfaceHere(vec3 base) {
   float open = mix(0.34, 1.0, e.a) * mix(0.62, 1.10, q.b) * mix(1.0, mix(0.66, 1.0, smoothstep(0.0, 1.1, foot)), 1.0 - abs(n.z));
   vec3 dusk = (mix(uGround, uSky, up) + uFill * max(0.0, dot(n, uFillFrom))) * open;
   float dim = uGains.y * (1.0 + uGains.z * (1.0 - smoothstep(uNight.w * 0.35, uNight.w, distance(p, uNight.xyz))));
-  vec3 silver = uSilver * silverAt(p, q.a);
+  // Un corps en prend moins que la pièce : au clair de lune, on est caché, et cela doit se lire.
+  vec3 silver = uSilver * silverAt(p, q.a) * ${still ? "1.0" : "0.45"};
   dusk += silver * max(0.0, dot(n, uSilverFrom));
   vec2 way = (q.rg * 255.0 - 127.0) / 127.0;
   float near = length(way);

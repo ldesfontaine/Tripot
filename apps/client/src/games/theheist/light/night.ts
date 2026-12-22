@@ -27,7 +27,7 @@ export const HUSH: Partial<Record<MapId, Hush>> = {
   casino: {
     sky: [0x9297a8, 0.31], ground: [0x8a6a62, 0.27],
     fill: { color: 0xa2a9c2, power: 0.4, from: [0.75, -0.5, 0.35] },
-    moon: { color: 0xb6c4e2, power: 0.85, from: [0.44, -0.4, 0.8] },
+    moon: { color: 0xb6c4e2, power: 0.6, from: [0.44, -0.4, 0.8] },
     pane: { at: [23, 18.31, 6.75], hw: 10.3, hd: 6.7, cols: 6, rows: 4 },
     lamp: { color: 0xff9c4a, power: 0.95, reach: 3.4, cut: 0.75 },
     spots: [
@@ -144,12 +144,12 @@ function shadowOfPane(cols: number, rows: number): THREE.DataTexture {
     // En mètres dans la travée, large de 3,4 environ.
     const [fx, fy] = [(u % 1) * 3.4, ((v % 1) - 0.5) * 3.4];
     const edge = Math.min(fx, 3.4 - fx, 1.7 - Math.abs(fy));
-    let k = smooth(0.05, 0.17, edge);
+    let k = 0.25 + 0.75 * smooth(0.03, 0.26, edge);
     const r = Math.hypot(fx, fy);
     const turn = Math.atan2(fy, fx) / (Math.PI / 6);
     const spoke = Math.abs(turn - Math.round(turn)) * (Math.PI / 6) * r;
     const long = [2.5, 2, 1.5][Math.min(2, Math.abs(Math.round(turn)))]!;
-    k *= 1 - 0.55 * (1 - smooth(0.02, 0.09, spoke)) * (1 - smooth(long - 0.1, long + 0.05, r));
+    k *= 1 - 0.3 * (1 - smooth(0.02, 0.14, spoke)) * (1 - smooth(long - 0.1, long + 0.05, r));
     const out = Math.min(i, j, W - 1 - i, H - 1 - j);
     px[j * W + i] = out < 2 ? 0 : Math.round(255 * k);
   }
@@ -209,6 +209,12 @@ export class Nightfall {
 }
 
 export const NIGHT_PARS = /* glsl */ `
+#ifdef SANS_NUIT
+// Le coin d'étude n'a ni verrière ni veilleuses.
+const vec3 uSilver = vec3(0.0); const vec3 uSilverFrom = vec3(0.0, 0.0, 1.0); const vec4 uEmber = vec4(0.0);
+vec4 hushAt(vec3 p) { return vec4(0.498, 0.498, 0.79, 0.0); }
+float silverAt(vec3 p, float seen) { return 0.0; }
+#else
 uniform sampler2D uHush; uniform sampler2D uPaneMap; uniform vec4 uPane; uniform float uPaneZ; uniform vec3 uSilver; uniform vec3 uSilverFrom; uniform vec4 uEmber;
 /** Veilleuses (x, y), vide alentour, lune : la même grille que les lampes. */
 vec4 hushAt(vec3 p) {
@@ -221,4 +227,5 @@ vec4 hushAt(vec3 p) {
 float silverAt(vec3 p, float seen) {
   vec2 q = (p.xy + uSilverFrom.xy * ((uPaneZ - p.z) / uSilverFrom.z) - uPane.xy) * uPane.zw + 0.5;
   return smoothstep(0.15, 0.85, seen) * texture2D(uPaneMap, q).r;
-}`;
+}
+#endif`;

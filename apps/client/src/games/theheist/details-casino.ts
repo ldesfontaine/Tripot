@@ -149,7 +149,7 @@ class MeshBag {
       const w_ = pt(clampU(uc - du * 0.5), zc, outRec);
       // Normales bombées : un coussin, pas une pyramide.
       const swell = (u: number, z: number): [number, number, number] => {
-        const v = tx(nx + rx * u * 0.75, ny + ry * u * 0.75, z * 0.75);
+        const v = tx(nx + rx * u * 0.42, ny + ry * u * 0.42, z * 0.42);
         const l = Math.hypot(...v);
         return [v[0] / l, v[1] / l, v[2] / l];
       };
@@ -1248,7 +1248,7 @@ export function buildCasinoDetails(material: THREE.Material): MapDetails {
       const fx = alongX ? cx + u : cx + off;
       const fy = alongX ? cy + off : cy + u;
       const r = 0.14 + (k % 3) * 0.025;
-      core.ball(fx, fy, 1.07 + (k % 2) * 0.04, r, 6, leafPal[k % 3]!);
+      core.ball(fx, fy, 1.07 + (k % 2) * 0.04, r, 8, leafPal[k % 3]!);
     }
   }
 

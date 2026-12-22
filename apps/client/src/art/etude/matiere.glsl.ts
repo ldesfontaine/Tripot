@@ -52,7 +52,8 @@ void main() {
 export const FRAG = /* glsl */ `
 precision highp sampler2DShadow;
 ${LIGHT_PARS}
-${surfaceOf("ECART")}
+#define SANS_NUIT
+${surfaceOf("ECART", true)}
 varying vec4 vTeinte; varying float vLueur; varying float vFade;
 uniform vec3 uBrume; uniform vec2 uLoin; uniform vec3 uLisere; uniform float uExpo;
 vec3 neutre(vec3 c) {
