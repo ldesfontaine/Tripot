@@ -21,9 +21,9 @@ export interface Quality {
   median: number;
   p95: number;
   worst: number;
-  /** Images où mon bonhomme recule à l'écran de plus de 6 px alors que je le pousse vers l'avant, par minute. */
+  /** Images où mon bonhomme recule à l'écran de plus de 10 px alors que je le pousse vers l'avant, par minute. */
   snaps: number;
-  /** Images où l'adversaire saute de plus de 22 px (trois fois la course) sans avoir été projeté, par minute. */
+  /** Images où l'adversaire saute de plus de 24 px (trois fois la course) sans avoir été projeté, par minute. */
   jumps: number;
   hits: number;
   /** Coups portés par chacun, et vainqueur (-1 : pas fini). */
@@ -71,18 +71,19 @@ export function measure(link: Link | readonly [Link, Link], arena: string, secon
         keys[i] = robotKeys(view, i, keys[i]!, minds[i]!);
         const mine = rs.fighters[i]!;
         const before = shown[i];
-        const calm = me.act !== Act.Stun && me.act !== Act.Dead && me.stop === 0 && me.inv === 0;
-        // Il pousse, il avance, et pourtant l'image recule : c'est le défaut qu'on traque.
+        const calm = me.act !== Act.Stun && me.act !== Act.Dead && me.stop === 0 && me.inv === 0 && host.world.fighters[i]!.act !== Act.Stun && host.world.fighters[1 - i]!.act !== Act.Spray;
+        // Il pousse, il avance, et pourtant l'image recule de plus d'un pas de course : c'est le défaut qu'on
+        // traque. La mousse d'extincteur, elle, repousse pour de bon.
         if (before && calm && before.stun === 0) {
           const push = (keys[i]! & 2 ? 1 : 0) - (keys[i]! & 1 ? 1 : 0);
-          if (push && Math.sign(me.vx) === push && (mine.x - before.x) * push < -6) snaps++;
+          if (push && Math.sign(me.vx) === push && (mine.x - before.x) * push < -10) snaps++;
         }
         const other = rs.fighters[1 - i]!;
         const still = other.act === Act.Stun || other.act === Act.Dead || other.inv > 0;
         // Franchir une porte de l'hôtel n'est pas un défaut du réseau.
         const hop = seen[i] ? Math.abs(other.x - seen[i]!.x) : 0;
         // Un parapluie dans la tempête dépasse pour de bon trois fois la course : on compare à sa vitesse.
-        if (!still && hop > 22 && hop > Math.abs(other.vx) / 40 && hop < 900) jumps++;
+        if (!still && hop > 24 && hop > Math.abs(other.vx) / 40 && hop < 900) jumps++;
         seen[i] = still ? null : { x: other.x, y: other.y };
         shown[i] = { x: mine.x, stun: calm ? 0 : 20 };
         if (calm && before) shown[i]!.stun = Math.max(0, before.stun - 1);

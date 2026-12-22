@@ -779,11 +779,13 @@ export class BrClient {
       if (this.corrections.length > 200) this.corrections.shift();
       // Gros écart (coup reçu, réapparition) : on accepte tout de suite ; petit : on lisse.
       // Projeté : à l'image, je pars de là où j'étais, et je rattrape en quelques images ce que le réseau m'a caché.
-      if (err < 80 || (f.act === Act.Stun && err < 460)) {
+      if (err < 80 || ((f.act === Act.Stun || q[5] === Act.Stun) && err < 460)) {
         this.smooth.x += dx;
         this.smooth.y += dy;
       } else this.smooth = { x: 0, y: 0 };
     }
+    // On m'a touché avant : mon coup n'a sans doute jamais eu lieu, l'autre reprend sa route.
+    if (q[5] === Act.Stun && this.local?.act !== Act.Stun) for (const h of this.struck.values()) h.until = Math.min(h.until, this.nextTick);
     this.local = f;
     return true;
   }
@@ -813,9 +815,10 @@ export class BrClient {
     this.smooth.x *= k;
     this.smooth.y *= k;
     const g = Math.pow(0.86, dtMs / TICK_MS);
+    const h = Math.pow(0.905, dtMs / TICK_MS);
     for (const [slot, c] of this.catchUp) {
-      c.x *= g;
-      c.y *= g;
+      c.x *= h;
+      c.y *= h;
       if (Math.abs(c.x) + Math.abs(c.y) < 0.2) this.catchUp.delete(slot);
     }
     for (const o of this.glide.values()) {
