@@ -3,6 +3,7 @@ import { Rng, dress, loadMap, type Flash, type LightState, type MapDef, type Map
 import { Animator, Figures } from "../games/common/models/figures.js";
 import { loadModel, loadRig } from "../games/common/models/glb.js";
 import { dressMaterial } from "../games/common/models/material.js";
+import { persoImages, persoNode, type PersoQuality } from "../games/common/models/perso.js";
 import { PostFx } from "../games/common/three/postfx.js";
 import { AMBIANCES, type Night } from "../games/theheist/ambiance.js";
 import { loadBackdrop } from "../games/theheist/fonds.js";
@@ -25,6 +26,11 @@ export interface Body {
   vis?: number;
   pose?: string;
   color?: number;
+  /** Le personnage réaliste, à cette finesse. `hold` : ce que font ses bras. */
+  real?: PersoQuality;
+  hold?: string;
+  /** Le Tireur actuel, pour comparer. */
+  toy?: boolean;
 }
 export interface Shot {
   from: [number, number, number];
@@ -58,6 +64,8 @@ export async function lightStudio(el: HTMLElement): Promise<void> {
   let figs!: Figures;
   let low = false;
   const rig = await loadRig("theheist/animations");
+  const trueRig = await loadRig("theheist/animations_vrai").catch(() => null);
+  let people: Figures | null = null;
   const color = new THREE.Color();
   const m = new THREE.Matrix4();
 
@@ -86,8 +94,15 @@ export async function lightStudio(el: HTMLElement): Promise<void> {
       scene.add(back.group, back.roofs);
       figs = new Figures(rig, 8);
       const mat = dressMaterial(placeMaterial(light, { body: true }), { skin: figs });
-      for (const n of ["voleur", "vigile"]) for (const [name, geo] of (await loadModel(`theheist/${n}`)).parts) figs.add(name, geo, mat);
+      for (const n of ["voleur", "vigile", "tireur"]) for (const [name, geo] of (await loadModel(`theheist/${n}`)).parts) figs.add(name, geo, mat);
       scene.add(figs.group);
+      people = null;
+      if (trueRig) {
+        people = new Figures(trueRig, 8);
+        const { parts } = await loadModel("theheist/tireur_vrai");
+        for (const who of ["tireur", "fusil"]) for (const q of ["haut", "moyen", "bas"] as const) people.add(persoNode(who, q), parts.get(persoNode(who, q))!, dressMaterial(placeMaterial(light, { body: true, images: await persoImages(`theheist/${who}`, q) }), { skin: people }));
+        scene.add(people.group);
+      }
       low = quality === "basse";
       post?.dispose();
       post = low ? null : new PostFx(renderer);
@@ -118,8 +133,24 @@ export async function lightStudio(el: HTMLElement): Promise<void> {
       camera.updateProjectionMatrix();
       camera.lookAt(s.to[0], s.to[2], -s.to[1]);
       figs.begin();
+      people?.begin();
       s.bodies?.forEach((b, i) => {
-        const a = new Animator(rig);
+        const a = new Animator(b.real && trueRig ? trueRig : rig);
+        if (b.toy) {
+          a.upper(b.hold ?? "long_tenu", { fade: 0.01 });
+          for (let k = 0; k < 3; k++) a.update(0.05);
+          figs.put(i, a);
+          for (const who of [low ? "tireur_bas" : "tireur", "fusil"]) figs.show(who, i, pose(m, b.x, b.y, b.z, b.dir), color.setHex(b.color ?? 0xb8442e), 1, b.vis ?? 1);
+          return;
+        }
+        if (b.real && people) {
+          if (b.pose) a.play(b.pose, { fade: 0, at: 0.2 });
+          a.upper(b.hold ?? "long_tenu", { fade: 0.01 });
+          for (let k = 0; k < 3; k++) a.update(0.05);
+          people.put(i, a);
+          for (const who of ["tireur", "fusil"]) people.show(persoNode(who, b.real), i, pose(m, b.x, b.y, b.z, b.dir), color.setHex(b.color ?? 0xb8442e), 1, b.vis ?? 1);
+          return;
+        }
         if (b.pose) a.play(b.pose, { fade: 0, at: 0.2 });
         a.upper(b.guard ? "torch" : null, { fade: 0.01 });
         a.update(0.05);
@@ -129,6 +160,7 @@ export async function lightStudio(el: HTMLElement): Promise<void> {
         figs.show(low ? `${kind}_bas` : kind, i, pose(m, b.x, b.y, b.z, b.dir), color.setHex(b.color ?? 0xd96542), 1, b.vis ?? 1);
       });
       figs.end();
+      people?.end();
       const t = performance.now();
       renderer.info.reset();
       light.frame(renderer, state, { x: s.from[0], y: s.from[1], z: s.from[2] - 1, night: s.night ?? 0 }, sec);

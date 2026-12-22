@@ -30,4 +30,4 @@ def dit(*a):
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 qui = importlib.import_module(ordre[0])
-getattr(qui, ordre[1])(ordre[2:], opt, SORTIE, dit)
+getattr(qui.CLASSE, ordre[1])(ordre[2:], opt, SORTIE, dit)

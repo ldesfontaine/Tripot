@@ -25,12 +25,16 @@ function image(path: string, color: boolean): Promise<THREE.Texture> {
 /** Le nœud du modèle à dessiner pour cette qualité. */
 export const persoNode = (id: string, q: PersoQuality): string => (q === "haut" ? `${id}_haut` : q === "moyen" ? id : `${id}_bas`);
 
-/** Matière d'un personnage. En `bas`, une matière mate sans reflet : la moins chère. */
+/** Les images d'un personnage ou de son arme, partagées par toute la page. */
+export async function persoImages(path: string, q: PersoQuality): Promise<{ map: THREE.Texture; normalMap: THREE.Texture; orm?: THREE.Texture }> {
+  const size = q === "bas" ? "bas" : "haut";
+  const [map, normalMap, orm] = await Promise.all([image(`${path}-${size}-couleur`, true), image(`${path}-${size}-relief`, false), q === "bas" ? undefined : image(`${path}-haut-orm`, false)]);
+  return orm ? { map, normalMap, orm } : { map, normalMap };
+}
+
+/** Matière d'un personnage sous des lampes ordinaires. En `bas`, une matière mate sans reflet : la moins chère. */
 export async function persoMaterial(path: string, q: PersoQuality, skin: SkinSource): Promise<THREE.Material> {
-  if (q === "bas") {
-    const [map, normalMap] = await Promise.all([image(`${path}-bas-couleur`, true), image(`${path}-bas-relief`, false)]);
-    return dressMaterial(new THREE.MeshLambertMaterial({ map, normalMap, vertexColors: true }), { skin });
-  }
-  const [map, normalMap, orm] = await Promise.all([image(`${path}-haut-couleur`, true), image(`${path}-haut-relief`, false), image(`${path}-haut-orm`, false)]);
-  return dressMaterial(new THREE.MeshStandardMaterial({ map, normalMap, aoMap: orm, roughnessMap: orm, metalnessMap: orm, roughness: 1, metalness: 1, vertexColors: true }), { skin });
+  const { orm, ...x } = await persoImages(path, q);
+  if (!orm) return dressMaterial(new THREE.MeshLambertMaterial({ ...x, vertexColors: true }), { skin });
+  return dressMaterial(new THREE.MeshStandardMaterial({ ...x, aoMap: orm, roughnessMap: orm, metalnessMap: orm, roughness: 1, metalness: 1, vertexColors: true }), { skin });
 }

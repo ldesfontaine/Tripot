@@ -14,6 +14,14 @@ import { model } from "./objects.js";
 export { Light, bakeSome } from "./light/lighting.js";
 
 
+/** Les images d'un personnage réaliste (common/models/perso.ts). */
+export interface BodyImages {
+  map: THREE.Texture;
+  normalMap: THREE.Texture;
+  /** Occlusion, rugosité, métal. */
+  orm?: THREE.Texture;
+}
+
 const col = new THREE.Color();
 const three = (x: number, y: number, z: number): THREE.Vector3 => new THREE.Vector3(x, z, -y);
 
@@ -42,13 +50,16 @@ vec2 pattern(float id, vec3 p, vec3 n) {
 
 /**
  * Matériau du lieu. `still` : géométrie du décor, avec motif ; sinon personnages et objets. `bulbs` : les lueurs d'un modèle
- * (un lustre) suivent la lampe qui l'entoure. `body` : apparaît en fondu, par la partie décimale de `row`.
+ * (un lustre) suivent la lampe qui l'entoure. `body` : apparaît en fondu, par la partie décimale de `row`. `images` : un
+ * personnage réaliste, avec son relief et, sauf au cran bas, son occlusion et ses reflets.
  */
-export function placeMaterial(light: Light, o: { still?: boolean; bulbs?: boolean; body?: boolean } = {}): THREE.MeshLambertMaterial {
-  const m = new THREE.MeshLambertMaterial({ vertexColors: true });
+export function placeMaterial(light: Light, o: { still?: boolean; bulbs?: boolean; body?: boolean; images?: BodyImages } = {}): THREE.MeshLambertMaterial {
+  const img = o.images;
+  const m = new THREE.MeshLambertMaterial({ vertexColors: true, ...(img && { map: img.map, normalMap: img.normalMap }) });
   const still = !!o.still;
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, light.uniforms);
+    if (img?.orm) s.uniforms.uOrm = { value: img.orm };
     s.vertexShader = s.vertexShader
       .replace("#include <common>", `#include <common>\nvarying vec3 vPlace; varying vec3 vFacing;${still ? "\nuniform float uLevel[48]; attribute vec4 alt; attribute float pat; varying vec3 vAlt; varying float vPat; varying float vLit;" : ""}${o.body ? "\nvarying float vFade;" : ""}`)
       .replace(
@@ -67,7 +78,7 @@ export function placeMaterial(light: Light, o: { still?: boolean; bulbs?: boolea
     s.fragmentShader = s.fragmentShader
       .replace(
         "#include <common>",
-        `${o.bulbs ? "#define LUEUR lampNear\n" : ""}#include <common>
+        `${o.bulbs ? "#define LUEUR lampNear\n" : ""}${img ? `#define FACING facingHere\nvec3 facingHere;\n${img.orm ? "#define SHINE\nuniform sampler2D uOrm;\n" : ""}` : ""}#include <common>
         uniform vec3 uRim;
         ${LIGHT_PARS}
         ${still ? `varying vec3 vAlt; varying float vPat; varying float vLit;\n${PATTERN}` : ""}${o.body ? "varying float vFade;" : ""}
@@ -77,13 +88,14 @@ export function placeMaterial(light: Light, o: { still?: boolean; bulbs?: boolea
 #include <color_fragment>\n${still ? "vec2 pt = pattern(floor(vPat + 0.5), vPlace, normalize(vFacing)); diffuseColor.rgb = mix(diffuseColor.rgb, vAlt, pt.x) * (1.0 - pt.y);" : ""}`)
       .replace(
         "#include <opaque_fragment>",
-        `outgoingLight = shadeHere(diffuseColor.rgb);
+        `${img ? "facingHere = inverseTransformDirection(normal, viewMatrix);\n" : ""}${img?.orm ? "vec3 orm = texture2D(uOrm, vMapUv).rgb; roughHere = orm.g;\n" : ""}outgoingLight = shadeHere(diffuseColor.rgb${img?.orm ? " * (1.0 - 0.75 * orm.b)" : ""});
+        ${img?.orm ? "outgoingLight = outgoingLight * mix(1.0, orm.r, 0.85) + shine * mix(vec3(0.05), diffuseColor.rgb, orm.b) * orm.r;" : ""}
         ${still ? "if (abs(vPat - 12.0) < 0.5) outgoingLight = diffuseColor.rgb * mix(0.05, 1.5, vLit);" : `float edge = pow(1.0 - saturate(dot(normalize(vNormal), normalize(vViewPosition))), 3.0);
         outgoingLight += uRim * edge * 0.35;`}
         #include <opaque_fragment>`,
       );
   };
-  m.customProgramCacheKey = () => `heist:${still}:${!!o.bulbs}:${!!o.body}`;
+  m.customProgramCacheKey = () => `heist:${still}:${!!o.bulbs}:${!!o.body}:${img ? (img.orm ? 2 : 1) : 0}`;
   return m;
 }
 

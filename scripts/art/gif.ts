@@ -55,7 +55,7 @@ try {
         const index = applyPalette(p, palette, "rgb565") as Uint8Array;
         const none = palette.length;
         palette.push([0, 0, 0]);
-        const next = shown ? shown.slice() : new Uint8Array(index.length * 3);
+        const next: Uint8Array = shown ? shown.slice() : new Uint8Array(index.length * 3);
         for (let i = 0; i < index.length; i++) {
           const c = palette[index[i]!]!;
           // Un point presque inchangé reste celui d'avant : le fichier fond.

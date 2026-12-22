@@ -104,9 +104,9 @@ def construire(m):
 | Clip | Durée | Boucle | Repère utile |
 |---|---:|:---:|---|
 | `idle` | 4,0 s | oui | |
-| `walk` | 0,64 s | oui | pieds calés à 2,2 m/s ; `steps` : phases où un pied se pose |
-| `jog` | 0,56 s | oui | 3,8 m/s ; entre marche et course |
-| `run` | 0,50 s | oui | 5,6 m/s |
+| `walk` | 0,70 s | oui | pieds calés à 2,2 m/s ; `steps` : phases où un pied se pose |
+| `jog` | 0,64 s | oui | 3,8 m/s ; entre marche et course |
+| `run` | 0,58 s | oui | 5,6 m/s, 3,4 pas par seconde |
 | `crouch`, `crouch_walk` | 3,0 s, 0,72 s | oui | marche accroupie à 1,5 m/s |
 | `start`, `stop` | 0,24 s, 0,42 s | non | départ et arrêt |
 | `jump` | 0,32 s | tient la fin | la hauteur vient du jeu |
@@ -169,6 +169,34 @@ a.flinch();                                                 // touché : 0,2 s, 
 ```
 
 Une arme tenue garde le buste d'aplomb : elle vise à 6° près de `lookPitch` quoi que fassent les jambes.
+
+### Personnages réalistes
+
+Les mêmes classes, aux proportions d'un vrai corps (tête 1/7,5), avec un visage, des vêtements simulés et des images cuites.
+Rien ne change pour les règles : mêmes os, mêmes noms, mêmes points d'attache, même taille, mêmes clips.
+
+| Fichier, dans `models/theheist/` | Contenu |
+|---|---|
+| `animations_vrai.glb` | Le squelette aux proportions réelles et tous les clips, recalés dessus. `rig.palms` dit où sont paumes et semelles. |
+| `<classe>_vrai.glb` | `<classe>_haut`, `<classe>` (moyen), `<classe>_bas`, et l'arme en trois tailles de même : `fusil_haut`… |
+| `<classe>-haut-couleur.webp`, `-relief`, `-orm` | 1024 px. `orm` : occlusion, rugosité, métal. |
+| `<classe>-bas-couleur.webp`, `-relief` | 512 px, l'ombre des plis déjà dans la couleur. |
+| `<arme>-…` | Les mêmes, en 512 et 256 px. |
+
+`common/models/perso.ts` donne le nœud (`persoNode`), les images (`persoImages`) et une matière pour des lampes ordinaires
+(`persoMaterial`). Sous la lumière du jeu : `placeMaterial(light, { body: true, images })`. Les deux squelettes ne se mélangent pas :
+une foule réaliste a son propre `Figures`.
+
+```sh
+sh art/blender/perso/sources.sh                      # données CC0, hors du dépôt
+sh art/blender/perso.sh tireur tissus                # simule les vêtements, deux minutes par pièce
+sh art/blender/perso.sh tireur forme --vue=face,dos  # aperçu du modèle détaillé
+sh art/blender/perso.sh tireur cuire couleur         # puis masques, relief, rm, ombre ; --arme pour l'arme
+sh art/blender/perso.sh tireur emballe
+```
+
+Le détail (`atours.py`, `mannequin.py`) et la version légère naissent de la même fonction : ils tombent toujours au même endroit. Les
+images d'un rangement ne servent pas à un autre : `emballe` le vérifie et demande de recuire.
 
 ### Franchissements
 

@@ -225,7 +225,7 @@ def pose_sur(surf, at, x, l, h, n=24, m=24, dehors=0.0, coin=0.0):
 
 def poche(nom, surf, at, x, l, h, mat, fil, e=0.0025, ventre=0.006, rabat=0.38):
     """Poche plaquée : le sac un peu gonflé, un rabat, deux rangs de points. Le détail seul : elle se cuit sur le vêtement."""
-    P, N = pose_sur(surf, at, x, l, h, 36, 36)
+    P, N = pose_sur(surf, at, x, l, h, 36, 36, dehors=0.0018)
     u = np.linspace(-1, 1, 37)
     a, b = np.meshgrid(u, u)
     bord = np.clip((1 - np.maximum(np.abs(a), np.abs(b))) / 0.05, 0, 1) ** 0.5
@@ -439,6 +439,98 @@ def range_ilots(pieces, marge, cote=1024):
     return a * cote
 
 
+def imbrique(pieces, marge, cote=1024, grille=256):
+    """Range les îlots par leur vraie forme, pas par leur boîte : les creux des uns logent les autres. Dessinés sur une grille
+    grossière, posés du plus grand au plus petit, chacun au premier endroit libre en partant du bas, dans quatre sens."""
+    L = []
+    for p in pieces:
+        for t in ilots(p["tri"]):
+            n = np.unique(t)
+            q = p["uv"][n] * p.get("densite", 1.0)
+            r = np.full(len(p["uv"]), -1)
+            r[n] = np.arange(len(n))
+            L.append([p, n, q - q.min(0), r[t]])
+
+    def dessin(q, t, k):
+        """Cases touchées par l'îlot à l'échelle k, marge comprise."""
+        m = marge / cote * grille
+        a = q * k * grille + m + 0.5
+        h, l = int(a[:, 1].max() + m + 1.5), int(a[:, 0].max() + m + 1.5)
+        im = np.zeros((h, l), bool)
+        x = a[t]
+        c = np.linalg.norm(np.roll(x, -1, 1) - x, axis=2).max(1)
+        for e in (3, 6, 12, 24, 48, 96, 192, 384):
+            g = (c * 1.5 + 1 <= e) & (c * 1.5 + 1 > (0 if e == 3 else e / 2))
+            if not g.any():
+                continue
+            u, v = np.meshgrid(np.linspace(0, 1, e), np.linspace(0, 1, e))
+            w = u + v <= 1 + 1e-6
+            z = x[g][:, :1] + u[w][None, :, None] * (x[g][:, 1:2] - x[g][:, :1]) + v[w][None, :, None] * (x[g][:, 2:] - x[g][:, :1])
+            im[z[..., 1].astype(int).ravel(), z[..., 0].astype(int).ravel()] = True
+        b = int(math.ceil(m))
+        out = im.copy()
+        for dy in range(-b, b + 1):
+            for dx in range(-b, b + 1):
+                if dx * dx + dy * dy <= (b + 0.3) ** 2:
+                    out[max(0, dy) : h + min(0, dy), max(0, dx) : l + min(0, dx)] |= im[max(0, -dy) : h + min(0, -dy), max(0, -dx) : l + min(0, -dx)]
+        return out
+
+    tourne = lambda q, r: [q, np.stack([q[:, 1], np.ptp(q[:, 0]) - q[:, 0]], 1), np.ptp(q, 0) - q, np.stack([np.ptp(q[:, 1]) - q[:, 1], q[:, 0]], 1)][r]
+    aire = lambda x: (lambda a, b, c: np.abs(np.cross(np.c_[b - a, 0 * a[:, 0]], np.c_[c - a, 0 * a[:, 0]])[:, 2]).sum())(*(x[2][x[3][:, i]] for i in range(3)))
+    L.sort(key=lambda x: -np.ptp(x[2], 0).max() * 0.5 - aire(x) ** 0.5)
+    T = 2 * grille
+
+    def essai(k):
+        plein = np.zeros((T, T), np.float32)
+        plein[grille:, :] = plein[:, grille:] = 1
+        F = np.fft.rfft2(plein)
+        out = []
+        for x in L:
+            best = None
+            d0 = dessin(x[2], x[3], k)
+            for r in range(4):
+                # Même quart de tour que `tourne`, lignes vers le haut.
+                d = np.rot90(d0, r)
+                h, l = d.shape
+                if h > grille or l > grille:
+                    continue
+                m = np.zeros((T, T), np.float32)
+                m[:h, :l] = d
+                c = np.fft.irfft2(F * np.conj(np.fft.rfft2(m)), (T, T))[: grille - h + 1, : grille - l + 1]
+                y, z = np.nonzero(c < 0.5)
+                if not len(y):
+                    continue
+                i = np.argmin((y + h) * 1000 + z + l)
+                if best is None or (y[i] + h) * 1000 + z[i] + l < best[0]:
+                    best = ((y[i] + h) * 1000 + z[i] + l, r, y[i], z[i], d)
+            if best is None:
+                return None
+            _, r, y, z, d = best
+            plein[y : y + d.shape[0], z : z + d.shape[1]] += d
+            F = np.fft.rfft2(plein)
+            out.append((r, y, z))
+        return out
+
+    total = sum(aire(x) for x in L) / 2
+    b, a, bon = math.sqrt(0.92 / total), 0.0, None
+    c = math.sqrt(0.55 / total)
+    for _ in range(9):
+        e = essai(c)
+        if e:
+            a, bon = c, e
+        else:
+            b = c
+        c = (a + b) / 2 if a else c * 0.88
+    k = a
+    m = marge / cote
+    for x, (r, y, z) in zip(L, bon):
+        q = tourne(x[2], r) * k + m + 0.5 / grille
+        x[0].setdefault("place", np.zeros_like(x[0]["uv"]))[x[1]] = q + (z / grille, y / grille)
+    for p in pieces:
+        p["uv"] = p.pop("place")
+    return k * cote
+
+
 def attribut(o, nom, val):
     a = o.data.attributes.new(nom, "FLOAT", "POINT")
     a.data.foreach_set("value", np.asarray(val, np.float32))
@@ -458,3 +550,41 @@ def anneau(nom, at, axe, R, r, mat, seg=28, rond=10, bas=None):
     d = np.cos(t)[:, None] * u + np.sin(t)[:, None] * w
     N = np.cos(q)[:, None, None] * d[None] + np.sin(q)[:, None, None] * axe
     return o, bas_nappe(np.asarray(at) + R * d[None] + r * N, N)
+
+
+def manchon(nom, surfaces, at, axe, x, y, bas_, haut_, e, mat, fil=None, jeu=0.003, loin=0.10, n=160, rangs=22, seg=12, marge=0.004):
+    """Un manchon qui enveloppe un membre de `bas_` à `haut_` (m le long de `axe`) et suit ce qu'il recouvre. Rend (objets, pièce légère)."""
+    at, axe = np.asarray(at, float), np.asarray(axe, float)
+    H = np.linspace(bas_, haut_, rangs)
+    C = [at + axe * h for h in H]
+    P = np.array([tour_de(surfaces, c, x, y, n, flou=5, loin=loin) for c in C])
+    r = np.linalg.norm(P - np.array(C)[:, None], axis=2)
+    # Là où il dépasse ce qu'il recouvre, il en prolonge le bout.
+    bon = np.flatnonzero(r.min(1) > 0.012)
+    for i in range(rangs):
+        if i not in bon:
+            j = bon[np.argmin(np.abs(bon - i))]
+            P[i], r[i] = P[j] + C[i] - C[j], r[j]
+    D = (P - np.array(C)[:, None]) / r[..., None]
+    # Raide : il passe au-dessus du plus gros pli voisin, puis se lisse dans sa longueur.
+    g = np.pad(r, ((2, 2), (0, 0)), mode="edge")
+    r = np.max([g[k : k + rangs] for k in range(5)], 0)
+    for _ in range(6):
+        g = np.pad(r, ((1, 1), (0, 0)), mode="edge")
+        r = np.maximum(r, (g[:-2] + 2 * r + g[2:]) / 4)
+    r = r + jeu
+    S = np.array(C)[:, None] + D * r[..., None]
+    k = np.clip(np.minimum(H - bas_, haut_ - H) / (e * 0.9), 0, 1) ** 0.5
+    ext = S + D * (e * (0.35 + 0.65 * k))[:, None, None]
+    R = np.concatenate([[S[0] - D[0] * 0.002 + axe * 0.001], ext, [S[-1] - D[-1] * 0.002 - axe * 0.001]])
+    objs = [nappe(nom, R, mat, ferme=True)]
+    if fil is not None:
+        for h in (bas_ + marge, haut_ - marge):
+            i = np.interp(h, H, np.arange(rangs))
+            a, b, t = int(i), min(rangs - 1, int(i) + 1), i - int(i)
+            objs.append(points_de_couture(f"{nom}_fil", ext[a] * (1 - t) + ext[b] * t + D[a] * 0.0002, D[a], fil, ferme=True))
+    kj = np.linspace(0, n, seg + 1).astype(int)[:-1]
+    ii = [0, rangs // 2, rangs - 1]
+    N = [unit(D[0] - axe * 0.35), D[rangs // 2], unit(D[-1] + axe * 0.35)]
+    B = np.array([S[i][kj] + D[i][kj] * e * (0.85 if i in (0, rangs - 1) else 1) for i in ii])
+    return objs, bas_nappe(B, np.array([q[kj] for q in N]), ferme=True), lambda h: S[int(round(np.interp(h, H, np.arange(rangs))))] + D[0] * e

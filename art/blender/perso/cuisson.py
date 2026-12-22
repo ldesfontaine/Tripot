@@ -10,39 +10,65 @@ import couture as K
 import usine as U
 from tripot.squelette import NOMS
 
-COTE = 2048
+COTE = 2048  # finesse du rangement
+CUISSON = 1024  # taille des images cuites : celle du jeu, chaque point y est déjà la moyenne de plusieurs tirs
 TAILLES = {"haut": 1024, "bas": 512}
 
 
-def legers(pieces, cote=COTE):
+def legers(pieces, cote=COTE, serre=True):
     """Les pièces légères, UV rangées dans l'image."""
     L = [p for p in pieces if p["bas"] is not None]
-    d = A.range_ilots([p["bas"] for p in L], 6 * cote / 2048, cote)
-    return L, d
+    if "place" not in L[0]:
+        # Une fois pour toutes : les passes d'une même séance doivent tomber au même endroit.
+        L[0]["place"] = (A.imbrique if serre else A.range_ilots)([p["bas"] for p in L], 6 * cote / 2048, cote)
+    return L, L[0]["place"]
 
 
-def cuire(classe, pieces, passe, opt, sortie, dit, cote=COTE):
-    L, d = legers(pieces, cote)
+def empreinte(L):
+    """Une signature du rangement : des passes cuites sur deux rangements différents ne se mélangent pas."""
+    import zlib
+
+    return zlib.crc32(b"".join(np.round(p["bas"]["uv"] * 4096).astype(np.int16).tobytes() + np.round(p["bas"]["pos"] * 1000).astype(np.int16).tobytes() for p in L))
+
+
+def groupes(L):
+    """Des pièces éloignées les unes des autres se cuisent ensemble : moins de passages."""
+    out = []
+    for p in sorted(L, key=lambda p: -p["ecart"]):
+        a, b = p["bas"]["pos"].min(0) - 0.02, p["bas"]["pos"].max(0) + 0.02
+        for g in out:
+            if g[0][0]["ecart"] <= p["ecart"] * 1.7 and all((a > d).any() or (b < c).any() for _, c, d in g):
+                g.append((p, a, b))
+                break
+        else:
+            out.append([(p, a, b)])
+    return [[x[0] for x in g] for g in out]
+
+
+def cuire(classe, pieces, passe, opt, sortie, dit, cote=COTE, serre=True):
+    L, d = legers(pieces, cote, serre)
     dit("densité", round(d / 2), "points par mètre à 1024")
+    marque = empreinte(L)
     if "lot" in opt:
         i, n = map(int, opt["lot"].split("/"))
         L = L[i::n]
-    essais = int(opt.get("essais", {"couleur": 6, "rm": 5, "relief": 4, "ombre": 24}[passe]))
-    paires = [(U.objet(f"bas_{p['nom']}", p["bas"]), p["hauts"], p["ecart"]) for p in L]
-    a, vu = U.cuire(passe, paires, cote, essais)
+    essais = int(opt.get("essais", {"couleur": 10, "rm": 8, "relief": 8, "ombre": 40}[passe]))
+    paires = [(U.objet(f"bas_{k}", U.reunit(*[p["bas"] for p in g])), [h for p in g for h in p["hauts"]], max(p["ecart"] for p in g)) for k, g in enumerate(groupes(L))]
+    dit(len(L), "pièces en", len(paires), "groupes")
+    a, vu = U.cuire(passe, paires, CUISSON, essais)
     dit(passe, f"{vu.mean() * 100:.0f} % de l'image occupée")
     suf = f"-{opt['lot'].replace('/', 's')}" if "lot" in opt else ""
-    np.savez(sortie / f"{classe}-{passe}{suf}.npz", a=a[..., :3].astype(np.float16), vu=vu)
+    np.savez(sortie / f"{classe}-{passe}{suf}.npz", a=a[..., :3].astype(np.float16), vu=vu, marque=marque)
 
 
-def masque(classe, pieces, sortie, dit):
+def masque(classe, pieces, sortie, dit, serre=True):
     """La découpe des sourcils et des cils, vue depuis la peau."""
-    L, _ = legers(pieces)
+    L, _ = legers(pieces, serre=serre)
     tete = next(p for p in L if p["nom"] == "tete")
     out = {}
     for m in pieces:
         if m["bas"] is None:
-            a, vu = U.cuire("couleur", [(U.objet(f"masque_{m['nom']}", tete["bas"]), m["hauts"], 0.006)], COTE, 8, vide=False)
+            a, vu = U.cuire("couleur", [(U.objet(f"masque_{m['nom']}", tete["bas"]), m["hauts"], 0.006)], CUISSON, 8, vide=False)
             out[m["nom"]] = (a[..., 0] * vu).astype(np.float16)
             dit("masque", m["nom"], f"{(out[m['nom']] > 0.3).mean() * 1e4:.1f} pour dix mille")
     np.savez(sortie / f"{classe}-masques.npz", **out)
@@ -100,8 +126,11 @@ def modele(L, parts, but):
     return {c: np.concatenate([p[c] for p in out]) for c in ("pos", "nor", "uv", "w", "teinte", "lueur")} | {"tri": np.concatenate([p["tri"] + x for p, x in zip(out, d)])}
 
 
-def images(classe, source, dest, dit, peinture=None, tailles=TAILLES):
+def images(classe, source, dest, dit, L, peinture=None, tailles=TAILLES):
     """Trois images par taille : couleur, relief, et (occlusion, rugosité, métal)."""
+    marques = {f.name: int(np.load(f)["marque"]) for p in ("couleur", "rm", "relief", "ombre") for f in source.glob(f"{classe}-{p}*.npz")}
+    if set(marques.values()) != {empreinte(L)}:
+        raise SystemExit(f"Cuissons à refaire, le rangement a changé : {marques}, attendu {empreinte(L)}")
     from emballage import passe, reduit, srgb, webp
 
     P = {p: passe(source, classe, p) for p in ("couleur", "rm", "relief", "ombre")}
