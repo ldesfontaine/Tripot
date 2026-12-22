@@ -37,6 +37,7 @@ apps/server/src/
   lobby.ts            joueurs, salles, parties, absents (logique pure, sans réseau)
   accounts/           api (demandes HTTP), accounts, logins (sessions), password, throttle, cookies
   invites.ts          liens à usage unique ; invite-cli.ts, la commande en console
+  sockets.ts          prises réseau, partagées entre adresses ; journal.ts, le journal borné
   files.ts, persist.ts, audit.ts, http.ts, net.ts, rateLimit.ts, realtime.ts, config.ts
 apps/client/src/
   net/                client (reconnexion, file d'actions fiable, ping), account (demandes de compte)
@@ -278,6 +279,8 @@ les images par seconde se vérifient sur un vrai PC avec **F2**.
   classement, avec coupure du serveur de cinq secondes, échange, et latence simulée.
 - `pnpm e2e:comptes` : la porte, par la vraie page : invitation, connexion au clavier, lien de salle sans
   compte, changement de navigateur en pleine partie, coupure par l'hôte, ancienne invitation.
+- `pnpm e2e:proxy` : l'image Docker derrière un vrai proxy HTTPS (Caddy), cookies `Secure` et WebSocket
+  chiffré dans Chromium.
 - `pnpm soak` : l'équivalent de trois heures sans recharger la page ; échoue si la mémoire monte.
   En durée réelle et détaché de la session : `scripts/soak/detached.sh`. La première ligne du relevé dit
   « En cours », « Terminé » ou « Planté », avec la cause.

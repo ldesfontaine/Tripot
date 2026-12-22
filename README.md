@@ -79,4 +79,7 @@ En jeu, **F2** affiche les mesures de rendu ; en développement, **F8** simule u
 | [`PLAYTEST.md`](docs/PLAYTEST.md) | Faire jouer des agents ; rapports dans `docs/playtests/` |
 | [`CREDITS.md`](docs/CREDITS.md) | Origine des contenus, licences |
 
+En conteneur derrière un proxy HTTPS : deux réglages, `TRIPOT_PUBLIC_URL` et `TRIPOT_TRUSTED_PROXIES`, voir
+[`SECURITY.md`](docs/SECURITY.md#derrière-un-proxy-https).
+
 Configuration : variables d'environnement, toutes optionnelles, décrites dans [`.env.example`](.env.example).

@@ -2,8 +2,8 @@
 
 Modèle : quelques amis, chacun son compte, un site privé derrière un VPN, un serveur autoritaire. Le client
 n'est jamais cru. Le VPN est la première barrière, le compte la seconde : elle doit tenir même si quelqu'un
-entre dans le VPN. Relecture complète faite pour la 0.6.0, comptes et sessions relus pour la 0.7.3 ; la
-colonne « Vérifié par » dit comment.
+entre dans le VPN. Relecture complète faite pour la 0.6.0 ; comptes et sessions soumis à une revue
+indépendante avant la 0.7.3 (voir plus bas). La colonne « Vérifié par » dit comment.
 
 ## Comptes et sessions
 
@@ -11,11 +11,13 @@ colonne « Vérifié par » dit comment.
 |---|---|---|
 | Entrée | Aucune inscription libre. Un compte se crée avec un lien à usage unique (256 bits, 7 jours), dans le fragment d'URL, effacé de l'adresse et de l'historique dès l'arrivée. Le serveur n'en garde que le SHA-256. Un lien de salle ne donne accès à rien sans compte. | `accounts/api.test.ts` (lien réutilisé, expiré, annulé, trois demandes simultanées), `pnpm e2e:comptes` |
 | Mot de passe | scrypt (N = 2¹⁵, r = 8, p = 3 : réglage OWASP à 32 Mo), sel unique, réglages inscrits dans l'empreinte et mis à jour à la connexion. 10 caractères au moins ; refus de 17 000 mots de passe et mots courants, français compris, des suites de touches, du pseudo et du nom du site. Liste locale, aucun service extérieur. | `accounts/units.test.ts` |
-| Calcul | Dans un fil à part, un à la fois, file bornée : les parties ne l'attendent pas, la mémoire non plus. | `accounts/units.test.ts` (retard de la boucle mesuré pendant quatre calculs) |
+| Calcul | Dans un fil à part, un à la fois, file bornée : les parties ne l'attendent pas. La file sert chaque compte et chaque adresse à son tour, et un navigateur inconnu après deux connus au plus : même un vrai compte qui insiste ne prive personne. | `accounts/units.test.ts` (retard de la boucle mesuré), `accounts/revue.test.ts` (connexion d'un ami pendant l'acharnement) |
+| Pseudo | Lettres latines, chiffres et `- _ ' .` : ni autre alphabet, ni lettre invisible. Un pseudo qui se lit comme un autre (« Iucas », « Lucas. ») est refusé à la création. | `accounts/revue.test.ts` |
+| Liens en attente | Changer son mot de passe ou se déconnecter partout annule les liens de mot de passe déjà envoyés. Dès qu'un administrateur existe, plus aucun lien d'hôte ne marche. | `accounts/revue.test.ts` |
 | Session | Jeton de 256 bits, haché sur disque, neuf à chaque connexion. Cookie `HttpOnly`, `SameSite=Strict`, `Secure` et préfixe `__Host-` en HTTPS, un nom par port. « Rester connecté » : 30 jours sans visite, 180 au plus ; sinon 12 heures et 7 jours. | `accounts/*.test.ts` (fixation, attributs, expiration) |
 | Vol de cookie | Le jeton change chaque jour. Un ancien jeton présenté après coup coupe toute la session, celle du voleur comme celle du joueur, et s'inscrit au journal. | `accounts/sessions.test.ts` |
 | Coupure | Déconnexion, mot de passe changé, compte désactivé, session expirée : les WebSocket ouverts tombent aussitôt, y compris ceux qui ne se sont pas encore présentés. | `accounts/sessions.test.ts`, `pnpm e2e:comptes` |
-| Autre site | `Origin` exigé et comparé à l'hôte (ou à une liste) sur chaque demande HTTP qui change quelque chose et sur le WebSocket ; JSON obligatoire ; `Sec-Fetch-Site` vérifié. | `accounts/api.test.ts`, `server.test.ts` |
+| Autre site | `Origin` exigé et comparé à l'hôte (ou à une liste) sur chaque demande HTTP qui change quelque chose et sur le WebSocket ; JSON obligatoire ; `Sec-Fetch-Site` vérifié. Si `TRIPOT_PUBLIC_URL` est donnée, un autre nom de domaine est refusé ; une adresse IP reste admise. | `accounts/api.test.ts`, `server.test.ts` |
 | Essais répétés | Ralentir sans fermer : voir plus bas. Même réponse et même durée que le pseudo existe ou non. | `accounts/units.test.ts`, `accounts/api.test.ts` (durées comparées) |
 | Administration | Réservée aux comptes administrateurs, confirmée à l'écran, journalisée (`data/audit.log`). Les liens créés ne vont qu'à la personne qui les demande. Un administrateur ne peut toucher à un autre qu'en console. | `accounts/sessions.test.ts` (chaque action essayée par un compte normal) |
 | Secrets | Ni mot de passe ni jeton dans les journaux, les fichiers ou les URL. Un pseudo inconnu n'est pas journalisé : on y tape parfois son mot de passe. | `accounts/api.test.ts` (recherche dans tous les fichiers et journaux) |
@@ -25,12 +27,17 @@ colonne « Vérifié par » dit comment.
 Derrière un VPN ou un proxy, plusieurs joueurs peuvent partager une adresse : bloquer une adresse ou un
 compte reviendrait à offrir ce blocage à n'importe qui.
 
-- Un navigateur déjà connecté à ce compte garde un second cookie, qui n'ouvre rien mais lui donne sa **propre
-  file d'essais** : personne ne peut l'épuiser à sa place, même depuis la même adresse.
+- Un navigateur déjà connecté à ce compte garde un second cookie, qui n'ouvre rien mais fait compter ses essais
+  **à part** (dix d'affilée, puis un toutes les dix secondes) : un inconnu ne peut pas les épuiser à sa place,
+  même depuis la même adresse.
 - Sinon : cinq essais d'affilée par pseudo et par adresse, puis un toutes les dix secondes.
-- Par adresse, tous pseudos confondus : trente d'affilée, puis un toutes les deux secondes.
+- Par adresse, tous pseudos confondus : vingt d'affilée, puis un toutes les deux secondes.
 - Par pseudo, toutes adresses confondues : après vingt échecs en un quart d'heure, chaque essai attend jusqu'à
   trois secondes. Il n'est jamais refusé.
+- Un essai réussi est rendu, cinq fois par minute au plus : se reconnecter en boucle est freiné aussi.
+- Un lien à usage unique valable est compté pour lui-même : des liens inventés ne retardent pas une vraie
+  invitation.
+- Une adresse IPv6 publique compte par réseau /64 ; sur un réseau privé (VPN), par appareil.
 - Les connexions WebSocket sont comptées par compte pour les joueurs connectés, par adresse pour les autres.
 
 ## Le reste de la plateforme
@@ -38,16 +45,42 @@ compte reviendrait à offrir ce blocage à n'importe qui.
 | Surface | Mesure | Vérifié par |
 |---|---|---|
 | Messages | 4 Ko au plus, schémas stricts (clé inconnue refusée), nombres et chaînes bornés, texte nettoyé. | `protocol.test.ts`, trames hostiles dans `server.test.ts` |
-| Débit | Seaux par connexion (messages, binaire, chat), connexions par minute, client lent coupé. | `server.test.ts` |
-| HTTP | GET et HEAD, plus POST sur `/api/` seulement ; chemins enfermés dans le dossier du client, délais courts, connexions bornées. | `net.test.ts`, `accounts/api.test.ts` |
+| Débit | Seaux par connexion (messages, binaire, chat), connexions par minute, client lent coupé. Les pages sans session ont leur propre plafond de WebSocket (50) : elles ne prennent jamais la place d'un joueur. | `server.test.ts`, `accounts/revue.test.ts` |
+| Prises réseau | 800 au total, 600 par adresse. Quand la place manque, c'est l'adresse la plus gourmande qui perd ses prises muettes ou au repos. Sans demande complète au bout de dix secondes, une prise est fermée. Un proxy déclaré n'a pas de part : c'est à lui de compter ses clients. | `sockets.test.ts`, `accounts/revue.test.ts` (820 prises muettes, dix joueurs sur une adresse) |
+| HTTP | GET et HEAD, plus POST sur `/api/` seulement ; chemins enfermés dans le dossier du client, délais courts. | `net.test.ts`, `accounts/api.test.ts` |
 | CSP | `default-src 'none'`, tout le reste en `'self'` : ni script en ligne, ni `eval`, ni image ou worker externe. | Parcours réels : la moindre violation fait échouer `pnpm e2e*` |
 | XSS | Aucun `innerHTML` ; tout texte passe par `textContent`. | Relecture, `dom.ts` est le seul point d'écriture |
 | Triche | Hasard, règles, tours et temps côté serveur. L'ordre des paquets et les choix secrets ne quittent jamais le serveur. En temps réel, seuls des boutons sont reçus. Une place par compte. | Tests des moteurs, `lobby.test.ts` |
 | Données | Dossier en 0700, fichiers en 0600, écriture atomique, verrou entre le serveur et la console. Un fichier de comptes abîmé empêche le démarrage au lieu de repartir de zéro. Une panne de moteur reste confinée à sa salle. | `accounts/units.test.ts`, `lobby.test.ts` |
+| Disque plein | Le serveur et les parties continuent. Chaque écriture passe par un fichier temporaire : la sauvegarde d'avant reste entière, et tout s'écrit dès que la place revient. Une inscription impossible le dit et ne consomme pas le lien ; désactiver un compte prend effet quand même. L'administration affiche l'alerte. | `accounts/revue.test.ts`, vrai disque plein avec partie en cours et coupure nette |
+| Journal | Lignes courtes ; celles qu'un visiteur peut provoquer sont limitées à dix par minute et par source, soixante en tout, le reste est résumé. Journal d'administration : deux fichiers de 2 Mo. Journal du conteneur : deux fichiers de 5 Mo. | `sockets.test.ts`, `accounts/revue.test.ts` |
 | Exposition | Écoute sur 127.0.0.1 ; refus de démarrer en clair sur une adresse publique. Conteneur sans privilège, en lecture seule, port publié sur 127.0.0.1 seulement. | `net.test.ts`, `scripts/docker-run.sh` |
 
 Les robots, les parcours et le client texte créent de vrais comptes avec de vraies invitations : il n'existe
 ni option, ni variable d'environnement, ni compte d'essai qui saute la connexion.
+
+## Derrière un proxy HTTPS
+
+Tripot ne croit `X-Forwarded-For` que s'il vient d'un proxy **déclaré** dans `TRIPOT_TRUSTED_PROXIES`. Sans
+cela, l'en-tête est ignoré, tous les joueurs semblent venir d'une même adresse et partagent leurs limites ; le
+journal le signale une fois, avec la valeur à mettre.
+
+| Montage | `TRIPOT_TRUSTED_PROXIES` |
+|---|---|
+| Proxy et Tripot sur la machine, sans conteneur | `127.0.0.1` |
+| Proxy sur la machine, Tripot en conteneur | `passerelle` (la machine, vue du conteneur) |
+| Proxy et Tripot en conteneurs, sur un même réseau | l'adresse du proxy, ou ce réseau, par exemple `172.30.0.0/24` |
+
+```sh
+TRIPOT_PUBLIC_URL=https://jeux.example.org TRIPOT_TRUSTED_PROXIES=passerelle scripts/docker-run.sh
+```
+
+et, dans le `Caddyfile` : `jeux.example.org { reverse_proxy 127.0.0.1:8790 }`. Ne jamais déclarer un réseau d'où
+viennent des joueurs : ils choisiraient leur adresse. Si le journal ne montre qu'une adresse du réseau Docker
+pour tout le monde, c'est Docker qui masque celles des clients devant le proxy : installer le proxy sur la machine.
+
+`pnpm e2e:proxy` vérifie les deux montages en conteneur avec un vrai Caddy et un certificat local : cookies
+`__Host-` et `Secure` dans Chromium, WebSocket chiffré, adresses distinctes, en-tête inventé par le client ignoré.
 
 ## Accès perdu
 
@@ -70,6 +103,23 @@ Personne n'est enfermé dehors, et rien n'est à préparer :
 - les invitations personnelles donnaient toutes l'administration ; désormais seul l'hôte l'a. Pour quelqu'un
   d'autre : `pnpm invite create <nom> --admin`.
 
+## Revue indépendante du 22 décembre 2026
+
+Aucun moyen trouvé d'entrer sans compte, de prendre le compte d'un autre ou d'obtenir l'administration sans lien
+valable. Huit points corrigés, chacun avec un test qui échouait avant (`accounts/revue.test.ts`), et les scripts
+du relecteur rejoués ensuite :
+
+| N° | Point | Correction |
+|---|---|---|
+| 1 | Un disque plein arrêtait le serveur ; le journal pouvait le remplir | Écritures qui n'arrêtent rien et recommencent ; journal borné |
+| 2 | Un compte ordinaire bloquait les connexions des navigateurs neufs | File équitable, contrôles gratuits avant tout calcul, essais réussis comptés |
+| 3 | 800 prises muettes fermaient le site | Tri par adresse, dix secondes pour parler |
+| 4 | `X-Forwarded-For` ignoré derrière un conteneur | Proxys déclarés, avertissement au journal |
+| 5 | Pseudos sosies ou invisibles | Lettres latines, comparaison à l'œil |
+| 6 | Un lien de mot de passe survivait au changement de mot de passe | Annulé |
+| 7 | Un ancien lien d'hôte pouvait rester actif | Refusé dès qu'un administrateur existe |
+| 8 | Des WebSocket anonymes prenaient la place des joueurs | Plafond à part |
+
 ## Limites connues
 
 - **HTTP sans TLS** : derrière un VPN, le trafic est chiffré entre les machines, mais le cookie n'est pas
@@ -79,12 +129,20 @@ Personne n'est enfermé dehors, et rien n'est à préparer :
   malveillant, reçoit celui de Tripot. Un nom de domaine à part l'évite.
 - **Nom de domaine détourné vers le serveur** (« DNS rebinding ») : un site extérieur ouvert par un joueur
   pourrait essayer des mots de passe à travers son navigateur, sous les mêmes limites, sans jamais avoir ses
-  cookies. `TRIPOT_ALLOWED_ORIGINS` ferme cette voie.
+  cookies. Donner `TRIPOT_PUBLIC_URL` (ou `TRIPOT_ALLOWED_ORIGINS`) ferme cette voie ; sans l'une des deux, elle
+  reste ouverte.
+- **Même adresse qu'un acharné** : à son adresse exacte, qui ouvre des milliers de prises par seconde peut encore
+  faire échouer une demande de temps en temps. Les autres adresses ne sentent rien.
+- **Disque plein** : une session coupée pendant la panne revient si le serveur redémarre avant d'avoir pu
+  l'écrire. Libérer le disque d'abord, redémarrer ensuite.
+- **Pseudos pris** : le porteur d'une invitation peut apprendre qu'un pseudo existe, un essai par seconde.
 - **Attaque pendant une première connexion** : sur un PC neuf, à la même adresse qu'un acharné qui vise ce
   pseudo précis, un joueur peut attendre son tour. Un lien de mot de passe de l'hôte passe outre.
-- **Session d'administrateur volée** : elle permet d'inviter et de désactiver, sans redemander le mot de passe.
-  Elle ne peut rien contre un autre administrateur.
+- **Session d'administrateur volée** : elle permet d'inviter, de désactiver et de créer des liens de mot de passe,
+  donc de prendre n'importe quel compte ordinaire, sans redemander le mot de passe. Elle ne peut rien contre un
+  autre administrateur.
 - Pas de second facteur, ni d'alerte lors d'une connexion depuis un nouvel appareil.
 - Pas de protection contre un déni de service venu d'Internet : rester derrière le VPN ou un proxy TLS.
-- `pnpm audit --prod` : à relancer avant d'exposer le serveur (dernier résultat noté : aucune vulnérabilité
-  connue au 21 décembre 2026 ; aucune dépendance ajoutée depuis).
+- `pnpm audit` au 22 décembre 2026 : aucune vulnérabilité connue dans ce qui est livré (`--prod`). Cinq dans
+  Vitest 3, l'outil de test, dont deux critiques (tinypool) : jamais livré, et exploitables seulement par du code
+  déjà présent dans nos tests. À régler en passant à Vitest 4. À relancer avant d'exposer le serveur.
