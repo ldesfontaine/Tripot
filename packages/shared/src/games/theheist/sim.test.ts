@@ -214,14 +214,15 @@ describe("la Chasse", () => {
     }
   });
 
-  it("le scanner donne un nombre et prévient les voleurs, sans rien désigner", () => {
+  it("le scanner donne un nombre et un huitième de tour, prévient les voleurs, et ne désigne personne", () => {
     const w = world();
     put(w, 0, 20, 8);
     put(w, 1, 25, 8, { k: propIndex("cone") });
     w.actors.slice(2).forEach((a) => a.team === Team.Thief && put(w, a.slot, 4, 31));
     run(w, 1, { 0: { ...none, b: Key.Alt } });
     const ping = w.events.find((e) => e.e === "ping")!;
-    expect(ping).toMatchObject({ h: 0, n: 1, to: 2 });
+    // Un voleur, plein est : le premier des huit secteurs. Ni place, ni distance.
+    expect(ping).toMatchObject({ h: 0, n: 1 + 1 * 16, to: 2 });
     expect(Math.hypot(ping.x - 20, ping.y - 8)).toBeLessThan(0.1);
     expect(w.events.find((e) => e.e === "scanned")!.to).toBe(11);
   });

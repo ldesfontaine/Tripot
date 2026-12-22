@@ -675,6 +675,12 @@ export class TheHeistScreen implements GameScreen {
       if (now - seen.at > 8000 && !cls) return this.tell("", "", 0);
       this.tell(key, text, 0, cls);
     };
+    // Devant un rideau à demi baissé, on dit comment passer, chaque fois : rien d'autre ne l'explique.
+    const shut = s.map.solids.find((o) => o.look === "rideau" && Math.abs(me.x - o.x) < o.hw + 1.1 && Math.abs(me.y - o.y) < o.hd + 1.1 && Math.abs(me.z + 1.02 - o.z0) < 0.6);
+    if (shut && !me.duck && me.st === St.Free && !threat.chased) {
+      const low = me.k < 0 || PROPS[me.k]!.h < 1;
+      return this.tell("rideau", low ? (me.k < 0 ? "[duck] pour passer sous le rideau." : "") : "Trop haut pour passer sous le rideau.", 0);
+    }
     if (me.team === Team.Guard) {
       if (s.phase === Phase.Brief) return this.tell("", "", 0);
       if (!L.has("tir")) return once("tir", "Un objet te semble louche ? Vise-le et tire avec [main]. À tort, tu offres du temps aux voleurs.");

@@ -82,9 +82,9 @@ const onRail = (n: P3): boolean => n.y > TRACK.y0 && n.y < TRACK.y1 && n.z < PLA
 
 /** Ce qui change avec le réglage « Vigilance » : 0 faible, 1 normale, 2 forte. */
 const SKILL = [
-  { react: 38, memory: 0.18, gauge: 0.6, wobble: 0.055, sight: 13, tempo: 0.82 },
-  { react: 26, memory: 0.34, gauge: 0.95, wobble: 0.035, sight: 16, tempo: 0.92 },
-  { react: 16, memory: 0.52, gauge: 1.35, wobble: 0.02, sight: 20, tempo: 1 },
+  { react: 38, memory: 0.18, gauge: 0.6, wobble: 0.055, sight: 13, tempo: 0.82, lull: 1300 },
+  { react: 26, memory: 0.34, gauge: 0.95, wobble: 0.035, sight: 16, tempo: 0.92, lull: 960 },
+  { react: 16, memory: 0.52, gauge: 1.35, wobble: 0.02, sight: 20, tempo: 1, lull: 480 },
 ] as const;
 
 const dirTo = (a: P3, b: P3): number => Math.atan2(b.y - a.y, b.x - a.x);
@@ -111,6 +111,8 @@ export class Brain {
   // Voleur
   private loot = -1;
   private exit: P3 | null = null;
+  /** Entre deux coups, un voleur robot reste caché : il laisse de la place aux joueurs, et une cible aux vigiles. */
+  private lull = -1;
   private haul: Thing | null = null;
   private haulUntil = 0;
   private freeze = 0;
@@ -347,6 +349,7 @@ export class Brain {
     // 3. Sac plein : vers l'issue la moins gardée.
     const casse = w.settings.mode === "casse";
     if (a.bag >= 0 || (casse && b.k >= 0)) {
+      this.lull = -1;
       // Au Casse, le fourgon est la seule issue, et l'objet qu'on porte se vend aussi.
       if (casse) this.exit = w.def.exits[0]!;
       else if (!this.exit || w.tick > this.until) {
@@ -364,6 +367,14 @@ export class Brain {
     }
     this.exit = null;
 
+    if (!casse && w.phase === Phase.Play && b.st === St.Free) {
+      if (this.lull < 0) this.lull = w.tick + this.rng.int(this.skill.lull);
+      if (w.tick < this.lull) {
+        if (b.k >= 0) return press(0, b.face);
+        const s = b.cd === 0 ? this.disguise(w, a, 7) : null;
+        if (s) return s;
+      }
+    }
     // Au Casse, un gros objet vaut presque une vitrine : on alterne.
     if (casse && w.phase === Phase.Play && b.st === St.Free) {
       if (w.tick > this.haulUntil) (this.haul = this.rng.chance(0.55) ? this.prize(w, b) : null), (this.haulUntil = w.tick + 900);
