@@ -161,6 +161,27 @@ const run = (game: Game) =>
     must((await page.evaluate(() => (window as unknown as W).__drawn)) === drawn, "au repos, le plateau dessine encore");
     log("au repos, plus aucune image");
 
+    // Réveils répétés : toujours une seule boucle, jamais deux images dans la même.
+    const twice = await page.evaluate(async () => {
+      const { board } = (window as unknown as W).__plateau;
+      for (let k = 0; k < 4; k++) {
+        board.wake();
+        await new Promise((ok) => setTimeout(ok, 1500 * (k === 3 ? 0 : 1)));
+        while (k < 3 && board.looping) await new Promise((ok) => setTimeout(ok, 100));
+      }
+      let frames = 0;
+      const { frame } = board;
+      board.frame = () => (frames++, frame());
+      let beats = 0;
+      await new Promise<void>((ok) => {
+        const count = () => (++beats < 20 ? requestAnimationFrame(count) : ok());
+        requestAnimationFrame(count);
+      });
+      return frames / beats;
+    });
+    must(twice < 1.3, `après plusieurs réveils, ${twice.toFixed(1)} images calculées à chaque rafraîchissement`);
+    log("réveils répétés : une seule boucle");
+
     // « Réduire les animations » : la caméra ne bouge pas, rien ne vole, le résultat est juste.
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.evaluate(() => (window as unknown as W).__plateau.board.wake());

@@ -78,6 +78,7 @@ export abstract class Stage3D {
   private readonly tweens = new Tweens();
   private readonly shadows: ShadowCache;
   private looping = false;
+  private ticket = 0;
   /** Vie du décor, de 1 (il bouge) à 0 (figé), et son horloge, qui ralentit avec elle. */
   private life = 1;
   private clock = 0;
@@ -157,8 +158,15 @@ export abstract class Stage3D {
     if (this.looping || !this.begun) return;
     this.looping = true;
     this.last = performance.now();
-    this.renderer.setAnimationLoop(this.frame);
+    this.ticket = requestAnimationFrame(this.beat);
   }
+
+  /** Boucle tenue ici, et non par Three.js : arrêtée depuis une image, la sienne en redemande une quand même. */
+  private readonly beat = (): void => {
+    if (!this.looping) return;
+    this.frame();
+    if (this.looping) this.ticket = requestAnimationFrame(this.beat);
+  };
 
   /** Zone touchée par un rayon (indice), -1 sinon. */
   protected abstract pick(ray: THREE.Ray): number;
@@ -219,6 +227,8 @@ export abstract class Stage3D {
       this.post = null;
     }
     const shadow = this.studio.key.shadow;
+    // Sans post-traitement pour le fondre, un bord d'ombre trop large se voit en pointillés.
+    shadow.radius = l.post ? 5 : 2;
     if (shadow.mapSize.x !== l.shadow) {
       shadow.mapSize.set(l.shadow, l.shadow);
       shadow.map?.dispose();
@@ -501,7 +511,8 @@ export abstract class Stage3D {
       this.camera.updateMatrixWorld();
       this.held();
     }
-    if (alive || this.tweens.busy || this.drag || !this.rig.settled) this.activeAt = now;
+    const active = alive || this.tweens.busy || this.drag !== null || !this.rig.settled;
+    if (active) this.activeAt = now;
     this.draw();
     const { render, memory } = this.renderer.info;
     const c = this.cost;
@@ -512,10 +523,7 @@ export abstract class Stage3D {
     c.level = this.qualityName;
     reportFrame("plateau 3D", now, c);
     // Plus rien ne bouge : la dernière image reste affichée, la boucle s'arrête jusqu'au prochain événement.
-    if (!FAST && idle > rest && this.life < 0.01 && !this.pending) {
-      this.looping = false;
-      this.renderer.setAnimationLoop(null);
-    }
+    if (!FAST && !active && idle > rest && this.life < 0.01 && !this.pending) this.looping = false;
   };
 
   private readonly cost: FrameCost = { calls: 0, triangles: 0, geometries: 0, textures: 0 };
@@ -535,7 +543,8 @@ export abstract class Stage3D {
 
   destroy(): void {
     this.dismantle();
-    this.renderer.setAnimationLoop(null);
+    this.begun = this.looping = false;
+    cancelAnimationFrame(this.ticket);
     this.ro.disconnect();
     document.removeEventListener("visibilitychange", this.onVisibility);
     this.tweens.finish();

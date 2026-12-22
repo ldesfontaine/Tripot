@@ -30,6 +30,8 @@ export const MONOFLOP: Record<string, Take<MView, MEvent>> = {
   repos: { ms: 100, every: 100, act: () => [] },
   // Le pion vu de près, posé, à la distance où la caméra le suit.
   pres: { ms: 2600, every: 2600, act: (v) => ((me(v).pos = (me(v).pos + 3) % 38), [{ e: "move", p: me(v).id, from: (me(v).pos + 35) % 38, to: me(v).pos, steps: 3 }]) },
+  // Les six couleurs, chacune sur un sol différent.
+  six: { ms: 2900, every: 2900, act: (v) => (v.players.forEach((p, k) => (p.pos = [2, 9, 13, 21, 28, 33][k]!)), [{ e: "turn", p: me(v).id, round: v.round }]) },
   // Deux, puis quatre pions sur un même terrain bâti : le nom, le propriétaire et la maison restent lisibles.
   deux: { ms: 2900, every: 2900, act: (v) => gather(v, 2) },
   quatre: { ms: 2900, every: 2900, act: (v) => gather(v, 4) },
@@ -53,6 +55,7 @@ export const MONOFLOP: Record<string, Take<MView, MEvent>> = {
 };
 
 export const JDP: Record<string, Take<JView, JEvent>> = {
+  six: { ms: 2900, every: 2900, act: (v) => (v.players.forEach((p, k) => (p.pos = [7, 9, 17, 19, 21, 24][k]!)), [{ e: "turn", p: me(v).id }]) },
   repos: { ms: 100, every: 100, act: () => [] },
   pres: { ms: 1700, every: 1700, act: (v) => { const p = me(v); const from = p.pos; p.pos = from + 3; return [{ e: "move", p: p.id, from, to: p.pos }]; } },
   de: { ms: 3400, every: 150, act: (v) => [{ e: "dice", p: v.players[1]!.id, d: [5], why: "déplacement" }] },
@@ -70,9 +73,8 @@ export const JDP: Record<string, Take<JView, JEvent>> = {
   victoire: { ms: 7200, every: 300, act: (v) => ((v.ended = { winner: me(v).id, ranking: v.players.map((p) => p.id), scores: {} } as JView["ended"]), [{ e: "end", winner: me(v).id }]) },
 };
 
-const NAMES = ["Ana", "Bob", "Cleo", "Dan"];
 /** Une partie bien avancée, au tour d'Ana. */
-export const seedTakes = (game: "monoflop" | "jour-de-paie", d: string): unknown =>
+export const seedTakes = (game: "monoflop" | "jour-de-paie", d: string, NAMES = ["Ana", "Bob", "Cleo", "Dan"]): unknown =>
   game === "monoflop"
     ? writeScene<MonoFlop.MState>(d, { game: "monoflop", names: NAMES, seed: 7, settings: { idleSec: 0 }, step: monoflopStep, until: (s) => s.round >= 14 && s.players[s.turn]!.name === "Ana" && s.stage.k === "roll" && !s.players[s.turn]!.held })
     : writeScene<JourDePaie.JState>(d, { game: "jour-de-paie", names: NAMES, seed: 7, settings: { idleSec: 0 }, step: jourDePaieStep, until: (s) => s.month >= 2 && s.players[s.turn]!.name === "Ana" && s.stage.k === "roll" && s.players[s.turn]!.pos >= 8, prep: (s) => void (s.pot = 90) });

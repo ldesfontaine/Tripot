@@ -41,7 +41,7 @@ async function film<V, E>(browser: Browser, page: Page, name: string, take: Take
 const flags = Object.fromEntries(process.argv.slice(2).filter((a) => a.startsWith("--")).map((a) => a.slice(2).split("=") as [string, string]));
 const [game = "monoflop", ...names] = process.argv.slice(2).filter((a) => !a.startsWith("--"));
 const takes = (game === "monoflop" ? MONOFLOP : JDP) as Record<string, Take<unknown, unknown>>;
-const seed = (d: string) => seedTakes(game === "monoflop" ? "monoflop" : "jour-de-paie", d);
+const seed = (d: string) => seedTakes(game === "monoflop" ? "monoflop" : "jour-de-paie", d, flags.six ? ["Ana", "Bob", "Cleo", "Dan", "Eve", "Fred"] : undefined);
 const dir = flags.out ?? `e2e-out/planches/${game}`;
 mkdirSync(dir, { recursive: true });
 const code = await withTripot("planches", async ({ browser, base, log }) => {

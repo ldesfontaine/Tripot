@@ -75,11 +75,11 @@ export class PawnTrack {
     private readonly place: (pos: number, k: number, n: number) => Stand,
     private readonly material: THREE.Material = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.32, clearcoat: 1, clearcoatRoughness: 0.12, side: THREE.DoubleSide }),
   ) {
-    this.halo = new THREE.Mesh(new THREE.RingGeometry(0.205, 0.25, 56), new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, opacity: 0.92 }));
+    this.halo = new THREE.Mesh(new THREE.RingGeometry(0.25, 0.305, 56), new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, opacity: 0.92 }));
     this.halo.rotation.x = -Math.PI / 2;
     this.halo.visible = false;
     this.halo.renderOrder = 2;
-    this.contacts = new Contacts(parent, 6);
+    this.contacts = new Contacts(parent, 6, true);
     parent.add(this.halo, this.group);
   }
 
@@ -346,7 +346,7 @@ export class PawnTrack {
       const q = Math.max(-0.3, Math.min(0.22, p.squash));
       const size = p.shown;
       m.scale.set(size * (1 - q * 0.5), size * (1 + q), size * (1 - q * 0.5));
-      this.contacts.put(k, m.position.x, p.ground, m.position.z, 0.31 * size, m.position.y - p.ground);
+      this.contacts.put(k, m.position.x, p.ground, m.position.z, 0.36 * size, m.position.y - p.ground);
     }
     return this.ring(dt, clock, life) || busy;
   }

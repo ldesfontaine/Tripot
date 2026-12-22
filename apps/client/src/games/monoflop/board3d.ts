@@ -212,8 +212,8 @@ export class Board3D extends Stage3D {
   private standOf(pos: number, k: number, n: number): Stand {
     const { x, y } = SPOTS[pos]!;
     const back = k > 2;
-    const right = n === 1 ? 0.38 : n === 2 ? 0.45 - k * 0.35 : 0.47 - (k % 3) * 0.29 - (back ? 0.14 : 0);
-    return { at: new THREE.Vector3(x + right, this.tiles.topOf(pos), y - (n === 1 ? 0.27 : back ? 0.5 : 0.3)), scale: n === 1 ? 1.22 : n === 2 ? 1.02 : n === 3 ? 0.88 : 0.78 };
+    const right = n === 1 ? 0.44 : n === 2 ? 0.45 - k * 0.35 : 0.47 - (k % 3) * 0.29 - (back ? 0.14 : 0);
+    return { at: new THREE.Vector3(x + right, this.tiles.topOf(pos), y - (n === 1 ? 0.35 : back ? 0.5 : 0.3)), scale: n === 1 ? 1.22 : n === 2 ? 1.02 : n === 3 ? 0.88 : 0.78 };
   }
 
   // --- Animations --------------------------------------------------------------------------------
@@ -234,7 +234,7 @@ export class Board3D extends Stage3D {
   async moveToken(pid: string, from: number, to: number, steps: number): Promise<void> {
     const landed = (i: number, last: boolean) => {
       this.dip(i, last ? 1.5 : 1);
-      if (last) this.dust.puff(this.at.set(SPOTS[i]!.x + 0.38, this.tiles.topOf(i), SPOTS[i]!.y - 0.27), 7, 0.6);
+      if (last) this.dust.puff(this.at.set(SPOTS[i]!.x + 0.44, this.tiles.topOf(i), SPOTS[i]!.y - 0.35), 7, 0.6);
     };
     // La caméra le trouve d'abord : le premier bond ne se joue pas de loin.
     const pawn = this.pawns.get(pid);
