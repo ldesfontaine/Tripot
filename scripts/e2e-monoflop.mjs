@@ -53,15 +53,19 @@ const code = await withTripot("e2e", async ({ join, hostLink, log, restartServer
   // Hors enchère (l'argent y est engagé), Ana peut négocier.
   while (await host.evaluate(() => /Enchère/.test(document.querySelector(".turn-hint").textContent))) n += await playMany(pages, MONOFLOP, 1);
   // Un échange : Ana propose 100 F à Bob, qui accepte.
-  const trade = host.locator(".seat", { hasText: "Bob" }).locator(".link");
+  const trade = host.locator('.seat:has(.pname:text-is("Bob")) .propose');
   if (await trade.count()) {
-    await click(host.locator(".seat", { hasText: "Bob" }), ".link");
+    await click(host, '.seat:has(.pname:text-is("Bob")) .propose');
     await host.locator(".trade-side input[type=number]").first().fill("100");
-    await click(host, "button:has-text('Proposer'):not(.link)");
+    await click(host, ".modal-card button:has-text('Proposer')");
     await guests[0].waitForSelector(".offer button:has-text('Accepter')");
     await click(guests[0], ".offer button:has-text('Accepter')");
     await host.locator(".journal li", { hasText: "Échange conclu" }).first().waitFor({ state: "attached" });
     log("échange conclu");
+  } else {
+    const out = await host.locator(".seat.out .pname").allTextContents();
+    if (!out.some((x) => x === "Ana" || x === "Bob")) throw new Error("aucun moyen de proposer un échange à Bob");
+    log(`pas d'échange : ${out.join(", ")} en faillite`);
   }
   n += await playMany(pages, MONOFLOP, 4000);
   for (const p of pages) await p.waitForSelector(".podium:not([hidden])");

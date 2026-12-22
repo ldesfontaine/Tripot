@@ -108,4 +108,15 @@ export const sfx = {
     tone(70, 0.5, { type: "sawtooth", gain: 0.07, slide: 0.5 });
   },
   slip: () => tone(900, 0.4, { type: "sine", gain: 0.06, slide: 0.3 }),
+  /** Coup paré : deux casseroles. */
+  clang: () => [1240, 1870].forEach((f) => tone(f, 0.14, { type: "triangle", gain: 0.045 })),
+  /** Poulet en plastique. */
+  squeak: () => {
+    tone(980, 0.09, { type: "square", gain: 0.035, slide: 1.5 });
+    tone(1450, 0.16, { type: "square", gain: 0.035, slide: 0.55, delay: 0.09 });
+  },
+  swap: () => [520, 780, 1170].forEach((f, k) => tone(f, 0.12, { type: "triangle", gain: 0.05, delay: k * 0.05 })),
+  bounce: () => tone(210, 0.2, { type: "sine", gain: 0.09, slide: 2.3 }),
+  /** Un événement approche : trois petits coups de bois, comme au théâtre. */
+  alert: () => [0, 0.16, 0.32].forEach((d) => (tone(240, 0.07, { type: "triangle", gain: 0.1, delay: d }), noise(0.03, 0.05, d, 900))),
 };

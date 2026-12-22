@@ -18,7 +18,7 @@ export interface GameMeta<Id extends string = string> {
 export type SettingField =
   | { key: string; label: string; type: "int"; min: number; max: number; step: number; unit?: string; zeroLabel?: string; hint?: string }
   | { key: string; label: string; type: "bool"; hint?: string }
-  | { key: string; label: string; type: "enum"; options: { value: string; label: string }[]; hint?: string };
+  | { key: string; label: string; type: "enum"; options: { value: string; label: string; hint?: string }[]; hint?: string };
 
 export interface GamePlayer {
   id: string;

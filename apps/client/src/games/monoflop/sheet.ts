@@ -77,7 +77,7 @@ export function rules(v: MView): { title: string; items: [string, string][] } {
       ["Gages", "La banque avance 60 % du prix d'un bien nu, qui reste à toi mais ne rapporte plus rien. Tant qu'il est en gage, sa région perd ses loyers majorés et ses chantiers. Le récupérer coûte 75 % du prix."],
       ["Dettes", "Un bouton gage et vend le strict nécessaire pour payer (un bâtiment se revend 60 % de son coût). Tu peux aussi choisir toi-même, ou négocier."],
       ["Faillite", "Le créancier prend l'argent, puis des biens à leur prix jusqu'à être remboursé. Le reste redevient libre."],
-      ["Échanges", "À tout moment : argent, biens nus et bons de sortie, par le bouton sous le nom d'un joueur. Si un bien proposé change d'état, l'offre tombe."],
+      ["Échanges", "À tout moment : argent, biens nus et bons de sortie, depuis le dossier d'un joueur, à gauche. Si un bien proposé change d'état, l'offre tombe."],
       ["Règles actives", `${list({ enchères: S.auctions, "achat déjà bâti": S.buyBuilt, "construire chez soi": S.buildOnLanding, "région complète": S.regionBonus, cagnotte: S.jackpot })}.`],
     ],
   };

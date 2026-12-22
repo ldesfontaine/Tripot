@@ -2,6 +2,7 @@ import { z } from "zod";
 import { defineGame, type RealtimeEngine } from "../types.js";
 import { GAME_TITLES } from "../titles.js";
 import { BrHost } from "./net.js";
+import { ARENAS, ARENA_IDS } from "./arenas.js";
 import { TICK_RATE } from "./sim.js";
 
 const int = (min: number, max: number, def: number) => z.number().int().min(min).max(max).default(def);
@@ -13,7 +14,9 @@ export const TheStickSettingsSchema = z.strictObject({
   lives: int(1, 9, 3),
   roundSec: int(60, 600, 180),
   items: z.boolean().default(true),
-  arena: z.enum(["toits", "usine", "volcan"]).default("toits"),
+  /** Événements propres à chaque arène (vent, engrenage, éléphant…). */
+  events: z.boolean().default(true),
+  arena: z.enum(["hasard", ...(ARENA_IDS as [string, ...string[]])]).default("hasard"),
 });
 export type TheStickSettings = z.infer<typeof TheStickSettingsSchema>;
 
@@ -29,7 +32,8 @@ const realtime: RealtimeEngine<BrHost> = {
   tickRate: TICK_RATE,
   create: (players, settings, ctx) => {
     const s = settings as TheStickSettings;
-    return new BrHost(players, { mode: s.mode, lives: s.lives, roundSec: s.roundSec, items: s.items, arena: s.arena }, ctx.rng(2 ** 31));
+    const arena = s.arena === "hasard" ? ARENA_IDS[ctx.rng(ARENA_IDS.length)]! : s.arena;
+    return new BrHost(players, { mode: s.mode, lives: s.lives, roundSec: s.roundSec, items: s.items, events: s.events, arena }, ctx.rng(2 ** 31));
   },
   input: (h, pid, data) => h.input(pid, data),
   step: (h) => ({ viewChanged: h.step().some((e) => e.e === "end") }),
@@ -73,16 +77,13 @@ export const theStickGame = defineGame({
     { key: "maxPlayers", label: "Joueurs max", type: "int", min: 2, max: 4, step: 1 },
     { key: "lives", label: "Vies", type: "int", min: 1, max: 9, step: 1 },
     { key: "roundSec", label: "Durée de manche", type: "int", min: 60, max: 600, step: 30, unit: "s" },
-    { key: "items", label: "Objets à ramasser (arc, épée, poêle, gant, banane, pétard)", type: "bool" },
+    { key: "items", label: "Objets à ramasser", type: "bool", hint: "Épée, banane, parapluie, enclume… treize en tout, chacun avec son défaut." },
+    { key: "events", label: "Événements de l'arène", type: "bool", hint: "Annoncés une seconde et demie avant, courts, et toujours évitables." },
     {
       key: "arena",
       label: "Arène",
       type: "enum",
-      options: [
-        { value: "toits", label: "Les Toits" },
-        { value: "usine", label: "L'Usine" },
-        { value: "volcan", label: "Le Volcan" },
-      ],
+      options: [{ value: "hasard", label: "Au hasard" }, ...Object.values(ARENAS).map((a) => ({ value: a.id, label: a.name, hint: a.hint }))],
     },
   ],
   realtime,

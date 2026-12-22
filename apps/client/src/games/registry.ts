@@ -17,6 +17,8 @@ export interface GameScreenDeps {
 
 export interface GameScreen {
   readonly el: HTMLElement;
+  /** Boutons du jeu, rangés dans la barre du haut. */
+  readonly tools?: HTMLElement[];
   update(s: ClientState): void;
   destroy(): void;
 }

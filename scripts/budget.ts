@@ -8,7 +8,7 @@
 import type { Page } from "playwright-core";
 import { GAME_TITLES, type JourDePaie, type MonoFlop } from "../packages/shared/src/index.ts";
 import { BotClient } from "./lib/bot-client.ts";
-import { FIGHT_PILOT } from "./lib/bots.mjs";
+import { pilotFight } from "./lib/bots.mjs";
 import { createRoom, start, withTripot } from "./lib/harness.mjs";
 import { jourDePaieStep, monoflopStep } from "./lib/robots.ts";
 import { beJoueur, writeScene } from "./lib/stage.ts";
@@ -64,7 +64,7 @@ async function stick(): Promise<Perf> {
     await start(page);
     await page.waitForFunction(() => !!(window as unknown as { __thestick?: { local(): unknown } }).__thestick?.local(), null, { timeout: 30_000 });
     await blind(page, true);
-    await page.evaluate(FIGHT_PILOT);
+    await pilotFight(page);
     out = await sample(page, async () => {});
     for (const b of bots) b.close();
   });

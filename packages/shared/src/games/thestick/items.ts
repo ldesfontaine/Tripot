@@ -1,0 +1,67 @@
+import type { Rect } from "./arenas.js";
+
+/*
+ * Objets de TheStick : chacun a un usage évident et un défaut. Aucun ne doit gagner la partie seul
+ * (mesuré par `pnpm balance:stick`).
+ */
+
+export const Item = { None: 0, Arc: 1, Epee: 2, Poele: 3, Gant: 4, Banane: 5, Petard: 6, Parapluie: 7, Ventouse: 8, Poulet: 9, Pogo: 10, Extincteur: 11, Chapeau: 12, Enclume: 13 } as const;
+
+interface ItemDef {
+  name: string;
+  /** Dit en une seconde ce que ça fait, au moment où on le ramasse. */
+  tip: string;
+  /** Utilisations avant de disparaître (l'extincteur compte en ticks). */
+  uses: number;
+}
+
+export const ITEMS: Record<number, ItemDef> = {
+  1: { name: "Arc", tip: "Tiens Frapper pour bander. Sans élan, la flèche tombe.", uses: 5 },
+  2: { name: "Épée", tip: "Très forte, très lente.", uses: 8 },
+  3: { name: "Poêle", tip: "Envoie vers le plafond.", uses: 10 },
+  4: { name: "Gant à ressort", tip: "Frappe de loin. Long à réarmer.", uses: 6 },
+  5: { name: "Banane", tip: "Se lance, puis fait glisser. Toi aussi.", uses: 1 },
+  6: { name: "Pétard", tip: "Explose vite. Lance-le vite.", uses: 1 },
+  7: { name: "Parapluie", tip: "Tiens Sauter pour planer, renvoie les tirs. Attention au vent.", uses: 8 },
+  8: { name: "Ventouse", tip: "Attire l'autre jusqu'à toi. À toi de l'accueillir.", uses: 3 },
+  9: { name: "Poulet qui couine", tip: "Fait lâcher son objet. Ne fait presque pas mal.", uses: 12 },
+  10: { name: "Échasse à ressort", tip: "Saute haut, écrase les têtes. Impossible de s'arrêter.", uses: 14 },
+  11: { name: "Extincteur", tip: "Tiens Frapper : pousse les autres, et toi en arrière.", uses: 110 },
+  12: { name: "Chapeau d'échange", tip: "Touche quelqu'un et prends sa place. Où qu'il soit.", uses: 1 },
+  13: { name: "Enclume", tip: "Presque impossible à projeter, mais lourde. Tombe sur quelqu'un.", uses: 1 },
+};
+export const ITEM_KINDS = Object.keys(ITEMS).length;
+export const ITEM_NAMES: Record<number, string> = Object.fromEntries(Object.entries(ITEMS).map(([k, d]) => [k, d.name]));
+
+/** Projectiles et pièges. */
+export const Proj = { Fleche: 1, Banane: 2, Pelure: 3, Petard: 4, Objet: 5, Ventouse: 6, Chapeau: 7, Enclume: 8 } as const;
+
+/** Objets qui s'utilisent en les lançant (avec Frapper comme avec Utiliser). */
+export const THROWN: Record<number, number> = { [Item.Banane]: Proj.Banane, [Item.Petard]: Proj.Petard, [Item.Ventouse]: Proj.Ventouse, [Item.Chapeau]: Proj.Chapeau, [Item.Enclume]: Proj.Enclume };
+
+export interface AttackDef {
+  /** Préparation, coup, puis durée totale (ticks). */
+  startup: number;
+  active: number;
+  total: number;
+  /** Boîte de frappe relative aux pieds, x orienté vers l'avant. */
+  box: Rect;
+  dmg: number;
+  base: number;
+  growth: number;
+  /** Angle d'éjection en degrés (90 = vers le haut). */
+  angle: number;
+}
+
+/** Frappes à mains nues : de côté (gauche ou droite) et vers le haut. */
+export const PUNCH: AttackDef = { startup: 5, active: 5, total: 17, box: { x: 10, y: -64, w: 56, h: 32 }, dmg: 6, base: 240, growth: 8, angle: 28 };
+export const PUNCH_UP: AttackDef = { startup: 5, active: 5, total: 18, box: { x: -28, y: -120, w: 56, h: 50 }, dmg: 7, base: 260, growth: 9, angle: 85 };
+
+/** Armes : chaque objet a sa frappe de côté ; la frappe haute réutilise la boîte au-dessus de la tête. */
+export const WEAPONS: Record<number, AttackDef> = {
+  [Item.Epee]: { startup: 16, active: 6, total: 40, box: { x: 10, y: -84, w: 78, h: 52 }, dmg: 16, base: 410, growth: 11, angle: 32 },
+  [Item.Poele]: { startup: 8, active: 5, total: 25, box: { x: 12, y: -72, w: 58, h: 44 }, dmg: 9, base: 360, growth: 9, angle: 78 },
+  [Item.Gant]: { startup: 11, active: 4, total: 34, box: { x: 20, y: -68, w: 120, h: 34 }, dmg: 8, base: 480, growth: 8, angle: 14 },
+  [Item.Parapluie]: { startup: 6, active: 5, total: 22, box: { x: 12, y: -66, w: 64, h: 32 }, dmg: 5, base: 300, growth: 7, angle: 42 },
+  [Item.Poulet]: { startup: 4, active: 5, total: 16, box: { x: 10, y: -68, w: 60, h: 36 }, dmg: 2, base: 170, growth: 2, angle: 50 },
+};

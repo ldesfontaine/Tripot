@@ -7,11 +7,11 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import type { Browser, Page } from "playwright-core";
-import type { JourDePaie, MonoFlop } from "../packages/shared/src/index.ts";
+import { Hz, ITEMS, Item, type JourDePaie, type MonoFlop } from "../packages/shared/src/index.ts";
 import { BotClient } from "./lib/bot-client.ts";
-import { FIGHT_PILOT } from "./lib/bots.mjs";
-import { click, createRoom, ready, setToLimit, start, withTripot } from "./lib/harness.mjs";
+import { click, createRoom, launchBrowser, ready, start, withTripot } from "./lib/harness.mjs";
 import { jourDePaieStep, monoflopStep } from "./lib/robots.ts";
+import { stickStage } from "./lib/stick-stage.ts";
 import { SALON, beJoueur, writeScene, type Scene } from "./lib/stage.ts";
 import { blind, freeze, installBlinds, installClock, recorder, skip, step } from "./lib/tape.mjs";
 
@@ -20,35 +20,40 @@ mkdirSync(OUT, { recursive: true });
 const VIEW = { width: 1440, height: 900 };
 const NAMES = ["Ana", "Bob", "Cleo", "Dan"];
 
-/** Convertit des images JPEG en GIF léger, dans une page (décodage, réduction, palette). */
+const GIF_MAX = 5_000_000;
+
+/** Convertit des images JPEG en GIF, dans une page ; trop lourd, il est refait plus petit. */
 async function gif(browser: Browser, frames: Buffer[], file: string, width: number, fps: number): Promise<void> {
   const page = await browser.newPage();
   const lib = readFileSync(createRequire(import.meta.url).resolve("gifenc").replace(/gifenc\.js$/, "gifenc.esm.js"), "utf8");
-  await page.evaluate(async (src) => {
-    const m = await import(`data:text/javascript;base64,${src}`);
-    Object.assign(window, { G: m, enc: m.GIFEncoder() });
-  }, Buffer.from(lib).toString("base64"));
-  for (const f of frames)
-    await page.evaluate(async ([b64, w, delay]) => {
-      const { G, enc } = window as unknown as { G: any; enc: any };
-      const bmp = await createImageBitmap(await (await fetch(`data:image/jpeg;base64,${b64}`)).blob());
-      const h = Math.round((bmp.height / bmp.width) * (w as number));
-      const g = new OffscreenCanvas(w as number, h).getContext("2d")!;
-      g.imageSmoothingQuality = "high";
-      g.drawImage(bmp, 0, 0, w as number, h);
-      const { data } = g.getImageData(0, 0, w as number, h);
-      const palette = G.quantize(data, 128, { format: "rgb565" });
-      enc.writeFrame(G.applyPalette(data, palette, "rgb565"), w, h, { palette, delay });
-    }, [f.toString("base64"), width, 1000 / fps] as const);
-  const out = await page.evaluate(() => {
-    const { enc } = window as unknown as { enc: any };
-    enc.finish();
-    const b: Uint8Array = enc.bytes();
-    let s = "";
-    for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192));
-    return btoa(s);
-  });
-  writeFileSync(file, Buffer.from(out, "base64"));
+  await page.evaluate(async (src) => void Object.assign(window, { G: await import(`data:text/javascript;base64,${src}`) }), Buffer.from(lib).toString("base64"));
+  let out: Buffer;
+  do {
+    await page.evaluate(() => void Object.assign(window, { enc: (window as unknown as { G: any }).G.GIFEncoder() }));
+    for (const f of frames)
+      await page.evaluate(async ([b64, w, delay]) => {
+        const { G, enc } = window as unknown as { G: any; enc: any };
+        const bmp = await createImageBitmap(await (await fetch(`data:image/jpeg;base64,${b64}`)).blob());
+        const h = Math.round((bmp.height / bmp.width) * (w as number));
+        const g = new OffscreenCanvas(w as number, h).getContext("2d")!;
+        g.imageSmoothingQuality = "high";
+        g.drawImage(bmp, 0, 0, w as number, h);
+        const { data } = g.getImageData(0, 0, w as number, h);
+        const palette = G.quantize(data, 128, { format: "rgb565" });
+        enc.writeFrame(G.applyPalette(data, palette, "rgb565"), w, h, { palette, delay });
+      }, [f.toString("base64"), width, 1000 / fps] as const);
+    const b64 = await page.evaluate(() => {
+      const { enc } = window as unknown as { enc: any };
+      enc.finish();
+      const b: Uint8Array = enc.bytes();
+      let s = "";
+      for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192));
+      return btoa(s);
+    });
+    out = Buffer.from(b64, "base64");
+    width = Math.round((width * 0.92) / 2) * 2;
+  } while (out.length > GIF_MAX);
+  writeFileSync(file, out);
   await page.close();
 }
 
@@ -108,7 +113,7 @@ async function shootBoard<S>(tag: "monoflop" | "jour-de-paie", scene: Scene<S>, 
       await rec.roll(500);
     }
     await rec.end();
-    await gif(browser, kept.slice(0, 104), `${OUT}/${tag}.gif`, 640, FPS / 2);
+    await gif(browser, kept.slice(0, 80), `${OUT}/${tag}.gif`, 560, FPS / 2);
     log("film");
     for (const b of bots) b.close();
   }, { seed });
@@ -148,8 +153,12 @@ const PARTS: Record<string, () => Promise<void>> = {
       "monoflop",
       { game: "monoflop", names: NAMES, seed: 7, settings: { idleSec: 0 }, step: monoflopStep, until: (s) => s.round >= 16 && s.players[s.turn]!.name === "Ana" && s.stage.k === "roll" && !s.players[s.turn]!.held },
       async (page, shot) => {
-        // Une fiche de terrain : on clique dans la scène, au centre d'un galet.
-        await page.locator(".estate-chip.l4, .estate-chip.l2, .estate-chip").first().dispatchEvent("click");
+        await page.locator(".seat .chip").nth(1).dispatchEvent("click");
+        await skip(page, 400, 90);
+        await step(page, 60);
+        await shot("monoflop-dossier");
+        // La fiche d'un terrain, ouverte depuis ce dossier.
+        await page.locator(".seat.pinned .estate").first().dispatchEvent("click");
         await skip(page, 900, 90);
         await step(page, 60);
         await step(page, 60);
@@ -170,53 +179,51 @@ const PARTS: Record<string, () => Promise<void>> = {
     shootBoard<JourDePaie.JState>(
       "jour-de-paie",
       { game: "jour-de-paie", names: NAMES, seed: 7, settings: { idleSec: 0 }, step: jourDePaieStep, until: (s) => s.month >= 2 && s.players[s.turn]!.name === "Ana" && s.stage.k === "roll" && s.players[s.turn]!.pos >= 8, prep: (s) => void (s.pot = 180) },
-      async () => {},
+      async (page, shot) => {
+        await page.locator(".seat.me .chip").dispatchEvent("click");
+        await skip(page, 400, 90);
+        await step(page, 60);
+        await shot("jour-de-paie-dossier");
+      },
     ),
 
-  /** Temps réel : le serveur mène la danse, on filme l'écran tel qu'il s'affiche. */
+  /** Une scène par arène : la vraie simulation, filmée à horloge virtuelle, avec un événement choisi. */
   async thestick() {
-    const arenas = ["Les Toits", "L'Usine", "Le Volcan"];
-    const codes = await Promise.all(
-      arenas.map((arena, k) =>
-        withTripot(`thestick:${k}`, async ({ join, hostLink, log, browser }) => {
-          const a = await join("Ana", hostLink, { viewport: { width: 1120, height: 700 }, query: "debug" });
-          const link = await createRoom(a, "thestick");
-          await click(a, ".seg", { hasText: arena });
-          await setToLimit(a, "Durée de manche");
-          const bots = await Promise.all(["Bob", "Cleo"].map((n) => BotClient.join(link, n)));
-          await start(a);
-          await a.waitForFunction(() => (window as unknown as { __thestick?: { local(): unknown } }).__thestick?.local(), null, { timeout: 30_000 });
-          await a.evaluate(() => (document.querySelector<HTMLElement>(".stick-help")!.hidden = true));
-          await a.evaluate(FIGHT_PILOT);
-          await a.waitForTimeout(6000);
-          const name = `thestick-${["toits", "usine", "volcan"][k]}`;
-          await a.screenshot({ path: `${OUT}/${name}.png` });
-          if (k === 0) {
-            const cdp = await a.context().newCDPSession(a);
-            const frames: { at: number; jpg: Buffer }[] = [];
-            cdp.on("Page.screencastFrame", (f) => {
-              frames.push({ at: f.metadata.timestamp ?? 0, jpg: Buffer.from(f.data, "base64") });
-              void cdp.send("Page.screencastFrameAck", { sessionId: f.sessionId });
-            });
-            await cdp.send("Page.startScreencast", { format: "jpeg", quality: 88 });
-            await a.waitForTimeout(11_000);
-            await cdp.send("Page.stopScreencast");
-            // Cadence variable du rendu logiciel : on rééchantillonne à pas fixe, sans tricher sur la durée.
-            const FPS = 15;
-            const t0 = frames[0]!.at;
-            const even = Array.from({ length: Math.floor((frames.at(-1)!.at - t0) * FPS) }, (_, i) => frames.findLast((f) => f.at - t0 <= i / FPS)!.jpg);
-            const rec = recorder(a, `${OUT}/thestick.webm`, { fps: FPS, bitrate: "4M" });
-            for (const jpg of even) await rec.push(jpg);
-            await rec.end();
-            await gif(browser, even.slice(0, 105), `${OUT}/thestick.gif`, 640, FPS);
-            log(`${frames.length} images réelles en 11 s`);
-          }
-          for (const b of bots) b.close();
-          log(name);
-        }),
-      ),
-    );
-    if (codes.some(Boolean)) throw new Error("échec : thestick");
+    /** Événements déclenchés (à quel tick) et objets distribués au fil de la scène. */
+    const scenes: { name: string; arena: string; hazards: [number, number][]; items?: number[]; film: boolean }[] = [
+      { name: "toits", arena: "toits", hazards: [[30, Hz.Vent]], film: false },
+      { name: "usine", arena: "usine", hazards: [[30, Hz.Engrenage]], film: false },
+      { name: "volcan", arena: "volcan", hazards: [[30, Hz.Cailloux]], film: false },
+      { name: "roue", arena: "roue", hazards: [[40, Hz.Emballe]], film: true },
+      { name: "cave", arena: "cave", hazards: [[20, Hz.Tonneau], [240, Hz.Noir]], film: true },
+      { name: "cirque", arena: "cirque", hazards: [[20, Hz.Elephant]], film: true },
+      { name: "objets", arena: "toits", hazards: [], items: [Item.Parapluie, Item.Pogo, Item.Extincteur, Item.Enclume, Item.Poulet, Item.Ventouse, Item.Chapeau], film: true },
+    ];
+    const browser = await launchBrowser();
+    const shoot = async (sc: (typeof scenes)[number]) => {
+      const s = await stickStage(browser, sc.arena, NAMES, { width: 1120, height: 700, settings: { events: false, items: !sc.items } });
+      await s.page.evaluate(() => (document.querySelector<HTMLElement>(".stick-help")!.hidden = true));
+      await s.play(120);
+      const frames: Buffer[] = [];
+      let given = 0;
+      const last = sc.film ? 420 : 170;
+      for (let t = 0; t < last; t += 4) {
+        for (const [at, kind] of sc.hazards) if (t === at) s.hazard(kind, 12_345);
+        if (sc.items && t % 40 === 0) {
+          const f = s.world.fighters.find((x) => !x.item && x.lives > 0);
+          const item = sc.items[given % sc.items.length]!;
+          if (f) (given++, Object.assign(f, { item, uses: ITEMS[item]!.uses }));
+        }
+        await s.play(4);
+        if (sc.film) frames.push(await s.page.screenshot({ type: "jpeg", quality: 90 }));
+      }
+      await s.page.screenshot({ path: `${OUT}/thestick-${sc.name}.png` });
+      if (sc.film) await gif(browser, frames, `${OUT}/thestick-${sc.name}.gif`, 560, 15);
+      await s.close();
+      console.log(`[thestick] ${sc.name}`);
+    };
+    for (let k = 0; k < scenes.length; k += 3) await Promise.all(scenes.slice(k, k + 3).map(shoot));
+    await browser.close();
   },
 };
 

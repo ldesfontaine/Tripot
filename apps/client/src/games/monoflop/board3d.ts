@@ -8,7 +8,7 @@ import { PawnTrack, type Stand } from "../common/three/pawn-track.js";
 import { Stage3D } from "../common/three/stage3d.js";
 import { buildingGeometries, pontoonGeometry } from "./scene/buildings.js";
 import { drawIcon, type IconName } from "./scene/icons.js";
-import { WATER, makeIsland, type Island } from "./scene/island.js";
+import { WATER, makeIsland, outline, type Island } from "./scene/island.js";
 import { DECK_SPOTS, DICE_ZONE, PEBBLE, SPOTS, pontoonOffset } from "./scene/layout.js";
 import { pawnGeometry } from "./scene/pawns.js";
 import { BANK, makeTerrace, type Terrace } from "./scene/terrace.js";
@@ -61,7 +61,7 @@ export class Board3D extends Stage3D {
   constructor(host: HTMLElement) {
     super(host, {
       shot: { target: new THREE.Vector3(0, 0, 0.12), pitch: 1.09, yaw: 0, aperture: 0.1 },
-      corners: [-1, 1].flatMap((x) => [new THREE.Vector3(x * (WATER.a + 0.3), 0.2, WATER.b + 0.2), new THREE.Vector3(x * (WATER.a + 0.1), 0.2, -WATER.b + 0.2), new THREE.Vector3(x * 2, 0.2, WATER.b + 0.45), new THREE.Vector3(x * 2, 0.2, -WATER.b - 0.4)]),
+      corners: outline(),
       radius: WATER.a + 3,
     });
     const aniso = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());

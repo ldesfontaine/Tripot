@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { Btn } from "../../binary.js";
 import { BrClient, BrHost, SNAPSHOT_EVERY, TICK_MS, decodeInputPacket, decodeSnapshot, encodeInputPacket, encodeSnapshot, quantize, type QF } from "./net.js";
+import { measure } from "./bench.js";
 import { MAX_REWIND_TICKS, createWorld } from "./sim.js";
 
 const PLAYERS = [
@@ -27,7 +28,7 @@ describe("codec : inputs", () => {
 
 describe("codec : snapshots delta", () => {
   const w = createWorld(PLAYERS, SETTINGS, 1);
-  const full = (fighters: QF[], id: number, baseId = 0xffff) => ({ id, baseId, tick: 10, ackSeq: 7, ticksLeft: 100, winner: -1, fighters, items: [], events: [] });
+  const full = (fighters: QF[], id: number, baseId = 0xffff) => ({ id, baseId, tick: 10, ackSeq: 7, late: 0, ticksLeft: 100, winner: -1, hazard: null, wheel: 0, fighters, items: [], events: [] });
 
   it("encode un état complet, puis seulement ce qui change", () => {
     const base = w.fighters.map(quantize);
@@ -200,4 +201,18 @@ describe("netcode : prédiction, réconciliation, interpolation (150 ms de RTT, 
     const avg = sizes.reduce((a, s) => a + s, 0) / sizes.length;
     expect(avg).toBeLessThan(60);
   });
+});
+
+describe("ce que ressent le joueur, pertes comprises (combats de robots)", () => {
+  // Mesures complètes : pnpm netcode:stick.
+  it.each([[0, 0, 0], [80, 8, 0.01], [150, 15, 0.02], [250, 25, 0.02]])("aller-retour %i ms, gigue %i, pertes %f : ni recul chez soi, ni saut chez l'autre", (rtt, jitter, loss) => {
+    for (const arena of ["toits", "roue", "cirque"]) {
+      const q = measure({ rtt, jitter, loss }, arena, 25, 3);
+      expect(q.hits).toBeGreaterThan(3);
+      expect(q.median).toBeLessThan(0.5);
+      expect(q.p95).toBeLessThan(2);
+      expect(q.snaps).toBeLessThanOrEqual(5);
+      expect(q.jumps).toBeLessThanOrEqual(8);
+    }
+  }, 30_000);
 });

@@ -5,7 +5,7 @@
  * simples et lisibles) et l'agent maître du jeu observe le match et son journal.
  *
  *   pnpm playtest:stick bot <nom> --invite <lien|jeton> [--style agressif|prudent|aleatoire] [--url …]
- *       [--creer --demarrer <n> --mode ffa|duel|teams --vies <n> --duree <s> --arene toits|usine|volcan]
+ *       [--creer --demarrer <n> --mode ffa|duel|teams --vies <n> --duree <s> --arene hasard|toits|usine|volcan|roue|cave|cirque]
  *       (--creer : le bot crée le salon, affiche son lien et lance le match dès <n> joueurs prêts)
  *   pnpm playtest:stick observe <nom> --invite <invitation admin> --watch <CODE> [--url …]
  *
@@ -14,19 +14,17 @@
  */
 import { WebSocket } from "ws";
 import {
-  Act,
-  BOW_MAX,
-  Btn,
   BrClient,
+  HAZARDS,
+  HAZARD_SRC,
   ITEM_NAMES,
-  Item,
   PROTOCOL_VERSION,
   TICK_MS,
   type BrEvent,
-  type RenderFighter,
   type ServerMessage,
   type StickView,
 } from "../../packages/shared/src/index.ts";
+import { robotKeys } from "../../packages/shared/src/games/thestick/robot.ts";
 
 type Style = "agressif" | "prudent" | "aleatoire";
 
@@ -142,7 +140,7 @@ async function main(): Promise<void> {
         break;
       case "ko":
         stats.kos++;
-        log(`KO : ${pname(e.v)}${e.by >= 0 ? ` (par ${pname(e.by)})` : " (chute)"}`);
+        log(`KO : ${pname(e.v)}${e.by >= 0 ? ` (par ${pname(e.by)}` : " (chute"}${e.src >= HAZARD_SRC ? `, ${HAZARDS[e.src - HAZARD_SRC]?.name}` : e.src ? `, ${ITEM_NAMES[e.src]}` : ""})`);
         break;
       case "pick":
         log(`${pname(e.p)} ramasse ${ITEM_NAMES[e.kind] ?? "?"}`);
@@ -175,11 +173,11 @@ async function main(): Promise<void> {
 
   if (mode !== "bot") return;
 
-  // --- Cerveau du bot : une décision par tick, à partir de ce qu'il voit. ---
+  // --- Le robot de combat, à partir de ce qu'un joueur voit ---
+  const mind = { random: Math.random, greed: style === "prudent" ? 1 : style === "agressif" ? 0 : 0.5, caution: style === "prudent" ? 0.95 : style === "agressif" ? 0.6 : 0.2 };
   let held = 0;
   let acc = 0;
   let last = performance.now();
-  let wander = 1;
   setInterval(() => {
     const now = performance.now();
     acc += Math.min(250, now - last);
@@ -189,71 +187,15 @@ async function main(): Promise<void> {
       if (!net || !view || view.ended) continue;
       const rs = net.render(now);
       const self = net.local;
-      if (!rs || !self || self.act === Act.Dead) continue;
-      held = decide(self, rs.fighters, rs.items, style, held, () => (wander = Math.random() < 0.01 ? -wander : wander), wander, view);
+      if (!rs || !self) continue;
+      const teams = view.players;
+      const team = (k: number) => teams.find((p) => p.slot === k)?.team;
+      const tick = Math.round(net.stageTick(now));
+      // « aleatoire » : une touche au hasard de temps en temps, pour stresser le réseau et le serveur.
+      held = style === "aleatoire" ? (Math.random() < 0.08 ? Math.floor(Math.random() * 128) : held) : robotKeys({ arena: view.arena, tick, solids: net.env(tick).solids, hazard: rs.hazard, fighters: rs.fighters, items: rs.items.filter((i) => i.kind < 100), friends: (a, b) => team(a) === team(b) }, self.slot, held, mind);
       ws.send(net.tickInput(held, now));
     }
   }, 4);
-}
-
-function decide(
-  self: RenderFighter | { x: number; y: number; ground: boolean; item: number; charge: number; act: number; team?: number; slot: number },
-  fighters: RenderFighter[],
-  items: { kind: number; x: number; y: number }[],
-  style: Style,
-  prev: number,
-  flip: () => void,
-  wander: number,
-  view: StickView,
-): number {
-  let b = 0;
-  const myTeam = view.players.find((p) => p.slot === self.slot)?.team ?? self.slot;
-  const foes = fighters.filter((f) => f.slot !== self.slot && f.act !== Act.Dead && f.lives > 0 && (view.mode !== "teams" || (view.players.find((p) => p.slot === f.slot)?.team ?? f.slot) !== myTeam));
-  const foe = foes.sort((a, c) => Math.abs(a.x - self.x) - Math.abs(c.x - self.x))[0];
-  // Rester sur l'arène : revenir vers le centre si l'on s'approche du vide.
-  if (self.x < 300 || self.x > 1300) {
-    b |= self.x < 800 ? Btn.Right : Btn.Left;
-    if (!self.ground && !(prev & Btn.Jump)) b |= Btn.Jump;
-    return b;
-  }
-  if (style === "aleatoire") {
-    flip();
-    b |= wander > 0 ? Btn.Right : Btn.Left;
-    if (Math.random() < 0.03) b |= Btn.Jump;
-    if (Math.random() < 0.05) b |= Btn.Attack;
-    if (Math.random() < 0.02) b |= Btn.Use;
-    return b;
-  }
-  // Ramasser un objet proche si l'on a les mains vides.
-  const ground = items.filter((i) => i.kind < 100);
-  const near = ground.find((i) => Math.abs(i.x - self.x) < 24 && Math.abs(i.y - self.y) < 40);
-  if (!self.item && near && !(prev & Btn.Use)) return Btn.Use;
-  if (!self.item && style === "prudent" && ground.length) {
-    const it = ground.sort((a, c) => Math.abs(a.x - self.x) - Math.abs(c.x - self.x))[0]!;
-    b |= it.x > self.x ? Btn.Right : Btn.Left;
-    if (it.y < self.y - 40 && self.ground && !(prev & Btn.Jump)) b |= Btn.Jump;
-    return b;
-  }
-  if (!foe) return 0;
-  const dx = foe.x - self.x;
-  const dy = foe.y - self.y;
-  const range = self.item === Item.Epee ? 80 : self.item === Item.Gant ? 130 : 55;
-  if (self.item === Item.Arc) {
-    // Arc : charger à fond puis tirer, de loin.
-    if (self.act === Act.Charge) return self.charge >= BOW_MAX ? (dx > 0 ? Btn.Right : Btn.Left) : Btn.Attack | (Math.abs(dy) > 120 && dy < 0 ? Btn.Up : 0);
-    if (Math.abs(dx) > 260) return Btn.Attack;
-  }
-  if (self.item === Item.Banane || self.item === Item.Petard) {
-    if (Math.abs(dx) < 400 && !(prev & Btn.Use)) return (dx > 0 ? Btn.Right : Btn.Left) | Btn.Use;
-  }
-  const away = style === "prudent" && Math.abs(dx) < 140 && self.item !== Item.Epee;
-  if (Math.abs(dx) > range * 0.8) b |= (dx > 0) !== away ? Btn.Right : Btn.Left;
-  else b |= dx > 0 ? Btn.Right : Btn.Left; // se tourner vers la cible
-  if ((dy < -60 || Math.abs(self.x - foe.x) > 40) && self.ground && Math.random() < 0.06 && !(prev & Btn.Jump)) b |= Btn.Jump;
-  if (dy > 60 && self.ground) b |= Btn.Down;
-  if (Math.abs(dx) < range && Math.abs(dy) < 70 && !(prev & Btn.Attack)) b |= Btn.Attack;
-  if (Math.abs(dx) < 50 && dy < -60 && !(prev & Btn.Attack)) b |= Btn.Attack | Btn.Up;
-  return b;
 }
 
 main().catch((e: Error) => {

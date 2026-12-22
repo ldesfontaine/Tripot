@@ -94,6 +94,8 @@ input::placeholder { color: var(--muted); }
 input:focus { border-color: var(--orange-hover); }
 
 .segmented { display: flex; gap: 2px; }
+.segmented.many { flex-wrap: wrap; }
+.field.tall { flex-direction: column; align-items: flex-start; gap: var(--s1); }
 .seg { border: 0; background: transparent; padding: var(--s1) var(--s3); border-radius: var(--r-ctl); cursor: pointer; font-weight: 600; font-size: var(--t-s); color: var(--muted); white-space: nowrap; transition: background 0.2s var(--ease), color 0.2s var(--ease); }
 .seg:hover:not(:disabled) { color: var(--text); }
 .seg.active { background: var(--mauve); color: var(--text); }

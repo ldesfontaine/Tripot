@@ -1,0 +1,43 @@
+import * as THREE from "three";
+import { describe, expect, it } from "vitest";
+import { CameraRig, type Insets } from "./camera-rig.js";
+
+/* Le plateau doit tenir dans la place que l'interface laisse libre, et l'occuper. */
+
+const SHOT = { target: new THREE.Vector3(0, 0, 0.12), pitch: 1.09, yaw: 0, aperture: 0 };
+const BOARD = [-5, 5].flatMap((x) => [-3.2, 3.2].map((z) => new THREE.Vector3(x, 0.2, z)));
+
+function framed(w: number, h: number, inset: Insets) {
+  const cam = new THREE.PerspectiveCamera(30, w / h, 1, 90);
+  const rig = new CameraRig(cam, { ...SHOT, dist: 24 });
+  rig.frame(BOARD, SHOT, w, h, inset, true);
+  rig.snap();
+  rig.update(0, 0);
+  cam.updateMatrixWorld();
+  const box = new THREE.Box2();
+  for (const p of BOARD) {
+    const v = p.clone().project(cam);
+    box.expandByPoint(new THREE.Vector2(((v.x + 1) * w) / 2, ((1 - v.y) * h) / 2));
+  }
+  return box;
+}
+
+describe("cadrage du plateau", () => {
+  it.each([
+    [1366, 716, { left: 188, right: 176, top: 0, bottom: 40 }],
+    [1440, 848, { left: 188, right: 348, top: 0, bottom: 40 }],
+    [1920, 1028, { left: 188, right: 176, top: 0, bottom: 40 }],
+    [1920, 1028, { left: 188, right: 348, top: 0, bottom: 40 }],
+  ])("%i × %i : tient dans la place libre, centré, en touchant deux bords", (w, h, inset) => {
+    const b = framed(w, h, inset);
+    const free = { x0: inset.left, x1: w - inset.right, y0: inset.top, y1: h - inset.bottom };
+    expect(b.min.x).toBeGreaterThan(free.x0);
+    expect(b.max.x).toBeLessThan(free.x1);
+    expect(b.min.y).toBeGreaterThan(free.y0);
+    expect(b.max.y).toBeLessThan(free.y1);
+    expect((b.min.x + b.max.x) / 2).toBeCloseTo((free.x0 + free.x1) / 2, 0);
+    expect((b.min.y + b.max.y) / 2).toBeCloseTo((free.y0 + free.y1) / 2, 0);
+    const fill = Math.max((b.max.x - b.min.x) / (free.x1 - free.x0), (b.max.y - b.min.y) / (free.y1 - free.y0));
+    expect(fill).toBeGreaterThan(0.97);
+  });
+});

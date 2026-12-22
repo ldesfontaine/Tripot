@@ -17,7 +17,7 @@ describe("lancer de dé", () => {
   });
 
   it("deux dés ne finissent jamais l'un dans l'autre", () => {
-    for (let k = 0; k < 30; k++) {
+    for (let k = 0; k < 2000; k++) {
       const runs: DieRun[] = [];
       for (const v of [3, 5]) runs.push(simulateDie(v, zone, runs));
       expect(runs[0]!.frames.at(-1)!.p.distanceTo(runs[1]!.frames.at(-1)!.p)).toBeGreaterThan(DIE);

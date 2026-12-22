@@ -1,0 +1,100 @@
+import { BrClient, BrHost, TICK_MS } from "./net.js";
+import { robotKeys, type RobotMind } from "./robot.js";
+import { Act, type BrSettings } from "./sim.js";
+
+/*
+ * Banc réseau : un vrai serveur de match et deux vrais clients, reliés par des liens simulés (latence,
+ * gigue, pertes). Une perte se voit comme sur TCP : le paquet est renvoyé, et tout ce qui le suit
+ * attend. Sert aux tests et à `pnpm netcode:stick`. Pas exporté par le paquet.
+ */
+
+export interface Link {
+  /** Aller-retour (ms). */
+  rtt: number;
+  jitter: number;
+  /** Part de paquets perdus puis renvoyés (0 à 1). */
+  loss: number;
+}
+
+export interface Quality {
+  /** Corrections de prédiction hors projections (px). */
+  median: number;
+  p95: number;
+  worst: number;
+  /** Images où mon bonhomme recule à l'écran de plus de 6 px alors que je le pousse vers l'avant, par minute. */
+  snaps: number;
+  /** Images où l'adversaire saute de plus de 22 px (trois fois la course) sans avoir été projeté, par minute. */
+  jumps: number;
+  hits: number;
+}
+
+export function measure(link: Link, arena: string, seconds: number, seed = 1, over: Partial<BrSettings> = {}): Quality {
+  let rnd = seed * 48271 + 11;
+  const random = () => ((rnd = (rnd * 16807) % 2147483647) / 2147483647);
+  const players = ["a", "b"].map((id, k) => ({ id, name: id, color: k }));
+  const host = new BrHost(players, { mode: "ffa", lives: 9, roundSec: 600, items: true, events: true, arena, ...over }, seed);
+  const clients = [new BrClient(0, arena), new BrClient(1, arena)];
+  const queues: { list: { at: number; run: () => void }[]; last: number }[] = Array.from({ length: 4 }, () => ({ list: [], last: 0 }));
+  let now = 0;
+  const post = (k: number, run: () => void) => {
+    const q = queues[k]!;
+    let at = now + link.rtt / 2 + (random() * 2 - 1) * link.jitter;
+    if (random() < link.loss) at += Math.max(60, link.rtt) + 40;
+    at = Math.max(at, q.last);
+    q.last = at;
+    q.list.push({ at, run });
+  };
+  const minds: RobotMind[] = [0, 1].map(() => ({ random, greed: 0.5, caution: 0.7 }));
+  const keys = [0, 0];
+  const errors: number[] = [];
+  const shown = [null, null] as ({ x: number; stun: number } | null)[];
+  const seen = [null, null] as ({ x: number; y: number } | null)[];
+  let snaps = 0;
+  let jumps = 0;
+  let hits = 0;
+  for (let k = 0; k < seconds * 60 && !host.world.ended; k++) {
+    now += TICK_MS;
+    for (const q of queues) while (q.list[0] && q.list[0].at <= now) q.list.shift()!.run();
+    clients.forEach((c, i) => {
+      const rs = c.render(now);
+      const me = c.local;
+      if (rs && me) {
+        const stage = Math.round(c.stageTick(now));
+        const view = { arena, tick: stage, solids: c.env(stage).solids, hazard: rs.hazard, fighters: rs.fighters, items: rs.items.filter((it) => it.kind < 100), friends: () => false };
+        keys[i] = robotKeys(view, i, keys[i]!, minds[i]!);
+        const mine = rs.fighters[i]!;
+        const before = shown[i];
+        const calm = me.act !== Act.Stun && me.act !== Act.Dead && me.stop === 0 && me.inv === 0;
+        // Il pousse, il avance, et pourtant l'image recule : c'est le défaut qu'on traque.
+        if (before && calm && before.stun === 0) {
+          const push = (keys[i]! & 2 ? 1 : 0) - (keys[i]! & 1 ? 1 : 0);
+          if (push && Math.sign(me.vx) === push && (mine.x - before.x) * push < -6) snaps++;
+        }
+        const other = rs.fighters[1 - i]!;
+        const still = other.act === Act.Stun || other.act === Act.Dead || other.inv > 0;
+        if (seen[i] && !still && Math.abs(other.x - seen[i]!.x) > 22) jumps++;
+        seen[i] = still ? null : { x: other.x, y: other.y };
+        shown[i] = { x: mine.x, stun: calm ? 0 : 20 };
+        if (calm && before) shown[i]!.stun = Math.max(0, before.stun - 1);
+      }
+      const packet = c.tickInput(keys[i]!, now);
+      post(i, () => host.input(players[i]!.id, packet));
+    });
+    for (const e of host.step()) if (e.e === "hit") hits++;
+    if (host.hasFreshSnapshot)
+      clients.forEach((c, i) => {
+        const bytes = host.snapshotFor(players[i]!.id)!;
+        post(2 + i, () => {
+          const n = c.corrections.length;
+          const stunned = c.local?.act === Act.Stun;
+          c.onSnapshot(bytes, now);
+          // Un coup reçu déplace forcément : on ne juge que les moments sans projection.
+          if (c.corrections.length > n || n >= 200) if (!stunned && c.local?.act !== Act.Stun && c.local?.act !== Act.Dead && k > 90 && c.corrections.at(-1)! < 400) errors.push(c.corrections.at(-1)!);
+        });
+      });
+    clients.forEach((c) => c.decay(TICK_MS));
+  }
+  errors.sort((a, b) => a - b);
+  const at = (p: number) => errors[Math.min(errors.length - 1, Math.floor(errors.length * p))] ?? 0;
+  return { median: at(0.5), p95: at(0.95), worst: at(0.999), snaps: snaps / 2 / (seconds / 60), jumps: jumps / 2 / (seconds / 60), hits };
+}

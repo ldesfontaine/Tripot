@@ -102,9 +102,18 @@ hôte + voile), ping, reconnexion, toasts d'erreur (`ack.msg` du moteur), bouton
 
 ### Jeu de plateau : partir du socle
 
-`games/common/board-screen.ts` fournit l'écran complet : scène plein cadre, panneau, file
-d'animation, sièges avec portrait du pion, journal, carte tirée, règles, réglages d'affichage,
-classement. Le jeu écrit les méthodes abstraites (`animate`, `renderActions`, `seat`, `rules`…).
+`games/common/board-screen.ts` fournit l'écran complet : scène plein cadre, tour, joueurs avec
+portrait du pion et dossier au survol, file d'animation, journal à la demande et dernier événement en
+sous-titre, carte tirée, règles, réglages d'affichage, classement. Le jeu écrit les méthodes abstraites
+(`animate`, `renderActions`, `seat`, `notable`, `rules`…).
+
+- En permanence, seulement ce qui sert à jouer maintenant. Un détail va dans le dossier (`seat().body`),
+  une alerte rare sur le joueur (`seat().tags`).
+- Une décision à prendre : `this.roomy = true` dans `renderActions` ouvre une vraie fiche, et la caméra
+  recadre le plateau à côté. Un simple bouton reste posé sur le décor.
+- `notable(ev)` choisit les événements qui méritent le sous-titre ; `corners` du plateau est son contour
+  réel, celui que la caméra fait tenir dans la place libre.
+
 `games/common/three/stage3d.ts` fournit la scène (lumière, caméra, qualité, souris, libération) ;
 le plateau crée ses objets dans son constructeur et implémente `pick`, `highlight`, `tick`.
 Exemples : `monoflop/` et `jour-de-paie/`.

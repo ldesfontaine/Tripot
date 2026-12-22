@@ -7,7 +7,7 @@ Tout ce qu'on voit et entend dans Tripot est fait pour Tripot.
 | Plateaux, île, bâtiments, pions, dés, billets, cartes, décors 3D | Modelés en code (`apps/client/src/games/**`), sans fichier 3D. |
 | Textures (bois, natte, eau, toile cirée, papier, enduit) | Calculées en code (`common/three/textures.ts` et scènes). |
 | Pictogrammes, logo, icône | Dessinés à la main en tracés vectoriels. |
-| Décors de TheStick | Découpages dessinés en code (`arena-art.ts`). |
+| Décors, événements et objets de TheStick | Inventés pour Tripot, dessinés en code (`arena-art.ts`, `hazard-art.ts`, `figures.ts`). |
 | Ville, foule, crabes et objets des Bernards | Modelés et peints en code (`apps/client/src/games/bernards/`). L'univers (la Basse-Ville, ses métiers, ses enseignes) est inventé pour Tripot. |
 | Affiches et mur du lobby (`apps/client/public/art/*.webp`) | Rendus de nos propres scènes, par `pnpm art`. |
 | Sons et musique | Synthétisés à la volée (`sound.ts`, `bernards/sounds.ts`), aucun fichier. |

@@ -13,6 +13,8 @@ import { DECK_SPOTS, LOOP, distanceToLoop } from "./layout.js";
 
 export const WATER = { a: LOOP.a + 1.05, b: LOOP.b + 0.95, n: 3 } as const;
 const RIM = 0.42;
+/** Bord extérieur du plateau : c'est lui que la caméra cadre. */
+export const outline = (): THREE.Vector3[] => superellipse(WATER.a + RIM, WATER.b + RIM, WATER.n, 48).map((p) => new THREE.Vector3(p.x, 0.26, p.y));
 
 /** Altitude du terrain (négative sous l'eau). L'île est longue, étroite et un peu de biais. */
 export function heightAt(x: number, z: number): number {

@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { reportFrame, stopReporting } from "../../../perf.js";
 import { FAST, cameraPref, qualityPref } from "../prefs.js";
-import { CameraRig, type Shot } from "./camera-rig.js";
+import { CameraRig, type Insets, type Shot } from "./camera-rig.js";
 import { PostFx } from "./postfx.js";
 import { lightStudio, type Studio } from "./studio.js";
 
@@ -63,7 +63,7 @@ export abstract class Stage3D {
   private slow = { ms: 0, frames: 0 };
   private drag: { x: number; y: number; moved: boolean } | null = null;
   private hovered = -1;
-  private inset = 0;
+  private insets: Insets = { left: 0, right: 0, top: 0, bottom: 0 };
   private frames = 0;
   /** Vitesse des animations. */
   speed = 1;
@@ -168,10 +168,18 @@ export abstract class Stage3D {
     this.slow = { ms: 0, frames: 0 };
   }
 
-  /** Largeur (px) masquée à droite par les panneaux : le plateau se centre dans le reste. */
-  setInset(px: number): void {
-    this.inset = px;
-    this.resize();
+  /** Place prise par l'interface sur chaque bord : la vue d'ensemble glisse pour se centrer dans le reste. */
+  setInsets(insets: Insets): void {
+    if (JSON.stringify(insets) === JSON.stringify(this.insets)) return;
+    this.insets = insets;
+    this.reframe(false);
+  }
+
+  private reframe(resized: boolean): void {
+    const { shot, corners } = this.framing;
+    this.rig.frame(corners, shot, Math.max(1, this.host.clientWidth), Math.max(1, this.host.clientHeight), this.insets, resized);
+    if (FAST) this.rig.snap();
+    this.wake();
   }
 
   private resize(): void {
@@ -183,11 +191,8 @@ export abstract class Stage3D {
     const px = this.renderer.getDrawingBufferSize(new THREE.Vector2());
     this.post?.setSize(px.x, px.y);
     this.camera.aspect = w / h;
-    this.camera.setViewOffset(w, h, this.inset / 2, 0, w, h);
-    const { shot, corners } = this.framing;
-    this.rig.setHome({ ...shot, dist: this.rig.fit(corners, shot, this.inset / w) });
-    if (FAST) this.rig.snap();
-    this.wake();
+    this.camera.updateProjectionMatrix();
+    this.reframe(true);
   }
 
   // --- Animations ------------------------------------------------------------------------

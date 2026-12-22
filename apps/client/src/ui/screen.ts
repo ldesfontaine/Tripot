@@ -4,6 +4,8 @@ import type { ClientState } from "../net/client.js";
 /** Un écran de la plateforme : construit une fois, mis à jour à chaque changement d'état. */
 export interface Screen {
   el: HTMLElement;
+  /** Boutons propres à cet écran, ajoutés à la barre du haut. */
+  tools?: HTMLElement[];
   update?(s: ClientState): void;
   destroy?(): void;
 }

@@ -166,24 +166,32 @@ crayon, quatre pioches, piste du dé dans les cases vides, bocal de la cagnotte,
 
 ## 9. TheStick et netcode temps réel
 
-**Jeu** (`packages/shared/src/games/thestick/sim.ts`) : brawler 2D de profil, stickmen
-uniquement. Simulation à pas fixe de 60 Hz, déterministe à graine égale. Gauche/droite, saut et
-double saut, frappe devant soi ou vers le haut (Haut + Frapper), plateformes fines traversables
-par-dessous et dont on descend avec Bas, chute hors de l'arène = perte d'une vie. Éjection
-proportionnelle aux dégâts accumulés, étourdissement qui fait tournoyer le
-bonhomme (pas de ragdoll physique, juste une pose « poupée de chiffon » dessinée). Trois arènes
-avec obstacles. Objets au sol (option) : **arc** (garder Frapper pour charger : sans charge la
-flèche pique du nez à quelques mètres, chargée à fond elle traverse l'arène), **épée** (16 ticks
-de préparation, très puissante), **poêle** (envoie en l'air), **gant à ressort** (très longue
-portée, éjection horizontale), **banane** (lancée, devient une pelure qui fait glisser),
-**pétard** (explose à l'impact ou au bout de 1,3 s). Tout objet tenu peut aussi être lancé.
-Modes : chacun pour soi (2 à 4), 1 contre 1, 2 contre 2 (équipes 1+3 contre 2+4, pas de coups
-entre coéquipiers) ; vérifiés au lancement (`canStart`).
+**Jeu** : brawler 2D de profil, stickmen uniquement, simulation à pas fixe de 60 Hz, déterministe à
+graine égale. `sim.ts` (contrôles, physique, coups), `arenas.ts`, `items.ts`, `hazards.ts`. Chute hors de
+l'arène = une vie ; éjection proportionnelle aux dégâts accumulés. Chacun pour soi (2 à 4), 1 contre 1,
+2 contre 2 sans coups entre coéquipiers.
+
+- **Contrôles** : pleine vitesse et arrêt en 5 ticks ; saut plus ou moins haut selon l'appui ; saut encore
+  possible 6 ticks après un bord ; saut et coup demandés trop tôt gardés 7 ticks ; Bas descend d'une
+  plateforme sur un simple appui ; un rebord raté de peu est rattrapé. On frappe du côté où l'on pousse.
+- **Coups** : préparation, impact, retour visibles ; tous ceux d'un même tick portent, sans avantage de
+  place ; court arrêt à l'impact ; un coup sans effet se voit (« DING ! ») ; dès le troisième coup encaissé
+  d'affilée, l'étourdissement raccourcit.
+- **Six arènes** dont la forme change le jeu : terrasses (Les Toits), bloc central (L'Usine), gouffre (Le
+  Volcan), nacelles qui tournent (La Grande Roue), murs à ricochets (La Cave), trampolines (Le Cirque).
+- **Événements** (deux par arène, option) : le serveur tire lequel, quand, et un nombre ; tout le reste est
+  une fonction pure du tick (`envAt`, `dangersAt`). Annoncés 1,5 s avant, 8 s au plus.
+- **Treize objets**, chacun avec un usage et un défaut (`ITEMS`). `robot.ts` est le robot de combat des
+  mesures et des parcours : il voit ce que voit un joueur et tient des touches.
+
+Équilibre : `pnpm balance:stick`. Réseau : `pnpm netcode:stick`.
 
 **Écran** (`apps/client/src/games/thestick/`) : PixiJS. Le décor est un théâtre de papier
 (`arena-art.ts`) : quatre à cinq plans découpés, texturés et ombrés une seule fois dans des canvas,
 décalés selon la caméra. Bonshommes au trait d'encre (`figures.ts`). Étincelles et mots viennent
-d'un stock fixe ; les fiches de score ne touchent au DOM que si un chiffre change.
+d'un stock fixe ; les fiches de score ne touchent au DOM que si un chiffre change. `hazard-art.ts` dessine
+les événements avec les mêmes fonctions que la simulation. `controls.ts` : touches repérées par leur place
+(AZERTY et QWERTY), modifiables, et manette standard.
 
 **Plateforme** : interface `RealtimeEngine` (créer, input binaire, pas de simulation, snapshot
 par joueur, vue JSON, abandon). Le serveur fait tourner les matchs à pas fixe (boucle à
@@ -194,7 +202,10 @@ joueur et observateur son snapshot. Un match n'est pas persisté (redémarrage =
 
 - **Inputs** : 60 paquets/s d'environ 12 octets, échantillonnés sur une minuterie dédiée
   (indépendante de la fréquence d'affichage), chacun répétant les 4 derniers inputs.
-  Le serveur consomme un input par tick et par joueur (rattrapage si la file s'allonge).
+  Le serveur consomme un input par tick et par joueur.
+- **Paquet perdu** : le serveur ne devine pas. Il attend jusqu'à 330 ms, puis rejoue tous les pas en retard,
+  chacun avec le décor et les coups de son propre tick : le joueur obtient ce que son écran lui a montré.
+  Pendant ce temps, les autres voient la suite probable de son geste, et c'est là qu'on peut le toucher.
 - **Snapshots** : 30 Hz, binaires, en **delta par rapport au dernier snapshot acquitté par ce
   client** (groupes de champs masqués, positions au 1/8 px). Mesuré : ~50 octets par snapshot
   à 2 joueurs en mouvement (moins de 2 ko/s).
@@ -204,9 +215,16 @@ joueur et observateur son snapshot. Un match n'est pas persisté (redémarrage =
 - **Interpolation** des autres dans le passé, tampon adaptatif à la gigue mesurée.
 - **Rewind des boîtes de coups** : le serveur teste la victime là où l'attaquant la voyait
   (tick d'affichage envoyé avec les inputs), plafonné à 250 ms.
-- Mesures (headless, 150 ms de RTT + gigue) : réaction locale à l'image suivante, l'adversaire
-  voit le mouvement ~600 ms plus tard en rendu logiciel lent ; correction de prédiction médiane
-  0 à 0,1 px. Tests : `thestick/net.test.ts` (banc réseau virtuel), `pnpm e2e:thestick`.
+- Mesures (`pnpm netcode:stick`, combats de robots dans les six arènes, pertes comprises) :
+
+  | Aller-retour, gigue, pertes | Correction médiane et 95e centile | Reculs chez soi | Sauts de l'autre |
+  |---|---:|---:|---:|
+  | 0 ms | 0,1 et 0,1 px | 0 | 0 |
+  | 80 ms, 8 ms, 1 % | 0,1 et 0,2 px | 0 | 0 |
+  | 150 ms, 15 ms, 2 % | 0,1 et 0,2 px | 0 à 0,5 par min | 0 |
+  | 250 ms, 25 ms, 2 % | 0,1 et 0,2 px | 0 à 2 par min | 1 à 6,5 par min |
+
+  Avant la 0.7.1, à 250 ms : 95e centile de 25 à 50 px et 16 à 26 reculs par minute.
 - **Rollback (GGPO) évalué, non retenu** : il exige une simulation strictement déterministe sur
   tous les clients et rejoue N images à chaque input tardif ; à 300 ms de RTT il devient
   visuellement chaotique à 4 joueurs. Le modèle serveur autoritaire + rewind garde aussi
@@ -270,9 +288,9 @@ Budgets par image, mesurés sur la build de production :
 
 | Jeu | CPU par image (budget) | Appels de dessin (budget) | Triangles (budget) | Géométries | Textures |
 |---|---:|---:|---:|---:|---:|
-| MonoFlop | 1,3 ms (6) | 287 (300) | 704 539 (850 000) | 106 | 46 |
-| Jour de paie | 0,8 ms (5) | 198 (260) | 113 049 (300 000) | 74 | 33 |
-| TheStick | 1,1 ms (4) | 12 (40) | 4 491 (20 000) | 25 | 26 |
+| MonoFlop | 1,6 ms (6) | 296 (300) | 666 315 (850 000) | 107 | 47 |
+| Jour de paie | 1,0 ms (5) | 198 (260) | 113 049 (300 000) | 74 | 34 |
+| TheStick | 1,6 ms (4) | 14 (40) | 5 668 (20 000) | 25 | 36 |
 | Les Bernards | 1,3 ms (6) | 116 (260) | 298 535 (600 000) | 94 | 12 |
 
 Relevé par `pnpm budget` : 1920 × 1080, qualité haute, partie avancée, en pleine action. Le temps CPU
@@ -296,9 +314,11 @@ les images par seconde se vérifient sur un vrai PC avec **F2**.
 - `pnpm soak` : l'équivalent de trois heures sans recharger la page ; échoue si la mémoire monte.
   En durée réelle et détaché de la session : `scripts/soak/detached.sh`. La première ligne du relevé dit
   « En cours », « Terminé » ou « Planté », avec la cause.
+- `pnpm e2e:interface` : les plateaux à trois tailles d'écran, de 2 à 6 joueurs aux noms longs ; rien ne
+  déborde ni ne se chevauche, le détail s'ouvre au survol et au clavier.
 - `pnpm e2e:relance` : un observateur coupé pendant que la table change de partie.
   `pnpm soak:server` : le serveur seul, dans son image Docker, sous limite mémoire.
-- `pnpm balance`, `pnpm balance:jdp` : équilibrage mesuré sur des parties de robots.
+- `pnpm balance`, `pnpm balance:jdp`, `pnpm balance:stick` : équilibrage mesuré sur des parties de robots.
 
 Sécurité : [`SECURITY.md`](SECURITY.md). Versions : SemVer, en 0.x tant que ce n'est pas stable.
 
@@ -311,3 +331,5 @@ Sécurité : [`SECURITY.md`](SECURITY.md). Versions : SemVer, en 0.x tant que ce
 | 0.6.0 | Jeux entièrement originaux, refonte visuelle, lobby, endurance, image Docker. |
 | 0.6.1 | Retours des playtests de la 0.6.0 : échanges sûrs, fin de partie adoucie, dettes et gages expliqués, observateur gardé après un redémarrage. |
 | 0.6.2 | Observateur coupé entre deux parties, arrêt du serveur, relevé d'endurance qui dit « planté ». |
+| 0.7.0 | Le plateau d'abord : plus de panneau, l'essentiel posé sur le décor, le reste à la demande. |
+| 0.7.1 | TheStick : contrôles refaits, trois arènes, événements, sept objets, commandes modifiables, manette. |

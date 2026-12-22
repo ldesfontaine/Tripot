@@ -60,6 +60,6 @@ export function tradeCard(v: MView, t: Trade, me: string, act: (k: "accept" | "r
     h("p", {}, h("span", { class: "muted" }, "Tu reçois "), offerText(incoming ? t.give : t.get, t.pledged)),
     blocked ? h("p", { class: "muted small" }, blocked) : null,
     t.pledged?.length ? h("p", { class: "muted small" }, "Un bien en gage ne rapporte rien tant que son nouveau propriétaire ne l'a pas récupéré à la banque (75 % du prix).") : null,
-    h("div", { class: "row" }, ...(incoming ? [btn("Accepter", "accept", "primary", !!blocked), btn("Refuser", "reject")] : [btn("Annuler l'offre", "cancel")])),
+    h("div", { class: "row" }, ...(incoming ? [btn("Accepter", "accept", "accept", !!blocked), btn("Refuser", "reject")] : [btn("Annuler l'offre", "cancel")])),
   );
 }

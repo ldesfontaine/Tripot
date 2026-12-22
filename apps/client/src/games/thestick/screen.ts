@@ -1,39 +1,28 @@
 import "pixi.js/unsafe-eval";
 import { Application, Container, Graphics, Sprite, Text, type Texture } from "pixi.js";
-import { Act, ARENA_H, ARENA_W, BOW_MAX, Btn, BrClient, ITEM_NAMES, Item, TICK_MS, type BrEvent, type RenderState, type StickView } from "@tripot/shared";
+import { Act, ARENA_H, ARENA_W, BOW_MAX, BrClient, HAZARDS, ITEMS, ITEM_NAMES, Item, TICK_MS, WARN, hazardPhase, type BrEvent, type RenderState, type StickView } from "@tripot/shared";
 import type { ClientState } from "../../net/client.js";
 import { palette } from "../../theme.js";
 import { sfx } from "../../sound.js";
 import { reportFrame, stopReporting } from "../../perf.js";
 import { clear, dot, h } from "../../ui/dom.js";
+import { modal } from "../../ui/kit.js";
 import { FAST } from "../common/prefs.js";
 import type { GameScreen, GameScreenDeps } from "../registry.js";
 import { ArenaArt } from "./arena-art.js";
+import { Controls } from "./controls.js";
 import { drawObject, drawStickman } from "./figures.js";
+import { darkness, drawHazard } from "./hazard-art.js";
 
 /*
- * Écran TheStick. Boucle d'input à pas fixe (60 Hz) : chaque tick lit le clavier, prédit son
+ * Écran TheStick. Boucle d'input à pas fixe (60 Hz) : chaque tick lit les commandes, prédit son
  * bonhomme (BrClient.tickInput) et envoie le paquet binaire. Le rendu (requestAnimationFrame)
  * affiche son bonhomme prédit et les autres interpolés dans le passé ; aucune attente réseau.
  */
 
-const KEYS: Record<string, number> = {
-  KeyA: Btn.Left,
-  ArrowLeft: Btn.Left,
-  KeyD: Btn.Right,
-  ArrowRight: Btn.Right,
-  Space: Btn.Jump,
-  KeyW: Btn.Up,
-  ArrowUp: Btn.Up,
-  KeyS: Btn.Down,
-  ArrowDown: Btn.Down,
-  KeyJ: Btn.Attack,
-  KeyK: Btn.Use,
-};
-
 const ONOMATO = ["PAF !", "BIM !", "VLAN !", "POUF !", "BONK !", "SBAM !", "TCHAC !"];
 /** Mots affichés sur les coups : dessinés une fois, teintés et réutilisés. */
-const WORDS = [...ONOMATO, "KO !", "BOUM !", "GLIIISSE", ...Object.values(ITEM_NAMES).map((n) => `+ ${n}`)];
+const WORDS = [...ONOMATO, "KO !", "BOUM !", "GLIIISSE", "DING !", "COUIC !", "À TA PLACE !", ...Object.values(ITEM_NAMES).map((n) => `+ ${n}`)];
 const FX_POOL = 20;
 
 interface Fx {
@@ -58,7 +47,9 @@ export class TheStickScreen implements GameScreen {
   readonly el: HTMLElement;
   private app: Application | null = null;
   private readonly world = new Container();
+  private readonly hazardLayer = new Graphics();
   private readonly itemLayer = new Graphics();
+  private readonly hazardFront = new Graphics();
   private readonly figLayer = new Container();
   private readonly fxLayer = new Container();
   private readonly figs = new Map<number, { g: Graphics; label: Text }>();
@@ -71,7 +62,7 @@ export class TheStickScreen implements GameScreen {
   private readonly drawn = { calls: 0, triangles: 0 };
   private net: BrClient | null = null;
   private view: StickView | null = null;
-  private keys = 0;
+  private readonly controls = new Controls();
   private acc = 0;
   private last = performance.now();
   private raf = 0;
@@ -86,12 +77,22 @@ export class TheStickScreen implements GameScreen {
   private readonly hud = h("div", { class: "stick-hud" });
   private readonly timer = h("div", { class: "stick-timer" });
   private readonly help = h("div", { class: "stick-help" });
+  /** Annonce d'un événement, et mode d'emploi de l'objet qu'on vient de ramasser. */
+  private readonly alert = h("div", { class: "stick-alert", attrs: { hidden: true, role: "status" } });
+  private readonly tip = h("p", { class: "stick-tip", attrs: { hidden: true } });
+  private alerted = 0;
+  private tipTimer = 0;
   private readonly endBox = h("div", { class: "podium wide", attrs: { hidden: true } });
 
+  readonly tools: HTMLElement[] = [
+    h("button", { class: "bar-btn", on: { click: () => this.showControls() } }, "Commandes"),
+    h("button", { class: "bar-btn", on: { click: () => this.confirmQuit() } }, "Quitter"),
+  ];
+
   constructor(private readonly deps: GameScreenDeps) {
-    this.el = h("section", { class: "stick" }, this.host, this.timer, this.hud, this.help, this.endBox);
+    this.el = h("section", { class: "stick" }, this.host, this.timer, this.hud, this.alert, this.tip, this.help, this.endBox);
     this.renderHelp();
-    // L'aide s'efface seule après quelques secondes de jeu ; H la rappelle.
+    // L'aide s'efface seule après quelques secondes de jeu ; « Commandes » la remplace.
     const hide = window.setTimeout(() => (this.help.hidden = true), 14_000);
     this.unsub.push(
       () => clearTimeout(hide),
@@ -100,9 +101,7 @@ export class TheStickScreen implements GameScreen {
     );
     const g = deps.client.state.game;
     if (g) this.onView(g.view as StickView);
-    window.addEventListener("keydown", this.onKey);
-    window.addEventListener("keyup", this.onKey);
-    window.addEventListener("blur", this.onBlur);
+    this.controls.onPad = (name) => deps.toast(`Manette reconnue : ${name}. Bas pour sauter, gauche pour frapper, droite pour ramasser.`);
     void this.init();
   }
 
@@ -117,7 +116,7 @@ export class TheStickScreen implements GameScreen {
     const gl = app.canvas.getContext("webgl2");
     if (gl) this.countDraws(gl);
     this.host.appendChild(app.canvas);
-    this.world.addChild(this.itemLayer, this.figLayer, this.fxLayer);
+    this.world.addChild(this.hazardLayer, this.itemLayer, this.figLayer, this.hazardFront, this.fxLayer);
     app.stage.addChild(this.world);
     this.makeFxPool(app);
     if (this.view) this.setArena(this.view.arena);
@@ -135,7 +134,7 @@ export class TheStickScreen implements GameScreen {
     this.acc += dt;
     while (this.acc >= TICK_MS) {
       this.acc -= TICK_MS;
-      if (this.meSlot >= 0) this.deps.client.sendBinary(this.net.tickInput(this.keys, now));
+      if (this.meSlot >= 0) this.deps.client.sendBinary(this.net.tickInput(this.controls.read(), now));
     }
   };
 
@@ -158,29 +157,21 @@ export class TheStickScreen implements GameScreen {
           return q ? { x: q.x } : null;
         },
         fighters: () => this.net?.render(performance.now())?.fighters.map((f) => ({ slot: f.slot, x: f.x, y: f.y, dmg: f.dmg, lives: f.lives, act: f.act, actT: f.actT, face: f.face, inv: f.inv })) ?? [],
+        /** Ce qu'un joueur voit, pour les robots des parcours. */
+        view: () => {
+          const now = performance.now();
+          const rs = this.net?.render(now);
+          if (!rs) return null;
+          const tick = Math.round(this.net!.stageTick(now));
+          return { arena: v.arena, tick, solids: this.net!.env(tick).solids, hazard: rs.hazard, fighters: rs.fighters, items: rs.items.filter((i) => i.kind < 100) };
+        },
+        /** Film à horloge virtuelle : les snapshots arrivent par ici, au rythme de la caméra. */
+        feed: (bytes: number[]) => this.net?.onSnapshot(new Uint8Array(bytes), performance.now()),
         pending: () => this.net?.pendingCount ?? 0,
         corrections: () => this.net?.corrections.slice(-50) ?? [],
       };
     }
   }
-
-  // --- Entrées -----------------------------------------------------------------------
-
-  private readonly onKey = (e: KeyboardEvent) => {
-    const bit = KEYS[e.code];
-    if (e.code === "KeyH" && e.type === "keydown") {
-      this.help.hidden = !this.help.hidden;
-      return;
-    }
-    if (!bit || e.target instanceof HTMLInputElement) return;
-    e.preventDefault();
-    if (e.type === "keydown") this.keys |= bit;
-    else this.keys &= ~bit;
-  };
-
-  private readonly onBlur = () => {
-    this.keys = 0;
-  };
 
   // --- Boucle ---------------------------------------------------------------------------
 
@@ -252,6 +243,16 @@ export class TheStickScreen implements GameScreen {
     this.art?.parallax(this.cam.x, this.cam.y);
     this.world.position.set(width / 2 - this.cam.x * this.cam.z + sx, height / 2 - this.cam.y * this.cam.z + sy);
 
+    // Décor mobile et événement, au tick où je joue.
+    const tick = this.net!.stageTick(now);
+    const env = this.net!.env(Math.round(tick));
+    this.art?.update(env, rs.hazard, tick);
+    drawHazard(this.hazardLayer, this.hazardFront, this.view!.arena, rs.hazard, tick, env);
+    const dark = darkness(rs.hazard, tick);
+    if (this.art) this.art.back.tint = this.art.front.tint = dark ? (dark < 1 ? 0x6b5a70 : 0x120b16) : 0xffffff;
+    this.itemLayer.alpha = dark ? 1 - dark * 0.93 : 1;
+    this.announce(rs, tick);
+
     // Objets et projectiles.
     const ig = this.itemLayer.clear();
     for (const it of rs.items) drawObject(ig, it.kind, it.sub, it.x, it.y, it.a / 40, now);
@@ -273,9 +274,10 @@ export class TheStickScreen implements GameScreen {
       const visible = f.act !== Act.Dead && f.lives > 0;
       fig.g.visible = fig.label.visible = visible;
       if (!visible) continue;
-      drawStickman(fig.g, f, color, now);
+      drawStickman(fig.g, f, color, now, dark);
       fig.g.alpha = f.inv > 0 && Math.floor(now / 90) % 2 ? 0.45 : 1;
       fig.label.position.set(f.x, f.y - 106);
+      if (dark === 1) fig.label.visible = false;
     }
     for (const [slot, fig] of this.figs) if (!seen.has(slot)) fig.g.visible = fig.label.visible = false;
 
@@ -350,8 +352,9 @@ export class TheStickScreen implements GameScreen {
     switch (e.e) {
       case "hit":
         this.spark(e.x, e.y, palette.amber, 12, 50 + e.kb / 20);
-        this.pop(ONOMATO[Math.floor(Math.random() * ONOMATO.length)]!, e.x, e.y - 30, e.kb > 600 ? palette.orange : palette.text, e.kb > 600 ? 46 : 32);
-        this.shake = Math.min(28, 4 + e.kb / 50);
+        // Un mot seulement pour les coups qui comptent : en mêlée, ils cacheraient les bonshommes.
+        if (e.kb > 430) this.pop(ONOMATO[Math.floor(Math.random() * ONOMATO.length)]!, e.x, e.y - 74, e.kb > 700 ? palette.orange : palette.text, e.kb > 700 ? 40 : 27);
+        this.shake = Math.min(24, 3 + e.kb / 55);
         sfx.punch(e.kb);
         break;
       case "ko": {
@@ -364,6 +367,7 @@ export class TheStickScreen implements GameScreen {
       case "pick": {
         const f = rs.fighters.find((x) => x.slot === e.p);
         if (f) this.pop(`+ ${ITEM_NAMES[e.kind] ?? "?"}`, f.x, f.y - 120, palette.mauveLight, 22);
+        if (f?.local) this.explain(e.kind);
         sfx.coin();
         break;
       }
@@ -388,6 +392,28 @@ export class TheStickScreen implements GameScreen {
         sfx.slip();
         break;
       }
+      case "clang":
+        this.spark(e.x, e.y, palette.mauveLight, 8, 30);
+        this.pop("DING !", e.x, e.y - 22, palette.mauveLight, 24);
+        sfx.clang();
+        break;
+      case "disarm": {
+        const f = rs.fighters.find((x) => x.slot === e.v);
+        if (f) this.pop("COUIC !", f.x, f.y - 110, palette.amber, 34);
+        sfx.squeak();
+        break;
+      }
+      case "swap":
+        for (const slot of [e.a, e.v]) {
+          const f = rs.fighters.find((x) => x.slot === slot);
+          if (f) this.spark(f.x, f.y - 40, palette.mauveLight, 16, 70);
+        }
+        this.pop("À TA PLACE !", ARENA_W / 2, 220, palette.mauveLight, 40);
+        sfx.swap();
+        break;
+      case "bounce":
+        if (rs.fighters.find((x) => x.slot === e.p)?.local) sfx.bounce();
+        break;
       case "respawn":
         break;
       case "end":
@@ -415,7 +441,7 @@ export class TheStickScreen implements GameScreen {
         this.cards.set(f.slot, c);
       }
       const dmg = Math.round(f.dmg);
-      const item = f.item ? `${ITEM_NAMES[f.item]}${f.item === Item.Arc ? `, ${f.uses} flèches` : ""}${f.charge ? `, tendu à ${Math.round((f.charge / BOW_MAX) * 10) * 10} %` : ""}` : "";
+      const item = f.item ? `${ITEM_NAMES[f.item]}${f.item === Item.Arc ? `, ${f.uses} flèches` : f.item === Item.Extincteur ? `, ${Math.ceil((f.uses / ITEMS[f.item]!.uses) * 10) * 10} %` : ""}${f.charge ? `, tendu à ${Math.round((f.charge / BOW_MAX) * 10) * 10} %` : ""}` : "";
       const key = `${dmg}|${f.lives}|${item}`;
       if (key === c.key) continue;
       c.key = key;
@@ -427,12 +453,52 @@ export class TheStickScreen implements GameScreen {
     }
   }
 
+  /** Un événement approche : son nom et quoi faire, le temps de l'annonce et un peu au-delà. */
+  private announce(rs: RenderState, tick: number): void {
+    const hz = rs.hazard;
+    const { t } = hazardPhase(hz, tick);
+    const show = !!hz && t >= 0 && t < WARN + 50;
+    if (hz && show && this.alerted !== hz.from) {
+      this.alerted = hz.from;
+      const d = HAZARDS[hz.kind]!;
+      this.alert.replaceChildren(h("strong", {}, d.name), h("span", {}, d.tip));
+      sfx.alert();
+    }
+    if (this.alert.hidden === show) this.alert.hidden = !show;
+  }
+
+  private explain(item: number): void {
+    const d = ITEMS[item];
+    if (!d) return;
+    this.tip.replaceChildren(h("strong", {}, d.name), ` ${d.tip}`);
+    this.tip.hidden = false;
+    this.help.hidden = true;
+    clearTimeout(this.tipTimer);
+    this.tipTimer = window.setTimeout(() => (this.tip.hidden = true), 3600);
+  }
+
   private renderHelp(): void {
-    const row = (k: string, what: string) => h("div", {}, h("dt", {}, k), h("dd", {}, what));
-    this.help.append(
-      h("dl", {}, row("Flèches ou Q D", "bouger"), row("Espace", "sauter, deux fois en l'air"), row("J", "frapper (avec Haut : vers le haut)"), row("K", "ramasser, lancer"), row("Bas", "descendre d'une plateforme"), row("J maintenu", "bander l'arc")),
-      h("p", { class: "muted" }, "Plus ton chiffre monte, plus tu voles loin. H masque cette aide."),
-    );
+    const c = this.controls;
+    const row = (k: string, what: string) => h("span", {}, h("strong", {}, k), ` ${what}`);
+    clear(this.help);
+    this.help.append(row(`${c.label("left")}, ${c.label("right")}`, "bouger"), row(c.label("jump"), "sauter, deux fois en l'air"), row(c.label("down"), "descendre"), row(c.label("hit"), "frapper"), row(c.label("use"), "ramasser, lancer"), h("span", {}, "Plus ton chiffre monte, plus tu voles loin."));
+  }
+
+  private showControls(): void {
+    const close = modal(this.el, "wide", [
+      h("h2", {}, "Commandes"),
+      h("p", { class: "muted" }, "Clique une case, puis presse la touche voulue. Une manette marche dès qu'elle est branchée."),
+      this.controls.editor(() => this.renderHelp()),
+      h("div", { class: "row end" }, h("button", { class: "btn primary", on: { click: () => close() } }, "C'est bon")),
+    ]);
+  }
+
+  private confirmQuit(): void {
+    const close = modal(this.el, "", [
+      h("h2", {}, "Quitter le match ?"),
+      h("p", {}, this.view?.ended || this.meSlot < 0 ? "Tu retournes à l'accueil." : "Tu perds tes vies restantes, et les autres continuent sans toi."),
+      h("div", { class: "row end" }, h("button", { class: "btn", on: { click: () => close() } }, "Rester"), h("button", { class: "btn danger", on: { click: () => this.deps.client.act({ t: "room.leave" }) } }, "Quitter")),
+    ]);
   }
 
   private renderEnd(): void {
@@ -470,9 +536,8 @@ export class TheStickScreen implements GameScreen {
     this.destroyed = true;
     cancelAnimationFrame(this.raf);
     clearInterval(this.inputTimer);
-    window.removeEventListener("keydown", this.onKey);
-    window.removeEventListener("keyup", this.onKey);
-    window.removeEventListener("blur", this.onBlur);
+    clearTimeout(this.tipTimer);
+    this.controls.destroy();
     for (const u of this.unsub) u();
     this.art?.destroy();
     for (const t of this.words.values()) t.destroy(true);

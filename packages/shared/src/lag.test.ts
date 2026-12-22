@@ -56,4 +56,14 @@ describe("LagQueue", () => {
     advance(200);
     expect(out).toEqual([1]);
   });
+
+  it("garde l'ordre même si les minuteries se doublent", () => {
+    const timers: (() => void)[] = [];
+    const q = new LagQueue({ latencyMs: 40, jitterMs: 0, loss: 0 }, { now: () => 0, random: () => 0.5, setTimer: (fn) => timers.push(fn) });
+    const out: string[] = [];
+    q.push(() => out.push("salle"));
+    q.push(() => out.push("partie"));
+    timers.reverse().forEach((t) => t());
+    expect(out).toEqual(["salle", "partie"]);
+  });
 });
