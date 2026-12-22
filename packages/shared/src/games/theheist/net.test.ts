@@ -143,7 +143,8 @@ describe("à 0, 150, 300 et 400 ms, gigue 20 ms et 2 % de perte", () => {
         expect(r.down).toBeLessThan(12_000);
       }
       expect(v.unfair).toBe(0);
-      if (g.aimed > 3) expect(g.hits / g.aimed).toBeGreaterThan(0.8);
+      // Un tir « droit » à l'écran peut encore frôler un angle : un seul raté est admis.
+      expect(g.aimed - g.hits).toBeLessThanOrEqual(1);
     }, 30_000);
 
   it("un vigile proche et un voleur loin, puis l'inverse, jouent la même manche sans injustice", () => {

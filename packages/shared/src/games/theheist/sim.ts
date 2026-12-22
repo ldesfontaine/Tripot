@@ -168,6 +168,8 @@ export const BAGS = 6;
 /** Valeur d'un sac au Casse. */
 export const BAG = 10;
 /** Effectif d'une Chasse, robots compris. */
+/** Butin demandé au Casse selon le nombre de voleurs, pour 3 min 30 : ce que des robots rapportent deux fois sur trois. */
+const HAUL = [48, 50, 74, 94, 112, 130] as const;
 export const SQUAD = { thieves: 4, guards: 2 } as const;
 const BOT_NAMES = ["Nox", "Ruz", "Kit", "Vic", "Zed", "Mara"];
 
@@ -220,7 +222,7 @@ export function startRound(w: World, round: number): void {
   w.things = decor.map((t) => ({ ...t, fake: 0 }));
   while (w.things.length < MAX_THINGS) w.things.push({ k: -1, x: 0, y: 0, z: 0, dir: 0, fake: 0 });
   w.loots = def.loots.map((l) => ({ ...l, full: true, work: 0 }));
-  w.goal = casse ? Math.round(((26 + 17 * (w.humans - 1)) * w.settings.roundSec) / 180) : BAGS;
+  w.goal = casse ? Math.round((HAUL[w.humans - 1]! * w.settings.roundSec) / 210) : BAGS;
 
   // Les équipes. Les robots complètent ; ils repartent de zéro à chaque manche.
   w.actors.length = w.humans;

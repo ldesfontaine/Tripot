@@ -1,4 +1,4 @@
-import { isLagActive } from "@tripot/shared";
+import { GAME_DEFS, isLagActive, type GameDefinition } from "@tripot/shared";
 import { loadConfig } from "./config.js";
 import { InviteStore, hostLink, inviteLink } from "./invites.js";
 import { createTripotServer } from "./server.js";
@@ -20,6 +20,7 @@ const server = createTripotServer(config, invites, log);
 if (!server.accounts.owner()) banner("Tripot · lien pour créer le compte d'hôte (une seule fois, 24 heures) :", inviteLink(config.publicUrl, hostLink(invites, undefined).token));
 else log("Mot de passe d'hôte perdu ? `pnpm invite host` donne un lien pour en choisir un autre.");
 
+for (const g of GAME_DEFS as readonly GameDefinition[]) g.realtime?.prepare?.();
 const addr = await server.listen();
 if (config.proxies.names.length) log(`Proxys déclarés : ${config.proxies.names.join(", ")}`);
 log(`Tripot écoute sur ${config.tls ? "https" : "http"}://${addr.address}:${addr.port} (WebSocket /ws)`);

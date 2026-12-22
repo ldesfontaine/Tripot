@@ -111,6 +111,8 @@ export class Brain {
   // Voleur
   private loot = -1;
   private exit: P3 | null = null;
+  private haul: Thing | null = null;
+  private haulUntil = 0;
   private freeze = 0;
   private calm = 0;
   private flee: P3 | null = null;
@@ -343,18 +345,41 @@ export class Brain {
     }
 
     // 3. Sac plein : vers l'issue la moins gardée.
-    if (a.bag >= 0) {
-      if (!this.exit || w.tick > this.until) {
+    const casse = w.settings.mode === "casse";
+    if (a.bag >= 0 || (casse && b.k >= 0)) {
+      // Au Casse, le fourgon est la seule issue, et l'objet qu'on porte se vend aussi.
+      if (casse) this.exit = w.def.exits[0]!;
+      else if (!this.exit || w.tick > this.until) {
         const risk = (e: P3): number => Math.hypot(e.x - b.x, e.y - b.y) - Math.min(18, ...w.actors.filter((g) => g.team === Team.Guard).map((g) => Math.hypot(g.body.x - e.x, g.body.y - e.y))) * 1.2;
         this.exit = [...w.def.exits].sort((p, q) => risk(p) - risk(q))[0]!;
         this.until = w.tick + 500;
       }
-      if (b.k >= 0 && this.calm > 150 && this.rng.chance(0.02)) return press(Key.Drop, b.face);
-      const s = this.walker.go(w, a, this.exit);
+      if (casse && b.k < 0 && b.cd === 0) {
+        const s = this.disguise(w, a, 4);
+        if (s) return s;
+      }
+      if (!casse && b.k >= 0 && this.calm > 150 && this.rng.chance(0.02)) return press(Key.Drop, b.face);
+      const s = this.walker.go(w, a, this.exit!);
       return s ? press(Key.Move | (s.hop ? Key.Jump : 0), s.dir) : press(0, b.face);
     }
     this.exit = null;
 
+    // Au Casse, un gros objet vaut presque une vitrine : on alterne.
+    if (casse && w.phase === Phase.Play && b.st === St.Free) {
+      if (w.tick > this.haulUntil) (this.haul = this.rng.chance(0.55) ? this.prize(w, b) : null), (this.haulUntil = w.tick + 900);
+      const h = this.haul;
+      if (h && b.cd === 0) {
+        if (h.k < 0) this.haulUntil = 0;
+        else if (Math.hypot(h.x - b.x, h.y - b.y) < 2.2 && Math.abs(h.z - b.z) < 0.8) {
+          const yaw = dirTo(b, h);
+          return press(Key.Use, yaw, yaw, Math.atan2(h.z + PROPS[h.k]!.h * 0.55 - eyeOf(b), Math.max(0.3, Math.hypot(h.x - b.x, h.y - b.y))));
+        } else {
+          const s = this.walker.go(w, a, h);
+          if (s) return press(Key.Move | (s.hop ? Key.Jump : 0), s.dir);
+          this.haul = null;
+        }
+      }
+    }
     // 4. Aller vers une vitrine, et la vider quand personne ne regarde.
     if (this.loot < 0 || !w.loots[this.loot]!.full || w.tick > this.until) {
       this.loot = this.choose(w, a);
@@ -404,6 +429,18 @@ export class Brain {
     if (near < 3) return press(Key.Use, yaw, yaw, pitch);
     const s = this.walker.go(w, a, best);
     return s ? press(Key.Move | (s.hop ? Key.Jump : 0), s.dir) : null;
+  }
+
+  /** L'objet qui rapporte le plus pour le chemin à faire. */
+  private prize(w: World, b: P3): Thing | null {
+    let best: Thing | null = null;
+    let score = -Infinity;
+    for (const t of w.things) {
+      if (t.k < 0) continue;
+      const s = [0, 2, 4, 8][PROPS[t.k]!.size]! * 2 - Math.hypot(t.x - b.x, t.y - b.y) * 0.5 + this.rng.range(0, 6);
+      if (s > score) (score = s), (best = t);
+    }
+    return best;
   }
 
   private choose(w: World, a: Actor): number {

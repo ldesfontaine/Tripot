@@ -141,7 +141,7 @@ export class App implements Shell {
         h("li", {}, "Copie son lien et envoie-le : tes potes arrivent directement à table."),
         h("li", {}, "Règle la partie, puis lance quand tout le monde est prêt."),
       ),
-      h("p", { class: "muted" }, "En jeu, Espace fait l'action principale et « Règles » explique tout."),
+      h("p", { class: "muted" }, "En jeu, « Règles » explique tout."),
       h("div", { class: "row end" }, h("button", { class: "btn primary", on: { click: () => close() } }, "C'est parti")),
     ]);
   }
@@ -204,7 +204,6 @@ export class App implements Shell {
     store.dropOld();
     void this.loadGames();
     this.connect();
-    if (!localStorage.getItem(ONBOARDED)) this.guide();
   }
 
   private async loadGames(): Promise<void> {
@@ -378,6 +377,8 @@ export class App implements Shell {
       case "version":
         return this.message("Tripot a été mis à jour", "", { label: "Recharger la page", run: () => location.reload() });
       case "home":
+        // À l'accueil seulement : jamais par-dessus une salle ou une partie qu'on rejoint ou qu'on reprend.
+        if (!localStorage.getItem(ONBOARDED) && !store.room()) queueMicrotask(() => this.guide());
         return homeScreen(this, {
           create: (game: GameId, name) => {
             this.pendingName = name;

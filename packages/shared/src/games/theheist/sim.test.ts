@@ -4,7 +4,7 @@ import { DECOR, MAP_IDS, dress, loadMap } from "./maps.js";
 import { PROPS, propIndex } from "./props.js";
 import { Rng } from "./rng.js";
 import { Phase, SQUAD, Train, createWorld, guardsOf, playInput, startRound, stepWorld, titlesOf, type HeistSettings, type World } from "./sim.js";
-import { Space, thingGap } from "./space.js";
+import { Space, thingGap, type Thing } from "./space.js";
 
 const SET: HeistSettings = { maxPlayers: 6, mode: "chasse", map: "rue", rounds: 4, roundSec: 150, guards: "normale" };
 const none: Input = { b: 0, dir: 0, yaw: 0, pitch: 0 };
@@ -107,12 +107,15 @@ describe("les maps", () => {
     for (let seed = 1; seed <= 10; seed++) {
       const list = dress(id, new Rng(seed));
       expect(list.length).toBeGreaterThan(DECOR * 0.8);
+      const wrong: string[] = [];
+      const name = (o: Thing): string => PROPS[o.k]!.id;
       list.forEach((t, i) => {
         const inside = def.solids.find((s) => t.z + 0.2 > s.z0 && t.z + 0.2 < s.z1 && !s.ramp && Math.abs(t.x - s.x) < s.hw && Math.abs(t.y - s.y) < s.hd);
-        expect(inside, `${PROPS[t.k]!.id} dans ${inside?.look}`).toBeUndefined();
-        for (const o of list.slice(i + 1)) if (Math.abs(o.z - t.z) < 1) expect(thingGap(o, t.x, t.y), `${PROPS[t.k]!.id} et ${PROPS[o.k]!.id}`).toBeGreaterThan(0);
-        for (const e of def.exits) if (Math.abs(e.z - t.z) < 1) expect(Math.hypot(e.x - t.x, e.y - t.y)).toBeGreaterThan(e.r);
+        if (inside) wrong.push(`${name(t)} dans ${inside.look}`);
+        for (const o of list.slice(i + 1)) if (Math.abs(o.z - t.z) < 1 && thingGap(o, t.x, t.y) <= 0) wrong.push(`${name(t)} dans ${name(o)}`);
+        for (const e of def.exits) if (Math.abs(e.z - t.z) < 1 && Math.hypot(e.x - t.x, e.y - t.y) <= e.r) wrong.push(`${name(t)} sur une issue`);
       });
+      expect(wrong).toEqual([]);
     }
   });
 });
