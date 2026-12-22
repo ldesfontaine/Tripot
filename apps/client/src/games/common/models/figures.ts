@@ -337,6 +337,7 @@ export class Animator {
 interface Batch {
   mesh: THREE.InstancedMesh;
   row: THREE.InstancedBufferAttribute;
+  lit: THREE.InstancedBufferAttribute;
   n: number;
 }
 const WHITE = new THREE.Color(1, 1, 1);
@@ -382,12 +383,15 @@ export class Figures implements SkinSource {
     row.setUsage(THREE.DynamicDrawUsage);
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     geo.setAttribute("row", row);
+    const lit = new THREE.InstancedBufferAttribute(new Float32Array(this.capacity).fill(1), 1);
+    lit.setUsage(THREE.DynamicDrawUsage);
+    geo.setAttribute("allume", lit);
     mesh.setColorAt(0, WHITE);
     mesh.customDepthMaterial = this.depth;
     mesh.castShadow = mesh.receiveShadow = shadow;
     mesh.frustumCulled = false;
     mesh.count = 0;
-    this.batches.set(name, { mesh, row, n: 0 });
+    this.batches.set(name, { mesh, row, lit, n: 0 });
     this.group.add(mesh);
     return mesh;
   }
@@ -415,13 +419,14 @@ export class Figures implements SkinSource {
     }
   }
 
-  /** Dessine un maillage avec la pose d'une ligne. */
-  show(name: string, slot: number, at: THREE.Matrix4, color: THREE.Color = WHITE): void {
+  /** Dessine un maillage avec la pose d'une ligne. `lit` : force de ses lueurs, si la matière sait les éteindre. */
+  show(name: string, slot: number, at: THREE.Matrix4, color: THREE.Color = WHITE, lit = 1): void {
     const b = this.batches.get(name);
     if (!b || b.n >= this.capacity) return;
     b.mesh.setMatrixAt(b.n, at);
     b.mesh.setColorAt(b.n, color);
     b.row.setX(b.n, slot);
+    b.lit.setX(b.n, lit);
     b.n++;
   }
 
@@ -431,7 +436,7 @@ export class Figures implements SkinSource {
       b.mesh.count = b.n;
       b.mesh.visible = b.n > 0;
       if (!b.n) continue;
-      b.mesh.instanceMatrix.needsUpdate = b.row.needsUpdate = b.mesh.instanceColor!.needsUpdate = true;
+      b.mesh.instanceMatrix.needsUpdate = b.row.needsUpdate = b.lit.needsUpdate = b.mesh.instanceColor!.needsUpdate = true;
     }
   }
 

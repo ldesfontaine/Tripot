@@ -1,36 +1,38 @@
-import { BOOST_TICKS, GRAB_RANGE, GRAB_TICKS, Key, REACH, SEARCH_TICKS, SHOTS, SHOT_TICKS, St, TALL, TICK_RATE, Team, UNMASK_CD, aimOf, aimedThing, eyeOf, heightOf, newBody, radiusOf, stepBody, type Body, type BodyEvent, type Env, type Input } from "./body.js";
+import { Job, KEYS_MAX, Key, St, TICK_RATE, Team, aimOf, aimedThing, eyeOf, heightOf, jobTicks, newBody, reveal, stepBody, type Body, type BodyEvent, type Env, type Input } from "./body.js";
 import { Brain } from "./bots.js";
-import { DECOR, MAP_IDS, PLATFORM, TRACK, dress, loadMap, train, worth, type MapDef } from "./maps.js";
-import { PROPS, kindsOf, type MapId } from "./props.js";
+import { BACK, CHARGE, CLASSES, FLARE, PULSE, classesOf, damageAt } from "./classes.js";
+import { LIT, type Flash, type LightState, type Torch } from "./light.js";
+import { DECOR, MAP_IDS, PLATFORM, TRACK, dress, fieldOf, loadMap, train, type MapDef } from "./maps.js";
+import { PROPS, type MapId } from "./props.js";
 import { Rng } from "./rng.js";
 import { rayThing, type Nav, type Space, type Thing } from "./space.js";
 
 /*
- * Les règles de TheHeist. Des voleurs prennent l'apparence d'objets, des vigiles les cherchent.
- *  - Chasse : les voleurs doivent vider des vitrines à visage découvert avant la fin du temps. Une prise
- *    fait perdre neuf secondes aux voleurs, une accusation à tort leur en rend six.
- *  - Casse : tous les joueurs volent, les vigiles sont des robots. L'objet pris part vraiment avec le voleur,
- *    qui le rapporte au fourgon : il est à la fois la cachette et le butin.
- * Personne n'est éliminé : pris, on revient trois secondes plus tard par une autre entrée.
+ * Les règles de TheHeist. Des voleurs prennent une cible et la sortent par la seule issue ouverte ; des vigiles
+ * les en empêchent. La lumière décide de qui se voit : un vigile ne voit un voleur que s'il est éclairé ou tout
+ * près ; un voleur voit dans le noir, moins loin. Assommé, on revient vite, loin de l'adversaire ; les voleurs
+ * n'ont qu'un nombre limité de retours.
  */
 
 export const MAX_HUMANS = 6;
 export const MAX_ACTORS = 10;
 export const MAX_THINGS = 112;
 export const Phase = { Brief: 0, Play: 1, Score: 2, Over: 3 } as const;
-export type Mode = "chasse" | "casse";
+/** Fin de manche : cible sortie, temps écoulé, plus de voleur. */
+export const How = { Out: 0, Time: 1, Wiped: 2 } as const;
+/** Où est la cible. */
+export const Prize = { Home: 0, Carried: 1, Ground: 2 } as const;
 
 export interface HeistSettings {
   maxPlayers: number;
-  mode: Mode;
   map: "hasard" | MapId;
   rounds: number;
   roundSec: number;
-  guards: "faible" | "normale" | "forte";
+  robots: "aucun" | "peu" | "plus";
 }
 
 export type GameEvent = {
-  e: BodyEvent | "beam" | "unmask" | "hit" | "wrong" | "caught" | "back" | "loot" | "refill" | "deliver" | "drop" | "scanned" | "ping" | "noise" | "event" | "goal" | "missed" | "train" | "slip";
+  e: BodyEvent | "shot" | "swing" | "hit" | "down" | "back" | "stolen" | "taken" | "dropped" | "home" | "out" | "noise" | "switch" | "cut" | "smash" | "event" | "train" | "slip" | "pick";
   /** Joueur concerné, -1 si cela n'a pas à se savoir. */
   h: number;
   n: number;
@@ -43,14 +45,13 @@ export type GameEvent = {
 export const To = { All: 0, Thieves: 1, Guards: 2, One: 10 } as const;
 
 export interface Tally {
-  loots: number;
-  value: number;
-  caught: number;
-  unmasked: number;
-  wrong: number;
-  taken: number;
+  stolen: number;
+  out: number;
+  downs: number;
+  fell: number;
+  home: number;
+  dark: number;
   metres: number;
-  escapes: number;
 }
 
 export interface Actor {
@@ -60,62 +61,52 @@ export interface Actor {
   color: number;
   team: number;
   bot: Brain | null;
+  /** Garde robot en ronde : lent, prévisible. */
+  patrol: boolean;
   body: Body;
   seq: number;
   /** Tick que ce joueur avait à l'écran. */
   view: number;
   silent: number;
   away: boolean;
-  /** Parti pour de bon : un robot joue à sa place. */
+  /** Parti pour de bon. */
   gone: boolean;
   /** Objets qu'un joueur vigile a sous les yeux : il bute sur ceux-là, et pas sur d'autres. */
   known: Thing[] | null;
   /** Ticks de protection au retour. */
   safe: number;
-  /** Démasqué il y a peu : par qui, pour compter les fuites. */
-  hunted: number;
-  /** Ticks avant lesquels ni ralentissement ni sprint ne se répètent. */
+  hp: number;
+  /** Dernier coup reçu, et tick avant lequel on n'est pas ralenti de nouveau. */
+  hurt: number;
   numb: number;
-  spurt: number;
+  /** Ticks avant le retour. */
+  back: number;
+  /** Classe choisie, par camp. */
+  pick: [thief: number, guard: number];
   aim: Input;
   points: number;
   tally: Tally;
-  /** Sac plein : la vitrine d'où il vient, -1 sinon. */
-  bag: number;
+  bag: boolean;
   /** Pas accumulés depuis le dernier bruit. */
   noise: number;
+  /** Lumière reçue, au dernier calcul. */
+  lit: number;
+  /** Temps passé sur l'interrupteur ou le disjoncteur. */
+  hold: number;
 }
 
-export interface Loot {
-  x: number;
-  y: number;
-  z: number;
-  dir: number;
-  full: boolean;
-  work: number;
+/** Éclair, fusée, avec sa fin. */
+export interface Glow extends Flash {
+  until: number;
+  /** 0 : éclair de tir ; 1 : fusée éclairante. */
+  kind: number;
 }
-
-export interface Item extends Thing {
-  /** Leurre : tick de fin, 0 pour un vrai objet. */
-  fake: number;
-}
-
-export interface Cloud {
-  x: number;
-  y: number;
-  z: number;
-  t: number;
-}
-export const SMOKE_R = 2.6;
-export const SMOKE_TICKS = 330;
-const DECOY_TICKS = 900;
 
 export interface RoundResult {
   map: MapId;
   /** 0 : voleurs, 1 : vigiles. */
   won: number;
-  taken: number;
-  goal: number;
+  how: number;
 }
 
 export interface World {
@@ -127,69 +118,87 @@ export interface World {
   phaseEnd: number;
   round: number;
   maps: MapId[];
+  small: boolean;
   def: MapDef;
   space: Space;
   nav: Nav;
-  /** Objets posés ; k < 0 : place libre. */
-  things: Item[];
-  /** Le décor montré au briefing, que les vigiles robots retiennent. */
-  memo: Thing[];
+  things: Thing[];
   /** Surcoût des nœuds encombrés. */
   heavy: Float32Array;
   actors: Actor[];
   humans: number;
-  loots: Loot[];
-  clouds: Cloud[];
-  taken: number;
-  goal: number;
+  prize: { st: number; x: number; y: number; z: number; by: number; t: number; work: number };
+  /** Sortie ouverte, -1 tant que rien n'est volé. */
+  exit: number;
+  lives: number;
+  livesMax: number;
+  /** Courant coupé, et tick avant lequel on ne peut plus le recouper. */
+  cut: boolean;
+  cutAt: number;
+  zoneOn: Uint8Array;
+  broken: Uint8Array;
+  dead: Int32Array;
+  light: { lamps: Uint8Array; torches: Torch[]; flashes: Flash[] };
+  glows: Glow[];
+  /** Change à chaque lampe allumée ou éteinte. */
+  lampRev: number;
+  jobs: [Env["jobs"], Env["jobs"]];
   /** Événement de la map : en cours jusqu'à `eventEnd`, prochain à `eventAt`. */
   eventOn: number;
   eventEnd: number;
   eventAt: number;
-  grabs: { slot: number; tick: number }[];
   /** Positions passées, pour juger avec ce que chacun voyait. */
   hist: Float32Array;
   events: GameEvent[];
   results: RoundResult[];
-  /** Où un vol vient d'être signalé, pour les robots. */
-  alarms: { x: number; y: number; z: number; tick: number }[];
   dirty: boolean;
 }
 
 export const HIST = 64;
-const HW = 8;
-export const BRIEF_TICKS = 10 * TICK_RATE;
+const HW = 10;
+/** Un tir ne remonte pas plus loin : on ne tombe pas longtemps après s'être mis à l'abri. */
+export const REWIND = 24;
+export const BRIEF_TICKS = 9 * TICK_RATE;
 export const SCORE_TICKS = 7 * TICK_RATE;
-export const CAUGHT_TICKS = 3 * TICK_RATE;
-export const CATCH_COST = 9 * TICK_RATE;
-export const WRONG_GIFT = 6 * TICK_RATE;
-const WRONG_STUN = 84;
-const SAFE_TICKS = 150;
-export const SHOT_RANGE = 10;
-const LAST_TRIP = 20 * TICK_RATE;
-const HIT_SLOW = 55;
-const HIT_REST = 150;
-const SPURT_REST = 10 * TICK_RATE;
-/** Sacs à sortir pendant une manche de Chasse : la rue et la station ont plus d'issues à couvert que le casino. */
-export const BAGS: Record<MapId, number> = { rue: 6, casino: 5, metro: 6 };
-/** Valeur d'un sac au Casse. */
-export const BAG = 10;
-/** Effectif d'une Chasse, robots compris. */
-/** Butin demandé au Casse selon le nombre de voleurs, pour 3 min 30 : un peu moins que ce que rapportent des robots. */
-const HAUL = [38, 46, 68, 86, 104, 120] as const;
-export const SQUAD = { thieves: 4, guards: 2 } as const;
-const BOT_NAMES = ["Nox", "Ruz", "Kit", "Vic", "Zed", "Mara"];
+const SAFE_TICKS = 2.5 * TICK_RATE;
+const HOME_TICKS = 2 * TICK_RATE;
+const LOST_TICKS = 25 * TICK_RATE;
+/** Après le vol, il reste toujours au moins ce temps. */
+const GETAWAY = 50 * TICK_RATE;
+const CUT_AGAIN = 30 * TICK_RATE;
+const HIT_SLOW = 26;
+const HIT_REST = 100;
+/** Sans coup reçu depuis ce temps, on reprend des forces. */
+const HEAL_AFTER = 6 * TICK_RATE;
+/** Un vigile distingue une silhouette d'aussi près même dans le noir. */
+export const FEEL = 2.6;
+/**
+ * L'équilibre selon les effectifs, voleurs contre vigiles : retours des voleurs, et attente (s) de chaque camp
+ * après un coup. À un contre un, un vigile assommé laisse le temps d'agir ; seul contre deux, il revient vite.
+ */
+const ODDS: Record<string, { lives: number; thief: number; guard: number }> = {
+  "1:1": { lives: 5, thief: 4, guard: 10 },
+  "2:1": { lives: 5, thief: 7, guard: 5 },
+  "2:2": { lives: 11, thief: 4, guard: 12 },
+  "3:2": { lives: 11, thief: 5, guard: 11 },
+  "4:2": { lives: 11, thief: 6, guard: 8 },
+};
+const odds = (w: World): { lives: number; thief: number; guard: number } => {
+  const n = [0, 0];
+  for (const a of w.actors) if (!a.patrol && !a.gone) n[a.team]!++;
+  return ODDS[`${n[0]}:${n[1]}`] ?? ODDS[n[0]! > n[1]! ? "4:2" : "2:2"]!;
+};
+const BOT_NAMES = ["Nox", "Ruz", "Kit", "Vic"];
 
-const tally = (): Tally => ({ loots: 0, value: 0, caught: 0, unmasked: 0, wrong: 0, taken: 0, metres: 0, escapes: 0 });
+const tally = (): Tally => ({ stolen: 0, out: 0, downs: 0, fell: 0, home: 0, dark: 0, metres: 0 });
 
 function actor(slot: number, id: string, name: string, color: number): Actor {
-  return { slot, id, name, color, team: Team.Thief, bot: null, body: newBody(), seq: 0, view: 0, silent: 0, away: false, gone: false, known: null, safe: 0, hunted: 0, numb: 0, spurt: 0, aim: { b: 0, dir: 0, yaw: 0, pitch: 0 }, points: 0, tally: tally(), bag: -1, noise: 0 };
+  return { slot, id, name, color, team: Team.Thief, bot: null, patrol: false, body: newBody(2), seq: 0, view: 0, silent: 0, away: false, gone: false, known: null, safe: 0, hp: 100, hurt: -1e9, numb: 0, back: 0, pick: [2 + (slot % 2), slot % 2], aim: { b: 0, dir: 0, yaw: 0, pitch: 0 }, points: 0, tally: tally(), bag: false, noise: 0, lit: 0, hold: 0 };
 }
 
-/** Combien de vigiles humains cette manche, et lesquels. */
+/** Quels joueurs sont vigiles cette manche : chacun son tour, sans repasser avant les autres. */
 export function guardsOf(humans: number, round: number): number[] {
   const n = humans <= 1 ? round % 2 : humans <= 3 ? 1 : 2;
-  // Chacun son tour, sans repasser avant les autres.
   const from = humans <= 1 ? 0 : humans <= 3 ? round : round * 2;
   return Array.from({ length: n }, (_, i) => (from + i) % humans);
 }
@@ -198,11 +207,13 @@ export function createWorld(players: { id: string; name: string; color: number }
   const rng = new Rng(seed);
   const order = settings.map === "hasard" ? rng.shuffle([...MAP_IDS]) : [settings.map];
   const maps = Array.from({ length: settings.rounds }, (_, i) => order[i % order.length]!);
-  const first = loadMap(maps[0]!);
+  const small = players.length <= 4;
+  const first = loadMap(maps[0]!, small);
   const w: World = {
-    seed, rng, settings, tick: 0, phase: Phase.Brief, phaseEnd: 0, round: 0, maps, def: first.def, space: first.space, nav: first.nav, things: [], memo: [], heavy: new Float32Array(0),
-    actors: players.map((p, i) => actor(i, p.id, p.name, p.color)), humans: players.length, loots: [], clouds: [], taken: 0, goal: 1, eventOn: 0, eventEnd: 0, eventAt: 0, grabs: [],
-    hist: new Float32Array(HIST * MAX_ACTORS * HW), events: [], results: [], alarms: [], dirty: true,
+    seed, rng, settings, tick: 0, phase: Phase.Brief, phaseEnd: 0, round: 0, maps, small, def: first.def, space: first.space, nav: first.nav, things: [], heavy: new Float32Array(0),
+    actors: players.map((p, i) => actor(i, p.id, p.name, p.color)), humans: players.length, prize: { st: 0, x: 0, y: 0, z: 0, by: -1, t: 0, work: 0 }, exit: -1, lives: 0, livesMax: 0,
+    cut: false, cutAt: 0, zoneOn: new Uint8Array(0), broken: new Uint8Array(0), dead: new Int32Array(0), light: { lamps: new Uint8Array(0), torches: [], flashes: [] }, glows: [], lampRev: 0, jobs: [[], []],
+    eventOn: 0, eventEnd: 0, eventAt: 0, hist: new Float32Array(HIST * MAX_ACTORS * HW), events: [], results: [], dirty: true,
   };
   startRound(w, 0);
   return w;
@@ -211,73 +222,64 @@ export function createWorld(players: { id: string; name: string; color: number }
 export function startRound(w: World, round: number): void {
   w.round = round;
   const id = w.maps[round]!;
-  const { def, space, nav } = loadMap(id);
-  w.def = def;
-  w.space = space;
-  w.nav = nav;
-  w.phase = Phase.Brief;
-  w.phaseEnd = w.tick + BRIEF_TICKS;
-  w.taken = 0;
-  w.clouds = [];
-  w.grabs = [];
-  w.alarms = [];
-  w.eventOn = 0;
-  w.eventAt = w.tick + BRIEF_TICKS + (22 + w.rng.int(10)) * TICK_RATE;
-  const casse = w.settings.mode === "casse";
-  const decor = dress(id, w.rng, DECOR);
-  w.memo = decor.map((t) => ({ ...t }));
-  w.things = decor.map((t) => ({ ...t, fake: 0 }));
-  while (w.things.length < MAX_THINGS) w.things.push({ k: -1, x: 0, y: 0, z: 0, dir: 0, fake: 0 });
-  w.loots = def.loots.map((l) => ({ ...l, full: true, work: 0 }));
-  w.goal = casse ? Math.round((HAUL[w.humans - 1]! * w.settings.roundSec) / 210) : BAGS[id];
+  const { def, space, nav } = loadMap(id, w.small);
+  Object.assign(w, { def, space, nav, phase: Phase.Brief, phaseEnd: w.tick + BRIEF_TICKS, exit: -1, eventOn: 0, eventAt: w.tick + BRIEF_TICKS + (22 + w.rng.int(10)) * TICK_RATE });
+  w.things = dress(id, w.small, w.rng, DECOR);
+  while (w.things.length < MAX_THINGS) w.things.push({ k: -1, x: 0, y: 0, z: 0, dir: 0 });
+  Object.assign(w.prize, { st: Prize.Home, x: def.target.x, y: def.target.y, z: def.target.z, by: -1, t: 0, work: 0 });
+  w.cut = false;
+  w.cutAt = 0;
+  w.glows.length = 0;
+  w.zoneOn = Uint8Array.from(def.zones, (z) => (z.off ? 0 : 1));
+  w.broken = new Uint8Array(def.lamps.length);
+  w.dead = new Int32Array(def.lamps.length);
+  w.light.lamps = new Uint8Array(def.lamps.length);
 
-  // Les équipes. Les robots complètent ; ils repartent de zéro à chaque manche.
+  // Les équipes. Aucun robot ne prend la place d'un joueur dès que chaque camp a le sien.
   w.actors.length = w.humans;
-  const chosen = casse ? [] : guardsOf(w.humans, round);
+  const chosen = guardsOf(w.humans, round);
   for (const a of w.actors) a.team = chosen.includes(a.slot) ? Team.Guard : Team.Thief;
-  const add = (team: number, n: number): void => {
-    for (let i = 0; i < n && w.actors.length < MAX_ACTORS; i++) {
-      const slot = w.actors.length;
-      const a = actor(slot, `bot${slot}`, team === Team.Guard ? `Vigile ${i + 1}` : BOT_NAMES[i]!, team === Team.Guard ? 0xffbe4d : 0x9a8fa8);
-      a.team = team;
-      a.bot = new Brain(new Rng(w.rng.int(2 ** 30)), { faible: 0, normale: 1, forte: 2 }[w.settings.guards]);
-      w.actors.push(a);
-    }
-  };
-  const thieves = w.actors.filter((a) => a.team === Team.Thief).length;
-  if (casse) add(Team.Guard, w.humans <= 1 ? 2 : w.humans <= 3 ? 3 : 4);
-  else {
-    add(Team.Thief, SQUAD.thieves - thieves);
-    add(Team.Guard, SQUAD.guards - chosen.length);
-  }
+  const plus = w.settings.robots === "plus";
+  if (w.humans === 1) for (let i = 0; i < (chosen.length ? (w.settings.robots === "aucun" ? 1 : 2) : 1); i++) join(w, chosen.length ? Team.Thief : Team.Guard, chosen.length ? BOT_NAMES[i]! : "Vigile", false, i);
+  const rounds = w.settings.robots === "aucun" ? 0 : Math.min(def.patrols.length, (w.small ? 0 : 1) + (plus ? 1 : 0));
+  for (let i = 0; i < rounds; i++) join(w, Team.Guard, `Ronde ${i + 1}`, true, i);
+  w.lives = w.livesMax = odds(w).lives;
+
   const doors = [w.rng.shuffle([...def.thieves]), w.rng.shuffle([...def.guards])] as const;
   const used = [0, 0];
   for (const a of w.actors) {
-    const s = doors[a.team as 0 | 1][used[a.team]!++ % doors[a.team as 0 | 1].length]!;
-    a.body = Object.assign(newBody(), { x: s.x, y: s.y, z: s.z, face: s.dir });
+    const s = a.patrol ? { x: def.patrols[a.slot % def.patrols.length]![0]![0], y: def.patrols[a.slot % def.patrols.length]![0]![1], z: def.target.z, dir: 0 } : doors[a.team as 0 | 1][used[a.team]!++ % doors[a.team as 0 | 1].length]!;
+    spawn(a, s);
     a.safe = 0;
-    a.hunted = 0;
-    a.noise = 0;
-    a.bag = -1;
+    a.points = round ? a.points : 0;
   }
-  // Pendant le briefing, quelqu'un déplace quelques objets : ce qui a bougé n'est pas forcément un voleur.
-  if (!casse) shuffleSome(w);
   weigh(w);
+  relight(w);
+  retask(w);
   record(w);
   w.dirty = true;
 }
 
-function shuffleSome(w: World): void {
-  const extra = dress(w.def.id, w.rng, DECOR + 40);
-  let done = 0;
-  for (const t of w.rng.shuffle(extra)) {
-    if (done >= 12) break;
-    if (w.things.some((o) => o.k >= 0 && Math.hypot(o.x - t.x, o.y - t.y) < 1.9 && Math.abs(o.z - t.z) < 2)) continue;
-    const from = w.rng.int(DECOR);
-    if (w.things[from]!.k < 0) continue;
-    Object.assign(w.things[from]!, { ...t, k: w.things[from]!.k });
-    done++;
-  }
+function join(w: World, team: number, name: string, patrol: boolean, i: number): void {
+  const slot = w.actors.length;
+  if (slot >= MAX_ACTORS) return;
+  const a = actor(slot, `bot${slot}`, name, team === Team.Guard ? 0xffbe4d : 0x9a8fa8);
+  a.team = team;
+  a.patrol = patrol;
+  a.pick = [2 + (i % 2), patrol ? 1 : i % 2];
+  a.bot = new Brain(new Rng(w.rng.int(2 ** 30)), patrol ? "ronde" : "normal", i);
+  w.actors.push(a);
+}
+
+function spawn(a: Actor, s: { x: number; y: number; z: number; dir: number }): void {
+  const cls = a.pick[a.team as 0 | 1];
+  a.body = Object.assign(newBody(cls), { x: s.x, y: s.y, z: s.z, face: s.dir, prev: a.body.prev, lamp: 1 });
+  a.hp = CLASSES[cls]!.hp;
+  a.safe = SAFE_TICKS;
+  a.back = 0;
+  a.bag = false;
+  a.noise = 0;
+  a.hurt = -1e9;
 }
 
 /** Recalcule les nœuds encombrés par des objets. */
@@ -302,74 +304,145 @@ export function record(w: World): void {
   const at = (w.tick % HIST) * MAX_ACTORS * HW;
   w.actors.forEach((a, i) => {
     const b = a.body;
-    w.hist.set([b.x, b.y, b.z, b.k, b.pdir, b.st, heightOf(b), a.safe], at + i * HW);
+    const k = at + i * HW;
+    const h = w.hist;
+    (h[k] = b.x), (h[k + 1] = b.y), (h[k + 2] = b.z), (h[k + 3] = b.k), (h[k + 4] = b.pdir), (h[k + 5] = b.st), (h[k + 6] = heightOf(b)), (h[k + 7] = a.safe), (h[k + 8] = b.face);
   });
 }
 
 /** Où était cet acteur, à ce tick. */
-export function past(w: World, slot: number, tick: number): { x: number; y: number; z: number; k: number; dir: number; st: number; h: number; safe: number } {
-  const t = Math.max(0, w.tick - HIST + 1, Math.min(w.tick, tick));
+export function past(w: World, slot: number, tick: number): { x: number; y: number; z: number; k: number; dir: number; st: number; h: number; safe: number; face: number } {
+  const t = Math.max(0, w.tick - REWIND, Math.min(w.tick, tick));
   const at = (t % HIST) * MAX_ACTORS * HW + slot * HW;
-  const [x, y, z, k, dir, st, h, safe] = w.hist.subarray(at, at + HW) as unknown as number[];
-  return { x: x!, y: y!, z: z!, k: k!, dir: dir!, st: st!, h: h!, safe: safe! };
+  const h = w.hist;
+  return { x: h[at]!, y: h[at + 1]!, z: h[at + 2]!, k: h[at + 3]!, dir: h[at + 4]!, st: h[at + 5]!, h: h[at + 6]!, safe: h[at + 7]!, face: h[at + 8]! };
 }
 
-// --- Regards -------------------------------------------------------------------------------------------
+// --- Lumière et regards ----------------------------------------------------------------------------------
 
-/** La fumée arrête-t-elle ce regard ? */
-export function smoked(w: Pick<World, "clouds">, ax: number, ay: number, az: number, bx: number, by: number, bz: number): boolean {
-  for (const c of w.clouds) {
-    if (c.t < 20) continue;
-    const dx = bx - ax;
-    const dy = by - ay;
-    const dz = bz - az;
-    const len = dx * dx + dy * dy + dz * dz || 1;
-    const t = Math.max(0, Math.min(1, ((c.x - ax) * dx + (c.y - ay) * dy + (c.z + 1 - az) * dz) / len));
-    if (Math.hypot(ax + dx * t - c.x, ay + dy * t - c.y, (az + dz * t - c.z - 1) * 1.3) < SMOKE_R * 0.9) return true;
+/** État des lampes : interrupteur de la zone, disjoncteur, casse, impulsion. */
+export function relight(w: World): void {
+  const { lamps } = w.light;
+  w.lampRev++;
+  w.def.lamps.forEach((l, i) => (lamps[i] = w.zoneOn[l.zone] && !(w.cut && l.mains) && !w.broken[i] && w.dead[i]! <= w.tick ? 1 : 0));
+}
+
+/** Torches et éclairs du moment. Aucun objet neuf : les places servent d'un tick à l'autre. */
+function shine(w: World): void {
+  const { torches, flashes } = w.light;
+  let n = 0;
+  for (const a of w.actors) {
+    const b = a.body;
+    const def = CLASSES[b.cls]!.torch;
+    if (!def || !b.lamp || b.st === St.Down || a.gone || w.phase === Phase.Brief) continue;
+    const t = (torches[n] ??= { slot: 0, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, range: 0, cos: 0, power: 0 });
+    const u = aimOf(a.aim);
+    t.slot = a.slot;
+    t.x = b.x;
+    t.y = b.y;
+    t.z = eyeOf(b) - 0.15;
+    t.yaw = Math.atan2(u.y, u.x);
+    t.pitch = Math.asin(Math.max(-1, Math.min(1, u.z)));
+    t.range = def.range;
+    t.cos = Math.cos(def.half);
+    t.power = def.power;
+    n++;
+  }
+  torches.length = n;
+  for (let i = w.glows.length - 1; i >= 0; i--) if (w.glows[i]!.until <= w.tick) w.glows.splice(i, 1);
+  flashes.length = 0;
+  for (const g of w.glows) flashes.push(g);
+  // La cible brille : son porteur se voit, où qu'il aille.
+  if (w.prize.st !== Prize.Home) flashes.push(glint(w));
+}
+const spark: Flash = { x: 0, y: 0, z: 0, r: 2.6, power: 0.8 };
+function glint(w: World): Flash {
+  spark.x = w.prize.x;
+  spark.y = w.prize.y;
+  spark.z = w.prize.z + 0.9;
+  return spark;
+}
+
+/** Lumière reçue par un corps : le mieux éclairé du buste et des jambes. */
+export function litOf(w: World, x: number, y: number, z: number, h: number): number {
+  const f = fieldOf(w.def);
+  return Math.max(f.at(x, y, z + h * 0.8, w.light as LightState), f.at(x, y, z + h * 0.35, w.light as LightState));
+}
+
+interface Eye {
+  x: number;
+  y: number;
+  z: number;
+}
+/** D'où ce joueur peut voir : ses yeux, sa caméra, et là où il sera quand l'image lui arrivera. */
+export function pointsOfView(w: World, a: Actor): Eye[] {
+  const b = a.body;
+  const z = eyeOf(b);
+  const u = aimOf(a.aim);
+  const out: Eye[] = [{ x: b.x, y: b.y, z }];
+  if (a.bot) return out;
+  const add = (x: number, y: number, pz: number): void => {
+    const d = Math.hypot(x - b.x, y - b.y, pz - z);
+    if (d < 0.2) return;
+    const k = Math.min(1, Math.max(0, w.space.ray(b.x, b.y, z, x, y, pz, false) - 0.2) / d);
+    out.push({ x: b.x + (x - b.x) * k, y: b.y + (y - b.y) * k, z: z + (pz - z) * k });
+  };
+  add(b.x - u.x * 3.4, b.y - u.y * 3.4, z + 0.6);
+  add(b.x + b.vx * 0.4, b.y + b.vy * 0.4, z);
+  add(b.x - u.y * 1.1, b.y + u.x * 1.1, z);
+  add(b.x + u.y * 1.1, b.y - u.x * 1.1, z);
+  return out;
+}
+
+/**
+ * Cet acteur voit-il celui-là ? Vue directe, et : pour un vigile, de la lumière ou une très courte distance ;
+ * pour un voleur, sa vision de nuit, ou de la lumière, ou une lampe allumée. Tout le monde y passe, robots compris.
+ */
+export function canSee(w: World, a: Actor, o: Actor, eyes: Eye[] = pointsOfView(w, a)): boolean {
+  if (a === o || a.team === o.team) return true;
+  if (o.gone) return false;
+  // Une marge : on l'annonce un peu avant qu'il ne débouche, pour qu'à distance il n'apparaisse pas sous le nez.
+  const v = a.bot ? 0 : 0.16;
+  for (let k = 0; k < (v ? 2 : 1); k++) {
+    const x = o.body.x + o.body.vx * v * k;
+    const y = o.body.y + o.body.vy * v * k;
+    const h = heightOf(o.body);
+    const d = Math.hypot(x - a.body.x, y - a.body.y, o.body.z - a.body.z);
+    const clear = eyes.some((p) => w.space.sees(p.x, p.y, p.z, x, y, o.body.z + h * 0.85) || w.space.sees(p.x, p.y, p.z, x, y, o.body.z + h * 0.3));
+    if (!clear) continue;
+    if (d < FEEL) return true;
+    const night = CLASSES[a.body.cls]!.night;
+    if (night && (d < night || (o.body.lamp && CLASSES[o.body.cls]!.torch && o.body.st !== St.Down))) return true;
+    if ((k ? litOf(w, x, y, o.body.z, h) : o.lit) >= LIT) return true;
   }
   return false;
 }
 
-/** Voit-on un corps ou un objet depuis ce point ? Tête, milieu : un seul suffit. */
-export function seesBody(w: Pick<World, "clouds" | "space">, ax: number, ay: number, az: number, x: number, y: number, z: number, h: number): boolean {
-  for (const f of [0.85, 0.35]) if (w.space.sees(ax, ay, az, x, y, z + h * f) && !smoked(w, ax, ay, az, x, y, z + h * f)) return true;
-  return false;
-}
-
-/** Un sac à la fois. */
-const NO_LOOTS: Loot[] = [];
-
 // --- Gestes ----------------------------------------------------------------------------------------------
+
+/** Ce que chaque camp peut faire de ses mains, à la place où cela se fait. */
+export function retask(w: World): void {
+  const { def, prize, cut } = w;
+  for (const team of [Team.Thief, Team.Guard] as const)
+    w.jobs[team] = [
+      { ...def.target, full: team === Team.Thief && prize.st === Prize.Home },
+      { ...def.breaker, full: team === Team.Thief ? !cut && w.tick >= w.cutAt : cut },
+      ...def.switches.map((s) => ({ ...s, full: !cut })),
+    ];
+}
 
 export function envFor(w: World, a: Actor): Env {
   return {
     space: w.space,
     things: a.known ?? w.things,
     team: a.team,
-    carry: w.settings.mode === "casse",
-    bag: a.bag >= 0,
-    loots: a.bag >= 0 ? NO_LOOTS : w.loots,
-    frozen: w.phase >= Phase.Score || (w.phase === Phase.Brief && a.team === Team.Guard),
-    prey: () => preyOf(w, a) >= 0,
+    bag: a.bag,
+    jobs: w.jobs[a.team as 0 | 1],
+    frozen: w.phase >= Phase.Score || (w.phase === Phase.Brief && a.team === Team.Guard) || a.gone,
+    peace: w.phase !== Phase.Play,
+    pace: a.patrol ? 0.8 : 1,
     emit: (e, n) => onBody(w, a, e, n),
   };
-}
-
-/** Voleur démasqué à portée de bras, tel que ce vigile le voyait. */
-function preyOf(w: World, a: Actor, reach = GRAB_RANGE): number {
-  let best = -1;
-  let near = reach;
-  const yaw = aimOf(a.aim);
-  for (const o of w.actors) {
-    if (o.team !== Team.Thief) continue;
-    const p = past(w, o.slot, a.view);
-    if (p.k >= 0 || p.st === St.Caught || p.safe > 0 || Math.abs(p.z - a.body.z) > 1.3) continue;
-    const dx = p.x - a.body.x;
-    const dy = p.y - a.body.y;
-    const d = Math.hypot(dx, dy);
-    if (d < near && (d < 0.7 || (dx * yaw.x + dy * yaw.y) / (d * (Math.hypot(yaw.x, yaw.y) || 1)) > 0.45)) (near = d), (best = o.slot);
-  }
-  return best;
 }
 
 export function playInput(w: World, slot: number, inp: Input, view: number): void {
@@ -378,129 +451,140 @@ export function playInput(w: World, slot: number, inp: Input, view: number): voi
   a.aim = inp;
   a.silent = 0;
   if (a.away && !a.gone) (a.away = false), (w.dirty = true);
+  const pressed = inp.b & ~a.body.prev;
+  if (pressed & (Key.One | Key.Two)) choose(w, a, pressed & Key.One ? 0 : 1);
   const { x, y } = a.body;
   stepBody(a.body, inp, envFor(w, a));
   a.tally.metres += Math.hypot(a.body.x - x, a.body.y - y);
 }
 
+/** Change de classe : tout de suite pendant la préparation, sinon au prochain retour. */
+function choose(w: World, a: Actor, n: number): void {
+  const def = classesOf(a.team)[n]!;
+  a.pick[a.team as 0 | 1] = def.id;
+  if (w.phase === Phase.Brief && a.body.cls !== def.id) {
+    const b = a.body;
+    a.body = Object.assign(newBody(def.id), { x: b.x, y: b.y, z: b.z, face: b.face, vx: b.vx, vy: b.vy, prev: b.prev });
+    a.hp = def.hp;
+  }
+  emit(w, "pick", a.slot, def.id, null, To.One + a.slot);
+}
+
 function onBody(w: World, a: Actor, e: BodyEvent, n: number): void {
   const b = a.body;
-  const live = w.phase === Phase.Play;
-  const casse = w.settings.mode === "casse";
   switch (e) {
-    case "swap":
-      if (casse) {
-        w.things[n]!.k = -1;
-        weigh(w);
-      }
-      break;
-    case "reveal":
-      if (casse) dropThing(w, a, n);
-      break;
-    case "smoke":
-      w.clouds.push({ x: b.x, y: b.y, z: b.z, t: SMOKE_TICKS });
-      if (w.clouds.length > 8) w.clouds.shift();
-      break;
-    case "decoy": {
-      const free = w.things.findIndex((t) => t.k < 0);
-      if (free < 0) break;
-      const back = Math.atan2(-b.vy, -b.vx);
-      const moving = Math.hypot(b.vx, b.vy) > 1;
-      const own = w.things.filter((t) => t.k >= 0 && Math.hypot(t.x - b.x, t.y - b.y) < 8 && Math.abs(t.z - b.z) < 1.5);
-      const k = b.k >= 0 ? b.k : own.length ? w.rng.pick(own).k : w.rng.pick(kindsOf(w.def.id));
-      const d = radiusOf(b) + Math.max(PROPS[k]!.hw, PROPS[k]!.hd) + 0.12;
-      const x = b.x + (moving ? Math.cos(back) : -Math.cos(b.face)) * d;
-      const y = b.y + (moving ? Math.sin(back) : -Math.sin(b.face)) * d;
-      const at = w.space.ray(b.x, b.y, b.z + 0.3, x, y, b.z + 0.3, false) >= d - 0.05 ? { x, y } : { x: b.x, y: b.y };
-      w.things[free] = { k, x: at.x, y: at.y, z: b.z, dir: b.k >= 0 ? b.pdir : b.face, fake: w.tick + DECOY_TICKS };
-      break;
+    case "fire":
+      a.safe = 0;
+      emit(w, "fire", a.slot, b.cls, b);
+      return attack(w, a);
+    case "flare": {
+      const u = aimOf(a.aim);
+      const ez = eyeOf(b);
+      const d = Math.max(0.3, w.space.ray(b.x, b.y, ez, b.x + u.x * FLARE.reach, b.y + u.y * FLARE.reach, ez + u.z * FLARE.reach, false) - 0.3);
+      const at = { x: b.x + u.x * d, y: b.y + u.y * d, z: 0 };
+      at.z = w.space.groundAt(at.x, at.y, ez + u.z * d, 0.05) + 0.7;
+      w.glows.push({ ...at, r: FLARE.r, power: FLARE.power, until: w.tick + FLARE.ticks, kind: 1 });
+      return emit(w, "flare", a.slot, 0, at);
     }
-    case "shot":
-      if (live) shoot(w, a);
-      return;
-    case "grab":
-      w.grabs.push({ slot: a.slot, tick: w.tick + 6 });
-      break;
-    case "scan": {
-      let near = 0;
-      let best = 9;
-      let way = 0;
-      for (const o of w.actors) {
-        const d = Math.hypot(o.body.x - b.x, o.body.y - b.y);
-        if (o.team === Team.Thief && o.body.st !== St.Caught && d < 9 && Math.abs(o.body.z - b.z) < 2.6) {
-          near++;
-          if (d < best) (best = d), (way = 1 + (Math.round(Math.atan2(o.body.y - b.y, o.body.x - b.x) / (Math.PI / 4)) & 7));
-          emit(w, "scanned", a.slot, 0, null, To.One + o.slot);
-        }
-      }
-      // Un nombre, et vers où chercher à un huitième de tour près : jamais un nom ni une distance.
-      emit(w, "ping", a.slot, near + way * 16, b, To.Guards);
-      if (a.bot) a.bot.heard(near);
-      return;
-    }
+    case "pulse":
+      w.def.lamps.forEach((l, i) => {
+        if (Math.hypot(l.x - b.x, l.y - b.y, (l.z - b.z - 1.5) * 0.8) < PULSE.r && !w.broken[i]) w.dead[i] = w.tick + PULSE.ticks;
+      });
+      a.tally.dark++;
+      relight(w);
+      return emit(w, "pulse", a.slot, 0, b);
+    case "drop":
+      return release(w, a, true);
   }
   emit(w, e, a.slot, n, b);
 }
 
-/** Casse : l'objet retombe là où est le voleur. */
-function dropThing(w: World, a: Actor, k: number): void {
-  const free = w.things.findIndex((t) => t.k < 0);
-  if (free < 0) return;
-  const b = a.body;
-  w.things[free] = { k, x: b.x, y: b.y, z: w.space.groundAt(b.x, b.y, b.z, 0.2), dir: b.pdir, fake: 0 };
-  // On sort de l'objet par devant, sans rester coincé dedans.
-  const r = Math.max(PROPS[k]!.hw, PROPS[k]!.hd) + 0.42;
-  for (let i = 0; i < 8; i++) {
-    const at = b.face + ((i % 2 ? -1 : 1) * Math.ceil(i / 2) * Math.PI) / 4;
-    if (w.space.ray(b.x, b.y, b.z + 0.6, b.x + Math.cos(at) * (r + 0.3), b.y + Math.sin(at) * (r + 0.3), b.z + 0.6, false) < r + 0.28) continue;
-    b.x += Math.cos(at) * r;
-    b.y += Math.sin(at) * r;
-    break;
-  }
-  weigh(w);
-}
+// --- Armes ----------------------------------------------------------------------------------------------------
 
-/** Tir du scanner : jugé avec les positions que le vigile avait à l'écran. */
-function shoot(w: World, a: Actor): void {
+function attack(w: World, a: Actor): void {
   const b = a.body;
+  const g = CLASSES[b.cls]!.weapon;
   const u = aimOf(a.aim);
   const ez = eyeOf(b);
-  const wall = w.space.ray(b.x, b.y, ez, b.x + u.x * SHOT_RANGE, b.y + u.y * SHOT_RANGE, ez + u.z * SHOT_RANGE, false);
-  let near = wall;
-  let thing = -1;
+  if (g.melee) return strike(w, a);
+  // L'éclair éclaire le tireur et ses environs, un instant.
+  w.glows.push({ x: b.x, y: b.y, z: ez, r: 5.5, power: 0.9, until: w.tick + 7, kind: 0 });
+  let near = w.space.ray(b.x, b.y, ez, b.x + u.x * g.range, b.y + u.y * g.range, ez + u.z * g.range, false);
   let prey = -1;
-  w.things.forEach((t, i) => {
-    if (t.k < 0) return;
-    const d = rayThing(t, b.x, b.y, ez, u.x, u.y, u.z, 0.06);
-    if (d < near) (near = d), (thing = i);
+  let lamp = -1;
+  for (const t of w.things) {
+    if (t.k < 0) continue;
+    const d = rayThing(t, b.x, b.y, ez, u.x, u.y, u.z, 0);
+    if (d < near) near = d;
+  }
+  w.def.lamps.forEach((l, i) => {
+    if (l.solid || w.broken[i]) return;
+    const d = raySphere(l, 0.32, b.x, b.y, ez, u);
+    if (d < near) (near = d), (lamp = i);
   });
   for (const o of w.actors) {
-    if (o.team !== Team.Thief) continue;
+    if (o.team === a.team || o.gone) continue;
     const p = past(w, o.slot, a.view);
-    if (p.st === St.Caught || p.safe > 0) continue;
-    const d = p.k >= 0 ? rayThing({ k: p.k, x: p.x, y: p.y, z: p.z, dir: p.dir }, b.x, b.y, ez, u.x, u.y, u.z, 0.06) : rayMan(p, b.x, b.y, ez, u);
-    if (d < near) (near = d), (prey = o.slot), (thing = -1);
+    if (p.st === St.Down || o.body.st === St.Down || o.safe > 0) continue;
+    const d = p.k >= 0 ? rayThing({ k: p.k, x: p.x, y: p.y, z: p.z, dir: p.dir }, b.x, b.y, ez, u.x, u.y, u.z, 0.04) : rayMan(p, b.x, b.y, ez, u, 0.34 + g.fat);
+    if (d < near && !sheltered(w, a, o)) (near = d), (prey = o.slot), (lamp = -1);
   }
   const at = { x: b.x + u.x * near, y: b.y + u.y * near, z: ez + u.z * near };
-  const result = prey >= 0 ? 1 : thing >= 0 ? 2 : 0;
-  emit(w, "beam", a.slot, result, at);
-  if (prey >= 0) {
-    // Vu juste : le tir est rendu.
-    const o = w.actors[prey]!;
-    if (o.body.k >= 0) unmask(w, o, a);
-    else {
-      // Une balle ralentit, la rafale n'ajoute rien : il reste le temps de repartir.
-      if (w.tick >= o.numb) (o.body.slow = Math.max(o.body.slow, HIT_SLOW)), (o.numb = w.tick + HIT_SLOW + HIT_REST);
-      emit(w, "hit", o.slot, a.slot, o.body);
-    }
-    return;
+  emit(w, "shot", a.slot, prey >= 0 ? 1 : 0, at);
+  if (prey >= 0) hurt(w, w.actors[prey]!, a, damageAt(g, near));
+  else if (lamp >= 0) {
+    w.broken[lamp] = 1;
+    a.tally.dark++;
+    relight(w);
+    emit(w, "smash", a.slot, lamp, w.def.lamps[lamp]!);
   }
-  b.charge -= SHOT_TICKS;
-  if (thing >= 0) wrong(w, a, thing);
 }
 
-function rayMan(p: { x: number; y: number; z: number; h: number }, ax: number, ay: number, az: number, u: { x: number; y: number; z: number }): number {
-  const r = 0.42;
+/** À l'abri depuis plus d'un quart de seconde : quoi qu'ait vu le tireur, le coup ne porte plus. */
+const COVER = 14;
+function sheltered(w: World, a: Actor, o: Actor): boolean {
+  const b = a.body;
+  const ez = eyeOf(b);
+  for (const t of [0, COVER / 2, COVER]) {
+    const p = past(w, o.slot, w.tick - t);
+    if (w.space.sees(b.x, b.y, ez, p.x, p.y, p.z + p.h * 0.85) || w.space.sees(b.x, b.y, ez, p.x, p.y, p.z + p.h * 0.3)) return false;
+  }
+  return true;
+}
+
+function strike(w: World, a: Actor): void {
+  const b = a.body;
+  const g = CLASSES[b.cls]!.weapon;
+  const u = aimOf(a.aim);
+  const yaw = Math.atan2(u.y, u.x);
+  let best: Actor | null = null;
+  let near = g.range + (w.tick - Math.max(a.view, w.tick - REWIND)) * 0.012;
+  let behind = false;
+  for (const o of w.actors) {
+    if (o.team === a.team || o.gone || o.safe > 0 || o.body.st === St.Down) continue;
+    const p = past(w, o.slot, a.view);
+    const dx = p.x - b.x;
+    const dy = p.y - b.y;
+    const d = Math.hypot(dx, dy);
+    if (d > near || Math.abs(p.z - b.z) > 1.2 || (d > 0.7 && Math.cos(Math.atan2(dy, dx) - yaw) < 0.35)) continue;
+    if (!w.space.sees(b.x, b.y, b.z + 1.1, o.body.x, o.body.y, o.body.z + 1)) continue;
+    near = d;
+    best = o;
+    // Dans le dos : le regard de la victime ne porte pas vers l'agresseur. Sonnée, elle n'a plus de face.
+    behind = p.st === St.Stun || Math.cos(p.face - Math.atan2(-dy, -dx)) < BACK;
+  }
+  emit(w, "swing", a.slot, best ? (behind ? 2 : 1) : 0, b);
+  if (best) hurt(w, best, a, behind ? 999 : g.damage);
+}
+
+function raySphere(c: { x: number; y: number; z: number }, r: number, ax: number, ay: number, az: number, u: { x: number; y: number; z: number }): number {
+  const dx = c.x - ax;
+  const dy = c.y - ay;
+  const dz = c.z - az;
+  const along = dx * u.x + dy * u.y + dz * u.z;
+  return along > 0 && dx * dx + dy * dy + dz * dz - along * along < r * r ? along : Infinity;
+}
+export function rayMan(p: { x: number; y: number; z: number; h: number }, ax: number, ay: number, az: number, u: { x: number; y: number; z: number }, r: number): number {
   const dx = p.x - ax;
   const dy = p.y - ay;
   const f = Math.hypot(u.x, u.y) || 1e-6;
@@ -509,88 +593,206 @@ function rayMan(p: { x: number; y: number; z: number; h: number }, ax: number, a
   if (along < 0 || off > r) return Infinity;
   const d = Math.max(0, along - Math.sqrt(r * r - off * off)) / f;
   const z = az + u.z * d;
-  return z > p.z - 0.1 && z < p.z + p.h + 0.12 ? d : Infinity;
+  return z > p.z - 0.05 && z < p.z + p.h + 0.08 ? d : Infinity;
 }
 
-export function unmask(w: World, o: Actor, by: Actor): void {
-  const k = o.body.k;
-  if (w.settings.mode === "casse") dropThing(w, o, k);
-  o.body.k = -1;
-  o.body.cd = UNMASK_CD;
-  // Redevenir un objet sous les yeux du vigile ne redonne pas un sprint à chaque fois.
-  if (w.tick >= o.spurt) (o.body.boost = BOOST_TICKS), (o.spurt = w.tick + SPURT_REST);
-  o.hunted = 6 * TICK_RATE;
-  by.tally.unmasked++;
-  by.points += 1;
-  w.dirty = true;
-  emit(w, "unmask", o.slot, by.slot, o.body);
+export function hurt(w: World, o: Actor, by: Actor | null, amount: number): void {
+  if (o.body.st === St.Down || o.safe > 0 || w.phase !== Phase.Play) return;
+  o.hp -= amount;
+  o.hurt = w.tick;
+  if (o.body.k >= 0) reveal(o.body, (e, n) => onBody(w, o, e, n));
+  if (o.body.st === St.Search) (o.body.st = St.Free), (o.body.loot = -1);
+  if (w.tick >= o.numb) (o.body.slow = HIT_SLOW), (o.numb = w.tick + HIT_SLOW + HIT_REST);
+  emit(w, "hit", o.slot, by?.slot ?? -1, o.body);
+  if (o.hp <= 0) down(w, o, by);
 }
 
-/** Accusation à tort : le scanner se retourne contre qui tire au hasard. */
-function wrong(w: World, a: Actor, thing: number): void {
-  const t = w.things[thing]!;
-  a.body.st = St.Stun;
-  a.body.t = WRONG_STUN;
-  a.body.vx = a.body.vy = 0;
-  a.tally.wrong++;
-  a.points = Math.max(0, a.points - 1);
-  if (t.fake) t.k = -1;
-  if (w.settings.mode === "chasse") w.phaseEnd = Math.min(w.phaseEnd + WRONG_GIFT, w.tick + w.settings.roundSec * TICK_RATE);
-  w.dirty = true;
-  emit(w, "wrong", a.slot, t.fake ? 1 : 0, t);
-}
-
-function judgeGrabs(w: World): void {
-  for (let i = w.grabs.length - 1; i >= 0; i--) {
-    const g = w.grabs[i]!;
-    if (w.tick < g.tick) continue;
-    w.grabs.splice(i, 1);
-    const a = w.actors[g.slot]!;
-    if (a.body.st !== St.Grab || w.phase !== Phase.Play) continue;
-    const n = preyOf(w, a, GRAB_RANGE + 0.35);
-    const o = n >= 0 ? w.actors[n]! : null;
-    // Juste des deux côtés : le bras portait sur l'écran du vigile (preyOf), et sur celui du voleur le vigile
-    // était assez près. Jamais au travers d'un mur.
-    const seen = o ? past(w, a.slot, o.view) : null;
-    const ok = o && seen && o.body.k < 0 && o.body.st !== St.Caught && o.safe === 0 && Math.hypot(o.body.x - seen.x, o.body.y - seen.y) < GRAB_RANGE + 1.5 && Math.abs(o.body.z - a.body.z) < 1.6 && w.space.sees(a.body.x, a.body.y, a.body.z + 1.2, o.body.x, o.body.y, o.body.z + 0.6);
-    if (ok) capture(w, o, a);
-    else {
-      emit(w, "missed", a.slot, 0, a.body);
-      a.body.slow = 24;
-    }
-  }
-}
-
-export function capture(w: World, o: Actor, by: Actor): void {
+function down(w: World, o: Actor, by: Actor | null): void {
   const b = o.body;
-  b.st = St.Caught;
+  o.hp = 0;
+  b.st = St.Down;
   b.t = 0;
   b.vx = b.vy = 0;
   b.loot = -1;
-  // Le butin retourne à sa vitrine.
-  if (o.bag >= 0) {
-    Object.assign(w.loots[o.bag]!, { full: true, work: 0 });
-    emit(w, "refill", o.slot, o.bag, w.loots[o.bag]!);
-    o.bag = -1;
-  }
-  o.hunted = CAUGHT_TICKS;
-  by.tally.caught++;
-  by.points += 3;
-  o.tally.taken++;
-  by.body.st = St.Free;
-  by.body.t = 0;
-  w.phaseEnd = Math.max(w.tick + 1, w.phaseEnd - CATCH_COST);
-  emit(w, "caught", o.slot, by.slot, b);
+  release(w, o, false);
+  o.back = (o.team === Team.Thief ? odds(w).thief : odds(w).guard) * TICK_RATE;
+  o.tally.fell++;
+  if (by && by !== o) (by.tally.downs++, (by.points += o.patrol ? 0 : 1));
+  emit(w, "down", o.slot, by?.slot ?? -1, b);
+  if (o.team === Team.Thief) w.lives = Math.max(0, w.lives - 1);
+  w.dirty = true;
 }
 
-/** Retour en jeu, par l'entrée la plus loin des vigiles. */
+/** Retour, à l'entrée la plus loin de l'adversaire. */
 function comeBack(w: World, o: Actor): void {
-  const far = (s: { x: number; y: number }): number => Math.min(...w.actors.filter((a) => a.team === Team.Guard).map((g) => Math.hypot(g.body.x - s.x, g.body.y - s.y)), 60) + w.rng.range(0, 6);
-  const s = w.def.thieves.map((p) => [far(p), p] as const).sort((a, b) => b[0] - a[0])[0]![1];
-  o.body = Object.assign(newBody(), { x: s.x, y: s.y, z: s.z, face: s.dir, prev: o.body.prev });
-  o.safe = SAFE_TICKS;
-  o.hunted = 0;
-  emit(w, "back", o.slot, 0, o.body, To.Thieves);
+  if (o.team === Team.Thief && w.lives <= 0) return;
+  const foes = w.actors.filter((a) => a.team !== o.team && a.body.st !== St.Down && !a.gone);
+  const far = (s: { x: number; y: number }): number => Math.min(...foes.map((g) => Math.hypot(g.body.x - s.x, g.body.y - s.y)), 40) + w.rng.range(0, 5);
+  const list = o.team === Team.Thief ? w.def.thieves : w.def.guards;
+  const s = list.map((p) => [far(p), p] as const).sort((a, b) => b[0] - a[0])[0]![1];
+  spawn(o, s);
+  emit(w, "back", o.slot, 0, o.body, To.One + o.slot);
+}
+
+// --- La cible ------------------------------------------------------------------------------------------------
+
+function release(w: World, a: Actor, thrown: boolean): void {
+  if (!a.bag) return;
+  a.bag = false;
+  const b = a.body;
+  const p = w.prize;
+  const u = aimOf(a.aim);
+  const yaw = Math.atan2(u.y, u.x);
+  // Lancée devant soi pour la passer, ou tombée sur place.
+  const want = thrown ? 5 : 0.4;
+  const d = Math.max(0, Math.min(want, w.space.ray(b.x, b.y, b.z + 0.8, b.x + Math.cos(yaw) * want, b.y + Math.sin(yaw) * want, b.z + 0.8, false) - 0.35));
+  p.st = Prize.Ground;
+  p.x = b.x + Math.cos(yaw) * d;
+  p.y = b.y + Math.sin(yaw) * d;
+  p.z = w.space.groundAt(p.x, p.y, b.z + 0.3, 0.15);
+  p.by = a.slot;
+  p.t = 0;
+  p.work = w.tick + (thrown ? 45 : 20);
+  emit(w, "dropped", a.slot, thrown ? 1 : 0, p);
+  w.dirty = true;
+}
+
+function take(w: World, a: Actor): void {
+  const p = w.prize;
+  p.st = Prize.Carried;
+  p.by = a.slot;
+  p.t = 0;
+  a.bag = true;
+  if (a.body.k >= 0) reveal(a.body, (e, n) => onBody(w, a, e, n));
+  retask(w);
+  w.dirty = true;
+}
+function sendHome(w: World, by: Actor | null): void {
+  const { target } = w.def;
+  Object.assign(w.prize, { st: Prize.Home, x: target.x, y: target.y, z: target.z, by: -1, t: 0, work: 0 });
+  if (by) (by.points += 1), by.tally.home++;
+  emit(w, "home", by?.slot ?? -1, 0, target);
+  retask(w);
+  w.dirty = true;
+}
+
+/** Mains occupées : la vitrine cède, le courant tombe, une zone s'allume ou s'éteint. */
+function handwork(w: World): void {
+  const p = w.prize;
+  for (const a of w.actors) {
+    const b = a.body;
+    if (b.st !== St.Search || b.loot < 0) {
+      a.hold = 0;
+      continue;
+    }
+    if (b.loot === Job.Target) {
+      if (p.st !== Prize.Home) continue;
+      // Le travail reste acquis si l'on est dérangé ; à deux, on va deux fois plus vite.
+      if ((w.tick + a.slot) % 60 === 0) sound(w, w.def.target, 13, 2);
+      p.work += 1 / jobTicks(Job.Target, b.cls);
+      if (p.work < 1) continue;
+      for (const o of w.actors) if (o.body.st === St.Search && o.body.loot === Job.Target) (o.body.st = St.Free), (o.body.loot = -1);
+      a.tally.stolen++;
+      a.points += 2;
+      take(w, a);
+      if (w.exit < 0) w.exit = w.rng.int(2);
+      w.phaseEnd = Math.max(w.phaseEnd, w.tick + GETAWAY);
+      emit(w, "stolen", a.slot, w.exit, w.def.target);
+      continue;
+    }
+    if (++a.hold < jobTicks(b.loot, b.cls)) continue;
+    const job = b.loot;
+    a.hold = 0;
+    b.st = St.Free;
+    b.loot = -1;
+    if (job === Job.Breaker) {
+      w.cut = !w.cut;
+      if (w.cut) a.tally.dark++;
+      else w.cutAt = w.tick + CUT_AGAIN;
+      emit(w, "cut", a.slot, w.cut ? 1 : 0, w.def.breaker);
+    } else {
+      const s = w.def.switches[job - Job.Switch]!;
+      w.zoneOn[s.zone] = w.zoneOn[s.zone] ? 0 : 1;
+      if (!w.zoneOn[s.zone]) a.tally.dark++;
+      emit(w, "switch", a.slot, s.zone * 2 + w.zoneOn[s.zone]!, s);
+    }
+    relight(w);
+    retask(w);
+  }
+}
+
+/** La cible au sol : un voleur la ramasse en passant, un vigile qui la touche la fait revenir. */
+function carry(w: World): void {
+  const p = w.prize;
+  if (p.st === Prize.Carried) {
+    const a = w.actors[p.by]!;
+    (p.x = a.body.x), (p.y = a.body.y), (p.z = a.body.z);
+    const e = w.def.exits[w.exit]!;
+    if (Math.hypot(a.body.x - e.x, a.body.y - e.y) < e.r && Math.abs(a.body.z - e.z) < 1) {
+      a.points += 3;
+      a.tally.out++;
+      a.bag = false;
+      emit(w, "out", a.slot, w.exit, e);
+      endRound(w, 0, How.Out);
+    }
+    return;
+  }
+  if (p.st !== Prize.Ground) return;
+  for (const a of w.actors) {
+    const b = a.body;
+    if (b.st === St.Down || b.st === St.Stun || a.gone || Math.hypot(b.x - p.x, b.y - p.y) > 1 || Math.abs(b.z - p.z) > 1) continue;
+    if (a.team === Team.Thief) {
+      if (b.k >= 0 || (a.slot === p.by && w.tick < p.work)) continue;
+      take(w, a);
+      emit(w, "taken", a.slot, 0, p);
+      return;
+    }
+    if (!p.t && !a.patrol) (p.t = w.tick + HOME_TICKS), (p.by = a.slot), emit(w, "home", a.slot, 1, p);
+  }
+  if (p.t && w.tick >= p.t) sendHome(w, w.actors[p.by]!.team === Team.Guard ? w.actors[p.by]! : null);
+  else if (!p.t && w.tick > p.work + LOST_TICKS) sendHome(w, null);
+}
+
+/** Les pas s'entendent : un lieu, jamais un nom. La pluie et le jackpot les couvrent. */
+function noises(w: World): void {
+  for (const a of w.actors) {
+    const b = a.body;
+    const v = Math.hypot(b.vx, b.vy);
+    if (!b.ground || v < 3 || b.st === St.Slide || b.st === St.Down) continue;
+    a.noise += v;
+    if (a.noise < 150) continue;
+    a.noise = 0;
+    sound(w, b, b.k >= 0 ? 6 : 9, 0, a.team);
+  }
+}
+/** `kind` : 0 des pas, 2 la vitrine qu'on force. */
+function sound(w: World, at: { x: number; y: number; z: number }, reach: number, kind: number, from: number = Team.Thief): void {
+  if (w.def.event !== "rame" && w.eventOn) return;
+  for (const g of w.actors) {
+    if (g.team === from || g.body.st === St.Down || Math.hypot(g.body.x - at.x, g.body.y - at.y) > reach || Math.abs(g.body.z - at.z) > 2.5) continue;
+    if (g.bot) g.bot.listen(at.x, at.y, at.z, w.tick);
+    else emit(w, "noise", -1, kind, at, To.One + g.slot);
+  }
+}
+
+/** L'épaule du Costaud. */
+function charges(w: World): void {
+  for (const a of w.actors) {
+    const b = a.body;
+    if (b.st !== St.Charge) continue;
+    for (const o of w.actors) {
+      if (o.team === a.team || o.gone || o.safe > 0 || o.body.st === St.Down || o.body.st === St.Stun) continue;
+      const dx = o.body.x - b.x;
+      const dy = o.body.y - b.y;
+      if (Math.hypot(dx, dy) > 1.2 || Math.abs(o.body.z - b.z) > 1 || dx * b.vx + dy * b.vy < 0) continue;
+      const v = Math.hypot(b.vx, b.vy) || 1;
+      hurt(w, o, a, CHARGE.damage);
+      if (o.body.st !== St.Down) Object.assign(o.body, { st: St.Stun, t: CHARGE.stun, vx: (b.vx / v) * 6, vy: (b.vy / v) * 6 });
+      release(w, o, false);
+      b.st = St.Free;
+      b.t = 0;
+    }
+  }
 }
 
 // --- Le monde avance -----------------------------------------------------------------------------------------
@@ -599,8 +801,9 @@ function comeBack(w: World, o: Actor): void {
 export function stepWorld(w: World): void {
   w.tick++;
   if (w.phase === Phase.Over) return;
+  if (w.dead.some((t) => t === w.tick)) relight(w);
+  if (!w.cut && w.tick === w.cutAt) retask(w);
   for (const a of w.actors) {
-    if (a.gone && !a.bot) a.bot = new Brain(new Rng(w.rng.int(2 ** 30)), 1);
     if (a.bot) {
       if (w.phase === Phase.Play || (w.phase === Phase.Brief && a.team === Team.Thief)) playInput(w, a.slot, a.bot.think(w, a), w.tick - 1);
       continue;
@@ -612,27 +815,30 @@ export function stepWorld(w: World): void {
   }
   for (const a of w.actors) {
     if (a.safe > 0) a.safe--;
-    if (a.hunted > 0 && --a.hunted === 0) {
-      if (a.body.st === St.Caught) comeBack(w, a);
-      else if (a.team === Team.Thief) a.tally.escapes++;
-    }
+    if (a.back > 0 && --a.back === 0) comeBack(w, a);
+    const max = CLASSES[a.body.cls]!.hp;
+    if (a.hp > 0 && a.hp < max && w.tick - a.hurt > HEAL_AFTER) a.hp = Math.min(max, a.hp + 0.25);
   }
-  for (let i = w.clouds.length - 1; i >= 0; i--) if (--w.clouds[i]!.t <= 0) w.clouds.splice(i, 1);
-  for (const t of w.things) if (t.fake && w.tick > t.fake) (t.k = -1), (t.fake = 0);
   if (w.phase === Phase.Play) {
-    judgeGrabs(w);
-    robbery(w);
+    handwork(w);
+    carry(w);
+    charges(w);
     noises(w);
   }
   mapEvent(w);
+  shine(w);
+  if (w.tick % 3 === 0) for (const a of w.actors) a.lit = a.body.st === St.Down || a.gone ? 0 : litOf(w, a.body.x, a.body.y, a.body.z, heightOf(a.body));
   record(w);
 
   if (w.phase === Phase.Brief && w.tick >= w.phaseEnd) {
     w.phase = Phase.Play;
     w.phaseEnd = w.tick + w.settings.roundSec * TICK_RATE;
+    for (const a of w.actors) a.safe = 60;
     w.dirty = true;
-  } else if (w.phase === Phase.Play && (w.tick >= w.phaseEnd || (w.settings.mode === "chasse" && w.taken >= w.goal))) endRound(w);
-  else if (w.phase === Phase.Score && w.tick >= w.phaseEnd) {
+  } else if (w.phase === Phase.Play) {
+    if (w.tick >= w.phaseEnd) endRound(w, 1, How.Time);
+    else if (w.lives <= 0 && w.actors.every((a) => a.team === Team.Guard || a.body.st === St.Down || a.gone)) endRound(w, 1, How.Wiped);
+  } else if (w.phase === Phase.Score && w.tick >= w.phaseEnd) {
     if (w.round + 1 < w.settings.rounds) startRound(w, w.round + 1);
     else {
       w.phase = Phase.Over;
@@ -641,96 +847,33 @@ export function stepWorld(w: World): void {
   }
 }
 
-function endRound(w: World): void {
-  const won = w.taken >= w.goal ? 0 : 1;
-  w.results.push({ map: w.def.id, won, taken: w.taken, goal: w.goal });
-  if (w.settings.mode === "chasse") for (const a of w.actors) if ((a.team === Team.Thief) === (won === 0)) a.points += 2;
+function endRound(w: World, won: number, how: number): void {
+  if (w.phase !== Phase.Play) return;
+  w.results.push({ map: w.def.id, won, how });
+  for (const a of w.actors) if ((a.team === Team.Thief) === (won === 0)) a.points += 2;
   w.phase = Phase.Score;
   w.phaseEnd = w.tick + SCORE_TICKS;
   for (const a of w.actors) {
     a.body.vx = a.body.vy = 0;
-    if (a.body.st !== St.Caught) a.body.st = St.Free;
+    a.back = 0;
+    if (a.body.st !== St.Down) a.body.st = St.Free;
   }
   w.dirty = true;
 }
 
-/** Fouille des vitrines, et butin sorti par une issue. */
-function robbery(w: World): void {
-  for (const a of w.actors) {
-    const b = a.body;
-    if (a.team !== Team.Thief) continue;
-    if (b.st === St.Search && b.loot >= 0) {
-      const l = w.loots[b.loot]!;
-      if (l.work % 70 === 20) sound(w, l, 15, 2);
-      if (++l.work >= SEARCH_TICKS && l.full) {
-        l.full = false;
-        const n = b.loot;
-        for (const o of w.actors) if (o.body.st === St.Search && o.body.loot === n) (o.body.st = St.Free), (o.body.loot = -1);
-        a.bag = n;
-        // Au Casse, le score est le butin livré, rien d'autre.
-        if (w.settings.mode === "chasse") a.points += 1;
-        w.alarms.push({ x: l.x, y: l.y, z: l.z, tick: w.tick });
-        if (w.alarms.length > 6) w.alarms.shift();
-        emit(w, "loot", a.slot, n, l);
-      }
-    }
-    const casse = w.settings.mode === "casse";
-    const v = w.def.exits.find((e, i) => (!casse || i === 0) && Math.hypot(b.x - e.x, b.y - e.y) < e.r && Math.abs(b.z - e.z) < 1);
-    if (!v || b.st === St.Caught) continue;
-    if (a.bag >= 0) {
-      a.bag = -1;
-      a.tally.loots++;
-      a.points += casse ? 0 : 3;
-      emit(w, "deliver", a.slot, -1, v);
-      gain(w, a, casse ? BAG : 1);
-    }
-    if (casse && b.k >= 0) {
-      const n = worth(b.k);
-      emit(w, "deliver", a.slot, b.k, v);
-      a.tally.value += n;
-      b.k = -1;
-      b.cd = 30;
-      gain(w, a, n);
-    }
-  }
-}
-
-function gain(w: World, a: Actor, n: number): void {
-  const before = w.taken;
-  w.taken += n;
-  if (w.settings.mode === "casse") a.points += n;
-  if (before < w.goal && w.taken >= w.goal) {
-    emit(w, "goal", a.slot);
-    // Au Casse, un dernier voyage pour ceux qui portent encore quelque chose, puis on conclut.
-    if (w.settings.mode === "casse") w.phaseEnd = Math.min(w.phaseEnd, w.tick + LAST_TRIP);
-  }
+/** Il quitte pour de bon. Si son camp n'a plus personne, un robot prend la place : la partie reste jouable. */
+export function leave(w: World, a: Actor): void {
+  a.away = true;
+  if (w.actors.some((o) => o !== a && o.team === a.team && !o.gone && !o.patrol)) {
+    if (a.bag) release(w, a, false);
+    a.gone = true;
+    a.body.st = St.Down;
+    a.back = 0;
+  } else a.bot = new Brain(new Rng(w.rng.int(2 ** 30)), "normal", 0);
   w.dirty = true;
 }
 
-/** Les pas s'entendent : un lieu, jamais un nom. */
-function noises(w: World): void {
-  // Le vacarme du jackpot et la pluie couvrent les pas.
-  if (w.def.event !== "rame" && w.eventOn) return;
-  for (const a of w.actors) {
-    if (a.team !== Team.Thief) continue;
-    const b = a.body;
-    const v = Math.hypot(b.vx, b.vy);
-    if (!b.ground || v < 3 || b.st === St.Slide) continue;
-    a.noise += v;
-    if (a.noise < 150) continue;
-    a.noise = 0;
-    sound(w, b, b.k >= 0 ? 6 : 9, b.k >= 0 ? 1 : 0);
-  }
-}
-/** Un bruit parvient aux vigiles assez proches. `kind` : 0 des pas, 1 un objet qui marche, 2 une vitrine qu'on force. */
-function sound(w: World, at: { x: number; y: number; z: number }, reach: number, kind: number): void {
-  if (w.def.event !== "rame" && w.eventOn) return;
-  for (const g of w.actors) {
-    if (g.team !== Team.Guard || Math.hypot(g.body.x - at.x, g.body.y - at.y) > reach || Math.abs(g.body.z - at.z) > 2.5) continue;
-    if (g.bot) g.bot.listen(at.x, at.y, at.z, w.tick);
-    else emit(w, "noise", -1, kind, at, To.One + g.slot);
-  }
-}
+// --- Événements de la map ----------------------------------------------------------------------------------------
 
 export const Train = { None: 0, Warn: 1, In: 2, Docked: 3, Closing: 4, Out: 5 } as const;
 const EVENT_SEC = { averse: 15, jackpot: 9 } as const;
@@ -778,12 +921,12 @@ function putOnPlatform(a: Actor): void {
 /** La rame passe : qui est sur la voie est projeté sur le quai, sonné. */
 function sweep(w: World): void {
   for (const a of w.actors) {
-    if (!onTrack(a.body) || a.body.z > PLATFORM + 2.8 || a.body.st === St.Caught) continue;
-    if (a.body.k >= 0 && w.settings.mode === "casse") dropThing(w, a, a.body.k);
-    a.body.k = -1;
+    if (!onTrack(a.body) || a.body.z > PLATFORM + 2.8 || a.body.st === St.Down) continue;
+    if (a.body.k >= 0) reveal(a.body, (e, n) => onBody(w, a, e, n));
+    release(w, a, false);
     putOnPlatform(a);
     a.body.st = St.Stun;
-    a.body.t = 110;
+    a.body.t = 90;
     a.body.loot = -1;
     emit(w, "slip", a.slot, 0, a.body);
   }
@@ -792,6 +935,7 @@ function sweep(w: World): void {
 /** Ce que la rame montre : solides à quai, sinon rien. Même règle chez les joueurs. */
 export const solidsOfEvent = (map: MapDef, on: number) => (map.event === "rame" && (on === Train.Docked || on === Train.Closing) ? train() : []);
 
+
 /** Une phrase par joueur, pour l'écran de fin. */
 export function titlesOf(actors: readonly Actor[]): string[] {
   const out = actors.map(() => "");
@@ -799,15 +943,15 @@ export function titlesOf(actors: readonly Actor[]): string[] {
     const best = actors.filter((a) => !out[a.slot] && score(a.tally) >= min).sort((a, b) => score(b.tally) - score(a.tally))[0];
     if (best && actors.every((a) => score(a.tally) <= score(best.tally))) out[best.slot] = text(score(best.tally));
   };
-  award((t) => t.caught, (n) => `${n} prise${n > 1 ? "s" : ""}`, 2);
-  award((t) => t.loots, (n) => `${n} vitrine${n > 1 ? "s" : ""} vidée${n > 1 ? "s" : ""}`, 2);
-  award((t) => t.value, (n) => `${n} de butin livré`, 4);
-  award((t) => t.escapes, (n) => `${n} fuite${n > 1 ? "s" : ""} réussie${n > 1 ? "s" : ""}`, 2);
-  award((t) => t.unmasked, (n) => `${n} voleur${n > 1 ? "s" : ""} démasqué${n > 1 ? "s" : ""}`, 2);
-  award((t) => t.wrong, (n) => `${n} accusations à tort`, 3);
-  award((t) => t.taken, (n) => `Pris ${n} fois`, 3);
+  const s = (n: number): string => (n > 1 ? "s" : "");
+  award((t) => t.out, (n) => `${n} cible${s(n)} sortie${s(n)}`);
+  award((t) => t.downs, (n) => `${n} adversaire${s(n)} assommé${s(n)}`, 2);
+  award((t) => t.home, (n) => `${n} cible${s(n)} reprise${s(n)}`);
+  award((t) => t.dark, (n) => `${n} coupure${s(n)} de lumière`, 2);
+  award((t) => t.stolen, (n) => `${n} vol${s(n)}`);
+  award((t) => t.fell, (n) => `Assommé ${n} fois`, 4);
   actors.forEach((a) => (out[a.slot] ||= `${Math.round(a.tally.metres)} m parcourus`));
   return out;
 }
 
-export { Key, REACH, SHOTS, SHOT_TICKS, TALL, GRAB_TICKS, aimedThing };
+export { KEYS_MAX, Key, aimedThing };

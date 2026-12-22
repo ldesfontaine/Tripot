@@ -3,6 +3,7 @@ import { fetchModel } from "../common/models/glb.js";
 import { detailModels } from "./details.js";
 import { backdropModels } from "./fonds.js";
 import { lots } from "./furnish.js";
+import { gearModels } from "./gear.js";
 import { bakeSome } from "./place.js";
 
 /*
@@ -14,7 +15,7 @@ export async function preload(): Promise<void> {
   if (done) return;
   done = true;
   void import("./stage.js").catch(() => {});
-  const names = ["animations", "voleur", "vigile", ...PROPS.map((p) => p.id), "vitrine", "enregistreuse", "wagon", ...MAP_IDS.flatMap((id) => lots(mapDef(id)).map((l) => l.model)), ...backdropModels(), ...detailModels()];
+  const names = ["animations", "voleur", "tireur", "costaud", "ombre", "technicien", ...gearModels(), ...PROPS.map((p) => p.id), "wagon", ...MAP_IDS.flatMap((id) => lots(mapDef(id)).map((l) => l.model)), ...backdropModels(), ...detailModels()];
   const list = [...new Set(names)].filter((n) => n !== "voiture");
   const next = async (): Promise<void> => {
     for (let n = list.shift(); n; n = list.shift()) await fetchModel(`theheist/${n}`).catch(() => {});
