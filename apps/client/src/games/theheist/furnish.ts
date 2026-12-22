@@ -58,6 +58,11 @@ export function lots(def: MapDef): Lot[] {
       { model: "fourgon", look: "fourgon", pieces: of("fourgon").map((s) => ({ x: s.x, y: s.y, z: 0, rot: 0 })) },
       { model: "voiture", look: "voiture", pieces: of("voiture").map((s, i) => ({ x: s.x, y: s.y, z: 0, rot: i % 2 ? N : 0, color: CARS[i % CARS.length]! })) },
       { model: "auvent", look: "auvent", pieces: of("auvent").flatMap((s) => run({ ...s, z0: 2.5 }, 3, 1, 1).map((p) => ({ ...p, y: 12.42 }))) },
+      ...([["l16", 1.6, 0, 1.9], ["l20", 2, 1.9, 2.3], ["l28", 2.8, 2.3, 9]] as const).map(([node, size, from, to]) => ({
+        model: "palissade", node, look: "palissade",
+        pieces: of("palissade").filter((s) => Math.max(s.hw, s.hd) * 2 >= from && Math.max(s.hw, s.hd) * 2 < to).map((s, i): Piece => ({ x: s.x, y: s.y, z: 0, rot: (long(s) ? 0 : E) + (i % 2 ? N : 0), scale: [(Math.max(s.hw, s.hd) * 2) / size, 1, 1] })),
+      })),
+      { model: "planche", look: "planche", pieces: of("planche").map((s) => ({ x: s.x, y: s.y, z: s.z0, rot: 0 })) },
       { model: "echafaudage", node: "rue", look: "echafaud", pieces: [{ x: 18.175, y: 23.7, z: 0, rot: 0 }] },
       { model: "lampadaire", look: "lampadaire", pieces: POSTS.map(([x, y]) => ({ x, y, z: 0, rot: 0 })) },
       ...([1, 2, 3] as const).map((k) => ({ model: `facade_${k}`, look: `front${k}`, pieces: FRONTS.filter((f) => f.kind === k).map((f) => ({ ...f, z: 0 })) })),
