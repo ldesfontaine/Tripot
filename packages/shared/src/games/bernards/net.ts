@@ -71,7 +71,7 @@ const AT_PROPS = AT_HUMANS + MAX_HUMANS;
 const AT_PATCHES = AT_PROPS + MAX_PROPS;
 const AT_BROKEN = AT_PATCHES + MAX_PATCHES;
 export const ROWS = AT_BROKEN + 1;
-const widthOf = (row: number): number => (row === 0 ? 13 : row < AT_HUMANS ? 26 : row < AT_PROPS ? 8 : row < AT_PATCHES ? 7 : row < AT_BROKEN ? 4 : BROKEN_WORDS);
+const widthOf = (row: number): number => (row === 0 ? 13 : row < AT_HUMANS ? 26 : row < AT_PROPS ? 8 : row < AT_PATCHES ? 8 : row < AT_BROKEN ? 4 : BROKEN_WORDS);
 const POS = 256;
 const ANG = 128 / Math.PI;
 const q = (v: number, k: number): number => Math.round(v * k);
@@ -99,7 +99,7 @@ function rowsOf(w: World, last: readonly Row[]): Row[] {
   }
   for (let i = 0; i < MAX_PROPS; i++) {
     const p = w.props[i];
-    put(AT_PROPS + i, p ? [q(p.x, 64), q(p.y, 64), q(Math.atan2(Math.sin(p.dir), Math.cos(p.dir)), ANG), p.st, Math.ceil(p.on / 15), p.guest, p.k] : [0, 0, 0, PropSt.Home, 0, -1, -1]);
+    put(AT_PROPS + i, p ? [q(p.x, 64), q(p.y, 64), q(Math.atan2(Math.sin(p.dir), Math.cos(p.dir)), ANG), p.st, Math.ceil(p.on / 15), p.guest, p.k, Math.ceil(p.cool / 15)] : [0, 0, 0, PropSt.Home, 0, -1, -1, 0]);
   }
   for (let i = 0; i < MAX_PATCHES; i++) {
     const p = w.patches[i];
@@ -431,13 +431,14 @@ export class BernardsClient {
   private readRows(s: Snapshot): void {
     for (let i = 0; i < MAX_PROPS; i++) {
       const r = s.rows[AT_PROPS + i]!;
-      const p = (this.props[i] ??= { k: 0, x: 0, y: 0, dir: 0, st: 0, on: 0, guest: -1 });
+      const p = (this.props[i] ??= { k: 0, x: 0, y: 0, dir: 0, st: 0, on: 0, guest: -1, cool: 0 });
       p.x = r[0]! / 64;
       p.y = r[1]! / 64;
       p.dir = r[2]! / ANG;
       p.st = r[6]! < 0 ? PropSt.Home : r[3]!;
       p.on = r[4]! * 15;
       p.guest = r[5]!;
+      p.cool = r[7]! * 15;
       p.k = Math.max(0, r[6]!);
     }
     const words = s.rows[AT_BROKEN]!;
@@ -616,7 +617,7 @@ export class BernardsClient {
       if (pb[6]! < 0) continue;
       const far = Math.hypot(pa[0]! - pb[0]!, pa[1]! - pb[1]!) > 4 * 64;
       const p = t < 0.5 ? pa : pb;
-      const pose: PropPose = { k: p[6]!, x: (far ? p[0]! : mix(pa[0]!, pb[0]!, t)) / 64, y: (far ? p[1]! : mix(pa[1]!, pb[1]!, t)) / 64, dir: wrapped(pa[2]! / ANG, pb[2]! / ANG, t), st: p[3]!, on: p[4]! * 15, guest: p[5]!, worn: -1 };
+      const pose: PropPose = { k: p[6]!, x: (far ? p[0]! : mix(pa[0]!, pb[0]!, t)) / 64, y: (far ? p[1]! : mix(pa[1]!, pb[1]!, t)) / 64, dir: wrapped(pa[2]! / ANG, pb[2]! / ANG, t), st: p[3]!, on: p[4]! * 15, guest: p[5]!, cool: p[7]! * 15, worn: -1 };
       for (const c of crabs) if (c.shell === i && !(c.slot === this.slot && !this.local)) pose.worn = c.slot;
       const mine = crabs[this.slot];
       const m = this.moved.get(i);

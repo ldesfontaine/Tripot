@@ -3,7 +3,7 @@ import { h } from "./dom.js";
 import type { Screen, Shell } from "./screen.js";
 
 /*
- * Accueil : le mur du Tripot. Les jeux sont trois affiches éclairées ; on en choisit une, on ouvre
+ * Accueil : le mur du Tripot. Les jeux sont des affiches éclairées ; on en choisit une, on ouvre
  * la salle. À droite du comptoir, un code suffit pour rejoindre les autres.
  */
 

@@ -27,7 +27,8 @@
     "soak": "tsx scripts/soak/run.ts",
     "showcase": "tsx scripts/showcase.ts",
     "soak:server": "tsx scripts/soak/server.ts",
-    "budget": "tsx scripts/budget.ts"
+    "budget": "tsx scripts/budget.ts",
+    "e2e:bernards": "tsx scripts/e2e-bernards.ts"
   },
   "devDependencies": {
     "@types/node": "^20.19.0",

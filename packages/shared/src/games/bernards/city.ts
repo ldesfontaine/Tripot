@@ -327,6 +327,12 @@ export function walkable(city: City, broken: Uint8Array, margin = 0.42, crush = 
   return g;
 }
 
+/** Marque un disque comme infranchissable sur une grille. */
+export function blockDisc(grid: Uint8Array, x: number, y: number, r: number): void {
+  for (let cx = Math.max(0, Math.floor(x - r + HALF_W)); cx <= Math.min(COLS - 1, x + r + HALF_W); cx++)
+    for (let cy = Math.max(0, Math.floor(y - r - Y0)); cy <= Math.min(ROWS - 1, y + r - Y0); cy++) if (Math.hypot(cx - HALF_W + 0.5 - x, cy + Y0 + 0.5 - y) < r) grid[cy * COLS + cx] = 0;
+}
+
 const cost = new Float32Array(COLS * ROWS);
 const from = new Int32Array(COLS * ROWS);
 const stamp = new Int32Array(COLS * ROWS);

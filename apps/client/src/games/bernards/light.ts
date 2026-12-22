@@ -122,11 +122,11 @@ export function cityMaterial(light: CityLight, o: MaterialOptions = {}): THREE.M
         outgoingLight += diffuseColor.rgb * pool * falloff * (0.75 + 0.9 * up) * 1.9;
         ${
           o.wet
-            ? `float damp = cNoise(vCity.xz * 0.28) * 0.72 + cNoise(vCity.xz * 1.1) * 0.22 + cNoise(vCity.xz * 5.0) * 0.06;
-        float wetness = 0.22 + 0.78 * smoothstep(0.585, 0.615, damp);
+            ? `float damp = cNoise(vCity.xz * 0.45) * 0.78 + cNoise(vCity.xz * 1.7) * 0.22;
+        float wetness = 0.2 + 0.8 * smoothstep(0.66, 0.7, damp);
         vec2 wob = vec2(cNoise(vCity.xz * 3.1 + uTime * 0.12), cNoise(vCity.xz * 2.7 - uTime * 0.1)) - 0.5;
         vec3 mirror = poolAt(vCity.xz + vec2(wob.x * 0.9, -1.4 + wob.y * 1.6)) + poolAt(vCity.xz + vec2(wob.x * 1.4, -3.4 + wob.y * 3.0)) * 0.8;
-        outgoingLight = outgoingLight * (1.0 - wetness * 0.4) + mirror * wetness * 0.34 + vec3(0.018, 0.016, 0.05) * wetness;`
+        outgoingLight = outgoingLight * (1.0 - wetness * 0.55) + mirror * wetness * 0.42 + vec3(0.02, 0.018, 0.06) * wetness;`
             : `outgoingLight += (pool * falloff + vec3(0.10, 0.09, 0.2)) * rim * 0.75;`
         }
         outgoingLight += diffuseColor.rgb * vGlow * (0.35 + 0.65 * uPower);

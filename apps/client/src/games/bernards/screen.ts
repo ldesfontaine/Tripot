@@ -388,7 +388,7 @@ export class BernardsScreen implements GameScreen {
 
   private growth(s: Scene): string {
     const n = levelAt(s.level + 1, s.crabs.length);
-    return Number.isFinite(n) ? `Encore ${Math.max(1, n - s.total)} familles à loger pour grandir.` : "";
+    return Number.isFinite(n) ? ((k) => `Encore ${k} famille${k > 1 ? "s" : ""} à loger pour grandir.`)(Math.max(1, n - s.total)) : "";
   }
 
   private learn(what: string): void {
@@ -673,6 +673,7 @@ export class BernardsScreen implements GameScreen {
       ),
     );
     this.endBox.hidden = false;
+    this.hud.hidden = true;
     this.moult.hidden = true;
   }
 

@@ -13,6 +13,7 @@ const arg = (k: string, d: number) => Number(process.argv.find((a) => a.startsWi
 const players = arg("players", 1);
 const games = arg("games", 6);
 const nightSec = arg("night", 300);
+const bold = arg("bold", -1);
 const verbose = process.argv.includes("--verbose");
 
 export function robotView(w: World, slot: number) {
@@ -53,12 +54,15 @@ async function parallel(): Promise<void> {
 if (only < 0) await parallel();
 for (let g = only; g >= 0 && g <= only; g++) {
   const w = createWorld(Array.from({ length: players }, (_, i) => ({ id: `p${i}`, name: `R${i}`, color: 0 })), { maxPlayers: 6, nights: 3, nightSec, crowd: "normaux" }, 1000 + g * 77);
-  const bots = w.crabs.map((_, i) => new Robot(new Rng(g * 31 + i), { lag: 15 + i * 6, bold: 0.35 + (i % 3) * 0.2 }));
+  const bots = w.crabs.map((_, i) => new Robot(new Rng(g * 31 + i), { lag: 15 + i * 6, bold: bold >= 0 ? bold : 0.35 + (i % 3) * 0.2 }));
   let quiet = 0;
   let quietMax = 0;
   const gaps: number[] = [];
   const per: Record<string, number>[] = [{}, {}, {}];
   const levels: string[] = [];
+  // Immobile sans se cacher ni attendre : un robot coincé trahit souvent un piège du décor.
+  const still = w.crabs.map(() => ({ x: 0, y: 0, n: 0 }));
+  const traps: string[] = [];
   while (w.phase !== Phase.Over) {
     const views = w.crabs.map((_, i) => robotView(w, i));
     bots.forEach((b, i) => playInput(w, i, b.think(views[i]!), w.tick));
@@ -69,6 +73,11 @@ for (let g = only; g >= 0 && g <= only; g++) {
     worst = Math.max(worst, dt);
     ticks++;
     quiet++;
+    w.crabs.forEach((c, i) => {
+      const t = still[i]!;
+      if (w.phase !== Phase.Night || c.duck || c.st || Math.hypot(c.x - t.x, c.y - t.y) > 1.2 || w.phaseEnd - w.tick < 900) Object.assign(t, { x: c.x, y: c.y, n: 0 });
+      else if (++t.n === 900) traps.push(`nuit ${w.night + 1} (${c.x.toFixed(1)}, ${c.y.toFixed(1)}) ${c.shell >= 0 ? PROPS[w.props[c.shell]!.k]!.id : "nu"}`);
+    });
     for (const e of w.events.splice(0)) {
       tot[e.e] = (tot[e.e] ?? 0) + 1;
       per[Math.min(2, w.night)]![e.e] = (per[Math.min(2, w.night)]![e.e] ?? 0) + 1;
@@ -82,6 +91,7 @@ for (let g = only; g >= 0 && g <= only; g++) {
   }
   gaps.sort((a, b) => a - b);
   rows.push(`partie ${g} : ${w.results.map((r) => `${r.gained}/${r.goal}`).join("  ")}  total ${w.total}  niveau ${w.level} (${levels.join(" ")})  objets ${w.loot.length}, plus gros ${PROPS[w.loot.reduce((m, l) => (PROPS[l.k]!.size > PROPS[m]!.size ? l.k : m), 0)]!.name}, invités ${w.loot.filter((l) => l.guest).length}, silence max ${(quietMax / 60).toFixed(0)} s, 90e centile ${gaps[Math.floor(gaps.length * 0.9)]?.toFixed(1)} s`);
+  if (traps.length) rows.push(`   coincé : ${traps.join(" ; ")}`);
   if (verbose) per.forEach((p, k) => rows.push(`   nuit ${k + 1} ${JSON.stringify(p)}`));
 }
 if (only >= 0) {

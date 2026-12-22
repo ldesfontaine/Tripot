@@ -73,6 +73,8 @@ export interface Prop {
   on: number;
   /** Humain assis, endormi ou enfermé dessus (indice), -1 sinon. */
   guest: number;
+  /** Recharge restante de son pouvoir, quand personne ne le porte (ticks). */
+  cool: number;
 }
 
 export interface CrabEvent {
@@ -172,7 +174,8 @@ export function stepCrab(c: Crab, inp: Input, env: CrabEnv): void {
         c.y = p.y;
         c.vx = c.vy = 0;
         c.boost = 0;
-        c.cd = Math.max(c.cd, 12);
+        // La recharge appartient à l'objet : en sortir et y rentrer ne la raccourcit pas.
+        c.cd = Math.max(p.cool, 12);
         env.emit({ e: "enter", n: i });
       } else if (i >= 0) env.emit({ e: "toobig", n: i });
     }
@@ -289,12 +292,15 @@ export function stepCrab(c: Crab, inp: Input, env: CrabEnv): void {
     c.shell = -1;
     c.boost = 0;
     c.duck = 0;
+    c.cd = 0;
     env.emit({ e: "home", n });
   }
 }
 
 function leave(c: Crab, inp: Input, env: CrabEnv): void {
   const n = c.shell;
+  if (env.props[n]) env.props[n]!.cool = c.cd;
+  c.cd = 0;
   c.shell = -1;
   c.st = CrabSt.Free;
   c.boost = 0;

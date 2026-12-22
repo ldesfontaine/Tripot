@@ -10,7 +10,7 @@ const int = (min: number, max: number, def: number) => z.number().int().min(min)
 export const BernardsSettingsSchema = z.strictObject({
   maxPlayers: int(1, 6, 6),
   nights: int(2, 4, 3),
-  nightSec: int(180, 420, 300),
+  nightSec: int(60, 420, 300),
   crowd: z.enum(["distraits", "normaux", "mefiants"]).default("normaux"),
 });
 
@@ -67,7 +67,7 @@ export const bernardsGame = defineGame({
   fields: [
     { key: "maxPlayers", label: "Joueurs max", type: "int", min: 1, max: 6, step: 1 },
     { key: "nights", label: "Nuits", type: "int", min: 2, max: 4, step: 1 },
-    { key: "nightSec", label: "Durée d'une nuit", type: "int", min: 180, max: 420, step: 30, unit: "s" },
+    { key: "nightSec", label: "Durée d'une nuit", type: "int", min: 60, max: 420, step: 30, unit: "s" },
     {
       key: "crowd",
       label: "Les gens",

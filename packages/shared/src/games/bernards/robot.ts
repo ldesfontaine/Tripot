@@ -1,4 +1,4 @@
-import { NEST, ZONES, findPath, walkable, type City, type Point } from "./city.js";
+import { NEST, ZONES, blockDisc, findPath, walkable, type City, type Point } from "./city.js";
 import { CrabSt, Key, PropSt, REACH, capacity, carrySpeed, crabRadius, nakedSpeed, toTurn, type Crab, type Input, type Prop } from "./crab.js";
 import { Hs } from "./humans.js";
 import { FAMILIES, PROPS } from "./props.js";
@@ -28,7 +28,7 @@ export interface RobotView {
 export interface RobotStyle {
   /** Délai de réaction (ticks). */
   lag: number;
-  /** Prend des risques : ne se fige qu'au dernier moment. */
+  /** Prend des risques : ne se fige qu'au dernier moment. Au-delà de 1, ne se cache ni ne lâche jamais. */
   bold: number;
 }
 
@@ -90,19 +90,19 @@ export class Robot {
       if (!p) return out;
       const def = PROPS[p.k]!;
       this.target = -1;
-      if (chaser < 3 && c.cd === 0 && ["jet", "flash", "danse", "charme", "fumee", "essorage"].includes(def.power)) {
+      if (chaser < 3 && c.cd === 0 && this.style.bold <= 1 && ["jet", "flash", "danse", "charme", "fumee", "essorage"].includes(def.power)) {
         out.aim = this.steer(v, NEST.x, NEST.y, -1);
         out.b |= edge(Key.Power);
         return out;
       }
-      if (chaser < 2.2 && this.tick % 20 === 0) {
+      if (chaser < 2.2 && this.tick % 20 === 0 && this.style.bold <= 1) {
         // Trop tard : on abandonne la coquille et on file.
         out.b |= edge(Key.Use);
         this.spook = 150;
         this.avoid.set(c.shell, this.tick + 900);
         return out;
       }
-      const freeze = felt > 0.25 + this.style.bold * 0.4 || (this.hiding && worst > 0.05);
+      const freeze = this.style.bold <= 1 && (felt > 0.25 + this.style.bold * 0.4 || (this.hiding && worst > 0.05));
       this.hiding = freeze && chaser > 8;
       if (this.hiding) {
         out.b |= Key.Duck;
@@ -165,13 +165,27 @@ export class Robot {
     const c = v.me;
     if (this.pathTo !== id || !this.path.length || --this.repath <= 0) {
       const size = c.shell >= 0 ? PROPS[v.props[c.shell]!.k]!.size : 1;
-      this.path = findPath(this.grids[size >= 5 ? 2 : size >= 3 ? 1 : 0]!, c.x, c.y, x, y, v.limit);
+      this.path = findPath(this.around(v, size, id), c.x, c.y, x, y, v.limit);
       this.pathTo = id;
       this.repath = 45;
     }
     while (this.path.length > 1 && Math.hypot(this.path[0]!.x - c.x, this.path[0]!.y - c.y) < 0.8) this.path.shift();
     const p = this.path[0] ?? { x, y };
     return toTurn(Math.atan2(p.y - c.y, p.x - c.x) + (this.detour > 0 ? 1.4 : 0));
+  }
+
+  /** La grille du décor, moins les gros objets posés, qu'on ne traverse pas. */
+  private around(v: RobotView, size: number, goal: number): Uint8Array {
+    const g = this.grids[size >= 5 ? 2 : size >= 3 ? 1 : 0]!;
+    if (size >= 5) return g;
+    const out = g.slice();
+    const mine = size >= 3 ? 0.65 : 0.4;
+    for (let i = 0; i < v.props.length; i++) {
+      const p = v.props[i]!;
+      if (i === goal || p.st !== PropSt.Rest || PROPS[p.k]!.size < 3) continue;
+      blockDisc(out, p.x, p.y, PROPS[p.k]!.r * 0.85 + mine);
+    }
+    return out;
   }
 
   private unstick(c: Crab, out: Input): Input {

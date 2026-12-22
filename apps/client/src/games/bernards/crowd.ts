@@ -169,7 +169,7 @@ export class Crowd {
         break;
       case Hs.Sit: {
         const def = seat ? PROPS[seat.k]! : null;
-        y = (def ? { chaise: 0.49, glaciere: 0.58, wc: 0.5, voiturette: 0.7 }[def.id] ?? def.h * 0.62 : 0.5) - 0.62 + (seat && seat.worn >= 0 ? 0.16 + Math.abs(Math.sin(t * 9)) * 0.03 : 0);
+        y = (def ? { chaise: 0.49, glaciere: 0.58, wc: 0.62 }[def.id] ?? def.h * 0.62 : 0.5) - 0.62 + (seat && seat.worn >= 0 ? 0.16 + Math.abs(Math.sin(t * 9)) * 0.03 : 0);
         legL = -1.35 + Math.sin(t * 2 + i) * 0.06;
         legR = -1.35;
         if (h.k !== Hk.Fetard) phone = true;

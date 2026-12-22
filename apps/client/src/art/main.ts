@@ -21,5 +21,10 @@ if (scene === "den") await renderDen(host);
 if (scene === "monoflop") await posterMonoflop(host, window.__views!.monoflop);
 if (scene === "jour-de-paie") await posterJourDePaie(host, window.__views!.jdp);
 if (scene === "thestick") await posterTheStick(host);
-if (scene === "bernards") await (await import("../games/bernards/still.js")).openAtelier(host, new URLSearchParams(location.search));
+if (scene === "bernards") {
+  const { openAtelier, posterBernards } = await import("../games/bernards/still.js");
+  const q = new URLSearchParams(location.search);
+  if (q.has("seed") || q.has("t")) await openAtelier(host, q);
+  else posterBernards(host);
+}
 window.__ready = true;

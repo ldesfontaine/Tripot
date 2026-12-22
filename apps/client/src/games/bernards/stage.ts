@@ -70,6 +70,8 @@ export class Stage {
   private pop = new Map<number, number>();
   private readonly babies: THREE.Color[] = [0xffb199, 0xffd48a, 0xb9a4ff, 0x9fd8ff, 0xff9dbb].map((c) => new THREE.Color(c));
   zoom = 1;
+  /** Cadrage imposé (affiche, film) ; null en jeu. */
+  cinema: { x: number; y: number; h: number; dist: number; pitch: number; yaw: number } | null = null;
   thumbs: HTMLCanvasElement[] = [];
 
   constructor(
@@ -303,7 +305,7 @@ export class Stage {
     this.drawRings(s, now, reach);
 
     this.fx.begin();
-    if (s.phase === Phase.Night) this.fx.drawCones(s.humans, this.city, s.broken, s.sight, me, this.mySlot);
+    if (s.phase === Phase.Night && !this.cinema) this.fx.drawCones(s.humans, this.city, s.broken, s.sight, me, this.mySlot);
     else this.fx.drawCones([], this.city, s.broken, 1, me, this.mySlot);
     this.fx.drawPatches(s.patches, now);
     this.drawBubbles(s, now, near);
@@ -561,7 +563,7 @@ export class Stage {
     let want = 16.5 + s.level * 1.0 + (def ? def.size * 0.55 : 0);
     if (c.fly >= 0) want += 6 * Math.sin(c.fly * Math.PI);
     if (s.phase !== Phase.Night) {
-      tx = s.phase === Phase.Over ? Math.sin(performance.now() * 0.00016) * 9 : 0;
+      tx = s.phase === Phase.Over ? Math.sin(performance.now() * 0.00016) * 11 : 0;
       tz = 0.6;
       want = 17;
     }
@@ -577,6 +579,14 @@ export class Stage {
     const pitch = 0.95;
     this.camera.position.set(this.look.x + sx, Math.sin(pitch) * this.dist + sy, this.look.z + Math.cos(pitch) * this.dist);
     this.camera.lookAt(this.look.x + sx, 0.5 + sy, this.look.z);
+    const film = this.cinema;
+    if (film) {
+      const flat = Math.cos(film.pitch) * film.dist;
+      this.look.set(film.x, 0, -film.y);
+      this.dist = film.dist;
+      this.camera.position.set(film.x + Math.sin(film.yaw) * flat, film.h + Math.sin(film.pitch) * film.dist, -film.y + Math.cos(film.yaw) * flat);
+      this.camera.lookAt(film.x, film.h, -film.y);
+    }
     this.camera.updateMatrixWorld();
     // La lune suit la caméra, par pas entiers : les ombres ne tremblent pas.
     const step = 0.5;
@@ -590,7 +600,7 @@ export class Stage {
     const y = v3.y;
     v3.set(at.x, 0.7, at.z).sub(this.camera.position);
     v3.multiplyScalar(1 - 1.6 / v3.length()).add(this.camera.position).project(this.camera);
-    this.light.cut.value.set(x, y, v3.z * 0.5 + 0.5, s.phase === Phase.Night ? 0.36 : 0);
+    this.light.cut.value.set(x, y, v3.z * 0.5 + 0.5, s.phase === Phase.Night && !film ? 0.36 : 0);
   }
 
   /** Point du sol sous la souris, en coordonnées de jeu. */

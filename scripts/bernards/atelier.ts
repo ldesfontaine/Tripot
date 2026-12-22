@@ -17,7 +17,8 @@ const SCENES: Record<string, () => void> = {
     const states = [0, 2, 3, 6, 8, 9, 11, 14, 17, 19, 5, 10, 7, 4, 15, 18];
     w.humans.forEach((h: any, i: number) => Object.assign(h, i < 16 ? { x: -5.2 + (i % 8) * 1.5, y: 20 - Math.floor(i / 8) * 2.4, dir: -Math.PI / 2, st: states[i], k: i % 8, prop: -1, t: 0, until: 9999, look: -Math.PI / 2, target: 0, gauge: w.crabs.map(() => (i === 2 ? 0.6 : 0)) } : { st: 20 }));
     w.props.forEach((p: any) => (p.st = 3));
-    w.phase = 2; // le temps des règles s'arrête, l'image continue
+    // Le temps des règles s'arrête, l'image continue.
+    st.host.step = () => (w.tick++, w.tick % 3 === 0 && st.host.capture(), false);
     st.stage.zoom = 0.62;
     for (let k = 0; k < 9; k++) st.step(60);
   },

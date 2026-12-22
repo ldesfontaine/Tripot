@@ -1,4 +1,4 @@
-import { BernardsClient, BernardsHost, Phase, PropSt, Robot, Rng, startNight, type BernardsSettings, type Scene } from "@tripot/shared/bernards";
+import { BernardsClient, BernardsHost, Hk, Hs, Phase, PropSt, Robot, Rng, propIndex, startNight, type BernardsSettings, type Scene } from "@tripot/shared/bernards";
 import { Stage } from "./stage.js";
 
 /*
@@ -15,6 +15,8 @@ export interface Still {
   host: BernardsHost;
   stage: Stage;
   net: BernardsClient;
+  /** Plus personne ne joue : la pose tient. */
+  still: { on: boolean };
 }
 
 export function openStill(el: HTMLElement, o: { seed: number; night: number; players: number; level?: number; settings?: Partial<BernardsSettings> }): Still {
@@ -32,6 +34,7 @@ export function openStill(el: HTMLElement, o: { seed: number; night: number; pla
   let now = 1000;
   let drawn = now;
   let last: Scene | null = null;
+  const still = { on: false };
   const step = (ms: number, draw = true): Scene => {
     for (const end = now + ms; now < end - 0.01; ) {
       now += TICK;
@@ -40,7 +43,7 @@ export function openStill(el: HTMLElement, o: { seed: number; night: number; pla
         const me = net.local;
         const v = { city: net.city, broken: w.broken, limit: w.limit, level: w.level, me: me ?? w.crabs[i]!, props: w.props, humans: w.humans.map((h) => ({ x: h.x, y: h.y, dir: h.dir, st: h.st, gauge: Math.max(...h.gauge), who: h.target >= 0 ? h.target : h.gauge.indexOf(Math.max(...h.gauge)) })), left: w.phaseEnd - w.tick, whim: w.whim, mates: w.crabs, offers: w.phase === Phase.Moult ? 3 : 0 };
         void s;
-        host.input(ids[i]!, net.tickInput(bots[i]!.think(v), now));
+        host.input(ids[i]!, net.tickInput(still.on ? { b: 0, dir: 0, aim: 192, choice: 0 } : bots[i]!.think(v), now));
       });
       host.step();
       if (host.fresh) nets.forEach((net, i) => net.onSnapshot(host.snapshotFor(ids[i]!)!, now));
@@ -60,7 +63,44 @@ export function openStill(el: HTMLElement, o: { seed: number; night: number; pla
     }
     return last!;
   };
-  return { step, host, stage, net: nets[0]! };
+  return { step, host, stage, net: nets[0]!, still };
+}
+
+/** L'affiche : un passant assis sur une cuvette qui s'en va, un vigile qui doute, un cône qui se dandine. */
+export function posterBernards(el: HTMLElement): void {
+  const st = openStill(el, { seed: 12, night: 1, players: 3, level: 3 });
+  const w = st.host.world;
+  st.step(400, false);
+  st.still.on = true;
+  w.humans.forEach((h) => (h.st = Hs.Gone));
+  w.props.forEach((p) => (p.st = PropSt.Home));
+  const o = w.city.obstacles.find((x) => x.k === "etal")!;
+  const [x, y] = [o.x + 0.6, o.y - 3.4];
+  const wear = (slot: number, id: string, px: number, py: number, dir: number): void => {
+    Object.assign(w.props[slot]!, { k: propIndex(id), x: px, y: py, st: PropSt.Worn, dir, guest: -1, on: 0 });
+    Object.assign(w.crabs[slot]!, { x: px, y: py, shell: slot, face: dir, vx: 0, vy: 0, duck: 0, st: 0, boost: 0 });
+  };
+  wear(0, "wc", x, y, -Math.PI / 2 + 0.25);
+  wear(1, "cone", x - 1.75, y + 0.35, -Math.PI / 2 - 0.3);
+  wear(2, "tele", x + 1.8, y + 0.9, -Math.PI / 2 + 0.1);
+  const cast = (i: number, k: number, px: number, py: number, dir: number, s: number, prop: number, gauge: number): void => {
+    Object.assign(w.humans[i]!, { k, x: px, y: py, dir, st: s, prop, target: 0, t: 0, until: 9e9, look: dir, gauge: w.crabs.map(() => gauge) });
+  };
+  cast(0, Hk.Passant, x, y, -Math.PI / 2 + 0.25, Hs.Sit, 0, 0);
+  w.props[0]!.guest = 0;
+  cast(1, Hk.Vigile, x - 1.35, y + 1.95, -Math.PI / 2 + 0.42, Hs.Doubt, -1, 0.62);
+  // Les règles s'arrêtent là ; seules les pattes continuent, d'un pas sur place.
+  let k = 0;
+  const frozen = st.host as unknown as { step: () => boolean; capture: () => void };
+  frozen.step = () => {
+    w.tick++;
+    for (const c of w.crabs) c.y += Math.sin(k * 0.9) * 0.02;
+    if (++k % 3 === 0) frozen.capture();
+    return false;
+  };
+  st.stage.cinema = { x: x + 0.04, y: y - 0.1, h: 0.25, dist: 9.4, pitch: 0.4, yaw: -0.1 };
+  st.stage.zoom = 1;
+  for (let i = 0; i < 14; i++) st.step(40);
 }
 
 /** Page d'atelier : ?scene=bernards&seed=&night=&t=&players=. Laisse la main au script par `window.__still`. */

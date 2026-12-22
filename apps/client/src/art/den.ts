@@ -8,13 +8,13 @@ import { pawnGeometry as islandPawn } from "../games/monoflop/scene/pawns.js";
 import { pawnGeometry as homePawn } from "../games/jour-de-paie/scene/pawns.js";
 
 /*
- * L'arrière-salle du Tripot : un mur prune, un lambris, trois appliques de laiton au-dessus des
+ * L'arrière-salle du Tripot : un mur prune, un lambris, quatre appliques de laiton au-dessus des
  * affiches et un comptoir où traînent les pièces des jeux. Rendue une fois, hors ligne, en image
  * de fond du lobby (scripts/art/render.ts). Les affiches sont posées par-dessus, en HTML.
  */
 
 /** Position des affiches, en fraction de l'image (mêmes valeurs que platform.css). */
-const POSTER_X = [0.2, 0.5, 0.8];
+const POSTER_X = [0.14, 0.38, 0.62, 0.86];
 
 export async function renderDen(host: HTMLElement): Promise<void> {
   const W = host.clientWidth;
@@ -69,12 +69,12 @@ export async function renderDen(host: HTMLElement): Promise<void> {
   const brass = new THREE.MeshStandardMaterial({ color: 0xd9a654, metalness: 0.6, roughness: 0.32 });
   for (const f of POSTER_X) {
     const x = (f - 0.5) * wide * 1.045;
-    add(assemble([paint(rod(0.05, 0.5, 14), 0xffffff, [0, 5.88, -0.35], [Math.PI / 2, 0, 0]), paint(rod(0.13, 1.3, 24), 0xffffff, [0, 5.88, 0.02], [0, 0, Math.PI / 2])]), brass, x, 0, 0);
-    const bulb = new THREE.Mesh(rod(0.07, 1.16, 14), new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffd49a).multiplyScalar(2.4) }));
+    add(assemble([paint(rod(0.05, 0.5, 14), 0xffffff, [0, 5.88, -0.35], [Math.PI / 2, 0, 0]), paint(rod(0.13, 1.15, 24), 0xffffff, [0, 5.88, 0.02], [0, 0, Math.PI / 2])]), brass, x, 0, 0);
+    const bulb = new THREE.Mesh(rod(0.07, 1.02, 14), new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffd49a).multiplyScalar(2.4) }));
     bulb.rotation.z = Math.PI / 2;
     bulb.position.set(x, 5.79, 0.04);
     scene.add(bulb);
-    const spot = new THREE.SpotLight(0xffe0bc, 40, 14, 0.8, 1, 1.6);
+    const spot = new THREE.SpotLight(0xffe0bc, 36, 14, 0.7, 1, 1.6);
     spot.position.set(x, 6.3, 1.7);
     spot.target.position.set(x, 3.2, -0.6);
     scene.add(spot, spot.target);

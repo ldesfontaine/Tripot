@@ -100,7 +100,7 @@ export const HIST = 64;
 /** On n'attend pas plus longtemps qu'un joueur ait vu la main se fermer. */
 const GRAB_WAIT = 48;
 /** Longueur de la fente (m) : rattrape une coquille chargée qui fuit tout droit, pas un pas de côté. */
-const LUNGE = 1.75;
+const LUNGE = 1.95;
 export const MOULT_TICKS = 24 * TICK_RATE;
 export const DAWN_TICKS = 25 * TICK_RATE;
 export const MAX_LEVEL = 5;
@@ -109,7 +109,7 @@ const LEVEL_AT = [0, 0, 8, 32, 90, 200];
 export const crowdFactor = (players: number): number => 1 + (players - 1) * 0.62;
 export const levelAt = (level: number, players: number): number => (level > MAX_LEVEL ? Infinity : Math.round(LEVEL_AT[level]! * crowdFactor(players)));
 /** Objectif de chaque nuit, en familles (seul, nuit de cinq minutes). */
-const GOALS = [30, 95, 180, 210];
+const GOALS = [30, 85, 145, 170];
 
 export interface World {
   seed: number;
@@ -256,7 +256,7 @@ export function startNight(w: World, night: number): void {
   w.grid = walkable(w.city, w.broken);
 
   const spawned = spawnProps(w.city, night, w.crabs.length, w.event === "braderie");
-  w.props = spawned.map((s) => ({ k: s.k, x: s.x, y: s.y, dir: s.dir, st: PropSt.Rest, on: 0, guest: -1 }));
+  w.props = spawned.map((s) => ({ k: s.k, x: s.x, y: s.y, dir: s.dir, st: PropSt.Rest, on: 0, guest: -1, cool: 0 }));
   w.homes = spawned.map((s) => ({ x: s.x, y: s.y }));
 
   // Les humains, répartis dans les quartiers ouverts, plus nombreux dans le dernier.
@@ -432,7 +432,7 @@ function deliver(w: World, c: CrabFull, n: number): void {
     setState(h, Hs.Guest);
     h.x = NEST.x + w.rng.range(-4.5, 4.5);
     h.y = NEST.y - 1.6 + w.rng.range(-0.5, 0.5);
-    h.dir = Math.PI / 2;
+    h.dir = -Math.PI / 2;
     p.guest = -1;
     for (const o of crew) o.tally.guests++;
   }
@@ -598,6 +598,8 @@ function judgeGrabs(w: World): void {
 function fling(w: World, c: CrabFull, i: number): void {
   const h = w.humans[i]!;
   const n = c.shell;
+  if (n >= 0) w.props[n]!.cool = c.cd;
+  c.cd = 0;
   w.emit({ e: "caught", h: i, n: c.slot });
   c.tally.flung++;
   const quick = hasMue(c.mues, "ricochet");
@@ -641,7 +643,10 @@ function endNight(w: World): void {
   w.emit({ e: "dawn", h: 0, n: w.night });
   for (const c of w.crabs) Object.assign(c, { st: CrabSt.Free, shell: -1, boost: 0, fly: 0, duck: 0 });
   for (const h of w.humans) if (h.st !== Hs.Guest) setState(h, Hs.Gone);
-  for (const p of w.props) p.guest = -1;
+  for (const p of w.props) {
+    p.guest = -1;
+    if (p.st !== PropSt.Home) p.st = PropSt.Rest;
+  }
   w.grabs = [];
   w.patches = [];
   if (w.night + 1 >= w.settings.nights) {
@@ -697,7 +702,10 @@ export function stepWorld(w: World): void {
   }
 
   w.paths = 0;
-  for (const p of w.props) if (p.on > 0) p.on--;
+  for (const p of w.props) {
+    if (p.on > 0) p.on--;
+    if (p.cool > 0) p.cool--;
+  }
   for (let k = w.patches.length - 1; k >= 0; k--) if (--w.patches[k]!.t <= 0) w.patches.splice(k, 1);
   for (let i = 0; i < w.humans.length; i++) {
     stepHuman(w, i);

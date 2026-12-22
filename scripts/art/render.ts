@@ -13,14 +13,15 @@ import { jourDePaieStep, monoflopStep } from "../lib/robots.ts";
 import { playScene } from "../lib/stage.ts";
 import { freeze, installBlinds, installClock, step } from "../lib/tape.mjs";
 
-const SIZES = { den: [2400, 1350], monoflop: [900, 1200], "jour-de-paie": [900, 1200], thestick: [900, 1200] } as const;
+const SIZES = { den: [2400, 1350], monoflop: [900, 1200], "jour-de-paie": [900, 1200], thestick: [900, 1200], bernards: [900, 1200] } as const;
 type SceneName = keyof typeof SIZES;
 const wanted = (process.argv.slice(2) as SceneName[]).length ? (process.argv.slice(2) as SceneName[]) : (Object.keys(SIZES) as SceneName[]);
 
 const names = ["Ana", "Bob", "Cleo", "Dan"];
+// Une mise en scène ne se joue que pour l'affiche qui la demande.
 const views = {
-  monoflop: MonoFlop.toView(playScene<MonoFlop.MState>({ game: "monoflop", names, seed: 7, step: monoflopStep, until: (s) => s.round >= 17 }).state),
-  jdp: JourDePaie.toView(playScene<JourDePaie.JState>({ game: "jour-de-paie", names, seed: 7, step: jourDePaieStep, until: (s) => s.month >= 2 && s.players.every((p) => p.pos > 7 && p.pos < 27) }).state),
+  monoflop: wanted.includes("monoflop") && MonoFlop.toView(playScene<MonoFlop.MState>({ game: "monoflop", names, seed: 7, step: monoflopStep, until: (s) => s.round >= 17 }).state),
+  jdp: wanted.includes("jour-de-paie") && JourDePaie.toView(playScene<JourDePaie.JState>({ game: "jour-de-paie", names, seed: 7, step: jourDePaieStep, until: (s) => s.month >= 2 && s.players.every((p) => p.pos > 7 && p.pos < 27) }).state),
 };
 
 // Vite appartient au client : on le prend chez lui.

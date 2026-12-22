@@ -67,7 +67,7 @@ function iconAtlas(): THREE.CanvasTexture {
   });
   cell(Icon.Lock, path("M-30 -6 H-20 V-22 A20 20 0 0 1 20 -22 V-6 H30 V42 H-30 Z M-9 -6 H9 V-22 A9 9 0 0 0 -9 -22 Z"));
   cell(Icon.Bark, () => {
-    g.font = "800 58px 'Bricolage Grotesque Variable'";
+    g.font = "800 42px 'Bricolage Grotesque Variable'";
     g.lineWidth = 18;
     g.strokeText("OUAF", 0, 4);
     g.fillText("OUAF", 0, 4);

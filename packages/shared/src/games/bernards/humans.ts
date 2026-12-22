@@ -2,7 +2,7 @@ import { ZONES, findPath, lineOfSight, resolve, zoneAt, type Point, type Poi } f
 import { CrabSt, DT, PropSt } from "./crab.js";
 import { hasMue } from "./mues.js";
 import { PROPS } from "./props.js";
-import { HIST, type World } from "./sim.js";
+import { HIST, type CrabFull, type World } from "./sim.js";
 
 /*
  * Les gens de la Basse-Ville. Ils vivent leur nuit, sans penser aux crabes, avec quelques règles qui
@@ -48,12 +48,12 @@ interface Stats {
   half: number;
 }
 export const KINDS: readonly Stats[] = [
-  { walk: 1.5, run: 4.7, range: 9.5, half: 0.75 },
+  { walk: 1.5, run: 5, range: 9.5, half: 0.75 },
   { walk: 1.4, run: 5.2, range: 9.5, half: 0.78 },
-  { walk: 1.3, run: 4.2, range: 9, half: 0.75 },
+  { walk: 1.3, run: 4.6, range: 9, half: 0.75 },
   { walk: 1.2, run: 3.4, range: 6.5, half: 0.85 },
   { walk: 4.2, run: 4.6, range: 4.5, half: 0.5 },
-  { walk: 1.7, run: 5.1, range: 11, half: 0.5 },
+  { walk: 1.7, run: 5.4, range: 11, half: 0.5 },
   { walk: 1.9, run: 5.4, range: 6, half: 3.2 },
   { walk: 0.95, run: 4.2, range: 0, half: 0 },
 ];
@@ -340,8 +340,8 @@ function nearestSeat(w: World, h: Human, range: number): number {
 function react(w: World, i: number, slot: number): void {
   const h = w.humans[i]!;
   const c = w.crabs[slot]!;
+  release(w, i);
   h.target = slot;
-  h.prop = -1;
   h.last = { x: c.x, y: c.y };
   h.lost = 0;
   if (h.k === Hk.Chic) {
@@ -606,6 +606,15 @@ export function stepHuman(w: World, i: number): void {
   }
 }
 
+/**
+ * Où viser un crabe : là où il sera sur l'écran de son joueur quand ce geste s'y affichera. Sans cette
+ * avance, un joueur à 300 ms aurait toujours une seconde d'avance sur ses poursuivants.
+ */
+function aheadOf(w: World, c: CrabFull): Point {
+  const lead = c.st === CrabSt.Free && !c.away ? Math.max(0, Math.min(45, w.tick - c.view)) * DT : 0;
+  return { x: c.x + c.vx * lead, y: c.y + c.vy * lead };
+}
+
 function chase(w: World, i: number): void {
   const h = w.humans[i]!;
   const c = w.crabs[h.target]!;
@@ -624,7 +633,8 @@ function chase(w: World, i: number): void {
     if (cold === 30) h.gauge.fill(0);
     return;
   }
-  const aim = h.lost > 0 ? h.last : c;
+  const at = aheadOf(w, c);
+  const aim = h.lost > 0 ? h.last : at;
   const d = dist(h, aim);
   // Le crabe a filé tout nu en laissant l'objet : on ramasse l'objet.
   if (h.prop >= 0 && c.shell < 0) {
@@ -636,10 +646,10 @@ function chase(w: World, i: number): void {
     }
   }
   h.prop = c.shell;
-  const reach = 1.25 + (c.shell >= 0 ? PROPS[w.props[c.shell]!.k]!.r * 0.6 : 0);
+  const reach = 1.35 + (c.shell >= 0 ? PROPS[w.props[c.shell]!.k]!.r * 0.6 : 0);
   if (h.lost === 0 && d < reach && h.t > 25) {
-    setState(h, Hs.Grab, 27);
-    h.dir = Math.atan2(c.y - h.y, c.x - h.x);
+    setState(h, Hs.Grab, 25);
+    h.dir = Math.atan2(at.y - h.y, at.x - h.x);
     w.emit({ e: "reach", h: i, n: h.target });
     return;
   }
