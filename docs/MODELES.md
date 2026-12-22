@@ -101,6 +101,7 @@ def construire(m):
 |---|---:|:---:|---|
 | `idle` | 4,0 s | oui | |
 | `walk` | 0,64 s | oui | pieds calés à 2,2 m/s ; `steps` : phases où un pied se pose |
+| `jog` | 0,56 s | oui | 3,8 m/s ; entre marche et course |
 | `run` | 0,50 s | oui | 5,6 m/s |
 | `crouch`, `crouch_walk` | 3,0 s, 0,72 s | oui | marche accroupie à 1,5 m/s |
 | `start`, `stop` | 0,24 s, 0,42 s | non | départ et arrêt |
