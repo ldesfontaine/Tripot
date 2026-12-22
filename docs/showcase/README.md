@@ -74,8 +74,10 @@ Pixi garde pour ses tests.
 `pnpm soak:server` : le serveur dans son image Docker, limité à 160 Mo, 105 parties en 10 minutes
 réelles : 34 Mo au début, 40 à mi-parcours, 41 à la fin.
 
-En durée réelle (`pnpm soak --real`), 32 minutes et 15 parties au moment du tag, mêmes valeurs stables. La
-session continue jusqu'à 3 h ; résultat dans `e2e-out/soak-reel.md`.
+En durée réelle (`pnpm soak --real`), le premier essai s'est arrêté à 32 minutes sur les 3 h prévues,
+après 15 parties aux valeurs stables : il a été coupé avec la session qui l'avait lancé, sans panne du
+jeu. Il se lance maintenant dans un service à part, avec `scripts/soak/detached.sh <version>`, qui réécrit
+son résultat après chaque partie.
 
 Budget par image (code seul, 1920 × 1080, qualité haute) : MonoFlop 1,3 ms et 287 appels de dessin,
 Jour de paie 0,8 ms et 198, TheStick 1,1 ms et 12.

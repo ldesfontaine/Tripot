@@ -7,11 +7,12 @@
  *
  *   pnpm soak              l'équivalent de 3 h de jeu (temps accéléré, une quinzaine de minutes)
  *   pnpm soak --hours=0.5  version courte
- *   pnpm soak --real       en durée réelle (à laisser tourner la nuit)
+ *   pnpm soak --real       en durée réelle ; pour la nuit, voir scripts/soak/detached.sh
  */
 import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { CDPSession } from "playwright-core";
+import { GAME_TITLES } from "../../packages/shared/src/index.ts";
 import { BotClient } from "../lib/bot-client.ts";
 import { JOUR_DE_PAIE, MONOFLOP, FIGHT_PILOT, autoplay } from "../lib/bots.mjs";
 import { click, createRoom, setToLimit, start, withTripot } from "../lib/harness.mjs";
@@ -27,8 +28,8 @@ const FACTOR = real ? 1 : 24;
 /** TheStick est joué en temps réel par le serveur : sa page ne peut pas aller plus vite que lui. */
 const STICK_FACTOR = 1;
 
-const GAMES = ["MonoFlop", "Jour de paie", "TheStick"] as const;
-const PREFS = { MonoFlop: MONOFLOP, "Jour de paie": JOUR_DE_PAIE } as const;
+const GAMES = ["monoflop", "jour-de-paie", "thestick"] as const;
+const PREFS = { monoflop: MONOFLOP, "jour-de-paie": JOUR_DE_PAIE } as const;
 
 mkdirSync("e2e-out", { recursive: true });
 const samples: Sample[] = [];
@@ -63,15 +64,15 @@ const code = await withTripot(
     if (process.env.SOAK_DEBUG) setInterval(() => void page.evaluate(() => [(window as any).__turbo.virtual() / 1000 | 0, (window as any).__turbo.frames(), document.querySelector("main")?.dataset.screen, document.querySelector(".turn")?.textContent?.slice(0, 80)]).then((x: unknown) => log("…", JSON.stringify(x))), 5000).unref();
     for (let k = 0; ; k++) {
       const game = GAMES[k % GAMES.length]!;
-      await click(page.locator(".room-rules > .segmented"), `button:has-text("${game}")`);
-      await page.waitForFunction((g: string) => document.querySelector(".room-art-text strong")?.textContent === g, game);
-      if (game === "MonoFlop") await setToLimit(page, "Limite de tours");
-      if (game === "MonoFlop") for (let i = 0; i < 2; i++) await click(page.locator(".field", { hasText: "Limite de tours" }), "button[aria-label=plus]");
-      if (game === "Jour de paie") await setToLimit(page, "Nombre de mois");
-      if (game === "TheStick") await setToLimit(page, "Durée de manche");
-      if (game === "TheStick") await page.evaluate((f: number) => (window as any).__turbo.setFactor(f), STICK_FACTOR);
+      await click(page, `[data-game="${game}"]`);
+      await page.locator(`[data-game="${game}"].active`).waitFor();
+      if (game === "monoflop") await setToLimit(page, "Limite de tours");
+      if (game === "monoflop") for (let i = 0; i < 2; i++) await click(page.locator(".field", { hasText: "Limite de tours" }), "button[aria-label=plus]");
+      if (game === "jour-de-paie") await setToLimit(page, "Nombre de mois");
+      if (game === "thestick") await setToLimit(page, "Durée de manche");
+      if (game === "thestick") await page.evaluate((f: number) => (window as any).__turbo.setFactor(f), STICK_FACTOR);
       await start(page);
-      if (game === "TheStick") {
+      if (game === "thestick") {
         await page.waitForFunction(() => !!(window as any).__thestick?.local?.(), null, { timeout: 60_000 });
         await page.evaluate(FIGHT_PILOT);
       } else {
@@ -91,7 +92,7 @@ const code = await withTripot(
       const m = Object.fromEntries(metrics.map((x: { name: string; value: number }) => [x.name, x.value]));
       const alive = await page.evaluate(() => (window as any).__turbo.alive());
       const s: Sample = {
-        game,
+        game: GAME_TITLES[game],
         round: k + 1,
         realMin: (Date.now() - started) / 60_000,
         virtualH: await virtualHours(),
@@ -108,15 +109,17 @@ const code = await withTripot(
         stateKo: statSync(join(dataDir, "state.json")).size / 1024,
       };
       samples.push(s);
+      // Réécrit à chaque partie : une coupure ne fait perdre que la partie en cours.
       writeFileSync(`e2e-out/${out}.json`, JSON.stringify(samples, null, 1));
-      log(`${String(s.round).padStart(3)} ${game.padEnd(12)} ${s.virtualH.toFixed(2)} h jouées (${s.realMin.toFixed(1)} min), tas ${s.heapMo.toFixed(1)} Mo, DOM ${s.nodes}, écouteurs ${s.listeners}, minuteries ${s.timers}, WebGL ${s.contexts}, géométries ${s.geometries}, textures ${s.textures}, serveur ${s.serverMo.toFixed(0)} Mo`);
+      writeFileSync(`e2e-out/${out}.md`, `En cours, relevé du ${new Date().toISOString()}.\n\n${verdict(samples).text}`);
+      log(`${String(s.round).padStart(3)} ${s.game.padEnd(12)} ${s.virtualH.toFixed(2)} h jouées (${s.realMin.toFixed(1)} min), tas ${s.heapMo.toFixed(1)} Mo, DOM ${s.nodes}, écouteurs ${s.listeners}, minuteries ${s.timers}, WebGL ${s.contexts}, géométries ${s.geometries}, textures ${s.textures}, serveur ${s.serverMo.toFixed(0)} Mo`);
       if (errors.length) throw new Error("erreur dans la page");
       if (s.virtualH >= hours && k % GAMES.length === GAMES.length - 1) break;
     }
     for (const b of bots) b.close();
     const v = verdict(samples);
     log(v.text);
-    writeFileSync(`e2e-out/${out}.md`, v.text);
+    writeFileSync(`e2e-out/${out}.md`, `Terminé le ${new Date().toISOString()}.\n\n${v.text}`);
     if (!v.ok) throw new Error("la mémoire monte sans se stabiliser");
   },
   { seed: (d: string) => (dataDir = d), needLink: true, root: process.env.SOAK_ROOT ?? "." },
