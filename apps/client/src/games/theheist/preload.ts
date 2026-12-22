@@ -25,7 +25,8 @@ export async function preload(): Promise<void> {
   // Puis la lumière des lieux, dans les temps morts de la page.
   const idle = window.requestIdleCallback ?? ((f: () => void) => window.setTimeout(f, 60));
   const bake = (): void => {
-    if (!MAP_IDS.every((id) => bakeSome(id, 6))) return void idle(bake);
+    // Petite et grande zone : on ne sait pas encore à combien on jouera.
+    if (![true, false].every((small) => MAP_IDS.every((id) => bakeSome(id, 6, small)))) return void idle(bake);
     // Les chemins au sol, un lieu à la fois.
     const next = ways.shift();
     if (next) (loadMap(next).nav, idle(bake));

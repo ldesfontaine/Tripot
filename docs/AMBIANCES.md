@@ -5,6 +5,36 @@ Chaque map pose un lieu, une heure et une température franchement distincts : p
 
 Le rendu s'appuie sur le pipeline existant (`apps/client/src/games/theheist/place.ts`, `stage.ts` et `apps/client/src/games/common/three/postfx.ts`) : aucune lumière ponctuelle dynamique, mais une `HemisphereLight`, une `DirectionalLight` porteuse d'ombres douces, la carte 2D des halos (`pools`) et les faisceaux de torches des vigiles. Les modèles GLB n'embarquent aucune texture (CSP sans `blob:`) : toutes les surfaces utilisent des couleurs par sommet (`COLOR_0`) avec deux matériaux, `mat` et `neon` (réservé aux vraies sources de lumière).
 
+
+---
+
+## 0. La nuit : régler l'éclairage
+
+Depuis que voir dépend de la lumière, les trois lieux se jouent dans la pénombre. Les sections 1 à 3 restent la référence pour les matières,
+les palettes et les repères ; pour la lumière, c'est le bloc `night` de chaque lieu dans `ambiance.ts` qui compte.
+
+| Réglage | Effet |
+|---|---|
+| `sky`, `ground` | Pénombre : teinte et force de ce qui tombe d'en haut et de ce qui remonte du sol. |
+| `fill` | Jour frisant qui distingue les murs selon leur orientation. Sans lui, un angle disparaît. |
+| `moon` | Dehors seulement : direction, teinte, force. Arrêtée par les murs. |
+| `lamps`, `torch` | Force des lampes et des torches à l'image. |
+| `sight` | Ce qu'ajoute la vision de nuit d'un voleur. |
+| `haze` | Poussière dans l'air : visibilité des faisceaux. |
+
+Aucune de ces valeurs ne change qui se voit. Cela, ce sont les lampes de `maps.ts` (place, portée `r`, force `power`) et les torches de
+`classes.ts` : y toucher change les règles.
+
+Pour essayer sans rien écrire :
+
+```sh
+pnpm exec tsx scripts/theheist/lumiere.ts --lieu=casino,rue,metro --cran=haute,basse --vue=0,1,2 \
+  --etat=lampes,coupe,torches,fusee,nuit --nuit='{"lamps":3,"haze":0.05}' --out=/tmp/lum
+```
+
+La planche est dans `/tmp/lum/planche.jpg`. Trois repères à garder : la pénombre reste lisible courant coupé (`--lisible` la juge sur un écran
+terne), un îlot de lumière se distingue d'un coup d'œil, et une surface claire en pleine torche garde son motif.
+
 ---
 
 ## 1. Rue marchande

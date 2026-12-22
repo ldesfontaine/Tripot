@@ -11,6 +11,13 @@ import { LIGHT_PARS, TORCHES } from "./shader.js";
  */
 const MOST = 14;
 
+/**
+ * Sans post-traitement, l'image est déjà convertie pour l'écran quand on y ajoute la lueur : on convertit donc la lueur
+ * aussi, pour qu'elle voile autant qu'au cran haut. `n` : couches qui se superposent.
+ */
+const SHOW = /* glsl */ `
+uniform float uShown;
+vec4 show(vec3 c, float n) { return vec4(uShown > 0.5 ? pow(c * 0.8, vec3(0.4545)) * 0.62 * pow(n, -0.545) : c, 1.0); }`;
 const BEAM_VERT = /* glsl */ `
 uniform vec4 uTorchAt[${TORCHES}]; uniform vec4 uTorchTo[${TORCHES}]; uniform vec3 uLens[${TORCHES}]; uniform float uCuts;
 flat out int vTorch; out vec3 vP; out float vThick;
@@ -43,7 +50,9 @@ precision highp sampler2DShadow;
 ${LIGHT_PARS}
 uniform float uTime; uniform vec3 uHaze; uniform vec3 uLens[${TORCHES}];
 flat in int vTorch; in vec3 vP; in float vThick;
+uniform float uCuts;
 out vec4 o;
+${SHOW}
 void main() {
   vec3 p = vec3(vP.x, -vP.z, vP.y);
   vec3 l = p - vec3(uLens[vTorch].x, -uLens[vTorch].z, uLens[vTorch].y);
@@ -55,11 +64,11 @@ void main() {
   float dust = 0.82 + 0.18 * sin(p.x * 2.3 + uTime * 0.35) * sin(p.y * 2.7 - uTime * 0.22) * sin(p.z * 3.1 + uTime * 0.3);
   vec3 ray = vP - cameraPosition;
   float near = length(ray);
-  // De côté, un trait net ; de face, un voile ; dans mon propre dos, presque rien.
+  // De côté, un trait net ; de face, un voile ; le mien, vu de dos, reste léger.
   float along = dot(ray / near, vec3(uTorchTo[vTorch].x, uTorchTo[vTorch].z, -uTorchTo[vTorch].y));
-  float phase = 0.08 + 0.6 * (1.0 - along * along) + 0.8 * pow(max(0.0, -along), 3.0);
+  float phase = 0.26 + 0.47 * (1.0 - along * along) + 0.8 * pow(max(0.0, -along), 3.0);
   float k = c * dust * phase * vThick * smoothstep(0.7, 2.6, near) / (0.5 + 0.11 * d * d);
-  o = vec4(uTorchGlow[vTorch].rgb * uHaze * k, 1.0);
+  o = show(uTorchGlow[vTorch].rgb * uHaze * k * 0.6, uCuts);
 }`;
 const GLARE_VERT = /* glsl */ `
 uniform vec4 uTorchAt[${TORCHES}]; uniform vec3 uLens[${TORCHES}]; uniform vec4 uGlare[${TORCHES}];
@@ -76,6 +85,7 @@ const GLARE_FRAG = /* glsl */ `
 uniform vec4 uGlare[${TORCHES}]; uniform vec4 uTorchGlow[${TORCHES}];
 flat in int vTorch; in vec2 vC;
 out vec4 o;
+${SHOW}
 void main() {
   float r = length(vC);
   if (r > 1.0) discard;
@@ -83,7 +93,7 @@ void main() {
   float core = exp(-r * r * 90.0 * uGlare[vTorch].z);
   float veil = soft * soft * 0.32 * uGlare[vTorch].x;
   float ray = exp(-abs(vC.y) * 60.0) * soft * soft * 0.35 * uGlare[vTorch].x;
-  o = vec4(uTorchGlow[vTorch].rgb * (core * 1.6 * min(1.0, uGlare[vTorch].x * 2.0 + 0.25) + veil + ray), 1.0);
+  o = show(uTorchGlow[vTorch].rgb * 0.6 * (core * 1.6 * min(1.0, uGlare[vTorch].x * 2.0 + 0.25) + veil + ray), 1.0);
 }`;
 const HALO_VERT = /* glsl */ `
 in vec4 aAt; in vec4 aTo;
@@ -98,7 +108,8 @@ void main() {
 }`;
 const HALO_FRAG = /* glsl */ `
 in vec2 vC; in vec3 vGlow; out vec4 o;
-void main() { float s = max(0.0, 1.0 - length(vC)); o = vec4(vGlow * s * s * s, 1.0); }`;
+${SHOW}
+void main() { float s = max(0.0, 1.0 - length(vC)); o = show(vGlow * s * s * s, 1.0); }`;
 
 export interface AirUniforms {
   [k: string]: { value: unknown };
@@ -109,6 +120,7 @@ export class Air {
   /** Force de l'éclat, taille, finesse du cœur ; une entrée par torche. */
   readonly glare = Array.from({ length: TORCHES }, () => new THREE.Vector4());
   private readonly cuts = { value: 8 };
+  private readonly shown = { value: 0 };
   private readonly haze: { value: THREE.Vector3 };
 
   constructor(shared: AirUniforms, lamps: { x: number; y: number; z: number; size: number; glow: THREE.Vector3 }[], haze: number) {
@@ -127,15 +139,16 @@ export class Air {
       m.renderOrder = order;
       this.group.add(m);
     };
-    add(card(MOST * TORCHES), 20, { vertexShader: BEAM_VERT, fragmentShader: BEAM_FRAG, uniforms: { ...shared, uCuts: this.cuts, uHaze: this.haze } });
+    add(card(MOST * TORCHES), 20, { vertexShader: BEAM_VERT, fragmentShader: BEAM_FRAG, uniforms: { ...shared, uCuts: this.cuts, uHaze: this.haze, uShown: this.shown } });
     const halos = quads([...lamps.flatMap((l, i) => [l.glow.x, l.glow.y, l.glow.z, i])], new Float32Array(lamps.length * 4), [...lamps.flatMap((l) => [l.x, l.y, l.z, l.size])]);
     halos.setAttribute("position", card(1).getAttribute("position"));
-    add(halos, 19, { vertexShader: HALO_VERT, fragmentShader: HALO_FRAG, uniforms: { uLevel: shared.uLevel! } });
-    add(card(TORCHES), 30, { vertexShader: GLARE_VERT, fragmentShader: GLARE_FRAG, depthTest: false, uniforms: { ...shared, uGlare: { value: this.glare } } });
+    add(halos, 19, { vertexShader: HALO_VERT, fragmentShader: HALO_FRAG, uniforms: { uLevel: shared.uLevel!, uShown: this.shown } });
+    add(card(TORCHES), 30, { vertexShader: GLARE_VERT, fragmentShader: GLARE_FRAG, depthTest: false, uniforms: { ...shared, uGlare: { value: this.glare }, uShown: this.shown } });
   }
 
-  /** Tranches par faisceau : la même lumière, plus ou moins lisse. */
-  detail(cuts: number): void {
+  /** Tranches par faisceau : la même lumière, plus ou moins lisse. `raw` : dessiné droit à l'écran, sans post-traitement. */
+  detail(cuts: number, raw: boolean): void {
+    this.shown.value = raw ? 1 : 0;
     this.cuts.value = Math.min(MOST, cuts);
   }
 

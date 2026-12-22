@@ -8,6 +8,7 @@ import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { launchBrowser } from "../lib/harness.mjs";
+import { blind, installBlinds } from "../lib/tape.mjs";
 import { VIEWS } from "./vues.ts";
 
 const arg = (k: string, d: string) => process.argv.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3) ?? d;
@@ -22,24 +23,71 @@ const browser = await launchBrowser();
 try {
   await Promise.all(arg("lieu", "casino").split(",").flatMap((id) => arg("cran", "haute").split(",").map(async (q) => {
     const page = await (await browser.newContext({ viewport })).newPage();
+    await installBlinds(page);
+    await page.addInitScript(() => void ((globalThis as any).__name ??= (f: unknown) => f));
     page.on("pageerror", (e) => console.error("page :", e.message));
     page.on("console", (m) => m.type() === "error" && console.error("page :", m.text().slice(0, 1500)));
     await page.goto(`${vite.resolvedUrls!.local[0]!}lumiere.html`);
     await page.waitForFunction(() => (window as any).__ready, null, { timeout: 90_000 });
-    const ready = await page.evaluate(([i, s, c, n]) => (window as any).__lumiere.open(i, s, c, n), [id, arg("zone", "petite") === "petite", q, JSON.parse(arg("nuit", "{}"))] as const);
+    const ready = await page.evaluate(([i, s, c, n, m]) => (window as any).__lumiere.open(i, s, c, n, m), [id, arg("zone", "petite") === "petite", q, JSON.parse(arg("nuit", "{}")), { ...(arg("relief", "") ? { relief: arg("relief", "") } : {}), ...(arg("brillance", "") ? { gloss: arg("brillance", "") } : {}) }] as const);
     console.log(`${id} ${q} : prêt en ${ready.toFixed(0)} ms`);
+    if (process.argv.includes("--matiere")) {
+      // Trois matières tour à tour, dans la même page : la charge de la machine pèse autant sur chacune.
+      const relief = "vec3 q = p * 9.0; return n + 0.12 * vec3(sin(q.y + sin(q.z)), sin(q.x + sin(q.y)), sin(q.x + q.z));";
+      const kinds = { "sans rien": {}, relief: { relief }, "relief et brillance": { relief, gloss: "0.6" } };
+      const best: Record<string, number> = {};
+      const shot = VIEWS[id as "casino"][0]!("torches");
+      for (let r = 0; r < 4; r++)
+        for (const [name, m] of Object.entries(kinds)) {
+          await page.evaluate(([i, c, k]) => (window as any).__lumiere.open(i, true, c, {}, k), [id, q, m] as const);
+          best[name] = Math.min(best[name] ?? 1e9, await page.evaluate((s) => (window as any).__lumiere.paint(s, 9), shot));
+        }
+      console.log(`${id} ${q}, rendu logiciel, le meilleur de quatre tours :`, Object.entries(best).map(([k, v]) => `${k} ${v.toFixed(0)} ms`).join(", "));
+    }
+    if (process.argv.includes("--cout")) {
+      await blind(page, true);
+      for (const n of [0, 1, 3]) console.log(`${id} ${q}, ${n} torches`, JSON.stringify(await page.evaluate((k) => (window as any).__lumiere.cost(330, k), n), (_, v) => (typeof v === "number" ? +v.toFixed(2) : v)));
+      await blind(page, false);
+    }
     if (process.argv.includes("--options")) console.log(`${id} ${q}`, JSON.stringify(await page.evaluate(() => { const l = (window as any).__lumiere; return { ...l.options(), octets: l.light.internals.bytes, lampes: l.def.lamps.length }; }), (_, v) => (typeof v === "number" ? +v.toFixed(2) : v)));
     if (process.argv.includes("--ecart"))
       for (const objects of [false, true]) {
         const g = await page.evaluate(([o]) => (window as any).__lumiere.gap(4, 11, o), [objects] as const);
-        console.log(`${id} ${q}, ${objects ? "avec les objets" : "murs seuls"} : ${g.n} points, dont ${g.lit} éclairés ; écart moyen ${g.mean.toFixed(4)}, 99 % sous ${g.p99.toFixed(3)} ; décisions différentes ${((100 * g.flips) / g.n).toFixed(2)} %`);
+        console.log(`${id} ${q}, ${objects ? "avec les objets" : "murs seuls"} : ${g.n} points, dont ${g.lit} éclairés ; écart moyen ${g.mean.toFixed(4)}, 99 % sous ${g.p99.toFixed(3)} ; décisions différentes ${((100 * g.flips) / g.n).toFixed(2)} % ; dans un faisceau mais à l'ombre : ${g.dark} points pour les règles, ${g.seen} à l'image`);
       }
     for (const v of arg("vue", "0").split(",").map(Number))
       for (const e of arg("etat", ETATS).split(",")) {
         const shot = VIEWS[id as "casino"][v]!(e);
         const r = await page.evaluate((s) => ((window as any).__lumiere.shoot(s), (window as any).__lumiere.shoot(s)), shot);
+        if (process.argv.includes("--temps")) console.log(`${id}${v} ${q} ${e} : ${(await page.evaluate((s) => (window as any).__lumiere.paint(s), shot)).toFixed(1)} ms de rendu logiciel`);
         const file = `${out}/${id}${v}-${q}-${e}.png`;
         await page.locator("canvas").first().screenshot({ path: file });
+        if (process.argv.includes("--lisible")) {
+          // Un laptop terne dans une pièce éclairée : 200 nits au plus, 4 nits de reflets sur le noir.
+          const l = await page.evaluate(async (src) => {
+            const im = new Image();
+            im.src = src;
+            await im.decode();
+            const c = new OffscreenCanvas(im.width, im.height);
+            const g = c.getContext("2d")!;
+            g.drawImage(im, 0, 0);
+            const d = g.getImageData(0, 0, im.width, im.height).data;
+            const lin = (v: number) => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+            const nits = Float32Array.from({ length: d.length / 4 }, (_, i) => 4 + 200 * (0.2126 * lin(d[i * 4]!) + 0.7152 * lin(d[i * 4 + 1]!) + 0.0722 * lin(d[i * 4 + 2]!)));
+            let [tiles, flat] = [0, 0];
+            const T = 40;
+            for (let y = 0; y + T <= im.height; y += T) for (let x = 0; x + T <= im.width; x += T) {
+              const v: number[] = [];
+              for (let j = 0; j < T; j += 2) for (let i = 0; i < T; i += 2) v.push(nits[(y + j) * im.width + x + i]!);
+              v.sort((a, b) => a - b);
+              tiles++;
+              if (v[Math.floor(v.length * 0.95)]! / v[Math.floor(v.length * 0.05)]! < 1.08) flat++;
+            }
+            const all = [...nits].sort((a, b) => a - b);
+            return { median: all[all.length >> 1]!, noir: all.filter((v) => v < 4.4).length / all.length, relief: 1 - flat / tiles };
+          }, `data:image/png;base64,${readFileSync(file).toString("base64")}`);
+          console.log(`  écran terne : médiane ${l.median.toFixed(1)} nits, ${(100 * l.noir).toFixed(0)} % de noir, relief visible sur ${(100 * l.relief).toFixed(0)} % des carreaux`);
+        }
         console.log(file, `${r.calls} appels, ${r.triangles} triangles`);
       }
     await page.context().close();
