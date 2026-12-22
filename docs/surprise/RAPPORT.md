@@ -28,7 +28,7 @@ Partie courte pour essayer : 2 nuits de 60 s dans les réglages de la salle.
 
 | Quoi | Résultat |
 |---|---|
-| Moteur et réseau (`vitest`) | 43 tests du jeu. Suite complète : 296, dont un échec aléatoire sur les dés (voir plus bas). |
+| Moteur et réseau (`vitest`) | 42 tests du jeu. Suite complète : 296, dont un échec aléatoire sur les dés (voir plus bas). |
 | `pnpm e2e:bernards` | Seul : touches, menu, pause, touche changée, premier vol, rechargement de page. À deux avec latence : mon crabe bouge d'abord chez moi, un joueur coupé ne retient personne. |
 | Partie entière par l'interface | Deux nuits, mue, fin, « Rejouer » : `scripts/bernards/fin.ts` |
 | Trois autres jeux | `e2e`, `e2e:jdp`, `e2e:thestick` : passent. Aucun de leurs fichiers n'est modifié. |
