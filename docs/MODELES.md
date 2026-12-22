@@ -138,6 +138,7 @@ disposeBackdrop(fond, matiereDuLieu);
 |---|---|---:|---:|
 | Rue | trois immeubles (au-dessus des murs), arbre, tour d'horloge, toits lointains | 6 | 18 000 |
 | Casino | caissons, verrière, corniche, baies drapées, nez de mezzanine, mur du bar | 6 | 21 500 |
+| Métro | voûte, murs du fond, colliers de piliers, deux tunnels, tuyaux, panneaux suspendus | 7 | 12 000 |
 
 ## Dans le client
 
