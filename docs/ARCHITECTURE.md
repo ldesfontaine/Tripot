@@ -261,4 +261,4 @@ Sécurité : [`SECURITY.md`](SECURITY.md). Versions : SemVer, en 0.x tant que ce
 | 0.4.0 | TheStick et son netcode. |
 | 0.5.0 | Jour de paie. |
 | 0.6.0 | Jeux entièrement originaux, refonte visuelle, lobby, endurance, image Docker. |
-| 0.6.1 | Retours des playtests de la 0.6.0. |
+| 0.6.1 | Retours des playtests de la 0.6.0 : échanges sûrs, fin de partie adoucie, dettes et gages expliqués, observateur gardé après un redémarrage. |
