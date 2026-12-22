@@ -14,7 +14,7 @@ export function jdpMyTurn(v: JView, me: string): boolean {
 
 /** Ce qu'un joueur garde en réserve. */
 function guards(p: JPlayer): string {
-  const kept = [p.shields ? "matelas (prochain malus annulé)" : "", p.billCancels ? "prochaine facture annulée" : "", p.coupons ? `${p.coupons} coupon(s)` : "", p.pans ? `${p.pans} poêle(s) à revendre 20` : "", p.boost ? `+${p.boost} cases au prochain dé` : ""].filter(Boolean);
+  const kept = [p.shields ? "matelas (prochain mauvais évènement annulé)" : "", p.billCancels ? "prochaine facture annulée" : "", p.coupons ? `${p.coupons} coupon(s)` : "", p.pans ? `${p.pans} poêle(s) à revendre 20` : "", p.boost ? `+${p.boost} cases au prochain dé` : ""].filter(Boolean);
   return kept.length ? ` · en réserve : ${kept.join(", ")}` : "";
 }
 
@@ -54,9 +54,9 @@ export function jdpState(v: JView, me: string | null, head: string): string {
   for (const p of v.players) {
     const bills = p.bills.reduce((a, i) => a - MAIL[i]!.effet.montant, 0);
     lines.push(
-      `- ${p.name}${p.id === me ? " (toi)" : ""} : ${p.left ? "A QUITTÉ" : `${p.cash} · mois ${p.month} · ${p.pos ? `le ${p.pos} (${DAYS[p.pos]!.name})` : "début du mois"}${p.finished ? " · FINI" : ""}${p.skip ? ` · passe ${p.skip} tour(s)` : ""}`}` +
+      `- ${p.name}${p.id === me ? " (toi)" : ""} : ${p.left ? "A QUITTÉ" : `${p.cash} · mois ${p.month} · ${p.pos ? `le ${p.pos} (${DAYS[p.pos]!.name})` : "Départ"}${p.finished ? " · FINI" : ""}${p.skip ? ` · passe ${p.skip} tour(s)` : ""}`}` +
         `${p.loan ? ` · prêt ${p.loan}` : ""}${p.freeLoan ? ` · prêt 0 % ${p.freeLoan}` : ""}${p.bills.length ? ` · ${p.bills.length} facture(s) en attente (${bills})` : ""}` +
-        `${p.deals.length ? ` · affaires : ${p.deals.map((d) => `${DEALS[d.card]!.titre} (revente ${JourDePaie.resalePrice(p, d, v.settings.months)}, gardée ${JourDePaie.keptValue(d.card)})`).join(", ")}, prochaine vente ${sale(p.pos)}` : ""}` +
+        `${p.deals.length ? ` · acquisitions : ${p.deals.map((d) => `${DEALS[d.card]!.titre} (revente ${JourDePaie.resalePrice(p, d, v.settings.months)}, gardée ${JourDePaie.keptValue(d.card)})`).join(", ")}, prochaine vente ${sale(p.pos)}` : ""}` +
         `${guards(p)}${p.left ? "" : ` · score estimé ${JourDePaie.score(p)}`}${p.lastTurns !== null && !p.finished ? ` · plus que ${p.lastTurns} tour(s)` : ""}`,
     );
   }

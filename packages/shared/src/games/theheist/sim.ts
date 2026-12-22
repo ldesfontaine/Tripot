@@ -33,7 +33,7 @@ export interface HeistSettings {
 }
 
 export type GameEvent = {
-  e: BodyEvent | "shot" | "swing" | "hit" | "down" | "back" | "stolen" | "taken" | "dropped" | "home" | "out" | "noise" | "switch" | "cut" | "smash" | "event" | "train" | "slip" | "pick" | "gate";
+  e: BodyEvent | "shot" | "swing" | "hit" | "down" | "back" | "stolen" | "taken" | "dropped" | "home" | "out" | "noise" | "switch" | "cut" | "smash" | "event" | "train" | "slip" | "pick" | "gate" | "alert";
   /** Joueur concerné, -1 si cela n'a pas à se savoir. */
   h: number;
   n: number;
@@ -544,8 +544,8 @@ function onBody(w: World, a: Actor, e: BodyEvent, n: number): void {
     case "push": {
       const g = w.def.gates[n >> 1]!;
       if (!shutOf(w.gates[n >> 1]!)) return;
-      const loud = (n & 1) === 1 || g.kind === "volet";
-      setGate(w, a, n >> 1, g.kind === "volet" ? Gate.Broken : Gate.Open, loud);
+      const loud = (n & 1) === 1 || g.kind === "volet" || g.kind === "fenetre";
+      setGate(w, a, n >> 1, g.kind === "volet" || g.kind === "fenetre" ? Gate.Broken : Gate.Open, loud);
       return;
     }
   }
@@ -842,7 +842,7 @@ function sound(w: World, at: { x: number; y: number; z: number }, reach: number,
 export const gateTasks = (def: MapDef, st: ArrayLike<number>, thief: boolean): Task[] =>
   def.gates.map((g, i) => {
     const act = handle(g, st[i]!, thief);
-    return { x: g.x, y: g.y, z: g.kind === "volet" ? 0 : g.z0, dir: g.along === "x" ? Math.PI / 2 : 0, two: true, full: !!act, ...(act ? { ticks: act.ticks } : {}) };
+    return { x: g.x, y: g.y, z: Math.max(0, g.z0 - (g.kind === "volet" || g.kind === "fenetre" ? 1 : 0)), dir: g.along === "x" ? Math.PI / 2 : 0, two: true, full: !!act, ...(act ? { ticks: act.ticks } : {}) };
   });
 /** Un Technicien force deux fois plus vite. */
 export const techie = (ticks: number | undefined, cls: number): number | undefined => (ticks && ticks >= 100 && cls === Cls.Technicien ? Math.round(ticks / 2) : ticks);

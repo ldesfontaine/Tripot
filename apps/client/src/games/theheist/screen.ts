@@ -1,6 +1,6 @@
 import "./theheist.css";
 import {
-  CLASSES, HeistClient, Job, Key, PROPS, Phase, Prize, St, TICK_MS, Team, classesOf, loadMap, rayThing, toTurn,
+  CLASSES, Gate, HeistClient, Job, Key, PROPS, Phase, Prize, St, TICK_MS, TOSS, Team, classesOf, handle, loadMap, rayThing, toTurn,
   type ActorPose, type GameEvent, type HeistView, type Input, type Scene, type Thing,
 } from "@tripot/shared/theheist";
 import type { ClientState } from "../../net/client.js";
@@ -323,8 +323,16 @@ export class TheHeistScreen implements GameScreen {
 
   // --- Événements ----------------------------------------------------------------------------------------------
 
+  private pushed = { gate: -1, at: -1e9 };
   /** Mes gestes : son et image tout de suite, sans attendre le serveur. */
   private onMine(e: string, n: number, s: Scene, me: ActorPose, now: number): void {
+    if (e === "push") {
+      // La porte que je pousse : son bruit part tout de suite, une seule fois ; l'écran la montre déjà ouverte.
+      if (this.pushed.gate === n >> 1 && now - this.pushed.at < 1500) return;
+      this.pushed = { gate: n >> 1, at: now };
+      const g = s.map.gates[n >> 1]!;
+      return hear({ e: "gate", h: this.slot, n: (n >> 1) * 8 + (g.kind === "volet" ? Gate.Broken : Gate.Open) * 2 + (n & 1), x: g.x, y: g.y, z: g.z0, to: 0 }, 1, true);
+    }
     this.stage!.play({ e: e as GameEvent["e"], h: this.slot, n: e === "fire" ? me.cls : n, x: me.x, y: me.y, z: me.z, to: 0 }, s, now, true);
     say.act(e, me.cls);
     if (e === "nope") this.tell(n === 1 ? "" : n === 2 ? "Impossible en portant la cible." : "Aucun objet à imiter ici.", 1400);
@@ -332,6 +340,7 @@ export class TheHeistScreen implements GameScreen {
   }
 
   private onEvent(e: GameEvent, s: Scene, me: ActorPose, now: number): void {
+    if (e.e === "gate" && e.h === me.slot && e.n >> 3 === this.pushed.gate && now - this.pushed.at < 1500) return this.stage!.play(e, s, now, true);
     const mine = e.h === me.slot || e.n === me.slot;
     this.stage!.play(e, s, now, e.h === me.slot);
     hear(e, Math.max(0, 1 - Math.hypot(e.x - me.x, e.y - me.y) / 26), e.h === me.slot);
@@ -361,6 +370,9 @@ export class TheHeistScreen implements GameScreen {
         break;
       case "cut":
         this.tell(e.n ? "Courant coupé." : "Le courant est revenu.", 2600, e.n === (thief ? 1 : 0) ? "good" : "warn");
+        break;
+      case "alert":
+        if (!thief) this.tell("Un garde a vu quelqu'un.", 2200, "good"), this.sounds.push({ x: e.x, y: e.y, z: e.z + 1.1, until: now + 3200, text: "Vu ici" });
         break;
       case "noise":
         this.sounds.push({ x: e.x, y: e.y, z: e.z + 1.1, until: now + 900, text: "" });
@@ -473,9 +485,15 @@ export class TheHeistScreen implements GameScreen {
       if (target.job === Job.Target) text = `[use] garder : prendre ${PRIZE[s.map.id]}`;
       else if (target.job === Job.Breaker) text = thief ? "[use] garder : couper le courant" : "[use] garder : remettre le courant";
       else if (target.job >= Job.Switch) {
-        const zone = s.map.switches[target.job - Job.Switch]!.zone;
-        const on = s.map.lamps.some((l, i) => l.zone === zone && l.mains && s.light.lamps[i]);
-        text = on ? "[use] éteindre" : "[use] allumer";
+        const gate = target.job - Job.Switch - s.map.switches.length;
+        if (gate >= 0) {
+          const act = handle(s.map.gates[gate]!, s.gates[gate]!, thief);
+          text = act ? `[use] ${act.ticks > 20 ? "garder : " : ""}${act.name}` : "";
+        } else {
+          const zone = s.map.switches[target.job - Job.Switch]!.zone;
+          const on = s.map.lamps.some((l, i) => l.zone === zone && l.mains && s.light.lamps[i]);
+          text = on ? "[use] éteindre" : "[use] allumer";
+        }
       } else if (target.thing) text = `[alt] ${PROPS[target.thing.k]!.the}`;
     }
     if (this.prompt.dataset.key !== text + this.keys.device) {
@@ -552,7 +570,7 @@ export class TheHeistScreen implements GameScreen {
       this.acts.replaceChildren(
         act("main", g.melee ? "matraque" : "tirer", g.melee ? null : h("span", { class: "heist-shots" }, ...Array.from({ length: g.mag }, () => h("i")))),
         act("alt", b.k >= 0 ? "redevenir humain" : def.power.toLowerCase(), h("span", { class: "cool" }, h("i"))),
-        ...(def.torch ? [act("drop", b.lamp ? "éteindre la lampe" : "allumer la lampe")] : me.bag ? [act("drop", "lancer la cible")] : []),
+        ...(def.torch ? [act("drop", b.lamp ? "éteindre la lampe" : "allumer la lampe")] : [act("drop", me.bag ? "lancer la cible" : "lancer un jeton", me.bag ? null : h("span", { class: "cool" }, h("i")))]),
       );
     }
     // Déguisé, la barre se vide avec le temps qui reste ; sinon elle se remplit avec la recharge.
@@ -562,6 +580,8 @@ export class TheHeistScreen implements GameScreen {
       bar.style.transform = `scaleX(${k.toFixed(3)})`;
       bar.parentElement!.parentElement!.classList.toggle("ready", b.k >= 0 || b.cdAlt === 0);
     }
+    const coin = this.acts.querySelector<HTMLElement>(".a-drop .cool i");
+    if (coin) (coin.style.transform = `scaleX(${(1 - b.cdToss / TOSS.cd).toFixed(3)})`), coin.parentElement!.parentElement!.classList.toggle("ready", b.cdToss === 0);
     this.acts.querySelectorAll<HTMLElement>(".heist-shots i").forEach((el, i) => el.style.setProperty("--k", b.reload > 0 ? String(Math.max(0, Math.min(1, (1 - b.reload / g.reload) * g.mag - i))) : i < b.ammo ? "1" : "0"));
     this.acts.classList.toggle("reload", b.reload > 0);
   }
@@ -649,6 +669,8 @@ export class TheHeistScreen implements GameScreen {
         h("li", {}, "Voleurs : prenez la cible, puis sortez-la par la seule issue ouverte. L'ombre vous cache."),
         h("li", {}, "Vigiles : tenez jusqu'au bout. Vous ne voyez un voleur que s'il est éclairé, ou tout près."),
         h("li", {}, "Lampes, interrupteurs et disjoncteur servent aux deux camps. Une balle casse une lampe."),
+        h("li", {}, "En courant, on enjambe tables et comptoirs ; [jump] grimpe un rebord de deux mètres. Une porte s'ouvre en la poussant : sans bruit en marchant.".replace(/[[\]]/g, "").replace("jump", "Espace")),
+        h("li", {}, "Voleurs : les grilles basses mènent ailleurs. Un jeton lancé attire l'oreille. Vigiles : une porte ouverte, une grille déplacée, quelqu'un est passé."),
         h("li", {}, "Ombre : un coup dans le dos assomme. Costaud : un coup à moins de trois mètres aussi."),
         h("li", {}, "[1] et [2] : changer de classe, tout de suite pendant la préparation, sinon au prochain retour.".replace(/[[\]]/g, "")),
       ),

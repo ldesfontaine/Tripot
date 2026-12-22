@@ -51,8 +51,6 @@ export class Sheets {
   /** À lire dans un shader : relief (x, y), puis (rugosité, mélange). Changer de cran change la texture, pas l'uniforme. */
   readonly relief: { value: THREE.Texture };
   readonly grain: { value: THREE.Texture };
-  /** Part de matière visible, de 0 à 1 : elle monte en fondu quand tout est là. */
-  readonly shown = { value: 0 };
   /** Octets gardés par la carte graphique. */
   bytes = 0;
   private readonly blocks: boolean;
@@ -76,7 +74,11 @@ export class Sheets {
   async load(side: Side): Promise<void> {
     if (side === this.side) return;
     this.side = side;
-    const all = await this.fetch(side);
+    const all = await this.fetch(side).catch((e: unknown) => {
+      // Un téléchargement raté ne condamne pas la partie : la demande suivante repart de zéro.
+      if (this.side === side) this.side = 0;
+      throw e;
+    });
     if (this.gone || this.side !== side) return;
     const levels = all[0]!.relief.length;
     const pack = (k: "relief" | "grain"): THREE.Texture => {
@@ -93,18 +95,19 @@ export class Sheets {
         const d = new THREE.DataArrayTexture(mips[0]!.data, side, side, all.length);
         d.format = THREE.RGFormat;
         d.unpackAlignment = 1;
-        d.mipmaps = mips;
         t = d;
       }
       t.wrapS = t.wrapT = THREE.RepeatWrapping;
       t.magFilter = THREE.LinearFilter;
       t.minFilter = THREE.LinearMipmapLinearFilter;
-      t.generateMipmaps = false;
+      // Three n'envoie que le premier étage d'un tableau non compressé : la carte graphique calcule les autres.
+      t.generateMipmaps = !this.blocks;
       t.anisotropy = side === 1024 ? 8 : 2;
       t.needsUpdate = true;
       // Une fois sur la carte graphique, la copie en mémoire est rendue.
       t.onUpdate = () => {
         for (const m of mips) m.data = new Uint8Array(0);
+        if (!this.blocks) (t.image as { data: Uint8Array | null }).data = null;
         t.onUpdate = null;
       };
       return t;

@@ -3,7 +3,7 @@ import { MATTER_PARS } from "../../common/matter/matter.glsl.js";
 import { TORCHES } from "./shader.js";
 
 /*
- * Une matière sous la lumière du jeu. La part diffuse suit `shadeHere` (shader.ts), à la lettre : mêmes grilles, même cône, mêmes seuils.
+ * Une matière sous la lumière du jeu. La part diffuse suit `shadeHere` (shader.ts) : mêmes grilles, même cône, mêmes seuils.
  * S'y ajoutent le relief, l'éclat des lampes et des torches, et le reflet du lieu. Rien ne brille là où la lumière ne va pas.
  */
 export const surfaceOf = (reach: string): string => /* glsl */ `
@@ -49,9 +49,10 @@ vec3 surfaceHere(vec3 base) {
     if (c <= 0.0) continue;
     float face = max(0.0, dot(flatN, l));
     if (face > 0.0) c *= torchShade(i, vPlace, ng, far);
-    // Tenue près de l'œil, une torche efface les creux : on compte la pente du relief par rapport à la face, donc sans changer sa clarté moyenne.
-    float slope = clamp((0.10 + 0.90 * max(0.0, dot(n, l))) / (0.10 + 0.90 * face), 0.35, 1.9);
-    beams += uTorchGlow[i].rgb * c * smoothstep(0.0, 0.1, face) * (0.42 + 0.58 * face) * (0.75 + 0.5 * c) * slope * slope;
+    // Tenue près de l'œil, une torche efface les creux : on force la pente du relief par rapport à la face, autour de 1 :
+    // un creux perd ce que gagne une bosse.
+    float slope = clamp(1.0 + 1.9 * ((0.10 + 0.90 * max(0.0, dot(n, l))) / (0.10 + 0.90 * face) - 1.0), 0.15, 2.6);
+    beams += uTorchGlow[i].rgb * c * smoothstep(0.0, 0.1, face) * (0.42 + 0.58 * face) * (0.75 + 0.5 * c) * slope;
     shine += min(uTorchGlow[i].rgb, vec3(3.0)) * c * glint(n, v, l, min(1.0, m.a2 + 0.0015), m.f0);
     felt += c;
   }
@@ -69,7 +70,7 @@ vec3 surfaceHere(vec3 base) {
   float grey = dot(m.color, LUMA);
   vec3 faint = mix(vec3(grey), m.color, 0.5) * 0.6 + 0.09;
   float wake = smoothstep(${(LIT * 0.4).toFixed(3)}, ${(LIT * 1.3).toFixed(3)}, felt);
-  vec3 o = (mix(mix(vec3(grey), m.color, 0.55), m.color, wake) * light * 0.94 + light * 0.012 + faint * dusk) * (1.0 - 0.8 * m.metal);
+  vec3 o = (mix(mix(vec3(grey), m.color, 0.55), m.color, wake) * light * 0.94 + light * 0.012 + faint * dusk) * (1.0 - 0.8 * m.metal * uProbeK.y);
   vec3 here = light + dusk * 0.7;
   o += shine + mirror(m, vPlace, eye, dot(here, LUMA));
   o += m.color * here * m.fuzz * pow(1.0 - max(0.0, dot(n, v)), 3.0);

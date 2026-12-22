@@ -65,7 +65,7 @@ Ensuite, un seul WebSocket (`/ws`), deux canaux :
 - **Contrôle** (lobby, jeux de plateau) : JSON texte, validé par zod. Peu de messages, lisibles, faciles à déboguer.
 - **Temps réel** (TheStick, TheHeist) : trames **binaires** (`binary.ts`), quantifiées, en delta. Ignorées hors d'un match.
 
-### Messages (`PROTOCOL_VERSION = 4`)
+### Messages (`PROTOCOL_VERSION = 5`)
 
 Client → serveur :
 
@@ -139,16 +139,20 @@ ignore un état plus ancien que celui affiché. Pas de delta côté plateau : pl
 propre (la Brousse rapporte tôt, les Baies une fois bâties), quatre tribus, quatre taxes,
 Gendarmerie, Camp Est, Place des Cocotiers. Prix, loyers et coûts sont calculés par formule.
 
-**Règles propres** : on achète un terrain nu ou déjà bâti ; on construit en s'arrêtant chez soi, ou
-partout avec une région complète, un seul niveau par terrain et par tour ; le bâtiment se transforme
-(case, maison, villa, hôtel) ; un double
+**Construction, règles classiques** (`buildRefusal`, `sellRefusal`) : on achète nu ; il faut toute la région, sans
+gage ; on bâtit pendant son tour, un niveau d'écart au plus, et on revend dans l'ordre inverse. Région complète :
+loyer doublé sur un terrain nu. Une région bâtie ne se gage ni ne s'échange. L'écran dit en une phrase ce qui
+manque, avec un bouton pour demander le terrain à son propriétaire. Une partie sauvegardée sous l'ancienne règle
+reprend sous celle-ci (`upgradeState`) : ce qui est bâti reste et se revend.
+
+**Règles propres** : le bâtiment se transforme (case, maison, villa, hôtel) ; un double
 rapporte une bonne pêche au lieu de rejouer ; la coutume est une part de l'argent du visiteur ; la
 gendarmerie contrôle au dé ; la caution du Camp Est baisse chaque nuit ; les Cocotiers donnent la
 cagnotte (taxes et amendes, rien d'autre) puis un bus vers un de ses biens. Mise en gage à 60 % du
 prix, rachat à 75 %. Enchères : 20 s, 8 s de plus par offre, départ à 10 % et paliers de 5 % du prix.
-Fin à 30 tours par défaut, au patrimoine ; à la limite de temps, la dette ou l'enchère en cours se règle
+Fin à 40 tours par défaut, au patrimoine ; à la limite de temps, la dette ou l'enchère en cours se règle
 d'abord. Le créancier d'un failli est remboursé, sans plus ; ses autres biens redeviennent libres.
-Équilibrage : `pnpm balance`, chiffres dans `playtests/2026-12-22-monoflop-equilibrage-v0.6.1.md`.
+Équilibrage : `pnpm balance`, chiffres dans `playtests/2026-12-22-monoflop-regles-classiques.md`.
 
 **Offres d'échange** : après chaque coup, une offre dont un bien a changé de mains ou d'état est retirée,
 avec une ligne au journal ; l'acceptation revérifie tout. **Dettes** : `coverPlan` choisit le moins cher
@@ -182,9 +186,11 @@ instances pour le décor. Dés : lancer physique simulé, puis rotation fixe qui
 disent exactement ce que fait le moteur. Ce qui se jouait « en vrai » passe par des votes, des dés ou
 un pierre-feuille-ciseaux à choix secrets. Pas de faillite : la banque prête d'office par 100.
 
+Noms des cases et des cartes, avec leurs sources : [`JOUR-DE-PAIE.md`](JOUR-DE-PAIE.md).
+
 **Règles notables** : on vend en s'arrêtant sur une case de vente, ou une seule affaire en passant
-devant ; petites annonces utiles même sans rien à vendre (une affaire à 10 % de moins) ; pari
-facultatif, mise au choix, égalité remboursée ; cadeau empoisonné à vrai choix ; 1000 d'emprunt
+devant ; « Vendez ! » utile même sans rien à vendre (une acquisition à 10 % de moins) ; partie de dé
+facultative, mise au choix, égalité remboursée ; cadeau empoisonné à vrai choix ; 1000 d'emprunt
 volontaire au plus, prêt à taux zéro remboursable ; score estimé visible à tout moment, où une affaire
 gardée vaut la moitié du plus bas de ses deux prix ; quand un joueur a fini, les autres ont trois tours,
 puis chacun touche sa dernière paie ; un joueur qui a fini ne tire plus rien ; le plus endetté ouvre le
@@ -200,12 +206,15 @@ graine égale. `sim.ts` (contrôles, physique, coups), `arenas.ts`, `items.ts`, 
 l'arène = une vie ; éjection proportionnelle aux dégâts accumulés. Chacun pour soi (2 à 4), 1 contre 1,
 2 contre 2 sans coups entre coéquipiers.
 
-- **Contrôles** : pleine vitesse et arrêt en 5 ticks ; saut plus ou moins haut selon l'appui ; saut encore
+- **Contrôles** : pleine vitesse en 4 ticks, arrêt en 5 ; saut plus ou moins haut selon l'appui ; saut encore
   possible 6 ticks après un bord ; saut et coup demandés trop tôt gardés 7 ticks ; Bas descend d'une
   plateforme sur un simple appui ; un rebord raté de peu est rattrapé. On frappe du côté où l'on pousse.
+  Frapper devant un objet, les mains vides, le ramasse : une seule touche pour s'armer et se battre.
 - **Coups** : préparation, impact, retour visibles ; tous ceux d'un même tick portent, sans avantage de
-  place ; court arrêt à l'impact ; un coup sans effet se voit (« DING ! ») ; dès le troisième coup encaissé
-  d'affilée, l'étourdissement raccourcit.
+  place ; un coup sans effet se voit (« DING ! ») ; dès le troisième coup encaissé d'affilée, on part plus
+  loin et l'étourdissement raccourcit. L'arrêt à l'impact suit la force (`stopFor`, 3 à 12 ticks), pour les
+  deux. `HARD` et `HUGE` séparent coup faible, fort, et coup qui éjecte. Quand la victime ne peut plus
+  éviter le KO (`doomed`), elle reste suspendue un instant : 16 ticks, 27 si la manche se termine là.
 - **Onze arènes** dont la forme change le jeu : terrasses (Les Toits), bloc central (L'Usine), gouffre (Le
   Volcan), nacelles qui tournent (La Grande Roue), murs à ricochets (La Cave), trampolines (Le Cirque),
   sol qui file et renvoie en arrière (Le Train), glace et télésiège (Les Pistes), monte-charges et poutrelle
@@ -230,12 +239,17 @@ l'arène = une vie ; éjection proportionnelle aux dégâts accumulés. Chacun p
   rejoignent par des ressorts résolus sur le temps écoulé, coudes et genoux suivent. La pose ne retarde ni ne
   modifie rien : elle lit la simulation. `pnpm tsx scripts/art/sheet.ts "scene=stick-planche&page=gestes"`
   en photographie une planche.
-- **Impact** (`fx.ts`) : stock fixe de particules, secousse amortie et réglable (Affichage). Mon coup fait son
-  éclat dès qu'il touche ce que je vois ; le serveur décide du reste.
+- **Impact** (`fx.ts`, `screen.ts`) : trois forces, distinctes par l'éclat, la secousse, le son et la
+  déformation du corps (écrasé par le coup, étiré par le vol). KO joué d'avance : décor éteint, gros plan
+  léger, puis départ. Stock fixe de particules ; secousse réglable (Affichage). Mon coup fait son effet dès
+  qu'il touche ce que je vois, et l'autre se plie aussitôt ; le serveur décide du reste.
 - **Qualité** : haute, moyenne, basse ou automatique (`pace.ts`). Le cran bas plafonne les pixels, fond les
   arrière-plans en une image et retire premier plan et lueurs. « Animations réduites » du système : ni
   salto, ni culbute, ni secousse.
-- `controls.ts` : touches repérées par leur place (AZERTY et QWERTY), modifiables, et manette standard.
+- `controls.ts` : touches repérées par leur place (AZERTY et QWERTY), modifiables, souris, manette standard.
+- `guide.ts` : la carte des touches au début, puis chaque touche rappelée au-dessus du personnage quand elle
+  sert, jusqu'à ce qu'on l'ait assez utilisée. `practice.ts` : entraînement dans la salle d'attente, un vrai
+  match joué dans la page contre un mannequin ; il s'ouvre seul la première fois.
 
 **Plateforme** : interface `RealtimeEngine` (créer, input binaire, pas de simulation, snapshot
 par joueur, vue JSON, abandon). Le serveur fait tourner les matchs à pas fixe (boucle à
@@ -257,6 +271,12 @@ joueur et observateur son snapshot. Un match n'est pas persisté (redémarrage =
   réagit à l'image même de l'appui. **Réconciliation** à chaque snapshot (état serveur au
   dernier input traité + rejeu des inputs en attente), petites corrections lissées.
 - **Interpolation** des autres dans le passé, tampon adaptatif à la gigue mesurée.
+- **Objets et projectiles** (`objects.ts`) : une chute et un vol se calculent. Le client les rejoue avec les
+  fonctions du serveur (`fallItem`, `fly`) et les montre à l'instant exact de l'image ; les états reçus
+  servent à vérifier. Ramasser et lancer sont prédits : l'objet part à l'image suivante, puis le vrai prend
+  sa suite. Chaque objet a son horloge : il apparaît à son point de départ et rattrape le présent en douceur.
+- **Entre deux ticks** : mon bonhomme et les plateformes sont avancés jusqu'à l'instant de l'image. Rien ne
+  garde la cadence de 60 Hz sur un écran à 144 Hz. Mesure : `pnpm objets:stick`.
 - **Rewind des boîtes de coups** : le serveur teste la victime là où l'attaquant la voyait
   (tick d'affichage envoyé avec les inputs), plafonné à 400 ms : ce qu'il faut à 300 ms d'aller-retour.
 - Mesures (`pnpm netcode:stick`, combats de robots dans les six arènes, pertes comprises) :
@@ -391,12 +411,12 @@ Budgets par image, mesurés sur la build de production :
 
 | Jeu, qualité | CPU par image (budget) | Appels de dessin (budget) | Triangles (budget) | Géométries | Textures |
 |---|---:|---:|---:|---:|---:|
-| MonoFlop, haute | 1,1 ms (6) | 194 (300) | 611 431 (850 000) | 75 | 57 |
-| MonoFlop, moyenne | 1,3 ms (6) | 195 (300) | 612 071 (850 000) | 74 | 57 |
-| MonoFlop, basse | 1,0 ms (6) | 147 (200) | 316 594 (350 000) | 71 | 51 |
-| Jour de paie, haute | 1,0 ms (5) | 198 (260) | 113 049 (300 000) | 74 | 34 |
-| Jour de paie, moyenne | 1,0 ms (5) | 199 (260) | 113 289 (300 000) | 72 | 33 |
-| Jour de paie, basse | 0,9 ms (5) | 193 (220) | 113 044 (150 000) | 73 | 28 |
+| MonoFlop, haute | 1,5 ms (6) | 65 (300) | 344 571 (850 000) | 56 | 41 |
+| MonoFlop, moyenne | 1,2 ms (6) | 68 (300) | 330 169 (850 000) | 56 | 41 |
+| MonoFlop, basse | 1,3 ms (6) | 61 (200) | 206 782 (350 000) | 53 | 35 |
+| Jour de paie, haute | 1,1 ms (5) | 37 (260) | 51 847 (300 000) | 33 | 29 |
+| Jour de paie, moyenne | 0,8 ms (5) | 37 (260) | 51 847 (300 000) | 33 | 29 |
+| Jour de paie, basse | 1,1 ms (5) | 35 (220) | 50 346 (150 000) | 31 | 23 |
 | TheStick | 1,5 ms (4) | 14 (40) | 5 594 (20 000) | 25 | 36 |
 | TheHeist, rue, haute | 2,2 ms (6) | 80 (130) | 170 067 (280 000) | 87 | 17 |
 | TheHeist, rue, moyenne | 2,2 ms (6) | 90 (130) | 186 001 (280 000) | 96 | 17 |
@@ -467,4 +487,4 @@ Sécurité : [`SECURITY.md`](SECURITY.md). Versions : SemVer, en 0.x tant que ce
 | 0.7.3 | Comptes et page de connexion : invitations à usage unique, une place par compte, sessions coupées à la demande. |
 | 0.8.0-beta.1 | Quatrième jeu, à l'essai : un casse coopératif vu de dessus. |
 | 0.8.0-beta.2 | Le même avec les comptes, la qualité automatique et le repos de la 0.7.3, début de partie allégé. |
-| 0.8.0-beta.3 | TheHeist remplace la première version du quatrième jeu : deux équipes à la troisième personne, une cible, la lumière décide de qui se voit ; trois lieux, modèles de l'atelier. |
+| 0.8.0-beta.3 | TheHeist remplace la première version du quatrième jeu : deux équipes à la troisième personne, une cible, la lumière décide de qui se voit ; trois lieux, modèles de l'atelier. Animations et pièces de MonoFlop et Jour de paie refaites, construction classique à MonoFlop, noms d'époque à Jour de paie. |

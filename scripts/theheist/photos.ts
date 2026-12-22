@@ -32,6 +32,9 @@ try {
       const o = w.actors.find((a: any) => a.slot && a.team !== w.actors[0].team);
       if (thief && o) Object.assign(o.body, { x, y, z: w.actors[0].body.z, vx: 0, vy: 0, vz: 0 });
     }, [o.coupe ?? "", o.lampe ?? "", o.voleur ?? ""] as const);
+    // `acc=1` : accroupi ; `ouvert=1` : tous les passages ouverts, 2 : cassés, 3 : verrouillés.
+    if (o.acc) await s.press("duck", true);
+    if (o.ouvert) await s.page.evaluate((st) => { const w = (window as any).__world; w.gates.fill(st); w.space.extra = []; }, Number(o.ouvert));
     await s.look(n("yaw", 0), n("pitch", -0.12));
     if (o.dessus) await s.page.evaluate(() => ((window as any).__heist.stage().above = true));
     await s.run(n("t", 700));

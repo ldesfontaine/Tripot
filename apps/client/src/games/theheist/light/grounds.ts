@@ -7,7 +7,8 @@ import { LIGHT_PARS } from "./shader.js";
  * compris. De la géométrie simple, un rectangle par objet, un seul appel de dessin, à tous les crans. Le vrai objet et le faux passent par ici de
  * la même façon : l'ombre ne trahit personne.
  */
-const MOST = 128;
+/** Objets d'une grande partie, personnages et tables du lieu. */
+const MOST = 160;
 const VERT = /* glsl */ `
 attribute vec4 aAt; attribute vec4 aSize; attribute vec4 aLampA; attribute vec4 aLampB; attribute vec2 aPower;
 varying vec3 vOn; flat varying vec4 vAt; flat varying vec4 vSize; flat varying vec4 vLampA; flat varying vec4 vLampB; flat varying vec2 vPower;

@@ -5,7 +5,8 @@ libre de droits.
 
 | Élément | Origine |
 |---|---|
-| Plateaux, île, bâtiments, pions, dés, billets, cartes, décors 3D | Modelés en code (`apps/client/src/games/**`), sans fichier 3D. |
+| Plateaux, île, billets, cartes, décors 3D | Modelés en code (`apps/client/src/games/**`). |
+| Pions, bâtiments et dés de MonoFlop et Jour de paie | Modelés pour Tripot par des scripts Blender (`art/blender/`), voir [`MODELES.md`](MODELES.md). |
 | Tracé des côtes de Nouvelle-Calédonie et de la barrière de corail | [Natural Earth](https://www.naturalearthdata.com/) 1:10m, domaine public. Simplifié et mis en place par `scripts/art/geography.ts` ; relief et couleurs inventés pour le jeu. |
 | Textures (bois, natte, eau, toile cirée, papier, enduit) | Calculées en code (`common/three/textures.ts` et scènes). |
 | Pictogrammes, logo, icône | Dessinés à la main en tracés vectoriels. |
@@ -14,7 +15,7 @@ libre de droits.
 | Porte, affiches et mur du lobby (`apps/client/public/art/*.webp`) | Rendus de nos propres scènes, par `pnpm art`. |
 | Sons et musique | Synthétisés à la volée (`sound.ts`, `theheist/sounds.ts`), aucun fichier. |
 | Règles, cases et histoires de MonoFlop | Lucas et ses amis (projet d'origine), puis règles propres à Tripot. Les noms de lieux sont de vrais lieux de Nouvelle-Calédonie. |
-| Pack de cartes de Jour de paie | Fourni par Lucas, effets et prix ajustés pour les 0.6.0 et 0.6.1. |
+| Pack de cartes de Jour de paie | Fourni par Lucas, effets et prix ajustés pour les 0.6.0 et 0.6.1. Noms des cases et des types de cartes : ceux du jeu d'époque, sources dans [`JOUR-DE-PAIE.md`](JOUR-DE-PAIE.md). |
 
 | Matières de TheHeist : noyer, cuir, velours, étoffe, fil du tapis | Tirées de photos de [Poly Haven](https://polyhaven.com), [CC0](https://polyhaven.com/license) : [Black Walnut Veneer 01](https://polyhaven.com/a/black_walnut_veneer_01) et [02](https://polyhaven.com/a/black_walnut_veneer_02) (Jenelle van Heerden), [Leather White](https://polyhaven.com/a/leather_white) (Rob Tuytel), [Denim Fabric 04](https://polyhaven.com/a/denim_fabric_04), [Velour Velvet](https://polyhaven.com/a/velour_velvet) (colormass, Rico Cilliers), [Dirty Carpet](https://polyhaven.com/a/dirty_carpet) (Rohit Seervi). Le jeu n'en garde que le relief, la rugosité et les variations de clarté. |
 

@@ -157,6 +157,9 @@
 .trade-side input { width: 120px; padding: var(--s2); }
 .trade-tiles { display: flex; flex-wrap: wrap; gap: var(--s2); }
 .chip-btn { border: 1px solid var(--line-strong); background: none; border-radius: var(--r-ctl); padding: var(--s1) var(--s2); font-size: var(--t-s); cursor: pointer; }
+.chip-btn .swatch { display: inline-block; width: 9px; height: 9px; margin-right: 6px; }
+.chip-btn.last { border-color: var(--amber); }
+.chip-note { margin-left: 6px; color: var(--amber); font-size: var(--t-xs); }
 .chip-btn.on { background: var(--mauve); border-color: var(--mauve-light); }
 .chip-btn:disabled { opacity: 0.4; cursor: not-allowed; }
 

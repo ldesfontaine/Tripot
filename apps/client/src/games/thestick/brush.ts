@@ -41,6 +41,9 @@ export class Brush {
   private md = 1;
   private mx = 0;
   private my = 0;
+  /** Décalage appliqué à tous les repères : un objet qui rejoint la main. */
+  private ox = 0;
+  private oy = 0;
   /** Tracé en cours, dans le repère du monde. */
   private readonly path = new Float32Array(POINTS * 2);
   private n = 0;
@@ -64,14 +67,23 @@ export class Brush {
     this.mb = s * sx;
     this.mc = -s * sy;
     this.md = c * sy;
-    this.mx = x;
-    this.my = y;
+    this.mx = x + this.ox;
+    this.my = y + this.oy;
     return this;
+  }
+
+  /** Déplace tout ce qui suit, jusqu'à `shift(0, 0)`. */
+  shift(x: number, y: number): this {
+    this.ox = x;
+    this.oy = y;
+    return this.home();
   }
 
   home(): this {
     this.ma = this.md = 1;
-    this.mb = this.mc = this.mx = this.my = 0;
+    this.mb = this.mc = 0;
+    this.mx = this.ox;
+    this.my = this.oy;
     return this;
   }
 
@@ -160,6 +172,8 @@ export class Brush {
 
   /** Trait à bouts et angles ronds. */
   stroke(width: number, color: number, alpha = 1): this {
+    // Style en aplats : un cerne d'encre ne se dessine pas.
+    if (color === INK) return this;
     const c = pack(color, alpha);
     const r = width / 2;
     const n = this.n;
@@ -322,7 +336,7 @@ export class Brush {
 
   /** Disque cerné d'encre. */
   inked(x: number, y: number, r: number, color: number, ink = 4): this {
-    return this.disc(x, y, r + ink / 2, INK).disc(x, y, r - ink / 2, color);
+    return this.disc(x, y, r + ink * 0, color);
   }
 
   ring(x: number, y: number, r: number, width: number, color: number, alpha = 1): this {

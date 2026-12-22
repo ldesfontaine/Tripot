@@ -42,7 +42,7 @@ const goals = JSON.parse(readFileSync(file, "utf8")) as { goal: string; routes: 
 rmSync(file);
 goals[0]!.routes.forEach((r, i) => el.push(`<polyline points="${r.map((p) => `${X(p.x)},${Y(p.y)}`).join(" ")}" fill="none" stroke="${COLORS[i % COLORS.length]}" stroke-width="4" stroke-linejoin="round" opacity="0.9"/>`));
 for (const g of def.gates) {
-  const c = { porte: "#4aa3ff", grille: "#38d39f", volet: "#ffb347" }[g.kind];
+  const c = { porte: "#4aa3ff", grille: "#38d39f", volet: "#ffb347", fenetre: "#9fe8ff" }[g.kind];
   rect({ x: g.x, y: g.y, hw: g.along === "x" ? g.w / 2 : 0.2, hd: g.along === "x" ? 0.2 : g.w / 2 }, c);
 }
 if (points && existsSync(points)) for (const l of readFileSync(points, "utf8").split("\n").filter(Boolean)) {
@@ -55,7 +55,7 @@ el.push(`<rect x="${X(def.target.x) - 10}" y="${Y(def.target.y) - 10}" width="20
 for (const e of def.exits) el.push(`<circle cx="${X(e.x)}" cy="${Y(e.y)}" r="${e.r * K}" fill="none" stroke="#38d39f" stroke-width="4"/>`), text(e.x, e.y - e.r - 0.9, "SORTIE", "#38d39f");
 const w = def.w * K + M * 2;
 const h = def.d * K + M * 2 + 40;
-const legend = [["#ff8a5c", "départ voleur"], ["#5b9bff", "départ vigile"], ["#ffd23f", "cible"], ["#38d39f", "grille"], ["#4aa3ff", "porte"], ["#ffb347", "volet"], ["#c9925a", "paravent, îlot"], ["#7d6e8c", "couvert bas"], ["#6b7fb0", "à l'étage"], ...(points ? [["#ff4d5e", "vu ici"]] : [])] as [string, string][];
-legend.forEach(([c, t], i) => el.push(`<rect x="${M + i * 104}" y="${h - 34}" width="14" height="14" fill="${c}"/><text x="${M + i * 104 + 19}" y="${h - 22}" fill="#f2e8da" font-size="13" font-family="sans-serif">${t}</text>`));
+const legend = [["#ff8a5c", "départ voleur"], ["#5b9bff", "départ vigile"], ["#ffd23f", "cible"], ["#38d39f", "grille"], ["#4aa3ff", "porte"], ["#ffb347", "volet"], ["#9fe8ff", "fenêtre"], ["#c9925a", "paravent, îlot"], ["#7d6e8c", "couvert bas"], ["#6b7fb0", "à l'étage"], ...(points ? [["#ff4d5e", "vu ici"]] : [])] as [string, string][];
+legend.forEach(([c, t], i) => el.push(`<rect x="${M + i * 97}" y="${h - 34}" width="14" height="14" fill="${c}"/><text x="${M + i * 97 + 19}" y="${h - 22}" fill="#f2e8da" font-size="13" font-family="sans-serif">${t}</text>`));
 writeFileSync(out, `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><rect width="100%" height="100%" fill="#241a2c"/>${el.join("")}</svg>`);
 for (const g of goals) console.log(`${g.goal} : ${g.routes.length} routes, un vigile immobile en tient ${g.held.n}`);

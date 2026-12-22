@@ -8,7 +8,7 @@ import { KINDS } from "./kinds.js";
 export const MATTER_PARS = /* glsl */ `
 precision highp sampler2DArray;
 uniform sampler2DArray uRelief; uniform sampler2DArray uGrain;
-uniform vec4 uKindA[${KINDS.length}]; uniform vec4 uKindB[${KINDS.length}]; uniform vec3 uKindLow[${KINDS.length}]; uniform vec3 uKindHigh[${KINDS.length}];
+uniform vec4 uKindA[${KINDS.length}]; uniform vec4 uKindB[${KINDS.length}]; uniform vec4 uKindLow[${KINDS.length}]; uniform vec3 uKindHigh[${KINDS.length}];
 /** Reflet du lieu : un cube pris une fois, sa place, et la boîte où il se cherche. x : niveaux du cube ; y : force. */
 uniform samplerCube uProbe; uniform vec3 uProbeAt; uniform vec3 uProbeLow; uniform vec3 uProbeHigh; uniform vec2 uProbeK;
 
@@ -52,8 +52,8 @@ Matter matterAt(vec3 base, float kind, vec3 at, vec3 facing, vec3 local, vec3 ba
   // Une tache lente, à l'échelle de la pièce : l'œil ne retrouve plus la tuile.
   float slow = noise3(at * 1.7) * 0.65 + noise3(at * 5.3) * 0.35 - 0.5;
   // Le motif lui-même passe par endroits, comme une étoffe ou un papier qui a vieilli : la répétition se perd.
-  float tone = mix(0.5, grain.y, clamp(0.85 + 0.9 * slow, 0.45, 1.1));
-  m.color = base * mix(uKindLow[id], uKindHigh[id], tone) * (1.0 + 0.16 * slow);
+  float tone = mix(uKindLow[id].w, grain.y, clamp(0.85 + 0.9 * slow, 0.45, 1.1));
+  m.color = base * mix(uKindLow[id].rgb, uKindHigh[id], tone) * (1.0 + 0.16 * slow);
   m.rough = clamp(grain.x + B.y + 0.10 * slow, 0.05, 1.0);
   // Un relief trop fin pour le pixel devient de la rugosité, pas un scintillement (Tokuyoshi et Kaplanyan, 2019).
   vec3 jx = dFdx(m.n); vec3 jy = dFdy(m.n);

@@ -35,7 +35,7 @@ const SET: Record<Kind, Setting> = {
   cheveux: { sheet: "noyer", rough: 0.18, tight: 3, even: 0.9 }, lueur: { sheet: "lisse" }, platre: { sheet: "lisse", rough: 0.42, relief: 0.15 },
 };
 
-/** Réglages rangés pour la carte graphique : (couche, répétitions en u, en v, relief), (métal, rugosité, duvet, peau), teintes basse et haute. */
+/** Réglages rangés pour la carte graphique : (couche, répétitions en u, en v, relief), (métal, rugosité, duvet, peau), teinte basse et milieu de la feuille, teinte haute. */
 export interface Tables {
   a: Float32Array;
   b: Float32Array;
@@ -44,7 +44,7 @@ export interface Tables {
 }
 export function tables(): Tables {
   const n = KINDS.length;
-  const t: Tables = { a: new Float32Array(n * 4), b: new Float32Array(n * 4), low: new Float32Array(n * 3), high: new Float32Array(n * 3) };
+  const t: Tables = { a: new Float32Array(n * 4), b: new Float32Array(n * 4), low: new Float32Array(n * 4), high: new Float32Array(n * 3) };
   KINDS.forEach((id, i) => {
     const s = SET[id];
     const f = infos[s.sheet];
@@ -52,7 +52,8 @@ export function tables(): Tables {
     t.a.set([SHEETS.indexOf(s.sheet), k / f.cote[0]!, k / f.cote[1]!, s.relief ?? 1], i * 4);
     t.b.set([s.metal ?? 0, s.rough ?? 0, s.fuzz ?? 0, s.skin ?? 0], i * 4);
     const ease = (v: number): number => 1 + (v - 1) * (1 - (s.even ?? 0));
-    t.low.set(f.bas.map(ease), i * 3);
+    // Le milieu : la valeur de la feuille qui laisse la couleur du sommet telle quelle.
+    t.low.set([...f.bas.map(ease), (1 - f.bas[1]!) / Math.max(1e-3, f.haut[1]! - f.bas[1]!)], i * 4);
     t.high.set(f.haut.map(ease), i * 3);
   });
   return t;

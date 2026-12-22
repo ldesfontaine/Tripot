@@ -11,7 +11,7 @@ const DT = 1 / TICK;
 /** Chaque événement est annoncé une seconde et demie avant d'agir. */
 export const WARN = 90;
 
-export const Hz = { Vent: 1, Fil: 2, Tapis: 3, Engrenage: 4, Geyser: 5, Cailloux: 6, Emballe: 7, Envers: 8, Tonneau: 9, Noir: 10, Elephant: 11, Plume: 12, Pont: 13, Frein: 14, Neige: 15, Verglas: 16, Demolition: 17, Beton: 18, Chariot: 19, Lustre: 20, Oies: 21, Orage: 22 } as const;
+export const Hz = { Vent: 1, Fil: 2, Tapis: 3, Engrenage: 4, Geyser: 5, Cailloux: 6, Emballe: 7, Envers: 8, Tonneau: 9, Noir: 10, Elephant: 11, Plume: 12, Pont: 13, Frein: 14, Neige: 15, Verglas: 16, Demolition: 17, Beton: 18, Chariot: 19, Lustre: 20, Oies: 21, Orage: 22, Poutre: 23 } as const;
 
 export interface Hazard {
   kind: number;
@@ -47,12 +47,13 @@ export const HAZARDS: Record<number, HazardDef> = {
   14: { arena: "train", name: "Coup de frein", tip: "Tout part vers l'avant.", active: 200 },
   15: { arena: "pistes", name: "Boule de neige", tip: "Elle grossit en roulant.", active: 190 },
   16: { arena: "pistes", name: "Verglas", tip: "Plus rien n'accroche.", active: 6 * TICK },
-  17: { arena: "chantier", name: "Boule de démolition", tip: "Elle repasse trois fois.", active: 330 },
+  17: { arena: "ancien chantier", name: "Boule de démolition", tip: "Elle balaie le bas trois fois. Monte.", active: 330 },
   18: { arena: "chantier", name: "Béton frais", tip: "Le sol colle aux pieds.", active: 6 * TICK },
   19: { arena: "hotel", name: "Chariot à bagages", tip: "Il ressort par l'autre porte.", active: 5 * TICK },
   20: { arena: "hotel", name: "Le lustre", tip: "Ne reste pas dessous.", active: 270 },
-  21: { arena: "nuages", name: "Vol d'oies", tip: "Laisse-les passer.", active: 5 * TICK },
+  21: { arena: "nuages", name: "Vol d'oies", tip: "Elles frôlent le pont. Saute.", active: 5 * TICK },
   22: { arena: "nuages", name: "Orage", tip: "Quitte les nuages noirs.", active: 260 },
+  23: { arena: "chantier", name: "Une poutre lâche", tip: "Lève la tête.", active: 3 * TICK },
 };
 
 export const hazardsOf = (arena: string): number[] => Object.keys(HAZARDS).map(Number).filter((k) => HAZARDS[k]!.arena === arena);
@@ -86,6 +87,21 @@ export interface Env {
   /** Béton frais : on y marche et on y saute mal. */
   sticky?: boolean;
   doors?: ArenaDef["doors"];
+  /** Chaînes tendues à ce tick, du haut vers le bas ; `dx` : déplacement du bas depuis le tick d'avant. */
+  ropes?: readonly Rope[];
+}
+
+export interface Rope {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  dx: number;
+}
+
+/** Les deux chaînes d'une poutrelle suspendue : elles se rapprochent vers le haut. */
+export function ropesOf(m: Extract<Mover, { kind: "swing" }>, s: { x: number; y: number; w: number; dx?: number }): Rope[] {
+  return [s.x + 26, s.x + s.w - 26].map((x) => ({ x0: m.x + (x - s.x - s.w / 2) * 0.7, y0: m.y, x1: x, y1: s.y, dx: s.dx ?? 0 }));
 }
 
 /** Où est une plateforme mobile quand le compteur vaut `phase`. */
@@ -188,6 +204,7 @@ function compute(a: ArenaDef, hz: Hazard | null, tick: number, wheel: number): E
   const alive = moving(a) || a.clouds;
   if (!alive && !on) return base;
   let solids: readonly Solid[] = a.solids;
+  const ropes: Rope[] = [];
   // Ordre fixe : décor immobile, plateformes mobiles, nuages. Le client compare les listes d'un tick à l'autre.
   if (alive) {
     const list = [...a.solids];
@@ -202,7 +219,9 @@ function compute(a: ArenaDef, hz: Hazard | null, tick: number, wheel: number): E
         const before = moverAt(m, past);
         const dx = r.x - before.x;
         // Le siège revenu au départ n'emporte personne avec lui.
-        list.push({ ...r, thin: true, dx: Math.abs(dx) > 60 ? 0 : dx, dy: r.y - before.y });
+        const s = { ...r, thin: true, dx: Math.abs(dx) > 60 ? 0 : dx, dy: r.y - before.y };
+        list.push(s);
+        if (m.kind === "swing") ropes.push(...ropesOf(m, s));
       }
     }
     if (a.lustre) {
@@ -211,6 +230,7 @@ function compute(a: ArenaDef, hz: Hazard | null, tick: number, wheel: number): E
     }
     for (const c of a.clouds ?? []) if (cloudAt(c, tick) > 0) list.push({ x: c.x, y: c.y, w: c.w, h: c.h, thin: true });
     solids = list;
+    if (ropes.length) base = { ...base, ropes };
   }
   if (!on) return { ...base, solids };
   switch (hz!.kind) {
@@ -333,9 +353,21 @@ export function geese(hz: Hazard, tick: number): Goose[] {
 export function strikes(a: ArenaDef, hz: Hazard): { cloud: number; at: number }[] {
   const n = a.clouds!.length;
   const first = Math.floor(pick(hz, 1) * n);
-  // Un pas de 1 ou 2 dans la liste : trois nuages, jamais deux fois le même.
-  const step = pick(hz, 2) < 0.5 ? 1 : 2;
-  return [0, 1, 2].map((k) => ({ cloud: (first + k * step) % n, at: WARN + 40 + k * 75 }));
+  // Trois nuages, jamais deux fois le même, dans un sens ou dans l'autre.
+  const step = pick(hz, 2) < 0.5 ? 1 : n - 1;
+  const out: { cloud: number; at: number }[] = [];
+  for (let k = 0; k < 3; k++) {
+    const at = WARN + 40 + k * 75;
+    // Un nuage présent, de l'annonce à l'éclair : la foudre ne tombe pas de nulle part.
+    for (let q = 0; q < n; q++) {
+      const cloud = (first + (k + q) * step) % n;
+      const c = a.clouds![cloud]!;
+      if (out.some((o) => o.cloud === cloud) || cloudAt(c, hz.from + at) <= 0 || cloudAt(c, hz.from + at - 75) <= 0) continue;
+      out.push({ cloud, at });
+      break;
+    }
+  }
+  return out;
 }
 /** Durée de l'éclair (ticks). */
 export const FLASH = 12;
