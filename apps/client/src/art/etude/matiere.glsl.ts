@@ -166,7 +166,8 @@ void main() {
   vec3 light = lampe * (0.34 + 0.86 * face3 + 0.3 * (1.0 - droit)) * mix(0.55, 1.0, ao);
   vec3 spec = vec3(0.0);
   // La grille sait d'où vient l'essentiel de la lumière : assez pour un reflet, élargi quand elle vient de partout.
-  if (droit > 0.05) spec += lampe * droit * eclat(n, v, to / max(length(to), 1e-4), min(1.0, a2 + 0.004 + 0.25 * (1.0 - droit)), f0) * ao;
+  // Tout contre une ampoule, la grille sature : le reflet, lui, garde une force de surface éclairée.
+  if (droit > 0.05) spec += min(lampe, vec3(1.6)) * droit * eclat(n, v, to / max(length(to), 1e-4), min(1.0, a2 + 0.004 + 0.25 * (1.0 - droit)), f0) * ao;
   float felt = lum; vec3 faisceaux = vec3(0.0);
   for (int i = 0; i < ${TORCHES}; i++) {
     if (uTorchAt[i].w <= 0.0) continue;

@@ -16,8 +16,15 @@ try {
   const page = await (await browser.newContext({ viewport: { width: Number(arg("large", "960")) * Number(arg("cols", "2")), height: 200 } })).newPage();
   if (process.argv.includes("--ecart")) {
     const r = await page.evaluate(async ([a, b]) => {
-      const px = async (s: string) => { const i = await createImageBitmap(await (await fetch(s)).blob()); const c = new OffscreenCanvas(i.width, i.height).getContext("2d")!; c.drawImage(i, 0, 0); return c.getImageData(0, 0, i.width, i.height).data; };
-      const [p, q] = [await px(a!), await px(b!)];
+      // Une boucle plutôt qu'une fonction nommée : esbuild y glisse un nom que la page ne connaît pas.
+      const lus: Uint8ClampedArray[] = [];
+      for (const s of [a!, b!]) {
+        const i = await createImageBitmap(await (await fetch(s)).blob());
+        const c = new OffscreenCanvas(i.width, i.height).getContext("2d")!;
+        c.drawImage(i, 0, 0);
+        lus.push(c.getImageData(0, 0, i.width, i.height).data);
+      }
+      const [p, q] = [lus[0]!, lus[1]!];
       const d = new Float64Array(p.length / 4);
       for (let i = 0; i < d.length; i++) d[i] = (Math.abs(p[i * 4]! - q[i * 4]!) + Math.abs(p[i * 4 + 1]! - q[i * 4 + 1]!) + Math.abs(p[i * 4 + 2]! - q[i * 4 + 2]!)) / 3;
       const t = [...d].sort((x, y) => x - y);

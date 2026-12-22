@@ -15,7 +15,7 @@ def vis(m, at, rot, r=0.0034):
     """Tête de vis fraisée, sa fente tournée au hasard de sa place."""
     a = (at[0] * 7919 + at[1] * 104729 + at[2] * 1299709) % 180
     with m.pose(at, rot):
-        m.tour([(0, 0), (r, 0), (r * 0.92, 0.0008), (r * 0.5, 0.0013), (0, 0.0014)], LAITON, seg=14, lisse=50)
+        m.tour([(0, 0), (r, 0), (r * 0.85, 0.0010), (0, 0.0014)], LAITON, seg=12, lisse=50)
         m.boite(r * 1.7, r * 0.26, 0.0004, FONCE, at=(0, 0, 0.00135), rot=(0, 0, a), b=0)
 
 
@@ -59,14 +59,14 @@ def coffret(m, fin):
                 for i in range(n):
                     x = -0.108 + i * 0.0037
                     penche = 3.0 if i == n - 1 else 0.0
-                    m.tour([(0, 0), (0.0205, 0), (0.0212, 0.0008), (0.0212, 0.0027), (0.0205, 0.0035), (0, 0.0035)], teinte if i % 9 else IVOIRE, at=(x, y, 0.0555), rot=(0, 90 + penche, 0), seg=22, lisse=50)
+                    m.tour([(0, 0), (0.0212, 0), (0.0212, 0.0033), (0, 0.0033)], teinte if i % 9 else IVOIRE, at=(x, y, 0.0555), rot=(0, 90 + penche, 0), seg=18, lisse=50)
             else:
                 m.cyl(0.021, 0.088, teinte, at=(-0.108, y, 0.0555), rot=(0, 90, 0), seg=12, b=0)
         # Poignées de côté : deux platines, une anse qui pend.
         for s in (-1, 1):
             for dx in (-0.034, 0.034):
                 m.tour([(0, 0), (0.0095, 0, 0.0008), (0.0085, 0.0022), (0.005, 0.003), (0.0045, 0.008), (0, 0.009)], LAITON, at=(dx, s * W / 2, 0.066), rot=(-90 * s, 0, 0), seg=18)
-            m.tube([(-0.034, s * (W / 2 + 0.007), 0.066), (-0.033, s * (W / 2 + 0.010), 0.046), (-0.018, s * (W / 2 + 0.012), 0.036), (0.018, s * (W / 2 + 0.012), 0.036), (0.033, s * (W / 2 + 0.010), 0.046), (0.034, s * (W / 2 + 0.007), 0.066)], lambda t: 0.0034 + 0.0012 * math.sin(math.pi * t), LAITON, pas=20, rond=10)
+            m.tube([(-0.034, s * (W / 2 + 0.007), 0.066), (-0.033, s * (W / 2 + 0.010), 0.046), (-0.018, s * (W / 2 + 0.012), 0.036), (0.018, s * (W / 2 + 0.012), 0.036), (0.033, s * (W / 2 + 0.010), 0.046), (0.034, s * (W / 2 + 0.007), 0.066)], lambda t: 0.0034 + 0.0012 * math.sin(math.pi * t), LAITON, pas=16, rond=8)
         # Serrure à combinaison, au milieu de la façade.
         with m.pose((L / 2, 0, 0.058), (0, 90, 0)):
             m.tour([(0, 0), (0.036, 0, 0.001), (0.036, 0.0025, 0.001), (0.0335, 0.0035), (0, 0.0035)], LAITON, seg=48)
@@ -96,7 +96,7 @@ def coffret(m, fin):
                 px, py = (L - 2 * E - 0.006) / nx, (W - 2 * E - 0.006) / ny
                 for i in range(nx):
                     for j in range(ny):
-                        m.boite(px - 0.0015, py - 0.0015, 0.012, CUIR, at=((i - (nx - 1) / 2) * px, (j - (ny - 1) / 2) * py, 0.011), rot=(180, 0, 0), b=0.0035, seg=s2, bombe=0.0035)
+                        m.boite(px - 0.0015, py - 0.0015, 0.012, CUIR, at=((i - (nx - 1) / 2) * px, (j - (ny - 1) / 2) * py, 0.011), rot=(180, 0, 0), b=0.0035, bombe=0.0035)
                 if fin:
                     for i in range(nx - 1):
                         for j in range(ny - 1):

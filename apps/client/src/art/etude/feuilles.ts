@@ -28,7 +28,7 @@ const R: Record<Matiere, Reglage> = {
   peint: { c: "lisse", rug: -0.04 }, noyer: { c: "noyer" }, lambris: { c: "lambris" }, moquette: { c: "moquette", duvet: 0.25 }, marbre: { c: "marbre" }, papier: { c: "papier" },
   feutre: { c: "feutre", duvet: 0.45 }, velours: { c: "velours", duvet: 0.9 }, cuir: { c: "cuir", serre: 1.5 }, tissu: { c: "tissu", duvet: 0.35, serre: 1.25 },
   laiton: { c: "laiton", metal: 1 }, acier: { c: "laiton", metal: 1, rug: 0.12, uni: 0.5 }, porcelaine: { c: "lisse", rug: -0.40, relief: 0.5 }, peau: { c: "lisse", rug: -0.02, relief: 2.2, peau: 1 },
-  cheveux: { c: "noyer", rug: 0.18, relief: 1, serre: 3, uni: 0.1 }, lueur: { c: "lisse" }, platre: { c: "lisse", rug: 0.40, relief: 0.6 },
+  cheveux: { c: "noyer", rug: 0.18, relief: 1, serre: 3, uni: 0.1 }, lueur: { c: "lisse" }, platre: { c: "lisse", rug: 0.42, relief: 0.15 },
 };
 
 export interface Tables {
@@ -37,12 +37,17 @@ export interface Tables {
   bas: Float32Array;
   haut: Float32Array;
 }
-export function tables(): Tables {
+/** Une autre voie pour le noyer, le temps d'une comparaison : ses fichiers sont dans essais/. */
+export type Bois = "noyer_code" | "noyer_blender";
+const ESSAIS = import.meta.glob<string>("./essais/*.webp", { query: "?url", import: "default", eager: true });
+const FICHES = import.meta.glob<Record<string, { bas: number[]; haut: number[] }>>("./essais/essais.json", { import: "default", eager: true });
+
+export function tables(bois?: Bois): Tables {
   const n = MATIERES.length;
   const t: Tables = { m0: new Float32Array(n * 4), m1: new Float32Array(n * 4), bas: new Float32Array(n * 3), haut: new Float32Array(n * 3) };
   MATIERES.forEach((id, i) => {
     const r = R[id];
-    const f = infos[r.c];
+    const f = r.c === "noyer" && bois ? { ...infos[r.c], ...FICHES["./essais/essais.json"]![bois]! } : infos[r.c];
     const k = r.serre ?? 1;
     t.m0.set([COUCHES.indexOf(r.c), k / f.cote[0]!, k / f.cote[1]!, r.relief ?? 1], i * 4);
     t.m1.set([r.metal ?? 0, r.rug ?? 0, r.duvet ?? 0, r.peau ?? 0], i * 4);
@@ -93,10 +98,10 @@ async function decoupe(url: string, n: number): Promise<{ c: Canaux; octets: num
   return { c: [tuile(0, 0), tuile(n, 0), tuile(0, n), tuile(n, n)], octets: b.size };
 }
 
-export async function charge(cote: 512 | 1024, compressees: boolean): Promise<Feuilles> {
+export async function charge(cote: 512 | 1024, compressees: boolean, bois?: Bois): Promise<Feuilles> {
   const L = COUCHES.length;
   const t0 = performance.now();
-  const lues = await Promise.all(COUCHES.map((c) => decoupe(URLS[`./feuilles/${c}-${cote}.webp`]!, cote)));
+  const lues = await Promise.all(COUCHES.map((c) => decoupe(c === "noyer" && bois ? ESSAIS[`./essais/${bois}-${cote}.webp`]! : URLS[`./feuilles/${c}-${cote}.webp`]!, cote)));
   const t1 = performance.now();
   const etages: Etage[] = [];
   let niveau = lues.map((l) => l.c);

@@ -239,7 +239,9 @@ def noyer():
 def lambris():
     nb, ao = lambris_cuit()
     a, lo, hi, reste, n, r = bois()
+    # Le second placage a des veines très dessinées : fondu au premier, il garde la variété sans faire motif.
     a2, _, _, _, n2, _ = bois("black_walnut_veneer_02")
+    a2 = np.clip(0.42 * a2 + 0.58 * np.roll(a, 311, 0), 0, 1)
     lw, lh = LAMBRIS
     x, y = U * lw, V * lh
     u0, u1, v0, v1 = OUVRE
@@ -299,10 +301,17 @@ def marbre():
         c = lambda q, r: a[(j + r) % N, (i + q) % N]
         return (c(0, 0) * (1 - fx) + c(1, 0) * fx) * (1 - fy) + (c(0, 1) * (1 - fx) + c(1, 1) * fx) * fy
 
-    veine = lambda k, g, w: np.exp(-np.abs(lit(bruit(k, 2, g, (1.0, 0.6)))) / w)
-    m = 0.80 + 0.055 * bruit(3, 4, 24) - 0.36 * flou(veine(2, 25, 0.03), 1.2) * marche(-0.8, 1.0, bruit(2, 2, 30)) - 0.16 * flou(veine(4, 26, 0.03), 1.0) * marche(-0.3, 1.2, bruit(3, 2, 27))
-    rug = 0.15 + 0.03 * np.abs(bruit(5, 4, 21)) + 0.05 * (1 - m) + 0.05 * marche(0.8, 2.4, bruit(6, 4, 28))
-    return relief(0.000012 * bruit(60, 2, 29), 1.6), rug, np.clip(m, 0, 1), dict(cote=[1.6, 1.6], bas=[0.36, 0.35, 0.36], haut=[1.12, 1.12, 1.11])
+    veine = lambda k, g, w: np.exp(-np.abs(lit(bruit(k, 2, g, (1.0, 0.55)))) / w)
+    fine = veine(3, 25, 0.018) * marche(-0.6, 0.9, bruit(3, 2, 30))
+    large = veine(2, 26, 0.10) * marche(-0.2, 1.3, bruit(2, 2, 27))
+    m = 0.86 + 0.030 * bruit(3, 4, 24) - 0.52 * flou(fine, 0.7) - 0.17 * flou(large, 3) - 0.20 * flou(veine(7, 31, 0.016), 0.6) * marche(0.2, 1.4, bruit(3, 2, 32))
+    # Dalles de 80 cm, chacune un peu plus claire ou plus sombre ; joint fin, un rien enfoncé.
+    p, q = (U * 2) % 1, (V * 2) % 1
+    joint = np.exp(-((np.minimum(np.minimum(p, 1 - p), np.minimum(q, 1 - q)) * 0.8 / 0.0016) ** 2))
+    dalle = np.array([[0.02, -0.035], [-0.02, 0.03]])[(V * 2).astype(int) % 2, (U * 2).astype(int) % 2]
+    m = m + dalle - 0.5 * joint
+    rug = 0.15 + 0.03 * np.abs(bruit(5, 4, 21)) + 0.05 * (1 - m) + 0.05 * marche(0.8, 2.4, bruit(6, 4, 28)) + 0.35 * joint
+    return relief(0.000012 * bruit(60, 2, 29) - 0.0005 * joint, 1.6), rug, np.clip(m, 0, 1), dict(cote=[1.6, 1.6], bas=[0.36, 0.35, 0.36], haut=[1.12, 1.12, 1.11])
 
 
 def papier():
@@ -367,7 +376,7 @@ def tissu():
     crete = np.exp(-np.abs(b) * 1.1)
     pli = flou(crete, 12)
     pli = (pli - pli.mean()) / pli.std()
-    return plus(force(tuile(n, 2), 0.8), relief(0.0016 * pli, 0.546)), 0.84 - 0.02 * pli, np.clip(tuile(a, 2) * 0.55 + 0.22 + 0.03 * pli, 0, 1), dict(cote=[0.546, 0.546], bas=[0.60] * 3, haut=[1.40] * 3)
+    return plus(force(tuile(n, 2), 0.8), relief(0.0034 * pli, 0.546)), 0.84 - 0.03 * pli, np.clip(tuile(a, 2) * 0.60 + 0.20 + 0.07 * pli, 0, 1), dict(cote=[0.546, 0.546], bas=[0.60] * 3, haut=[1.40] * 3)
 
 
 def laiton():
@@ -391,6 +400,97 @@ def fil():
     return 0 if np.abs(np.diff(a, axis=0)).mean() < np.abs(np.diff(a, axis=1)).mean() else 1
 
 
+# --- Le même noyer par deux autres voies, pour comparer (docs/ETUDE-3D.md) ------------------------------------
+
+def noyer_code():
+    """La formule de woodTextures (common/three/textures.ts), telle quelle : ce que le jeu sait déjà calculer dans la page."""
+    def noise(x, y, g, per):
+        h = np.random.default_rng(900 + g)
+        ny, nx = int(np.ceil(y.max())) + 2, per
+        grille = h.random((ny, nx))
+        xi, yi = np.floor(x).astype(int), np.floor(y).astype(int)
+        fx, fy = x - xi, y - yi
+        u, v = fx * fx * (3 - 2 * fx), fy * fy * (3 - 2 * fy)
+        c = lambda a, b: grille[(yi + b) % ny, (xi + a) % nx]
+        return (c(0, 0) * (1 - u) + c(1, 0) * u) * (1 - v) + (c(0, 1) * (1 - u) + c(1, 1) * u) * v
+
+    def fbm(x, y, o, g, per):
+        t, a, n = 0, 0.5, 0
+        for k in range(o):
+            t, n = t + noise(x * 2 ** k, y * 2 ** k, g + k, per * 2 ** k) * a, n + a
+            a *= 0.5
+        return t / n
+
+    cernes = 0.5 + 0.5 * np.sin((V * 9 + fbm(U * 3, V * 5, 3, 7, 3) * 1.3) * TAU)
+    fibre = fbm(U * 6, V * 120, 3, 21, 6)
+    m = np.clip(cernes * 0.45 + fibre * 0.75 - 0.12, 0, 1) * np.where(noise(U * 40, V * 380, 33, 40) > 0.86, 0.72, 1)
+    return relief(0.00009 * m, 1.0), 0.36 + 0.10 * (fibre - 0.5), m, dict(cote=[1, 1], bas=[0.62] * 3, haut=[1.38] * 3)
+
+
+def noyer_blender():
+    """Nœuds de Blender : cernes en ondes, fibre en bruit étiré, pores ; cuits sur une plaque. Le bruit se lit sur un tore, pour boucler."""
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    s = bpy.context.scene
+    s.render.engine = "CYCLES"
+    s.cycles.device = "CPU"
+    s.cycles.samples = 1
+    bpy.ops.mesh.primitive_plane_add(size=1)
+    o = bpy.context.object
+    mat = bpy.data.materials.new("noyer")
+    mat.use_nodes = True
+    o.data.materials.append(mat)
+    t = mat.node_tree
+    t.nodes.clear()
+    n = lambda genre, **k: [x := t.nodes.new(genre), [setattr(x, a, v) for a, v in k.items()]][0]
+    lie = lambda a, b: t.links.new(a, b)
+    uv = n("ShaderNodeSeparateXYZ")
+    lie(n("ShaderNodeTexCoord").outputs["UV"], uv.inputs[0])
+
+    def calc(op, a, b=None, c=None):
+        x = n("ShaderNodeMath", operation=op)
+        for i, v in enumerate((a, b, c)):
+            if v is None:
+                continue
+            if isinstance(v, (int, float)):
+                x.inputs[i].default_value = v
+            else:
+                lie(v, x.inputs[i])
+        return x.outputs[0]
+
+    def tore(ru, rv, detail, graine):
+        """Bruit 4D sur un tore de rayons ru, rv : il boucle dans les deux sens."""
+        a, b = calc("MULTIPLY", uv.outputs[0], TAU), calc("MULTIPLY", uv.outputs[1], TAU)
+        v = n("ShaderNodeCombineXYZ")
+        lie(calc("MULTIPLY_ADD", calc("COSINE", a), ru, graine), v.inputs[0])
+        lie(calc("MULTIPLY", calc("SINE", a), ru), v.inputs[1])
+        lie(calc("MULTIPLY", calc("COSINE", b), rv), v.inputs[2])
+        q = n("ShaderNodeTexNoise", noise_dimensions="4D")
+        lie(v.outputs[0], q.inputs["Vector"])
+        lie(calc("MULTIPLY", calc("SINE", b), rv), q.inputs["W"])
+        q.inputs["Scale"].default_value = 1
+        q.inputs["Detail"].default_value = detail
+        return q.outputs[0]
+
+    lent = tore(0.35, 0.9, 3, 3.1)
+    cernes = calc("SINE", calc("MULTIPLY", calc("ADD", calc("MULTIPLY", uv.outputs[1], 7.0), calc("MULTIPLY", lent, 3.4)), TAU))
+    fibre, pore = tore(0.6, 34, 4, 9.7), tore(3.2, 60, 1, 21.3)
+    m = calc("ADD", calc("MULTIPLY_ADD", calc("POWER", calc("MULTIPLY_ADD", cernes, 0.5, 0.5), 0.6), 0.34, 0.10), calc("MULTIPLY", fibre, 0.62))
+    m = calc("SUBTRACT", m, calc("MULTIPLY", calc("GREATER_THAN", pore, 0.63), 0.22))
+    e, sortie = n("ShaderNodeEmission"), n("ShaderNodeOutputMaterial")
+    lie(m, e.inputs["Color"])
+    lie(e.outputs[0], sortie.inputs[0])
+    im = bpy.data.images.new("cuit", N, N, float_buffer=True)
+    im.colorspace_settings.name = "Non-Color"
+    x = n("ShaderNodeTexImage", image=im)
+    t.nodes.active = x
+    bpy.ops.object.bake(type="EMIT", margin=0)
+    b = np.empty(N * N * 4, np.float32)
+    im.pixels.foreach_get(b)
+    m = np.clip(b.reshape(N, N, 4)[..., 0].astype(float), 0, 1)
+    return relief(0.00012 * m, 1.0), 0.42 - 0.12 * m + 0.05 * bruit(3, 3, 1), m, dict(cote=[1, 1], bas=[0.60, 0.56, 0.52], haut=[1.40, 1.42, 1.44])
+
+
+ESSAIS = [noyer_code, noyer_blender]
 COUCHES = [noyer, lambris, moquette, marbre, papier, feutre, velours, cuir, tissu, laiton, lisse]
 
 
@@ -420,7 +520,7 @@ if __name__ == "__main__":
     FIL = fil()
     table = SORTIE / "feuilles.json"
     infos = json.loads(table.read_text()) if table.exists() else {}
-    for f in COUCHES:
+    for f in COUCHES + [x for x in ESSAIS if x.__name__ in VOULU]:
         if VOULU and f.__name__ not in VOULU:
             continue
         t = time.time()
@@ -434,5 +534,8 @@ if __name__ == "__main__":
         octets = {c: ecrit(f.__name__, c, tuiles, 82) for c in (512, 1024)}
         infos[f.__name__] = info | {"octets": octets}
         print(f"{f.__name__:10} {time.time() - t:5.1f} s  {octets[512] // 1024} Ko en 512, {octets[1024] // 1024} Ko en 1024  mélange {k:.2f}  {info.get('reste', '')}")
+    essais = {f.__name__: infos.pop(f.__name__) for f in ESSAIS if f.__name__ in infos}
+    if essais:
+        (SORTIE / "essais.json").write_text(json.dumps(essais, indent=1, ensure_ascii=False))
     infos = {f.__name__: infos[f.__name__] for f in COUCHES if f.__name__ in infos}
     table.write_text(json.dumps(infos, indent=1, ensure_ascii=False))

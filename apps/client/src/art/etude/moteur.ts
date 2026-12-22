@@ -23,6 +23,6 @@ export interface Choix {
   blocs?: boolean;
   /** Taille des feuilles, si on veut autre chose que celle du cran. */
   feuilles?: 512 | 1024;
-  /** Pose du personnage. */
-  pose?: string;
+  /** Le noyer par une autre voie. */
+  bois?: "noyer_code" | "noyer_blender";
 }

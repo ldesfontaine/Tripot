@@ -99,6 +99,14 @@ export async function trois(canvas: HTMLCanvasElement, o: Choix): Promise<Moteur
   const teinte = new THREE.Color(JOUEUR.couleur);
   const post = o.haut ? new PostFx(renderer) : null;
   post?.shade.set(...amb.shade);
+  if (post && o.realiste) {
+    // Le lieu assombrit déjà ses angles (openness.ts) : l'occlusion à l'écran ne fait plus que souligner les contacts.
+    post.shade.lerp(new THREE.Vector3(1, 1, 1), 0.5);
+    // Étalonnage : un peu de contraste au milieu, ombres à peine bleues, lumières à peine chaudes. Posé après la courbe du jeu.
+    const fin = (post as unknown as { mats: { final: THREE.ShaderMaterial } }).mats.final;
+    fin.fragmentShader = fin.fragmentShader.replace("col = srgb(neutral(col * exposure));", `col = srgb(neutral(col * exposure));
+      { float l = dot(col, vec3(0.3, 0.59, 0.11)); vec3 s = col * col * (3.0 - 2.0 * col); col = mix(col, s, 0.22); col = mix(vec3(l), col, 0.93); col += mix(vec3(-0.008, 0.0, 0.014), vec3(0.012, 0.004, -0.010), smoothstep(0.05, 0.7, l)); }`).replace("dot(q, q) * 0.55", "dot(q, q) * 0.42");
+  }
 
   const libere: { dispose(): void }[] = [];
   let points = new Map<string, Anchor>();
@@ -141,14 +149,14 @@ export async function trois(canvas: HTMLCanvasElement, o: Choix): Promise<Moteur
     ouverture["octets"] = performance.getEntriesByType("resource").filter((r) => r.name.includes("/models/")).reduce((s, r) => s + (r as PerformanceResourceTiming).encodedBodySize, 0);
   } else {
     const blocs = o.blocs !== false && !!gl.getExtension("EXT_texture_compression_rgtc");
-    const [f, ...lus] = await Promise.all([charge(o.feuilles ?? (o.haut ? 1024 : 512), blocs), ...ids.map((id) => pieces(id)), pieces("tireur")]);
+    const [f, ...lus] = await Promise.all([charge(o.feuilles ?? (o.haut ? 1024 : 512), blocs, o.bois), ...ids.map((id) => pieces(id)), pieces("tireur")]);
     ouverture["images décodées"] = f.decode;
     ouverture["images compressées"] = f.compresse;
     ouverture["octets"] = f.poids + lus.reduce((s, p) => s + p.octets, 0);
     const [relief, grain] = textures(f);
     relief.anisotropy = grain.anisotropy = o.haut ? 8 : 2;
     libere.push(relief, grain);
-    const t = tables();
+    const t = tables(o.bois);
     const cube = new THREE.WebGLCubeRenderTarget(o.haut ? 256 : 128, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
     const vide = new THREE.WebGLCubeRenderTarget(1, { type: THREE.HalfFloatType });
     libere.push(cube, vide);

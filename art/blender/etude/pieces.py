@@ -91,6 +91,10 @@ for nom in ("table_cartes", "chaise", "vase"):
     for id, cls in (("bas", Modele), ("haut", Fin)):
         m = cls(ombre=0.45)
         mod.construire(m)
+        # Un tracé de table est imprimé, une carte est fine : ce qui dépassait d'un centimètre, pour se voir sans texture, s'aplatit.
+        for q in m.pieces if nom == "table_cartes" else ():
+            if q.v[:, 2].min() > 0.777 and np.ptp(q.v[:, 2]) < 0.0115:
+                q.v[:, 2] = 0.7783 + (q.v[:, 2] - q.v[:, 2].min()) * 0.05
         noeuds[id] = (m, False)
     ecrit(nom, noeuds)
 
