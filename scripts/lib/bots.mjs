@@ -1,7 +1,7 @@
 /* Joueurs automatiques qui cliquent dans la vraie interface (parcours, endurance, showcase). */
 
 /** Ordre de préférence des boutons d'action de chaque jeu. */
-export const MONOFLOP = [/^Construire/, /^Acheter/, /^Payer \d/, /^Lancer|^Tenter/, /^Rester/, /^\d[\d\s  ]* F$/, /^Je me retire/, /^Finir le tour/, /^Laisser/, /faillite/i];
+export const MONOFLOP = [/^Construire/, /^Acheter/, /^Payer \d/, /^Couvrir/, /^Lancer|^Tenter/, /^Rester/, /^\d[\d\s  ]* F$/, /^Je me retire/, /^Finir le tour/, /^Laisser/, /faillite/i];
 
 export const JOUR_DE_PAIE = [/^Lancer le dé/, /^Finir le tour/, /^Acheter/, /^(?!Emprunter|Rembourser|Ne rien vendre).+/, /^Ne rien vendre/];
 

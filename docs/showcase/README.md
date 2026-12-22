@@ -74,11 +74,10 @@ Pixi garde pour ses tests.
 `pnpm soak:server` : le serveur dans son image Docker, limité à 160 Mo, 105 parties en 10 minutes
 réelles : 34 Mo au début, 40 à mi-parcours, 41 à la fin.
 
-En durée réelle (`pnpm soak --real`), le premier essai s'est arrêté à 32 minutes sur les 3 h prévues,
-après 15 parties : il a été coupé avec la session qui l'avait lancé, sans panne du jeu. Le navigateur
-était stable (tas de 10,2 à 10,4 Mo) ; le serveur montait encore (87 à 102 Mo), trop tôt pour y voir le
-palier de 109 Mo atteint en temps accéléré. Il se lance maintenant dans un service à part, avec `scripts/soak/detached.sh <version>`, qui réécrit
-son résultat après chaque partie.
+En durée réelle, dans un service à part (`scripts/soak/detached.sh <version>`), la 0.6.1 a tenu 95
+minutes et 41 parties, mémoire stable (navigateur 10,9 Mo, serveur 106 Mo, palier atteint vers 50
+minutes), puis le robot du test a planté : il jouait dans l'arène un coup préparé au calendrier. Corrigé
+dans la 0.6.2, dont l'essai de 3 h écrit son résultat dans `~/tripot-endurance/v0.6.2/e2e-out/soak-reel.md`.
 
 Budget par image (code seul, 1920 × 1080, qualité haute) : MonoFlop 1,4 ms et 297 appels de dessin,
 Jour de paie 0,8 ms et 198, TheStick 1,1 ms et 12.

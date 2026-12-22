@@ -17,7 +17,7 @@ import { BotClient } from "../lib/bot-client.ts";
 import { JOUR_DE_PAIE, MONOFLOP, FIGHT_PILOT, autoplay } from "../lib/bots.mjs";
 import { click, createRoom, setToLimit, start, withTripot } from "../lib/harness.mjs";
 import { installTurbo } from "./turbo.mjs";
-import { ENOUGH, verdict, type Sample } from "./verdict.ts";
+import { report, type Sample } from "./verdict.ts";
 
 const arg = (k: string) => process.argv.find((a) => a.startsWith(`--${k}`))?.split("=")[1];
 const real = process.argv.includes("--real");
@@ -33,6 +33,15 @@ const PREFS = { monoflop: MONOFLOP, "jour-de-paie": JOUR_DE_PAIE } as const;
 
 mkdirSync("e2e-out", { recursive: true });
 const samples: Sample[] = [];
+const began = new Date();
+/** Le relevé dit toujours où on en est : « En cours », « Terminé » ou « Planté ». */
+const write = (end?: { error?: unknown }): boolean => {
+  const { ok, text } = report(samples, { began, hours, real, ...(end ? { end: { at: new Date(), ...end } } : {}) });
+  writeFileSync(`e2e-out/${out}.md`, text);
+  return ok;
+};
+let failure: unknown;
+write();
 let dataDir = "";
 const rss = (pid: number) => Number(/VmRSS:\s+(\d+)/.exec(readFileSync(`/proc/${pid}/status`, "utf8"))![1]) / 1024;
 
@@ -111,18 +120,15 @@ const code = await withTripot(
       samples.push(s);
       // Réécrit à chaque partie : une coupure ne fait perdre que la partie en cours.
       writeFileSync(`e2e-out/${out}.json`, JSON.stringify(samples, null, 1));
-      writeFileSync(`e2e-out/${out}.md`, `En cours, relevé du ${new Date().toISOString()}.\n\n${verdict(samples).text}`);
+      write();
       log(`${String(s.round).padStart(3)} ${s.game.padEnd(12)} ${s.virtualH.toFixed(2)} h jouées (${s.realMin.toFixed(1)} min), tas ${s.heapMo.toFixed(1)} Mo, DOM ${s.nodes}, écouteurs ${s.listeners}, minuteries ${s.timers}, WebGL ${s.contexts}, géométries ${s.geometries}, textures ${s.textures}, serveur ${s.serverMo.toFixed(0)} Mo`);
       if (errors.length) throw new Error("erreur dans la page");
       if (s.virtualH >= hours && k % GAMES.length === GAMES.length - 1) break;
     }
     for (const b of bots) b.close();
-    const v = verdict(samples);
-    log(v.text);
-    writeFileSync(`e2e-out/${out}.md`, `Terminé le ${new Date().toISOString()}.\n\n${v.text}`);
-    if (samples.length < ENOUGH) throw new Error(`trop court pour conclure : il faut ${ENOUGH} parties`);
-    if (!v.ok) throw new Error("la mémoire monte sans se stabiliser");
   },
-  { seed: (d: string) => (dataDir = d), needLink: true, root: process.env.SOAK_ROOT ?? "." },
+  { seed: (d: string) => (dataDir = d), needLink: true, root: process.env.SOAK_ROOT ?? ".", failed: (e: unknown) => (failure = e) },
 );
-process.exit(code);
+const ok = write(code ? { error: failure ?? "cause inconnue" } : {});
+console.log(readFileSync(`e2e-out/${out}.md`, "utf8"));
+process.exit(ok ? 0 : 1);

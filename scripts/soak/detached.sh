@@ -24,6 +24,7 @@ systemctl --user reset-failed "$UNIT" 2>/dev/null || true
 systemd-run --user --quiet --unit "$UNIT" --description "Tripot $TAG, endurance ${HOURS} h" \
   --working-directory "$DEST" \
   --setenv "PATH=$PATH" --setenv "HOME=$HOME" ${LD_LIBRARY_PATH:+--setenv "LD_LIBRARY_PATH=$LD_LIBRARY_PATH"} \
+  --property "ExecStopPost=$DEST/scripts/soak/closing.sh $DEST/e2e-out/soak-reel.md" \
   --property "StandardOutput=append:$DEST/e2e-out/soak-reel.log" --property "StandardError=append:$DEST/e2e-out/soak-reel.log" \
   node_modules/.bin/tsx scripts/soak/run.ts --real "--hours=$HOURS"
 echo "Lancé : systemctl --user status $UNIT"

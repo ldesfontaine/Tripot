@@ -51,12 +51,13 @@ const freePort = () =>
 
 /**
  * Lance serveur et navigateur, exécute `run`, nettoie toujours. Retourne le code de sortie :
- * 0 si `run` va au bout sans exception ni erreur dans la console des navigateurs.
+ * 0 si `run` va au bout sans exception ni erreur dans la console des navigateurs. Une exception perdue
+ * (minuteur, promesse sans suite) compte comme un échec de `run` ; `failed` reçoit la cause.
  * @param {string} tag
  * @param {(b: Bench) => Promise<void>} run
- * @param {{ root?: string, env?: Record<string, string>, launch?: object, seed?: (dataDir: string) => unknown, needLink?: boolean }} [options]
+ * @param {{ root?: string, env?: Record<string, string>, launch?: object, failed?: (e: unknown) => void, seed?: (dataDir: string) => unknown, needLink?: boolean }} [options]
  */
-export async function withTripot(tag, run, { root = ".", env = {}, launch = {}, seed, needLink = !seed } = {}) {
+export async function withTripot(tag, run, { root = ".", env = {}, launch = {}, failed, seed, needLink = !seed } = {}) {
   const log = (...a) => console.log(`[${tag}]`, ...a);
   mkdirSync(OUT, { recursive: true });
   const dataDir = mkdtempSync(join(tmpdir(), "tripot-e2e-"));
@@ -85,6 +86,10 @@ export async function withTripot(tag, run, { root = ".", env = {}, launch = {}, 
     process.exit(143);
   };
   for (const sig of ["SIGINT", "SIGTERM"]) process.once(sig, abort);
+  let crash;
+  const crashed = new Promise((_, ko) => (crash = ko));
+  crashed.catch(() => {});
+  for (const ev of ["uncaughtException", "unhandledRejection"]) process.on(ev, crash);
   const errors = [];
   let browser;
   let code = 1;
@@ -129,14 +134,17 @@ export async function withTripot(tag, run, { root = ".", env = {}, launch = {}, 
       await new Promise((r) => setTimeout(r, 3000));
       errors.splice(known, errors.length, ...errors.slice(known).filter((e) => !/WebSocket connection/.test(e)));
     };
-    await run({ log, base, hostLink, join: join_, browser, errors, restartServer, pid: () => server.pid });
+    await Promise.race([run({ log, base, hostLink, join: join_, browser, errors, restartServer, pid: () => server.pid }), crashed]);
+    if (errors.length) failed?.(new Error(`erreur dans la page : ${errors[0]}`));
     code = errors.length ? 1 : 0;
   } catch (e) {
     log("échec :", e);
+    failed?.(e);
   } finally {
     if (errors.length) log("erreurs navigateur :\n" + errors.join("\n"));
     await browser?.close();
     await halt();
+    for (const ev of ["uncaughtException", "unhandledRejection"]) process.removeListener(ev, crash);
     for (const sig of ["SIGINT", "SIGTERM"]) process.removeListener(sig, abort);
     rmSync(dataDir, { recursive: true, force: true, maxRetries: 3 });
   }

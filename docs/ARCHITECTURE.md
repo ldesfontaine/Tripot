@@ -96,6 +96,8 @@ ignore un état plus ancien que celui affiché. Pas de delta côté plateau : pl
   (0600, écriture atomique, au plus une fois par seconde et à l'arrêt). Au redémarrage, tout est
   restauré (les parties reviennent en pause, l'hôte relance) ; chaque joueur reprend sa place
   via son jeton de reprise (seul son haché est stocké).
+  Chaque lancement porte un numéro (`match`) : client web, robot et client texte oublient tout de la
+  partie précédente dès qu'il change (`sameMatch`), même s'ils n'ont pas vu la salle entre les deux.
   En partie, la place d'un absent est gardée indéfiniment ; un salon dont tous les joueurs sont
   absents depuis 12 h est supprimé (30 min si la partie est finie).
 - **Serveur seul source de vérité.** Le client envoie des *intentions* (`room.ready`, `game.move`), jamais des résultats.
@@ -248,7 +250,9 @@ les images par seconde se vérifient sur un vrai PC avec **F2**.
 - `pnpm e2e`, `pnpm e2e:jdp`, `pnpm e2e:thestick` : parties jouées par l'interface jusqu'au
   classement, avec coupure du serveur de cinq secondes, échange, et latence simulée.
 - `pnpm soak` : l'équivalent de trois heures sans recharger la page ; échoue si la mémoire monte.
-  En durée réelle et détaché de la session : `scripts/soak/detached.sh`.
+  En durée réelle et détaché de la session : `scripts/soak/detached.sh`. La première ligne du relevé dit
+  « En cours », « Terminé » ou « Planté », avec la cause.
+- `pnpm e2e:relance` : un observateur coupé pendant que la table change de partie.
   `pnpm soak:server` : le serveur seul, dans son image Docker, sous limite mémoire.
 - `pnpm balance`, `pnpm balance:jdp` : équilibrage mesuré sur des parties de robots.
 
@@ -262,3 +266,4 @@ Sécurité : [`SECURITY.md`](SECURITY.md). Versions : SemVer, en 0.x tant que ce
 | 0.5.0 | Jour de paie. |
 | 0.6.0 | Jeux entièrement originaux, refonte visuelle, lobby, endurance, image Docker. |
 | 0.6.1 | Retours des playtests de la 0.6.0 : échanges sûrs, fin de partie adoucie, dettes et gages expliqués, observateur gardé après un redémarrage. |
+| 0.6.2 | Observateur coupé entre deux parties, arrêt du serveur, relevé d'endurance qui dit « planté ». |

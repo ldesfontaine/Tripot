@@ -43,6 +43,7 @@ export const ENOUGH = 12;
 const median = (a: number[]): number => [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)] ?? 0;
 
 export function verdict(samples: Sample[]): { ok: boolean; text: string } {
+  if (!samples.length) return { ok: false, text: "Aucune partie terminée.\n" };
   const quarter = (from: number, to: number, list: Sample[]) => list.slice(Math.floor(list.length * from), Math.max(Math.floor(list.length * from) + 1, Math.ceil(list.length * to)));
   const enough = samples.length >= ENOUGH;
   let ok = enough;
@@ -63,4 +64,31 @@ export function verdict(samples: Sample[]): { ok: boolean; text: string } {
   const last = samples.at(-1)!;
   const head = `${samples.length} parties, ${last.virtualH.toFixed(1)} h de jeu en ${last.realMin.toFixed(0)} min réelles, sans recharger la page.`;
   return { ok, text: `${head}\n\n| Mesure | Au début | À mi-parcours | À la fin | Verdict |\n|---|---:|---:|---:|---|\n${rows.join("\n")}\n` };
+}
+
+export interface Run {
+  began: Date;
+  hours: number;
+  real: boolean;
+  /** Absent tant que l'endurance tourne. error : elle s'est arrêtée avant l'heure. */
+  end?: { at: Date; error?: unknown };
+}
+
+const utc = (d: Date): string => `${d.toISOString().slice(0, 16).replace("T", " ")} UTC`;
+
+/** Le relevé complet : la première ligne dit si l'endurance tourne, s'est terminée ou a planté. */
+export function report(samples: Sample[], run: Run): { ok: boolean; text: string } {
+  const v = verdict(samples);
+  const since = `lancé le ${utc(run.began)}`;
+  let head: string;
+  let ok = false;
+  if (!run.end) head = `En cours, ${since}${run.real ? `, fin prévue vers ${utc(new Date(run.began.getTime() + run.hours * 3_600_000))}` : ""}. Relevé du ${utc(new Date())}.`;
+  else if ("error" in run.end) {
+    const e = run.end.error;
+    head = `Planté le ${utc(run.end.at)}, ${since}, après ${samples.length} parties et ${(samples.at(-1)?.virtualH ?? 0).toFixed(1)} h de jeu sur ${run.hours} h prévues.\n\n\`\`\`\n${e instanceof Error ? (e.stack ?? e.message) : String(e)}\n\`\`\``;
+  } else {
+    ok = v.ok;
+    head = `Terminé le ${utc(run.end.at)}, ${since} : ${samples.length < ENOUGH ? `trop court pour conclure (il faut ${ENOUGH} parties)` : ok ? "tout est resté stable" : "une valeur monte sans se stabiliser"}.`;
+  }
+  return { ok, text: `${head}\n\n${v.text}` };
 }

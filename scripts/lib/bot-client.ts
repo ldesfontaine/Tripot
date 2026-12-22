@@ -3,7 +3,7 @@
  * Il rejoint une salle, se dit prêt, joue les trois jeux avec les robots, et revient à la salle.
  */
 import { WebSocket } from "ws";
-import { BrClient, Btn, PROTOCOL_VERSION, TICK_MS, type ActionInput, type JView, type MView, type RoomView, type ServerMessage, type StickView } from "../../packages/shared/src/index.ts";
+import { BrClient, Btn, PROTOCOL_VERSION, TICK_MS, sameMatch, type ActionInput, type JView, type MView, type RoomView, type ServerMessage, type StickView } from "../../packages/shared/src/index.ts";
 import { jourDePaieMove, monoflopMove } from "./robots.ts";
 
 const rng = (n: number) => Math.floor(Math.random() * n);
@@ -19,7 +19,8 @@ export class BotClient {
   private game: unknown = null;
   private stick: BrClient | null = null;
   private stickTimer: NodeJS.Timeout | null = null;
-  private busy = false;
+  /** Réflexion en cours avant un coup (un seul à la fois). */
+  private thinking: NodeJS.Timeout | null = null;
   private readonly acks = new Map<number, (refusal: string | null) => void>();
   private readonly waiters: { test: () => boolean; done: () => void }[] = [];
 
@@ -42,7 +43,7 @@ export class BotClient {
       else bot.onMessage(JSON.parse(Buffer.from(data as ArrayBuffer).toString()) as ServerMessage);
     });
     bot.ws.on("error", () => bot.close());
-    bot.ws.on("close", () => bot.stopGame());
+    bot.ws.on("close", () => bot.leaveMatch());
     await bot.until(() => bot.id !== null);
     return bot;
   }
@@ -79,8 +80,8 @@ export class BotClient {
       this.acks.get(m.id)?.(m.ok ? null : m.code);
       this.acks.delete(m.id);
     } else if (m.t === "room") {
+      if (!sameMatch(this.room, m.room)) this.leaveMatch();
       this.room = m.room;
-      if (m.room?.phase !== "playing") this.stopGame();
       const me = m.room?.players.find((p) => p.id === this.id);
       if (me && !me.host && !me.ready && m.room!.phase === "lobby") void this.act({ t: "room.ready", ready: true });
     } else if (m.t === "game") {
@@ -103,18 +104,17 @@ export class BotClient {
 
   /** Joue si la partie m'attend ; un seul coup en vol à la fois. */
   private consider(): void {
-    if (this.think === Infinity || this.busy || !this.id || !this.game || this.room?.phase !== "playing" || this.room.paused || this.room.game === "thestick") return;
-    this.busy = true;
-    setTimeout(() => {
-      this.busy = false;
+    if (this.think === Infinity || this.thinking || !this.game || this.room!.paused || this.room!.game === "thestick") return;
+    this.thinking = setTimeout(() => {
+      this.thinking = null;
       this.once();
     }, this.think).unref();
   }
 
   /** Joue un coup si la partie attend ce robot. */
   once(): void {
-    if (!this.game || this.room?.phase !== "playing" || this.room.paused) return;
-    const move = this.room.game === "monoflop" ? monoflopMove(this.game as MView, this.id!) : jourDePaieMove(this.game as JView, this.id!, rng);
+    if (!this.game || this.room!.paused || this.room!.game === "thestick") return;
+    const move = this.room!.game === "monoflop" ? monoflopMove(this.game as MView, this.id!) : jourDePaieMove(this.game as JView, this.id!, rng);
     if (!move) return;
     this.moves++;
     void this.act({ t: "game.move", move });
@@ -122,7 +122,7 @@ export class BotClient {
 
   /** TheStick : 60 paquets par seconde, un pilote simple qui bouge, saute et frappe. */
   private playStick(v: StickView): void {
-    if (v.ended) return this.stopGame();
+    if (v.ended) return this.stopStick();
     if (this.stickTimer) return;
     const slot = v.players.find((p) => p.id === this.id)?.slot ?? 0;
     const net = (this.stick = new BrClient(slot, v.arena));
@@ -148,15 +148,22 @@ export class BotClient {
     }, TICK_MS);
   }
 
-  private stopGame(): void {
+  private stopStick(): void {
     if (this.stickTimer) clearInterval(this.stickTimer);
     this.stickTimer = null;
     this.stick = null;
-    if (this.room?.phase !== "playing") this.game = null;
+  }
+
+  /** La partie n'est plus celle qu'on jouait : son état, et le coup qu'on y préparait, sont périmés. */
+  private leaveMatch(): void {
+    this.stopStick();
+    if (this.thinking) clearTimeout(this.thinking);
+    this.thinking = null;
+    this.game = null;
   }
 
   close(): void {
-    this.stopGame();
+    this.leaveMatch();
     this.ws.close();
   }
 }
