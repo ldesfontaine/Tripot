@@ -1,6 +1,7 @@
 """
 Passe-plat à volet roulant : passage de 1,40 m de large, de 1,00 à 2,00 m (le code du casino), mur de 0,30 m.
-Origine : au sol, au milieu. `ferme` (lames baissées), `ouvert` (volet enroulé dans son coffre), `casse` (lames
+Origine : au bas du passage (à 1,00 m du sol), au milieu, comme le jeu pose ses
+passages. `ferme` (lames baissées), `ouvert` (volet enroulé dans son coffre), `casse` (lames
 crevées et pendantes, débris sur la tablette et au sol : ce qu'on trouve après un saut au travers).
 
 Les lames et le coffre sont teintés : la couleur d'instance du jeu donne celle du lieu.
@@ -79,4 +80,8 @@ def noeuds():
     lame(c, TABLE + 0.018, y=-0.18, l=0.42, rot=(0, 90, 22), x=0.04)
     for x, y, z, l, a in ((-0.36, 0.25, 0.012, 0.55, 35), (-0.55, -0.22, 0.012, 0.34, -60), (-0.30, -0.45, 0.012, 0.22, 10)):
         lame(c, z, y=y, l=l, rot=(0, 90, a), x=x)
+    # Origine au bas du passage.
+    for m in out.values():
+        for q in m.pieces:
+            q.v[:, 2] -= Z0
     return out
