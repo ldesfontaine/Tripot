@@ -150,13 +150,17 @@ export function simulateDie(value: number, opt: DieThrow, others: DieRun[] = [])
       const gap = DIE * 1.25 - d.length();
       if (gap > 0) {
         d.y = 0;
+        // L'un pile au-dessus de l'autre : n'importe quel côté fait l'affaire.
+        if (d.lengthSq() < 1e-6) d.set(1, 0, 0);
         d.normalize();
         p.addScaledVector(d, gap);
         v.addScaledVector(d, 0.8);
       }
     }
     frames.push({ p: p.clone(), q: q.clone() });
-    if (bottom <= top + 0.002 && v.length() < 0.25 && w.length() < 1.2) {
+    // Pas de pose tant qu'un autre dé roule encore : il pourrait venir s'arrêter ici.
+    const alone = others.every((o) => step >= o.frames.length - 1);
+    if (alone && bottom <= top + 0.002 && v.length() < 0.25 && w.length() < 1.2) {
       if (++rest > 8) break;
     } else rest = 0;
   }
