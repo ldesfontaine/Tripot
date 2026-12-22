@@ -1,6 +1,6 @@
 # Ajouter un jeu à Tripot
 
-Tripot est la plateforme hôte : invitations, salons, paramètres, réseau fiable, reconnexion,
+Tripot est la plateforme hôte : comptes, salons, paramètres, réseau fiable, reconnexion,
 persistance, pause. Un jeu est un **module isolé** qui se branche dessus par une interface
 commune. Le cœur (`apps/server/src/lobby.ts`, `server.ts`, `protocol.ts`) ne connaît aucun jeu :
 **rien à y modifier**.

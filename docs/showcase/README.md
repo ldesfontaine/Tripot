@@ -1,5 +1,17 @@
 # Tripot en images
 
+## 0.7.3 : la porte
+
+Chacun a son compte. On entre par la porte du Tripot : le judas s'ouvre à l'arrivée et se referme pendant
+qu'on tape son mot de passe. Une invitation crée un compte, une seule fois ; ensuite, pseudo et mot de passe
+suffisent, depuis n'importe quel PC, et ramènent droit à la partie en cours.
+
+| Se connecter | Première visite, par une invitation |
+|---|---|
+| ![La porte](porte.png) | ![Invitation](porte-invitation.png) |
+| **Mon compte** | **Inviter et gérer les comptes** |
+| ![Mon compte](compte.png) | ![Administration des comptes](comptes-admin.png) |
+
 ## 0.7.1 : TheStick
 
 Contrôles refaits, trois arènes de plus, deux événements par arène, sept objets de plus. Filmé à horloge

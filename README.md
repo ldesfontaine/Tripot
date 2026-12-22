@@ -32,26 +32,36 @@ Node ≥ 20.11 et pnpm 9 (`corepack enable pnpm`).
 
 ```sh
 pnpm install && pnpm build
-pnpm start                    # http://127.0.0.1:8787, le lien d'hôte s'affiche dans la console
+pnpm start                    # http://127.0.0.1:8787, le lien du compte d'hôte s'affiche dans la console
 scripts/docker-run.sh         # ou en conteneur, sur http://127.0.0.1:8790
 scripts/try-tag.sh v0.7.1     # ou une version précise, dans un dossier à part (port 8790)
 ```
 
-Ouvre le lien d'hôte, choisis un pseudo, ouvre une salle, puis envoie son lien. Les parties
-survivent à un redémarrage du serveur et reviennent en pause.
+Au premier démarrage, ouvre le lien affiché et crée ton compte d'hôte. Ensuite, invite tes potes depuis
+« Administration » : chacun reçoit un lien à usage unique, choisit son pseudo et son mot de passe, et c'est
+tout. Le lien d'une salle amène directement à table qui a un compte. Les parties survivent à un redémarrage
+du serveur et reviennent en pause ; chacun retrouve la sienne depuis n'importe quel PC.
+
+![La porte](docs/showcase/porte.png)
+
+En console, si besoin :
 
 ```sh
-pnpm invite host              # nouveau lien d'hôte (l'ancien est révoqué)
-pnpm invite create Bob        # invitation personnelle (droits d'administration)
-pnpm invite list
-pnpm invite revoke <id>       # coupe aussitôt ses sessions
+pnpm invite host              # mot de passe d'hôte perdu : lien pour en choisir un autre
+pnpm invite create Bob        # invitation (--admin pour donner l'administration)
+pnpm invite reset Bob         # lien de nouveau mot de passe
+pnpm invite list; pnpm invite revoke <id>
 ```
+
+Tu viens d'une version sans comptes ? Rien à préparer : ouvre Tripot comme d'habitude, il te demande un mot
+de passe et tu gardes ta place. Détails dans [`SECURITY.md`](docs/SECURITY.md).
 
 ## Développer
 
 ```sh
 pnpm dev                      # serveur et Vite (http://127.0.0.1:5173)
 pnpm typecheck && pnpm test
+pnpm e2e:comptes              # la porte : invitation, connexion, coupure, migration
 pnpm e2e; pnpm e2e:jdp; pnpm e2e:thestick    # parties complètes dans Chromium, après pnpm build
 pnpm soak                     # endurance : trois heures de jeu accélérées
 pnpm soak:server              # endurance du serveur, dans Docker et sous limite mémoire

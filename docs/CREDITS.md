@@ -8,12 +8,17 @@ Tout ce qu'on voit et entend dans Tripot est fait pour Tripot.
 | Textures (bois, natte, eau, toile cirée, papier, enduit) | Calculées en code (`common/three/textures.ts` et scènes). |
 | Pictogrammes, logo, icône | Dessinés à la main en tracés vectoriels. |
 | Décors, événements et objets de TheStick | Inventés pour Tripot, dessinés en code (`arena-art.ts`, `hazard-art.ts`, `figures.ts`). |
-| Affiches et mur du lobby (`apps/client/public/art/*.webp`) | Rendus de nos propres scènes, par `pnpm art`. |
+| Porte, affiches et mur du lobby (`apps/client/public/art/*.webp`) | Rendus de nos propres scènes, par `pnpm art`. |
 | Sons | Synthétisés à la volée (`sound.ts`), aucun fichier. |
 | Règles, cases et histoires de MonoFlop | Lucas et ses amis (projet d'origine), puis règles propres à Tripot. Les noms de lieux sont de vrais lieux de Nouvelle-Calédonie. |
 | Pack de cartes de Jour de paie | Fourni par Lucas, effets et prix ajustés pour les 0.6.0 et 0.6.1. |
 
-Aucune image générée par un modèle d'images, aucun asset téléchargé.
+Aucune image générée par un modèle d'images, aucun asset graphique ou sonore téléchargé.
+
+La liste des mots de passe refusés (`apps/server/src/accounts/common-passwords.json`) est tirée de deux listes
+publiques, filtrées et fondues en une : [SecLists](https://github.com/danielmiessler/SecLists) (liste des
+100 000 plus courants du NCSC, licence MIT, © Daniel Miessler) et
+[Richelieu](https://github.com/tarraschk/richelieu) (20 000 plus courants en France, licence CC BY 4.0).
 
 ## Logiciels et polices
 
