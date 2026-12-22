@@ -63,18 +63,16 @@ class MeshBag {
   }
 
   /** Triangle brut en repère Three.js (x, z, -y) avec normale calculée par cross(b-a, c-a). */
-  tri(a: [number, number, number], b: [number, number, number], c: [number, number, number], color: number, glow = 0, round?: readonly [number, number, number][]): void {
+  tri(a: [number, number, number], b: [number, number, number], c: [number, number, number], color: number, glow = 0): void {
     const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
     const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
     let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
     const l = Math.hypot(nx, ny, nz) || 1;
     nx /= l; ny /= l; nz /= l;
     cTmp.setHex(color);
-    for (const [i, p] of [a, b, c].entries()) {
+    for (const p of [a, b, c]) {
       this.pos.push(p[0], p[1], p[2]);
-      const r = round?.[i];
-      if (r) this.nor.push(r[0], r[1], r[2]);
-      else this.nor.push(nx, ny, nz);
+      this.nor.push(nx, ny, nz);
       this.col.push(cTmp.r, cTmp.g, cTmp.b);
       this.glow.push(glow);
       this.tint.push(0);
@@ -119,75 +117,110 @@ class MeshBag {
     this.quad(pt(ub, z0, outFace), pt(u1, z0, outBase), pt(u1, z1, outBase), pt(ub, z1, outFace), color);
   }
 
+  /** Triangle avec normales et teintes lissées par sommet (pour capitonnage bombé doux sans arête vive). */
+  triN(
+    a: [number, number, number], na: [number, number, number], ca: number,
+    b: [number, number, number], nb: [number, number, number], cb: number,
+    c: [number, number, number], nc: [number, number, number], cc: number,
+  ): void {
+    const verts: readonly [[number, number, number], [number, number, number], number][] = [[a, na, ca], [b, nb, cb], [c, nc, cc]];
+    for (const [p, n, hex] of verts) {
+      this.pos.push(p[0], p[1], p[2]);
+      const l = Math.hypot(n[0], n[1], n[2]) || 1;
+      this.nor.push(n[0] / l, n[1] / l, n[2] / l);
+      cTmp.setHex(hex);
+      this.col.push(cTmp.r, cTmp.g, cTmp.b);
+      this.glow.push(0);
+      this.tint.push(0);
+    }
+  }
+
   /**
-   * Velours capitonné 3D à losanges (~25 cm de côté, creux 2 cm) + clous de laiton à chaque croisement.
-   * Chaque losange est un coussin 4 triangles aux normales inclinées pour accrocher la lumière des lampes ;
-   * chaque clou est une pointe biseautée 3 triangles en laiton brillant.
+   * Velours capitonné 3D bombé à normales lissées (~25 cm de côté, creux doux de 2 cm, sommet rond) + clous de laiton.
+   * `domed = true` : coussin convexe à 8 triangles (épaulements bombés à 62 % de hauteur, sommet plat-rond à normale pure,
+   * transition douce vers les creux des clous) ; `false` : 4 triangles à normales analytiques lissées (zéro arête vive).
    */
   tuftedVelvet(
     cx: number, cy: number, nx: number, ny: number,
     u0: number, u1: number, z0: number, z1: number,
-    outRec: number, outPeak: number, velvetCol: number, tackCol: number,
+    outRec: number, outPeak: number, colTop: number, colMid: number, colCrease: number, tackCol: number,
+    domed = true,
   ): void {
     const rx = -ny, ry = nx;
     const pt = (u: number, z: number, out: number): [number, number, number] => tx(cx + rx * u + nx * out, cy + ry * u + ny * out, z);
+    // Convertit une normale locale (lu = droite, lz = haut, lout = face) en normale Three.js
+    const nLoc = (lu: number, lz: number, lout: number): [number, number, number] => {
+      const gx = rx * lu + nx * lout;
+      const gy = ry * lu + ny * lout;
+      return [gx, lz, -gy];
+    };
     const w = u1 - u0;
     const h = z1 - z0;
-    // Losanges de ~25 cm de côté (diagonale horizontale ~0,36 m, verticale ~0,36 m = 3 rangs sur 1,07 m)
-    const nxCells = Math.max(2, Math.round(w / 0.36));
+    const nxCells = Math.max(2, Math.round(w / 0.40));
     const nyCells = Math.max(2, Math.round(h / 0.36));
     const du = w / nxCells;
     const dz = h / nyCells;
+    const outMid = outRec + (outPeak - outRec) * 0.64; // Profil convexe bombé (sommet rond, zéro pyramide pointue)
     const clampU = (u: number): number => Math.max(u0, Math.min(u1, u));
     const clampZ = (z: number): number => Math.max(z0, Math.min(z1, z));
+    const nFlat = nLoc(0, 0, 1);
+    // Normales continues aux creux (nFlat = zéro rupture lumineuse entre losanges voisins) et courbure douce sur les épaulements
+    const nNE = nLoc(0.36, 0.42, 0.83);
+    const nNW = nLoc(-0.36, 0.42, 0.83);
+    const nSE = nLoc(0.36, -0.42, 0.83);
+    const nSW = nLoc(-0.36, -0.42, 0.83);
+    const nN = nLoc(0, 0.24, 0.97);
+    const nS = nLoc(0, -0.24, 0.97);
+    const nE = nLoc(0.24, 0, 0.97);
+    const nW = nLoc(-0.24, 0, 0.97);
 
     const pillow = (uc: number, zc: number): void => {
       const m = pt(uc, zc, outPeak);
-      const n_ = pt(uc, clampZ(zc + dz * 0.5), outRec);
-      const s_ = pt(uc, clampZ(zc - dz * 0.5), outRec);
-      const e_ = pt(clampU(uc + du * 0.5), zc, outRec);
-      const w_ = pt(clampU(uc - du * 0.5), zc, outRec);
-      // Normales bombées : un coussin, pas une pyramide.
-      const swell = (u: number, z: number): [number, number, number] => {
-        const v = tx(nx + rx * u * 0.42, ny + ry * u * 0.42, z * 0.42);
-        const l = Math.hypot(...v);
-        return [v[0] / l, v[1] / l, v[2] / l];
-      };
-      const [o, e, n, w, s] = [swell(0, 0), swell(1, 0), swell(0, 1), swell(-1, 0), swell(0, -1)];
-      this.tri(m, e_, n_, velvetCol, 0, [o, e, n]);
-      this.tri(m, s_, e_, velvetCol, 0, [o, s, e]);
-      this.tri(m, w_, s_, velvetCol, 0, [o, w, s]);
-      this.tri(m, n_, w_, velvetCol, 0, [o, n, w]);
+      const pN = pt(uc, clampZ(zc + dz * 0.5), outRec);
+      const pS = pt(uc, clampZ(zc - dz * 0.5), outRec);
+      const pE = pt(clampU(uc + du * 0.5), zc, outRec);
+      const pW = pt(clampU(uc - du * 0.5), zc, outRec);
+      if (domed) {
+        // 4 épaulements convexes partagés sans fissure : sommet rond bombé, creux doux uniforme autour du clou
+        const pNE = pt(clampU(uc + du * 0.25), clampZ(zc + dz * 0.25), outMid);
+        const pSE = pt(clampU(uc + du * 0.25), clampZ(zc - dz * 0.25), outMid);
+        const pSW = pt(clampU(uc - du * 0.25), clampZ(zc - dz * 0.25), outMid);
+        const pNW = pt(clampU(uc - du * 0.25), clampZ(zc + dz * 0.25), outMid);
+        this.triN(m, nFlat, colTop, pE, nFlat, colCrease, pNE, nNE, colMid);
+        this.triN(m, nFlat, colTop, pNE, nNE, colMid, pN, nFlat, colCrease);
+        this.triN(m, nFlat, colTop, pS, nFlat, colCrease, pSE, nSE, colMid);
+        this.triN(m, nFlat, colTop, pSE, nSE, colMid, pE, nFlat, colCrease);
+        this.triN(m, nFlat, colTop, pW, nFlat, colCrease, pSW, nSW, colMid);
+        this.triN(m, nFlat, colTop, pSW, nSW, colMid, pS, nFlat, colCrease);
+        this.triN(m, nFlat, colTop, pN, nFlat, colCrease, pNW, nNW, colMid);
+        this.triN(m, nFlat, colTop, pNW, nNW, colMid, pW, nFlat, colCrease);
+      } else {
+        this.triN(m, nFlat, colTop, pE, nE, colCrease, pN, nN, colCrease);
+        this.triN(m, nFlat, colTop, pS, nS, colCrease, pE, nE, colCrease);
+        this.triN(m, nFlat, colTop, pW, nW, colCrease, pS, nS, colCrease);
+        this.triN(m, nFlat, colTop, pN, nN, colCrease, pW, nW, colCrease);
+      }
     };
 
     const tack = (ub: number, zb: number): void => {
-      const r = 0.011;
+      const r = 0.010;
       const t = pt(ub, zb + r, outRec + 0.004);
       const b = pt(ub, zb - r, outRec + 0.004);
       const l = pt(ub - r, zb, outRec + 0.004);
       const ri = pt(ub + r, zb, outRec + 0.004);
-      const top = pt(ub, zb, outRec + 0.014);
-      // Losange plié en dièdre (2 tris au lieu de 3) : deux facettes à 45° qui accrochent la lampe sous tous les angles
-      this.tri(top, t, l, tackCol);
-      this.tri(top, b, ri, tackCol);
+      const top = pt(ub, zb, outRec + 0.013);
+      this.triN(top, nFlat, tackCol, t, nN, tackCol, l, nW, tackCol);
+      this.triN(top, nFlat, tackCol, b, nS, tackCol, ri, nE, tackCol);
     };
 
-    // Grille principale de losanges
     for (let i = 0; i < nxCells; i++) {
       const uc = u0 + (i + 0.5) * du;
-      for (let j = 0; j < nyCells; j++) {
-        pillow(uc, z0 + (j + 0.5) * dz);
-      }
+      for (let j = 0; j < nyCells; j++) pillow(uc, z0 + (j + 0.5) * dz);
     }
-    // Grille décalée en quinconce (remplit parfaitement l'intervalle entre losanges) + clous aux croisements
     for (let i = 1; i < nxCells; i++) {
       const ub = u0 + i * du;
-      for (let j = 1; j < nyCells; j++) {
-        const zb = z0 + j * dz;
-        pillow(ub, zb);
-      }
+      for (let j = 1; j < nyCells; j++) pillow(ub, z0 + j * dz);
     }
-    // Clous de laiton à chaque croisement de losanges (nœuds principaux et intermédiaires)
     for (let i = 0; i < nxCells; i++) {
       const uc = u0 + (i + 0.5) * du;
       for (let j = 1; j < nyCells; j++) tack(uc, z0 + j * dz);
@@ -195,6 +228,86 @@ class MeshBag {
     for (let i = 1; i < nxCells; i++) {
       const ub = u0 + i * du;
       for (let j = 0; j < nyCells; j++) tack(ub, z0 + (j + 0.5) * dz);
+    }
+  }
+
+  /**
+   * Petite équerre d'angle en laiton patiné moulée en L (4,2 cm × 1,4 cm) avec vis ronde saillante dans le coude.
+   * `sU` = +1 (coin gauche vers droite) ou -1 (coin droit vers gauche) ; `sZ` = +1 (coin bas vers haut) ou -1 (coin haut vers bas).
+   */
+  cornerBracket(
+    cx: number, cy: number, nx: number, ny: number,
+    uCorner: number, zCorner: number, sU: 1 | -1, sZ: 1 | -1,
+    outBase: number, colPlate: number, colScrew: number,
+  ): void {
+    const rx = -ny, ry = nx;
+    const pt = (u: number, z: number, out: number): [number, number, number] => tx(cx + rx * u + nx * out, cy + ry * u + ny * out, z);
+    const arm = 0.044;
+    const w = 0.014;
+    const outTop = outBase + 0.004;
+    const q = (ua: number, ub: number, za: number, zb: number, out: number, col: number): void => {
+      const u0 = Math.min(ua, ub), u1 = Math.max(ua, ub);
+      const z0 = Math.min(za, zb), z1 = Math.max(za, zb);
+      this.quad(pt(u0, z0, out), pt(u1, z0, out), pt(u1, z1, out), pt(u0, z1, out), col);
+    };
+    // Bras horizontal + bras vertical en L (laiton vieilli moulé)
+    q(uCorner, uCorner + sU * arm, zCorner, zCorner + sZ * w, outTop, colPlate);
+    q(uCorner, uCorner + sU * w, zCorner + sZ * w, zCorner + sZ * arm, outTop, colPlate);
+    // Petite tête de vis bombée au centre du coude de l'équerre (2 tris)
+    const su = uCorner + sU * (w * 0.55);
+    const sz = zCorner + sZ * (w * 0.55);
+    const r = 0.0045;
+    const tip = pt(su, sz, outTop + 0.004);
+    this.tri(tip, pt(su - r, sz, outTop), pt(su, sz - r, outTop), colScrew);
+    this.tri(tip, pt(su + r, sz, outTop), pt(su, sz + r, outTop), colScrew);
+  }
+
+  /**
+   * Plante basse découpée en 3 espèces pour les bacs du casino (zéro boule à facettes) :
+   *   0 = palmier d'intérieur (palmes arquées retombantes),
+   *   1 = sansevieria Art Déco (lames dressées effilées),
+   *   2 = aspidistra / fougère (larges feuilles arquées pointues en rosette).
+   */
+  planterSpecies(x: number, y: number, z: number, species: 0 | 1 | 2, seed: number, full: boolean): void {
+    // Feuille découpée effilée à double face (4 tris par feuille : silhouette losangée arquée, zéro boule)
+    const blade = (ang: number, tilt: number, len: number, wBase: number, droop: number, colA: number, colB: number): void => {
+      const ca = Math.cos(ang), sa = Math.sin(ang);
+      const px = -sa, py = ca;
+      const p0 = tx(x, y, z);
+      const r1 = len * 0.48 * Math.sin(tilt);
+      const z1 = z + len * 0.48 * Math.cos(tilt);
+      const p1L = tx(x + ca * r1 - px * wBase, y + sa * r1 - py * wBase, z1);
+      const p1R = tx(x + ca * r1 + px * wBase, y + sa * r1 + py * wBase, z1);
+      const r2 = len * Math.sin(tilt + droop);
+      const z2 = z + len * Math.cos(tilt + droop);
+      const tip = tx(x + ca * r2, y + sa * r2, Math.max(z + 0.02, z2));
+      this.tri(p0, p1L, p1R, colA);
+      this.tri(p1L, tip, p1R, colA);
+      this.tri(p0, p1R, p1L, colB);
+      this.tri(p1R, tip, p1L, colB);
+    };
+
+    if (species === 0) {
+      // Palmier Kentia : palmes arquées retombantes (touffe fournie)
+      const n = full ? 5 : 3;
+      for (let k = 0; k < n; k++) {
+        const a = seed + (k / n) * Math.PI * 2 + (k % 2) * 0.22;
+        blade(a, 0.46 + (k % 3) * 0.16, 0.28 + (k % 3) * 0.045, 0.036, 0.48, 0x2a623b, 0x1e482b);
+      }
+    } else if (species === 1) {
+      // Sansevieria Art Déco : lames dressées pointues en bouquet serré
+      const n = full ? 5 : 3;
+      for (let k = 0; k < n; k++) {
+        const a = seed + (k / n) * Math.PI * 2 + 0.35;
+        blade(a, 0.12 + (k % 3) * 0.10, 0.24 + (k % 3) * 0.055, 0.028, 0.04, 0x357444, 0x205231);
+      }
+    } else {
+      // Aspidistra / fougère : larges feuilles en rosette basse généreuse
+      const n = full ? 5 : 3;
+      for (let k = 0; k < n; k++) {
+        const a = seed + (k / n) * Math.PI * 2;
+        blade(a, 0.58 + (k % 3) * 0.16, 0.24 + (k % 2) * 0.045, 0.054, 0.38, 0x265836, 0x386e44);
+      }
     }
   }
 
@@ -779,6 +892,7 @@ const C = {
   walnutPanel: 0x6e4629,
   cream: 0xe6dac2,
   velvet: 0x6d1a20,
+  velvetLit: 0x7a222b,
   velvetDark: 0x54191f,
   emerald: 0x1e6046,
   gold: 0xe0a64a,
@@ -1054,7 +1168,7 @@ export function buildCasinoDetails(material: THREE.Material): MapDetails {
   //     Couleurs exactes matieres.py (noyer/velours/laiton), arêtes biseautées 6-8 mm, débord ≤ 3 cm (> 0,20 m).
   // =================================================================================================
 
-  const dressParavent = (x0: number, y0: number, x1: number, y1: number, tufted: boolean): void => {
+  const dressParavent = (x0: number, y0: number, x1: number, y1: number, tuftMode: "domed" | "smooth" | "none"): void => {
     const alongX = x1 - x0 > y1 - y0;
     const len = alongX ? x1 - x0 : y1 - y0;
     const halfT = (alongX ? y1 - y0 : x1 - x0) * 0.5; // 0.08 m
@@ -1077,20 +1191,23 @@ export function buildCasinoDetails(material: THREE.Material): MapDetails {
       const py = alongX ? cy : cy + uPos;
       // Montant noyer 6 cm × 21,2 cm (débord +2,6 cm/face ≤ 3 cm)
       core.box(px, py, 1.07, alongX ? 0.06 : halfT * 2 + 0.052, alongX ? halfT * 2 + 0.052 : 0.06, 2.02, C.walnut);
-      // Sabot de laiton en pied de montant (z = 0,05..0,17 m)
-      core.box(px, py, 0.11, alongX ? 0.068 : halfT * 2 + 0.058, alongX ? halfT * 2 + 0.058 : 0.068, 0.12, C.brass);
+      // Sabot de laiton patiné en pied de montant (z = 0,05..0,17 m) — sur les faces visibles
+      for (const [nx, ny] of faces) {
+        const rx = -ny, ry = nx;
+        const pt = (uu: number, zz: number, out: number): [number, number, number] => tx(cx + rx * uu + nx * out, cy + ry * uu + ny * out, zz);
+        const uS = alongX ? (ny < 0 ? uPos : -uPos) : (nx > 0 ? uPos : -uPos);
+        core.quad(pt(uS - 0.034, 0.05, halfT + 0.029), pt(uS + 0.034, 0.05, halfT + 0.029), pt(uS + 0.034, 0.17, halfT + 0.029), pt(uS - 0.034, 0.17, halfT + 0.029), C.brassDark);
+      }
       // Pied en T au sol aux extrémités (débord 10 cm par côté ≤ 12 cm, hauteur 5,5 cm < 0,20 m)
       if (isEnd) {
         core.box(px, py, 0.028, alongX ? 0.09 : halfT * 2 + 0.20, alongX ? halfT * 2 + 0.20 : 0.09, 0.055, C.walnut);
       }
     }
 
-    // 3. Habillage des deux grandes faces : panneau lambris noyer (< 0,90 m), moulures biseautées, velours capitonné (> 0,90 m) & équerres laiton
+    // 3. Habillage des deux grandes faces : panneau lambris noyer (< 0,90 m), moulures biseautées, velours capitonné bombé (> 0,90 m) & petites équerres moulées
     for (const [nx, ny] of faces) {
-      // Moulures horizontales biseautées (6..7 mm) sur la traverse haute et la traverse à 0,90 m + plinthe basse
       core.chamferH(cx, cy, nx, ny, -len * 0.5, len * 0.5, 2.02, 2.085, halfT + 0.008, halfT + 0.026, 0.007, C.walnutLit);
       core.chamferH(cx, cy, nx, ny, -len * 0.5, len * 0.5, 0.87, 0.93, halfT + 0.006, halfT + 0.024, 0.006, C.walnutLit);
-      // Fond plein : plinthe, lambris noyer sous 0,90 m + velours plein au-dessus (zéro ajour, rendu propre au cran bas)
       const rx = -ny, ry = nx;
       const pt = (u: number, z: number, out: number): [number, number, number] => tx(cx + rx * u + nx * out, cy + ry * u + ny * out, z);
       core.quad(pt(-len * 0.5, 0.04, halfT + 0.014), pt(len * 0.5, 0.04, halfT + 0.014), pt(len * 0.5, 0.14, halfT + 0.014), pt(-len * 0.5, 0.14, halfT + 0.014), C.walnut);
@@ -1102,52 +1219,50 @@ export function buildCasinoDetails(material: THREE.Material): MapDetails {
         const ua = -len * 0.5 + k * bayW + (k === 0 ? 0.062 : 0.032);
         const ub = -len * 0.5 + (k + 1) * bayW - (k === nBays - 1 ? 0.062 : 0.032);
         if (ub - ua < 0.25) continue;
-        // Équerres laiton aux 4 coins hauts/milieu de chaque travée (enroulement toujours uL -> uR vers l'extérieur)
-        for (const [cu, s] of [[ua, 1], [ub, -1]] as const) {
-          const uL = s > 0 ? cu : cu - 0.075;
-          const uR = uL + 0.075;
-          rich.quad(pt(uL, 1.93, halfT + 0.027), pt(uR, 1.93, halfT + 0.027), pt(uR, 2.02, halfT + 0.027), pt(uL, 2.02, halfT + 0.027), C.brass);
-          rich.quad(pt(uL, 0.93, halfT + 0.027), pt(uR, 0.93, halfT + 0.027), pt(uR, 1.01, halfT + 0.027), pt(uL, 1.01, halfT + 0.027), C.brass);
-        }
-        // Velours capitonné 3D (losanges 25 cm, creux 2 cm : +0,6 cm → +2,6 cm ≤ 3 cm, clous de laiton aux croisements)
-        if (tufted) {
-          rich.tuftedVelvet(cx, cy, nx, ny, ua, ub, 0.94, 2.01, halfT + 0.006, halfT + 0.026, C.velvet, C.gold);
+        // Petites équerres en L moulées (laiton patiné 4,4 × 1,4 cm) avec tête de vis dorée
+        if (tuftMode !== "none") {
+          rich.cornerBracket(cx, cy, nx, ny, ua, 2.02, 1, -1, halfT + 0.024, C.brassDark, C.gold);
+          rich.cornerBracket(cx, cy, nx, ny, ub, 2.02, -1, -1, halfT + 0.024, C.brassDark, C.gold);
+          rich.cornerBracket(cx, cy, nx, ny, ua, 0.93, 1, 1, halfT + 0.024, C.brassDark, C.gold);
+          rich.cornerBracket(cx, cy, nx, ny, ub, 0.93, -1, 1, halfT + 0.024, C.brassDark, C.gold);
+          rich.tuftedVelvet(cx, cy, nx, ny, ua, ub, 0.94, 2.01, halfT + 0.006, halfT + 0.026, C.velvetLit, C.velvet, C.velvetDark, C.gold, tuftMode === "domed");
         } else {
-          // Panneau sobre encadré hors grande salle (économise le budget ≤ 15 000 tris)
           rich.chamferH(cx, cy, nx, ny, ua + 0.04, ub - 0.04, 1.96, 1.995, halfT + 0.006, halfT + 0.02, 0.005, C.brassDark);
         }
       }
     }
   };
 
-  // Paravents capitonnés de la grande salle et de la cible du salon (budget strict ≤ 15 000 tris)
-  const paraventsSalon: readonly [number, number, number, number][] = [
-    [20.5, 13.52, 22.38, 13.68], [23.62, 13.52, 25.5, 13.68], // Cible grande salle
-    // Salon central
-    [18.92, 10.2, 19.08, 14.0], [18.92, 15.6, 19.08, 18.8], [18.92, 20.4, 19.08, 23.4],
-    [26.92, 13.2, 27.08, 16.4], [26.92, 18.0, 27.08, 21.5], [26.92, 23.1, 27.08, 25.4],
+  // Cœur du salon (autour de la scène et de la cible) : capitonnage bombé 8 triangles à normales lissées
+  const paraventsDomed: readonly [number, number, number, number][] = [
+    [20.5, 13.52, 22.38, 13.68], [23.62, 13.52, 25.5, 13.68],
+    [18.92, 15.6, 19.08, 18.8], [26.92, 18.0, 27.08, 21.5],
+  ];
+  for (const [x0, y0, x1, y1] of paraventsDomed) dressParavent(x0, y0, x1, y1, "domed");
+  // Reste du salon central & cloisons périphériques : capitonnage à normales analytiques lissées (budget strict ≤ 15 000 tris)
+  for (const [x0, y0, x1, y1] of [
+    [18.92, 10.2, 19.08, 14.0], [18.92, 20.4, 19.08, 23.4],
+    [26.92, 13.2, 27.08, 16.4], [26.92, 23.1, 27.08, 25.4],
     [19.0, 11.12, 20.6, 11.28], [22.2, 11.12, 23.8, 11.28], [25.4, 11.12, 27.0, 11.28],
     [19.0, 21.42, 21.0, 21.58], [22.6, 21.42, 25.4, 21.58],
-    // Cloisons périphériques de la grande salle
     [15.8, 17.32, 18.9, 17.48], [27.1, 17.12, 30.0, 17.28],
     [15.12, 9.6, 15.28, 12.0], [30.52, 22.0, 30.68, 24.4],
-  ];
-  for (const [x0, y0, x1, y1] of paraventsSalon) dressParavent(x0, y0, x1, y1, true);
+  ] as const) dressParavent(x0, y0, x1, y1, "smooth");
   // Entrée, coffre et 4 chicanes du couloir de service (cadre noyer, traverses biseautées, sabots & pieds en T)
   for (const [x0, y0, x1, y1] of [
     [20.5, 36.92, 22.38, 37.08], [23.62, 36.92, 25.5, 37.08], [21.4, 33.7, 24.6, 33.86],
     [12.9, 4.6, 13.06, 7.85], [32.94, 4.6, 33.1, 7.85],
     [11.4, 28.15, 11.56, 29.7], [17.8, 29.3, 17.96, 30.85], [27.8, 28.15, 27.96, 29.7], [34.6, 29.3, 34.76, 30.85],
-  ] as const) dressParavent(x0, y0, x1, y1, false);
+  ] as const) dressParavent(x0, y0, x1, y1, "none");
 
-  // Panneau (1,12..2,10 m) au-dessus des deux vitrines cibles (bbf85f4) : traverse haute biseautée + chant laiton + capitonnage
+  // Panneau (1,12..2,10 m) au-dessus des deux vitrines cibles (bbf85f4) : traverse haute biseautée + chant laiton + capitonnage lissé
   for (const ty of [13.6, 37.0]) {
     core.box(23.0, ty, 2.095, 1.36, 0.21, 0.055, C.walnut);
     core.box(23.0, ty, 2.126, 1.38, 0.216, 0.014, C.brass);
     core.box(23.0, ty, 1.135, 1.34, 0.20, 0.04, C.walnut);
     for (const ny of [-1, 1] as const) {
       core.chamferH(23.0, ty, 0, ny, -0.66, 0.66, 1.12, 1.16, 0.085, 0.104, 0.006, C.brass);
-      rich.tuftedVelvet(23.0, ty, 0, ny, -0.60, 0.60, 1.17, 2.02, 0.086, 0.106, C.velvet, C.gold);
+      rich.tuftedVelvet(23.0, ty, 0, ny, -0.60, 0.60, 1.17, 2.02, 0.086, 0.106, C.velvetLit, C.velvet, C.velvetDark, C.gold, false);
     }
   }
   // Bordures laiton autour des deux puits du balcon (4,4-5,6 ; 40,4-41,6) et de la trappe des combles (26,4-27,6 ; 37,8-39)
@@ -1168,8 +1283,8 @@ export function buildCasinoDetails(material: THREE.Material): MapDetails {
     core.box(cx, cy, 0.13, dx + 0.028, dy + 0.028, 0.06, C.walnutLit);
     if (isTall) core.box(cx, cy, h - 0.015, dx + 0.052, dy + 0.052, 0.05, C.walnut);
     core.box(cx, cy, h + 0.012, dx + 0.056, dy + 0.056, isTall ? 0.016 : 0.036, C.brass);
-    // Le laiton n'est qu'un chant : dedans, un plateau de noyer, ou la terre du bac.
-    core.box(cx, cy, h + (isTall ? 0.016 : 0.026), dx - 0.03, dy - 0.03, 0.018, isTall ? C.walnutLit : 0x2a1d16);
+    // Le laiton n'est qu'un chant : dedans, un plateau de noyer.
+    if (isTall) core.box(cx, cy, h + 0.016, dx - 0.03, dy - 0.03, 0.018, C.walnutLit);
     // Chants d'angle verticaux en laiton sur les 4 arêtes (îlots en volume, bacs sur grandes faces)
     if (isTall) {
       for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
@@ -1201,12 +1316,20 @@ export function buildCasinoDetails(material: THREE.Material): MapDetails {
           ? [[0.20, 0.82, C.walnutPanel], [0.96, h - 0.16, C.velvet]]
           : [[0.19, h - 0.15, C.walnutPanel]];
         for (const [za, zb, fill] of tiers) {
-          rich.chamferH(cx, cy, nx, ny, u0, u1, za, za + 0.035, halfD + 0.004, halfD + 0.021, 0.006, C.walnutLit);
-          rich.chamferH(cx, cy, nx, ny, u0, u1, zb - 0.035, zb, halfD + 0.004, halfD + 0.021, 0.006, C.walnutLit);
-          rich.chamferV(cx, cy, nx, ny, u0, u0 + 0.035, za + 0.035, zb - 0.035, halfD + 0.004, halfD + 0.021, 0.006, C.walnutLit);
-          rich.chamferV(cx, cy, nx, ny, u1 - 0.035, u1, za + 0.035, zb - 0.035, halfD + 0.004, halfD + 0.021, 0.006, C.walnutLit);
           const rx = -ny, ry = nx;
           const pt = (u: number, z: number, out: number): [number, number, number] => tx(cx + rx * u + nx * out, cy + ry * u + ny * out, z);
+          if (isTall) {
+            rich.chamferH(cx, cy, nx, ny, u0, u1, za, za + 0.035, halfD + 0.004, halfD + 0.021, 0.006, C.walnutLit);
+            rich.chamferH(cx, cy, nx, ny, u0, u1, zb - 0.035, zb, halfD + 0.004, halfD + 0.021, 0.006, C.walnutLit);
+            rich.quad(pt(u0, za + 0.035, halfD + 0.020), pt(u0 + 0.035, za + 0.035, halfD + 0.020), pt(u0 + 0.035, zb - 0.035, halfD + 0.020), pt(u0, zb - 0.035, halfD + 0.020), C.walnutLit);
+            rich.quad(pt(u1 - 0.035, za + 0.035, halfD + 0.020), pt(u1, za + 0.035, halfD + 0.020), pt(u1, zb - 0.035, halfD + 0.020), pt(u1 - 0.035, zb - 0.035, halfD + 0.020), C.walnutLit);
+          } else {
+            // Cadre mouluré léger (8 tris/panneau) sur les bacs bas
+            rich.quad(pt(u0, za, halfD + 0.018), pt(u1, za, halfD + 0.018), pt(u1, za + 0.032, halfD + 0.018), pt(u0, za + 0.032, halfD + 0.018), C.walnutLit);
+            rich.quad(pt(u0, zb - 0.032, halfD + 0.018), pt(u1, zb - 0.032, halfD + 0.018), pt(u1, zb, halfD + 0.018), pt(u0, zb, halfD + 0.018), C.walnutLit);
+            rich.quad(pt(u0, za + 0.032, halfD + 0.018), pt(u0 + 0.032, za + 0.032, halfD + 0.018), pt(u0 + 0.032, zb - 0.032, halfD + 0.018), pt(u0, zb - 0.032, halfD + 0.018), C.walnutLit);
+            rich.quad(pt(u1 - 0.032, za + 0.032, halfD + 0.018), pt(u1, za + 0.032, halfD + 0.018), pt(u1, zb - 0.032, halfD + 0.018), pt(u1 - 0.032, zb - 0.032, halfD + 0.018), C.walnutLit);
+          }
           core.quad(pt(u0 + 0.03, za + 0.03, halfD + 0.006), pt(u1 - 0.03, za + 0.03, halfD + 0.006), pt(u1 - 0.03, zb - 0.03, halfD + 0.006), pt(u0 + 0.03, zb - 0.03, halfD + 0.006), fill);
         }
       }
@@ -1227,30 +1350,47 @@ export function buildCasinoDetails(material: THREE.Material): MapDetails {
   ];
   for (const [x0, y0, x1, y1] of ilots) dressCabinet(x0, y0, x1, y1, 1.75, y0 < 28);
 
-  // Habillage des 10 bacs bas (1,0 m) : plinthe en retrait, corniche, panneaux moulurés, chants laiton & feuillage à facettes
+  // Habillage des 10 bacs bas (1,0 m) : plinthe en retrait, corniche, panneaux moulurés, terreau & pots visibles + vraies plantes 3 espèces
   const bacs: readonly [number, number, number, number][] = [
     [16.0, 11.4, 18.2, 11.9], [15.4, 22.6, 17.8, 23.1], [28.0, 11.5, 30.2, 12.0], [28.0, 23.8, 30.0, 24.3], [20.6, 25.2, 21.1, 27.0],
     [18.8, 5.4, 20.6, 6.0], [25.4, 5.4, 27.2, 6.0],
     [18.4, 32.6, 20.2, 33.4], [25.8, 32.6, 27.6, 33.4], [30.6, 32.4, 32.6, 33.1],
   ];
-  const leafPal = [0x265438, 0x326642, 0x1e472f];
-  for (const [x0, y0, x1, y1] of bacs) {
+  bacs.forEach(([x0, y0, x1, y1], bi) => {
     dressCabinet(x0, y0, x1, y1, 1.0, false);
     const cx = (x0 + x1) * 0.5, cy = (y0 + y1) * 0.5;
     const dx = x1 - x0, dy = y1 - y0;
-    core.box(cx, cy, 0.99, dx - 0.06, dy - 0.06, 0.02, C.walnut); // Terreau sombre
+    const rim = 0.065;
+    // Lit de terreau sombre bien visible (quad haut = 2 tris) encadré par la margelle noyer (2 plats hauts = 4 tris)
+    core.quad(tx(x0 + rim, y0 + rim, 1.032), tx(x1 - rim, y0 + rim, 1.032), tx(x1 - rim, y1 - rim, 1.032), tx(x0 + rim, y1 - rim, 1.032), 0x2b1e16);
+    core.quad(tx(x0, y0, 1.036), tx(x1, y0, 1.036), tx(x1, y0 + rim, 1.036), tx(x0, y0 + rim, 1.036), C.walnut);
+    core.quad(tx(x0, y1 - rim, 1.036), tx(x1, y1 - rim, 1.036), tx(x1, y1, 1.036), tx(x0, y1, 1.036), C.walnut);
     const alongX = dx > dy;
     const len = alongX ? dx : dy;
-    const n = Math.max(3, Math.round(len * 2.2));
-    for (let k = 0; k < n; k++) {
-      const u = -len * 0.38 + (len * 0.76 * k) / (n - 1);
-      const off = ((k % 2) * 2 - 1) * 0.06;
+    const clumps = len > 2.0 ? 3 : 2;
+    for (let k = 0; k < clumps; k++) {
+      const u = -len * 0.34 + (clumps > 1 ? (len * 0.68 * k) / (clumps - 1) : 0);
+      const off = ((k % 2) * 2 - 1) * 0.05;
       const fx = alongX ? cx + u : cx + off;
       const fy = alongX ? cy + off : cy + u;
-      const r = 0.14 + (k % 3) * 0.025;
-      core.ball(fx, fy, 1.07 + (k % 2) * 0.04, r, 8, leafPal[k % 3]!);
+      // Col de pot terre cuite rond visible dans le terreau (6 pans ouverts = 12 tris)
+      for (let s = 0; s < 6; s++) {
+        const a0 = (s / 6) * Math.PI * 2, a1 = ((s + 1) / 6) * Math.PI * 2;
+        const rB = 0.072, rT = 0.088;
+        core.quad(
+          tx(fx + Math.cos(a0) * rB, fy + Math.sin(a0) * rB, 1.030),
+          tx(fx + Math.cos(a1) * rB, fy + Math.sin(a1) * rB, 1.030),
+          tx(fx + Math.cos(a1) * rT, fy + Math.sin(a1) * rT, 1.066),
+          tx(fx + Math.cos(a0) * rT, fy + Math.sin(a0) * rT, 1.066),
+          0x8c4a2e,
+        );
+      }
+      const sp = ((bi + k) % 3) as 0 | 1 | 2;
+      // Feuillage découpé 3 espèces (base au cran bas, dense au cran haut)
+      core.planterSpecies(fx, fy, 1.055, sp, bi * 1.7 + k * 2.1, false);
+      rich.planterSpecies(fx, fy, 1.055, sp, bi * 1.7 + k * 2.1 + 0.55, true);
     }
-  }
+  });
 
   // Habillage des 8 tentures de balustrade du balcon (z = 3,6..4,6 m) : tringle laiton, galon doré en bas & plis verticaux velours
   const tentures: readonly [number, number, number, number][] = [
