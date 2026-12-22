@@ -73,6 +73,7 @@ export class People {
     const mat = dressMaterial(placeMaterial(light, { body: true }), { skin: figures, allume: true });
     for (const b of bodies) for (const [name, geo] of b.parts) figures.add(name, geo, mat);
     for (const [name, geo] of hats ?? []) if (ACCESSORIES.includes(name)) figures.add(name, geo, mat);
+    light.bodies(figures);
     const p = new People(figures, bodies.map((b) => b.points), mat);
     for (let i = 0; i < MAX; i++) p.animators.push(new Animator(rig));
     return p;

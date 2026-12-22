@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { Rng, dress, loadMap, type Flash, type LightState, type MapDef, type MapId, type Space, type Torch } from "@tripot/shared/theheist";
+import { LIT, Rng, dress, fieldOf, gridsOf, loadMap, type Flash, type LightState, type MapDef, type MapId, type Space, type Torch } from "@tripot/shared/theheist";
 import { Animator, Figures } from "../games/common/models/figures.js";
 import { loadModel, loadRig } from "../games/common/models/glb.js";
 import { dressMaterial } from "../games/common/models/material.js";
@@ -7,6 +7,7 @@ import { PostFx } from "../games/common/three/postfx.js";
 import { AMBIANCES, type Night } from "../games/theheist/ambiance.js";
 import { loadBackdrop } from "../games/theheist/fonds.js";
 import { Objects, pose } from "../games/theheist/objects.js";
+import { LIGHT_PARS, TORCHES } from "../games/theheist/light/shader.js";
 import { Light, bakeSome, buildPlace, placeMaterial } from "../games/theheist/place.js";
 
 /*
@@ -57,6 +58,8 @@ export async function lightStudio(el: HTMLElement): Promise<void> {
   let space!: Space;
   let figs!: Figures;
   let low = false;
+  let lieu!: THREE.Group;
+  let things!: THREE.Group;
   const rig = await loadRig("theheist/animations");
   const color = new THREE.Color();
   const m = new THREE.Matrix4();
@@ -71,22 +74,25 @@ export async function lightStudio(el: HTMLElement): Promise<void> {
       ({ def, space } = place);
       bakeSome(id, Infinity, small);
       light = new Light(def);
+      light.detail(quality);
       const ready = performance.now() - t;
       const amb = AMBIANCES[id];
-      const things = new Objects(light);
-      const lieu = buildPlace(def, place.space, light, things.material);
-      scene.add(lieu.group, things.group);
+      const objects = new Objects(light);
+      lieu = buildPlace(def, place.space, light, objects.material).group;
+      things = objects.group;
+      scene.add(lieu, things);
       scene.background = new THREE.Color(amb.back);
       scene.fog = new THREE.Fog(amb.fog[0], amb.fog[1], amb.fog[2]);
-      await things.load();
-      things.begin();
-      for (const o of dress(id, small, new Rng(seed))) things.add(o.k, pose(m, o.x, o.y, o.z, o.dir));
-      things.end();
-      const back = await loadBackdrop(id, things.material);
+      await objects.load();
+      objects.begin();
+      for (const o of dress(id, small, new Rng(seed))) objects.add(o.k, pose(m, o.x, o.y, o.z, o.dir));
+      objects.end();
+      const back = await loadBackdrop(id, objects.material);
       scene.add(back.group, back.roofs);
       figs = new Figures(rig, 8);
       const mat = dressMaterial(placeMaterial(light, { body: true }), { skin: figs });
       for (const n of ["voleur", "vigile"]) for (const [name, geo] of (await loadModel(`theheist/${n}`)).parts) figs.add(name, geo, mat);
+      light.bodies(figs);
       scene.add(figs.group);
       low = quality === "basse";
       post?.dispose();
@@ -131,12 +137,160 @@ export async function lightStudio(el: HTMLElement): Promise<void> {
       figs.end();
       const t = performance.now();
       renderer.info.reset();
-      light.frame(renderer, state, { x: s.from[0], y: s.from[1], z: s.from[2] - 1, night: s.night ?? 0 }, sec);
+      light.frame(renderer, scene, camera, state, { x: s.from[0], y: s.from[1], z: s.from[2] - 1, night: s.night ?? 0 }, sec);
       if (post) post.render(scene, camera);
       else renderer.render(scene, camera);
       return { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, cpu: performance.now() - t };
     },
   };
+  /** La lumière que lit la carte graphique en ces points, à côté de celle des règles. */
+  const probe = (state: LightState, pts: [number, number, number][]): { image: number[]; rules: number[] } => {
+    const n = 64;
+    const data = new Float32Array(n * n * 4);
+    pts.forEach((q, i) => data.set(q, i * 4));
+    const tex = new THREE.DataTexture(data, n, n, THREE.RGBAFormat, THREE.FloatType);
+    tex.needsUpdate = true;
+    const power = new THREE.Vector3(...[0, 1, 2].map((i) => state.torches[i]?.power ?? 0));
+    const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
+      glslVersion: THREE.GLSL3, depthTest: false, uniforms: { ...light.uniforms, uAt: { value: tex }, uPower: { value: power } },
+      vertexShader: "void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }",
+      fragmentShader: `precision highp sampler2DShadow;
+      #define AIR
+      ${LIGHT_PARS}
+      uniform sampler2D uAt; uniform vec3 uPower; out vec4 o;
+      void main() {
+        vec3 p = texelFetch(uAt, ivec2(gl_FragCoord.xy), 0).xyz;
+        vec4 e; vec4 d; lampsAt(p, e, d);
+        float sum = dot(e.rgb, vec3(0.3, 0.55, 0.15));
+        for (int i = 0; i < ${TORCHES}; i++) {
+          if (uTorchAt[i].w <= 0.0) continue;
+          vec3 l = p - uTorchAt[i].xyz; float far = length(l);
+          float c = coneOf(dot(l / far, uTorchTo[i].xyz), uTorchTo[i].w, far, uTorchAt[i].w);
+          if (c > 0.0) sum += c * uPower[i] * torchShade(i, vec3(p.x, p.z, -p.y), vec3(0.0), far);
+        }
+        o = vec4(sum);
+      }`,
+    }));
+    const target = new THREE.WebGLRenderTarget(n, n, { type: THREE.FloatType, depthBuffer: false });
+    const one = new THREE.Scene().add(quad);
+    camera.updateMatrixWorld();
+    light.settle(state);
+    light.frame(renderer, scene, camera, state, { x: def.w / 2, y: def.d / 2, z: 0, night: 0 }, 1);
+    renderer.setRenderTarget(target);
+    renderer.render(one, new THREE.OrthographicCamera());
+    renderer.setRenderTarget(null);
+    const out = new Float32Array(n * n * 4);
+    renderer.readRenderTargetPixels(target, 0, 0, n, n, out);
+    target.dispose();
+    tex.dispose();
+    const field = fieldOf(def);
+    return { image: pts.map((_, i) => out[i * 4]!), rules: pts.map((q) => field.at(...q, state)) };
+  };
+  /** Points libres tirés au sort, à plus de 28 cm d'un mur, et un état d'éclairage au hasard. */
+  const gap = (runs: number, seed: number, objects: boolean): { n: number; mean: number; p99: number; flips: number; lit: number } => {
+    const rng = new Rng(seed);
+    const between = (a: number, b: number): number => a + rng.next() * (b - a);
+    const free = (): [number, number, number] => {
+      for (;;) {
+        const q: [number, number, number] = [between(1, def.w - 1), between(1, def.d - 1), between(0.4, 5.4)];
+        let ok = true;
+        space.near(q[0], q[1], 0.28, (s) => void (ok &&= q[2] < s.z0 - 0.05 || q[2] > s.z1 + 0.05));
+        if (ok) return q;
+      }
+    };
+    lieu.visible = true;
+    things.visible = objects;
+    const gaps: number[] = [];
+    let [flips, lit] = [0, 0];
+    for (let r = 0; r < runs; r++) {
+      const torches = [0, 1, 2].map((slot) => {
+        const [x, y, z] = free();
+        return { slot, x, y, z, yaw: between(-3, 3), pitch: between(-0.3, 0.2), range: slot ? 14 : 8.5, cos: Math.cos(slot ? 0.244 : 0.52), power: 1.1 };
+      });
+      const [x, y, z] = free();
+      const state = { lamps: Uint8Array.from(def.lamps, () => (rng.next() < 0.6 ? 1 : 0)), torches, flashes: [{ x, y, z, r: 6.5, power: 1.1 }] };
+      // Un point sur deux dans un faisceau : c'est là que tout se joue.
+      const pts = Array.from({ length: 4096 }, (_, i): [number, number, number] => {
+        if (i % 2) return free();
+        for (let k = 0; k < 200; k++) {
+          const t = torches[i % 3]!;
+          const d = between(0.8, t.range);
+          const [a, b] = [t.yaw + between(-0.5, 0.5) * (t.cos < 0.9 ? 1 : 0.5), t.pitch + between(-0.25, 0.25)];
+          const q: [number, number, number] = [t.x + Math.cos(a) * d, t.y + Math.sin(a) * d, t.z + b * d];
+          if (q[0] < 1 || q[1] < 1 || q[0] > def.w - 1 || q[1] > def.d - 1 || q[2] < 0.3 || q[2] > 6) continue;
+          let ok = true;
+          space.near(q[0], q[1], 0.28, (s) => void (ok &&= q[2] < s.z0 - 0.05 || q[2] > s.z1 + 0.05));
+          if (ok) return q;
+        }
+        return free();
+      });
+      const { image, rules } = probe(state, pts);
+      image.forEach((v, i) => {
+        gaps.push(Math.abs(v - rules[i]!));
+        if (rules[i]! >= LIT) lit++;
+        if (v >= LIT !== rules[i]! >= LIT) flips++;
+      });
+    }
+    things.visible = true;
+    gaps.sort((a, b) => a - b);
+    return { n: gaps.length, mean: gaps.reduce((a, b) => a + b, 0) / gaps.length, p99: gaps[Math.floor(gaps.length * 0.99)]!, flips, lit };
+  };
+  /**
+   * Comparaison des façons d'additionner les lampes, au pixel, sur 640 × 360 : la somme déjà faite, une carte par zone, une
+   * grille par lampe. Temps du rendu logiciel de cette machine : seuls les rapports comptent.
+   */
+  const options = (): Record<string, number> => {
+    const { masks, patches } = light.internals;
+    const { slices } = gridsOf(def);
+    const target = new THREE.WebGLRenderTarget(640, 360, { depthBuffer: false });
+    const zones = new Set(def.lamps.map((l) => l.zone)).size;
+    const head = `precision highp sampler2DShadow; precision highp sampler2DArray;
+    #define AIR
+    ${LIGHT_PARS}
+    uniform sampler2DArray uMasks; uniform vec4 uPatch[48]; uniform vec4 uSizes[48]; uniform vec4 uTint[48]; out vec4 o;
+    void main() { vec2 q = gl_FragCoord.xy / vec2(640.0, 360.0); vec3 p = vec3(q * vec2(${def.w}.0, ${def.d}.0), 0.2 + 3.0 * fract(q.x * 7.0)); vec4 e = vec4(0.0); vec4 d = vec4(0.0);`;
+    const bodies: Record<string, string> = {
+      vide: "o = vec4(p, 1.0); }",
+      somme: "lampsAt(p, e, d); o = e + d; }",
+      zones: `for (int z = 0; z < ${zones}; z++) { vec4 a; vec4 b; lampsAt(p + vec3(0.01 * float(z), 0.0, 0.0), a, b); e += a * uTint[z]; d += b * uTint[z]; } o = e + d; }`,
+      lampes: `float s = sliceOf(p.z); float k = floor(s); vec2 c = p.xy * uGrid.x;
+      for (int i = 0; i < ${def.lamps.length}; i++) { vec2 r = c - uPatch[i].xy; if (r.x < 0.5 || r.y < 0.5 || r.x > uSizes[i].x - 0.5 || r.y > uSizes[i].y - 0.5) continue; vec2 t = (r + uPatch[i].zw) / vec2(textureSize(uMasks, 0).xy); float a = texture(uMasks, vec3(t, k)).r; float b = texture(uMasks, vec3(t, k + 1.0)).r; float v = mix(a * a, b * b, s - k); e.rgb += uTint[i].rgb * v; d.xyz += normalize(vec3(uPatch[i].xy, 3.0) - p) * v; } o = e + d; }`,
+    };
+    const px = new Uint8Array(4);
+    const out: Record<string, number> = { tranches: slices.n0 + slices.n1 };
+    for (const [name, body] of Object.entries(bodies)) {
+      const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
+        glslVersion: THREE.GLSL3, depthTest: false, vertexShader: "void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }", fragmentShader: head + body,
+        uniforms: { ...light.uniforms, uMasks: { value: masks }, uPatch: { value: Array.from({ length: 48 }, (_, i) => { const g = patches[i]; return g ? new THREE.Vector4(g.x0, g.y0, g.sx, g.sy) : new THREE.Vector4(); }) }, uSizes: { value: Array.from({ length: 48 }, (_, i) => new THREE.Vector4(patches[i]?.w ?? 0, patches[i]?.h ?? 0)) }, uTint: { value: Array.from({ length: 48 }, () => new THREE.Vector4(1, 0.9, 0.7, 1)) } },
+      }));
+      const one = new THREE.Scene().add(quad);
+      const eye = new THREE.OrthographicCamera();
+      const runs: number[] = [];
+      for (let r = 0; r < 24; r++) {
+        const t = performance.now();
+        renderer.setRenderTarget(target);
+        renderer.render(one, eye);
+        renderer.readRenderTargetPixels(target, 0, 0, 1, 1, px);
+        if (r > 3) runs.push(performance.now() - t);
+      }
+      out[name] = runs.sort((a, b) => a - b)[10]!;
+    }
+    // Refaire la somme, quand une lampe change.
+    const runs: number[] = [];
+    for (let r = 0; r < 12; r++) {
+      const lamps = Uint8Array.from(def.lamps, (_, i) => (i + r) % 2);
+      const t = performance.now();
+      light.settle({ lamps, torches: [], flashes: [] });
+      light.frame(renderer, scene, camera, { lamps, torches: [], flashes: [] }, { x: 5, y: 5, z: 0, night: 0 }, 0.016);
+      renderer.getContext().finish();
+      runs.push(performance.now() - t);
+    }
+    out.refaire = runs.sort((a, b) => a - b)[6]!;
+    renderer.setRenderTarget(null);
+    target.dispose();
+    return out;
+  };
+  Object.assign(api, { gap, options });
   (window as unknown as { __lumiere: typeof api }).__lumiere = api;
 }
 

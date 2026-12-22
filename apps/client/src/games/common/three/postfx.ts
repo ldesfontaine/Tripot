@@ -103,6 +103,7 @@ uniform float focus;
 uniform float aperture;
 uniform float maxBlur;
 uniform vec3 shade;
+uniform float exposure;
 ${DEPTH}
 float coc(float d) { return clamp((d - focus) / d * aperture, -1.0, 1.0) * maxBlur; }
 vec3 lit(vec2 uv) { float ao = texture2D(tAo, uv).x; return texture2D(tColor, uv).rgb * mix(shade, vec3(1.0), ao); }
@@ -145,7 +146,7 @@ void main() {
   col += texture2D(tBloom, vUv).rgb * 0.35;
   vec2 q = vUv - 0.5;
   col *= 1.0 - dot(q, q) * 0.55;
-  col = srgb(neutral(col));
+  col = srgb(neutral(col * exposure));
   col += (grain(gl_FragCoord.xy) - 0.5) / 255.0;
   gl_FragColor = vec4(col, 1.0);
 }`;
@@ -193,6 +194,7 @@ export class PostFx {
         aperture: { value: 0 },
         maxBlur: { value: 0 },
         shade: { value: this.shade },
+        exposure: { value: 1 },
       }),
     };
     // Un seul triangle qui couvre l'écran.
@@ -244,6 +246,7 @@ export class PostFx {
     b.dir!.value.set(0, 4 / this.size.y);
     this.pass(this.mats.bloom, this.bloomB);
     const f = this.mats.final.uniforms;
+    f.exposure!.value = r.toneMappingExposure;
     f.focus!.value = this.focus;
     f.aperture!.value = this.aperture;
     f.maxBlur!.value = this.aperture > 0.01 ? this.size.y / 150 : 0;

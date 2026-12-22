@@ -21,6 +21,15 @@ try {
       if (b.k >= 0) b.dis = 9e9;
       if (ev) (w.eventOn = Number(ev)), (w.eventEnd = w.tick + 900), Number(ev) === 3 && (w.space.extra = B.train());
     }, [n("x", 10), n("y", 10), n("z", map === "metro" ? 1.1 : 0), o.k ?? "", o.ev ?? ""] as const);
+    // `coupe=1` : courant coupé ; `lampe=0` : ma lampe éteinte ; `voleur=x;y` : un voleur robot posé là.
+    await s.page.evaluate(([cut, lamp, thief]) => {
+      const w = (window as any).__world;
+      if (cut) (w.cut = true), w.def.lamps.forEach((l: any, i: number) => l.mains && (w.light.lamps[i] = 0)), w.lampRev++;
+      if (lamp === "0") w.actors[0].body.lamp = 0;
+      const [x, y] = thief.split(";").map(Number);
+      const o = w.actors.find((a: any) => a.slot && a.team !== w.actors[0].team);
+      if (thief && o) Object.assign(o.body, { x, y, z: w.actors[0].body.z, vx: 0, vy: 0, vz: 0 });
+    }, [o.coupe ?? "", o.lampe ?? "", o.voleur ?? ""] as const);
     await s.look(n("yaw", 0), n("pitch", -0.12));
     if (o.dessus) await s.page.evaluate(() => ((window as any).__heist.stage().above = true));
     await s.run(n("t", 700));
