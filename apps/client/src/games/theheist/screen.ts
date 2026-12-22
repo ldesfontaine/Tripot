@@ -352,11 +352,11 @@ export class TheHeistScreen implements GameScreen {
         else mark("démasqué", 2600, "hot");
         break;
       case "wrong":
-        if (e.h === me.slot) this.tell("tort", e.n ? "C'était un leurre : cinq secondes offertes aux voleurs." : "Un vrai objet : cinq secondes offertes aux voleurs.", 2600, "warn");
+        if (e.h === me.slot) this.tell("tort", e.n ? "C'était un leurre : six secondes offertes aux voleurs." : "Un vrai objet : six secondes offertes aux voleurs.", 2600, "warn");
         break;
       case "caught":
         if (e.h === me.slot) (this.caughtBy = name(e.n)), (this.backAt = now + (CAUGHT_TICKS / 60) * 1000);
-        else if (e.n === me.slot) this.tell("prise", `${name(e.h)} est pris. Dix secondes de moins pour les voleurs.`, 2600, "good");
+        else if (e.n === me.slot) this.tell("prise", `${name(e.h)} est pris. Neuf secondes de moins pour les voleurs.`, 2600, "good");
         break;
       case "loot":
         if (!thief) mark("vitrine vidée", 5200, "hot");

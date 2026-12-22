@@ -10,7 +10,7 @@ répartis dans le monde (150 à 300 ms d'aller-retour, gigue, pertes).
 | `monoflop` | **MonoFlop** | « Le Tour du Caillou » : une boucle de 38 cases autour d'une île. On achète, on bâtit, on enchérit, on négocie, on fait la coutume dans les tribus. | Plateau 3D |
 | `jour-de-paie` | **Jour de paie** | Un bloc-calendrier sur la table de la cuisine : trente et un jours de courrier, d'affaires et de tuiles, puis la paie. | Plateau 3D |
 | `thestick` | **TheStick** | Baston de bonshommes bâtons dans un théâtre de papier. | Temps réel 2D |
-| `bernards` | **Shell Heist** | Cambriolage coopératif : l'objet volé est le déguisement, l'outil, le butin et le fardeau. | Temps réel 3D |
+| `theheist` | **TheHeist** | Cache-cache et cambriolage : des voleurs prennent l'apparence d'objets, des vigiles les cherchent. Deux modes, trois lieux. | Temps réel 3D |
 
 Règles, cartes, plateaux, personnages, textes, sons et visuels sont propres à Tripot : voir
 [`CREDITS.md`](CREDITS.md). Seules les mécaniques générales des genres sont reprises.
@@ -22,7 +22,7 @@ Règles, cartes, plateaux, personnages, textes, sons et visuels sont propres à 
 | Dépôt | pnpm workspaces (`packages/shared`, `apps/server`, `apps/client`) | Règles, types et protocole partagés à la source. |
 | Langage | TypeScript strict | Mêmes types des deux côtés. |
 | Serveur | Node 20, `ws`, zod 4, esbuild | Pur JavaScript, schémas stricts, un seul fichier à lancer. |
-| Client | Vite, Three.js (plateaux, Shell Heist), PixiJS 8 (TheStick), DOM sans framework | Chargés à l'entrée en partie ; aucun `eval`, compatibles avec la CSP. |
+| Client | Vite, Three.js (plateaux, TheHeist), PixiJS 8 (TheStick), DOM sans framework | Chargés à l'entrée en partie ; aucun `eval`, compatibles avec la CSP. |
 | Tests | Vitest, Chromium piloté par Playwright | |
 
 ## 3. Arborescence
@@ -63,7 +63,7 @@ est authentifié par ce cookie, à l'ouverture.
 Ensuite, un seul WebSocket (`/ws`), deux canaux :
 
 - **Contrôle** (lobby, jeux de plateau) : JSON texte, validé par zod. Peu de messages, lisibles, faciles à déboguer.
-- **Temps réel** (TheStick, Shell Heist) : trames **binaires** (`binary.ts`), quantifiées, en delta. Ignorées hors d'un match.
+- **Temps réel** (TheStick, TheHeist) : trames **binaires** (`binary.ts`), quantifiées, en delta. Ignorées hors d'un match.
 
 ### Messages (`PROTOCOL_VERSION = 4`)
 
@@ -254,56 +254,43 @@ joueur et observateur son snapshot. Un match n'est pas persisté (redémarrage =
 - **Transport** : WebSocket (TCP). Si les mesures en conditions réelles le justifient :
   WebTransport (datagrammes UDP) pour les snapshots, sans changer le codec.
 
-## 10. Shell Heist
+## 10. TheHeist
 
-**Jeu** (`packages/shared/src/games/bernards/`) : un crabe s'installe dans un objet (32, tailles 1 à 6) et
-le rapporte à la planque (l'égout). Le butin fait monter le niveau de toute l'équipe, qui porte alors plus
-lourd. Immobile, un objet n'intéresse personne ; en mouvement, il remplit le doute des humains qui le
-voient, deux fois moins vite dans l'ombre. Trois nuits, trois quartiers, une amélioration au choix entre les
-nuits. Personne n'est éliminé : pris, on vole jusqu'au canal.
+Règles et choix : [`surprise/CONCEPT.md`](surprise/CONCEPT.md). Code commun : `packages/shared/src/games/theheist/`.
 
 | Fichier | Rôle |
 |---|---|
-| `props.ts`, `mues.ts` | Catalogue des objets et des améliorations : tout l'équilibrage est là. |
-| `city.ts` | Ville tirée d'une graine, construite à l'identique des deux côtés ; collisions, vue, chemins. |
-| `crab.ts` | Un pas de temps d'un crabe, fonction commune au serveur et à la prédiction. |
-| `humans.ts` | Les gens : des règles qui valent pour tous (s'asseoir, trébucher, suivre un écran, ranger). |
-| `sim.ts` | Nuits, prises, pouvoirs, livraisons. |
-| `net.ts` | Codec, hôte et client ; `bench.ts` : banc réseau à temps virtuel ; `robot.ts` : joueur automatique. |
+| `props.ts` | Les 26 objets : taille de collision, vitesse sous ce déguisement, valeur, lieux. Les modèles suivent ces tailles. |
+| `maps.ts` | Les trois lieux en volumes simples, leurs lampes, vitrines, issues ; `dress` les meuble d'après une graine. |
+| `space.ts` | Collisions, rayons, regards ; chemins des robots (`Nav`), jamais calculés chez un joueur. |
+| `body.ts` | Un pas de temps d'un corps, fonction commune au serveur et à la prédiction : course, saut, glissade, déguisement, outils. |
+| `sim.ts` | Manches, équipes, fouille, tirs, prises, événements, points. |
+| `bots.ts` | Voleurs et vigiles robots. Un vigile robot ne juge que ce qu'il voit et ce dont il se souvient. |
+| `net.ts` | Codec, hôte et client ; `bench.ts` : banc réseau à temps virtuel. |
 
-**Réseau** :
+**Secret** : la table envoyée à un vigile est construite pour lui (`Viewer`). Un voleur déguisé y est une ligne d'objet
+ordinaire, à une place tirée au sort. Une ligne ne change que si le vigile voit l'objet, de ses yeux ou de sa caméra ;
+un objet parti sans témoin laisse un souvenir à son ancienne place. `net.test.ts` joue deux fois la même scène, avec un vrai
+objet puis avec un voleur, et exige les mêmes octets ; il vérifie aussi, sur une partie entière de robots, qu'aucun
+message n'en dit plus.
 
-- **Gestes** : un par tick. Une rafale en retard est rejouée en entier, à crédit (75 ticks) : la prédiction
-  reste juste après une perte, et envoyer trop vite ne fait pas avancer plus vite.
-- **Instantanés** : 20 par seconde, une table d'entiers en delta depuis le dernier acquitté (1 à 2,5 ko/s).
-- **Regards** : un joueur est jugé avec l'humain tel qu'il le voyait (0,75 s d'historique au plus).
-- **Prises** : la main se ferme au tick T ; le verdict attend que le joueur ait vu T (0,8 s au plus). Les
-  poursuivants visent là où le crabe sera à l'écran de son joueur, sinon la latence protégerait.
-- **Horloge** : le retard d'affichage suit la gigue ; après une pause, elle se recale en une seconde.
-- **Absents** : sans nouvelles depuis 1,5 s, le crabe se cache ; après 10 s, il ne compte
-  plus dans les choix. Il reprend au geste suivant, même après un rechargement de page.
+**Réseau** : gestes à 60 Hz rejoués à crédit après une perte, instantanés à 20 Hz en delta. Mon personnage est prédit. Un
+tir et une prise se jugent dans le passé, au tick que montrait l'écran du vigile (64 ticks d'historique). Une prise doit
+aussi avoir été possible à l'écran du voleur : sinon, à 300 ms, on serait attrapé par quelqu'un qu'on voyait à cinq mètres.
 
-| Aller-retour (gigue ± 20 ms, perte 2 %) | Réaction | Correction médiane | Écarts > 30 cm | Autres montrés avec | Prises injustes à l'écran |
-|---|---:|---:|---:|---:|---:|
-| 0 ms | même tick | 0,2 cm | 0 % | 58 ms | 0 sur 21 |
-| 150 ms | même tick | 0,2 cm | 0 % | 230 ms | 0 sur 18 |
-| 300 ms | même tick | 0,1 cm | 0,2 % | 306 ms | 0 sur 22 |
-| 400 ms | même tick | 0,1 cm | 0,2 % | 356 ms | 0 sur 14 |
+LATENCE_TABLE
 
-Relevé par `scripts/bernards/latence.ts` ; `net.test.ts` échoue si l'un de ces chiffres se dégrade.
+**Écran** (`apps/client/src/games/theheist/`) : le lieu est fondu en quelques maillages par carrés de 13 m, avec des motifs
+calculés dans le shader. Lampes et soleil sont projetés une fois, au chargement, dans une petite carte de lumière à deux étages
+(murs compris) : l'image ne paie qu'une ou deux lectures de texture, quel que soit le nombre de lampes. Objets et mobilier sont des
+instances, un appel de dessin par modèle ; un voleur déguisé passe par le même chemin que le décor. Un modèle qui
+n'est pas arrivé est remplacé par une forme simple de la même taille, et redemandé.
 
-**Écran** (`apps/client/src/games/bernards/`) : Three.js. Les dizaines de lampes sont peintes une fois dans
-une carte vue du dessus que tous les matériaux lisent : aucune vraie lampe. La même liste de lampes sert
-aux règles (`lightAt`) et à l'image : une zone qui paraît sombre l'est vraiment. Foule, crabes et objets sont
-des instances ; les cônes de regard sont coupés par le décor, ce qui est peint est ce qui compte.
+**Qualité** : trois crans et le régulateur des plateaux (`pace.ts`), avec un cran gardé à part. Au cran bas : pixels plafonnés, pas de
+post-traitement, ombres peintes au sol au lieu d'une seconde scène vue du soleil, silhouettes allégées. En pause et en fin de partie,
+le jeu ralentit puis cesse de dessiner.
 
-**Qualité** : les trois crans et le régulateur des plateaux (`pace.ts`), avec un cran gardé à part, la charge
-étant différente. Le changement attend la fin d'une poursuite, sauf si l'image rame. Au cran bas : pixels
-plafonnés, pas de post-traitement, sol sec, et seuls les corps, les crabes et les objets portent ombre. En pause,
-en fin de partie ou entre deux nuits quand personne ne marche, le jeu ralentit puis cesse de dessiner.
-
-**Comptes** : rien de particulier au jeu. Le crabe est attaché au joueur, donc au compte : on le retrouve, objet
-porté compris, depuis un autre navigateur.
+**Serveur** : les chemins des trois lieux se calculent au démarrage (`prepare`), pas pendant la partie des autres.
 
 ## 11. Tenir trois heures
 
@@ -358,8 +345,9 @@ les images par seconde se vérifient sur un vrai PC avec **F2**.
   invariants), protocole, codec, réseau dégradé, salles, serveur WebSocket réel, dés.
 - `pnpm e2e`, `pnpm e2e:jdp`, `pnpm e2e:thestick` : parties jouées par l'interface jusqu'au
   classement, avec coupure du serveur de cinq secondes, échange, et latence simulée.
-- `pnpm e2e:bernards` : seul (touches, menu, premier vol, rechargement de page), à deux avec latence, avec les
-  comptes (autre navigateur, lien de salle, observateur, expulsion), et la qualité automatique avec le repos.
+- `pnpm e2e:theheist` : seul (touches, menu, manette, déguisement, premier sac, rechargement de page), à deux avec latence,
+  les comptes (autre navigateur, lien de salle, observateur, expulsion), le Casse jusqu'à « Rejouer », et la qualité
+  automatique avec le repos.
 - `pnpm e2e:comptes` : la porte, par la vraie page : invitation, connexion au clavier, lien de salle sans
   compte, changement de navigateur en pleine partie, coupure par l'hôte, ancienne invitation.
 - `pnpm e2e:proxy` : l'image Docker derrière un vrai proxy HTTPS (Caddy), cookies `Secure` et WebSocket
@@ -391,5 +379,6 @@ Sécurité : [`SECURITY.md`](SECURITY.md). Versions : SemVer, en 0.x tant que ce
 | 0.7.1 | TheStick : contrôles refaits, trois arènes, événements, sept objets, commandes modifiables, manette. |
 | 0.7.2 | MonoFlop, visuel seulement : le chemin traverse un pays, l'île est la vraie Nouvelle-Calédonie, propriétaires et niveaux se lisent sans survol. Qualité automatique qui descend et remonte, cran bas pour laptop. |
 | 0.7.3 | Comptes et page de connexion : invitations à usage unique, une place par compte, sessions coupées à la demande. |
-| 0.8.0-beta.1 | Shell Heist, quatrième jeu, à l'essai. |
-| 0.8.0-beta.2 | Shell Heist avec les comptes, qualité automatique et repos de la 0.7.3, début de partie allégé. |
+| 0.8.0-beta.1 | Quatrième jeu, à l'essai : un casse coopératif vu de dessus. |
+| 0.8.0-beta.2 | Le même avec les comptes, la qualité automatique et le repos de la 0.7.3, début de partie allégé. |
+| 0.8.0-beta.3 | TheHeist remplace la première version du quatrième jeu : cache-cache à la troisième personne, deux modes, trois lieux, modèles de l'atelier. |

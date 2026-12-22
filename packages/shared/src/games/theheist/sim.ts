@@ -8,7 +8,7 @@ import { rayThing, type Nav, type Space, type Thing } from "./space.js";
 /*
  * Les règles de TheHeist. Des voleurs prennent l'apparence d'objets, des vigiles les cherchent.
  *  - Chasse : les voleurs doivent vider des vitrines à visage découvert avant la fin du temps. Une prise
- *    fait perdre dix secondes aux voleurs, une accusation à tort leur en rend cinq.
+ *    fait perdre neuf secondes aux voleurs, une accusation à tort leur en rend six.
  *  - Casse : tous les joueurs volent, les vigiles sont des robots. L'objet pris part vraiment avec le voleur,
  *    qui le rapporte au fourgon : il est à la fois la cachette et le butin.
  * Personne n'est éliminé : pris, on revient trois secondes plus tard par une autre entrée.
@@ -158,8 +158,8 @@ const HW = 8;
 export const BRIEF_TICKS = 10 * TICK_RATE;
 export const SCORE_TICKS = 7 * TICK_RATE;
 export const CAUGHT_TICKS = 3 * TICK_RATE;
-export const CATCH_COST = 10 * TICK_RATE;
-export const WRONG_GIFT = 5 * TICK_RATE;
+export const CATCH_COST = 9 * TICK_RATE;
+export const WRONG_GIFT = 6 * TICK_RATE;
 const WRONG_STUN = 84;
 const SAFE_TICKS = 150;
 export const SHOT_RANGE = 10;

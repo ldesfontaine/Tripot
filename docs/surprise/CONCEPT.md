@@ -1,86 +1,72 @@
-# Jeu surprise : choix du concept
+# TheHeist : concept et choix
 
-## Trois concepts
+Quatrième jeu de Tripot. Des voleurs prennent l'apparence d'objets, vident des vitrines et sortent les sacs ; des
+vigiles observent, tirent sur ce qui leur paraît louche et courent après ceux qu'ils démasquent.
 
-| | **A. Les Bernards** | **B. L'Auberge qui marche** | **C. Brocante de nuit** |
-|---|---|---|---|
-| L'idée | Des bernard-l'ermite d'égout, sans coquille, cambriolent une ville de nuit. Ta coquille, c'est l'objet que tu voles : casserole, télé, cuvette de WC, voiture de patrouille. | Une auberge posée sur le dos d'une bête géante. Chacun court d'un poste à l'autre : gouvernail, cuisine, chaudière, canon à soupe. | Une boutique d'objets maudits, une règle par objet (« ne pas lui tourner le dos »). On les trouve, on les transporte, on les vend. |
-| D'où vient le rire | Du corps : un frigo qui trottine sur six pattes, un passant assis sur toi qui ne remarque rien, un vigile qui trébuche sur ton copain. | De la panique : tout brûle, personne n'est au bon poste. | De la peur et des règles oubliées. |
-| Seul, dès la première minute | Oui : une casserole, un humain, trois secondes pour comprendre. | Non : un équipage d'une personne passe son temps à courir. | Moyen : la peur seul est moins drôle que la peur des autres. |
-| Meilleur à plusieurs | Oui : faire diversion, porter à deux, servir de croche-pied. | Oui, c'est tout son intérêt. | Oui, mais surtout avec la voix. |
-| Relancer | Quartiers, objets, événements et mues tirés à chaque partie ; 32 objets à découvrir. | Pannes tirées au sort, mais les gestes restent les mêmes. | Beaucoup, à condition d'écrire énormément d'objets. |
-| À 300 ms | Bon : on ne touche que son propre crabe. Les humains sont lents et préviennent. | Moyen : postes et objets partagés, tout le monde se dispute la même poêle. | Moyen : « ne regarde pas » se joue à la fraction de seconde. |
-| Différent des trois jeux | 3D en temps réel, coopération, infiltration. | Temps réel, coopération. | Proche d'un jeu d'horreur connu. |
+## D'où il vient
 
-**Choix : A.** C'est le seul où la situation est drôle sans aucun texte, seul comme à six, et où la
-latence ne crée pas d'injustice. L'idée du bernard-l'ermite qui s'habille d'un déchet existe ailleurs
-(dans un jeu de combat) ; se cacher en objet aussi (en duel). Ici c'est un cambriolage coopératif où
-**l'objet est à la fois le déguisement, l'outil, le butin et le fardeau**.
-
-## Recadrage après les précisions de Lucas
-
-Première version : une plage et un camping. Abandonnée : pas d'île, pas de tropiques. La mécanique ne
-dépendait pas du lieu ; la ville de nuit la sert mieux. Un objet de rue a une raison d'être là, des gens
-qui ont une raison de passer, et la montée en taille finit par ce qu'on a tous envie de voler dans une
-ville : une voiture. L'univers (la Basse-Ville, ses vigiles, ses enseignes) est inventé.
+Les bêtas 1 et 2 (Shell Heist) étaient un casse coopératif vu de dessus, avec des crabes. Lucas a gardé l'idée de
+l'objet qui sert de cachette et demandé un vrai jeu de cache-cache : plus de mouvement, des humains, plus de crabes, des
+lieux vraiment différents. Tout a été refait, sauf ce qui avait fait ses preuves : prédiction locale, instantanés en
+delta, jugement avec ce que le joueur voyait, qualité automatique.
 
 ## La boucle
 
-1. Sortir tout nu de l'égout : rapide, mais tout le monde voit un crabe.
-2. S'installer dans un objet. Plus il est gros, plus il rapporte, plus il est lent.
-3. Rentrer à l'égout. Un humain regarde ? On se rentre dedans : c'est un objet, il passe.
-4. L'objet loge des familles. Assez de familles : tout le monde grandit et porte plus gros.
+**Chasse** : quatre voleurs contre deux vigiles, robots compris. Manches de deux minutes et demie, rôles qui tournent.
 
-De la casserole à la voiture de patrouille en trois nuits, du marché au casino. À l'aube, ce qui n'est pas rentré est perdu.
+1. Dix secondes de préparation. Les vigiles survolent le lieu et le retiennent ; les voleurs entrent et se cachent.
+2. Un voleur redevient humain pour vider une vitrine : trois secondes et demie sans bouger, puis l'alarme.
+3. Il sort le sac par une des trois issues, plus lent. Cinq à sept sacs selon le lieu, et les voleurs gagnent.
+4. Un vigile tire sur ce qui lui paraît louche. Juste : le voleur est démasqué et n'a que quelques secondes pour semer la
+   poursuite. Faux : six secondes offertes aux voleurs, et le vigile reste sonné.
+5. Pris, on revient trois secondes plus tard par une autre entrée ; l'équipe perd neuf secondes, le butin retourne en vitrine.
 
-## Pourquoi ça produit des situations
+**Casse** : tous voleurs, contre des vigiles robots. L'objet qu'on porte est à la fois la cachette et le butin : plus il est
+gros, plus il vaut, plus il ralentit. Tout se vend au fourgon.
 
-Peu de règles, qui s'appliquent à tout le monde, y compris aux humains entre eux :
+## Deux modes, et pourquoi les deux restent
 
-- Un humain qui court ne regarde pas ses pieds : il trébuche sur tout ce qui traîne. Toi compris.
-- Un humain fatigué s'assied sur ce qui a un siège. Toi compris. S'il est bien installé, on peut l'emmener.
-- Un humain tire dans les ballons, respecte les cônes, suit une télé allumée, danse quand il y a de la musique.
-- Un objet qui n'est pas à sa place, l'agent d'entretien le range. Avec toi dedans.
-- Pris ? On te lance dans le canal. Trois secondes de vol plané, et on recommence.
+La consigne était de renoncer à l'un des deux plutôt que d'en livrer deux moyens. La Chasse est le cœur. Le Casse partage tout
+avec elle (lieux, corps, vigiles, outils) et change une seule règle : ce qu'on imite, on l'emporte. C'est ce qui reste quand on
+joue seul ou qu'on n'a pas envie de s'affronter. Les mesures des deux sont dans [`RAPPORT.md`](RAPPORT.md).
 
-Pas de mort, pas d'attente : l'échec est la partie la plus drôle.
+## Caméra : derrière l'épaule
 
-## Choix entre les nuits
+Les deux vues ont été construites et essayées sur la même map, avec les mêmes règles.
 
-La mue : trois transformations tirées au sort, chacun garde la sienne jusqu'à la fin.
+| | Derrière l'épaule | Vue du dessus |
+|---|---|---|
+| Se cacher | On juge sa cachette avec les yeux du vigile : même hauteur, mêmes angles. | On voit tout, le vigile aussi : une cachette n'existe que par convention. |
+| Surveiller | Regarder d'un côté, c'est tourner le dos à l'autre. | Un coup d'œil suffit, la tension disparaît. |
+| Lieux | Une rue, un balcon, une passerelle se lisent d'instinct. | Une façade mange la moitié de l'image, un étage cache l'autre. |
+| Tirer | On vise ce qu'on soupçonne. | Un clic sur une carte. |
 
-## Latence
+![Derrière l'épaule](captures/camera-epaule.png)
+![Vue du dessus](captures/camera-dessus.png)
 
-- Mon crabe est prédit : réaction à l'image suivante.
-- Être vu ou attrapé se juge **avec l'humain tel que je le voyais**, pas tel qu'il est sur le serveur.
-- Tout danger est annoncé : le regard se remplit avant la course, le bras se lève avant la prise.
+La vue du dessus sert encore : c'est le survol des vigiles pendant la préparation.
 
-## Ce que le prototype doit prouver
+## Trois lieux, trois circulations
 
-Avec des formes simples, avant tout décor : que voler est tentant, que se figer sauve, que se faire
-prendre coûte du temps et pas l'envie, et qu'il se passe quelque chose toutes les dix secondes.
-Si non : concept B, avec un équipage de robots en solo.
+| Lieu | On y circule | Événement |
+|---|---|---|
+| **Rue marchande**, fin d'après-midi | Deux voies parallèles, reliées par quatre boutiques traversantes et une terrasse. On coupe, on contourne. | **Averse** : on voit moins loin, les pas ne s'entendent plus. |
+| **Casino**, en soirée | Une grande salle au centre, un balcon qui la surplombe, des coulisses derrière. On est vu d'en haut. | **Jackpot** : tout tremble, un objet qui bouge ne se remarque plus. |
+| **Station de métro**, heure creuse | Deux quais séparés par une fosse. On passe par la passerelle, en sautant, ou par la rame. | **Rame** : à quai, on la traverse ; en mouvement, elle balaie la voie. |
 
-## Ce qu'il a prouvé
+Ambiances : [`docs/AMBIANCES.md`](../AMBIANCES.md).
 
-Des robots ont joué des parties entières avec le vrai moteur, avant tout décor (`scripts/bernards/pace.ts`).
+## Ce qui rend la chasse juste
 
-- Première mesure : personne ne se faisait jamais attraper. Prise, foule et progression refaites.
-- Ensuite : un événement toutes les 3 à 14 s seul, plus à plusieurs ; de la casserole à la voiture en trois nuits.
-- À six, la rue était vide en trois minutes et tout le monde attendait : elle se regarnit maintenant.
+- **Rien ne trahit un voleur caché.** Le serveur envoie au vigile une ligne « objet, position, direction », la même pour un
+  vrai carton et pour un joueur. Un test compare les octets : à scène égale, ils sont identiques.
+- **Ce qu'on n'a pas vu n'est pas envoyé.** Un objet qui a bougé hors de vue reste à son ancienne place chez le vigile
+  jusqu'à ce qu'il la regarde de nouveau.
+- **Accuser tout le monde fait perdre.** Trois charges, du temps offert, un vigile sonné : des robots qui tirent sur tout
+  laissent gagner les voleurs quatre fois sur cinq.
+- **À distance**, un tir se juge avec ce que le vigile voyait, et une prise doit aussi paraître vraie chez le voleur.
+- **Pas d'attente** : personne n'est éliminé.
 
-## Nom et ton
+## Nom
 
-Affiché : **Shell Heist** (l'identifiant interne reste `bernards`). Ton de casse nocturne, vocabulaire de jeu simple :
-butin, planque, objectif, niveau, amélioration, alerte, repéré. Le comique vient de ce qu'on voit, jamais des textes.
-Les noms de travail de ce document (familles, mue, caprice) ont disparu de l'interface.
-
-| Nom envisagé | Recherche du 22 décembre 2026 (Steam, itch.io, web) |
-|---|---|
-| **Shell Heist** | Aucun jeu trouvé sous ce nom. Retenu. |
-| Night Haul | Déjà pris sur itch.io |
-| Dead Weight | Plusieurs jeux |
-| Undershell | Petits jeux existants |
-| Hide and Loot | Libre, mais ne dit rien du jeu |
-
-Le concept est gardé. Les robots disent que ça marche et que ça bouge, pas que c'est drôle.
+Affiché : **TheHeist**, identifiant `theheist`. Interface sobre, phrases courtes, une consigne à la fois.

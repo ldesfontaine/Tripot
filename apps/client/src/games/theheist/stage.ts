@@ -83,6 +83,8 @@ export class Stage {
   private lastEvent = 0;
   /** Vue d'en haut : ancienne caméra, gardée pour comparer et pour le survol. */
   above = false;
+  /** Prise de vue imposée (affiche) : d'où, vers où, et l'ouverture. Même repère que les règles. */
+  shot: { from: [number, number, number]; to: [number, number, number]; fov: number } | null = null;
 
   constructor(
     private readonly host: HTMLElement,
@@ -437,6 +439,12 @@ export class Stage {
       v.set(w / 2 + Math.cos(t) * w * 0.2, 25, -d / 2 + Math.sin(t) * d * 0.24 + 11);
       this.camera.position.lerp(v, Math.min(1, sec * 6));
       this.camera.lookAt(w / 2 + Math.cos(t) * w * 0.2, 0, -d / 2 + Math.sin(t) * d * 0.24);
+    } else if (this.shot) {
+      const { from, to, fov } = this.shot;
+      this.camera.fov = fov;
+      this.camera.updateProjectionMatrix();
+      this.camera.position.set(from[0], from[2], -from[1]);
+      this.camera.lookAt(to[0], to[2], -to[1]);
     } else if (this.above) {
       this.camera.position.set(me.x, me.z + 13.5, -me.y + 8.6);
       this.camera.lookAt(me.x, me.z, -me.y - 1);
