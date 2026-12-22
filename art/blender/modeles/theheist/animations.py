@@ -9,8 +9,8 @@ sin, cos = math.sin, math.cos
 
 # La garde : jambes un peu fléchies, prêt à filer.
 GARDE = {
-    "bassin.z": -0.022, "bassin.pl": 3, "dos.pl": 2, "torse.pl": 3, "cou.pl": 4, "tete.pl": -6,
-    "pied_g.x": 0.045, "pied_d.x": -0.05, "pied_g.y": 0.02, "pied_d.y": -0.03, "pied_g.la": 12, "pied_d.la": 16,
+    "bassin.z": -0.034, "bassin.pl": 4, "bassin.la": -8, "dos.pl": 3, "torse.pl": 4, "torse.la": 10, "cou.pl": 4, "tete.pl": -7, "tete.la": -2,
+    "pied_g.x": 0.075, "pied_d.x": -0.075, "pied_g.y": 0.035, "pied_d.y": -0.045, "pied_g.la": 10, "pied_d.la": 26, "genou_g.ec": 4, "genou_d.ec": 6,
     "bras_g.ec": 13, "bras_d.ec": 13, "bras_g.av": 4, "bras_d.av": -2, "bras_g.to": 14, "bras_d.to": 14,
     "avantbras_g.fl": 24, "avantbras_d.fl": 28, "main_g.pl": 8, "main_d.pl": 8,
 }
@@ -42,11 +42,11 @@ def souffle(d, k=1.0):
 
 
 clip("idle", 4.0, {
-    0.0: {"tete.la": 0, "torse.la": 0, "bassin.y": 0.0, "bassin.ro": 0, "tete.pl": -6},
-    0.9: {"tete.la": 26, "torse.la": 7, "tete.pl": -3},
-    1.5: {"tete.la": 26, "torse.la": 7, "bassin.y": 0.016, "bassin.ro": -2},
-    2.3: {"tete.la": -22, "torse.la": -6, "tete.pl": -7},
-    3.1: {"tete.la": -22, "torse.la": -6, "bassin.y": -0.014, "bassin.ro": 2},
+    0.0: {"tete.la": 0, "torse.la": 10, "bassin.y": 0.0, "bassin.ro": 0, "tete.pl": -6},
+    0.9: {"tete.la": 26, "torse.la": 16, "tete.pl": -3},
+    1.5: {"tete.la": 26, "torse.la": 16, "bassin.y": 0.016, "bassin.ro": -2},
+    2.3: {"tete.la": -24, "torse.la": 3, "tete.pl": -7},
+    3.1: {"tete.la": -24, "torse.la": 3, "bassin.y": -0.014, "bassin.ro": 2},
 }, GARDE, boucle=True, ips=12, plus=souffle(2.0))
 
 
@@ -215,8 +215,8 @@ VISE = avec(GARDE, bassin__la=12, torse__la=16, torse__pl=6, cou__la=-12, tete__
 clip("aim", 2.0, {}, VISE, boucle=True, ips=12, plus=souffle(2.0, 0.6))
 clip("shoot", 0.34, {
     0.0: {"bras_d.av": 88, "avantbras_d.fl": 6, "torse.pl": 6, "torse.la": 16, "main_d.ro": 0, "tete.pl": 2, "bassin.x": 0},
-    0.05: {"bras_d.av": 104, "avantbras_d.fl": 34, "torse.pl": -4, "torse.la": 8, "main_d.ro": 26, "tete.pl": -4, "bassin.x": -0.025},
-    0.14: {"bras_d.av": 96, "avantbras_d.fl": 18, "torse.pl": 2},
+    0.05: {"bras_d.av": 98, "avantbras_d.fl": 20, "torse.pl": -2, "torse.la": 10, "main_d.ro": 14, "tete.pl": -4, "bassin.x": -0.025},
+    0.14: {"bras_d.av": 93, "avantbras_d.fl": 12, "torse.pl": 2},
     0.34: {"bras_d.av": 88, "avantbras_d.fl": 6, "torse.pl": 6, "torse.la": 16, "main_d.ro": 0, "tete.pl": 2, "bassin.x": 0},
 }, VISE, fire=0.0)
 

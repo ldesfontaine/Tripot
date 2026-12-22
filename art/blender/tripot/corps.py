@@ -16,7 +16,7 @@ BLANC = Peinture(0xFFFDF6, lueur=0.45, usure=0)
 PUPILLE = Peinture(0x17111F, usure=0)
 AMBRE = Peinture(0xFFD23F, usure=0)
 METAL = Peinture(0xA9A4B8, brille=0.8)
-PEAU = Peinture(0xE7AE86, usure=0)
+PEAU = Peinture(0xF0C19C, usure=0)
 
 TETE = Volume([
     S(1.375, 0.055, 0.060, 0.070, x=0.012), S(1.405, 0.112, 0.105, 0.098, x=0.008), S(1.455, 0.142, 0.134, 0.122), S(1.53, 0.152, 0.150, 0.150),
@@ -27,12 +27,14 @@ TETE = Volume([
 def jambes(m, tissu, r=1.0, ourlet=None):
     for c, s in (("g", 1), ("d", -1)):
         y = 0.092 * s
-        v = Volume([S(0.82, 0.088 * r, 0.086 * r, 0.098 * r, y=y), S(0.70, 0.088 * r, 0.086 * r, 0.092 * r, y=y), S(0.56, 0.074 * r, 0.074 * r, 0.074 * r, y=y), S(0.44, 0.070 * r, 0.068 * r, 0.064 * r, y=y, x=0.004), S(0.30, 0.062 * r, 0.066 * r, 0.070 * r, y=y), S(0.17, 0.062 * r, 0.062 * r, 0.062 * r, y=y), S(0.135, 0.066 * r, 0.066 * r, 0.064 * r, y=y)])
+        t = lambda z, av, la, ar, x=0.0: S(z, av * r, la * r, ar * r, x=x, y=y)
+        # Cuisse pleine, genou marqué devant, mollet derrière, et le tissu qui casse sur la chaussure.
+        v = Volume([t(0.82, 0.090, 0.088, 0.104), t(0.72, 0.094, 0.090, 0.096), t(0.58, 0.078, 0.076, 0.074), t(0.47, 0.076, 0.069, 0.056, 0.004), t(0.40, 0.066, 0.063, 0.060), t(0.30, 0.056, 0.064, 0.076), t(0.205, 0.056, 0.058, 0.062), t(0.172, 0.068, 0.067, 0.068, 0.004), t(0.140, 0.060, 0.061, 0.060)])
         with m.lie(membre([(f"cuisse_{c}", 9), (f"tibia_{c}", 0.43)], 0.13)):
             m.volume(v, tissu, tranches=9, tour=12)
         if ourlet:
             with m.lie(f"tibia_{c}"):
-                m.cyl(0.070 * r, 0.045, ourlet, at=(0, y, 0.118), seg=12, b=0.012)
+                m.cyl(0.070 * r, 0.042, ourlet, at=(0.002, y, 0.116), seg=10, b=0.012)
 
 
 def chaussures(m, dessus, semelle, detail, haut=0.0):
@@ -40,10 +42,10 @@ def chaussures(m, dessus, semelle, detail, haut=0.0):
         y = 0.092 * s
         pied = lambda p, c=c: f"orteils_{c}" if p.x > 0.12 else f"pied_{c}"
         with m.lie(pied):
-            forme = [(x + 0.05, y + z * (1.08 if x > 0.02 else 0.94)) for x, z in superellipse(0.138, 0.058, 2.7, 14 if m.fin else 10)]
+            forme = [(x + 0.05, y + z * (1.08 if x > 0.02 else 0.94)) for x, z in superellipse(0.138, 0.058, 2.7, 12 if m.fin else 8)]
             m.plaque(forme, 0.034, semelle, b=0.008)
             v = Volume([S(0.028, 0.132, 0.053, 0.082, y=y, x=0.048, n=2.6), S(0.062, 0.130, 0.056, 0.082, y=y, x=0.046, n=2.5), S(0.092, 0.088, 0.053, 0.076, y=y, x=0.030), S(0.122, 0.052, 0.050, 0.060, y=y, x=0.006), S(0.150 + haut, 0.054, 0.054, 0.056, y=y, x=-0.004)])
-            m.volume(v, dessus, tranches=5, tour=12)
+            m.volume(v, dessus, tranches=4, tour=12)
             if m.fin and detail:
                 for i in range(2):
                     m.boite(0.014, 0.062, 0.010, detail, at=(0.092 - i * 0.026, y, 0.088 + i * 0.012), rot=(0, 28, 0), b=0.004)
@@ -52,14 +54,16 @@ def chaussures(m, dessus, semelle, detail, haut=0.0):
 def bras(m, tissu, gant, r=1.0, poignet=None):
     for c, s in (("g", 1), ("d", -1)):
         y = 0.175 * s
-        v = Volume([S(1.262, 0.050 * r, 0.044 * r, y=y - 0.012 * s), S(1.225, 0.072 * r, 0.066 * r, y=y), S(1.12, 0.066 * r, 0.062 * r, y=y), S(0.985, 0.058 * r, 0.056 * r, y=y), S(0.88, 0.058 * r, 0.056 * r, y=y), S(0.79, 0.052 * r, 0.050 * r, y=y)])
+        t = lambda z, av, la, dy=0.0, x=0.0: S(z, av * r, la * r, y=y + dy * s, x=x)
+        # Épaule ronde, coude marqué, plis au poignet.
+        v = Volume([t(1.268, 0.052, 0.044, -0.022), t(1.232, 0.078, 0.068, -0.004), t(1.16, 0.073, 0.066), t(1.06, 0.060, 0.057), t(0.985, 0.064, 0.060, 0.0, -0.006), t(0.90, 0.060, 0.058), t(0.835, 0.050, 0.049), t(0.808, 0.060, 0.059), t(0.782, 0.050, 0.049)])
         with m.lie(membre([(f"bras_{c}", 9), (f"avantbras_{c}", 0.98)], 0.11)):
             m.volume(v, tissu, tranches=8, tour=12)
         with m.lie(f"avantbras_{c}"):
-            m.cyl(0.050 * r, 0.045, poignet or tissu, at=(0, y, 0.758), seg=12, b=0.012)
+            m.cyl(0.050 * r, 0.045, poignet or tissu, at=(0, y, 0.758), seg=10, b=0.012)
         with m.lie(f"main_{c}"):
             paume = Volume([S(0.765, 0.036, 0.030, y=y), S(0.735, 0.044, 0.030, y=y), S(0.695, 0.050, 0.029, y=y), S(0.665, 0.047, 0.026, y=y)])
-            m.volume(paume, gant, tranches=3, tour=10, bouts=(0, 0.012))
+            m.volume(paume, gant, tranches=2, tour=8)
             if m.fin:
                 for x, l in ((0.031, 0.062), (0.0, 0.070), (-0.031, 0.060)):
                     m.tube([(x, y, 0.678), (x * 1.05, y - 0.004 * s, 0.678 - l * 0.6), (x * 1.0, y - 0.020 * s, 0.678 - l)], lambda t: 0.0185 - 0.005 * max(0, t - 0.6), gant, pas=2, rond=5)
@@ -68,8 +72,14 @@ def bras(m, tissu, gant, r=1.0, poignet=None):
             m.tube([(0.036, y - 0.004 * s, 0.728), (0.066, y - 0.016 * s, 0.700), (0.070, y - 0.022 * s, 0.668)], lambda t: 0.019 - 0.004 * t, gant, pas=2, rond=5)
 
 
-def yeux(m, blanc, ecart=0.40, haut=1.548, rx=0.20, ry=0.040, regard=0.0):
-    with m.lie("tete"):
+def yeux(m, blanc, paupiere, sourcil, ecart=0.39, haut=1.545, rx=0.215, ry=0.040, biais=0.020):
+    """Regard mi-clos : paupière sur le haut de l'œil, sourcil qui plonge vers le nez."""
+    with m.lie("tete"), m.eclaire(0.3):
         for s in (1, -1):
-            m.applique(TETE, blanc, s * ecart - rx, s * ecart + rx, haut - ry, haut + ry, e=0.010, n=2.3, nu=6, nv=4)
-            m.applique(TETE, PUPILLE, s * (ecart - 0.03) - 0.088, s * (ecart - 0.03) + 0.088, haut - 0.022 + regard, haut + 0.022 + regard, e=0.0145, n=2.1, nu=6, nv=4)
+            c = s * ecart
+            m.applique(TETE, blanc, c - rx, c + rx, haut - ry, haut + ry, e=0.010, n=2.3, nu=6, nv=2)
+            p = s * (ecart - 0.045)
+            m.applique(TETE, PUPILLE, p - 0.098, p + 0.098, haut - 0.027, haut + 0.021, e=0.0145, n=2.0, nu=4, nv=4)
+            m.applique(TETE, paupiere, c - rx * 1.08, c + rx * 1.08, haut + ry * 0.36, haut + ry * 1.25, e=0.0185, n=2.8, nu=4, nv=2)
+            pts = [TETE.point(TETE.en_z(haut + ry * 1.22 + biais * k), s * a, 0.012) for a, k in ((ecart - rx * 1.05, -0.35), (ecart, 0.55), (ecart + rx * 1.15, 0.75))]
+            m.tube(pts, lambda t: 0.0125 - 0.005 * t, sourcil, pas=3, rond=5)
