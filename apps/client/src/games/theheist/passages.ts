@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { Gate, type GateDef, type GateKind } from "@tripot/shared/theheist";
+import { Gate, type GateDef, type GateKind, type MapId } from "@tripot/shared/theheist";
 import { assemble, box } from "../common/three/shapes.js";
 import { Batch, model, part } from "./objects.js";
 
@@ -9,13 +9,15 @@ import { Batch, model, part } from "./objects.js";
  */
 
 /** Fichier et nœud de chaque état : fermé, ouvert, cassé, verrouillé. */
-const FILES: Partial<Record<GateKind, { file: string; nodes: readonly (string | null)[]; /** Pas encore livré : la forme simple suffit. */ later?: boolean }>> = {
+const FILES: Partial<Record<GateKind, { file: string; nodes: readonly (string | null)[]; /** Hauteur de l'ouverture dans le modèle, dont l'origine est au sol. */ sill?: number }>> = {
   porte: { file: "porte", nodes: ["fermee", "ouverte", "enfoncee", "verrouillee"] },
   grille: { file: "grille_aeration", nodes: ["fermee", "ouverte", null, null] },
-  volet: { file: "passe_plat", nodes: ["ferme", "ouvert", "casse", null], later: true },
+  volet: { file: "passe_plat", nodes: ["ferme", "ouvert", "casse", null], sill: 1 },
 };
+/** Menuiserie et vantaux, à la couleur du lieu. */
+const PAINT: Record<MapId, number> = { rue: 0x5e3b22, casino: 0x9a3441, metro: 0x41729a };
 /** Fichiers à charger d'avance. */
-export const passageModels = (): string[] => Object.values(FILES).filter((f) => !f.later).map((f) => f.file);
+export const passageModels = (): string[] => [...Object.values(FILES).map((f) => f.file), "conduit"];
 
 type G = THREE.BufferGeometry;
 const flat = (g: G): G => (g.index ? g.toNonIndexed() : g);
@@ -51,10 +53,13 @@ export class Passages {
   /** Par passage : un lot pour chacun des quatre états, et sa vitre. */
   private readonly sets: { lots: readonly (Batch | null)[]; pane: THREE.Mesh | null; at: THREE.Matrix4 }[];
   private readonly all: Batch[] = [];
+  /** Ce qui ne change pas d'état. */
+  private readonly fixed: Batch[] = [];
   private readonly shown: Int8Array;
   private gone = false;
 
-  constructor(gates: readonly GateDef[], material: THREE.Material, glass: THREE.Material) {
+  constructor(id: MapId, gates: readonly GateDef[], material: THREE.Material, glass: THREE.Material) {
+    const paint = new THREE.Color(PAINT[id]);
     this.shown = new Int8Array(gates.length).fill(-1);
     // Les passages de même sorte et de même taille partagent leurs maillages.
     const shared = new Map<string, readonly (Batch | null)[]>();
@@ -67,6 +72,7 @@ export class Passages {
           const geo = plain(g, st);
           if (!geo) return null;
           const b = new Batch(geo, material, many);
+          if (g.kind !== "grille") for (let i = 0; i < many; i++) b.mesh.setColorAt(i, paint);
           this.all.push(b);
           this.group.add(b.mesh);
           return b;
@@ -83,10 +89,11 @@ export class Passages {
       }
       return { lots, pane, at };
     });
+    void this.collars(gates.flatMap((g, i) => (g.kind === "grille" ? [this.sets[i]!.at] : [])), material);
   }
   private async dress(kind: GateKind, lots: readonly (Batch | null)[]): Promise<void> {
     const f = FILES[kind];
-    if (!f || f.later) return;
+    if (!f) return;
     const parts = await model(f.file);
     f.nodes.forEach((node, st) => {
       const geo = node ? parts?.get(node) : null;
@@ -94,9 +101,22 @@ export class Passages {
       if (!geo || !b) return;
       // Un même nœud peut servir deux états : chacun libère le sien.
       const own = f.nodes.indexOf(node) < st ? geo.clone() : geo;
+      if (f.sill) own.translate(0, -f.sill, 0);
       if (this.gone) own.dispose();
       else b.mesh.geometry.dispose(), (b.mesh.geometry = own);
     });
+  }
+
+  /** L'entourage de tôle de chaque bouche, dans l'épaisseur du mur. */
+  private async collars(at: THREE.Matrix4[], material: THREE.Material): Promise<void> {
+    const geo = at.length ? (await model("conduit"))?.get("bouche") : null;
+    if (!geo) return;
+    if (this.gone) return geo.dispose();
+    const b = new Batch(geo, material, at.length);
+    at.forEach((m) => b.add(m));
+    b.end();
+    this.fixed.push(b);
+    this.group.add(b.mesh);
   }
 
   /** `st` : l'état que le joueur connaît. Rien à refaire tant que rien ne change. */
@@ -115,7 +135,7 @@ export class Passages {
 
   dispose(): void {
     this.gone = true;
-    for (const b of this.all) b.mesh.geometry.dispose(), b.mesh.dispose();
+    for (const b of [...this.all, ...this.fixed]) b.mesh.geometry.dispose(), b.mesh.dispose();
     for (const s of this.sets) s.pane?.geometry.dispose();
   }
 }
