@@ -1,10 +1,10 @@
 import { Job, Key, St, Team, disguiseFrom, eyeOf, heightOf, nearJob, toTurn, type Input } from "./body.js";
 import { CLASSES, Cls } from "./classes.js";
-import { blocks } from "./gates.js";
+import { Gate, blocks } from "./gates.js";
 import { LIT } from "./light.js";
 import { PLATFORM, TRACK, before, fieldOf, type Spot } from "./maps.js";
 import type { Rng } from "./rng.js";
-import { BRIEF_TICKS, Phase, Prize, canSee, type Actor, type World } from "./sim.js";
+import { BRIEF_TICKS, Phase, Prize, To, canSee, emit, type Actor, type World } from "./sim.js";
 
 /*
  * Les robots. Ils appuient sur les mêmes touches que les joueurs et voient par la même règle (`canSee`) : lumière,
@@ -162,7 +162,7 @@ export class Brain {
   }
 
   think(w: World, a: Actor): Input {
-    if (this.started !== w.round) (this.started = w.round), this.seen.clear(), (this.post = this.flee = this.hint = null), (this.yaw = a.body.face), (this.chase = this.patience = this.waited = 0), (this.tastes = []), (this.until = 0), this.walker.reset();
+    if (this.started !== w.round) (this.started = w.round), this.seen.clear(), this.marks.clear(), (this.search = 0), (this.post = this.flee = this.hint = null), (this.yaw = a.body.face), (this.chase = this.patience = this.waited = 0), (this.tastes = []), (this.until = 0), this.walker.reset();
     const b = a.body;
     if (b.st === St.Down || b.st === St.Stun) return this.press(0, b.face);
     this.watch(w, a);
@@ -258,28 +258,70 @@ export class Brain {
 
   // --- Ronde --------------------------------------------------------------------------------------------------
 
+  /** Fin de la recherche en cours, et direction autour de laquelle la tête balaie. */
+  private search = 0;
+  private front = 0;
+  private called = -1e9;
+  /**
+   * Un garde qui gêne sans gagner la manche : une ronde connue, des arrêts où la tête balaie avant le corps, un détour vers
+   * un bruit ou une grille ouverte, quelques secondes de recherche. Il appelle à l'aide ; il ne tire qu'à bout portant.
+   */
   private round(w: World, a: Actor): Input {
     const route = w.def.patrols[this.index % w.def.patrols.length]!;
+    this.traces(w, a);
     const f = this.foe(w, a, 90);
-    // Trois secondes de poursuite, puis il reprend sa ronde et souffle.
     if (f && !f.o.body.st && this.chase < 180) {
       this.chase++;
-      const shot = this.fire(w, a, f.o, f.s, f.d) && f.d < 3.4;
+      if (w.tick - f.s.since > 24 && w.tick - this.called > 420) {
+        this.called = w.tick;
+        emit(w, "alert", a.slot, f.o.slot, f.s, To.Guards);
+        emit(w, "alert", -1, 1, a.body, To.Thieves);
+      }
+      const shot = this.fire(w, a, f.o, f.s, f.d) && f.d < 2.6;
       const i = f.d > 1.6 ? this.walk(w, a, f.s) : null;
       return { ...(i ?? this.press(0, this.yaw)), yaw: toTurn(this.yaw), pitch: toTurn(this.pitch), b: (i?.b ?? 0) | (shot ? Key.Main : 0) };
     }
     if (this.chase > 0 && !f) this.chase = Math.max(0, this.chase - 0.25);
+    const sweep = (): Input => {
+      this.look(this.front + Math.sin((w.tick + this.wall) * 0.032) * 1.15, -0.06);
+      return this.press(0, a.body.face);
+    };
+    if (w.tick < this.search) return sweep();
+    if (this.hint && w.tick - this.hint.tick < 420 && flat(this.hint, a.body) < 16 && Math.abs(this.hint.z - a.body.z) < 1.5) {
+      if (flat(a.body, this.hint) > 1.6) {
+        const i = this.head(w, a, this.hint);
+        if (i) return i;
+      }
+      this.hint = null;
+      this.front = this.yaw;
+      this.search = w.tick + 200;
+      return sweep();
+    }
     const [x, y] = route[this.leg % route.length]!;
-    const to = { x, y, z: w.def.target.z };
+    const to = { x, y, z: w.def.id === "metro" ? PLATFORM : 0 };
     if (flat(a.body, to) < 1.1) {
       this.leg++;
-      this.until = w.tick + 70;
+      this.front = this.yaw;
+      this.until = w.tick + 110;
     }
-    if (w.tick < this.until) {
-      this.look(this.yaw + 0.03);
-      return this.press(0, a.body.face);
-    }
+    if (w.tick < this.until) return sweep();
     return this.head(w, a, to, Key.Walk) ?? (this.leg++, this.press(0, a.body.face));
+  }
+
+  /** Une porte ouverte, une grille déplacée, un volet cassé : il l'a sous les yeux, il va voir. */
+  private readonly marks = new Map<number, number>();
+  private traces(w: World, a: Actor): void {
+    if ((w.tick + a.slot * 7) % 20 || !w.def.gates.length) return;
+    const b = a.body;
+    w.def.gates.forEach((g, i) => {
+      if ((this.marks.get(i) ?? 0) === w.gates[i]) return;
+      const d = Math.hypot(g.x - b.x, g.y - b.y);
+      const side = g.along === "x" ? { x: g.x, y: g.y + Math.sign(b.y - g.y) * 0.4 } : { x: g.x + Math.sign(b.x - g.x) * 0.4, y: g.y };
+      if (d > 12 || Math.abs(g.z0 - b.z) > 2 || Math.cos(wrap(Math.atan2(g.y - b.y, g.x - b.x) - this.yaw)) < 0.3 || !w.space.sees(b.x, b.y, eyeOf(b), side.x, side.y, g.z0 + 0.6)) return;
+      this.marks.set(i, w.gates[i]!);
+      // Une porte que je pousse moi-même ne m'apprend rien.
+      if (w.gates[i] !== Gate.Shut && w.gates[i] !== Gate.Locked && d > 1.5) this.hint = { ...side, z: g.z0, tick: w.tick };
+    });
   }
 
   // --- Vigile --------------------------------------------------------------------------------------------------
@@ -288,6 +330,7 @@ export class Brain {
     const b = a.body;
     const def = CLASSES[b.cls]!;
     const p = w.prize;
+    this.traces(w, a);
     const f = this.foe(w, a, 150);
     if (f) {
       const shot = this.fire(w, a, f.o, f.s, f.d);

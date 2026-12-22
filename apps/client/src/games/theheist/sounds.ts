@@ -83,6 +83,9 @@ export function hear(e: GameEvent, near: number, mine: boolean): void {
       if (e.n === 4) return void (noise(0.16, 0.1 + near * 0.2, 0, 260), tone(92, 0.14, { type: "triangle", gain: 0.05 + near * 0.06, slide: 0.7 }));
       if (e.n === 5) return coin(0.03 + near * 0.05);
       return say.step(true, 0.6 + near);
+    case "alert":
+      // Un coup de sifflet.
+      return void [0, 0.2].forEach((d) => tone(2350, 0.16, { type: "sine", gain: 0.03 + near * 0.05, slide: 1.08, delay: d }));
     case "toss":
       return coin(0.03 + near * 0.05);
     case "gate": {

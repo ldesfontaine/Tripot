@@ -28,7 +28,7 @@ const OP_SNAPSHOT = 2;
 
 export const EVENT_NAMES: readonly GameEvent["e"][] = [
   "jump", "land", "slide", "swap", "reveal", "nope", "fire", "empty", "reload", "work", "flare", "charge", "pulse", "torch", "drop",
-  "vault", "climb", "push", "toss", "gate", "shot", "swing", "hit", "down", "back", "stolen", "taken", "dropped", "home", "out", "noise", "switch", "cut", "smash", "event", "train", "slip", "pick",
+  "vault", "climb", "push", "toss", "gate", "alert", "shot", "swing", "hit", "down", "back", "stolen", "taken", "dropped", "home", "out", "noise", "switch", "cut", "smash", "event", "train", "slip", "pick",
 ];
 
 export const seqNewer = (a: number, b: number): boolean => {
@@ -468,6 +468,7 @@ export class HeistHost {
       if (own || r.viewer.gates[e.n >> 3] === w.gates[e.n >> 3]) r.events.push(own || r.viewer.sees(w, a, w.actors[e.h]!) ? e : { ...e, h: -1 });
       return;
     }
+    if (e.e === "alert") return void r.events.push(a.team === Team.Thief ? { ...e, ...heardAt(a.body, e) } : e);
     if (e.e === "noise") return void r.events.push({ ...e, ...heardAt(a.body, e) });
     const o = e.h >= 0 ? w.actors[e.h] : undefined;
     if (o && o.team !== a.team) {

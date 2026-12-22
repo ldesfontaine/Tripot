@@ -370,6 +370,9 @@ export class TheHeistScreen implements GameScreen {
       case "cut":
         this.tell(e.n ? "Courant coupé." : "Le courant est revenu.", 2600, e.n === (thief ? 1 : 0) ? "good" : "warn");
         break;
+      case "alert":
+        if (!thief) this.tell("Un garde a vu quelqu'un.", 2200, "good"), this.sounds.push({ x: e.x, y: e.y, z: e.z + 1.1, until: now + 3200, text: "Vu ici" });
+        break;
       case "noise":
         this.sounds.push({ x: e.x, y: e.y, z: e.z + 1.1, until: now + 900, text: "" });
         if (this.sounds.length > 5) this.sounds.shift();
