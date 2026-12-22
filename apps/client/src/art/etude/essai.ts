@@ -24,8 +24,12 @@ export async function ouvre(canvas: HTMLCanvasElement, id: string, plus: Partial
   return trois(canvas, { ...v.choix, ...plus });
 }
 
-const photo = new URLSearchParams(location.search).has("photo");
-if (photo) {
+const demande = new URLSearchParams(location.search);
+const photo = demande.has("photo");
+if (demande.has("geste")) {
+  document.body.style.cssText = "margin:0";
+  void import("./gestes.js").then((g) => g.gestes(document.body, demande.get("geste") as "virage")).then(() => ((window as unknown as { __geste: boolean }).__geste = true));
+} else if (photo) {
   document.body.style.cssText = "margin:0;background:#000";
   let m: Moteur | null = null;
   const api = {

@@ -20,6 +20,8 @@ export interface Skin {
   /** De quoi elle est faite, quand le motif ne suffit pas à le dire ; et le bas du mur. */
   kind?: Kind;
   panel?: Kind;
+  /** Soubassement que seules les matières travaillées ajoutent, quand un grand pan uni ferait un aplat. */
+  wood?: number;
 }
 
 type Glow = [color: number, power: number];
@@ -99,7 +101,7 @@ export const AMBIANCES: Record<MapId, Ambiance> = {
       rail: s(0xc89b3c), podium: s(0xddd3c0, Pat.Marble, 0xb9ab92), colonne: s(0xd8ccb8, Pat.Marble, 0xb7a98f), roulette: s(0x1f6b4e, Pat.Plain, undefined, 0x3d261c), tapis: s(0x1f6b4e, Pat.Plain, undefined, 0x3d261c), rangee: s(0x3d261c, Pat.Wood, 0x2f1c14),
       comptoir: s(0x5a3324, Pat.Wood, 0x45251a), sofa: s(0x8c232a), bar: s(0x3d261c, Pat.Stripes), jardiniere: s(0xddd3c0, Pat.Marble, 0xb9ab92), grille: s(0x3a3d42), etagere: s(0x6b5338, Pat.Wood, 0x57432c), cloison: s(0x4a181d, Pat.Plain, undefined, 0x3d261c), rideau: s(0x4a4e54, Pat.Metal, 0x3a3d42),
       // Couverts et passages de la grande salle.
-      paravent: s(0x5a1a22, Pat.Stripes, 0x471219), ilot: s(0x3d261c, Pat.Wood, 0x2f1c14), bac: s(0x6b4a30, Pat.Wood, 0x573a25), jupe: s(0x4a181d, Pat.Stripes, 0x3a1116), tenture: s(0x6e1f28, Pat.Stripes, 0x5a1a22),
+      paravent: { ...s(0x5a1a22, Pat.Stripes, 0x471219), kind: "velours", panel: "lambris", wood: 0x3d261c }, ilot: { ...s(0x3d261c, Pat.Wood, 0x2f1c14), kind: "noyer" }, bac: { ...s(0x6b4a30, Pat.Wood, 0x573a25), kind: "noyer" }, jupe: { ...s(0x4a181d, Pat.Stripes, 0x3a1116), kind: "velours" }, tenture: { ...s(0x6e1f28, Pat.Stripes, 0x5a1a22), kind: "velours" },
     },
     torch: 0xfff0cc,
     night: { sky: [0x8c97bc, 0.5], ground: [0x766a72, 0.42], fill: { color: 0xa0a9cc, power: 0.44, from: [0.75, -0.5, 0.35] }, moon: null, lamps: 3.4, torch: { color: 0xfff1d6, power: 4.2 }, sight: 1.4, haze: 0.03 },

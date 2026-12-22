@@ -114,7 +114,6 @@ export async function trois(canvas: HTMLCanvasElement, o: Choix): Promise<Moteur
   const lueurs: { value: number }[] = LAMPES.map(() => u(1));
   let sonde: (() => void) | null = null;
   let expo: { value: number } | null = null;
-  let oeil: { value: THREE.Vector3 } | null = null;
 
   // Ce qui arrête une torche, comme dans le jeu : la table est un volume du lieu, chaises et vases sont des objets.
   const rien = new THREE.InstancedMesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial(), 1);
@@ -161,20 +160,17 @@ export async function trois(canvas: HTMLCanvasElement, o: Choix): Promise<Moteur
     const vide = new THREE.WebGLCubeRenderTarget(1, { type: THREE.HalfFloatType });
     libere.push(cube, vide);
     expo = u(1);
-    oeil = u(camera.position.clone());
-    const vec = <V>(a: Float32Array, n: number, f: (...q: number[]) => V): V[] => Array.from({ length: a.length / n }, (_, i) => f(...a.subarray(i * n, i * n + n)));
     const communs = {
-      ...light.uniforms, uRelief: u(relief), uGrain: u(grain), uM0: u(vec(t.m0, 4, (a, b, d, e) => new THREE.Vector4(a, b, d, e))), uM1: u(vec(t.m1, 4, (a, b, d, e) => new THREE.Vector4(a, b, d, e))),
-      uBas: u(vec(t.bas, 3, (a, b, d) => new THREE.Vector3(a, b, d))), uHaut: u(vec(t.haut, 3, (a, b, d) => new THREE.Vector3(a, b, d))),
-      uSonde: u(cube.texture as THREE.Texture), uSondeAt: u(new THREE.Vector3(...BOITE.sonde)), uBoite0: u(new THREE.Vector3(...BOITE.min)), uBoite1: u(new THREE.Vector3(...BOITE.max)), uSondeMip: u(Math.log2(cube.width)),
-      uOeil: oeil, uBrume: u(new THREE.Color(amb.fog[0])), uLoin: u(new THREE.Vector2(amb.fog[1], amb.fog[2])), uLisere: u(new THREE.Color(amb.rim)), uExpo: expo, uReflets: u(1), uBones: figs.texture,
+      ...light.uniforms, uRelief: u(relief), uGrain: u(grain), uKindA: u(t.m0), uKindB: u(t.m1), uKindLow: u(t.bas), uKindHigh: u(t.haut),
+      uProbe: u(cube.texture as THREE.Texture), uProbeAt: u(new THREE.Vector3(...BOITE.sonde)), uProbeLow: u(new THREE.Vector3(...BOITE.min)), uProbeHigh: u(new THREE.Vector3(...BOITE.max)), uProbeK: u(new THREE.Vector2(Math.log2(cube.width), 1)),
+      uBrume: u(new THREE.Color(amb.fog[0])), uLoin: u(new THREE.Vector2(amb.fog[1], amb.fog[2])), uLisere: u(new THREE.Color(amb.rim)), uExpo: expo, uBones: figs.texture,
     };
     const matiere = (d: Record<string, string>, lueur?: { value: number }): THREE.ShaderMaterial => {
       const m = new THREE.ShaderMaterial({
         ...G3, uniforms: { ...communs, uAllume: lueur ?? u(1) }, side: THREE.DoubleSide,
         defines: { SORTIE: "gl_FragColor", VUE: "projectionMatrix * viewMatrix", ECART: "0.12", ...(o.haut ? { FIN: "" } : { DIRECT: "" }), ...d },
         vertexShader: `attribute vec4 aCol; attribute vec4 aM;\n#ifdef OS\nattribute float row; attribute vec4 skinIndex; attribute vec4 skinWeight;\n#endif\n${VERT}`,
-        fragmentShader: `layout(location = 0) out highp vec4 pc_sortie;\n#undef SORTIE\n#define SORTIE pc_sortie\nuniform float uAllume;\n${FRAG.replace("+ vTeinte.rgb * vLueur", "+ vTeinte.rgb * vLueur * (0.04 + 0.96 * uAllume)")}`.replace("faceDirection()", "(gl_FrontFacing ? 1.0 : -1.0)"),
+        fragmentShader: `layout(location = 0) out highp vec4 pc_sortie;\n#undef SORTIE\n#define SORTIE pc_sortie\nuniform float uAllume;\n${FRAG.replace("+ vTeinte.rgb * vLueur", "+ vTeinte.rgb * vLueur * (0.04 + 0.96 * uAllume)")}`,
       });
       libere.push(m);
       return m;
@@ -224,8 +220,8 @@ export async function trois(canvas: HTMLCanvasElement, o: Choix): Promise<Moteur
       const s = lumiere("allumee");
       light.settle(s);
       light.frame(renderer, camera, s, { x: 4, y: 4, z: 0, night: 0 }, 1);
-      communs.uSonde.value = vide.texture;
-      communs.uReflets.value = 0;
+      communs.uProbe.value = vide.texture;
+      communs.uProbeK.value.y = 0;
       // Les murs seuls : un meuble tout proche de la sonde se refléterait partout en géant.
       figs.group.visible = light.air.group.visible = meubles.visible = sol.visible = false;
       const six = new THREE.CubeCamera(0.05, 20, cube);
@@ -234,14 +230,11 @@ export async function trois(canvas: HTMLCanvasElement, o: Choix): Promise<Moteur
       renderer.toneMapping = THREE.NoToneMapping;
       // Une exposition négative demande la lumière brute : aucun programme n'est compilé en plus.
       expo!.value = -1;
-      const yeux = oeil!.value.clone();
-      oeil!.value.set(...BOITE.sonde);
       six.update(renderer, scene);
-      oeil!.value.copy(yeux);
       expo!.value = 1;
       renderer.toneMapping = tm;
-      communs.uSonde.value = cube.texture;
-      communs.uReflets.value = 1;
+      communs.uProbe.value = cube.texture;
+      communs.uProbeK.value.y = 1;
       figs.group.visible = light.air.group.visible = meubles.visible = sol.visible = true;
     };
     lueurs.forEach((l, i) => (force[i] = LAMPES[i]!.power, void l));
@@ -293,7 +286,6 @@ export async function trois(canvas: HTMLCanvasElement, o: Choix): Promise<Moteur
       camera.lookAt(v.vers[0], v.vers[2], -v.vers[1]);
       camera.fov = v.fov;
       camera.updateProjectionMatrix();
-      oeil?.value.copy(camera.position);
     },
     dispose() {
       for (const x of libere) x.dispose();

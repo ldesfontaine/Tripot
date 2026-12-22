@@ -94,6 +94,9 @@ export function placeMaterial(light: Light, o: { still?: boolean; bulbs?: boolea
   return m;
 }
 
+/** Le lieu qu'on bâtit a-t-il ses matières travaillées ? */
+let fineNow = false;
+
 /** De quoi est faite une face : son motif le dit, sinon sa peinture. */
 function skinKind(color: number, skin: Skin, along: 0 | 1 | 2): number {
   const of: Record<number, Kind> = { [Pat.Carpet]: "moquette", [Pat.Marble]: "marbre", [Pat.Wood]: "noyer", [Pat.Stripes]: "noyer", [Pat.Metal]: "acier", [Pat.Glow]: "lueur" };
@@ -134,9 +137,11 @@ class Bag {
   box(x0: number, y0: number, x1: number, y1: number, z0: number, z1: number, skin: Skin, o: { under?: boolean; top?: Skin; bare?: boolean } = {}): void {
     const side = (a: [number, number], b: [number, number], lo: number, hi: number, c: number, sk: Skin): void => this.quad(three(a[0], a[1], lo), three(b[0], b[1], lo), three(b[0], b[1], hi), three(a[0], a[1], hi), c, sk);
     const around: [[number, number], [number, number]][] = [[[x0, y0], [x1, y0]], [[x1, y0], [x1, y1]], [[x1, y1], [x0, y1]], [[x0, y1], [x0, y0]]];
-    const cut = skin.base !== undefined && z1 - z0 > 1.6 && !o.bare ? z0 + 0.95 : z0;
+    const base = skin.base ?? (fineNow ? skin.wood : undefined);
+    // Le lambris a sa hauteur : 90 cm.
+    const cut = base !== undefined && z1 - z0 > 1.6 && !o.bare ? z0 + (fineNow && skin.panel ? 0.9 : 0.95) : z0;
     for (const [a, b] of around) {
-      if (cut > z0) side(a, b, z0, cut, skin.base!, { color: skin.base!, pat: Pat.Plain, ...(skin.panel ? { kind: skin.panel } : {}) });
+      if (cut > z0) side(a, b, z0, cut, base!, { color: base!, pat: Pat.Plain, ...(skin.panel ? { kind: skin.panel } : {}) });
       side(a, b, cut, z1, skin.color, skin);
     }
     const top = o.top ?? skin;
@@ -368,6 +373,7 @@ const ROOF = new Set(["dalle"]);
 /** `furniture` : matière des modèles, partagée avec les objets. */
 export function buildPlace(def: MapDef, space: Space, light: Light, furniture: THREE.Material): Place {
   const amb = AMBIANCES[def.id];
+  fineNow = !!light.surface;
   const still = placeMaterial(light, { still: true });
   const glass = new THREE.MeshBasicMaterial({ color: 0x6f8ba3, transparent: true, opacity: 0.12, depthWrite: false, side: THREE.DoubleSide });
   const group = new THREE.Group();

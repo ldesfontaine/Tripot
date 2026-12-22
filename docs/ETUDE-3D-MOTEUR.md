@@ -24,8 +24,8 @@ Trois preuves, de la plus directe à la plus large.
    meubles. Entre les deux, seules changent les matières : du relief, une rugosité qui varie, des reflets, une ombre sous les meubles.
    Aujourd'hui, le décor de TheHeist n'a **aucun reflet** : son matériau ne calcule que de la lumière diffuse.
 2. **Autre moteur, même image.** La troisième vignette sort de PlayCanvas, avec le même programme GLSL et les mêmes textures.
-   Écart moyen avec Three.js : **2,3 sur 255** aux lampes, 0,4 à la torche ; un pixel sur deux est identique. Entre l'ancienne et la nouvelle matière, dans
-   le même moteur : **24 sur 255**. L'image tient dix fois plus aux matières qu'au moteur.
+   Écart moyen entre les deux moteurs : **3,9 sur 255** aux lampes, 1,0 à la torche, un tiers de point sur le pixel médian. Il vient des halos et des
+   décalques, que je n'ai pas portés. Entre l'ancienne et la nouvelle matière, dans le même moteur : **13,8 sur 255**, et 6,7 sur le pixel médian.
 3. **Ailleurs, même moteur.** *Standing Rain*, le jeu de tir le plus proche du niveau que Lucas demande, tourne sur Three.js r188 en WebGL 2 :
    exactement notre version. *Claude of Duty* aussi est en Three.js et WebGL 2.
 
@@ -35,16 +35,16 @@ Le même coin de 6 × 6 m, cran bas, 1520 × 855. Compteurs posés à la porte d
 
 | | Three.js, matières actuelles | Three.js, matières réalistes | PlayCanvas, matières réalistes |
 |---|---:|---:|---:|
-| Appels de dessin, lampes / torche | 10 / 13 | 12 / 15 | 9 / 15 |
-| Triangles, lampes / torche | 12 800 / 10 600 | 9 500 / 9 700 | 9 400 / 18 400 |
+| Appels de dessin, lampes / torche | 10 / 13 | 14 / 17 | 10 / 17 |
+| Triangles, lampes / torche | 12 800 / 10 600 | 11 900 / 12 100 | 11 700 / 23 100 |
 | Calcul par image, lampes | 0,3 à 0,5 ms | 0,3 à 0,4 ms | 0,3 ms |
 | Calcul par image, torche | 0,4 à 0,7 ms | 0,4 ms | 0,3 à 0,4 ms |
-| Textures en mémoire vidéo | 4,4 Mo | 13,1 Mo | 20,1 Mo |
-| Matières et modèles à télécharger | 1,0 Mo | 2,1 Mo | 2,1 Mo |
+| Textures en mémoire vidéo | 4,4 Mo | 13,1 Mo (18,7 avec l'image des décalques) | 20,1 Mo |
+| Matières et modèles à télécharger | 1,0 Mo | 2,6 Mo | 2,6 Mo |
 | Lignes propres au moteur | | 306 | 415 |
 
 - **Calcul** : égalité, à la précision de la mesure. Deux passages par version ; la première colonne a été relevée à un moment plus chargé.
-- **Dessins** : PlayCanvas en a trois de moins aux lampes parce que je n'y ai pas porté les halos.
+- **Dessins** : PlayCanvas en a quatre de moins aux lampes parce que je n'y ai porté ni les halos ni les décalques.
   À la torche, mon portage met les meubles entiers dans la carte d'ombre, d'où ses triangles en plus.
 - **Mémoire** : PlayCanvas ne connaît pas le format BC5 ; il garde les textures à plat.
 

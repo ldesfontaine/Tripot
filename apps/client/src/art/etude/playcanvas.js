@@ -15,7 +15,7 @@ import { pieces, proportions } from "./pieces.js";
  * Étude 3D : le même coin, dessiné par PlayCanvas. Même GLSL, mêmes octets, mêmes passes que trois.ts au cran bas : ce qui change est
  * le moteur, et lui seul. Hors du site et hors du typage : PlayCanvas n'est pas une dépendance du projet (scripts/etude/moteurs).
  */
-const GL3 = "#define varying in\n#define texture2D texture\n";
+const GL3 = "#define varying in\n#define texture2D texture\nuniform vec3 uOeil;\n#define cameraPosition uOeil\n";
 const GLV = "#define attribute in\n#define varying out\n";
 const S = pc;
 
@@ -75,8 +75,8 @@ export async function playcanvas(canvas, o) {
       vertexGLSL: `${defs}${GLV}uniform mat4 matrix_viewProjection; attribute vec3 position; attribute vec4 normal4; attribute vec4 aCol; attribute vec4 aM;
         ${squelette ? "attribute vec4 skinIndex; attribute vec4 skinWeight;" : ""}
         ${inst ? "attribute vec4 ligne0; attribute vec4 ligne1; attribute vec4 ligne2; attribute vec4 ligne3; attribute vec4 teinte;\n#define instanceMatrix mat4(ligne0, ligne1, ligne2, ligne3)\n#define instanceColor teinte\n#define row teinte.w" : ""}
-        #define normal normal4.xyz\n${ombre ? VERT.replace("vMat = int", "vMat = 0; int inutile = int") : VERT}`.replaceAll("normal4", "vertex_normal"),
-      fragmentGLSL: ombre ? `${defs}void main() { gl_FragColor = vec4(1.0); }` : `${defs}${GL3}uniform float uAllume;\n${FRAG.replace("+ vTeinte.rgb * vLueur", "+ vTeinte.rgb * vLueur * (0.04 + 0.96 * uAllume)").replace("faceDirection()", "(gl_FrontFacing ? 1.0 : -1.0)")}`,
+        #define normal normal4.xyz\n${VERT}`.replaceAll("normal4", "vertex_normal"),
+      fragmentGLSL: ombre ? `${defs}void main() { gl_FragColor = vec4(1.0); }` : `${defs}${GL3}uniform float uAllume;\n${FRAG.replace("+ vTeinte.rgb * vLueur", "+ vTeinte.rgb * vLueur * (0.04 + 0.96 * uAllume)")}`,
     });
     m.shaderDesc.attributes.vertex_normal = S.SEMANTIC_NORMAL;
     delete m.shaderDesc.attributes.normal;
@@ -97,8 +97,8 @@ export async function playcanvas(canvas, o) {
   };
   lampe(lumiere("allumee"));
   for (const [k, v] of Object.entries({
-    uRelief: feuille("relief"), uGrain: feuille("grain"), "uM0[0]": t.m0, "uM1[0]": t.m1, "uBas[0]": t.bas, "uHaut[0]": t.haut, uSonde: vide, uSondeAt: Float32Array.from(BOITE.sonde), uBoite0: Float32Array.from(BOITE.min), uBoite1: Float32Array.from(BOITE.max),
-    uSondeMip: Math.log2(cote), uReflets: 0, uExpo: 1, uOeil: Float32Array.of(VUE.de[0], VUE.de[2], -VUE.de[1]), uBones: bones, uTorchMap: profondeur, "uTorchMat[0]": new Float32Array(48), uSoft: o.haut ? 1.1 / torcheCote : 0,
+    uRelief: feuille("relief"), uGrain: feuille("grain"), "uKindA[0]": t.m0, "uKindB[0]": t.m1, "uKindLow[0]": t.bas, "uKindHigh[0]": t.haut, uProbe: vide, uProbeAt: Float32Array.from(BOITE.sonde), uProbeLow: Float32Array.from(BOITE.min), uProbeHigh: Float32Array.from(BOITE.max),
+    uProbeK: Float32Array.of(Math.log2(cote), 0), uExpo: 1, uOeil: Float32Array.of(VUE.de[0], VUE.de[2], -VUE.de[1]), uBones: bones, uTorchMap: profondeur, "uTorchMat[0]": new Float32Array(48), uSoft: o.haut ? 1.1 / torcheCote : 0,
   })) pose(k, v);
 
   // --- Couches et caméras ---
@@ -275,8 +275,8 @@ export async function playcanvas(canvas, o) {
     for (const e of meubles) e.enabled = true;
     camera.enabled = true;
     pose("uOeil", Float32Array.of(VUE.de[0], VUE.de[2], -VUE.de[1]));
-    pose("uSonde", cube);
-    pose("uReflets", 1);
+    pose("uProbe", cube);
+    pose("uProbeK", Float32Array.of(Math.log2(cote), 1));
     pose("uExpo", 1);
     gl.finish();
   });

@@ -19,7 +19,7 @@ export function coin(): MapDef {
     id: "casino", name: "Le coin d'essai", w: 8, d: 8, small: true, ceiling: HAUT, event: "jackpot",
     solids: [mur(A - 0.3, A - 0.3, B + 0.3, A), mur(A - 0.3, B, B + 0.3, B + 0.3), mur(A - 0.3, A, A, B), mur(B, A, B + 0.3, B), mur(A, A, B, B, HAUT, HAUT + 0.3, "dalle"), mur(3.2, 3.95, 5.2, 5.05, 0.67, 0.80, "tapis"), mur(3.55, 4.2, 3.75, 4.8, 0, 0.67, "tapis"), mur(4.65, 4.2, 4.85, 4.8, 0, 0.67, "tapis")],
     lamps: LAMPES.map((l) => ({ ...l, mains: true, zone: 0, solid: true })),
-    zones: [{ name: "coin", box: [0, 0, 8, 8, 0, 9] }], switches: [], signs: [], lanes: [], patrols: [], thieves: [spot], guards: [spot], target: spot, breaker: spot,
+    zones: [{ name: "coin", box: [0, 0, 8, 8, 0, 9] }], switches: [], signs: [], gates: [], lanes: [], patrols: [], thieves: [spot], guards: [spot], target: spot, breaker: spot,
     exits: [{ ...spot, r: 1, name: "" }, { ...spot, r: 1, name: "" }],
   };
 }

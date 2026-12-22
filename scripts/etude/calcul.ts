@@ -13,7 +13,7 @@ import { blind, installBlinds } from "../lib/tape.mjs";
 const arg = (k: string, d: string): string => process.argv.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3) ?? d;
 const moteurs = process.env.ETUDE_MOTEURS ?? "";
 const { createServer } = await import(pathToFileURL(createRequire(resolve("apps/client/package.json")).resolve("vite")).href);
-const vite = await createServer({ root: "apps/client", configFile: false, server: { port: 0, host: "127.0.0.1", hmr: false, watch: null, fs: { allow: ["../..", ...(moteurs ? [moteurs] : [])] } }, resolve: { alias: moteurs ? { playcanvas: `${moteurs}/node_modules/playcanvas/build/playcanvas.mjs` } : {} }, optimizeDeps: { entries: ["src/art/etude/essai.ts"] }, cacheDir: resolve("e2e-out/vite-etude"), logLevel: "error" });
+const vite = await createServer({ root: "apps/client", configFile: false, server: { port: 0, host: "127.0.0.1", hmr: false, watch: null, fs: { allow: ["../..", ...(moteurs ? [moteurs] : [])] } }, resolve: { alias: moteurs ? { playcanvas: `${moteurs}/node_modules/playcanvas/build/playcanvas.mjs` } : {} }, optimizeDeps: { entries: ["src/art/etude/essai.ts"], ...(moteurs ? {} : { exclude: ["playcanvas"] }) }, cacheDir: resolve("e2e-out/vite-etude"), logLevel: "error" });
 await vite.listen();
 const browser = await launchBrowser({ args: ["--js-flags=--expose-gc"] });
 try {

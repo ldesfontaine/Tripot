@@ -16,7 +16,7 @@ const [w, h] = [Number(arg("w", "1280")), Number(arg("h", "720"))];
 /** Dossier où PlayCanvas est installé à part : voir scripts/etude/moteurs. */
 const moteurs = arg("moteurs", process.env.ETUDE_MOTEURS ?? "");
 const { createServer } = await import(pathToFileURL(createRequire(resolve("apps/client/package.json")).resolve("vite")).href);
-const vite = await createServer({ root: "apps/client", configFile: false, server: { port: 0, host: "127.0.0.1", hmr: false, watch: null, fs: { allow: ["../..", ...(moteurs ? [moteurs] : [])] } }, resolve: { alias: moteurs ? { playcanvas: `${moteurs}/node_modules/playcanvas/build/playcanvas.mjs` } : {} }, optimizeDeps: { entries: ["src/art/etude/essai.ts"] }, cacheDir: resolve("e2e-out/vite-etude"), logLevel: "error" });
+const vite = await createServer({ root: "apps/client", configFile: false, server: { port: 0, host: "127.0.0.1", hmr: false, watch: null, fs: { allow: ["../..", ...(moteurs ? [moteurs] : [])] } }, resolve: { alias: moteurs ? { playcanvas: `${moteurs}/node_modules/playcanvas/build/playcanvas.mjs` } : {} }, optimizeDeps: { entries: ["src/art/etude/essai.ts"], ...(moteurs ? {} : { exclude: ["playcanvas"] }) }, cacheDir: resolve("e2e-out/vite-etude"), logLevel: "error" });
 await vite.listen();
 const browser = await launchBrowser();
 const tout: Record<string, unknown> = {};
