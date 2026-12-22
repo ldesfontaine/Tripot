@@ -64,8 +64,8 @@ async function matter(s: Awaited<ReturnType<typeof st.open>>, mode: string): Pro
 }
 if (film) {
   mkdirSync(film, { recursive: true });
-  const s = await st.open({ map: "casino", names: ["Ana"], play: true, calm: true, quality: arg("q", "haute") as "haute", width: 640, height: 360, learned: ["objet", "vitrine", "issue", "leurre", "tourne", "tir", "scanner", "fumee"] });
-  const [x0, y0, cap] = arg("de", "31.4,25.7,3.14").split(",").map(Number) as [number, number, number];
+  const s = await st.open({ map: "casino", names: ["Ana", "Bo", "Cléo"], play: true, calm: true, quality: arg("q", "haute") as "haute", width: 640, height: 360, learned: ["objet", "vitrine", "issue", "leurre", "tourne", "tir", "scanner", "fumee"] });
+  const [x0, y0, cap] = arg("de", "21.6,23.2,2.45").split(",").map(Number) as [number, number, number];
   for (const mode of arg("mode", "avant,nouvelles").split(",")) {
     await matter(s, mode);
     await s.page.evaluate(([x, y, cap, mode]) => {
@@ -73,6 +73,7 @@ if (film) {
       const B = (window as any).__B;
       const h = (window as any).__heist;
       w.cut = true;
+      [1, 2].forEach((i) => Object.assign(w.actors[i].body, { x: 2, y: 2 + i, z: 0, k: -1 }));
       Object.assign(w.actors[0].body, { x, y, z: 0, vx: 0, vy: 0, vz: 0, yaw: cap, face: cap, k: -1, lamp: 1, st: 0, t: 0 });
       Object.assign(h.look, { yaw: cap, pitch: -0.12 });
       const t0 = w.tick;
@@ -80,7 +81,7 @@ if (film) {
       h.auto(() => {
         const t = (w.tick - t0) / 60;
         // Il longe le mur, et sa torche balaie du lambris au tapis.
-        const yaw = (cap as number) - 0.4 + Math.sin(t * 1.5) * 0.42;
+        const yaw = (cap as number) - 0.25 + Math.sin(t * 1.7) * 0.45;
         Object.assign(h.look, { yaw, pitch: -0.16 + Math.sin(t * 0.9) * 0.12 });
         return { b: B.Key.Move | B.Key.Walk, dir: Math.round(((cap as number) / 6.283185) * 256) & 255, yaw: B.toTurn(yaw), pitch: B.toTurn(h.look.pitch) };
       });
@@ -91,7 +92,7 @@ if (film) {
       document.adoptedStyleSheets = [...document.adoptedStyleSheets, css];
     }, [x0, y0, cap, mode] as const);
     await s.run(300, 50);
-    for (let i = 0; i < Number(arg("images", "32")); i++) await s.run(100, 50), await s.page.screenshot({ type: "jpeg", quality: 92, path: `${film}/${mode}-${String(i).padStart(2, "0")}.jpg` });
+    for (let i = 0; i < Number(arg("images", "28")); i++) await s.run(100, 50), await s.page.screenshot({ type: "jpeg", quality: 92, path: `${film}/${mode}-${String(i).padStart(2, "0")}.jpg` });
   }
   await st.close();
   process.exit(0);
