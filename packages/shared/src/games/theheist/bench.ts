@@ -1,3 +1,4 @@
+import type { Space } from "./space.js";
 import { LagQueue } from "../../lag.js";
 import { Key, St, Team, toTurn, type Input } from "./body.js";
 import { Cls } from "./classes.js";
@@ -39,6 +40,13 @@ export interface Report {
 const SHELTER = 320;
 export type Player = (s: Scene, net: HeistClient, t: number) => Input;
 const norm = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
+
+/** Une partie de mon corps dépasse-t-elle : la tête derrière un muret, une épaule entre deux piliers ? */
+function exposed(space: Space, a: { x: number; y: number; z: number }, me: { x: number; y: number; z: number }): boolean {
+  const d = Math.hypot(me.x - a.x, me.y - a.y) || 1;
+  const [ox, oy] = [(-(me.y - a.y) / d) * 0.3, ((me.x - a.x) / d) * 0.3];
+  return [-1, 0, 1].some((k) => [1, 1.5].some((z) => space.sees(a.x, a.y, a.z + 1.5, me.x + ox * k, me.y + oy * k, me.z + z)));
+}
 
 /** Un vigile qui suit et tire sur ce qu'il voit. */
 export function chaser(): Player {
@@ -107,7 +115,7 @@ export function runBench(links: Link[], o: { seconds: number; seed?: number; set
         if (p.pressed < 0 && input.b & Key.Move && me.st === St.Free) (p.pressed = t), (p.x = me.x), (p.y = me.y);
         const space = p.net.space!;
         // Découvert : un adversaire me voit d'une ligne droite, tel que je le vois.
-        for (const a of s.actors) if (a.team !== p.net.team && a.vis > 0.5 && a.st !== St.Down && space.sees(a.x, a.y, a.z + 1.5, me.x, me.y, me.z + 1)) p.open = now;
+        for (const a of s.actors) if (a.team !== p.net.team && a.vis > 0.5 && a.st !== St.Down && exposed(space, a, me)) p.open = now;
         // Le tir part-il droit sur un voleur bien visible, à l'écran ?
         if (input.b & Key.Main && me.cdMain <= 1 && me.reload === 0 && me.ammo > 0 && me.st === St.Free) {
           const yaw = (input.yaw / 4096) * 2 * Math.PI;
