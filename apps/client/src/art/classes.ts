@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { Animator, Figures } from "../games/common/models/figures.js";
 import { loadModel, loadRig } from "../games/common/models/glb.js";
 import { modelMaterial } from "../games/common/models/material.js";
+import { persoMaterial, persoNode, type PersoQuality } from "../games/common/models/perso.js";
 
 /*
  * Revue des quatre classes (art.html?scene=classes) : face, profil et dos, puis en ombre chinoise ; ou une bande d'images
@@ -60,17 +61,19 @@ export async function reviewClasses(el: HTMLElement, q: URLSearchParams): Promis
     renderer.render(scene, cam);
   };
 
-  const rig = await loadRig("theheist/animations");
+  // `vrai=haut|moyen|bas` : le personnage réaliste, sur son propre squelette.
+  const real = q.get("vrai") as PersoQuality | null;
+  const rig = await loadRig(`theheist/animations${real ? "_vrai" : ""}`);
   const ids = (q.get("f") ?? Object.keys(CLASSES).join(",")).split(",") as (keyof typeof CLASSES)[];
   const low = q.get("cran") === "bas";
   const at = new THREE.Matrix4();
   const [p, d] = [new THREE.Vector3(), new THREE.Vector3()];
   const make = async (id: keyof typeof CLASSES): Promise<{ figs: Figures; a: Animator; draw(): void }> => {
-    const { parts, points } = await loadModel(`theheist/${id}`);
+    const { parts, points } = await loadModel(`theheist/${id}${real ? "_vrai" : ""}`);
     const figs = new Figures(rig, 1);
-    const body = low ? `${id}_bas` : id;
-    const names = [body, CLASSES[id].gun];
-    for (const n of names) figs.add(n, parts.get(n)!, modelMaterial(figs));
+    const body = real ? persoNode(id, real) : low ? `${id}_bas` : id;
+    const names = [body, real ? persoNode(CLASSES[id].gun, real) : CLASSES[id].gun];
+    for (const [i, n] of names.entries()) figs.add(n, parts.get(n)!, real ? await persoMaterial(`theheist/${i ? CLASSES[id].gun : id}`, real, figs) : modelMaterial(figs));
     const a = new Animator(rig);
     const tint = new THREE.Color(TINTS[Object.keys(CLASSES).indexOf(id)]);
     return {
