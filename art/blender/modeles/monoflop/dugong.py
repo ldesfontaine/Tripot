@@ -1,4 +1,6 @@
-"""Dugong assis sur sa nageoire, ventre clair, museau large, l'air satisfait."""
+"""Dugong en plongée au-dessus de l'herbier : corps en fuseau, mufle large, queue en croissant dressée."""
+
+import math
 
 from tripot.forme import Peinture
 from tripot.plateau import IVOIRE, JOUEUR, NOIR, OMBRE, pion, yeux
@@ -8,30 +10,40 @@ TRIANGLES = {"": 5000, "_bas": 1300}
 
 
 def figure(m):
-    # Assis : le ventre s'écrase un peu sur le socle.
-    with m.pose((0, 0, -0.034), ech=(1, 1, 1.03)):
-        peau = m.argile([
-            ("e", (-0.005, 0, 0.225), (0.128, 0.138, 0.150)),
-            ("e", (0.010, 0, 0.345), (0.104, 0.112, 0.110)),
-            ("e", (0.026, 0, 0.470), (0.094, 0.090, 0.088)),
-            ("c", (-0.060, 0, 0.140), (-0.150, 0, 0.092), 0.085, 0.040),
-        ], JOUEUR, k=0.075, triangles=1300)
-        # Nageoire de queue, posée derrière en croissant.
-        m.argile([
-            ("c", (-0.135, 0, 0.090), (-0.180, 0, 0.082), 0.040, 0.030),
-            ("e", (-0.196, 0.070, 0.080), (0.034, 0.078, 0.017), (0, 0, 24)),
-            ("e", (-0.196, -0.070, 0.080), (0.034, 0.078, 0.017), (0, 0, -24)),
-        ], OMBRE, k=0.02, triangles=420)
-        m.argile([("e", (0.052, 0, 0.250), (0.092, 0.098, 0.125), (0, -6, 0)), ("e", (0.050, 0, 0.345), (0.072, 0.078, 0.080))], IVOIRE, k=0.03, triangles=520)
-        # Museau tombant, lèvre, narines.
-        m.argile([("e", (0.108, 0, 0.452), (0.050, 0.066, 0.046), (0, 22, 0)), ("e", (0.120, 0.030, 0.430), (0.034, 0.036, 0.032)), ("e", (0.120, -0.030, 0.430), (0.034, 0.036, 0.032))], OMBRE, k=0.016, triangles=520)
-        m.tube([(0.128, 0.050, 0.404), (0.147, 0.022, 0.397), (0.150, 0, 0.402), (0.147, -0.022, 0.397), (0.128, -0.050, 0.404)], 0.0052, NOIR, pas=8, rond=5)
+    # Le dos fait un arc : tête basse, ventre porté par les herbes, queue relevée.
+    ligne = [(0.176, 0.262, 0.058), (0.118, 0.296, 0.072), (0.040, 0.306, 0.098), (-0.040, 0.306, 0.096), (-0.112, 0.348, 0.066), (-0.158, 0.420, 0.040), (-0.176, 0.490, 0.023)]
+    peau = m.argile([("c", (x0, 0, z0), (x1, 0, z1), r0, r1) for (x0, z0, r0), (x1, z1, r1) in zip(ligne, ligne[1:])] + [("e", (0.150, 0, 0.274), (0.066, 0.068, 0.060), (0, 22, 0))], JOUEUR, k=0.055, triangles=1300)
+    # Queue : deux lobes qui se rejoignent en croissant, vue de face comme un sourire.
+    m.argile([
+        ("c", (-0.172, 0, 0.476), (-0.180, 0, 0.520), 0.024, 0.024),
+        ("c", (-0.180, 0.010, 0.522), (-0.186, 0.092, 0.546), 0.026, 0.021), ("c", (-0.186, 0.092, 0.546), (-0.190, 0.146, 0.592), 0.021, 0.006),
+        ("c", (-0.180, -0.010, 0.522), (-0.186, -0.092, 0.546), 0.026, 0.021), ("c", (-0.186, -0.092, 0.546), (-0.190, -0.146, 0.592), 0.021, 0.006),
+    ], OMBRE, k=0.018, triangles=520)
+    # Mufle : large disque charnu, tourné vers le bas pour brouter.
+    with m.pose((0.205, 0, 0.226), (0, 34, 0)):
+        mufle = m.argile([("e", (0, 0, 0), (0.042, 0.064, 0.046)), ("e", (0.008, 0.032, -0.022), (0.034, 0.036, 0.034)), ("e", (0.008, -0.032, -0.022), (0.034, 0.036, 0.034))], OMBRE, k=0.018, triangles=470)
         for s in (1, -1):
-            m.boule(0.0088, NOIR, at=(0.146, 0.017 * s, 0.478), ech=(0.6, 1.0, 0.8), rot=(0, 25, 0), seg=8)
-            m.argile([("c", (0.028, 0.098 * s, 0.355), (0.074, 0.168 * s, 0.262), 0.034, 0.026), ("e", (0.084, 0.180 * s, 0.238), (0.022, 0.030, 0.046), (24 * s, 14, 0))], OMBRE, k=0.02, triangles=330)
-            # Joues roses.
-            m.boule(0.017, Peinture(0xF2A08A, usure=0), at=peau.surface(0.080, 0.075 * s, 0.474)[0], ech=(0.7, 0.5, 0.75), rot=(0, 0, 45 * s), seg=10)
-        yeux(m, peau, 0.095, 0.048, 0.515, 0.0165)
+            q, _ = mufle.surface(0.020, 0.017 * s, 0.050)
+            m.boule(0.0085, NOIR, at=q, ech=(1.0, 0.8, 0.5), seg=8)
+            for y, z in ((0.030, -0.024), (0.046, -0.016), (0.036, -0.038)) if m.fin else ():
+                q, _ = mufle.surface(0.06, y * s, z)
+                m.boule(0.0036, IVOIRE, at=q, seg=5)
+    yeux(m, peau, 0.176, 0.058, 0.296, 0.0125)
+    for s in (1, -1):
+        # Nageoires en pagaie, ouvertes vers le bas.
+        m.argile([("c", (0.066, 0.080 * s, 0.262), (0.062, 0.134 * s, 0.212), 0.026, 0.024), ("e", (0.050, 0.158 * s, 0.178), (0.034, 0.020, 0.050), (34 * s, 14, 0))], OMBRE, k=0.018, triangles=300)
+    # Plis du cou.
+    if m.fin:
+        for x, z, r in ((0.098, 0.300, 0.0800), (0.078, 0.302, 0.0880)):
+            m.tube([(x - 0.020 * math.cos(a), (r + 0.001) * math.sin(a), z + (r + 0.001) * math.cos(a)) for a in (math.radians(-70 + 20 * i) for i in range(8))], 0.0042, OMBRE, pas=12, rond=5)
+    # Herbier : rubans verts, plus serrés sous le ventre.
+    verts = [Peinture(0x5E9A54, usure=0, bas=0x35663F), Peinture(0x7CB25C, usure=0, bas=0x427A44)]
+    n = 12 if m.fin else 7
+    for i in range(n):
+        a, r = i * 2.4, 0.026 + 0.092 * math.sqrt(i / n)
+        x, y = r * math.cos(a), r * math.sin(a)
+        h = 0.215 - 0.95 * max(0.0, r - 0.05)
+        m.tube([(x, y, 0.046), (x * 1.12 + 0.010, y * 1.12, 0.046 + h * 0.36), (x * 1.05 - 0.012, y * 1.12, 0.046 + h * 0.70), (x * 1.25 + 0.006, y * 1.25, 0.046 + h)], lambda t: 0.0165 * (1 - t) ** 0.6 + 0.002, verts[i % 2], pas=5, rond=4, plat=0.35)
 
 
 def noeuds():
