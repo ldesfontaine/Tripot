@@ -1,5 +1,6 @@
 import * as THREE from "three";
-import { clamp01, ease } from "./ease.js";
+import { gentle } from "../prefs.js";
+import { ease, lerp, span } from "./ease.js";
 import { canvasTexture, makeCanvas } from "./textures.js";
 
 /*
@@ -57,6 +58,7 @@ function face(unit: string, paper: string, ink: string, accent: string): THREE.C
 export class Bills {
   private readonly notes: THREE.Mesh[] = [];
   private next = 0;
+  private readonly group = new THREE.Group();
 
   constructor(parent: THREE.Object3D, unit: string, colors = { paper: "#f7e4bd", ink: "#5b2f78", accent: "#d96542" }) {
     const geo = new THREE.PlaneGeometry(0.62, 0.31, 12, 1);
@@ -68,21 +70,47 @@ export class Bills {
       const m = new THREE.Mesh(geo, mat);
       m.castShadow = true;
       m.visible = false;
-      parent.add(m);
+      this.group.add(m);
       this.notes.push(m);
     }
+    parent.add(this.group);
   }
 
-  /** Prépare un vol de `n` billets de a vers b ; retourne le pas d'animation (k de 0 à 1). */
-  flight(a: THREE.Vector3, b: THREE.Vector3, n: number, height: number): (k: number) => void {
-    const used = Array.from({ length: Math.min(n, POOL) }, () => this.notes[this.next++ % POOL]!);
+  /** À confier aux ombres mobiles. */
+  get mover(): THREE.Object3D {
+    return this.group;
+  }
+
+  /**
+   * Prépare un vol de `n` billets de a vers b ; retourne le pas d'animation (k de 0 à 1). Ils se suivent,
+   * se soulèvent à plat, planent, puis se posent l'un sur l'autre. `landed` : à chaque arrivée.
+   */
+  flight(a: THREE.Vector3, b: THREE.Vector3, n: number, height: number, landed: (last: boolean) => void = () => {}): (k: number) => void {
+    const used = Array.from({ length: Math.max(1, Math.min(n, POOL)) }, () => this.notes[this.next++ % POOL]!);
+    const lag = Math.min(0.42, (used.length - 1) * 0.085);
+    // Chacun suit sa propre courbe, un peu à côté de la ligne droite.
+    const nx = -(b.z - a.z);
+    const nz = b.x - a.x;
+    const l = Math.hypot(nx, nz) || 1;
+    const turn = Math.atan2(b.x - a.x, b.z - a.z);
+    let down = 0;
     return (k) =>
       used.forEach((m, i) => {
-        const t = clamp01(k * 1.45 - (i / Math.max(1, used.length)) * 0.45);
+        const start = used.length > 1 ? (i / (used.length - 1)) * lag : 0;
+        const t = span(k, start, start + 1 - lag);
+        if (t >= 1 && down === i) landed(++down === used.length);
+        if (gentle()) return;
         m.visible = t > 0 && t < 1;
-        m.position.lerpVectors(a, b, ease.inOutSine(t));
-        m.position.y += Math.sin(t * Math.PI) * (height + i * 0.07);
-        m.rotation.set(-Math.PI / 2 + Math.sin(t * 7 + i) * 0.45, Math.sin(t * 5 + i * 2) * 0.4, t * 2.2 + i * 0.5);
+        const e = lerp(t, ease.inOutSine(t), 0.75);
+        const side = Math.sin(t * Math.PI) * ((i % 3) - 1) * 0.28;
+        m.position.lerpVectors(a, b, e);
+        m.position.x += (nx / l) * side;
+        m.position.z += (nz / l) * side;
+        m.position.y += 4 * t * (1 - t) * (height + (i % 2) * 0.12) + (1 - e) * i * 0.012;
+        const flutter = Math.sin(t * Math.PI);
+        m.rotation.set(-Math.PI / 2 + Math.sin(t * 9 + i) * 0.42 * flutter, Math.sin(t * 7 + i * 2) * 0.35 * flutter, turn + (i - used.length / 2) * 0.12 + Math.sin(t * 5 + i) * 0.4 * flutter, "YXZ");
+        // Un peu plus grands en plein vol : on les suit des yeux même de loin.
+        m.scale.setScalar((1.05 + flutter * 0.5) * Math.min(1, t * 7) * Math.min(1, (1 - t) * 5));
       });
   }
 }

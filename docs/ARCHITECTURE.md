@@ -113,7 +113,8 @@ ignore un état plus ancien que celui affiché. Pas de delta côté plateau : pl
 - **Serveur seul source de vérité.** Le client envoie des *intentions* (`room.ready`, `game.move`), jamais des résultats.
 - Hasard (dés, cartes, bonus) tiré côté serveur avec `crypto` ; les tirages ne sont révélés qu'au moment où ils deviennent publics.
 - Chaque jeu = une **machine à états pure** `(state, action, rng) → state' + events` dans `packages/shared`, testable sans réseau. Le serveur ne diffuse que la vue autorisée par joueur (ex. cartes en main).
-- **UI optimiste** : le client affiche immédiatement l'effet attendu de ses actions en attente (déjà en place pour « prêt », le choix du jeu et les réglages), puis se cale sur l'état serveur. Les animations (dés qui roulent ~600 ms, pion qui avance case par case) couvrent l'aller-retour de 150-300 ms : l'action est envoyée au clic, le résultat arrive pendant l'animation.
+- **UI optimiste** : le client affiche immédiatement l'effet attendu de ses actions en attente (déjà en place pour « prêt », le choix du jeu et les réglages), puis se cale sur l'état serveur. Les dés sont en main dès le clic et y restent jusqu'à la réponse : l'aller-retour de 150-300 ms ne se voit pas.
+- **Une animation ne retient jamais une décision** (`board-screen.ts`) : on décide sur la dernière vue reçue, pendant que l'écran raconte encore la précédente ; agir solde aussitôt le retard. Seul ce qui dévoilerait la suite (mes dés, un trajet, une carte) la garde le temps de le voir, avec un bouton « Passer » (ou Espace).
 
 ## 6. Administration, quitter, inactivité, chat
 
@@ -165,6 +166,12 @@ avec une ligne au journal ; l'acceptation revérifie tout. **Dettes** : `coverPl
 - `tiles.ts` montre l'état, toujours visible : anneau et signe du propriétaire (`emblems.ts`, le même
   signe qu'à côté de son nom), points et bâtiment pour le niveau, panneau « En gage ».
 - `places.ts` : les petits lieux des cases spéciales et leur courte scène à l'arrivée d'un pion.
+
+**Mouvement** (`common/three/`) : `tweens.ts` déroule les animations selon l'horloge et passe le reste d'une
+image à la suivante ; `pawn-track.ts` donne du poids aux pions (ressort d'écrasement) ; `dice-cup.ts` lance
+les dés depuis la main, avec chocs et frottements ; `motes.ts` fait la poussière et les confettis ;
+`contact.ts`, les ombres de contact ; `pieces.ts` charge les modèles de l'atelier, ou garde ceux du code s'ils
+manquent. Chaque animation notée, avant et après : `playtests/2026-12-22-animations-plateaux.md`.
 
 Une famille d'objets = un appel de rendu : `BatchedMesh` pour les dalles, les anneaux et les bâtiments,
 instances pour le décor. Dés : lancer physique simulé, puis rotation fixe qui amène la valeur du serveur sur le dessus.
@@ -313,11 +320,15 @@ le jeu ralentit puis cesse de dessiner.
   Le changement est compilé à l'avance et fondu ; le cran trouvé est gardé pour la partie suivante.
 - **Cran bas**, pour un laptop : 1,3 million de pixels au plus, ni post-traitement ni vernis, sol deux fois
   plus grossier, végétation éclaircie, ombres des seuls pions, dés, cartes et bâtiments.
-- **Au repos** : 24 images/s après une seconde et demie, puis plus aucune (6 s au cran bas, 60 s sinon)
-  jusqu'au prochain événement ou survol. Onglet caché, plus d'images et animations terminées d'un coup.
+- **Au repos** : la boucle s'arrête. Jour de paie, dont le décor ne bouge pas, une seconde après la dernière
+  action ; MonoFlop laisse vivre son eau à 30 images/s, puis l'apaise (3, 10 ou 20 s selon le cran).
+  Onglet caché, plus d'images et animations terminées d'un coup.
+- **Ombres** (`shadows.ts`) : celles du décor sont calculées une fois et gardées ; en mouvement, on repart de
+  cette copie et on n'y ajoute que les pièces qui bougent. La caméra seule n'en recalcule aucune.
+- **« Réduire les animations »** du système : caméra immobile, ni vol, ni rebond, ni confettis ; on montre le résultat.
 - **Le temps, pas les images** : tout avance selon l'horloge, à 30, 60, 120 ou 144 Hz.
 - **Tout est borné** : journal (120 lignes à l'écran, 200 dans l'état), chat (50 messages), file
-  d'animation (12 états), messages d'erreur, tampons réseau, journal d'administration (2 Mo).
+  d'animation (8 états), messages d'erreur, tampons réseau, journal d'administration (2 Mo).
 
 Budgets par image, mesurés sur la build de production :
 
@@ -372,6 +383,10 @@ les images par seconde se vérifient sur un vrai PC avec **F2**.
   forcer de nettoyage : total et tas après nettoyage, et s'ils plafonnent.
 - `pnpm e2e:interface` : les plateaux à trois tailles d'écran, de 2 à 6 joueurs aux noms longs ; rien ne
   déborde ni ne se chevauche, le détail s'ouvre au survol et au clavier.
+- `pnpm e2e:animations` : à 300 ms du serveur, une décision n'attend aucune animation ; onglet caché, rafale,
+  animations réduites et repos vérifiés sur les deux plateaux.
+- `pnpm planches` : rejoue un événement à horloge virtuelle et range ses images dans une planche.
+  `pnpm mesures:plateaux` : ce que coûtent les plateaux pendant leurs animations.
 - `pnpm e2e:qualite` : images ralenties exprès, la qualité descend ; fluide, elle remonte ; immobile, le
   plateau cesse de dessiner.
 - `pnpm e2e:relance` : un observateur coupé pendant que la table change de partie.

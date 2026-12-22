@@ -14,7 +14,8 @@ pnpm modeles:voir pas.png voleur --clips=walk,run    # huit images de chaque ani
 Planches avant et après de chaque famille : [`docs/modeles/`](modeles/).
 
 Options de `modeles:voir` : `--cran=bas`, `--pose=run --t=0.2`, `--pieces=acc_casque`, `--noeuds=plein,vide`,
-`--cols=2`, `--h=300` (hauteur d'une ligne).
+`--cols=2`, `--h=300` (hauteur d'une ligne), et pour la dernière vue `--loin=8.6 --penche=0.76 --cote=0` (la caméra des
+plateaux).
 
 ## L'atelier
 
@@ -77,7 +78,8 @@ def construire(m):
 - Matériaux : `joueur` (couleur du joueur), `joueur_ombre` (la même à 45 %), `neon` (fenêtre allumée, ampoule,
   voyant), `mat` pour le reste. `COLOR_0` ne porte alors que l'ombre de contact : multiplier par la couleur.
   `loadModel` le fait déjà : `tint` vaut 1, et `joueur_ombre` est assombri.
-- Les pions ont un nœud `<nom>_bas` pour le cran bas. Le dé est centré sur l'origine, 1 vers +Y, 2 vers +X, 3 vers +Z.
+- Les pions ont un nœud `<nom>_bas` pour le cran bas. Les plateaux se regardent de 44 à 62° au-dessus : c'est le dessus d'un pion
+  qui compte, et la tortue montre donc son dos. Le dé est centré sur l'origine, 1 vers +Y, 2 vers +X, 3 vers +Z.
 - Formes animales : `argile` fond des volumes entre eux ; `yeux` les pose sur la peau (`tripot/plateau.py`).
 
 | Pièce | Triangles, haut / bas | Hauteur | Rayon |

@@ -87,6 +87,5 @@ export function gardenGeometry(): THREE.BufferGeometry {
 
 /** Les quatre niveaux, de la case à l'hôtel. */
 export function buildingGeometries(): THREE.BufferGeometry[] {
-  // Légèrement de trois quarts : la façade reste lisible depuis la vue d'ensemble.
-  return [hut(), house(), villa(), hotel()].map((g) => g.rotateY(0.35));
+  return [hut(), house(), villa(), hotel()];
 }

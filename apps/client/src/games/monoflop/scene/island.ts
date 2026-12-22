@@ -50,11 +50,11 @@ function terrain(): { group: THREE.Group; detail(low: boolean): void } {
   return { group, detail };
 }
 
-/** Fonds marins : clairs dans le lagon et sur les plages, bleu nuit passé la barrière ; l'écume est tracée par-dessus. */
+/** Fonds marins : clairs dans le lagon et sur les plages, bleu profond passé la barrière ; l'écume est tracée par-dessus. */
 function lagoonTexture(): THREE.CanvasTexture {
-  const deep: Rgb = [36, 50, 122];
-  const mid: Rgb = [66, 100, 186];
-  const clear: Rgb = [134, 176, 232];
+  const deep: Rgb = [26, 72, 146];
+  const mid: Rgb = [52, 122, 200];
+  const clear: Rgb = [126, 194, 234];
   const beach: Rgb = [232, 222, 206];
   const W = 1280;
   const H = Math.round((W * WATER.b) / WATER.a);
@@ -209,7 +209,6 @@ export function makeIsland(anisotropy: number): Island {
     ]),
     new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 }),
   );
-  boat.castShadow = true;
   boat.scale.setScalar(1.5);
   group.add(boat);
 

@@ -2,6 +2,7 @@ import { DAYS, DEALS, GAME_TITLES, JourDePaie, MAIL, type JEvent, type JourDePai
 import { sfx } from "../../sound.js";
 import { h } from "../../ui/dom.js";
 import { BoardScreen, type SeatInfo, type Tag } from "../common/board-screen.js";
+import { FAST } from "../common/prefs.js";
 import type { GameScreenDeps } from "../registry.js";
 import type { Calendar3D } from "./calendar3d.js";
 
@@ -21,8 +22,8 @@ export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove,
   }
 
   protected async createBoard(host: HTMLElement): Promise<Calendar3D> {
-    const { Calendar3D } = await import("./calendar3d.js");
-    return new Calendar3D(host, this.me);
+    const [{ Calendar3D }, pieces] = await Promise.all([import("./calendar3d.js"), FAST ? null : import("../common/three/pieces.js").then((m) => m.loadPieces("jourdepaie", m.JDP_PAWNS))]);
+    return new Calendar3D(host, this.me, pieces);
   }
 
   protected notable(ev: JEvent): boolean {
@@ -36,9 +37,22 @@ export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove,
 
   // --- Animations --------------------------------------------------------------------------------
 
+  protected suspense(ev: JEvent): boolean {
+    return ev.e === "dice" || ev.e === "move" || ev.e === "card";
+  }
+
   protected async animate(ev: JEvent, prev: JView, next: JView): Promise<void> {
     const b = this.board!;
     const n = (id: string | null) => nameOf(next, id);
+    /** Billets de la banque vers un joueur, ou l'inverse. */
+    const bank = (p: string, amount: number) => {
+      if (amount < 0) this.cash(p, amount, prev);
+      return b.pay([amount < 0 ? { from: p, to: null } : { from: null, to: p }], Math.abs(amount), false, () => {
+        if (amount < 0) return;
+        this.cash(p, amount, prev);
+        if (p === this.me) sfx.coin();
+      });
+    };
     switch (ev.e) {
       case "turn":
         b.setTurn(ev.p);
@@ -52,50 +66,52 @@ export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove,
       case "pay":
       case "pays": {
         const list = ev.e === "pays" ? ev.list : [ev];
-        for (const x of list) {
-          if (x.from) this.cash(x.from, -x.amount, prev);
-          if (x.to) this.cash(x.to, x.amount, prev);
-        }
-        if (list.some((x) => x.to === this.me)) sfx.coin();
-        else if (list.some((x) => x.from === this.me)) sfx.pay();
-        await b.pay(list, list[0]!.amount, !!ev.pot);
-        if (ev.pot) b.setPot(next.pot);
-        return;
+        for (const x of list) if (x.from) this.cash(x.from, -x.amount, prev);
+        if (list.some((x) => x.from === this.me)) sfx.pay();
+        const fromPot = !!ev.pot && list.some((x) => x.to);
+        if (fromPot) b.setPot(next.pot);
+        return b.pay(list, list[0]!.amount, !!ev.pot, () => {
+          for (const x of list) if (x.to) this.cash(x.to, x.amount, prev);
+          if (list.some((x) => x.to === this.me)) sfx.coin();
+          if (ev.pot && !fromPot) b.setPot(next.pot);
+        });
       }
       case "card":
         sfx.card();
         await b.drawCard(ev.deck);
-        return this.showCard({ over: `${DECK_NAMES[ev.deck]}, pour ${n(ev.p)}`, title: ev.title, text: ev.text, rule: ev.rule, tone: TONE[ev.deck], ms: 5000 });
+        return this.showCard({ over: `${DECK_NAMES[ev.deck]}, pour ${n(ev.p)}`, title: ev.title, text: ev.text, rule: ev.rule, tone: TONE[ev.deck], ms: 5000, dealt: true });
       case "payday":
-        this.cash(ev.p, ev.salary, prev);
-        sfx.coin();
+        await bank(ev.p, ev.salary);
         return this.showCard({ over: `Fin du mois ${ev.month}`, title: `${n(ev.p)} touche sa paie`, text: `Salaire ${money(ev.salary)}.`, rule: [ev.bills ? `Factures ${money(ev.bills)}` : "Aucune facture", ev.interest ? `intérêts ${money(ev.interest)}` : ""].filter(Boolean).join(", "), ms: 3400 });
       case "loan":
-        this.cash(ev.p, ev.amount, prev);
-        return b.pay([{ from: null, to: ev.p }], ev.amount, false);
+        return bank(ev.p, ev.amount);
       case "repay":
-        this.cash(ev.p, -ev.amount, prev);
-        return b.pay([{ from: ev.p, to: null }], ev.amount, false);
+        return bank(ev.p, -ev.amount);
       case "deal":
-        if (ev.sold) this.cash(ev.p, ev.price, prev);
-        return ev.sold ? b.pay([{ from: null, to: ev.p }], ev.price, false) : undefined;
+        return ev.sold ? bank(ev.p, ev.price) : b.nudge(ev.p, 3);
       case "month":
+        await b.turnPage(ev.month, next.settings.months);
         return this.showCard({ over: "Tout le monde a tourné la page", title: `Mois ${ev.month}`, rule: ev.first ? `${n(ev.first)} a le plus de dettes et joue en premier.` : undefined, tone: "mauve", ms: 2600 });
       case "lastcall":
         return this.showCard({ over: `${n(ev.p)} a fini`, title: `Plus que ${ev.turns} tours`, text: "Ensuite, chacun touche sa dernière paie, factures et intérêts déduits.", ms: 4200 });
       case "vote":
         sfx.turn();
+        b.nudge(ev.winner, 4.5);
         return this.showCard({ over: ev.title, title: `${n(ev.winner)} l'emporte`, text: Object.entries(ev.tally).map(([id, k]) => `${n(id)} ${k}`).join(", "), tone: "mauve", ms: 2600 });
       case "rps":
+        if (ev.winner) b.nudge(ev.winner, 4.5);
         return this.showCard({ over: "Pierre-feuille-facture", title: ev.winner ? `${n(ev.winner)} gagne` : "Égalité", text: `${n(ev.a)} joue ${ev.pa}, ${n(ev.b)} joue ${ev.pb}.`, tone: "mauve", ms: 2400 });
       case "auto":
         this.deps.toast(describeEvent(ev, next));
         return;
       case "skip":
+        b.nudge(ev.p, -4.5);
         this.deps.toast(`${n(ev.p)} passe son tour.`);
         return;
       case "bill":
-        return b.pulseDay(prev.players.find((p) => p.id === ev.p)?.pos ?? 0, 0x8c9cff);
+        return b.deliver(ev.p);
+      case "end":
+        return this.fanfare(ev.winner);
     }
   }
 
@@ -120,9 +136,8 @@ export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove,
     return last.trim();
   }
 
-  protected override move(m: JourDePaieMove): void {
+  protected override anticipate(m: JourDePaieMove): void {
     if (m.k === "roll") this.board?.startShake();
-    super.move(m);
   }
 
   protected renderActions(v: JView): void {

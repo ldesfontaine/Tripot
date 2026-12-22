@@ -1,4 +1,5 @@
 import { h } from "./dom.js";
+import { leave } from "./motion.js";
 
 /* Petits composants d'interface partagés par la plateforme et les jeux. */
 
@@ -25,6 +26,7 @@ export function modal(parent: HTMLElement, cls: string, content: (Node | null)[]
   const close = () => {
     if (!open) return;
     open = false;
+    leave(veil, "fade", 160);
     veil.remove();
     onClose();
   };
