@@ -28,6 +28,8 @@ import { TileSet, type Owner } from "./scene/tiles.js";
 const TABLE = -0.37;
 const PLAZA = TILES.findIndex((t) => t.kind === "plaza");
 const COINS = 24;
+/** La caméra s'approche d'abord ; l'action commence quand on la voit bien. */
+const APPROACH = 480;
 
 const motif = (icon: IconName, ink: string, back: string) => (g: CanvasRenderingContext2D) => drawIcon(g, icon, 0, 0, 1, ink, back);
 
@@ -61,6 +63,8 @@ export class Board3D extends Stage3D {
       corners: outline(),
       radius: WATER.a + 3,
       alive: true,
+      // Fin d'après-midi au bord du lagon : soleil bas et doré, ombres un peu bleues.
+      mood: { key: 0xffd9a0, power: 3.1, rim: 0xa9b8ec, rimPower: 0.8, ambient: 0.98, room: 0x2b2530, back: 0x1a1210 },
     });
     const aniso = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
     this.island = makeIsland(aniso);
@@ -187,7 +191,8 @@ export class Board3D extends Stage3D {
   /** Mise en gage, ou rachat : la dalle descend, le panneau se plante. */
   async pledge(i: number, pid: string, on: boolean): Promise<void> {
     if (!this.tiles.setOwner(i, this.ownerOf(pid), on)) return;
-    this.lookAt(i, 9.5);
+    this.lookAt(i, 9);
+    await this.wait(APPROACH);
     await this.sink(i);
     await this.wait(260);
     this.rig.rest();
@@ -341,7 +346,8 @@ export class Board3D extends Stage3D {
   /** Mise aux enchères : la dalle se soulève et y reste. */
   async auction(i: number): Promise<void> {
     this.onSale = i;
-    this.lookAt(i, 10.5, 1.7);
+    this.lookAt(i, 10, 1.9);
+    await this.wait(APPROACH);
     await this.pulseTile(i);
     this.rig.rest();
   }
@@ -354,7 +360,8 @@ export class Board3D extends Stage3D {
   /** Un terrain change de mains : l'anneau descend et se pose, la médaille tourne, le drapeau sort de terre. */
   async claim(i: number, pid: string): Promise<void> {
     this.onSale = -1;
-    this.lookAt(i, 9.5);
+    this.lookAt(i, 9);
+    await this.wait(APPROACH);
     void this.pulseTile(i, this.colorOf(pid), 0.7);
     await this.take(i, pid);
     await this.wait(240);
@@ -379,7 +386,8 @@ export class Board3D extends Stage3D {
 
   /** Le bâtiment change de niveau : l'ancien se soulève et s'en va, le nouveau est posé, de tout son poids. */
   async buildAnim(i: number, level: number): Promise<void> {
-    this.lookAt(i, 8, 1.8);
+    this.lookAt(i, 7.6, 2.1);
+    await this.wait(APPROACH);
     await this.working(async () => {
       if (this.tiles.levelOf(i) > 0) await this.raze(i);
       this.tiles.setLevel(i, level);

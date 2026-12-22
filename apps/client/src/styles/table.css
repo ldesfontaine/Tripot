@@ -137,6 +137,9 @@
 .drawn-card { position: absolute; inset: 0; display: grid; place-items: center; z-index: 8; pointer-events: none; }
 .drawn-card.open { pointer-events: auto; cursor: pointer; }
 .card-face { width: 370px; min-height: 260px; background: var(--paper); color: var(--paper-ink); border: 8px solid var(--card-edge, var(--orange)); border-radius: 20px; padding: var(--s5); display: flex; flex-direction: column; gap: var(--s2); box-shadow: 0 26px 60px rgb(10 6 14 / 0.6); }
+/* Tirée d'un paquet : les proportions de la vraie carte, dont elle prend la place. */
+.card-face.dealt { width: 330px; min-height: 445px; }
+.card-face.dealt .card-text { font-size: var(--t-l); line-height: 1.35; margin-top: var(--s3); }
 .card-face.amber { --card-edge: #edb84f; }
 .card-face.mauve { --card-edge: #8a5a9c; }
 .card-face.rose { --card-edge: #d95f7b; }
@@ -163,7 +166,7 @@
 .podium-card .btn { align-self: flex-start; padding: var(--s3) var(--s5); }
 .ranking { list-style: none; counter-reset: rank; margin: 0; padding: 0; }
 .ranking li { counter-increment: rank; display: flex; align-items: baseline; gap: var(--s3); padding: var(--s1) 0; font-size: var(--t-m); }
-.ranking li { animation: rise 0.5s var(--ease) both; }
+.ranking li { animation: rise 0.5s var(--ease) backwards; }
 .ranking li:nth-child(1) { animation-delay: 0.35s; }
 .ranking li:nth-child(2) { animation-delay: 0.47s; }
 .ranking li:nth-child(3) { animation-delay: 0.59s; }

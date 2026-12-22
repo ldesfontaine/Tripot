@@ -109,7 +109,8 @@ export class Bills {
         m.position.y += 4 * t * (1 - t) * (height + (i % 2) * 0.12) + (1 - e) * i * 0.012;
         const flutter = Math.sin(t * Math.PI);
         m.rotation.set(-Math.PI / 2 + Math.sin(t * 9 + i) * 0.42 * flutter, Math.sin(t * 7 + i * 2) * 0.35 * flutter, turn + (i - used.length / 2) * 0.12 + Math.sin(t * 5 + i) * 0.4 * flutter, "YXZ");
-        m.scale.setScalar(Math.min(1, t * 7) * Math.min(1, (1 - t) * 5));
+        // Un peu plus grands en plein vol : on les suit des yeux même de loin.
+        m.scale.setScalar((1.05 + flutter * 0.5) * Math.min(1, t * 7) * Math.min(1, (1 - t) * 5));
       });
   }
 }

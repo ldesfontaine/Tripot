@@ -5,7 +5,7 @@ import { canvasTexture, fbm, makeCanvas, noise, normalTexture, pixelTexture } fr
 import { WATER } from "./layout.js";
 
 /*
- * Le lieu : une table de terrasse en bord de lagon, à la tombée du jour. Planches usées, natte
+ * Le lieu : une table de terrasse en bord de lagon, en fin d'après-midi. Planches usées, natte
  * tressée sous le plateau, lanterne, cocos, savates, et la caisse en fer qui sert de banque.
  * L'ombre des palmes est peinte une fois (texture), pas calculée.
  */
@@ -31,9 +31,9 @@ function planks(): THREE.Mesh {
     const gap = Math.min(inRow, 1 - inRow) < 0.022 || Math.abs(u - joint) < 0.0012 ? 0.25 : 1;
     const t = grain * 0.7 + fibre * 0.3;
     const tone = (0.78 + noise(seed, 3.1, 9) * 0.34) * gap * (0.82 + wear * 0.34);
-    out[0] = lerp(74, 142, t) * tone;
-    out[1] = lerp(48, 97, t) * tone;
-    out[2] = lerp(47, 78, t) * tone;
+    out[0] = lerp(104, 186, t) * tone;
+    out[1] = lerp(70, 137, t) * tone;
+    out[2] = lerp(50, 96, t) * tone;
   });
   const normal = normalTexture(256, 1.6, (u, v) => {
     const row = (v * 4) % 1;
@@ -53,7 +53,7 @@ function mat(): THREE.Mesh {
   const NY = 158;
   const px = 7;
   const [c, g] = makeCanvas(NX * px, NY * px);
-  const straw = ["#8a6845", "#94724d", "#80603f"];
+  const straw = ["#a98457", "#b48f60", "#9c7850"];
   for (let y = 0; y < NY; y++)
     for (let x = 0; x < NX; x++) {
       const edge = Math.min(x, y, NX - 1 - x, NY - 1 - y);
@@ -114,7 +114,7 @@ function palmShade(): THREE.Mesh {
   frond(790, 60, 2.55, 400);
   frond(800, 0, 2.95, 380);
   frond(-40, 420, -0.35, 330);
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(33, 23.4), new THREE.MeshBasicMaterial({ color: 0x1a0c18, alphaMap: canvasTexture(c, false), transparent: true, opacity: 0.5, depthWrite: false }));
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(33, 23.4), new THREE.MeshBasicMaterial({ color: 0x1a0c18, alphaMap: canvasTexture(c, false), transparent: true, opacity: 0.4, depthWrite: false }));
   m.rotation.x = -Math.PI / 2;
   return m;
 }
@@ -211,7 +211,7 @@ export function makeTerrace(y: number): Terrace {
   const { metal, light } = lantern();
   const spot = new THREE.Vector3(WATER.a + 0.95, y, -WATER.b - 0.75);
   light.position.copy(spot);
-  const glow = new THREE.PointLight(0xffb56b, 15, 13, 1.7);
+  const glow = new THREE.PointLight(0xffb56b, 9, 11, 1.7);
   glow.position.set(spot.x, y + 0.85, spot.z);
   // Tout ce qui est posé sur la table ne bouge jamais : un seul maillage, un seul appel de dessin.
   const slippers = assemble([savateGeometry(0xe0568a, 0x7a2347).rotateY(0.5), savateGeometry(0xe0568a, 0x7a2347).rotateY(0.18).translate(0.33, 0, 0.12)]);
@@ -241,7 +241,7 @@ export function makeTerrace(y: number): Terrace {
     live(now) {
       const t = now / 1000;
       // La flamme respire, les palmes bougent à peine.
-      glow.intensity = 15 + Math.sin(t * 7.3) * 1.2 + Math.sin(t * 13.7) * 0.8;
+      glow.intensity = 9 + Math.sin(t * 7.3) * 0.8 + Math.sin(t * 13.7) * 0.5;
       shade.position.x = Math.sin(t * 0.32) * 0.22;
       shade.rotation.z = Math.sin(t * 0.24) * 0.012;
     },

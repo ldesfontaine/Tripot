@@ -110,7 +110,7 @@ export class Confetti {
   private readonly tint = new THREE.Color();
 
   constructor(parent: THREE.Object3D) {
-    this.motes = new Motes(parent, { geometry: new THREE.PlaneGeometry(0.09, 0.055), material: new THREE.MeshStandardMaterial({ roughness: 0.6, side: THREE.DoubleSide }), gravity: 3.4, drag: 1.5, puff: false }, 160);
+    this.motes = new Motes(parent, { geometry: new THREE.PlaneGeometry(0.12, 0.075), material: new THREE.MeshStandardMaterial({ roughness: 0.6, side: THREE.DoubleSide }), gravity: 3.4, drag: 1.5, puff: false }, 160);
   }
 
   burst(at: THREE.Vector3, n = 80): void {

@@ -4,13 +4,13 @@ import { canvasTexture, fbm, makeCanvas, pixelTexture } from "../../common/three
 import { PAD } from "./layout.js";
 
 /*
- * Le lieu : la table de la cuisine, un soir de semaine. Toile cirée à carreaux, lumière de fenêtre
- * peinte, café qui refroidit, clés, lunettes, stylo, ticket de caisse.
+ * Le lieu : la table de la cuisine, un matin de semaine. Toile cirée à carreaux bleus, soleil par la
+ * fenêtre, café qui refroidit, clés, lunettes, stylo, ticket de caisse.
  */
 
 const plastic = (o: THREE.MeshPhysicalMaterialParameters = {}) => new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.4, clearcoat: 0.6, clearcoatRoughness: 0.2, side: THREE.DoubleSide, ...o });
 
-/** Toile cirée : grands carreaux prune, liseré ocre, trame légère. */
+/** Toile cirée : grands carreaux bleu lavé sur fond crème, liseré plus soutenu, trame légère. */
 function oilcloth(): THREE.Mesh {
   const map = pixelTexture(512, 512, true, (u, v, out) => {
     const cell = 2;
@@ -23,9 +23,9 @@ function oilcloth(): THREE.Mesh {
     const wear = 0.9 + fbm(u * 6, v * 6, 3, 3, 6) * 0.2;
     const t = (a + b) / 2;
     const k = weave * wear;
-    out[0] = (62 + t * 58 + thin * 60) * k;
-    out[1] = (40 + t * 34 + thin * 34) * k;
-    out[2] = (70 + t * 50 - thin * 16) * k;
+    out[0] = (238 - t * 112 - thin * 46) * k;
+    out[1] = (228 - t * 82 - thin * 34) * k;
+    out[2] = (210 - t * 26 - thin * 6) * k;
   });
   map.repeat.set(13, 9);
   map.anisotropy = 8;
@@ -34,23 +34,29 @@ function oilcloth(): THREE.Mesh {
   return m;
 }
 
-/** Soleil bas à travers la fenêtre : six carreaux de lumière étirés sur la table. */
-function windowLight(): THREE.Mesh {
-  const [c, g] = makeCanvas(640, 512);
-  g.fillStyle = "#000";
-  g.fillRect(0, 0, 640, 512);
-  g.filter = "blur(9px)";
+/** Soleil du matin par la fenêtre : la table est dans l'ombre de la pièce, sauf six carreaux de lumière étirés. */
+function windowShade(opacity: number): THREE.Mesh {
+  const W = 640;
+  const H = 512;
+  const [c, g] = makeCanvas(W, H);
   g.fillStyle = "#fff";
+  g.fillRect(0, 0, W, H);
+  g.filter = "blur(8px)";
+  g.fillStyle = "#000";
   g.transform(1, 0.1, -0.42, 1, 180, 0);
   for (let x = 0; x < 3; x++) for (let y = 0; y < 2; y++) g.fillRect(70 + x * 128, 60 + y * 178, 112, 160);
   // Un brin de plante sur le rebord, qui mord dans la lumière.
-  g.fillStyle = "#000";
+  g.fillStyle = "#fff";
   for (let k = 0; k < 7; k++) {
     g.beginPath();
     g.ellipse(110 + k * 11, 384 - k * 23, 44 - k * 3, 11, k % 2 ? 0.7 : -0.9, 0, Math.PI * 2);
     g.fill();
   }
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(23, 17), new THREE.MeshBasicMaterial({ color: 0xffb56a, alphaMap: canvasTexture(c, false), transparent: true, opacity: 0.2, blending: THREE.AdditiveBlending, depthWrite: false }));
+  // Le dessin tient au milieu ; tout autour, son bord se prolonge : l'ombre couvre la table entière.
+  const geo = new THREE.PlaneGeometry(66, 46);
+  const uv = geo.attributes.uv as THREE.BufferAttribute;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, (uv.getX(i) - 0.5) * (66 / 25) + 0.5, (uv.getY(i) - 0.5) * (46 / 18.5) + 0.5);
+  const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0x3a3450, alphaMap: canvasTexture(c, false), transparent: true, opacity, depthWrite: false }));
   m.rotation.x = -Math.PI / 2;
   return m;
 }
@@ -139,13 +145,15 @@ export function makeKitchen(): Kitchen {
   const group = new THREE.Group();
   const cloth = oilcloth();
   cloth.receiveShadow = true;
-  const sun = windowLight();
-  sun.position.set(-1.5, 0.012, -0.5);
-  // La même lumière glisse aussi sur le bloc.
-  const sunOnPad = windowLight();
-  sunOnPad.position.set(-1.5, PAD.top + 0.115, -0.5);
-  (sunOnPad.material as THREE.MeshBasicMaterial).opacity = 0.07;
-  group.add(cloth, sun, sunOnPad);
+  const shade = windowShade(0.42);
+  shade.position.set(-1, 0.012, -0.4);
+  // La même lumière glisse aussi sur le bloc, plus discrète : les cases se lisent partout pareil.
+  const onPad = windowShade(0.09);
+  onPad.scale.set(PAD.w / 66, PAD.h / 46, 1);
+  const pad = onPad.geometry.attributes.uv as THREE.BufferAttribute;
+  for (let i = 0; i < pad.count; i++) pad.setXY(i, 0.5 + (pad.getX(i) - 0.5) * (PAD.w / 66) + 1 / 25, 0.5 + (pad.getY(i) - 0.5) * (PAD.h / 46) + 0.4 / 18.5);
+  onPad.position.set(0, PAD.top + 0.115, 0);
+  group.add(cloth, shade, onPad);
   const put = (geo: THREE.BufferGeometry, x: number, z: number, turn: number, scale = 1, mat = plastic()) => {
     const m = new THREE.Mesh(geo, mat);
     m.position.set(x, 0, z);

@@ -37,7 +37,7 @@ export async function openPlateau(browser: Browser, base: string, { viewport = {
   await installClock(page);
   await beJoueur(page, base, 0, { "tripot.qualite": "haute", "tripot.anim": "normale", ...prefs });
   await page.goto(`${base}/${query ? `?${query}` : ""}`);
-  await page.waitForSelector(".face canvas", { timeout: 60_000 });
+  await page.waitForSelector(".face canvas", { timeout: 180_000 });
   await blind(page, true);
   // Les absents n'ont rien à faire là : les autres joueurs sont connectés.
   await page.locator(".pause-veil button").first().dispatchEvent("click");

@@ -7,7 +7,7 @@ import { CameraRig, type Insets, type Shot } from "./camera-rig.js";
 import { smoothstep } from "./ease.js";
 import { PostFx } from "./postfx.js";
 import { ShadowCache } from "./shadows.js";
-import { lightStudio, type Studio } from "./studio.js";
+import { lightStudio, type Mood, type Studio } from "./studio.js";
 import { Tweens } from "./tweens.js";
 
 /*
@@ -47,8 +47,8 @@ const HOLD_MS = 4000;
 /** Le temps laissé à la compilation du cran suivant. */
 const COMPILE_MS = 800;
 const FADE_MS = 450;
-/** Largeur de la carte lisible (voir .card-face). */
-const CARD_PX = 370;
+/** Largeur de la carte lisible (voir .card-face.dealt). */
+const CARD_PX = 330;
 const FAST_FRAME = 500;
 
 export interface StageView {
@@ -57,6 +57,8 @@ export interface StageView {
   corners: THREE.Vector3[];
   /** Demi-largeur de la zone ombrée. */
   radius: number;
+  /** Heure et lumière du lieu. */
+  mood: Mood;
   /** Le décor vit de lui-même (eau, flamme) : il s'apaise lentement au lieu de s'arrêter net. */
   alive: boolean;
 }
@@ -104,7 +106,7 @@ export abstract class Stage3D {
     this.renderer.shadowMap.autoUpdate = false;
     this.renderer.toneMapping = THREE.NeutralToneMapping;
     host.appendChild(this.renderer.domElement);
-    this.studio = lightStudio(this.renderer, this.scene, { radius: framing.radius, shadowSize: LEVELS[0].shadow, reflections: !FAST });
+    this.studio = lightStudio(this.renderer, this.scene, { mood: framing.mood, radius: framing.radius, shadowSize: LEVELS[0].shadow, reflections: !FAST });
     this.scene.add(this.fx);
     this.shadows = new ShadowCache(this.renderer, this.scene, this.studio.key);
     this.rig = new CameraRig(this.camera, { ...framing.shot, dist: 24 });
@@ -390,6 +392,12 @@ export abstract class Stage3D {
   /** Prise de vue sur l'action ; sans effet si le joueur préfère la vue d'ensemble. */
   protected shoot(shot: Partial<Shot> & { target: THREE.Vector3 }, stiffness?: number): void {
     if (!FAST && !gentle() && cameraPref.get() === "cinéma") this.rig.shoot(shot, stiffness);
+  }
+
+  /** Retour à la vue d'ensemble. */
+  home(): void {
+    this.rig.rest();
+    this.wake();
   }
 
   /** Petit portrait d'un objet (pion) sur fond transparent, éclairé comme le plateau. */

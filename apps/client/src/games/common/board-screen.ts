@@ -89,7 +89,7 @@ const HASTE = [1, 1, 1.35, 1.8, 2.4, 3.2, 4];
 /** Un double clic sur « Lancer » ne doit pas passer l'animation qu'il vient de lancer. */
 const SKIP_GUARD = 700;
 /** Au-delà, on ne rejoue plus : on saute à l'état courant (retour d'un long sommeil). */
-const MAX_LAG = 12;
+const MAX_LAG = 8;
 /** Secondes avant le tour automatique d'un joueur inactif où l'avertissement apparaît. */
 const IDLE_WARNING = 30;
 /** Place gardée libre autour du plateau (px) : colonnes de gauche et de droite, fiche de décision, sous-titre. */
@@ -394,7 +394,7 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
     return new Promise((done) => {
       const card = h(
         "article",
-        { class: `card-face ${o.tone ?? ""}` },
+        { class: `card-face ${o.tone ?? ""}${o.dealt ? " dealt" : ""}` },
         h("p", { class: "card-over" }, o.over),
         h("h2", {}, o.title),
         o.text ? h("p", { class: "card-text" }, o.text) : null,
@@ -411,6 +411,7 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
         if (!this.cardBox.hidden) setTimeout(() => (this.cardBox.hidden = !this.cardBox.childElementCount), 300);
         this.cardBox.classList.remove("open");
         this.cardBox.onclick = null;
+        this.board?.home();
         done();
       };
       const t = setTimeout(finish, (o.ms ?? 3600) / (this.board?.speed ?? 1));

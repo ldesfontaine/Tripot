@@ -72,6 +72,8 @@ export class Calendar3D extends Stage3D {
       corners: [-x, x].flatMap((cx) => [new THREE.Vector3(cx, 0, z + 0.15), new THREE.Vector3(cx, 0.2, -z - 0.1)]),
       radius: PAD.w / 2 + 3,
       alive: false,
+      // Matin clair dans la cuisine : lumière de fenêtre, presque blanche.
+      mood: { key: 0xfff0d6, power: 2.7, rim: 0xc6d6f2, rimPower: 0.7, ambient: 1, room: 0x4a4542, back: 0x2a2624 },
     });
     const aniso = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
     this.scene.add(makeKitchen().group, makePad(padTexture(PAD, HEAD, CELL)));
@@ -416,7 +418,7 @@ export class Calendar3D extends Stage3D {
       letter.position.lerpVectors(from, to, t);
       letter.position.y += 0.3 * (1 - t) + 4 * k * (1 - k) * 1.05;
       letter.rotation.set(0.35 * Math.sin(k * 7), Math.sin(k * 3.4) * 0.9, 0.3 * Math.cos(k * 6));
-      letter.scale.setScalar(Math.min(1, k * 6) * Math.min(1, (1 - k) * 5 + 0.15));
+      letter.scale.setScalar(1.9 * Math.min(1, k * 6) * Math.min(1, (1 - k) * 5 + 0.15));
     });
     this.pawns.nudge(pid, -3.4);
     void this.pulseDay(p.pos, 0x8c9cff);
