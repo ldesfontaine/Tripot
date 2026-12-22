@@ -196,20 +196,21 @@ interface Odds {
  * après un coup. À un contre un, un vigile assommé laisse le temps d'agir ; seul contre deux, il revient vite.
  */
 const ODDS: Record<string, Odds> = {
-  "1:1": { lives: 5, thief: 4, guard: 10 },
-  "2:1": { lives: 5, thief: 7, guard: 5 },
-  "2:2": { lives: 11, thief: 4, guard: 12 },
+  "1:1": { lives: 5, thief: 5, guard: 8 },
+  "2:1": { lives: 4, thief: 9, guard: 3, work: 1.5 },
+  "2:2": { lives: 10, thief: 4, guard: 10 },
   "3:2": { lives: 11, thief: 5, guard: 11 },
   "4:2": { lives: 11, thief: 6, guard: 8 },
+  "3:3": { lives: 12, thief: 4, guard: 12 },
 };
 /** Ce que le lieu coûte aux voleurs, en petite et en grande zone : distances, recoins, lampes. */
-const HARD: Record<MapId, [petite: number, grande: number]> = { rue: [0, -0.5], casino: [0, 1], metro: [1, 1] };
+const HARD: Record<MapId, [petite: number, grande: number]> = { rue: [-0.3, -0.5], casino: [0, 0.8], metro: [0.8, 0.6] };
 const odds = (w: World): Required<Odds> => {
   const n = [0, 0];
   for (const a of w.actors) if (!a.patrol && !a.gone) n[a.team]!++;
   const o = ODDS[`${n[0]}:${n[1]}`] ?? ODDS[n[0]! > n[1]! ? "4:2" : "2:2"]!;
   const hard = HARD[w.def.id][w.small ? 0 : 1];
-  return { work: o.work ?? 1, lives: Math.round(o.lives * (1 + 0.3 * hard)), thief: Math.max(3, o.thief - hard), guard: Math.max(4, Math.min(15, o.guard + 3 * hard)) };
+  return { work: o.work ?? 1, lives: Math.round(o.lives * (1 + 0.3 * hard)), thief: Math.max(3, o.thief - hard), guard: Math.max(3, Math.min(15, o.guard + 3 * hard)) };
 };
 const BOT_NAMES = ["Nox", "Ruz", "Kit", "Vic"];
 
