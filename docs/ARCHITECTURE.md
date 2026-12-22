@@ -293,13 +293,23 @@ Règles et choix : [`surprise/CONCEPT.md`](surprise/CONCEPT.md). Code commun : `
 | `bots.ts` | Adversaire quand on joue seul, ronde, et joueur vif pour les mesures. Ils voient par `canSee`, comme tout le monde. |
 | `net.ts` | Codec, hôte et client ; `bench.ts` : banc réseau à temps virtuel. |
 
-**Secret** : la table envoyée à un joueur est construite pour lui. Un adversaire qu'il ne voit pas n'y a ni place, ni classe, ni geste ; un
-voleur déguisé et éclairé y est une ligne d'objet ordinaire, à une place tirée au sort. L'éclair d'un tir ne part que vers qui l'a en vue,
-et la place de la cible portée n'est jamais dite. `net.test.ts` compare les octets reçus.
+**Secret** : la table envoyée à un joueur est construite pour lui, à chaque instantané, sans rien garder du précédent. Un adversaire qu'il ne
+voit pas n'y a ni place, ni classe, ni geste ; un voleur déguisé et éclairé y est une ligne d'objet ordinaire, à une place tirée au sort.
+`net.test.ts` compare les octets reçus.
+
+| Ce qui pourrait trahir | Ce qui part |
+|---|---|
+| Pas, tir, coup, impulsion d'un adversaire caché | Une direction au huitième de tour, une distance par palier, un étage |
+| Charge, coup dans le vide, impact hors de vue | Rien |
+| Faisceau dont le porteur est caché | Il commence à son premier point visible |
+| Éclair d'un tir, place de la cible portée | Seulement en vue directe |
+| Tourner sur soi pour additionner les points de vue | La caméra ne voit que devant elle, et rien ne se cumule |
+
+Reste une limite : deux directions d'un même faisceau, recoupées, situent son porteur.
 
 **Réseau** : gestes à 60 Hz rejoués à crédit après une perte, instantanés à 20 Hz en delta. Mon personnage est prédit, arme et rechargement
 compris. Un tir se juge au tick que montrait l'écran du tireur, 24 ticks en arrière au plus, et ne porte plus sur qui est à l'abri depuis
-14 ticks. Un adversaire est annoncé un peu avant de déboucher, et apparaît en fondu.
+14 ticks. Un adversaire est annoncé avec une avance égale au retard réel du joueur, 0,16 s au plus ; le fondu se fait à l'écran.
 
 | Aller-retour (gigue ± 20 ms, perte 2 %) | Réaction | Correction médiane | Écarts > 30 cm | Tirs droits qui touchent | Coups reçus à l'abri |
 |---|---:|---:|---:|---:|---:|
