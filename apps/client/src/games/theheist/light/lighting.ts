@@ -92,6 +92,8 @@ export class Light {
   /** Force de chaque lampe à l'image, de 0 à 1. */
   readonly level: Float32Array;
   readonly time = u(0);
+  /** Force des lampes à l'image seulement (le jackpot la fait battre). */
+  gain = 1;
   private readonly target: THREE.WebGLRenderTarget;
   private readonly masks: THREE.DataArrayTexture;
   private readonly base: THREE.DataTexture;
@@ -194,6 +196,7 @@ export class Light {
       this.stale = true;
     }
     if (this.dyn.frame(s.flashes)) this.stale = true;
+    v.uGains.value.x = AMBIANCES[this.def.id].night.lamps * this.gain;
     v.uNight.value.set(me.x, me.y, me.z + 1, me.night);
     this.torches(s.torches, me);
     if (this.stale) this.sum(renderer);

@@ -85,7 +85,7 @@ export async function lightStudio(el: HTMLElement): Promise<void> {
       const back = await loadBackdrop(id, things.material);
       scene.add(back.group, back.roofs);
       figs = new Figures(rig, 8);
-      const mat = dressMaterial(placeMaterial(light), { skin: figs });
+      const mat = dressMaterial(placeMaterial(light, { body: true }), { skin: figs });
       for (const n of ["voleur", "vigile"]) for (const [name, geo] of (await loadModel(`theheist/${n}`)).parts) figs.add(name, geo, mat);
       scene.add(figs.group);
       low = quality === "basse";
@@ -126,7 +126,7 @@ export async function lightStudio(el: HTMLElement): Promise<void> {
         a.update(0.05);
         figs.put(i, a);
         const kind = b.guard ? "vigile" : "voleur";
-        figs.show(low ? `${kind}_bas` : kind, i, pose(m, b.x, b.y, b.z, b.dir), color.setHex(b.color ?? 0xd96542));
+        figs.show(low ? `${kind}_bas` : kind, i, pose(m, b.x, b.y, b.z, b.dir), color.setHex(b.color ?? 0xd96542), 1, b.vis ?? 1);
       });
       figs.end();
       const t = performance.now();

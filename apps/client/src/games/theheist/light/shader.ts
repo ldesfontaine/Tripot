@@ -61,6 +61,13 @@ vec3 shadeHere(vec3 albedo) {
   vec3 p = vec3(vPlace.x, -vPlace.z, vPlace.y);
   vec4 e; vec4 d;
   lampsAt(p + vec3(n.xy * ${reach}, n.z * 0.14), e, d);
+  if (n.z > 0.5) {
+    // Le sol montre surtout la lumière qu'y recevrait un corps debout : là où il brille, on se fait voir.
+    vec4 e1; vec4 d1;
+    lampsAt(p + vec3(0.0, 0.0, 1.2), e1, d1);
+    e.rgb = mix(e.rgb, e1.rgb, 0.7);
+    d.xyz = mix(d.xyz, d1.xyz, 0.7);
+  }
   float lum = dot(e.rgb, vec3(0.3, 0.55, 0.15));
   // Lampes : douces de loin, franches de près ; une face tournée ailleurs ne garde que le rebond.
   vec3 to = d.xyz / max(lum, 1e-4);
@@ -89,8 +96,8 @@ vec3 shadeHere(vec3 albedo) {
   dusk *= uGains.y * (1.0 + uGains.z * (1.0 - smoothstep(uNight.w * 0.35, uNight.w, distance(p, uNight.xyz))));
   // Sous le seuil où un corps se voit, l'œil perd les couleurs : l'ombre se reconnaît à sa teinte.
   // Une matière noire garde un corps : sans cela, un tapis sombre avale la pénombre.
-  vec3 faint = mix(vec3(grey), albedo, 0.5) * 0.62 + 0.075;
+  vec3 faint = mix(vec3(grey), albedo, 0.5) * 0.6 + 0.09;
   float wake = smoothstep(${(LIT * 0.4).toFixed(3)}, ${(LIT * 1.3).toFixed(3)}, felt);
-  return mix(mix(vec3(grey), albedo, 0.55), albedo, wake) * light + faint * dusk;
+  return mix(mix(vec3(grey), albedo, 0.55), albedo, wake) * light * 0.94 + light * 0.012 + faint * dusk;
 }
 `;

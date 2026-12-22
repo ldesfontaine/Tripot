@@ -70,7 +70,7 @@ export class People {
   static async load(light: Light): Promise<People> {
     const [rig, hats, ...bodies] = await Promise.all([loadRig("theheist/animations"), model("voleur"), ...CLASSES.map((c) => loadModel(`theheist/${LOOKS[c.id]!.id}`))]);
     const figures = new Figures(rig, MAX);
-    const mat = dressMaterial(placeMaterial(light), { skin: figures, allume: true });
+    const mat = dressMaterial(placeMaterial(light, { body: true }), { skin: figures, allume: true });
     for (const b of bodies) for (const [name, geo] of b.parts) figures.add(name, geo, mat);
     for (const [name, geo] of hats ?? []) if (ACCESSORIES.includes(name)) figures.add(name, geo, mat);
     const p = new People(figures, bodies.map((b) => b.points), mat);
@@ -146,9 +146,9 @@ export class People {
       const c = this.tints[p.slot];
       // La lampe d'un vigile éteinte, ou à terre, ne luit plus.
       const lit = !guard || (p.lamp && p.st !== St.Down) ? 1 : 0;
-      this.figures.show(this.low ? mine.low : mine.id, p.slot, this.m, c, lit);
-      if (p.st !== St.Search || p.cls !== Cls.Tireur) this.figures.show(mine.gun, p.slot, this.m, c, lit);
-      if (p.cls === Cls.Ombre && !this.low) this.figures.show(ACCESSORIES[p.slot % ACCESSORIES.length]!, p.slot, this.m, c);
+      this.figures.show(this.low ? mine.low : mine.id, p.slot, this.m, c, lit, p.vis);
+      if (p.st !== St.Search || p.cls !== Cls.Tireur) this.figures.show(mine.gun, p.slot, this.m, c, lit, p.vis);
+      if (p.cls === Cls.Ombre && !this.low) this.figures.show(ACCESSORIES[p.slot % ACCESSORIES.length]!, p.slot, this.m, c, 1, p.vis);
     }
     this.figures.end();
   }

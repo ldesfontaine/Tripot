@@ -40,14 +40,17 @@ vec2 pattern(float id, vec3 p, vec3 n) {
   return vec2(step(0.5, fract(uv.x * 1.4)), 0.0);
 }`;
 
-/** Matériau du lieu. `still` : géométrie du décor, avec motif ; sinon personnages et objets. */
-export function placeMaterial(light: Light, o: { still?: boolean } = {}): THREE.MeshLambertMaterial {
+/**
+ * Matériau du lieu. `still` : géométrie du décor, avec motif ; sinon personnages et objets. `bulbs` : les lueurs d'un modèle
+ * (un lustre) suivent la lampe qui l'entoure. `body` : apparaît en fondu, par la partie décimale de `row`.
+ */
+export function placeMaterial(light: Light, o: { still?: boolean; bulbs?: boolean; body?: boolean } = {}): THREE.MeshLambertMaterial {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true });
   const still = !!o.still;
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, light.uniforms);
     s.vertexShader = s.vertexShader
-      .replace("#include <common>", `#include <common>\nvarying vec3 vPlace; varying vec3 vFacing;${still ? "\nuniform float uLevel[48]; attribute vec4 alt; attribute float pat; varying vec3 vAlt; varying float vPat; varying float vLit;" : ""}`)
+      .replace("#include <common>", `#include <common>\nvarying vec3 vPlace; varying vec3 vFacing;${still ? "\nuniform float uLevel[48]; attribute vec4 alt; attribute float pat; varying vec3 vAlt; varying float vPat; varying float vLit;" : ""}${o.body ? "\nvarying float vFade;" : ""}`)
       .replace(
         "#include <project_vertex>",
         `#include <project_vertex>
@@ -59,18 +62,19 @@ export function placeMaterial(light: Light, o: { still?: boolean } = {}): THREE.
         #endif
         vPlace = (modelMatrix * placePos).xyz;
         vFacing = mat3(modelMatrix) * placeN;
-        ${still ? "vAlt = alt.rgb; vPat = pat; vLit = alt.a > 1.5 ? uLevel[int(alt.a + 0.5) - 2] : 1.0;" : ""}`,
+        ${still ? "vAlt = alt.rgb; vPat = pat; vLit = alt.a > 1.5 ? uLevel[int(alt.a + 0.5) - 2] : 1.0;" : ""}${o.body ? "vFade = fract(row) * 1.0101;" : ""}`,
       );
     s.fragmentShader = s.fragmentShader
       .replace(
         "#include <common>",
-        `${still ? "" : "#define LUEUR lampNear\n"}#include <common>
+        `${o.bulbs ? "#define LUEUR lampNear\n" : ""}#include <common>
         uniform vec3 uRim;
         ${LIGHT_PARS}
-        ${still ? `varying vec3 vAlt; varying float vPat; varying float vLit;\n${PATTERN}` : ""}
+        ${still ? `varying vec3 vAlt; varying float vPat; varying float vLit;\n${PATTERN}` : ""}${o.body ? "varying float vFade;" : ""}
         ${shadeOf(still ? "0.3" : "0.12")}`,
       )
-      .replace("#include <color_fragment>", `#include <color_fragment>\n${still ? "vec2 pt = pattern(floor(vPat + 0.5), vPlace, normalize(vFacing)); diffuseColor.rgb = mix(diffuseColor.rgb, vAlt, pt.x) * (1.0 - pt.y);" : ""}`)
+      .replace("#include <color_fragment>", `${o.body ? "if (vFade < 0.99 && vFade <= fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715))))) discard;" : ""}
+#include <color_fragment>\n${still ? "vec2 pt = pattern(floor(vPat + 0.5), vPlace, normalize(vFacing)); diffuseColor.rgb = mix(diffuseColor.rgb, vAlt, pt.x) * (1.0 - pt.y);" : ""}`)
       .replace(
         "#include <opaque_fragment>",
         `outgoingLight = shadeHere(diffuseColor.rgb);
@@ -79,7 +83,7 @@ export function placeMaterial(light: Light, o: { still?: boolean } = {}): THREE.
         #include <opaque_fragment>`,
       );
   };
-  m.customProgramCacheKey = () => `heist:${still}`;
+  m.customProgramCacheKey = () => `heist:${still}:${!!o.bulbs}:${!!o.body}`;
   return m;
 }
 
