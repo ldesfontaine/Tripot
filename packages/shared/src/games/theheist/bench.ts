@@ -1,3 +1,4 @@
+import { loadMap } from "./maps.js";
 import type { Space } from "./space.js";
 import { LagQueue } from "../../lag.js";
 import { Key, St, Team, toTurn, type Input } from "./body.js";
@@ -34,6 +35,17 @@ export interface Report {
   unfair: number;
   down: number;
   up: number;
+}
+
+/**
+ * La grande rue sans ses couverts : le banc mesure le réseau, et ses joueurs ne savent pas contourner un mur. À appeler avant
+ * toute partie de ce processus : les lieux y sont partagés.
+ */
+export function bareStreet(): void {
+  for (const small of [true, false]) {
+    const { def } = loadMap("rue", small);
+    def.solids = def.solids.filter((s) => s.look !== "palissade" && s.look !== "bac");
+  }
 }
 
 /** Un quart de seconde à découvert sur le serveur, plus mon propre aller-retour : au-delà, le coup viendrait de nulle part. */

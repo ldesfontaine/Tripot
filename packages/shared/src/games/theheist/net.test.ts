@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { runBench } from "./bench.js";
+import { beforeAll, describe, expect, it } from "vitest";
+import { bareStreet, runBench } from "./bench.js";
 import { Key, Team, newBody, toTurn, type Input } from "./body.js";
 import { Brain } from "./bots.js";
 import { Cls } from "./classes.js";
@@ -267,6 +267,7 @@ describe("codec", () => {
 });
 
 describe("à 0, 150, 300 et 400 ms, gigue 20 ms et 2 % de perte", () => {
+  beforeAll(bareStreet);
   for (const rtt of [0, 150, 300, 400])
     it(`${rtt} ms : réaction immédiate, prédiction fidèle, tirs justes des deux côtés`, () => {
       const link = { rtt, jitter: rtt ? 20 : 0, loss: rtt ? 0.02 : 0 };
