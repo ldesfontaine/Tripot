@@ -43,7 +43,7 @@ pnpm playtest stop alice
 
 Commandes : `aide`, `etat`, `actions`, `attendre [s]`, `journal [n]`, `dire <texte>`,
 `salon creer [jeu] [nom]`, `salon rejoindre <CODE>`, `salon retour` (fin de partie), `salon quitter`,
-`pret`, `non-pret`, `lancer-partie`, `regle <clé> <valeur>`, `regles`, `observer <CODE>`,
+`pret`, `non-pret`, `lancer-partie`, `pause`, `reprendre` (hôte, après un redémarrage), `regle <clé> <valeur>`, `regles`, `observer <CODE>`,
 `case <nom ou jour>` (fiche d'un terrain, règle d'un jour) et `jouer <coup>` : `aide` donne la liste à jour des coups.
 Une `<case>` est un numéro ou un morceau de son nom.
 

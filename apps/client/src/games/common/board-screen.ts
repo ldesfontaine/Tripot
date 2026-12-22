@@ -344,7 +344,9 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
         text = left > 0 ? `${mine ? "Toujours là ? Tour automatique" : `${who.name} ne joue pas : tour automatique`} dans ${left} s` : `Tour de ${who.name} joué automatiquement, prudemment`;
       }
     }
+    const calm = !text;
     text ??= this.limitClock(v, now);
+    this.clockBox.classList.toggle("muted", calm);
     this.clockBox.hidden = !text;
     if (text && this.clockBox.textContent !== text) this.clockBox.textContent = text;
   }

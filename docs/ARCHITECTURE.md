@@ -122,16 +122,23 @@ ignore un état plus ancien que celui affiché. Pas de delta côté plateau : pl
 ## 7. MonoFlop
 
 **Plateau** (`board.ts`) : 38 cases qui suivent la géographie calédonienne, sept régions au caractère
-propre (la Brousse rapporte tôt, les Baies seulement avec un hôtel), quatre tribus, quatre taxes,
+propre (la Brousse rapporte tôt, les Baies une fois bâties), quatre tribus, quatre taxes,
 Gendarmerie, Camp Est, Place des Cocotiers. Prix, loyers et coûts sont calculés par formule.
 
 **Règles propres** : on achète un terrain nu ou déjà bâti ; on construit en s'arrêtant chez soi, ou
-partout avec une région complète ; le bâtiment se transforme (case, maison, villa, hôtel) ; un double
+partout avec une région complète, un seul niveau par terrain et par tour ; le bâtiment se transforme
+(case, maison, villa, hôtel) ; un double
 rapporte une bonne pêche au lieu de rejouer ; la coutume est une part de l'argent du visiteur ; la
 gendarmerie contrôle au dé ; la caution du Camp Est baisse chaque nuit ; les Cocotiers donnent la
 cagnotte (taxes et amendes, rien d'autre) puis un bus vers un de ses biens. Mise en gage à 60 % du
 prix, rachat à 75 %. Enchères : 20 s, 8 s de plus par offre, départ à 10 % et paliers de 5 % du prix.
-Fin à 30 tours par défaut, au patrimoine.
+Fin à 30 tours par défaut, au patrimoine ; à la limite de temps, la dette ou l'enchère en cours se règle
+d'abord. Le créancier d'un failli est remboursé, sans plus ; ses autres biens redeviennent libres.
+Équilibrage : `pnpm balance`, chiffres dans `playtests/2026-12-22-monoflop-equilibrage-v0.6.1.md`.
+
+**Offres d'échange** : après chaque coup, une offre dont un bien a changé de mains ou d'état est retirée,
+avec une ligne au journal ; l'acceptation revérifie tout. **Dettes** : `coverPlan` choisit le moins cher
+(gages hors région, puis bâtiments), le bouton « Couvrir ma dette » l'applique et paie en un coup.
 
 **Écran** (`board3d.ts`, `scene/`) : île sculptée par une fonction d'altitude, lagon peint d'après la
 même fonction, galets dans un atlas unique, pontons, six animaux pour pions, terrasse au crépuscule.

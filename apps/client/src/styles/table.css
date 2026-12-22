@@ -20,6 +20,7 @@
 .turn-hint { margin-top: var(--s1); color: var(--text-soft); }
 .turn-hint:empty { display: none; }
 .turn-clock { margin-top: var(--s2); color: var(--amber); font-weight: 600; font-size: var(--t-s); }
+.turn-clock.muted { color: var(--muted); font-weight: 400; }
 .actions { display: flex; flex-direction: column; gap: var(--s2); margin-top: var(--s4); }
 .actions:empty { display: none; }
 .actions .btn { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s2); text-align: left; padding: var(--s2) var(--s3); }

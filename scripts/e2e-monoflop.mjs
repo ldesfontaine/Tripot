@@ -26,6 +26,13 @@ const code = await withTripot("e2e", async ({ join, hostLink, log, restartServer
   for (const p of pages) await p.waitForSelector(".seat:nth-child(3)");
   log("partie lancée");
 
+  // Un quatrième écran observe la partie depuis l'administration.
+  const watcher = await join("Régie", hostLink, { query: "fast", before: installBlinds });
+  await watcher.locator("button:has-text('Administration')").waitFor();
+  await click(watcher, "button:has-text('Administration')");
+  await click(watcher, "button:has-text('Observer')");
+  await watcher.locator(".seat").nth(2).waitFor();
+
   let n = await playMany(pages, MONOFLOP, 30);
   // Coupure du serveur : cinq secondes, puis retour. Personne ne recharge sa page.
   await restartServer(5000);
@@ -35,6 +42,14 @@ const code = await withTripot("e2e", async ({ join, hostLink, log, restartServer
   log("serveur coupé 5 s : tout le monde est revenu à sa place");
 
   n += await playMany(pages, MONOFLOP, 10);
+  const last = (p) => p.evaluate(() => [...document.querySelectorAll(".journal li")].slice(0, 5).map((x) => x.textContent).join("|"));
+  await host.waitForFunction(() => document.querySelector(".table").getAttribute("aria-busy") === "false");
+  const seen = await last(host);
+  for (let k = 0; (await last(watcher)) !== seen; k++) {
+    if (k > 40) throw new Error(`l'observateur est resté figé : ${await last(watcher)}`);
+    await watcher.waitForTimeout(250);
+  }
+  log("après la coupure, l'observateur suit toujours la partie");
   // Hors enchère (l'argent y est engagé), Ana peut négocier.
   while (await host.evaluate(() => /Enchère/.test(document.querySelector(".turn-hint").textContent))) n += await playMany(pages, MONOFLOP, 1);
   // Un échange : Ana propose 100 F à Bob, qui accepte.

@@ -135,7 +135,7 @@ export class MonoFlopScreen extends BoardScreen<MView, MEvent, MonoFlopMove, Boa
     if (!limit) return null;
     // Dernière minute à la seconde ; avant, à la minute.
     const left = Math.max(0, Math.ceil((v.startedAt + limit * 60_000 - now) / 1000));
-    return left > 60 ? `Fin de la partie dans ${Math.ceil(left / 60)} min` : `Fin de la partie dans ${left} s`;
+    return left > 60 ? `Fin de la partie dans ${Math.round(left / 60)} min` : `Fin de la partie dans ${left} s`;
   }
 
   protected override move(m: MonoFlopMove): void {
@@ -307,7 +307,7 @@ export class MonoFlopScreen extends BoardScreen<MView, MEvent, MonoFlopMove, Boa
     );
     if (t.price === undefined) sheet.append(h("p", {}, specialText(t, v)));
     else {
-      sheet.append(h("p", { class: "small" }, owner ? `Propriétaire : ${owner.name}${o.pledged ? ", bien en gage" : ""}` : "Libre"), ...propertyDetails(v, i), h("p", { class: "muted small" }, priceLine(i)));
+      sheet.append(h("p", { class: "small" }, owner ? `Propriétaire : ${owner.name}${o.pledged ? ", bien en gage" : ""}` : "Libre"), ...propertyDetails(v, i), o.pledged && owner === me ? "" : h("p", { class: "muted small" }, priceLine(i)));
       if (me && owner === me && !v.ended) sheet.append(this.manage(v, me, i));
     }
     this.overlay.append(sheet);

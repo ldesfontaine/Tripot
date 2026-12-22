@@ -80,7 +80,7 @@ après 15 parties : il a été coupé avec la session qui l'avait lancé, sans p
 palier de 109 Mo atteint en temps accéléré. Il se lance maintenant dans un service à part, avec `scripts/soak/detached.sh <version>`, qui réécrit
 son résultat après chaque partie.
 
-Budget par image (code seul, 1920 × 1080, qualité haute) : MonoFlop 1,3 ms et 287 appels de dessin,
+Budget par image (code seul, 1920 × 1080, qualité haute) : MonoFlop 1,4 ms et 297 appels de dessin,
 Jour de paie 0,8 ms et 198, TheStick 1,1 ms et 12.
 
 Images prises dans Chromium sur la build de production. Cette machine n'a pas de carte graphique : les
