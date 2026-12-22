@@ -30,6 +30,11 @@ les points et le bâtiment disent son niveau, le panneau dit s'il est en gage. R
 
 ![Plateau très construit](monoflop-construit.png)
 
+Le même plateau au cran de qualité bas, pour un laptop : 317 000 triangles et 148 appels de dessin par
+image, contre 670 000 et 293 en 0.7.1. Il se règle seul, ou à la main dans Affichage.
+
+![Cran bas](monoflop-cran-bas.png)
+
 ## 0.7.1 : TheStick
 
 Contrôles refaits, trois arènes de plus, deux événements par arène, sept objets de plus. Filmé à horloge
