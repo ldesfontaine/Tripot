@@ -4,10 +4,10 @@ import math
 
 from tripot.couleurs import LAITON
 from tripot.forme import Modele, Peinture
-from tripot.portes import fuite, voyant_sortie
+from tripot.portes import entre, fond, halo, voyant_sortie
 
 TAILLE_MAX = (2.0, 2.4)
-TRIANGLES = 2200
+TRIANGLES = 2400
 PIERRE, FER = Peinture(0xB9AD99, usure=0.3), Peinture(0x2C3138, brille=0.3, usure=0.5)
 L, H = 1.36, 1.92
 
@@ -44,10 +44,19 @@ def noeuds():
                 m.boite(0.31, 0.29, 0.012, Peinture(0x7D7364, usure=0), at=(0.15, s * (L / 2 + 0.155), z), b=0)
             m.boule(0.115, PIERRE, at=(0.165, s * (L / 2 + 0.160), 2.17), seg=10)
         if ouvert:
-            nuit = [Peinture(c, usure=0) for c in (0x18222E, 0x22303F, 0x2E4156, 0x3C556F)] + [Peinture(0x5E7F9E, lueur=0.5, usure=0)]
-            fuite(m, L, H, nuit)
-            m.boite(0.006, 0.20, 0.26, Peinture(0xFFD59A, lueur=1.6, usure=0), at=(0.024, 0.34, 1.20), b=0, sans="x-")
-            m.boite(0.006, 0.10, 0.15, Peinture(0xFFD59A, lueur=1.4, usure=0), at=(0.028, -0.22, 1.02), b=0, sans="x-")
+            # La rue voisine : ciel de lune, pavés mouillés, toits en ombre chinoise, un réverbère.
+            def nuit(u, v):
+                c = entre(0x5F86A8, 0x16243A, (v - 0.42) / 0.5) if v > 0.42 else entre(0x1A2430, 0x3F5B75, v / 0.42)
+                return c + entre(0x000000, 0xFFC878, halo(u, v, 0.34, 0.62, 0.30, 0.17) * 0.6 + halo(u, v, 0.34, 0.14, 0.14, 0.16) * 0.35)
+
+            fond(m, L, H, nuit, lueur=0.55)
+            toit = Peinture(0x121A26, usure=0)
+            for pts in ([(-0.68, 0.70), (-0.16, 0.70), (-0.16, 1.18), (-0.30, 1.34), (-0.52, 1.34), (-0.68, 1.20)], [(0.02, 0.76), (0.68, 0.76), (0.68, 1.40), (0.46, 1.56), (0.20, 1.40), (0.02, 1.40)]):
+                m.plaque(pts, 0.006, toit, at=(0.006, 0, 0), rot=(90, 0, 90), b=0)
+            for y, z in ((-0.50, 0.98), (-0.32, 1.12), (0.52, 1.24)):
+                m.boite(0.006, 0.075, 0.11, Peinture(0xFFD59A, lueur=1.3, usure=0), at=(0.016, y, z), b=0, sans="x-")
+            m.boite(0.006, 0.022, 0.92, Peinture(0x0C1118, usure=0), at=(0.018, 0.23, 0.26), b=0, pied=True, sans="x-")
+            m.boule(0.050, Peinture(0xFFE2A8, lueur=2.4, usure=0), at=(0.020, 0.23, 1.20), ech=(0.2, 1, 1.2), seg=8)
             for s in (1, -1):
                 with m.pose((0.10, s * L / 2, 0), ech=(0.8, 0.26, 1)):
                     vantail(m, -s)

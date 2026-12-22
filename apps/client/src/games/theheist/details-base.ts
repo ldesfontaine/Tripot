@@ -26,6 +26,8 @@ export interface Collage {
   dir: number;
   /** Largeur en mètres ; la hauteur suit les proportions du dessin. */
   l: number;
+  /** Hauteur, pour étirer l'image. */
+  h?: number;
   plat?: boolean;
   /** Penchée, en radians. */
   tourne?: number;

@@ -4,7 +4,7 @@ import math
 
 from modeles.theheist.voleur import CAPUCHE
 from tripot.armes import en_main
-from tripot.corps import CAGOULE, NOIR, TEINTE, TEINTE_SOMBRE, TETE, bras, chaussures, jambes, yeux
+from tripot.corps import CAGOULE, DOUBLURE, ETOFFE, NOIR, TEINTE_SOMBRE, TETE, bras, chaussures, jambes, yeux
 from tripot.forme import Modele, Peinture, Section as S, Volume
 from tripot.squelette import colonne
 
@@ -59,7 +59,7 @@ def ombre(q):
                 for j in range(n):
                     f = [a[j], a[(j + 1) % n], b[(j + 1) % n], b[j]]
                     bm.faces.new(f if dedans == 0 else f[::-1])
-            m.ajoute(bm, TEINTE if dedans == 0 else TEINTE_SOMBRE, lisse=60, ouvert=True)
+            m.ajoute(bm, ETOFFE if dedans == 0 else DOUBLURE, lisse=60, ouvert=True)
     # Deux pans d'écharpe dans le dos, menés par l'os du sac : ils traînent derrière chaque départ.
     with m.lie("sac"):
         for y, l, d in ((0.045, 0.40, 0.10), (-0.030, 0.30, 0.08)):
@@ -77,11 +77,11 @@ def ombre(q):
     os_capuche = lambda p: {"tete": 1.0} if p.z > 1.40 else {"torse": 0.75, "cou": 0.25} if p.z < 1.31 else {"cou": 0.5, "tete": 0.5}
     with m.lie(os_capuche):
         ts = [0.10 + 0.76 * i / (8 if m.fin else 4) for i in range(9 if m.fin else 5)]
-        m.coque(CAPUCHE, ouvert, TEINTE, tour=14, ts=[0.0] + ts + ([0.93, 1.0] if m.fin else [1.0]))
+        m.coque(CAPUCHE, ouvert, ETOFFE, tour=14, ts=[0.0] + ts + ([0.93, 1.0] if m.fin else [1.0]))
         lisere = [CAPUCHE.point(t, ouvert(t), 0.002) for t in ts] + [CAPUCHE.point(t, -ouvert(t), 0.002) for t in ts[::-1][1:]]
         m.tube(lisere, 0.0135, TEINTE_SOMBRE, rond=5, brut=True)
         # La pointe de la capuche retombe : on la reconnaît de dos.
-        m.tube([(-0.150, 0, 1.722), (-0.225, 0, 1.690), (-0.268, 0.010, 1.610), (-0.262, 0.016, 1.560)], lambda t: 0.062 * (1 - t) ** 0.7 + 0.012, TEINTE, pas=5, rond=8)
+        m.tube([(-0.150, 0, 1.722), (-0.225, 0, 1.690), (-0.268, 0.010, 1.610), (-0.262, 0.016, 1.560)], lambda t: 0.062 * (1 - t) ** 0.7 + 0.012, ETOFFE, pas=5, rond=8)
     return m
 
 

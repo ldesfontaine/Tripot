@@ -75,7 +75,7 @@ const affiche = (fond: string, dessine: (g: G, w: number, h: number) => void): D
 const mosaique = (cols: number, rows: number, t: number, couleur: (x: number, y: number) => [number, number, number]): Dessin => ({
   w: cols * t, h: rows * t,
   dessine(g) {
-    fill(g, "#c9c4b6", 0, 0, cols * t, rows * t);
+    fill(g, "#8f8b80", 0, 0, cols * t, rows * t);
     for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
       const k = 0.86 + 0.24 * sort(i * 7.3 + j * 91.7);
       const [r, v, b] = couleur((i + 0.5) / rows, (j + 0.5) / rows);
@@ -104,7 +104,7 @@ const dessins: Record<string, Dessin> = {
   poissons: mosaique(112, 50, 8, (x, y) => {
     for (const [cx, cy, s, c] of [[0.62, 0.40, 1, [240, 146, 58]], [1.42, 0.62, 0.8, [236, 226, 200]], [1.86, 0.26, 0.62, [214, 84, 62]]] as const) {
       const [u, v] = [(x - cx) / s, (y - cy) / s];
-      if ((u / 0.30) ** 2 + (v / 0.15) ** 2 < 1) return Math.hypot(u + 0.19, v + 0.03) < 0.028 ? [24, 28, 40] : Math.abs(u + 0.08) < 0.018 || Math.abs(u - 0.08) < 0.018 ? [250, 244, 226] : [c[0], c[1], c[2]];
+      if ((u / 0.30) ** 2 + (v / 0.15) ** 2 < 1) return Math.hypot(u + 0.19, v + 0.03) < 0.028 ? [24, 28, 40] : v > 0.055 ? [246, 236, 212] : Math.hypot(u + 0.02, v + 0.09) < 0.075 || Math.abs(u + 0.115 - v * v * 4) < 0.014 ? [c[0] * 0.72, c[1] * 0.72, c[2] * 0.72] : [c[0], c[1], c[2]];
       if (u > 0.24 && u < 0.46 && Math.abs(v) < (u - 0.22) * 0.75) return [c[0] * 0.8, c[1] * 0.8, c[2] * 0.8];
     }
     const wave = y + 0.05 * Math.sin(x * 7) + 0.03 * Math.sin(x * 15 + 1);
@@ -198,15 +198,16 @@ const dessins: Record<string, Dessin> = {
     },
   },
   ...Object.fromEntries([1, 2, 3, 4].map((n) => [`n${n}`, { w: 108, h: 132, dessine: (g: G, w: number, h: number) => mots(g, String(n), w / 2, h / 2 + 8, 142, "#fff") } satisfies Dessin])),
-  // Marches du piano : une touche blanche par marche, les noires à cheval sur deux.
-  ...Object.fromEntries((["h", "b", "hb"] as const).map((k) => [`touche_${k}`, {
-    w: 320, h: 60,
+  // Marches du piano : dessus ivoire, noires à cheval sur deux marches, donc surtout visibles sur les contremarches.
+  ...Object.fromEntries((["", "h", "b", "hb"] as const).map((k) => [`touche_${k}`, {
+    w: 160, h: 30,
     dessine(g: G, w: number, h: number) {
-      fill(g, "#f3efe3", 0, 0, w, h), fill(g, "#b8b2a2", 0, 0, w, 2), fill(g, "#b8b2a2", 0, h - 2, w, 2);
-      if (k.includes("h")) fill(g, "#17191d", 130, 0, w - 130, 19);
-      if (k.includes("b")) fill(g, "#17191d", 130, h - 19, w - 130, 19);
+      fill(g, "#efeadc", 0, 0, w, h), fill(g, "#a9a392", 0, 0, w, 1.5);
+      if (k.includes("h")) fill(g, "#17191d", 58, 0, w - 58, 11);
+      if (k.includes("b")) fill(g, "#17191d", 58, h - 11, w - 58, 11);
     },
   } satisfies Dessin])),
+  noire: { w: 160, h: 16, dessine: (g, w, h) => (fill(g, "#efeadc", 0, 0, w, h), fill(g, "#17191d", 58, 0, w - 58, h), fill(g, "#4a4f58", 62, 1, w - 66, 2)) },
   portee: {
     w: 340, h: 150,
     dessine(g, w) {
@@ -306,7 +307,7 @@ placarde(QUAI_B, [2.4, "opera"], [15.0, "droite"], [16.5, "film"], [26.2, "horlo
 colle("soleil", 8.6, SUD[0], 4.55, N, 9.4);
 colle("poissons", 47.4, SUD[0], 4.55, N, 9.4);
 colle("departs", 27.6, SUD[0] + 0.246, 5.2, N, 4.2, { lueur: 0.85 });
-for (const [x, m] of [[7.6, HALL], [39.8, HALL], [25.9, QUAI_A], [29.9, QUAI_A], [12.6, QUAI_B], [34.4, QUAI_B]] as const) colle("horaires", x, m[0], P + 1.7, m[1], 0.74);
+for (const [x, m] of [[7.6, HALL], [39.8, HALL], [29.95, QUAI_A], [12.6, QUAI_B], [34.4, QUAI_B]] as const) colle("horaires", x, m[0], P + 1.7, m[1], 0.74);
 for (const [x, z] of [[24.3, 1], [31.6, 1]] as const) colle("avis", x, SUD[0], P + 1.75 * z, N, 0.36);
 
 // Quais : lignes, noms, arrêts.
@@ -316,15 +317,15 @@ for (const [x, y, dir] of [[23.3, ...QUAI_A], [32.6, ...QUAI_A], [18.0, ...QUAI_
 // L'escalier piano (sud) : une octave et demie de marches, une portée sur chaque flanc.
 const MARCHES = 20;
 const PAS = 7.4 / MARCHES;
-const octave = ["b", "hb", "h", "b", "hb", "hb", "h"];
+/** Noire entre cette touche et la suivante, de do à si. */
+const DIESE = [true, true, false, true, true, true, false];
 const marche = (k: number): number => P + ((k + 0.75) / MARCHES) * 4;
 for (let k = 0; k < MARCHES; k++) {
-  colle(`touche_${octave[k % 7]!.split("").map((c) => (c === "h" ? "b" : "h")).sort().reverse().join("")}`, 18.6 + (k + 0.5) * PAS, 10.6, marche(k), E, 1.98, { plat: true });
-  // Contremarches ivoire, en carreaux de la hauteur de la marche.
+  const [avant, apres] = [k > 0 && DIESE[(k + 6) % 7]!, DIESE[k % 7]!];
+  colle(`touche_${apres ? "h" : ""}${avant ? "b" : ""}`, 18.6 + (k + 0.5) * PAS, 10.6, marche(k), E, 2, { plat: true, h: PAS });
   const bas = k ? marche(k - 1) : P;
   const h = marche(k) - bas;
-  const n = Math.round(2 / h);
-  for (let i = 0; i < n; i++) colle("blanc", 18.6 + k * PAS, 9.6 + (i + 0.5) * (2 / n), bas + h / 2, W, 2 / n, { teinte: 0xd9d2c0 });
+  avant ? colle("noire", 18.6 + k * PAS, 10.6, bas + h / 2, W, 2, { h }) : colle("blanc", 18.6 + k * PAS, 10.6, bas + h / 2, W, 2, { h, teinte: 0xe6e0d0 });
 }
 for (const [y, dir] of [[9.6, S], [11.6, N]] as const) colle("portee", 24.0, y, 2.35, dir, 3.4);
 // L'escalier arc-en-ciel (nord) : chaque contremarche a sa couleur.
@@ -332,24 +333,44 @@ const ARC = [0xd8483a, 0xe07038, 0xe98a36, 0xf0a93c, 0xf0c544, 0xc8bf52, 0x93b35
 for (let k = 0; k < MARCHES; k++) {
   const bas = k ? marche(k - 1) : P;
   const h = marche(k) - bas;
-  // Des carreaux de la hauteur de la marche, d'un bord à l'autre.
-  const n = Math.round(2 / h);
-  for (let i = 0; i < n; i++) colle("blanc", 37.4 - k * PAS, 19.4 + (i + 0.5) * (2 / n), bas + h / 2, E, h * 0.93, { teinte: ARC[Math.min(13, Math.floor(k * 0.7))]! });
+  colle("blanc", 37.4 - k * PAS, 20.4, bas + h / 2, E, 2, { h, teinte: ARC[Math.min(13, Math.floor(k * 0.7))]! });
 }
 for (const [y, dir] of [[19.4, S], [21.4, N]] as const) colle("arc", 32.2, y, 2.25, dir, 3.4);
+
+// Un bandeau de couleur par pilier : la couleur dit le bout de la station, le quai se lit au nombre de traits.
+for (const [xs, y, traits] of [[[6, 14.6, 41.4, 50], 9.75, 1], [[8, 15, 41, 49], 20.95, 2]] as const) for (const x of xs) for (let t = 0; t < traits; t++) for (const [dx, dy, dir] of [[0.35, 0, E], [-0.35, 0, W], [0, 0.35, N], [0, -0.35, S]] as const)
+  colle("blanc", x + dx, y + dy, 3.95 + t * 0.34, dir, 0.7, { h: 0.24, teinte: x < 28 ? 0xe98a36 : 0x3f8fa8 });
+// Lignes de guidage au sol, des portiques aux escaliers et aux quais.
+const ligne = (x0: number, y0: number, x1: number, y1: number, c: number): void => {
+  const l = Math.hypot(x1 - x0, y1 - y0);
+  sol("blanc", (x0 + x1) / 2, (y0 + y1) / 2, 0.11, Math.atan2(y1 - y0, x1 - x0), { h: l + 0.11, teinte: c });
+};
+for (const [c, d] of [[LIGNES.a, 0], [LIGNES.b, 0.24]] as const) {
+  ligne(11.5, 7.1, 11.5, 8.7 + d, c), ligne(11.5, 8.7 + d, 17.4, 8.7 + d, c), ligne(17.4, 8.7 + d, 17.4, 10.4 + d, c);
+  ligne(43.5, 7.1, 43.5, 8.7 + d, c), ligne(43.5, 8.7 + d, 32.4, 8.7 + d, c);
+}
+ligne(38.4, 20.4, 40.4, 20.4, LIGNES.b), ligne(40.4, 20.4, 40.4, 24.0, LIGNES.b), ligne(40.4, 24.0, 47.6, 24.0, LIGNES.b), ligne(22.5, 24.9, 22.5, 22.6, LIGNES.b), ligne(22.5, 22.6, 38.4, 22.6, LIGNES.b);
+
+// Les murs des deux bouts.
+for (const [x, dir, y, image] of [[0.6, E, 12.3, "jardin"], [0.6, E, 22.2, "cirque"], [0.6, E, 3.0, "horloges"], [55.4, W, 12.0, "opera"], [55.4, W, 21.6, "cafe"], [55.4, W, 3.0, "trouves"]] as const) {
+  cadres.push([x, y, P + 1.6, dir]);
+  colle(image, x + Math.cos(dir) * 0.024, y, P + 1.6, dir, 1.2);
+}
+colle("quaiB", 0.636, 23.4, 3.75, E, 2.28), colle("quaiB", 55.364, 23.2, 3.75, W, 2.28);
+colle("n1", 0.6, 26.9, P + 1.7, E, 1.3, { teinte: 0xe9b33a }), colle("n4", 55.4, 26.9, P + 1.7, W, 1.3, { teinte: 0x9fd08a });
+colle("tableau_craie", 55.4, 30.4, P + 1.7, W, 1.3), colle("horaires", 0.6, 30.6, P + 1.7, E, 0.74), colle("fissure", 0.6, 20.8, 3.4, E, 1.2, { tourne: 0.3 }), colle("coulure", 55.4, 20.4, 3.6, W, 0.62);
 
 // Couloir : un grand numéro devant et à côté de chaque local, une flèche vers le suivant.
 for (const [n, x, c] of [[1, 7.6, 0xe9b33a], [2, 19.8, 0x7fc1d8], [3, 35.2, 0xe98a7a], [4, 50.8, 0x9fd08a]] as const) {
   sol(`n${n}`, x, 26.9, 1.5, N, { teinte: c });
-  colle(`n${n}`, x - 1.55, COULOIR_N[0], P + 1.55, S, 0.95, { teinte: c });
+  colle(`n${n}`, x - (n === 3 ? 2.35 : 1.55), COULOIR_N[0], P + 1.55, S, 0.95, { teinte: c });
   colle(`n${n}`, x + 1.55, COULOIR_N[0], P + 1.55, S, 0.95, { teinte: c });
   // Le même numéro au fond du local, vu depuis sa porte.
-  colle(`n${n}`, x + (n === 3 ? -1.2 : n === 2 ? -4.6 : n === 4 ? 3.6 : -5.2), FOND[0], P + 1.7, S, 1.3, { teinte: c });
+  colle(`n${n}`, x + (n === 3 ? -5.3 : n === 2 ? -4.6 : n === 4 ? 3.6 : -5.2), FOND[0], P + 1.7, S, 1.3, { teinte: c });
 }
 for (const [x, dir] of [[14, E], [27.5, W], [30, E], [43.5, W]] as const) sol("fleche", x, 26.0, 1.1, dir + N, { teinte: LIGNES.service });
-for (const x of [1.8, 12.4, 24.2, 41.0, 54.0]) colle("rayures", x, COULOIR_S[0], P + 1.02, N, 2.2);
-for (const [x, m] of [[17.4, COULOIR_N], [33.0, COULOIR_N], [21.9, QUAI_B]] as const) colle("danger", x + (m === QUAI_B ? -3.4 : 0), m[0], P + 1.75, m[1], 0.36);
-colle("interdit", 24.1, QUAI_B[0], P + 1.8, S, 0.42), colle("interdit", 7.0, QUAI_B[0], P + 1.8, S, 0.42), colle("interdit", 46.1, QUAI_B[0], P + 1.8, S, 0.42);
+for (const [x, m] of [[17.4, COULOIR_N], [31.8, COULOIR_N], [18.5, QUAI_B]] as const) colle("danger", x, m[0], P + 1.75, m[1], 0.36);
+colle("interdit", 24.6, QUAI_B[0], P + 1.8, S, 0.42), colle("interdit", 7.0, QUAI_B[0], P + 1.8, S, 0.42), colle("interdit", 46.1, QUAI_B[0], P + 1.8, S, 0.42);
 colle("tableau_craie", 3.2, FOND[0], P + 1.7, S, 1.2), colle("avis", 13.85, 31.9, P + 1.6, W, 0.36), colle("avis", 26.4, FOND[0], P + 1.6, S, 0.36), colle("horaires", 53.4, FOND[0], P + 1.6, S, 0.7);
 
 // Poste de contrôle : six écrans, dont trois caméras de quai.
@@ -357,7 +378,7 @@ for (let i = 0; i < 6; i++) colle(i % 2 ? "ecran_quai" : "ecran_plan", 47 + ((i 
 
 // Ce que le temps et les gens laissent : taches, coulures sous les joints, fissures, journaux, tickets, traces.
 for (const [x, y, l, r] of [[6, 3.4, 1.4, 0], [24.6, 3.2, 1.8, 1], [44, 4.4, 1.5, 2], [12, 8.2, 1.6, 3], [33, 12.2, 1.9, 1], [50.4, 12, 1.4, 5], [6.4, 22.4, 1.7, 2], [27, 24, 1.8, 0], [43, 18.6, 1.5, 4], [4, 27, 1.6, 1], [31, 27.6, 1.9, 2], [46, 27, 1.5, 3], [18, 30, 2, 2], [38, 30.4, 1.6, 1], [11, 30, 1.4, 5]] as const) sol("tache", x, y, l, r);
-for (const [x, m, z] of [[12.4, SUD, 7.0], [21.0, SUD, 6.6], [35.6, SUD, 7.2], [43.4, SUD, 6.8], [20.7, QUAI_A, 3.5], [53.6, QUAI_A, 3.5], [20.9, QUAI_B, 3.5], [38.0, QUAI_B, 3.0], [9.4, COULOIR_S, 3.4], [29.8, COULOIR_S, 3.4], [47.4, COULOIR_S, 3.4], [12.2, FOND, 3.4], [28.7, FOND, 3.4]] as const) colle("coulure", x, m[0], z, m[1], 0.62);
+for (const [x, m, z] of [[12.4, SUD, 7.0], [21.0, SUD, 6.6], [35.6, SUD, 7.2], [43.4, SUD, 6.8], [20.7, QUAI_A, 3.5], [53.6, QUAI_A, 3.5], [20.9, QUAI_B, 3.5], [38.0, QUAI_B, 3.0], [9.4, COULOIR_S, 3.4], [29.8, COULOIR_S, 3.4], [50.6, COULOIR_S, 3.4], [12.2, FOND, 3.4], [28.7, FOND, 3.4]] as const) colle("coulure", x, m[0], z, m[1], 0.62);
 for (const [x, m, z, t] of [[18.6, SUD, 5.4, 0.3], [52.8, SUD, 2.2, -0.4], [3.4, QUAI_A, 3.2, 0.2], [27.0, COULOIR_N, 2.6, -0.2], [15.2, COULOIR_S, 2.8, 0.5], [44.2, FOND, 3.7, 0.1], [40.2, QUAI_B, 2.6, 0.4]] as const) colle("fissure", x, m[0], z, m[1], 1.3, { tourne: t });
 for (const [x, y, r] of [[22.4, 4.6, 0.6], [39.2, 2.4, 2.2], [15.8, 13.0, 1.1], [46.6, 11.4, 2.7], [10.4, 23.4, 0.3], [36.8, 18.2, 1.9], [54, 28, 0.8], [23.6, 31.6, 2.4]] as const) sol("journal", x, y, 0.38, r);
 for (const [x, y, r] of [[11.8, 5.0, 0.4], [12.6, 7.3, 2.1], [10.3, 7.6, 1.2], [43.0, 5.1, 2.9], [44.4, 7.2, 0.9], [27.4, 4.2, 1.7], [25.6, 2.6, 0.2], [30.9, 3.0, 2.5], [19.4, 4.6, 1.0], [35.0, 4.7, 0.5]] as const) sol("ticket", x, y, 0.11, r);
@@ -390,8 +411,8 @@ const pigeon = (x: number, y: number, dir: number, haut: [number, number, number
 };
 
 const PARAPLUIES: [string, number, number, number][] = [
-  ["a", 4.2, 8.2, 7.1], ["b", 5.6, 9.6, 7.3], ["c", 4.6, 11.2, 7.5], ["b", 7.4, 8.4, 6.9], ["a", 7.8, 10.8, 7.6], ["c", 9.0, 9.5, 7.2], ["a", 6.4, 12.4, 7.7], ["c", 2.8, 9.8, 7.4],
-  ["b", 9.2, 12.3, 7.5], ["a", 13.0, 8.6, 7.1], ["b", 12.9, 12.0, 7.6], ["c", 3.0, 12.6, 7.7],
+  ["a", 4.2, 8.2, 6.15], ["b", 5.6, 9.6, 6.35], ["c", 4.6, 11.2, 6.55], ["b", 7.4, 8.4, 5.95], ["a", 7.8, 10.8, 6.65], ["c", 9.0, 9.5, 6.25], ["a", 6.4, 12.4, 6.75], ["c", 2.8, 9.8, 6.45],
+  ["b", 9.2, 12.3, 6.55], ["a", 13.0, 8.6, 6.15], ["b", 12.9, 12.0, 6.65], ["c", 3.0, 12.6, 6.75],
 ];
 
 export const METRO: Details = {
@@ -402,29 +423,31 @@ export const METRO: Details = {
     guichet: mur(SUD, P, 23.2, 25.3, 30.4, 32.4),
     pendule: PENDULES,
     cadre: cadres,
-    plaque_quai: [...mur(QUAI_A, 3.75, 19.4, 36.2, 51.6), ...mur(QUAI_B, 3.75, 28.4, 53.0)],
+    plaque_quai: [...mur(QUAI_A, 3.75, 19.4, 36.2, 51.6), ...mur(QUAI_B, 3.75, 28.4, 53.0), [0.6, 23.4, 3.75, E], [55.4, 23.2, 3.75, W]],
+    pause: [[10.9, 31.55, P + 1.2, S]],
+    chantier: [[23.6, 30.0, P + 1.7, S], [32.8, 31.7, P + 1.7, S]],
     presse: [[19.7, 3.74, P + 1.01, N, 0.95]],
     cafe: [[35.3, 3.72, P + 1.01, N, 0.95]],
     camera: [[0.6, 5.2, 4.3, E], [55.4, 5.2, 4.3, W], ...mur(QUAI_A, 4.3, 26.6, 29.2), ...mur(QUAI_B, 4.3, 24.0, 45.9), ...mur(COULOIR_S, 4.2, 20.4, 49.4), [55.4, 30.4, 4.2, W]],
     haut_parleur: [...mur(QUAI_A, 4.35, 14.6, 40.4), ...mur(QUAI_B, 4.35, 3.4, 37.9), ...mur(SUD, 6.3, 14.4, 41.6)],
     aeration: [...mur(SUD, 7.3, 4, 16.4, 24, 31.2, 39.4, 51.6), ...mur(COULOIR_S, 3.9, 8.4, 18.0, 33.0, 52.0), ...mur(FOND, 4.0, 6.6, 23.0, 44.4)],
-    interphone: [...mur(HALL, P + 1.35, 15.2, 47.2).map(([x, y, z, d]): Pose => [x, y, z, d, 1, PILE]), ...mur(QUAI_A, P + 1.35, 26.3, 40.3).map(([x, y, z, d]): Pose => [x, y, z, d, 1, PILE]), ...mur(QUAI_B, P + 1.35, 11.6, 42.2).map(([x, y, z, d]): Pose => [x, y, z, d, 1, PILE])],
-    lance: [...mur(SUD, P + 1.3, 13.2, 42.0), ...mur(QUAI_B, P + 1.3, 24.9, 49.6), ...mur(COULOIR_S, P + 1.3, 26.0)],
-    secours: [[13.85, 29.3, P + 1.6, W], ...mur(FOND, P + 1.6, 52.2), ...mur(HALL, P + 1.6, 26.2)],
+    interphone: [...mur(HALL, P + 1.35, 15.2, 47.2).map(([x, y, z, d]): Pose => [x, y, z, d, 1, PILE]), ...mur(QUAI_A, P + 1.35, 29.2, 40.3).map(([x, y, z, d]): Pose => [x, y, z, d, 1, PILE]), ...mur(QUAI_B, P + 1.35, 11.6, 42.2).map(([x, y, z, d]): Pose => [x, y, z, d, 1, PILE])],
+    lance: [...mur(SUD, P + 1.3, 13.2, 42.0), ...mur(QUAI_B, P + 1.3, 45.2, 49.6), ...mur(COULOIR_S, P + 1.3, 26.0)],
+    secours: [[13.85, 29.3, P + 1.6, W], ...mur(FOND, P + 1.6, 52.2), ...mur(HALL, P + 1.6, 25.0)],
     secoursbloc: ([[9.9, 6.0, 4.15, S], [27.9, 6.0, 4.15, S], [42.1, 6.0, 4.15, S], [22.5, 25.0, 3.72, S], [5.4, 25.0, 3.72, S], [47.6, 25.0, 3.72, S], [7.6, 28.5, 3.5, S], [19.8, 28.5, 3.5, S], [35.2, 28.5, 3.5, S], [50.8, 28.5, 3.5, S]] as const).map(([x, y, z, d]): Pose => [x, y, z, d, 1, PILE]),
     boitier: [...mur(COULOIR_S, P + 1.5, 3.0, 16.4, 28.0, 38.2, 45.0), ...mur(QUAI_B, P + 1.6, 19.1), ...mur(FOND, P + 1.5, 13.0, 41.2)],
-    gaine: [...mur(COULOIR_S, 4.28, 3, 11, 15, 23, 31, 35, 43, 47), ...mur(FOND, 4.25, 16.6, 33.0)],
+    gaine: [...mur(COULOIR_S, 4.28, 4, 15, 23, 31, 44), ...mur(FOND, 4.25, 16.6, 33.0)],
     descente: [...mur(SUD, P, 21.9, 38.0), [0.6, 24.2, P, E], [55.4, 24.2, P, W], [0.6, 7.2, P, E], [55.4, 10.0, P, W]],
     prise: [...mur(SUD, P + 0.35, 14.2, 22.2, 37.4), ...mur(COULOIR_S, P + 0.35, 7.6, 34.6), ...mur(FOND, P + 1.2, 10.0, 16.0, 45.0), ...mur(QUAI_B, P + 0.35, 10.6, 39.4)],
     pateres: mur(FOND, P + 1.85, 5.6, 8.1),
     etagere: [...mur(FOND, P + 1.45, 11.0, 21.4), ...mur(FOND, P + 1.35, 43.6)],
     outils: mur(FOND, P + 1.55, 18.4),
     soufflerie: mur(FOND, 2.95, 39.9),
-    manometres: [...mur(FOND, 2.75, 25.0, 34.9), ...mur(COULOIR_N, 2.6, 30.0)],
+    manometres: mur(FOND, 2.75, 25.0, 34.9),
     pupitre: mur(FOND, 2.78, 47),
     cles: mur(FOND, P + 1.6, 50.4),
     velo: mur(COULOIR_S, 2.86, 39.6, 40.9, 42.2),
-    cadenas: [[26, 13.0, 6.0, E], [26, 15.2, 6.0, E], [30, 12.4, 6.0, E], [30, 16.4, 6.0, E], [26, 18.6, 6.0, E]],
+    cadenas: [[26, 13.0, 6.0, E], [30, 12.4, 6.0, E], [30, 16.4, 6.0, E]],
   },
   dessins,
   collages,

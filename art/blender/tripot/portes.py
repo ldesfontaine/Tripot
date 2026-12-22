@@ -3,7 +3,9 @@ le mur : ce qu'on voit derrière une porte ouverte est peint en trompe-l'œil.""
 
 import math
 
-from .forme import Peinture
+import bmesh
+
+from .forme import Peinture, lineaire
 
 DOS = "x-"
 
@@ -34,9 +36,24 @@ def voyant_sortie(m, y, z, ouvert, x=0.0):
         m.boite(0.008, 0.36, 0.06, clair, at=(X, y, z), b=0, sans=DOS)
 
 
-def fuite(m, l, h, tons, x=0.004, base=0.0, serre=0.80, monte=0.10):
-    """Couloir en trompe-l'œil : rectangles emboîtés, du plus proche au plus loin."""
-    for i, c in enumerate(tons):
-        k = serre**i
-        b = base + (h * monte) * (1 - k) * 2.2
-        m.boite(0.006, l * k, h * k, c, at=(x + i * 0.004, 0, b + h * k / 2), b=0, sans=DOS)
+def fond(m, l, h, couleur, lueur=0.0, x=0.004, n=(14, 18)):
+    """Toile de fond en dégradé : `couleur(u, v)` rend une couleur linéaire, u de -1 à 1 de droite à gauche, v de 0 à 1 de bas en haut."""
+    bm = bmesh.new()
+    g = [[bm.verts.new((x, (i / n[0] - 0.5) * l, j / n[1] * h)) for j in range(n[1] + 1)] for i in range(n[0] + 1)]
+    for a, b in zip(g, g[1:]):
+        for j in range(n[1]):
+            bm.faces.new([a[j], b[j], b[j + 1], a[j + 1]])
+    bm.normal_update()
+    if next(iter(bm.faces)).normal.x < 0:
+        bmesh.ops.reverse_faces(bm, faces=list(bm.faces))
+    m.ajoute(bm, Peinture(0xFFFFFF, lueur=lueur, usure=0), ouvert=True, nuance=lambda p: couleur(p.y / l * 2, p.z / h))
+
+
+def entre(a, b, t):
+    """De la couleur a à la couleur b, linéaire."""
+    t = min(1.0, max(0.0, t))
+    return lineaire(a) * (1 - t) + lineaire(b) * t
+
+
+def halo(u, v, cu, cv, ru, rv):
+    return math.exp(-(((u - cu) / ru) ** 2) - ((v - cv) / rv) ** 2)
