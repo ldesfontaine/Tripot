@@ -11,13 +11,13 @@ import { BotClient } from "./bot-client.js";
 
 const dir = mkdtempSync(join(tmpdir(), "tripot-bot-"));
 let server: ReturnType<typeof createTripotServer>;
-let link = "";
+let invites: InviteStore;
+const link = (name: string) => inviteLink(base, invites.create(name).token);
 let base = "";
 beforeAll(async () => {
-  const invites = new InviteStore(dir);
+  invites = new InviteStore(dir);
   server = createTripotServer(loadConfig({ TRIPOT_PORT: "0", TRIPOT_DATA_DIR: dir, TRIPOT_STATIC_DIR: "none" }, dir), invites);
   base = `http://127.0.0.1:${(await server.listen()).port}`;
-  link = inviteLink(base, invites.create("hôte").token);
 });
 afterAll(async () => {
   await server.close();
@@ -27,9 +27,9 @@ afterAll(async () => {
 describe("robot", () => {
   // Panne de l'endurance 0.6.1, après 95 minutes : le coup préparé au calendrier partait dans l'arène.
   it("oublie le coup qu'il préparait quand la table passe au jeu suivant", async () => {
-    const host = await BotClient.join(link, "Ana", Infinity);
+    const host = await BotClient.join(link("Ana"), "Ana", Infinity);
     expect(await host.act({ t: "room.create", game: "jour-de-paie" })).toBeNull();
-    const bot = await BotClient.join(`${base}/#salon=${host.room!.salon}`, "Bob", 400);
+    const bot = await BotClient.join(link("Bob"), "Bob", 400, `${base}/#salon=${host.room!.salon}`);
     const allReady = () => host.until(() => host.room!.players.length === 2 && host.room!.players.every((p) => p.host || p.ready), 5000);
     const once = vi.spyOn(bot, "once");
     await allReady();

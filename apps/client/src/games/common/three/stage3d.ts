@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { reportFrame, stopReporting } from "../../../perf.js";
 import { FAST, cameraPref, qualityPref } from "../prefs.js";
+import { Pace, firstLevel, pixelRatio } from "./pace.js";
 import { CameraRig, type Insets, type Shot } from "./camera-rig.js";
 import { PostFx } from "./postfx.js";
 import { lightStudio, type Studio } from "./studio.js";
@@ -12,7 +13,7 @@ import { lightStudio, type Studio } from "./studio.js";
  *
  * Tenue dans la durée : un plateau crée ses objets à l'ouverture et les réutilise ; destroy() libère
  * géométries, matériaux, textures, cibles de rendu et contexte WebGL. Scène immobile : le rendu
- * ralentit ; onglet caché : il s'arrête, et les animations se terminent d'un coup.
+ * ralentit, puis s'arrête ; onglet caché : il s'arrête, et les animations se terminent d'un coup.
  */
 
 interface Tween {
@@ -22,19 +23,29 @@ interface Tween {
   done: () => void;
 }
 
-/** Du plus beau au plus léger. */
+/**
+ * Du plus beau au plus léger. Le dernier vise un laptop à puce graphique intégrée : pixels plafonnés,
+ * pas de post-traitement, vernis éteints, et le plateau s'allège de lui-même (`detail`).
+ */
 const LEVELS = [
-  { post: true, ratio: 1.75, shadow: 2048 },
-  { post: true, ratio: 1, shadow: 1024 },
-  { post: false, ratio: 1, shadow: 1024 },
+  { name: "haute", post: true, ratio: 1.75, pixels: 9_000_000, shadow: 2048, rest: 60_000 },
+  { name: "moyenne", post: true, ratio: 1, pixels: 2_100_000, shadow: 1024, rest: 60_000 },
+  { name: "basse", post: false, ratio: 1, pixels: 1_300_000, shadow: 1024, rest: 6_000 },
 ] as const;
+const LOWEST = LEVELS.length - 1;
 const LEVEL_OF = { auto: 0, haute: 0, moyenne: 1, basse: 2 } as const;
-const AUTO_KEY = "tripot.3d.niveau";
-/** En auto : au-delà de ce temps par image (moyenne sur 120 images), les 60 images/s sont perdues, on baisse d'un cran. */
-const SLOW_FRAME_MS = 21;
-/** Scène immobile depuis CALM_AFTER ms : une image toutes les CALM_FRAME ms suffit. */
+/** Cran trouvé en automatique, gardé d'une partie à l'autre sur cette machine. */
+const AUTO_KEY = "tripot.3d.cran";
+/** Scène immobile depuis CALM_AFTER ms : une image toutes les CALM_FRAME ms suffit ; après `rest`, plus aucune. */
 const CALM_AFTER = 1500;
 const CALM_FRAME = 1000 / 24;
+/** Plus long trou rattrapé d'un coup : les animations suivent l'horloge, même à quatre images par seconde. */
+const LONGEST_STEP = 250;
+/** Un changement de cran attend un moment calme, mais pas indéfiniment si l'image rame. */
+const HOLD_MS = 4000;
+/** Le temps laissé à la compilation du cran suivant. */
+const COMPILE_MS = 800;
+const FADE_MS = 450;
 const FAST_FRAME = 500;
 
 export interface StageView {
@@ -60,7 +71,10 @@ export abstract class Stage3D {
   private tweens: Tween[] = [];
   private last = performance.now();
   private activeAt = performance.now();
-  private slow = { ms: 0, frames: 0 };
+  /** Régulateur du mode automatique ; null si le joueur a choisi un cran. */
+  private pace: Pace | null = null;
+  private pending: { level: number; urgent: boolean; since: number } | null = null;
+  private begun = false;
   private drag: { x: number; y: number; moved: boolean } | null = null;
   private hovered = -1;
   private insets: Insets = { left: 0, right: 0, top: 0, bottom: 0 };
@@ -91,7 +105,10 @@ export abstract class Stage3D {
       this.drag = { x: e.clientX, y: e.clientY, moved: false };
       el.setPointerCapture(e.pointerId);
     });
-    el.addEventListener("pointermove", (e) => this.onMove(e));
+    el.addEventListener("pointermove", (e) => {
+      if (this.resting) this.wake();
+      this.onMove(e);
+    });
     el.addEventListener("pointerup", (e) => {
       const click = this.drag && !this.drag.moved;
       this.drag = null;
@@ -115,6 +132,8 @@ export abstract class Stage3D {
 
   /** À appeler en fin de constructeur, quand les objets du plateau existent. */
   protected begin(): void {
+    this.begun = true;
+    this.lighten(this.quality);
     this.ro.observe(this.host);
     this.resize();
     this.renderer.setAnimationLoop(this.frame);
@@ -134,8 +153,27 @@ export abstract class Stage3D {
   /** Relit la préférence de qualité (au démarrage, ou quand le joueur la change). */
   applyQuality(): void {
     const q = qualityPref.get();
-    const known = Number(sessionStorage.getItem(AUTO_KEY) ?? 0);
-    this.setQualityLevel(FAST ? 2 : q === "auto" ? Math.min(LEVELS.length - 1, known) : LEVEL_OF[q]);
+    this.pending = null;
+    let level = LEVEL_OF[q] as number;
+    if (q === "auto") {
+      const known = localStorage.getItem(AUTO_KEY);
+      level = known !== null && Number(known) in LEVELS ? Number(known) : firstLevel(this.gpuName(), LOWEST);
+    }
+    if (FAST) level = LOWEST;
+    this.pace = q === "auto" && !FAST ? new Pace(level, LOWEST) : null;
+    this.setQualityLevel(level);
+    this.wake();
+  }
+
+  /** Cran en cours, pour le menu Affichage et le panneau F2. */
+  get qualityName(): string {
+    return LEVELS[this.quality]!.name;
+  }
+
+  private gpuName(): string {
+    const gl = this.renderer.getContext();
+    const info = gl.getExtension("WEBGL_debug_renderer_info");
+    return String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER) ?? "");
   }
 
   private setQualityLevel(level: number): void {
@@ -152,20 +190,72 @@ export abstract class Stage3D {
       shadow.map?.dispose();
       shadow.map = null;
     }
-    this.renderer.setPixelRatio(FAST ? 0.2 : Math.min(window.devicePixelRatio || 1, l.ratio));
-    this.slow = { ms: 0, frames: 0 };
+    if (this.begun) this.lighten(level);
     this.resize();
   }
 
-  private watchSpeed(dt: number): void {
-    if (this.quality >= LEVELS.length - 1 || FAST || qualityPref.get() !== "auto" || dt > 400) return;
-    this.slow.ms += dt;
-    if (++this.slow.frames < 120) return;
-    if (this.slow.ms / this.slow.frames > SLOW_FRAME_MS) {
-      sessionStorage.setItem(AUTO_KEY, String(this.quality + 1));
-      this.setQualityLevel(this.quality + 1);
-    }
-    this.slow = { ms: 0, frames: 0 };
+  /** Éteint ou rallume les vernis (un second reflet par pixel), puis laisse le plateau régler ses objets. */
+  private lighten(level: number): void {
+    const low = level === LOWEST;
+    this.varnish(!low);
+    this.detail(low);
+  }
+
+  private varnish(on: boolean): void {
+    this.scene.traverse((o) => {
+      for (const m of [(o as THREE.Mesh).material].flat()) {
+        if (!(m instanceof THREE.MeshPhysicalMaterial)) continue;
+        m.userData.varnish ??= m.clearcoat;
+        m.clearcoat = on ? (m.userData.varnish as number) : 0;
+      }
+    });
+  }
+
+  /** Allège (ou rétablit) les objets du plateau : moins de décor, moins d'ombres portées. */
+  protected detail(_low: boolean): void {}
+
+  /** Mesure une image en mouvement et prépare un éventuel changement de cran. */
+  private watchSpeed(ms: number, now: number): void {
+    if (!this.pace || this.pending || ms > 400) return;
+    const next = this.pace.frame(ms);
+    if (!next) return;
+    this.pending = { ...next, since: now };
+    this.warmUp(next.level);
+  }
+
+  /** Lance la compilation des programmes du cran voulu, sans rien afficher : la carte s'en charge entre les images. */
+  private warmUp(level: number): void {
+    const post = LEVELS[level]!.post;
+    if (post === !!this.post) return;
+    const target = post ? new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }) : null;
+    this.varnish(level !== LOWEST);
+    this.renderer.setRenderTarget(target);
+    this.renderer.compile(this.scene, this.camera);
+    this.renderer.setRenderTarget(null);
+    this.varnish(this.quality !== LOWEST);
+    target?.dispose();
+  }
+
+  /** Change de cran entre deux images, à un moment calme, sous un court fondu. */
+  private switchLevel(now: number): void {
+    const p = this.pending;
+    if (!p || !this.pace || now - p.since < COMPILE_MS) return;
+    const quiet = !this.tweens.length && !this.animating && !this.drag && this.rig.settled;
+    if (!quiet && !(p.level > this.quality && (p.urgent || now - p.since > HOLD_MS))) return;
+    this.pending = null;
+    this.draw();
+    const still = document.createElement("canvas");
+    const live = this.renderer.domElement;
+    still.width = live.width;
+    still.height = live.height;
+    still.getContext("2d")!.drawImage(live, 0, 0);
+    Object.assign(still.style, { position: "absolute", inset: "0", width: "100%", height: "100%", pointerEvents: "none" });
+    live.after(still);
+    void still.animate([{ opacity: 1 }, { opacity: 0 }], { duration: FADE_MS, easing: "ease-out" }).finished.finally(() => still.remove());
+    this.setQualityLevel(p.level);
+    this.pace.moved(p.level);
+    localStorage.setItem(AUTO_KEY, String(p.level));
+    this.renderer.shadowMap.needsUpdate = true;
   }
 
   /** Place prise par l'interface sur chaque bord : la vue d'ensemble glisse pour se centrer dans le reste. */
@@ -185,6 +275,7 @@ export abstract class Stage3D {
   private resize(): void {
     const w = Math.max(1, this.host.clientWidth);
     const h = Math.max(1, this.host.clientHeight);
+    this.renderer.setPixelRatio(FAST ? 0.2 : pixelRatio(w, h, window.devicePixelRatio || 1, LEVELS[this.quality]!));
     this.renderer.setSize(w, h, false);
     this.renderer.domElement.style.width = `${w}px`;
     this.renderer.domElement.style.height = `${h}px`;
@@ -234,6 +325,11 @@ export abstract class Stage3D {
   /** Quelque chose a changé : retour à la cadence normale. */
   protected wake(): void {
     this.activeAt = performance.now();
+  }
+
+  /** Plus rien ne bouge depuis longtemps : la dernière image reste affichée, la carte graphique se repose. */
+  private get resting(): boolean {
+    return !FAST && performance.now() - this.activeAt > LEVELS[this.quality]!.rest;
   }
 
   /** Prise de vue sur l'action ; sans effet si le joueur préfère la vue d'ensemble. */
@@ -320,10 +416,16 @@ export abstract class Stage3D {
     const moving = this.tweens.length > 0 || this.animating || this.drag !== null || !this.rig.settled;
     if (moving) this.activeAt = now;
     const calm = now - this.activeAt > CALM_AFTER;
+    if (this.resting) {
+      // On garde l'horloge à jour : au réveil, l'animation part de zéro et non d'un grand saut.
+      this.last = now;
+      return;
+    }
     if (raw < (FAST ? FAST_FRAME : calm ? CALM_FRAME - 4 : 0)) return;
     this.last = now;
-    if (!calm) this.watchSpeed(raw);
-    const dt = Math.min(100, raw);
+    if (!calm) this.watchSpeed(raw, now);
+    if (this.pending) this.switchLevel(now);
+    const dt = Math.min(LONGEST_STEP, raw);
     const list = this.tweens;
     this.tweens = [];
     for (const tw of list) {
@@ -338,15 +440,19 @@ export abstract class Stage3D {
     // Ombres : à chaque image quand ça bouge, de temps en temps sinon.
     this.renderer.shadowMap.needsUpdate = !calm || this.frames % 12 === 0;
     this.frames++;
+    this.draw();
+    const { render, memory } = this.renderer.info;
+    reportFrame("plateau 3D", now, { calls: render.calls, triangles: render.triangles, geometries: memory.geometries, textures: memory.textures, level: this.qualityName });
+  };
+
+  private draw(): void {
     this.renderer.info.reset();
     if (this.post) {
       this.post.focus = this.rig.focusDistance;
       this.post.aperture = this.rig.aperture;
       this.post.render(this.scene, this.camera);
     } else this.renderer.render(this.scene, this.camera);
-    const { render, memory } = this.renderer.info;
-    reportFrame("plateau 3D", now, { calls: render.calls, triangles: render.triangles, geometries: memory.geometries, textures: memory.textures });
-  };
+  }
 
   destroy(): void {
     this.renderer.setAnimationLoop(null);
@@ -358,7 +464,7 @@ export abstract class Stage3D {
     this.scene.traverse((o) => {
       const m = o as THREE.Mesh;
       m.geometry?.dispose();
-      if (o instanceof THREE.InstancedMesh) o.dispose();
+      if (o instanceof THREE.InstancedMesh || o instanceof THREE.BatchedMesh) o.dispose();
       for (const mat of [m.material].flat().filter(Boolean) as THREE.Material[]) {
         for (const v of Object.values(mat)) if (v instanceof THREE.Texture) v.dispose();
         mat.dispose();

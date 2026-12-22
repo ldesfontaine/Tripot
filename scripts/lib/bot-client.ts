@@ -1,10 +1,12 @@
 /*
  * Joueur sans navigateur : un vrai client WebSocket qui passe par le même protocole que la page.
- * Il rejoint une salle, se dit prêt, joue à tous les jeux avec les robots, et revient à la salle.
+ * Il a son compte, comme tout le monde ; il rejoint une salle, se dit prêt, joue à tous les jeux avec les robots, et revient à la salle.
  */
+import { randomUUID } from "node:crypto";
 import { WebSocket } from "ws";
 import { Bernards, BrClient, PROTOCOL_VERSION, TICK_MS, sameMatch, type ActionInput, type JView, type MView, type RoomView, type ServerMessage, type StickView } from "../../packages/shared/src/index.ts";
 import { robotKeys } from "../../packages/shared/src/games/thestick/robot.ts";
+import { Visitor, signup } from "./account.ts";
 import { jourDePaieMove, monoflopMove } from "./robots.ts";
 
 const rng = (n: number) => Math.floor(Math.random() * n);
@@ -23,6 +25,8 @@ export class BotClient {
   private bernards: Bernards.BernardsClient | null = null;
   /** Réflexion en cours avant un coup (un seul à la fois). */
   private thinking: NodeJS.Timeout | null = null;
+  /** Dernier lien d'invitation reçu (robot administrateur). */
+  private invitation: string | null = null;
   private readonly acks = new Map<number, (refusal: string | null) => void>();
   private readonly waiters: { test: () => boolean; done: () => void }[] = [];
 
@@ -32,14 +36,14 @@ export class BotClient {
     private readonly think: number,
   ) {}
 
-  /** `resume` : jeton de reprise, pour retrouver une place existante. `link` : lien d'invitation personnel (#invite=) ou lien de salle (#salon=). */
-  static async join(link: string, name: string, think = 0, resume?: string): Promise<BotClient> {
+  /** `door` : lien d'invitation à usage unique (le compte est créé), ou navigateur déjà connecté. `table` : lien de la salle où s'asseoir. */
+  static async join(door: string | Visitor, name: string, think = 0, table?: string): Promise<BotClient> {
     const bot = new BotClient(name, think);
-    const url = new URL(link);
-    const [kind, token] = url.hash.slice(1).split("=") as [string, string];
-    bot.ws = new WebSocket(`${url.protocol === "https:" ? "wss" : "ws"}://${url.host}/ws`, { headers: { Origin: url.origin } });
+    const who = typeof door === "string" ? await signup(door, name) : door;
+    const salon = table && /#salon=([\w-]+)/.exec(table)![1];
+    bot.ws = new WebSocket(who.wsUrl, { headers: who.headers });
     bot.ws.binaryType = "arraybuffer";
-    bot.ws.on("open", () => bot.raw({ t: "hello", v: PROTOCOL_VERSION, [kind]: token, name, ...(resume ? { resume } : {}) }));
+    bot.ws.on("open", () => bot.raw({ t: "hello", v: PROTOCOL_VERSION, client: `robot-${randomUUID()}`, ...(salon ? { salon } : {}) }));
     bot.ws.on("message", (data, binary) => {
       if (binary) (bot.stick ?? bot.bernards)?.onSnapshot(new Uint8Array(data as ArrayBuffer), performance.now());
       else bot.onMessage(JSON.parse(Buffer.from(data as ArrayBuffer).toString()) as ServerMessage);
@@ -59,6 +63,15 @@ export class BotClient {
     const id = ++this.seq;
     this.raw({ ...a, id });
     return new Promise((done) => this.acks.set(id, done));
+  }
+
+  /** Invite quelqu'un, comme l'hôte depuis son panneau d'administration. */
+  async invite(label: string): Promise<string> {
+    this.invitation = null;
+    const refusal = await this.act({ t: "admin.invite", label });
+    if (refusal) throw new Error(`invitation refusée : ${refusal}`);
+    await this.until(() => this.invitation !== null, 5000);
+    return this.invitation!;
   }
 
   /** Attend qu'une condition devienne vraie (réévaluée à chaque message, et deux fois par seconde). */
@@ -81,6 +94,8 @@ export class BotClient {
     } else if (m.t === "ack") {
       this.acks.get(m.id)?.(m.ok ? null : m.code);
       this.acks.delete(m.id);
+    } else if (m.t === "link") {
+      this.invitation = m.url;
     } else if (m.t === "room") {
       if (!sameMatch(this.room, m.room)) this.leaveMatch();
       this.room = m.room;

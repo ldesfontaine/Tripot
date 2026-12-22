@@ -12,19 +12,24 @@ function hash(x: number, y: number, seed: number): number {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 
+const wrap = (v: number, period: number) => (period ? ((v % period) + period) % period : v);
+
 /** Bruit de valeur lissé dans [0, 1], pavable si `period` > 0. */
 export function noise(x: number, y: number, seed = 0, period = 0): number {
   const xi = Math.floor(x);
   const yi = Math.floor(y);
   const fx = x - xi;
   const fy = y - yi;
-  const wrap = (v: number) => (period ? ((v % period) + period) % period : v);
   const u = fx * fx * (3 - 2 * fx);
   const v = fy * fy * (3 - 2 * fy);
-  const a = hash(wrap(xi), wrap(yi), seed);
-  const b = hash(wrap(xi + 1), wrap(yi), seed);
-  const c = hash(wrap(xi), wrap(yi + 1), seed);
-  const d = hash(wrap(xi + 1), wrap(yi + 1), seed);
+  const x0 = wrap(xi, period);
+  const x1 = wrap(xi + 1, period);
+  const y0 = wrap(yi, period);
+  const y1 = wrap(yi + 1, period);
+  const a = hash(x0, y0, seed);
+  const b = hash(x1, y0, seed);
+  const c = hash(x0, y1, seed);
+  const d = hash(x1, y1, seed);
   return lerp(lerp(a, b, u), lerp(c, d, u), v);
 }
 

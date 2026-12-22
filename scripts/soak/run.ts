@@ -10,15 +10,15 @@
  *   pnpm soak --jeux=bernards,thestick   seulement ces jeux
  *   pnpm soak --real       en durée réelle ; pour la nuit, voir scripts/soak/detached.sh
  */
-import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import type { CDPSession } from "playwright-core";
 import { GAME_TITLES } from "../../packages/shared/src/index.ts";
 import { BotClient } from "../lib/bot-client.ts";
 import { JOUR_DE_PAIE, MONOFLOP, autoplay, pilotFight } from "../lib/bots.mjs";
 import { click, createRoom, setToLimit, start, withTripot } from "../lib/harness.mjs";
 import { installTurbo } from "./turbo.mjs";
-import { report, type Sample } from "./verdict.ts";
+import { report, type Sample, type ServerSample } from "./verdict.ts";
 
 const arg = (k: string) => process.argv.find((a) => a.startsWith(`--${k}`))?.split("=")[1];
 const real = process.argv.includes("--real");
@@ -36,9 +36,13 @@ const PREFS = { monoflop: MONOFLOP, "jour-de-paie": JOUR_DE_PAIE } as const;
 mkdirSync("e2e-out", { recursive: true });
 const samples: Sample[] = [];
 const began = new Date();
+/** Relevé du serveur par la sonde, ligne à ligne : une par minute en durée réelle. */
+const probe = resolve(`e2e-out/${out}-serveur.jsonl`);
+rmSync(probe, { force: true });
+const serverSamples = (): ServerSample[] => (existsSync(probe) ? readFileSync(probe, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l) as ServerSample) : []);
 /** Le relevé dit toujours où on en est : « En cours », « Terminé » ou « Planté ». */
 const write = (end?: { error?: unknown }): boolean => {
-  const { ok, text } = report(samples, { began, hours, real, ...(end ? { end: { at: new Date(), ...end } } : {}) });
+  const { ok, text } = report(samples, { began, hours, real, ...(end ? { end: { at: new Date(), ...end } } : {}) }, serverSamples());
   writeFileSync(`e2e-out/${out}.md`, text);
   return ok;
 };
@@ -59,14 +63,14 @@ async function heapSnapshot(cdp: CDPSession, file: string): Promise<void> {
 
 const code = await withTripot(
   "soak",
-  async ({ join: enter, hostLink, log, errors, pid }) => {
+  async ({ join: enter, invite, hostLink, log, errors, pid }) => {
     const page = await enter("Ana", hostLink, { viewport: { width: 1440, height: 900 }, query: "debug", before: (p) => installTurbo(p, FACTOR) });
     await page.evaluate(() => {
       localStorage.setItem("tripot.qualite", "haute");
       localStorage.setItem("tripot.anim", "lente");
     });
     const link = await createRoom(page, GAMES[0], "Endurance");
-    const bots = [await BotClient.join(link, "Bob", real ? 900 : 20), await BotClient.join(link, "Cleo", real ? 900 : 20)];
+    const bots = [await BotClient.join(await invite("Bob"), "Bob", real ? 900 : 20, link), await BotClient.join(await invite("Cleo"), "Cleo", real ? 900 : 20, link)];
     const cdp = await page.context().newCDPSession(page);
     await cdp.send("Performance.enable");
     const started = Date.now();
@@ -133,7 +137,7 @@ const code = await withTripot(
     }
     for (const b of bots) b.close();
   },
-  { seed: (d: string) => (dataDir = d), needLink: true, root: process.env.SOAK_ROOT ?? ".", failed: (e: unknown) => (failure = e) },
+  { seed: (d: string) => (dataDir = d), needLink: true, nodeArgs: ["-r", resolve("scripts/soak/probe.cjs")], env: { SOAK_PROBE: probe, SOAK_PROBE_MS: real ? "60000" : "5000" }, root: process.env.SOAK_ROOT ?? ".", failed: (e: unknown) => (failure = e) },
 );
 const ok = write(code ? { error: failure ?? "cause inconnue" } : {});
 console.log(readFileSync(`e2e-out/${out}.md`, "utf8"));

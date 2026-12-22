@@ -1,14 +1,14 @@
 import type { Action, ActionInput } from "@tripot/shared";
 import { describe, expect, it, vi } from "vitest";
 import { sameMatch, type MState } from "@tripot/shared";
-import { Lobby, salonInviteId, type Session } from "./lobby.js";
+import { Lobby, type Session } from "./lobby.js";
 
 function setup(now = () => 0) {
   const changed = vi.fn();
   const left = vi.fn();
   const games = vi.fn();
   const lobby = new Lobby({ roomChanged: changed, leftRoom: left, gameChanged: games }, { maxRooms: 3, now, graceMs: 1000, rng: () => 0 });
-  const mk = (name: string) => lobby.createSession(`inv-${name}`, name).session;
+  const mk = (name: string) => lobby.sessionOf(`compte-${name}`, name);
   const ids = new Map<string, number>();
   const act = (s: ReturnType<typeof mk>, a: ActionInput) => {
     const n = (ids.get(s.id) ?? 0) + 1;
@@ -128,13 +128,41 @@ describe("Lobby", () => {
     expect(act(mk("Trop"), { t: "room.create", game: "monoflop" })).toBe("server_full");
   });
 
-  it("reprend une session uniquement avec la même invitation", () => {
+  it("donne une seule place par compte, la même à chaque retour", () => {
+    const { lobby, act } = setup();
+    const a = lobby.sessionOf("compte-Ana", "Ana");
+    act(a, { t: "room.create", game: "monoflop" });
+    expect(lobby.sessionOf("compte-Ana", "Ana")).toBe(a);
+    expect(lobby.sessionOf("compte-Bob", "Bob")).not.toBe(a);
+    expect(lobby.find("compte-Ana")!.roomCode).toBe(a.roomCode);
+  });
+
+  it("rend une place d'avant les comptes à qui la réclame, une seule fois", () => {
     const { lobby } = setup();
-    const { session: a, resume } = lobby.createSession("inv-Ana", "Ana");
-    expect(lobby.resumeSession(resume, "inv-Ana")).toBe(a);
-    expect(lobby.resumeSession(resume, "inv-autre")).toBeNull();
-    expect(a.resumeHash).not.toContain(resume);
-    expect(lobby.resumeSession("inconnu", "inv-Ana")).toBeNull();
+    const seat = lobby.sessionOf("x", "Ana");
+    const saved = JSON.parse(JSON.stringify(lobby.snapshot()));
+    saved.sessions[0].account = null;
+    const next = setup().lobby;
+    next.restore(saved);
+    expect(next.claim(seat.id, "compte-Ana", "Anaïs")).toBe(true);
+    expect(next.sessionOf("compte-Ana", "Anaïs").id).toBe(seat.id);
+    expect(next.claim(seat.id, "compte-Eve", "Eve")).toBe(false);
+  });
+
+  it("donne la couleur préférée si elle est libre, et la change dans la salle d'attente", () => {
+    const { lobby, act, mk } = setup();
+    const a = lobby.sessionOf("a", "Ana", 0x9a6bff);
+    const b = lobby.sessionOf("b", "Bob", 0x9a6bff);
+    act(a, { t: "room.create", game: "monoflop" });
+    act(b, { t: "room.join", code: a.roomCode! });
+    const colors = lobby.rooms.get(a.roomCode!)!.colors;
+    expect(colors.get(a.id)).toBe(0x9a6bff);
+    expect(colors.get(b.id)).toBe(0xd96542);
+    lobby.recolor("b", 0x8c9cff);
+    expect(colors.get(b.id)).toBe(0x8c9cff);
+    lobby.recolor("b", 0x9a6bff);
+    expect(colors.get(b.id)).toBe(0x8c9cff);
+    expect(mk("Cy").color).toBeNull();
   });
 
   it("garde la place d'un déconnecté pendant la grâce, puis la libère", () => {
@@ -290,15 +318,6 @@ describe("Lobby : parties de MonoFlop", () => {
     fresh.restore(JSON.parse(JSON.stringify(lobby.snapshot())));
     expect(fresh.rooms.get(room.code)!.paused).toBe(true);
   });
-
-  it("limite un invité de salon à son salon", () => {
-    const { lobby, act, mk } = setup();
-    const a = mk("Ana");
-    act(a, { t: "room.create", game: "monoflop" });
-    const guest = lobby.createSession(salonInviteId(a.roomCode!), "Gus").session;
-    expect(act(guest, { t: "room.create", game: "monoflop" })).toBe("salon_only");
-    expect(act(guest, { t: "room.join", code: a.roomCode! })).toBeNull();
-  });
 });
 
 describe("Lobby : absents et lien de salon", () => {
@@ -379,15 +398,14 @@ describe("Lobby : absents et lien de salon", () => {
     act(a, { t: "room.create", game: "monoflop" });
     const room = lobby.rooms.get(a.roomCode!)!;
     const old = room.salon;
-    const g = lobby.createSession(salonInviteId(room.code), "Gus");
-    act(g.session, { t: "room.join", code: room.code });
-    expect(act(g.session, { t: "room.relink" })).toBe("not_host");
+    const g = mk("Gus");
+    act(g, { t: "room.join", code: room.code });
+    expect(act(g, { t: "room.relink" })).toBe("not_host");
     expect(act(a, { t: "room.relink" })).toBeNull();
     expect(room.salon).not.toBe(old);
     expect(lobby.roomBySalon(old)).toBeUndefined();
     expect(lobby.roomBySalon(room.salon)).toBe(room);
-    // L'invité déjà admis peut revenir avec son seul jeton de reprise.
-    expect(lobby.salonInviteByResume(g.resume)).toBe(salonInviteId(room.code));
+    expect(room.players).toContain(g.id);
   });
 });
 
@@ -454,27 +472,28 @@ describe("Lobby : administration", () => {
     expect(ctx.lobby.admin("pause", "ZZZZZ").ok).toBe(false);
   });
 
-  it("un invité de salon expulsé ne peut pas revenir", () => {
+  it("un joueur expulsé ne revient pas dans ce salon, même après un redémarrage", () => {
     const { lobby, mk, act } = setup();
     const a = mk("Ana");
     act(a, { t: "room.create", game: "monoflop" });
     const room = lobby.rooms.get(a.roomCode!)!;
-    const oldLink = room.salon;
-    const g = lobby.createSession(salonInviteId(room.code), "Gus");
-    expect(lobby.join(g.session, room.code)).toBeNull();
-    expect(lobby.admin("kick", room.code, g.session.id).ok).toBe(true);
+    const g = mk("Gus");
+    expect(lobby.join(g, room.code)).toBeNull();
+    expect(lobby.admin("kick", room.code, g.id).ok).toBe(true);
     expect(room.players).toEqual([a.id]);
-    expect(lobby.roomBySalon(oldLink)).toBeUndefined();
-    expect(lobby.salonInviteByResume(g.resume)).toBeNull();
-    expect(lobby.sessions.has(g.session.id)).toBe(false);
+    expect(lobby.join(g, room.code)?.code).toBe("kicked");
+    const next = setup().lobby;
+    next.restore(JSON.parse(JSON.stringify(lobby.snapshot())));
+    expect(next.join(next.find("compte-Gus")!, room.code)?.code).toBe("kicked");
   });
 
-  it("la révocation d'une invitation supprime aussi ses sessions hors ligne", () => {
+  it("un compte désactivé libère sa place, même hors ligne", () => {
     const { lobby, mk } = setup();
     const a = mk("Ana");
     lobby.setConnected(a, false);
-    lobby.dropInvite("inv-Ana");
+    lobby.dropAccount("compte-Ana");
     expect(lobby.sessions.size).toBe(0);
+    expect(lobby.find("compte-Ana")).toBeUndefined();
   });
 
   it("refuse les actions admin sans gestionnaire (invité)", () => {
@@ -505,10 +524,10 @@ describe("Lobby : chat et observateurs", () => {
   it("laisse un administrateur observer sans jouer", () => {
     const changed = vi.fn();
     const lobby = new Lobby({ roomChanged: changed, leftRoom() {}, gameChanged() {} }, { maxRooms: 3, rng: () => 0, canWatch: (s) => s.name === "MJ" });
-    const a = lobby.createSession("i1", "Ana").session;
-    const b = lobby.createSession("i2", "Bob").session;
-    const mj = lobby.createSession("i3", "MJ").session;
-    const intrus = lobby.createSession("i4", "Gus").session;
+    const a = lobby.sessionOf("i1", "Ana");
+    const b = lobby.sessionOf("i2", "Bob");
+    const mj = lobby.sessionOf("i3", "MJ");
+    const intrus = lobby.sessionOf("i4", "Gus");
     lobby.apply(a, { t: "room.create", id: 1, game: "monoflop" });
     const code = a.roomCode!;
     lobby.apply(b, { t: "room.join", id: 1, code });
@@ -568,7 +587,7 @@ describe("Lobby : observateur et redémarrage", () => {
     const opts = { maxRooms: 3, rng: () => 0, canWatch: (s: { name: string }) => s.name === "MJ" };
     const hooks = () => ({ roomChanged() {}, leftRoom() {}, gameChanged: vi.fn() });
     const lobby = new Lobby(hooks(), opts);
-    const [a, b, mj] = ["Ana", "Bob", "MJ"].map((n) => lobby.createSession(`i-${n}`, n).session) as [Session, Session, Session];
+    const [a, b, mj] = ["Ana", "Bob", "MJ"].map((n) => lobby.sessionOf(`i-${n}`, n)) as [Session, Session, Session];
     lobby.apply(a, { t: "room.create", id: 1, game: "monoflop" });
     const code = a.roomCode!;
     lobby.apply(b, { t: "room.join", id: 1, code });
@@ -599,8 +618,8 @@ describe("Lobby : confinement des pannes", () => {
     const failed = vi.fn();
     const lobby = new Lobby({ roomChanged() {}, leftRoom() {}, gameChanged() {}, failed }, { maxRooms: 3, rng: () => 0 });
     const start = (n: string) => {
-      const a = lobby.createSession(`i${n}`, `A${n}`).session;
-      const b = lobby.createSession(`j${n}`, `B${n}`).session;
+      const a = lobby.sessionOf(`i${n}`, `A${n}`);
+      const b = lobby.sessionOf(`j${n}`, `B${n}`);
       lobby.apply(a, { t: "room.create", id: 1, game: "monoflop" });
       lobby.apply(b, { t: "room.join", id: 1, code: a.roomCode! });
       lobby.apply(b, { t: "room.ready", id: 2, ready: true });

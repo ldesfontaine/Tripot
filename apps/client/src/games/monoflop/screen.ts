@@ -8,6 +8,7 @@ import { clear, h, hex } from "../../ui/dom.js";
 import { BoardScreen, type SeatInfo, type Tag } from "../common/board-screen.js";
 import type { GameScreenDeps } from "../registry.js";
 import type { Board3D } from "./board3d.js";
+import { emblemBadge } from "./scene/emblems.js";
 import { capital, priceLine, propertyDetails, rules, tooltip } from "./sheet.js";
 import { tradeCard, tradeForm } from "./trade.js";
 
@@ -66,11 +67,11 @@ export class MonoFlopScreen extends BoardScreen<MView, MEvent, MonoFlopMove, Boa
         if (ev.pot) b.setPot(next.pot);
         return;
       case "buy":
-        b.setOwner(ev.tile, color(ev.p) ?? null, false);
+        b.setOwner(ev.tile, ev.p, false);
         return b.pulseTile(ev.tile, color(ev.p));
       case "sold":
         if (!ev.p) return;
-        b.setOwner(ev.tile, color(ev.p) ?? null, false);
+        b.setOwner(ev.tile, ev.p, false);
         return b.pulseTile(ev.tile, color(ev.p));
       case "card": {
         sfx.card();
@@ -86,7 +87,7 @@ export class MonoFlopScreen extends BoardScreen<MView, MEvent, MonoFlopMove, Boa
         sfx.build();
         return b.buildAnim(ev.tile, ev.level);
       case "pledge":
-        b.setOwner(ev.tile, color(ev.p) ?? null, ev.on);
+        b.setOwner(ev.tile, ev.p, ev.on);
         return;
       case "auction":
         sfx.turn();
@@ -243,6 +244,11 @@ export class MonoFlopScreen extends BoardScreen<MView, MEvent, MonoFlopMove, Boa
 
   // --- Joueurs -------------------------------------------------------------------------------------
 
+  /** Le même signe que sur ses terrains : la couleur n'est jamais seule à dire qui possède quoi. */
+  protected override badge(p: MPlayer, v: MView): Node {
+    return emblemBadge(p.color, v.players.indexOf(p));
+  }
+
   protected seat(p: MPlayer, v: MView): SeatInfo {
     const alive = v.players.filter((x) => !x.bankrupt).sort((a, b) => netWorth(v, b) - netWorth(v, a));
     const rank = alive.indexOf(p) + 1;
@@ -323,7 +329,7 @@ export class MonoFlopScreen extends BoardScreen<MView, MEvent, MonoFlopMove, Boa
     );
     if (t.price === undefined) sheet.append(h("p", {}, specialText(t, v)));
     else {
-      sheet.append(h("p", { class: "small" }, owner ? `Propriétaire : ${owner.name}${o.pledged ? ", bien en gage" : ""}` : "Libre"), ...propertyDetails(v, i), o.pledged && owner === me ? "" : h("p", { class: "muted small" }, priceLine(i)));
+      sheet.append(h("p", { class: "small" }, owner ? emblemBadge(owner.color, v.players.indexOf(owner)) : null, owner ? `Propriétaire : ${owner.name}${o.pledged ? ", bien en gage" : ""}` : "Libre"), ...propertyDetails(v, i), o.pledged && owner === me ? "" : h("p", { class: "muted small" }, priceLine(i)));
       if (me && owner === me && !v.ended) sheet.append(this.manage(v, me, i));
     }
     this.overlay.append(sheet);

@@ -1,6 +1,7 @@
 #!/usr/bin/env tsx
 /*
- * Budget par image de chaque jeu, mesuré en pleine action sur la build de production, qualité haute.
+ * Budget par image de chaque jeu, mesuré en pleine action sur la build de production ; les plateaux 3D le
+ * sont à chaque cran de qualité, le plus bas visant un laptop à puce graphique intégrée.
  * Les pixels ne sont pas calculés (pas de carte graphique ici) : on mesure ce que le code coûte au
  * processeur et ce qu'il envoie à la carte. Le script échoue si un budget est dépassé.
  * Usage : pnpm build && pnpm budget [jeu]
@@ -15,12 +16,14 @@ import { beJoueur, writeScene } from "./lib/stage.ts";
 import { blind, installBlinds } from "./lib/tape.mjs";
 
 interface Perf { fps: number; cpu: number; cpuMax: number; calls: number; triangles: number; geometries: number; textures: number }
-const BUDGET = {
-  monoflop: { cpu: 6, calls: 300, triangles: 850_000 },
-  "jour-de-paie": { cpu: 5, calls: 260, triangles: 300_000 },
+type Quality = "haute" | "moyenne" | "basse";
+interface Budget { cpu: number; calls: number; triangles: number }
+const BUDGET: Record<"monoflop" | "jour-de-paie" | "bernards", { full: Budget; low: Budget }> & { thestick: Budget } = {
+  monoflop: { full: { cpu: 6, calls: 300, triangles: 850_000 }, low: { cpu: 6, calls: 200, triangles: 350_000 } },
+  "jour-de-paie": { full: { cpu: 5, calls: 260, triangles: 300_000 }, low: { cpu: 5, calls: 220, triangles: 150_000 } },
   thestick: { cpu: 4, calls: 40, triangles: 20_000 },
-  bernards: { cpu: 6, calls: 260, triangles: 600_000 },
-} as const;
+  bernards: { full: { cpu: 6, calls: 260, triangles: 600_000 }, low: { cpu: 6, calls: 200, triangles: 350_000 } },
+};
 const names = ["Ana", "Bob", "Cleo", "Dan"];
 const read = (p: Page) => p.evaluate(() => (window as unknown as { tripotPerf(): Perf }).tripotPerf());
 const VIEW = { width: 1920, height: 1080 };
@@ -38,12 +41,12 @@ async function sample(page: Page, act: () => Promise<unknown>): Promise<Perf> {
   return { fps: med((p) => p.fps), cpu: med((p) => p.cpu), cpuMax: med((p) => p.cpuMax), calls: max((p) => p.calls), triangles: max((p) => p.triangles), geometries: max((p) => p.geometries), textures: max((p) => p.textures) };
 }
 
-async function board(game: "monoflop" | "jour-de-paie", seed: (dir: string) => unknown): Promise<Perf> {
+async function board(game: "monoflop" | "jour-de-paie", quality: Quality, seed: (dir: string) => unknown): Promise<Perf> {
   let out!: Perf;
   const code = await withTripot("budget", async ({ browser, base }) => {
     const page = await (await browser.newContext({ viewport: VIEW })).newPage();
     await installBlinds(page);
-    await beJoueur(page, 0, "Ana", { "tripot.qualite": "haute", "tripot.anim": "normale" });
+    await beJoueur(page, base, 0, { "tripot.qualite": quality, "tripot.anim": "normale" });
     await page.goto(`${base}/`);
     await page.locator(".face canvas").first().waitFor({ timeout: 60_000 });
     await blind(page, true);
@@ -57,10 +60,10 @@ async function board(game: "monoflop" | "jour-de-paie", seed: (dir: string) => u
 
 async function stick(): Promise<Perf> {
   let out!: Perf;
-  const code = await withTripot("budget", async ({ join, hostLink }) => {
+  const code = await withTripot("budget", async ({ join, invite, hostLink }) => {
     const page = await join("Ana", hostLink, { query: "debug", viewport: VIEW, before: installBlinds });
     const link = await createRoom(page, "thestick");
-    const bots = await Promise.all(["Bob", "Cleo", "Dan"].map((n) => BotClient.join(link, n)));
+    const bots = await Promise.all(["Bob", "Cleo", "Dan"].map(async (n) => BotClient.join(await invite(n), n, 0, link)));
     await start(page);
     await page.waitForFunction(() => !!(window as unknown as { __thestick?: { local(): unknown } }).__thestick?.local(), null, { timeout: 30_000 });
     await blind(page, true);
@@ -72,12 +75,12 @@ async function stick(): Promise<Perf> {
   return out;
 }
 
-async function bernards(): Promise<Perf> {
+async function bernards(quality: Quality): Promise<Perf> {
   let out!: Perf;
-  const code = await withTripot("budget", async ({ join, hostLink }) => {
-    const page = await join("Ana", hostLink, { query: "debug", viewport: VIEW, before: async (p) => { await installBlinds(p); await p.addInitScript(() => localStorage.setItem("tripot.qualite", "haute")); } });
+  const code = await withTripot("budget", async ({ join, invite, hostLink }) => {
+    const page = await join("Ana", hostLink, { query: "debug", viewport: VIEW, before: async (p) => { await installBlinds(p); await p.addInitScript((q) => localStorage.setItem("tripot.qualite", q), quality); } });
     const link = await createRoom(page, "bernards");
-    const bots = await Promise.all(["Bob", "Cleo", "Dan", "Eve", "Fred"].map((n) => BotClient.join(link, n)));
+    const bots = await Promise.all(["Bob", "Cleo", "Dan", "Eve", "Fred"].map(async (n) => BotClient.join(await invite(n), n, 0, link)));
     await start(page);
     await page.waitForFunction(() => !!(window as unknown as { __bernards?: { local(): unknown } }).__bernards?.local(), null, { timeout: 60_000 });
     await blind(page, true);
@@ -85,24 +88,26 @@ async function bernards(): Promise<Perf> {
     out = await sample(page, () => page.waitForTimeout(2000));
     for (const b of bots) b.close();
   });
-  if (code) throw new Error("échec : Les Bernards");
+  if (code) throw new Error("échec : Shell Heist");
   return out;
 }
 
+const SCENES = {
+  monoflop: (d: string) => writeScene<MonoFlop.MState>(d, { game: "monoflop", names, seed: 7, settings: { idleSec: 0 }, step: monoflopStep, until: (s) => s.round >= 22 && s.players[s.turn]!.name === "Ana" && s.stage.k === "roll" }),
+  "jour-de-paie": (d: string) => writeScene<JourDePaie.JState>(d, { game: "jour-de-paie", names, seed: 7, settings: { idleSec: 0 }, step: jourDePaieStep, until: (s) => s.month >= 2 && s.players[s.turn]!.name === "Ana" && s.stage.k === "roll" }),
+} as const;
 const only = process.argv[2];
-const wanted = (g: keyof typeof BUDGET) => !only || only === g;
-const rows: [keyof typeof BUDGET, Perf][] = [
-  ...(wanted("monoflop") ? [["monoflop", await board("monoflop", (d) => writeScene<MonoFlop.MState>(d, { game: "monoflop", names, seed: 7, settings: { idleSec: 0 }, step: monoflopStep, until: (s) => s.round >= 22 && s.players[s.turn]!.name === "Ana" && s.stage.k === "roll" }))] as [keyof typeof BUDGET, Perf]] : []),
-  ...(wanted("jour-de-paie") ? [["jour-de-paie", await board("jour-de-paie", (d) => writeScene<JourDePaie.JState>(d, { game: "jour-de-paie", names, seed: 7, settings: { idleSec: 0 }, step: jourDePaieStep, until: (s) => s.month >= 2 && s.players[s.turn]!.name === "Ana" && s.stage.k === "roll" }))] as [keyof typeof BUDGET, Perf]] : []),
-  ...(wanted("thestick") ? [["thestick", await stick()] as [keyof typeof BUDGET, Perf]] : []),
-  ...(wanted("bernards") ? [["bernards", await bernards()] as [keyof typeof BUDGET, Perf]] : []),
-];
+const wanted = (g: string) => !only || only === g;
+const rows: [string, Budget, Perf][] = [];
+for (const game of ["monoflop", "jour-de-paie"] as const)
+  if (wanted(game)) for (const q of ["haute", "moyenne", "basse"] as const) rows.push([`${GAME_TITLES[game]}, ${q}`, q === "basse" ? BUDGET[game].low : BUDGET[game].full, await board(game, q, SCENES[game])]);
+if (wanted("thestick")) rows.push([GAME_TITLES.thestick, BUDGET.thestick, await stick()]);
+if (wanted("bernards")) for (const q of ["haute", "moyenne", "basse"] as const) rows.push([`${GAME_TITLES.bernards}, ${q}`, q === "basse" ? BUDGET.bernards.low : BUDGET.bernards.full, await bernards(q)]);
 let ok = true;
 const n = (v: number, d = 0) => v.toLocaleString("fr-FR", { minimumFractionDigits: d, maximumFractionDigits: d });
-console.log("| Jeu | CPU par image (budget) | Appels de dessin (budget) | Triangles (budget) | Géométries | Textures |\n|---|---:|---:|---:|---:|---:|");
-for (const [game, p] of rows) {
-  const b = BUDGET[game];
+console.log("| Jeu, qualité | CPU par image (budget) | Appels de dessin (budget) | Triangles (budget) | Géométries | Textures |\n|---|---:|---:|---:|---:|---:|");
+for (const [name, b, p] of rows) {
   ok &&= p.cpu <= b.cpu && p.calls <= b.calls && p.triangles <= b.triangles;
-  console.log(`| ${GAME_TITLES[game]} | ${n(p.cpu, 1)} ms (${b.cpu}) | ${n(p.calls)} (${b.calls}) | ${n(p.triangles)} (${n(b.triangles)}) | ${n(p.geometries)} | ${n(p.textures)} |`);
+  console.log(`| ${name} | ${n(p.cpu, 1)} ms (${b.cpu}) | ${n(p.calls)} (${b.calls}) | ${n(p.triangles)} (${n(b.triangles)}) | ${n(p.geometries)} | ${n(p.textures)} |`);
 }
 process.exit(ok ? 0 : 1);

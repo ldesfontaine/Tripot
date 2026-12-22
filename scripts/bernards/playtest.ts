@@ -47,8 +47,8 @@ async function serve(): Promise<void> {
     mkdirSync(folder(n), { recursive: true });
   }
   const code = await withTripot(`playtest:${name}`, async ({ join, hostLink, log, base }) => {
-    const enter = (who: string, link: string): Promise<Page> =>
-      join(who.slice(0, 16), link, { query: "debug", viewport: { width: 1100, height: 700 }, before: async (p: Page) => { await installBlinds(p); await p.addInitScript(() => { localStorage.setItem("tripot.qualite", "moyenne"); Object.defineProperty(navigator, "language", { get: () => "fr-FR" }); Object.defineProperty(navigator, "keyboard", { get: () => undefined }); }); } });
+    const enter = (who: string, link: string, via = base): Promise<Page> =>
+      join(who.slice(0, 16), link, { query: "debug", via, viewport: { width: 1100, height: 700 }, before: async (p: Page) => { await installBlinds(p); await p.addInitScript(() => { localStorage.setItem("tripot.qualite", "moyenne"); Object.defineProperty(navigator, "language", { get: () => "fr-FR" }); Object.defineProperty(navigator, "keyboard", { get: () => undefined }); }); } });
     const host = await enter(name, hostLink);
     const link = await createRoom(host, "bernards");
     for (const [label, want] of [["Nuits", Number(opt("nuits", "3"))], ["Durée d'une nuit", Number(opt("duree", "90"))]] as const) {
@@ -65,8 +65,7 @@ async function serve(): Promise<void> {
     if (mate) {
       const far = await lagProxy(base, Number(opt("rtt", "300")));
       relay = far;
-      // `join` attend l'adresse du serveur : la page passe ensuite par le relais.
-      const page = await enter(mate, link.replace(`${base}/`, `${far.base}/?debug`));
+      const page = await enter(mate, link, far.base);
       await ready(page);
       seats.push({ name: mate, page, shots: 0, waiting: null });
     }

@@ -2,19 +2,19 @@ import { isIP } from "node:net";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { NO_LAG, type LagConfig } from "@tripot/shared";
-import { isLoopback, isPrivateAddress } from "./net.js";
+import { isLoopback, isPrivateAddress, trustedProxies, type TrustedProxies } from "./net.js";
 
 export interface ServerConfig {
-  /** Mode développement (pnpm dev) : lien d'hôte régénéré et affiché à chaque démarrage. */
-  dev: boolean;
   host: string;
   port: number;
   /** URL publique (pour afficher les liens d'invitation). */
   publicUrl: string;
+  /** Vrai si elle est donnée par la configuration, et non déduite de l'adresse d'écoute. */
+  publicUrlGiven: boolean;
   tls: { certFile: string; keyFile: string } | null;
-  /** Faire confiance à X-Forwarded-For (uniquement si la connexion vient de la boucle locale). */
-  trustProxy: boolean;
-  /** Origines autorisées pour le WebSocket. Vide = même hôte que l'en-tête Host. */
+  /** Proxys dont on lit X-Forwarded-For. Aucun par défaut. */
+  proxies: TrustedProxies;
+  /** Origines autorisées (demandes HTTP et WebSocket). Vide = même hôte que l'en-tête Host. */
   allowedOrigins: string[];
   dataDir: string;
   /** Dossier du client buildé. null = ne sert pas de fichiers (mode dev, Vite s'en charge). */
@@ -23,8 +23,12 @@ export interface ServerConfig {
   limits: {
     maxConnections: number;
     maxConnectionsPerIp: number;
+    /** WebSocket ouverts par des pages pas encore connectées, toutes adresses confondues. */
+    maxStrangers: number;
+    /** Prises réseau, au total et par adresse. */
+    maxSockets: number;
+    maxSocketsPerIp: number;
     maxRooms: number;
-    authFailuresPerIp: number;
     connectionsPerMinutePerIp: number;
   };
 }
@@ -67,12 +71,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, cwd = REPO_ROOT
     env.TRIPOT_STATIC_DIR === "none" ? null : resolve(cwd, env.TRIPOT_STATIC_DIR ?? "apps/client/dist");
 
   return {
-    dev: bool(env.TRIPOT_DEV),
     host,
     port,
     publicUrl: (env.TRIPOT_PUBLIC_URL ?? `${scheme}://${shownHost}:${port}`).replace(/\/+$/, ""),
+    publicUrlGiven: Boolean(env.TRIPOT_PUBLIC_URL),
     tls,
-    trustProxy: bool(env.TRIPOT_TRUST_PROXY),
+    // TRIPOT_TRUST_PROXY=1, plus ancien : un proxy sur cette même machine.
+    proxies: trustedProxies([env.TRIPOT_TRUSTED_PROXIES ?? "", bool(env.TRIPOT_TRUST_PROXY) ? "127.0.0.0/8,::1" : ""].join(",")),
     allowedOrigins: (env.TRIPOT_ALLOWED_ORIGINS ?? "")
       .split(",")
       .map((s) => s.trim())
@@ -87,8 +92,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, cwd = REPO_ROOT
     limits: {
       maxConnections: num(env.TRIPOT_MAX_CONNECTIONS, 200, 1, 10_000),
       maxConnectionsPerIp: num(env.TRIPOT_MAX_CONNECTIONS_PER_IP, 12, 1, 1000),
+      maxStrangers: num(env.TRIPOT_MAX_STRANGERS, 50, 1, 10_000),
+      maxSockets: num(env.TRIPOT_MAX_SOCKETS, 800, 10, 100_000),
+      maxSocketsPerIp: num(env.TRIPOT_MAX_SOCKETS_PER_IP, 600, 10, 100_000),
       maxRooms: num(env.TRIPOT_MAX_ROOMS, 50, 1, 10_000),
-      authFailuresPerIp: num(env.TRIPOT_AUTH_FAILURES_PER_IP, 10, 1, 1000),
       connectionsPerMinutePerIp: num(env.TRIPOT_CONNECTIONS_PER_MINUTE_PER_IP, 90, 1, 10_000),
     },
   };

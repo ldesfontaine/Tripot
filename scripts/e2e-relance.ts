@@ -51,8 +51,8 @@ const CASES: [GameId, GameId, Settings?][] = [
 
 const codes = await Promise.all(
   CASES.map(([from, to, settings]) =>
-    withTripot(`e2e:relance ${from} → ${to}`, async ({ join, hostLink, base, log }) => {
-      const host = await BotClient.join(hostLink, "Ana", Infinity);
+    withTripot(`e2e:relance ${from} → ${to}`, async ({ join, invite, hostLink, base, log }) => {
+      const host = await BotClient.join(await invite("Ana"), "Ana", Infinity);
       const must = async (a: Parameters<BotClient["act"]>[0]) => {
         const refusal = await host.act(a);
         if (refusal) throw new Error(`${a.t} refusé : ${refusal}`);
@@ -64,7 +64,7 @@ const codes = await Promise.all(
         await must({ t: "room.start" });
       };
       await must({ t: "room.create", game: from });
-      const guest = await BotClient.join(`${base}/#salon=${host.room!.salon}`, "Bob", Infinity);
+      const guest = await BotClient.join(await invite("Bob"), "Bob", Infinity, `${base}/#salon=${host.room!.salon}`);
       await host.until(() => host.room!.players.length === 2, 15_000);
       await launch(from);
       if (from === "jour-de-paie") for (let k = 0; k < 12; k++) (host.once(), guest.once(), await new Promise((r) => setTimeout(r, 60)));

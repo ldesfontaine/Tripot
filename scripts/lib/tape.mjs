@@ -18,6 +18,19 @@ export const installBlinds = (page) =>
         if (!window.__blind) real.apply(this, a);
       };
     }
+    // Les objets regroupés passent par une extension, qui a ses propres appels de dessin.
+    const extension = WebGL2RenderingContext.prototype.getExtension;
+    WebGL2RenderingContext.prototype.getExtension = function (name) {
+      const ext = extension.call(this, name);
+      if (name === "WEBGL_multi_draw" && ext && !ext.__blinds) {
+        ext.__blinds = true;
+        for (const k of ["multiDrawArraysWEBGL", "multiDrawElementsWEBGL"]) {
+          const real = ext[k].bind(ext);
+          ext[k] = (...a) => void (window.__blind || real(...a));
+        }
+      }
+      return ext;
+    };
   });
 export const blind = (page, on) => page.evaluate((v) => (window.__blind = v), on);
 

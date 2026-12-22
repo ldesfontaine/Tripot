@@ -85,7 +85,7 @@ async function pair(): Promise<number> {
     const link = await createRoom(a, "bernards");
     // Bob est loin : 300 ms, gigue et pertes. Ana joue chez elle, sans rien.
     const far = await lagProxy(base, 300);
-    const b = await join("Bob", link.replace(`${base}/`, `${far.base}/?debug&fast`), { query: "debug&fast", before: installBlinds });
+    const b = await join("Bob", link, { query: "debug&fast", via: far.base, before: installBlinds });
     await ready(b);
     await start(a);
     await inGame(a);

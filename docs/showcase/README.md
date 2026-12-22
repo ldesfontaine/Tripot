@@ -1,5 +1,52 @@
 # Tripot en images
 
+## 0.7.3 : la porte
+
+Chacun a son compte. On entre par la porte du Tripot : le judas s'ouvre à l'arrivée et se referme pendant
+qu'on tape son mot de passe. Une invitation crée un compte, une seule fois ; ensuite, pseudo et mot de passe
+suffisent, depuis n'importe quel PC, et ramènent droit à la partie en cours.
+
+| Se connecter | Première visite, par une invitation |
+|---|---|
+| ![La porte](porte.png) | ![Invitation](porte-invitation.png) |
+| **Mon compte** | **Inviter et gérer les comptes** |
+| ![Mon compte](compte.png) | ![Administration des comptes](comptes-admin.png) |
+
+## 0.7.2 : le plateau de MonoFlop
+
+Les règles, les noms et les prix n'ont pas bougé. Le chemin traverse maintenant un pays : piste de la
+Brousse, terre rouge et mine de VKP, îlots et pontons, pins colonnaires du Sud, rues de Nouméa, plage des
+Baies, ponton sur le lagon. Au milieu, la vraie Nouvelle-Calédonie, tracée d'après la carte.
+
+| Avant (0.7.1) | Après (0.7.2) |
+|---|---|
+| ![Avant](monoflop-plateau-avant.png) | ![Après](monoflop.png) |
+
+La caméra suit le pion de près, puis revient à la vue d'ensemble :
+
+![Un trajet](monoflop.gif)
+
+Le premier quartier refait, comparé à l'ancien avant d'étendre au reste :
+
+![La Brousse avant et après](monoflop-quartier.png)
+
+L'île à côté de la carte réelle. Elle est tournée d'une vingtaine de degrés pour tenir en largeur et un peu
+élargie ; les Bélep sont rapprochées, leur vraie place étant sous le chemin.
+
+![Comparaison avec la carte](monoflop-carte.png)
+
+Le plateau entier vu de dessus : [`monoflop-dessus.png`](monoflop-dessus.png).
+
+Six joueurs, presque tout construit, 1366 × 768 : la couleur et le signe disent à qui est chaque terrain,
+les points et le bâtiment disent son niveau, le panneau dit s'il est en gage. Rien à survoler.
+
+![Plateau très construit](monoflop-construit.png)
+
+Le même plateau au cran de qualité bas, pour un laptop : 317 000 triangles et 148 appels de dessin par
+image, contre 670 000 et 293 en 0.7.1. Il se règle seul, ou à la main dans Affichage.
+
+![Cran bas](monoflop-cran-bas.png)
+
 ## 0.7.1 : TheStick
 
 Contrôles refaits, trois arènes de plus, deux événements par arène, sept objets de plus. Filmé à horloge
@@ -25,7 +72,7 @@ reçue) ou à la demande (dossier d'un joueur, journal, règles). La caméra se 
 
 | Avant (0.6) | Après (0.7.0) |
 |---|---|
-| ![Avant](monoflop-panneau-avant.png) | ![Après](monoflop.png) |
+| ![Avant](monoflop-panneau-avant.png) | ![Après](monoflop-plateau-avant.png) |
 | ![Avant](jour-de-paie-panneau-avant.png) | ![Après](jour-de-paie.png) |
 
 | Le dossier d'un joueur, au survol | La fiche d'un terrain |
@@ -45,8 +92,6 @@ reçue) ou à la demande (dossier d'un joueur, journal, règles). La caméra se 
 
 Le plateau d'avant la 0.6.0 : [`monoflop-avant.png`](monoflop-avant.png).
 
-![Un tour de jeu](monoflop.gif)
-
 Film en meilleure qualité : [`monoflop.webm`](monoflop.webm).
 
 ![Les dés](monoflop-des.png)
@@ -65,11 +110,11 @@ Film en meilleure qualité : [`monoflop.webm`](monoflop.webm).
 ## Essayer, mettre à jour
 
 ```sh
-scripts/try-tag.sh v0.7.1       # copie à part, http://127.0.0.1:8790, le lien d'hôte s'affiche
+scripts/try-tag.sh v0.7.3       # copie à part, http://127.0.0.1:8790, le lien d'hôte s'affiche
 ```
 
 ```sh
-git switch main && git merge --ff-only v0.7.1 && pnpm install && pnpm build && pnpm start
+git switch main && git merge --ff-only v0.7.3 && pnpm install && pnpm build && pnpm start
 ```
 
 Une partie de MonoFlop commencée avant la 0.6.0 ne peut pas reprendre (le plateau a changé) : sa salle
@@ -98,12 +143,11 @@ Pixi garde pour ses tests.
 réelles : 34 Mo au début, 40 à mi-parcours, 41 à la fin.
 
 En durée réelle, dans un service à part (`scripts/soak/detached.sh <version>`), la 0.6.1 a tenu 95
-minutes et 41 parties, mémoire stable (navigateur 10,9 Mo, serveur 106 Mo, palier atteint vers 50
-minutes), puis le robot du test a planté : il jouait dans l'arène un coup préparé au calendrier. Corrigé
-dans la 0.6.2, dont l'essai de 3 h écrit son résultat dans `~/tripot-endurance/v0.6.2/e2e-out/soak-reel.md`.
+minutes, puis le robot du test a planté : il jouait dans l'arène un coup préparé au calendrier. Corrigé
+dans la 0.6.2, qui a tenu ses 3 h : 84 parties en 186 minutes sans recharger la page, tout stable
+(navigateur 7,5 puis 10,9 puis 11,4 Mo ; serveur 77, 108, 113 Mo).
 
-Budget par image (code seul, 1920 × 1080, qualité haute) : MonoFlop 1,6 ms et 296 appels de dessin,
-Jour de paie 1,0 ms et 198, TheStick 1,6 ms et 14.
+Budget par image à chaque cran de qualité : [`ARCHITECTURE.md`](../ARCHITECTURE.md), partie 10.
 
 Images prises dans Chromium sur la build de production. Cette machine n'a pas de carte graphique : les
 plateaux sont filmés image par image, à leur vraie cadence, et le ping affiché est gonflé par le rendu

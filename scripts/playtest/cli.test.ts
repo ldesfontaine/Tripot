@@ -35,7 +35,7 @@ describe("client de playtest", () => {
   it("survit à une coupure du serveur, reprend sa place, enchaîne deux parties et cohabite avec un autre serveur", async () => {
     const one = await server();
     const two = await server();
-    const link = (s: typeof one) => inviteLink(s.url, s.invites.create("hôte").token);
+    const link = (s: typeof one) => inviteLink(s.url, s.invites.create("hôte", "host").token);
     // Même nom sur deux serveurs : chaque commande va au bon.
     const [hostOne] = await Promise.all([cli("serve", "requin", "--invite", link(one), "--url", one.url), cli("serve", "requin", "--invite", link(two), "--url", two.url)]);
     expect(hostOne).toMatch(/aucun salon/);
@@ -44,13 +44,15 @@ describe("client de playtest", () => {
     const salon = /(http\S+#salon=[\w-]+)/.exec(created)![1]!;
     expect(await cli("do", "requin", "etat", "--url", two.url)).toMatch(/aucun salon/);
 
-    await cli("serve", "bob", "--invite", salon, "--url", one.url);
+    // Un lien de salle ne suffit pas : il faut d'abord un compte.
+    await expect(cli("serve", "bob", "--salon", salon, "--url", one.url)).rejects.toThrow(/pas de compte/);
+    await cli("serve", "bob", "--invite", inviteLink(one.url, one.invites.create("bob").token), "--salon", salon, "--url", one.url);
     await cli("do", "bob", "pret");
     expect(await cli("do", "requin", "lancer-partie", "--url", one.url)).toBe("ok");
     expect(await cli("do", "requin", "case citrons", "--url", one.url)).toMatch(/Baie des Citrons.*\n.*loyers.*\n.*chantiers.*\n.*région Les Baies/);
     expect(await cli("do", "requin", "case cafat", "--url", one.url)).toMatch(/Paie 150 F par bien possédé/);
     // Un maître du jeu observe, avec sa propre invitation.
-    await cli("serve", "mj", "--invite", inviteLink(one.url, one.invites.create("mj").token), "--url", one.url);
+    await cli("serve", "mj", "--invite", inviteLink(one.url, one.invites.create("mj", "admin").token), "--url", one.url);
     const code = [...one.srv.lobby.rooms][0]![0];
     expect(await cli("do", "mj", `observer ${code}`)).toBe("ok");
 

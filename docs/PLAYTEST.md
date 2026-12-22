@@ -7,7 +7,7 @@ Les retours servent aux ajustements de règles et d'interface.
 ## Principe
 
 `scripts/playtest/cli.ts` est un client en ligne de commande qui parle au **vrai serveur** par le
-**vrai protocole** (WebSocket, invitation, actions idempotentes), exactement comme un navigateur :
+**vrai protocole** (compte, WebSocket, actions idempotentes), exactement comme un navigateur :
 
 - il ne voit que ce qu'un joueur voit : la vue publique de la partie envoyée par le serveur
   (et, pour les jeux à information cachée, sa propre main). Aucun accès au moteur ni à l'état serveur ;
@@ -19,19 +19,22 @@ Les retours servent aux ajustements de règles et d'interface.
 
 ```sh
 pnpm build && pnpm start                     # serveur (ou un serveur de test : TRIPOT_PORT=8795 TRIPOT_DATA_DIR=/tmp/pt pnpm start)
-pnpm invite create MJ                        # invitation personnelle pour le maître du jeu (rôle admin)
+pnpm invite create alice                     # une invitation par joueur, à usage unique
+pnpm invite create MJ --admin                # celle du maître du jeu (observer demande l'administration)
 ```
 
-L'hôte d'une partie de test utilise une invitation personnelle ; les autres joueurs utilisent le
-lien du salon, que `etat` affiche.
+Chaque joueur a son compte. L'invitation ne sert qu'au premier `serve` : le client crée le compte, garde sa
+session dans un fichier privé et la retrouve ensuite (`--neuf` pour l'oublier). Pour un compte qui existe
+déjà : `TRIPOT_MDP=… pnpm playtest serve alice`. N'importe quel joueur peut créer un salon ; les autres le
+rejoignent avec son lien (`--salon`), que `etat` affiche.
 
 ## Joueurs
 
 ```sh
-pnpm playtest serve alice --invite "<lien d'hôte>" --url http://127.0.0.1:8787
+pnpm playtest serve alice --invite "<invitation d'alice>" --url http://127.0.0.1:8787
 pnpm playtest do alice "salon creer monoflop Table de test"
 pnpm playtest do alice etat                  # affiche aussi le lien d'invitation du salon
-pnpm playtest serve bob --invite "<lien du salon>" --url http://127.0.0.1:8787
+pnpm playtest serve bob --invite "<invitation de bob>" --salon "<lien du salon>" --url http://127.0.0.1:8787
 pnpm playtest do bob pret
 pnpm playtest do alice lancer-partie
 pnpm playtest do alice actions               # ce qui est possible maintenant
@@ -47,11 +50,10 @@ Commandes : `aide`, `etat`, `actions`, `attendre [s]`, `journal [n]`, `dire <tex
 `case <nom ou jour>` (fiche d'un terrain, règle d'un jour) et `jouer <coup>` : `aide` donne la liste à jour des coups.
 Une `<case>` est un numéro ou un morceau de son nom.
 
-Le client se reconnecte seul après une coupure du serveur et retrouve sa place (jeton gardé dans le
-fichier de session). Les sessions sont rangées par serveur : deux playtests peuvent utiliser les mêmes
+Le client se reconnecte seul après une coupure du serveur et retrouve sa place (elle tient au compte). Les sessions sont rangées par serveur : deux playtests peuvent utiliser les mêmes
 noms. Chaque ligne du journal porte l'heure.
 
-Mode interactif (humain ou agent avec un terminal) : `pnpm playtest repl alice --invite "<lien>"`.
+Mode interactif (humain ou agent avec un terminal) : `pnpm playtest repl alice --invite "<invitation>"`.
 
 ### Jour de paie
 
@@ -98,11 +100,11 @@ le maître du jeu **observe** le match.
 
 ```sh
 # Un bot crée le salon (réglages au choix) et lance le match dès que 2 joueurs sont prêts.
-pnpm playtest:stick bot Robo --invite "<lien d'hôte>" --url http://127.0.0.1:8787 \
+pnpm playtest:stick bot Robo --invite "<invitation de Robo>" --url http://127.0.0.1:8787 \
   --creer --demarrer 2 --mode ffa --vies 2 --duree 60 --arene toits --style agressif
 # Il affiche le lien du salon : les autres bots (ou des humains) le rejoignent.
-pnpm playtest:stick bot Dodo --invite "<lien du salon>" --url http://127.0.0.1:8787 --style prudent
-# Le maître du jeu observe (invitation personnelle = admin) :
+pnpm playtest:stick bot Dodo --invite "<invitation de Dodo>" --salon "<lien du salon>" --url http://127.0.0.1:8787 --style prudent
+# Le maître du jeu observe (compte administrateur) :
 pnpm playtest:stick observe MJ --invite "<invitation MJ>" --watch <CODE> --url http://127.0.0.1:8787
 ```
 

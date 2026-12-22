@@ -1,25 +1,52 @@
 import { createHash, timingSafeEqual } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
+import { writePrivate, withLock } from "./files.js";
 import { shortId, token } from "./ids.js";
 
 /*
- * Invitations : chaque personne reçoit un jeton long (256 bits) via un lien.
- * Le serveur ne stocke que le SHA-256 du jeton (fuite du fichier ≠ fuite des accès).
- * Le fichier est relu à chaud (mtime) : une révocation par la CLI s'applique sans redémarrer.
+ * Liens à usage unique : créer un compte, ou choisir un nouveau mot de passe. Chaque lien porte un jeton
+ * de 256 bits ; le serveur n'en garde que le SHA-256 (fuite du fichier ≠ fuite des accès).
+ * Le fichier est partagé avec la commande en console (`pnpm invite`), d'où la relecture à chaud et le verrou.
+ *
+ * Les invitations d'avant les comptes (0.7.2 et avant) n'ont pas de `kind` : elles restent valables, sans
+ * limite de durée, mais ne servent plus qu'une fois, à créer le compte de la personne.
  */
 
-const InviteSchema = z.object({
-  id: z.string(),
-  label: z.string(),
-  hash: z.string().regex(/^[a-f0-9]{64}$/),
-  createdAt: z.string(),
-  revoked: z.boolean().default(false),
-});
+const HOUR = 3600_000;
+const DAY = 24 * HOUR;
+
+/** `host` : premier compte. `rescue` : mot de passe depuis la console, rouvre aussi un compte désactivé. */
+export type InviteKind = "host" | "admin" | "player" | "reset" | "rescue";
+const TTL: Record<InviteKind, number> = { host: DAY, admin: 7 * DAY, player: 7 * DAY, reset: DAY, rescue: HOUR };
+/** Place d'une partie commencée avant les comptes : le temps que chacun revienne. */
+const SEAT_TTL = 30 * DAY;
+/** Un lien fini reste quelque temps dans le fichier, puis disparaît. */
+const FORGET = 30 * DAY;
+
+/** Libellés des liens d'hôte d'avant les comptes. */
+const OLD_HOST = /^hôte( \(dev\))?$/;
+
+const InviteSchema = z
+  .object({
+    id: z.string(),
+    label: z.string(),
+    hash: z.string().regex(/^[a-f0-9]{64}$/),
+    createdAt: z.string(),
+    /** Annulé ou déjà utilisé. */
+    revoked: z.boolean().default(false),
+    kind: z.enum(["host", "admin", "player", "reset", "rescue"]).optional(),
+    expiresAt: z.string().nullable().default(null),
+    /** Compte visé (reset, rescue). */
+    account: z.string().optional(),
+    /** Place tenue dans une partie commencée avant les comptes. */
+    seat: z.string().optional(),
+  })
+  .transform((i) => ({ ...i, kind: i.kind ?? (OLD_HOST.test(i.label) ? ("host" as const) : ("player" as const)) }));
 const FileSchema = z.object({ invites: z.array(InviteSchema) });
 
-export type Invite = z.infer<typeof InviteSchema>;
+export type Invite = z.output<typeof InviteSchema>;
 
 export function hashToken(t: string): string {
   return createHash("sha256").update(t, "utf8").digest("hex");
@@ -31,7 +58,10 @@ export class InviteStore {
   /** Empreinte du fichier lu (date, taille, inode) : deux écritures dans la même milliseconde se distinguent. */
   private stamp = "";
 
-  constructor(dataDir: string) {
+  constructor(
+    dataDir: string,
+    private readonly now: () => number = () => Date.now(),
+  ) {
     this.file = join(dataDir, "invites.json");
     mkdirSync(dataDir, { recursive: true, mode: 0o700 });
     this.reload();
@@ -64,72 +94,104 @@ export class InviteStore {
     }
   }
 
-  private save(): void {
-    const tmp = `${this.file}.tmp`;
-    writeFileSync(tmp, JSON.stringify({ invites: this.invites }, null, 2), { mode: 0o600 });
-    renameSync(tmp, this.file);
-    chmodSync(this.file, 0o600);
-    this.stamp = this.readStamp();
+  /** Relit, modifie, écrit, sans qu'un autre processus passe entre les deux. */
+  private edit<T>(change: () => T): T {
+    return withLock(this.file, () => {
+      this.reload();
+      const before = structuredClone(this.invites);
+      const out = change();
+      const old = this.now() - FORGET;
+      this.invites = this.invites.filter((i) => this.usable(i) || Date.parse(i.expiresAt ?? i.createdAt) > old);
+      try {
+        writePrivate(this.file, JSON.stringify({ invites: this.invites }, null, 2));
+      } catch (e) {
+        // Ni lien perdu, ni lien fantôme : la mémoire reste ce que dit le fichier.
+        this.invites = before;
+        throw e;
+      }
+      this.stamp = this.readStamp();
+      return out;
+    });
   }
 
-  list(): readonly Invite[] {
-    return this.invites;
+  private usable(i: Invite): boolean {
+    return !i.revoked && (i.expiresAt === null || Date.parse(i.expiresAt) > this.now());
   }
 
+  /** Liens encore utilisables. */
   active(): Invite[] {
-    return this.invites.filter((i) => !i.revoked);
+    return this.invites.filter((i) => this.usable(i));
   }
 
-  /** Crée une invitation. Le jeton en clair n'est retourné qu'ici, jamais stocké. */
-  create(label: string): { invite: Invite; token: string } {
-    this.reload();
+  /** Crée un lien. Le jeton en clair n'est retourné qu'ici, jamais stocké. Un nouveau lien de mot de passe remplace le précédent. */
+  create(label: string, kind: InviteKind = "player", account?: string): { invite: Invite; token: string } {
     const t = token(32);
-    const invite: Invite = { id: shortId(), label, hash: hashToken(t), createdAt: new Date().toISOString(), revoked: false };
-    this.invites.push(invite);
-    this.save();
+    const now = this.now();
+    const invite: Invite = { id: shortId(), label, hash: hashToken(t), createdAt: new Date(now).toISOString(), revoked: false, kind, expiresAt: new Date(now + TTL[kind]).toISOString(), ...(account ? { account } : {}) };
+    this.edit(() => {
+      for (const i of this.invites) if (account && i.account === account) i.revoked = true;
+      this.invites.push(invite);
+    });
     return { invite, token: t };
   }
 
-  /**
-   * Nouveau lien d'hôte : révoque les invitations portant ce libellé et en crée une neuve.
-   * Retourne le jeton en clair (affiché une seule fois).
-   */
-  renewHost(label: string): string {
-    this.reload();
-    let changed = false;
-    for (const inv of this.invites) {
-      if (inv.label === label && !inv.revoked) {
-        inv.revoked = true;
-        changed = true;
+  /** Reprise d'une partie d'avant les comptes : le jeton de place du joueur lui permet de créer le sien. */
+  addSeats(seats: { label: string; hash: string; seat: string }[]): void {
+    if (!seats.length) return;
+    const now = this.now();
+    this.edit(() => {
+      for (const s of seats) this.invites.push({ id: shortId(), ...s, createdAt: new Date(now).toISOString(), revoked: false, kind: "player", expiresAt: new Date(now + SEAT_TTL).toISOString() });
+    });
+  }
+
+  /** Même chose pour qui avait une invitation personnelle : elle mène à sa place. */
+  attachSeats(seats: { invite: string; seat: string }[]): void {
+    if (!seats.length) return;
+    this.edit(() => {
+      for (const s of seats) {
+        const i = this.invites.find((x) => x.id === s.invite);
+        if (i) i.seat = s.seat;
       }
-    }
-    if (changed) this.save();
-    return this.create(label).token;
+    });
+  }
+
+  /** Consomme le lien. Faux s'il a servi, expiré ou été annulé entre-temps : deux demandes simultanées ne passent pas. */
+  use(id: string): boolean {
+    return this.revoke(id);
   }
 
   revoke(id: string): boolean {
-    this.reload();
-    const inv = this.invites.find((i) => i.id === id);
-    if (!inv || inv.revoked) return false;
-    inv.revoked = true;
-    this.save();
-    return true;
+    return this.edit(() => {
+      const i = this.invites.find((x) => x.id === id);
+      if (!i || !this.usable(i)) return false;
+      i.revoked = true;
+      return true;
+    });
+  }
+
+  /** Annule tous les liens actifs qui répondent au critère. */
+  revokeAll(test: (i: Invite) => boolean): void {
+    if (this.active().some(test)) this.edit(() => this.invites.forEach((i) => test(i) && (i.revoked = true)));
   }
 
   verify(t: string): Invite | null {
     const h = Buffer.from(hashToken(t), "hex");
     let found: Invite | null = null;
     for (const inv of this.invites) {
-      if (!inv.revoked && timingSafeEqual(h, Buffer.from(inv.hash, "hex"))) found = inv;
+      if (timingSafeEqual(h, Buffer.from(inv.hash, "hex")) && this.usable(inv)) found = inv;
     }
     return found;
-  }
-
-  isActive(id: string): boolean {
-    return this.invites.some((i) => i.id === id && !i.revoked);
   }
 }
 
 export function inviteLink(publicUrl: string, t: string): string {
   return `${publicUrl}/#invite=${t}`;
+}
+
+/** Lien qui rend la main à l'hôte : créer son compte, ou choisir un nouveau mot de passe s'il en a un. */
+export function hostLink(invites: InviteStore, owner: { id: string; name: string } | undefined): { token: string; first: boolean } {
+  if (owner) return { token: invites.create(owner.name, "rescue", owner.id).token, first: false };
+  // Un seul lien d'hôte neuf à la fois ; ceux d'avant les comptes restent valables.
+  invites.revokeAll((i) => i.kind === "host" && i.expiresAt !== null);
+  return { token: invites.create("hôte", "host").token, first: true };
 }

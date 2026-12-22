@@ -41,3 +41,17 @@ describe("cadrage du plateau", () => {
     expect(fill).toBeGreaterThan(0.97);
   });
 });
+
+describe("cadence", () => {
+  it("la caméra arrive au même endroit, au même moment, à 30, 60 ou 144 images par seconde", () => {
+    const at = (hz: number) => {
+      const cam = new THREE.PerspectiveCamera(30, 1.6, 1, 90);
+      const rig = new CameraRig(cam, { ...SHOT, dist: 24 });
+      rig.snap();
+      rig.shoot({ target: new THREE.Vector3(4, 0, -2), dist: 9 }, 3);
+      for (let k = 1; k <= hz * 0.8; k++) rig.update(1 / hz, (k * 1000) / hz);
+      return cam.position.clone();
+    };
+    for (const hz of [30, 144]) expect(at(hz).distanceTo(at(60))).toBeLessThan(0.08);
+  });
+});

@@ -434,6 +434,11 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
     if (text && this.clockBox.textContent !== text) this.clockBox.textContent = text;
   }
 
+  /** Signe du joueur, au coin de son portrait, quand le plateau s'en sert aussi. */
+  protected badge(_p: V["players"][number], _v: V): Node | null {
+    return null;
+  }
+
   private renderSeats(v: V): void {
     const room = this.deps.client.state.room;
     const cur = v.players[v.turn]?.id;
@@ -444,6 +449,8 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
         const chip = h("button", { class: "chip", attrs: { "aria-label": `Dossier de ${p.name}` }, on: { click: () => this.pin(p.id) } });
         const made: Seat = { li: h("li", { class: "seat", attrs: { "data-pid": p.id } }), chip, face: h("span", { class: "face" }, dot(p.color)), tags: h("span", { class: "tags" }), cash, worth: h("p", { class: "worth" }), body: h("div", { class: "dossier-body" }), key: "" };
         chip.append(made.face, h("span", { class: "pname" }, p.name), cash, made.tags);
+        const badge = this.badge(p, v);
+        if (badge) chip.append(badge);
         made.li.append(chip, h("div", { class: "dossier" }, h("div", { class: "dossier-card" }, h("h3", {}, p.name), made.worth, made.body)));
         this.seatList.append(made.li);
         this.seats.set(p.id, made);
@@ -522,7 +529,7 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
       h("h2", {}, "Affichage"),
       row("Animations", "Lente par défaut, pour savourer.", segmented(["lente", "normale", "rapide"], speedPref.get(), speedPref.set)),
       row("Caméra", "Cinéma : elle suit les dés et les pions.", segmented(["cinéma", "fixe"], cameraPref.get(), cameraPref.set)),
-      row("Qualité 3D", "Auto : s'adapte à la machine.", segmented(["auto", "haute", "moyenne", "basse"], qualityPref.get(), (q) => (qualityPref.set(q), this.board?.applyQuality()))),
+      row("Qualité 3D", `Auto : s'adapte à la machine.${this.board && qualityPref.get() === "auto" ? ` En ce moment : ${this.board.qualityName}.` : ""}`, segmented(["auto", "haute", "moyenne", "basse"], qualityPref.get(), (q) => (qualityPref.set(q), this.board?.applyQuality()))),
       h("p", { class: "muted small" }, "Molette : zoom. Glisser : tourner autour de la table. Double clic : recentrer."),
       h("div", { class: "row end" }, h("button", { class: "btn primary", on: { click: () => this.dismissModal() } }, "Fermer")),
     );

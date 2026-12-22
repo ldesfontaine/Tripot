@@ -1,13 +1,16 @@
-import { ERROR_LABELS, sanitizeName, type GameId } from "@tripot/shared";
-import { GAME_SCREENS } from "../games/registry.js";
+import { ERROR_LABELS, type GameId, type Me } from "@tripot/shared";
+import type { GAME_SCREENS } from "../games/registry.js";
 import { isUnsupportedDevice } from "../device.js";
+import { AccountRefusal, ask, session } from "../net/account.js";
 import { GameClient, wsUrl, type ClientState } from "../net/client.js";
 import { isMuted, setMuted, sfx } from "../sound.js";
-import { extractInvite, store } from "../storage.js";
+import { consumeHash, store } from "../storage.js";
+import { accountPanel } from "./account.js";
 import { AdminPanel } from "./admin.js";
 import { ChatDock } from "./chat.js";
 import { loadLag, mountLagPanel } from "./devlag.js";
 import { h } from "./dom.js";
+import { doorScreen, type Gate } from "./door.js";
 import { homeScreen } from "./home.js";
 import { modal } from "./kit.js";
 import { PerfPanel } from "./perf-panel.js";
@@ -16,8 +19,16 @@ import type { Screen, Shell } from "./screen.js";
 
 /*
  * La coquille : barre du haut, écran courant, chat, administration, messages. Elle choisit l'écran
- * d'après l'état de la connexion et de la salle ; chaque écran se construit une fois et se détruit.
+ * d'après le compte, l'état de la connexion et la salle ; chaque écran se construit une fois et se détruit.
  */
+
+/** Ce qui sépare encore la personne du Tripot. */
+type Threshold =
+  | Gate
+  /** On demande au serveur qui on est. */
+  | { k: "asking"; lost?: boolean }
+  /** Une invitation ouverte par quelqu'un qui a déjà un compte. */
+  | { k: "spare"; me: Me };
 
 const ONBOARDED = "tripot.onboarded";
 
@@ -26,8 +37,16 @@ export class App implements Shell {
   private screen: Screen | null = null;
   private screenKey = "";
   private pauseKey = "";
-  private editName = false;
-  private inviteError = "";
+  /** Écrans des jeux, chargés une fois la porte passée : la page de connexion reste légère. */
+  private games: typeof GAME_SCREENS | null = null;
+  private who: Me | null = null;
+  /** null : la personne est entrée. */
+  private gate: Threshold | null = { k: "asking" };
+  private gateId = 0;
+  /** Départ voulu : pas de « tu as été déconnecté ». */
+  private leaving = false;
+  private lastCut = 0;
+  private closeAccount: (() => void) | null = null;
   /** Nom choisi à la création, appliqué dès que la salle existe. */
   private pendingName: string | null = null;
 
@@ -37,16 +56,14 @@ export class App implements Shell {
   private readonly toasts = h("div", { class: "toasts", attrs: { "aria-live": "assertive" } });
   private readonly pauseBtn = h("button", { class: "bar-btn", attrs: { hidden: true } });
   private readonly pauseVeil = h("div", { class: "pause-veil", attrs: { hidden: true } });
+  private readonly accountBtn = h("button", { class: "bar-btn", attrs: { hidden: true, title: "Mon compte" } });
   private readonly adminBtn = h("button", { class: "bar-btn", attrs: { hidden: true } }, "Administration");
   private readonly soundBtn = h("button", { class: "bar-btn", attrs: { title: "Touche M" } });
   private readonly tools = h("div", { class: "bar-tools" });
   private readonly admin = new AdminPanel(this);
   private readonly chat = new ChatDock(this);
 
-  constructor(
-    private readonly root: HTMLElement,
-    private pendingRoom: string | null,
-  ) {
+  constructor(private readonly root: HTMLElement) {
     const sound = () => (this.soundBtn.textContent = isMuted() ? "Son coupé" : "Son activé");
     this.soundBtn.addEventListener("click", () => {
       setMuted(!isMuted());
@@ -56,13 +73,16 @@ export class App implements Shell {
     window.addEventListener("keydown", (e) => {
       if (e.key.toLowerCase() === "m" && !(e.target instanceof HTMLInputElement)) this.soundBtn.click();
     });
+    // Lien collé dans l'onglet déjà ouvert : seul le fragment change, la page ne se recharge pas d'elle-même.
+    window.addEventListener("hashchange", () => consumeHash() && location.reload());
     this.adminBtn.addEventListener("click", () => this.admin.toggle());
+    this.accountBtn.addEventListener("click", () => this.openAccount());
     this.pauseBtn.addEventListener("click", () => {
       const room = this.client?.state.room;
       if (room) this.act({ t: "room.pause", paused: !room.paused });
     });
     root.append(
-      h("header", { class: "bar" }, h("img", { attrs: { src: "/logo.svg", alt: "", width: 26, height: 26 } }), h("span", { class: "brand" }, "Tripot"), h("nav", {}, this.tools, this.adminBtn, this.pauseBtn, this.soundBtn, this.ping)),
+      h("header", { class: "bar" }, h("img", { attrs: { src: "/logo.svg", alt: "", width: 26, height: 26 } }), h("span", { class: "brand" }, "Tripot"), h("nav", {}, this.tools, this.accountBtn, this.adminBtn, this.pauseBtn, this.soundBtn, this.ping)),
       this.banner,
       this.main,
       this.pauseVeil,
@@ -75,9 +95,7 @@ export class App implements Shell {
   }
 
   start(): void {
-    const ok = !isUnsupportedDevice();
-    if (ok && !localStorage.getItem(ONBOARDED)) this.guide();
-    if (ok) this.connect();
+    if (!isUnsupportedDevice()) void this.arrive();
     this.render();
   }
 
@@ -128,16 +146,85 @@ export class App implements Shell {
     ]);
   }
 
-  // --- Connexion --------------------------------------------------------------------------------
+  // --- Entrer, sortir -----------------------------------------------------------------------------
+
+  private stand(gate: Threshold | null): void {
+    this.gate = gate;
+    this.gateId++;
+    this.render();
+  }
+
+  /** Qui est là ? Déjà connecté, on entre ; sinon un lien ouvre la création de compte, ou la porte attend. */
+  private async arrive(notice = ""): Promise<void> {
+    this.stand({ k: "asking" });
+    for (let k = 0; ; k++) {
+      try {
+        return this.stand(await this.threshold(notice));
+      } catch (e) {
+        // Serveur absent ou débordé : on réessaie, sans rien oublier.
+        if (k === 0 && !(e instanceof AccountRefusal)) this.stand({ k: "asking", lost: true });
+        await new Promise((r) => setTimeout(r, e instanceof AccountRefusal && e.wait ? e.wait * 1000 : Math.min(5000, 600 * 1.6 ** k)));
+      }
+    }
+  }
+
+  private async threshold(notice: string): Promise<Threshold | null> {
+    const { me, empty } = await session();
+    const token = store.link();
+    if (token) {
+      try {
+        const link = await ask("link", { token });
+        if (link.kind === "password") return { k: "password", token, link };
+        return me ? { k: "spare", me } : { k: "signup", token, link };
+      } catch (e) {
+        if (!(e instanceof AccountRefusal) || e.code !== "link") throw e;
+        store.dropLink();
+        notice = e.message;
+      }
+    }
+    if (me) {
+      if (notice) this.toast(notice);
+      this.enter(me);
+      return null;
+    }
+    // Avant les comptes, l'accès tenait à une invitation gardée par le navigateur : elle sert une dernière fois.
+    for (const old of store.oldLinks()) {
+      const link = await ask("link", { token: old }).catch((e) => {
+        if (e instanceof AccountRefusal && e.code === "link") return null;
+        throw e;
+      });
+      if (link) return { k: "signup", token: old, link: { ...link, name: link.name || store.oldName() }, returning: true };
+    }
+    return { k: "login", notice, empty };
+  }
+
+  private enter(me: Me): void {
+    this.who = me;
+    store.dropLink();
+    store.dropOld();
+    void this.loadGames();
+    this.connect();
+    if (!localStorage.getItem(ONBOARDED)) this.guide();
+  }
+
+  private async loadGames(): Promise<void> {
+    while (!this.games) {
+      try {
+        this.games = (await import("../games/registry.js")).GAME_SCREENS;
+      } catch {
+        // Réseau coupé pile à ce moment : on réessaie.
+        await new Promise((r) => setTimeout(r, 1500));
+      }
+    }
+    this.render();
+  }
 
   private connect(): void {
-    const auth = store.auth();
-    const name = sanitizeName(store.name());
-    if (!auth || !name) return;
-    if (this.client) return this.client.restart({ auth, name });
-    this.client = new GameClient(wsUrl(), auth, name, import.meta.env.DEV ? loadLag() : undefined);
+    if (this.client) return this.client.restart();
+    this.client = new GameClient(wsUrl(), { get: store.salon, drop: store.dropSalon }, import.meta.env.DEV ? loadLag() : undefined);
     this.client.subscribe(() => this.render());
     this.client.onAdmin((data) => this.admin.render(data));
+    this.client.onLink((l) => this.admin.showLink(l));
     this.client.onError((code, msg) => {
       sfx.error();
       this.toast(msg ?? ERROR_LABELS[code]);
@@ -145,28 +232,60 @@ export class App implements Shell {
     this.client.connect();
   }
 
+  /** Session finie, ici ou ailleurs : plus rien du compte ne reste à l'écran. */
+  private out(): void {
+    this.client?.stop();
+    this.client = null;
+    this.who = null;
+    this.admin.close();
+    this.closeAccount?.();
+  }
+
+  private async leave(everywhere: boolean): Promise<void> {
+    this.leaving = true;
+    try {
+      await ask("logout", { everywhere });
+      this.out();
+      await this.arrive();
+    } catch (e) {
+      this.toast((e as Error).message);
+    } finally {
+      this.leaving = false;
+    }
+  }
+
+  private openAccount(): void {
+    if (!this.who) return;
+    this.closeAccount?.();
+    this.closeAccount = accountPanel(this.root, this.who, { changed: (me) => (this.who = me), toast: (t) => this.toast(t), leave: (everywhere) => void this.leave(everywhere) });
+  }
+
   // --- Rendu --------------------------------------------------------------------------------------
 
   private keyOf(s: ClientState | null): string {
     if (isUnsupportedDevice()) return "mobile";
-    if (!store.auth()) return "invite";
-    if (this.editName || !sanitizeName(store.name())) return "name";
+    if (this.gate) return `${this.gate.k === "asking" ? (this.gate.lost ? "lost" : "connecting") : this.gate.k === "spare" ? "spare" : "door"}:${this.gateId}`;
     if (!s || (s.playerId === null && s.status !== "closed")) return "connecting";
     if (s.fatal === "replaced") return "replaced";
     if (s.fatal === "bad_version") return "version";
     if (!s.room) return "home";
+    if (s.room.phase === "playing" && !this.games) return "connecting";
     return s.room.phase === "lobby" ? "room" : `game:${s.room.code}:${s.room.game}:${s.room.match}`;
   }
 
   private render(): void {
     let s = this.state();
     if (s?.fatal === "unauthorized") {
-      store.clearInvite();
-      store.clearSalon();
-      this.inviteError = "Ce lien n'est plus valable. Demandes-en un nouveau.";
-      this.client = null;
+      this.out();
       s = null;
-    } else if (s?.fatal === "name_invalid") this.editName = true;
+      if (!this.leaving) {
+        // Coupé deux fois de suite alors que le cookie semble bon : on s'arrête à la porte.
+        const again = Date.now() - this.lastCut < 3000;
+        this.lastCut = Date.now();
+        if (again) this.gate = { k: "login", notice: "Tu as été déconnecté." };
+        else return void this.arrive("Tu as été déconnecté.");
+      }
+    }
 
     const key = this.keyOf(s);
     if (key !== this.screenKey) {
@@ -182,8 +301,6 @@ export class App implements Shell {
     this.renderPause(s);
     this.chat.update(s);
     if (!s?.room) return this.joinPending(s);
-    // Lien régénéré par l'hôte : on garde le nouveau pour les reconnexions.
-    if (store.salon() && store.salon() !== s.room.salon && s.status === "online") store.setSalon(s.room.salon);
     if (this.pendingName && this.me()?.host) {
       // On efface avant d'envoyer : act() redéclenche render() immédiatement.
       const name = this.pendingName;
@@ -194,14 +311,16 @@ export class App implements Shell {
 
   /** Lien #room=CODE : on rejoint dès que la connexion est là. */
   private joinPending(s: ClientState | null): void {
-    if (s?.status !== "online" || !this.pendingRoom) return;
-    const code = this.pendingRoom;
-    this.pendingRoom = null;
-    this.act({ t: "room.join", code });
+    if (s?.status !== "online") return;
+    const code = store.takeRoom();
+    if (code) this.act({ t: "room.join", code });
   }
 
   private renderBar(s: ClientState | null): void {
     this.adminBtn.hidden = !s?.admin;
+    // En partie, la barre est au jeu : le compte attend à l'accueil et dans la salle.
+    this.accountBtn.hidden = !this.who || !!this.gate || s?.room?.phase === "playing";
+    this.accountBtn.textContent = this.who?.name ?? "";
     const lost = s?.status === "reconnecting";
     this.banner.hidden = !lost && !s?.stalled;
     this.banner.textContent = lost ? "Connexion perdue. On se reconnecte, tes actions sont gardées." : "Connexion instable.";
@@ -233,14 +352,29 @@ export class App implements Shell {
     switch (key.split(":")[0]) {
       case "mobile":
         return this.message("Tripot se joue sur ordinateur", "Ouvre ce lien depuis un PC, avec un clavier et une souris.");
-      case "invite":
-        return this.askInvite();
-      case "name":
-        return this.askName();
+      case "door":
+        return doorScreen({
+          gate: this.gate as Gate,
+          table: !!store.salon(),
+          entered: (me) => {
+            this.enter(me);
+            this.stand(null);
+          },
+          toLogin: () => {
+            store.dropLink();
+            this.stand({ k: "login" });
+          },
+        });
+      case "spare": {
+        const { me } = this.gate as Extract<Threshold, { k: "spare" }>;
+        return this.message("Tu as déjà un compte", `Cette invitation sert à en créer un, et tu es connecté sous le nom de ${me.name}.`, { label: "Continuer", run: () => (this.enter(me), this.stand(null)) }, { label: "Créer un autre compte", run: () => void this.leave(false) });
+      }
+      case "lost":
+        return this.message("Le serveur ne répond pas", "Vérifie ton VPN. On réessaie tout seul.");
       case "connecting":
         return this.message("Connexion…", "");
       case "replaced":
-        return this.message("Tu joues dans un autre onglet", "", { label: "Jouer ici", run: () => this.client?.restart() });
+        return this.message("Tu joues ailleurs", "Tripot est ouvert avec ton compte dans un autre onglet ou sur un autre PC.", { label: "Jouer ici", run: () => this.client?.restart() });
       case "version":
         return this.message("Tripot a été mis à jour", "", { label: "Recharger la page", run: () => location.reload() });
       case "home":
@@ -249,67 +383,25 @@ export class App implements Shell {
             this.pendingName = name;
             this.act({ t: "room.create", game });
           },
-          rename: () => {
-            this.editName = true;
-            this.render();
-          },
+          account: () => this.openAccount(),
           guide: () => this.guide(),
         });
       case "room":
         return roomScreen(this);
       default:
-        return GAME_SCREENS[this.client!.state.room!.game]({ client: this.client!, isHost: () => this.me()?.host ?? false, toast: (t) => this.toast(t) });
+        return this.games![this.client!.state.room!.game]({ client: this.client!, isHost: () => this.me()?.host ?? false, toast: (t) => this.toast(t) });
     }
   }
 
-  private message(title: string, body: string, action?: { label: string; run: () => void }): Screen {
-    return { el: h("section", { class: "note" }, h("h1", {}, title), body ? h("p", {}, body) : null, action ? h("button", { class: "btn primary big", on: { click: action.run } }, action.label) : null) };
-  }
-
-  /** Une question, un champ : lien d'invitation, pseudo. `submit` rend un message d'erreur, ou null. */
-  private ask(title: string, body: string, input: HTMLInputElement, ok: string, submit: () => string | null, error = ""): Screen {
-    const err = h("p", { class: "error", attrs: { role: "alert" } }, error);
-    const go = (e?: Event) => {
-      e?.preventDefault();
-      err.textContent = submit() ?? "";
+  private message(title: string, body: string, ...actions: { label: string; run: () => void }[]): Screen {
+    return {
+      el: h(
+        "section",
+        { class: "note" },
+        h("h1", {}, title),
+        body ? h("p", {}, body) : null,
+        actions.length ? h("div", { class: "row" }, ...actions.map((a, k) => h("button", { class: k ? "btn big" : "btn primary big", on: { click: a.run } }, a.label))) : null,
+      ),
     };
-    input.addEventListener("paste", () => setTimeout(go, 0));
-    queueMicrotask(() => input.select());
-    return { el: h("section", { class: "note" }, h("h1", {}, title), h("p", {}, body), h("form", { class: "row", on: { submit: go } }, input, h("button", { class: "btn primary", attrs: { type: "submit" } }, ok)), err) };
-  }
-
-  private askInvite(): Screen {
-    const input = h("input", { attrs: { placeholder: "Ton lien d'invitation", autocomplete: "off", spellcheck: "false", "aria-label": "Lien d'invitation" } });
-    return this.ask(
-      "On entre sur invitation",
-      "Ouvre le lien reçu, ou colle-le ici. Tu héberges ? Il s'affiche dans la console du serveur.",
-      input,
-      "Entrer",
-      () => {
-        const t = extractInvite(input.value);
-        if (!t) return "Ce n'est pas un lien d'invitation.";
-        if (t.kind === "salon") store.setSalon(t.token);
-        else store.setInvite(t.token);
-        this.inviteError = "";
-        this.connect();
-        this.render();
-        return null;
-      },
-      this.inviteError,
-    );
-  }
-
-  private askName(): Screen {
-    const input = h("input", { attrs: { placeholder: "Ton pseudo", maxlength: 16, autocomplete: "nickname", "aria-label": "Pseudo" } });
-    input.value = store.name();
-    return this.ask("Comment on t'appelle ?", "C'est le nom que verront les autres joueurs.", input, "Entrer", () => {
-      const name = sanitizeName(input.value);
-      if (!name) return ERROR_LABELS.name_invalid;
-      store.setName(name);
-      this.editName = false;
-      this.connect();
-      this.render();
-      return null;
-    });
   }
 }

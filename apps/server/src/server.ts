@@ -1,6 +1,6 @@
 import { randomInt } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { createServer as createHttp, type Server } from "node:http";
+import { createServer as createHttp, type IncomingMessage, type Server } from "node:http";
 import { createServer as createHttps } from "node:https";
 import type { AddressInfo, Socket } from "node:net";
 import {
@@ -9,7 +9,6 @@ import {
   MAX_MESSAGE_BYTES,
   isAction,
   parseClientMessage,
-  sanitizeName,
   getGame,
   type Action,
   type AdminView,
@@ -20,25 +19,33 @@ import {
 import { WebSocket, WebSocketServer, type RawData } from "ws";
 import type { ServerConfig } from "./config.js";
 import { createHttpHandler } from "./http.js";
-import type { InviteStore } from "./invites.js";
-import { Lobby, salonInviteId, type Rejection, type Room, type Session } from "./lobby.js";
+import { AccountStore, type Account } from "./accounts/accounts.js";
+import { createApi } from "./accounts/api.js";
+import { readCookies } from "./accounts/cookies.js";
+import { LoginStore, type Login } from "./accounts/logins.js";
+import { PasswordHasher } from "./accounts/password.js";
+import { LoginThrottle } from "./accounts/throttle.js";
+import { keepCopy, securePrivateDir } from "./files.js";
+import { inviteLink, type InviteStore } from "./invites.js";
+import { Lobby, cleanRoomName, type Rejection, type Room, type Session } from "./lobby.js";
 import { StateFile } from "./persist.js";
 import { AuditLog } from "./audit.js";
-import { clientIp, originAllowed } from "./net.js";
+import { clientIp, isLoopback, networkOf, originAllowed } from "./net.js";
+import { createJournal, quote, type Logger } from "./journal.js";
+import { SocketGuard } from "./sockets.js";
 import { TokenBucket, WindowCounter } from "./rateLimit.js";
 import { FixedStep } from "./realtime.js";
 
 type ByeReason = Extract<ServerMessage, { t: "bye" }>["reason"];
 
 /** Codes de fermeture applicatifs (4000-4999). Le client ne se reconnecte pas sur ceux marqués finaux. */
-export const CLOSE_CODES: Record<ByeReason | "name_invalid", number> = {
+export const CLOSE_CODES: Record<ByeReason, number> = {
   unauthorized: 4001,
   bad_version: 4002,
   rate_limited: 4003,
   replaced: 4004,
   timeout: 4005,
   server_full: 4006,
-  name_invalid: 4007,
 };
 
 /** Infractions tolérées d'affilée ; une est oubliée toutes les 30 s. */
@@ -49,6 +56,14 @@ const MAX_BUFFERED = 512 * 1024;
 interface Conn {
   ws: WebSocket;
   ip: string;
+  /** Session de connexion lue dans le cookie à l'ouverture ; null : page pas (ou plus) connectée. */
+  login: Login | null;
+  /** Ouverte par une page connectée. */
+  member: boolean;
+  /** Compteur de connexions : par compte, ou par adresse pour un inconnu. */
+  key: string;
+  /** Adresse du site vue par ce navigateur, pour composer les liens qu'il demande. */
+  origin: string;
   session: Session | null;
   bucket: TokenBucket;
   binBucket: TokenBucket;
@@ -62,38 +77,127 @@ interface Conn {
   adminOpen: boolean;
 }
 
-export type Logger = (msg: string) => void;
+/** Fichiers copiés à part au premier démarrage avec les comptes, pour pouvoir revenir en arrière. */
+const BEFORE_ACCOUNTS = "avant-comptes";
 
-export function createTripotServer(config: ServerConfig, invites: InviteStore, log: Logger = () => {}) {
-  const handler = createHttpHandler({ staticDir: config.staticDir, tls: config.tls !== null });
+export function createTripotServer(config: ServerConfig, invites: InviteStore, out: Logger = () => {}) {
+  securePrivateDir(config.dataDir);
+  const journal = createJournal(out);
+  const log = journal.say;
+  /** Fichiers que le disque refuse d'écrire, montrés à l'administration. */
+  const unsaved = new Set<string>();
+  /** `null` : l'écriture est passée. */
+  const diskTrouble = (what: string) => (e: unknown) => {
+    if (e === null) return void unsaved.delete(what);
+    unsaved.add(what);
+    journal.trouble(`sauvegarde : ${what}`, e);
+  };
+  /** Travail périodique : une panne est notée et n'arrête ni le serveur ni les parties. */
+  const safely = (what: string, run: () => void) => {
+    try {
+      run();
+    } catch (e) {
+      journal.trouble(what, e);
+    }
+  };
+  const accounts = new AccountStore(config.dataDir);
+  const audit = new AuditLog(config.dataDir, diskTrouble("journal d'administration"));
+  const logins = new LoginStore(
+    config.dataDir,
+    {
+      ended: (l) => cutLogin(l),
+      stolen(l) {
+        const name = accounts.get(l.account)?.name ?? "?";
+        log(`session de ${name} coupée : un ancien jeton a été présenté (copie probable)`);
+        audit.add({ admin: name, action: "session copiée, coupée", target: name, ok: true });
+      },
+    },
+    undefined,
+    log,
+    diskTrouble("sessions"),
+  );
+  const throttle = new LoginThrottle();
+  const secureOnly = config.tls !== null || config.publicUrl.startsWith("https:");
+  // Nom public connu : les autres noms de domaine sont refusés. Pas pour une adresse de la boucle locale, que les
+  // scripts donnent par défaut.
+  const publicName = config.publicUrlGiven ? new URL(config.publicUrl).hostname : null;
+  const publicHost = publicName && publicName !== "localhost" && !isLoopback(publicName) ? publicName : null;
+  const api = createApi({
+    accounts,
+    logins,
+    invites,
+    hasher: new PasswordHasher(),
+    throttle,
+    allowedOrigins: config.allowedOrigins,
+    proxies: config.proxies,
+    publicHost,
+    secureOnly,
+    journal,
+    created(a, seat) {
+      if (seat && lobby.claim(seat, a.id, a.name)) log(`${a.name} retrouve sa place dans la partie en cours`);
+    },
+    recolored: (a) => lobby.recolor(a.id, a.color),
+    note(who, action, target) {
+      audit.add({ admin: who, action, target, ok: true });
+      pushAdmin();
+    },
+  });
+  const handler = createHttpHandler({ staticDir: config.staticDir, tls: config.tls !== null, api });
+  // Vérifie les délais toutes les cinq secondes : par défaut, une demande jamais finie en gagne trente.
+  const timing = { connectionsCheckingInterval: 5_000 };
   const http: Server = config.tls
-    ? createHttps({ cert: readFileSync(config.tls.certFile), key: readFileSync(config.tls.keyFile) }, handler)
-    : createHttp(handler);
+    ? createHttps({ ...timing, cert: readFileSync(config.tls.certFile), key: readFileSync(config.tls.keyFile) }, handler)
+    : createHttp(timing, handler);
   http.headersTimeout = 10_000;
   http.requestTimeout = 15_000;
-  // Une page tire une douzaine de fichiers : large pour les joueurs, borné pour les curieux.
-  http.maxConnections = config.limits.maxConnections * 4;
+  const sockets = new SocketGuard({ total: config.limits.maxSockets, perSource: config.limits.maxSocketsPerIp }, (ip) => config.proxies.has(ip));
+  // Dernier recours : le tri se fait dans SocketGuard, qui a besoin de voir arriver la prise pour choisir.
+  http.maxConnections = config.limits.maxSockets + 200;
+  http.on("connection", (s: Socket) => sockets.add(s));
+  http.on("request", (req, res) => {
+    sockets.mark(req.socket, "busy");
+    res.once("close", () => sockets.mark(req.socket, "idle"));
+  });
+
+  /** Un proxy oublié dans la configuration fait passer tout le monde pour une seule adresse : on le dit. */
+  const strangeProxies = new Set<string>();
+  function noticeProxy(remote: string | undefined, header: unknown): void {
+    if (header === undefined || config.proxies.has(remote) || strangeProxies.size >= 5) return;
+    const ip = networkOf(remote ?? "?");
+    if (strangeProxies.has(ip)) return;
+    strangeProxies.add(ip);
+    log(`X-Forwarded-For reçu de ${ip}, qui n'est pas un proxy déclaré : ignoré. Si c'est le tien : TRIPOT_TRUSTED_PROXIES=${ip}`);
+  }
+  http.on("request", (req) => noticeProxy(req.socket.remoteAddress, req.headers["x-forwarded-for"]));
 
   const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_MESSAGE_BYTES, perMessageDeflate: false });
   const conns = new Set<Conn>();
   const connBySession = new Map<string, Conn>();
-  const perIp = new Map<string, number>();
-  const authFailures = new WindowCounter(10 * 60_000);
+  const perKey = new Map<string, number>();
   const connectRate = new WindowCounter(60_000);
 
   const stateFile = new StateFile(config.dataDir);
   let adminTimer: NodeJS.Timeout | null = null;
-  const audit = new AuditLog(config.dataDir);
 
-  /** Administrateur = joueur entré avec une invitation personnelle encore valide. */
+  /** Le compte de ce joueur, s'il est actif. */
+  function accountOf(s: Session): Account | undefined {
+    const a = s.account ? accounts.get(s.account) : undefined;
+    return a?.disabled ? undefined : a;
+  }
+
   function isAdmin(s: Session): boolean {
-    return !s.inviteId.startsWith("salon:") && invites.isActive(s.inviteId);
+    return accountOf(s)?.admin ?? false;
   }
 
   function adminView(): AdminView {
     return {
       rooms: lobby.adminRooms(),
-      invites: invites.list().map((i) => ({ id: i.id, label: i.label, createdAt: i.createdAt, revoked: i.revoked })),
+      accounts: accounts.list().map((a) => {
+        const mine = logins.of(a.id);
+        return { id: a.id, name: a.name, admin: a.admin, disabled: a.disabled, online: lobby.find(a.id)?.connected ?? false, sessions: mine.length, seenAt: mine.length ? Math.max(...mine.map((l) => l.seenAt)) : null };
+      }),
+      unsaved: [...unsaved],
+      invites: invites.active().map((i) => ({ id: i.id, label: i.label, kind: i.account ? "password" : "account", createdAt: i.createdAt, expiresAt: i.expiresAt })),
       audit: audit.last(50),
     };
   }
@@ -115,13 +219,18 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, l
       return null;
     }
     let res: { ok: boolean; target: string };
-    if (a.t === "admin.revoke") {
-      const inv = invites.list().find((i) => i.id === a.invite);
-      // On ne révoque pas sa propre invitation par mégarde.
-      res = { ok: !!inv && inv.id !== s.inviteId && invites.revoke(a.invite), target: inv ? `invitation « ${inv.label} »` : a.invite };
-      if (res.ok) {
-        disconnectInvite(a.invite);
-      }
+    if (a.t === "admin.invite") {
+      const label = cleanRoomName(a.label) ?? "invité";
+      if (c) sendLink(c, invites.create(label), "account");
+      res = { ok: !!c, target: `invitation « ${label} »` };
+    } else if (a.t === "admin.revoke") {
+      const inv = invites.active().find((i) => i.id === a.invite);
+      res = { ok: !!inv && invites.revoke(a.invite), target: inv ? `lien « ${inv.label} »` : a.invite };
+    } else if (a.t === "admin.disable" || a.t === "admin.reset" || a.t === "admin.logout") {
+      const who = accounts.get(a.account);
+      // Un administrateur ne touche pas à un autre : cela se fait en console, par qui tient le serveur.
+      if (who?.admin) return { code: "move_invalid", msg: "Un compte d'administration se gère depuis la console du serveur." };
+      res = { ok: !!who && manage(a, who, c), target: who ? `compte ${who.name}` : a.account };
     } else {
       const kind = a.t === "admin.pause" ? (a.paused ? "pause" : "resume") : (a.t.slice(6) as "end" | "delete" | "kick" | "relink");
       const kickedConn = a.t === "admin.kick" ? connBySession.get(a.player) : undefined;
@@ -129,35 +238,65 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, l
       const members = target ? [...target.players, ...target.spectators] : [];
       res = lobby.admin(kind, a.code, a.t === "admin.kick" ? a.player : undefined);
       if (res.ok) {
-        if (kickedConn) {
-          send(kickedConn, { t: "error", code: "kicked" });
-          // Invité de salon : sa session n'existe plus, son lien non plus.
-          if (kickedConn.session && !lobby.sessions.has(kickedConn.session.id)) detach(kickedConn);
-        }
+        if (kickedConn) send(kickedConn, { t: "error", code: "kicked" });
         for (const id of members) {
           const mc = connBySession.get(id);
           if (mc && id !== s.id) send(mc, { t: "error", code: "kicked" });
         }
       }
     }
-    audit.add({ admin: `${s.name} (${s.inviteId})`, action: a.t, target: res.target, ok: res.ok });
+    audit.add({ admin: s.name, action: a.t, target: res.target, ok: res.ok });
     log(`admin ${s.name} : ${a.t} ${res.target} → ${res.ok ? "ok" : "refusé"}`);
     pushAdmin();
     return res.ok ? null : { code: "move_invalid", msg: "Action impossible (cible introuvable ou déjà faite)." };
   }
 
-  /** La session de cette connexion n'existe plus : on la prévient et on coupe. */
-  function detach(c: Conn): void {
-    if (c.session) connBySession.delete(c.session.id);
-    c.session = null;
-    bye(c, "unauthorized");
+  function manage(a: Extract<Action, { t: "admin.disable" | "admin.reset" | "admin.logout" }>, who: Account, c: Conn | undefined): boolean {
+    if (a.t === "admin.reset") {
+      if (!c || who.disabled) return false;
+      sendLink(c, invites.create(who.name, "reset", who.id), "password");
+      return true;
+    }
+    if (a.t === "admin.disable") {
+      try {
+        accounts.update(who, { disabled: a.disabled }, true);
+        unsaved.delete("comptes");
+      } catch (e) {
+        // Le compte est coupé quand même ; ce sera écrit dès que le disque le permettra.
+        diskTrouble("comptes")(e);
+      }
+      if (!a.disabled) return true;
+      safely("annulation des liens", () => invites.revokeAll((i) => i.account === who.id));
+    }
+    logins.endAccount(who.id);
+    // Désactivé, il libère sa place ; simplement déconnecté, il la retrouvera.
+    if (a.t === "admin.disable") lobby.dropAccount(who.id);
+    return true;
   }
 
-  /** Invitation révoquée ou salon disparu : sessions supprimées, connexions coupées. */
-  function disconnectInvite(inviteId: string): void {
-    const hit = [...conns].filter((c) => c.session?.inviteId === inviteId);
-    lobby.dropInvite(inviteId);
-    for (const c of hit) detach(c);
+  /** Lien à usage unique, envoyé au seul administrateur qui l'a demandé. */
+  function sendLink(c: Conn, made: ReturnType<InviteStore["create"]>, kind: "account" | "password"): void {
+    const url = inviteLink(config.publicUrlGiven ? config.publicUrl : c.origin, made.token);
+    send(c, { t: "link", kind, name: made.invite.label, url, expiresAt: made.invite.expiresAt! });
+  }
+
+  /** Session terminée (déconnexion, compte désactivé, mot de passe changé, expiration) : ses connexions tombent aussitôt. */
+  function cutLogin(l: Login): void {
+    for (const c of conns) {
+      if (c.login?.id !== l.id) continue;
+      c.login = null;
+      release(c);
+      bye(c, "unauthorized");
+    }
+  }
+
+  /** Cette connexion ne parle plus pour ce joueur ; sa place l'attend. */
+  function release(c: Conn): void {
+    const s = c.session;
+    c.session = null;
+    if (!s || connBySession.get(s.id) !== c) return;
+    connBySession.delete(s.id);
+    lobby.setConnected(s, false);
   }
 
   let dirty = false;
@@ -227,33 +366,39 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, l
         if (c) send(c, { t: "room", room: null });
       },
       failed(where, error) {
-        log(`ERREUR ${where} : ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
+        journal.trouble(where, error);
       },
     },
     { maxRooms: config.limits.maxRooms, rng: (n) => randomInt(n), adminHandler: (s, a) => handleAdmin(s, a), canWatch: (s) => isAdmin(s) },
   );
   const saved = stateFile.load(log);
+  // Rien n'a encore été réécrit : la copie est bien celle d'avant.
+  if ((stateFile.old || invites.active().some((i) => i.expiresAt === null)) && keepCopy(config.dataDir, BEFORE_ACCOUNTS, ["invites.json", "state.json"])) log(`Données d'avant les comptes copiées dans ${BEFORE_ACCOUNTS}/.`);
   if (saved) {
     lobby.restore(saved);
     log(`Reprise de ${lobby.rooms.size} salon(s) sauvegardé(s).`);
+    // Partie commencée avant les comptes : le lien qu'avait chaque joueur le ramène à sa place.
+    const seats = stateFile.oldSeats.filter((x) => lobby.sessions.has(x.id));
+    invites.attachSeats(seats.flatMap((x) => (x.invite ? [{ invite: x.invite, seat: x.id }] : [])));
+    invites.addSeats(seats.flatMap((x) => (x.invite ? [] : [{ label: x.name, hash: x.resumeHash, seat: x.id }])));
+    if (stateFile.oldSeats.length) stateFile.save(lobby.snapshot());
+    // Un compte supprimé à la main dans le fichier ne laisse pas de joueur derrière lui.
+    for (const s of [...lobby.sessions.values()]) if (s.account && !accounts.get(s.account)) lobby.drop(s);
   }
 
-  function persist(): void {
-    if (!dirty) return;
+  let retryAt = 0;
+  function persist(last = false): void {
+    if (!dirty || (!last && Date.now() < retryAt)) return;
     dirty = false;
     try {
       stateFile.save(lobby.snapshot());
+      unsaved.delete("parties");
     } catch (e) {
-      log(`échec de sauvegarde : ${(e as Error).message}`);
+      // La sauvegarde précédente est intacte. On réessaie dans cinq secondes, même si plus rien ne bouge.
+      dirty = true;
+      retryAt = Date.now() + 5_000;
+      diskTrouble("parties")(e);
     }
-  }
-
-  function reloadInvites(): void {
-    invites.tryReload((e) => log(`invites.json illisible, dernière liste valide conservée : ${e.message}`));
-  }
-
-  function inviteActive(inviteId: string): boolean {
-    return inviteId.startsWith("salon:") ? lobby.rooms.has(inviteId.slice(6)) : invites.isActive(inviteId);
   }
 
   function send(c: Conn, msg: ServerMessage): void {
@@ -269,11 +414,10 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, l
     });
   }
 
-  function bye(c: Conn, reason: ByeReason | "name_invalid"): void {
+  function bye(c: Conn, reason: ByeReason): void {
     if (c.closing) return;
     c.closing = true;
-    if (reason === "name_invalid") send(c, { t: "error", code: "name_invalid" });
-    else send(c, { t: "bye", reason });
+    send(c, { t: "bye", reason });
     c.outLag.push(() => c.ws.close(CLOSE_CODES[reason], reason));
   }
 
@@ -283,54 +427,39 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, l
   }
 
   function onHello(c: Conn, msg: Hello): void {
-    if (authFailures.count(c.ip) >= config.limits.authFailuresPerIp) return bye(c, "unauthorized");
-    reloadInvites();
-    // Accès : invitation personnelle (hôte), ou lien d'un salon existant (invité de ce salon).
-    const invite = msg.invite ? invites.verify(msg.invite) : null;
-    const salonRoom = msg.salon ? lobby.roomBySalon(msg.salon) : undefined;
-    // Lien de salon régénéré entre-temps : un invité déjà admis revient avec son jeton de reprise.
-    const resumedGuest = !invite && !salonRoom && msg.resume ? lobby.salonInviteByResume(msg.resume) : null;
-    if (!invite && !salonRoom && !resumedGuest) {
-      authFailures.add(c.ip);
-      log(`auth refusée depuis ${c.ip}`);
-      return bye(c, "unauthorized");
+    // Relu maintenant : la session a pu être coupée depuis l'ouverture de la connexion.
+    const login = c.login && logins.get(c.login.id);
+    const account = login && accounts.get(login.account);
+    if (!account || account.disabled) return bye(c, "unauthorized");
+    const session = lobby.sessionOf(account.id, account.name, account.color);
+    // Une place par compte : ouvrir Tripot ailleurs prend la main, l'ancienne page est prévenue.
+    const old = connBySession.get(session.id);
+    if (old && old !== c) {
+      old.session = null;
+      bye(old, "replaced");
     }
-    const inviteId = invite ? invite.id : salonRoom ? salonInviteId(salonRoom.code) : resumedGuest!;
-    const name = sanitizeName(msg.name);
-    if (!name) return bye(c, "name_invalid");
-
-    let session = msg.resume ? lobby.resumeSession(msg.resume, inviteId) : null;
-    let resume = msg.resume ?? "";
-    if (session) {
-      const old = connBySession.get(session.id);
-      if (old && old !== c) {
-        old.session = null;
-        bye(old, "replaced");
-      }
-    } else {
-      const created = lobby.createSession(inviteId, name);
-      session = created.session;
-      resume = created.resume;
-    }
+    const resumed = session.client === msg.client;
+    session.client = msg.client;
     if (c.authTimer) clearTimeout(c.authTimer);
     c.authTimer = null;
     c.session = session;
     connBySession.set(session.id, c);
-    lobby.rename(session, name);
     lobby.setConnected(session, true);
 
     send(c, {
       t: "welcome",
       playerId: session.id,
       name: session.name,
-      resume,
+      resumed,
       lastAck: session.lastActionId,
       serverTime: Date.now(),
-      admin: isAdmin(session),
+      admin: account.admin,
     });
+    const salonRoom = msg.salon ? lobby.roomBySalon(msg.salon) : undefined;
+    if (msg.salon && !salonRoom) send(c, { t: "error", code: "room_not_found" });
     let room = session.roomCode ? lobby.rooms.get(session.roomCode) : undefined;
-    // Arrivée par un lien de salon : on y entre directement.
-    if (!room && salonRoom) {
+    // Arrivée par un lien de salon : on y entre directement, sauf si l'on est déjà à une table.
+    if (salonRoom && salonRoom !== room) {
       const err = lobby.join(session, salonRoom.code);
       if (err) send(c, { t: "error", code: err.code });
       room = session.roomCode ? lobby.rooms.get(session.roomCode) : undefined;
@@ -379,28 +508,46 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, l
     socket.end(`HTTP/1.1 ${status} ${text}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
   }
 
+  /** WebSocket ouverts par des pages qui n'ont pas (encore) de session. */
+  const strangers = () => [...conns].filter((c) => !c.member).length;
+
   http.on("upgrade", (req, socket: Socket, head) => {
-    const ip = clientIp(req.socket.remoteAddress, req.headers["x-forwarded-for"], config.trustProxy);
-    const path = (req.url ?? "").split("?")[0];
-    if (path !== "/ws") return reject(socket, 404, "Not Found");
-    if (!originAllowed(req.headers.origin, req.headers.host, config.allowedOrigins)) {
-      log(`origine refusée : ${String(req.headers.origin)} depuis ${ip}`);
-      return reject(socket, 403, "Forbidden");
+    try {
+      upgrade(req, socket, head);
+    } catch (e) {
+      journal.trouble("ouverture d'un WebSocket", e);
+      reject(socket, 500, "Internal Server Error");
     }
-    if (conns.size >= config.limits.maxConnections || (perIp.get(ip) ?? 0) >= config.limits.maxConnectionsPerIp) {
-      return reject(socket, 503, "Service Unavailable");
-    }
-    if (authFailures.count(ip) >= config.limits.authFailuresPerIp || connectRate.count(ip) >= config.limits.connectionsPerMinutePerIp) {
-      return reject(socket, 429, "Too Many Requests");
-    }
-    connectRate.add(ip);
-    wss.handleUpgrade(req, socket, head, (ws) => onConnection(ws, ip));
   });
 
-  function onConnection(ws: WebSocket, ip: string): void {
+  function upgrade(req: IncomingMessage, socket: Socket, head: Buffer): void {
+    noticeProxy(req.socket.remoteAddress, req.headers["x-forwarded-for"]);
+    const ip = clientIp(req.socket.remoteAddress, req.headers["x-forwarded-for"], config.proxies);
+    const path = (req.url ?? "").split("?")[0];
+    if (path !== "/ws") return reject(socket, 404, "Not Found");
+    if (!originAllowed(req.headers.origin, req.headers.host, config.allowedOrigins, publicHost)) {
+      journal.noisy(networkOf(ip), `origine refusée : ${quote(req.headers.origin)} depuis ${ip}`);
+      return reject(socket, 403, "Forbidden");
+    }
+    const login = logins.find(readCookies(req.headers.cookie, req.headers.host, secureOnly).session);
+    // Une adresse peut être partagée (VPN, proxy) : un joueur connecté est compté par compte, et seuls les
+    // inconnus le sont par adresse. Ils ont aussi leur propre plafond, pour ne jamais prendre la place des joueurs.
+    const key = login ? `compte:${login.account}` : networkOf(ip);
+    const full = conns.size >= config.limits.maxConnections || (perKey.get(key) ?? 0) >= config.limits.maxConnectionsPerIp;
+    if (full || (!login && strangers() >= config.limits.maxStrangers)) return reject(socket, 503, "Service Unavailable");
+    if (connectRate.count(key) >= config.limits.connectionsPerMinutePerIp) return reject(socket, 429, "Too Many Requests");
+    connectRate.add(key);
+    wss.handleUpgrade(req, socket, head, (ws) => {
+      sockets.mark(socket, "ws");
+      onConnection(ws, { ip, key, login, member: login !== null, origin: new URL(req.headers.origin!).origin });
+    });
+  }
+
+  function onConnection(ws: WebSocket, who: Pick<Conn, "ip" | "key" | "login" | "member" | "origin">): void {
+    const { key } = who;
     const c: Conn = {
       ws,
-      ip,
+      ...who,
       session: null,
       bucket: new TokenBucket(30, 15),
       binBucket: new TokenBucket(240, 150),
@@ -413,7 +560,7 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, l
       adminOpen: false,
     };
     conns.add(c);
-    perIp.set(ip, (perIp.get(ip) ?? 0) + 1);
+    perKey.set(key, (perKey.get(key) ?? 0) + 1);
     c.authTimer = setTimeout(() => bye(c, "timeout"), AUTH_TIMEOUT_MS);
 
     ws.on("pong", () => (c.alive = true));
@@ -422,14 +569,10 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, l
     ws.on("close", () => {
       if (c.authTimer) clearTimeout(c.authTimer);
       conns.delete(c);
-      const n = (perIp.get(ip) ?? 1) - 1;
-      if (n <= 0) perIp.delete(ip);
-      else perIp.set(ip, n);
-      const s = c.session;
-      if (s && connBySession.get(s.id) === c) {
-        connBySession.delete(s.id);
-        lobby.setConnected(s, false);
-      }
+      const n = (perKey.get(key) ?? 1) - 1;
+      if (n <= 0) perKey.delete(key);
+      else perKey.set(key, n);
+      release(c);
     });
   }
 
@@ -445,20 +588,28 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, l
   }, HEARTBEAT_MS);
 
   const housekeeping = setInterval(() => {
-    lobby.sweep();
-    authFailures.sweep();
+    safely("ménage des salons", () => lobby.sweep());
     connectRate.sweep();
-    reloadInvites();
-    // Révocation à chaud : invitation révoquée ou salon disparu → sessions coupées.
-    const dead = new Set([...lobby.sessions.values()].map((x) => x.inviteId).filter((id) => !inviteActive(id)));
-    for (const id of dead) disconnectInvite(id);
+    throttle.sweep();
+    sockets.sweep();
+    journal.sweep();
+    // Une page ouverte compte comme une visite ; une session arrivée au bout est coupée, page ouverte ou non.
+    for (const c of conns) if (c.login) logins.touch(c.login);
+    logins.sweep();
+    if (logins.flush()) unsaved.delete("sessions");
+    safely("comptes en attente d'écriture", () => {
+      accounts.flush();
+      unsaved.delete("comptes");
+    });
   }, 5_000);
   const gameClock = setInterval(() => lobby.tickGames(), 250);
   const rtClock = setInterval(() => rtLoop.run(realtimeTick), 4);
-  const saver = setInterval(persist, 1_000);
+  const saver = setInterval(() => persist(), 1_000);
 
   return {
     lobby,
+    accounts,
+    logins,
     listen(): Promise<AddressInfo> {
       return new Promise((resolveListen, rejectListen) => {
         http.once("error", rejectListen);
@@ -472,7 +623,9 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, l
       clearInterval(rtClock);
       if (adminTimer) clearTimeout(adminTimer);
       clearInterval(saver);
-      persist();
+      persist(true);
+      logins.flush();
+      safely("comptes en attente d'écriture", () => accounts.flush());
       for (const c of conns) c.ws.terminate();
       return new Promise((r) => {
         http.close(() => r());
