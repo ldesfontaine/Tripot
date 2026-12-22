@@ -454,7 +454,7 @@ export function playInput(w: World, slot: number, inp: Input, view: number): voi
   a.view = view;
   a.aim = inp;
   a.silent = 0;
-  if (a.away && !a.gone) (a.away = false), (w.dirty = true);
+  if (a.away && !a.gone && !a.bot) (a.away = false), (w.dirty = true);
   const pressed = inp.b & ~a.body.prev;
   if (pressed & (Key.One | Key.Two)) choose(w, a, pressed & Key.One ? 0 : 1);
   const { x, y } = a.body;
