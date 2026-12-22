@@ -5,7 +5,7 @@
  *   tsx scripts/theheist/matieres.ts --marche=<fichier.gif>     le même trajet à la torche, avant puis après
  * Chaque ligne donne appels de dessin et triangles. x est, y nord, z haut.
  */
-import { mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { gif } from "../lib/gif.ts";
 import { blind } from "../lib/tape.mjs";
 import { studio } from "./plateau.ts";
@@ -22,7 +22,7 @@ const VUES: Record<string, { moi: [number, number, number, number, number]; gens
   roulette: { moi: [32, 19, 0, 2.57, -0.16], gens: [[27.2, 22.2, 0, -0.8]] },
   cartes: { moi: [31.8, 13, 0, 2.55, -0.16], gens: [[27.6, 13.2, 0, 0.8]] },
   /** Contre le mur du fond, la torche presque à plat sur le papier et le lambris. */
-  rasante: { moi: [30, 27, 0, PI - 0.22, -0.14] },
+  rasante: { moi: [30.4, 26.7, 0, PI - 0.5, -0.3] },
 };
 /** Clarté moyenne d'une image, de 0 à 255 : l'œil doit retrouver la même pièce. */
 const clarity = (page: { evaluate: Function }, file: string): Promise<number> => page.evaluate(async (src: string) => {
@@ -80,10 +80,11 @@ if (film) {
       document.adoptedStyleSheets = [...document.adoptedStyleSheets, css];
     }, [x0, y0, cap, mode] as const);
     await s.run(300, 50);
-    for (let i = 0; i < Number(arg("images", "42")); i++) await s.run(100, 50), frames.push(await s.page.screenshot({ type: "jpeg", quality: 92 }));
+    for (let i = 0; i < Number(arg("images", "36")); i++) await s.run(100, 50), frames.push(await s.page.screenshot({ type: "jpeg", quality: 92 }));
     console.log(mode, frames.length, "images");
   }
-  await gif(st.browser, frames, film, 800);
+  await gif(st.browser, frames, film, 680);
+  for (const i of [0.12, 0.3, 0.45, 0.62, 0.8, 0.95]) writeFileSync(`${film}.${Math.round(i * 100)}.jpg`, frames[Math.floor(i * frames.length)]!);
   await st.close();
   process.exit(0);
 }

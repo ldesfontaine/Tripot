@@ -42,6 +42,7 @@ try {
   const same = (a: [number, number], b: [number, number]): boolean => Math.abs(a[0] - b[0]) < 1 && Math.abs(a[1] - b[1]) < 0.35;
   const text = (a: [number, number]): string => `clarté ${a[0].toFixed(1)}, détail ${a[1].toFixed(2)}`;
   await wait();
+  await s.run(4000, 200);
   const ref = await shot("normal");
   check("cas normal", (await ready()) && (await probed()), text(ref));
 

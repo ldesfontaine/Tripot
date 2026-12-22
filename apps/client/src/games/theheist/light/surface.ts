@@ -70,7 +70,7 @@ vec3 surfaceHere(vec3 base) {
   float grey = dot(m.color, LUMA);
   vec3 faint = mix(vec3(grey), m.color, 0.5) * 0.6 + 0.09;
   float wake = smoothstep(${(LIT * 0.4).toFixed(3)}, ${(LIT * 1.3).toFixed(3)}, felt);
-  vec3 o = (mix(mix(vec3(grey), m.color, 0.55), m.color, wake) * light * 0.94 + light * 0.012 + faint * dusk) * (1.0 - 0.8 * m.metal * uProbeK.y);
+  vec3 o = (mix(mix(vec3(grey), m.color, 0.55), m.color, wake) * light * 0.94 + light * 0.012 + faint * dusk) * (1.0 - 0.65 * m.metal * uProbeK.y);
   vec3 here = light + dusk * 0.7;
   o += shine + mirror(m, vPlace, eye, dot(here, LUMA));
   o += m.color * here * m.fuzz * pow(1.0 - max(0.0, dot(n, v)), 3.0);
