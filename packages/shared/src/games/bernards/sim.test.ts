@@ -114,6 +114,16 @@ describe("la coquille", () => {
     expect(w.crabs[0]!.shell).toBeGreaterThanOrEqual(0);
   });
 
+  it("s'attrape au passage en gardant la touche, sans se remettre dedans en sortant", () => {
+    const w = empty();
+    const n = put(w, "seau", 3, 20);
+    run(w, 90, go(0, Key.Use));
+    expect(w.crabs[0]!.shell).toBe(n);
+    run(w, 1, go(0));
+    run(w, 60, go(0, Key.Use));
+    expect(w.crabs[0]!.shell).toBe(-1);
+  });
+
   it("ralentit avec le poids, et moins sur roues", () => {
     expect(carrySpeed(1, 3, false)).toBeGreaterThan(carrySpeed(3, 3, false));
     expect(carrySpeed(3, 3, false)).toBeGreaterThan(carrySpeed(4, 3, false));

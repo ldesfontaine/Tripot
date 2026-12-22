@@ -32,7 +32,7 @@
 .bern-crew li { display: flex; align-items: center; gap: var(--s2); }
 .bern-crew .what { color: #d8cbe0; font-size: var(--t-xs); }
 
-.bern-tip { position: absolute; left: 50%; bottom: 128px; translate: -50% 0; max-width: 640px; text-align: center; font-family: var(--font-display); font-weight: 700; font-size: 1.55rem; line-height: 1.2; text-shadow: 0 2px 0 #1b1026, 0 0 18px rgb(20 8 30 / 0.9); pointer-events: none; animation: rise 0.35s var(--ease); }
+.bern-tip { position: absolute; left: 50%; top: 122px; translate: -50% 0; max-width: 640px; text-align: center; font-family: var(--font-display); font-weight: 700; font-size: 1.55rem; line-height: 1.2; text-shadow: 0 2px 0 #1b1026, 0 0 18px rgb(20 8 30 / 0.9); pointer-events: none; animation: rise 0.35s var(--ease); }
 .bern-tip.warn { color: #ffcf6b; }
 .bern-tip.hot { color: #ff8a7a; }
 .bern kbd { display: inline-block; min-width: 1.7em; padding: 0 0.42em; margin: 0 0.12em; border-radius: 6px; background: #fff6e6; color: #22142a; font: 700 0.86em / 1.55 var(--font-sans); text-align: center; text-shadow: none; box-shadow: 0 3px 0 #b7a58f; }
@@ -85,4 +85,4 @@
 .bern-keys button { min-width: 108px; }
 .bern-keys button.wait { border-color: var(--orange-hover); color: var(--orange-hover); }
 .bern-how { margin: 0; padding-left: 1.1em; display: flex; flex-direction: column; gap: var(--s1); font-size: var(--t-s); color: var(--text-soft); }
-@media (max-height: 700px) { .bern-tip { bottom: 96px; font-size: 1.25rem; } .bern-end { padding: var(--s5) var(--s6); } }
+@media (max-height: 760px) { .bern-tip { top: 108px; font-size: 1.3rem; } .bern-end { padding: var(--s5) var(--s6); } }

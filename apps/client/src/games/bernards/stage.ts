@@ -226,7 +226,7 @@ export class Stage {
     if (loot.length === this.villageFor) return;
     const first = this.villageFor < 0;
     this.villageFor = loot.length;
-    const cursor = [5.2, 5.2, 5.2, 5.2, 5.2, 5.2];
+    const cursor = [4.1, 4.1, 3.7, 3.7, 4.1, 4.1];
     const old = this.village.length;
     this.village = [];
     loot.forEach((l, i) => {
@@ -558,8 +558,8 @@ export class Stage {
     const c = s.crabs[slot]!;
     const at = this.crabs.at[slot]!;
     const def = c.shell >= 0 && s.props[c.shell] ? PROPS[s.props[c.shell]!.k]! : null;
-    let tx = at.x + c.vx * 0.42;
-    let tz = at.z - c.vy * 0.42 - 0.9;
+    let tx = at.x + c.vx * 0.26;
+    let tz = at.z - c.vy * 0.2 - 0.5;
     let want = 16.5 + s.level * 1.0 + (def ? def.size * 0.55 : 0);
     if (c.fly >= 0) want += 6 * Math.sin(c.fly * Math.PI);
     if (s.phase !== Phase.Night) {

@@ -524,7 +524,7 @@ export class BernardsScreen implements GameScreen {
     this.way.hidden = !m?.off;
     if (!m?.off || !me) return;
     const angle = Math.atan2(NEST.y - me.y, NEST.x - me.x);
-    this.way.style.transform = `translate(${m.x.toFixed(1)}px, ${Math.min(m.y, this.host.clientHeight - 262).toFixed(1)}px)`;
+    this.way.style.transform = `translate(${m.x.toFixed(1)}px, ${Math.min(m.y, this.host.clientHeight - 150).toFixed(1)}px)`;
     (this.way.firstElementChild as HTMLElement).style.transform = `rotate(${(-angle).toFixed(3)}rad)`;
     const text = `l'égout, ${Math.round(Math.hypot(me.x - NEST.x, me.y - NEST.y))} m`;
     const label = this.way.lastElementChild!;

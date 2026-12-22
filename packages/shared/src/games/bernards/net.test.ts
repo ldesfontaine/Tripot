@@ -97,6 +97,26 @@ describe("temps de jeu", () => {
     expect(h.world.crabs[0]!.y).toBeGreaterThan(y + 2);
   });
 
+  it("après une pause, l'horloge du client se recale en une seconde", () => {
+    const h = host();
+    const net = new BernardsClient(0, h.world.seed, 1);
+    let now = 0;
+    const play = (ticks: number) => {
+      for (let t = 0; t < ticks; t++) {
+        now += TICK_MS;
+        h.step();
+        if (h.fresh) net.onSnapshot(h.snapshotFor("p0")!, now);
+        net.scene(now, 1);
+      }
+    };
+    play(300);
+    now += 900; // l'hôte met en pause moins d'une seconde
+    play(90);
+    const behind = h.world.tick - net.viewTick(now);
+    expect(behind).toBeGreaterThan(2);
+    expect(behind).toBeLessThan(16);
+  });
+
   it("un départ définitif rend sa coquille à la rue", () => {
     const h = host(2);
     h.forfeit("p1");

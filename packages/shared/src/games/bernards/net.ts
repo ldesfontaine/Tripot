@@ -358,6 +358,8 @@ export class BernardsClient {
   private floor = 0;
   private excess = 0;
   private delay = 0;
+  private readonly lates = new Array<number>(20).fill(0);
+  private lateAt = 0;
   private ready = false;
   private lastRender = 0;
   private queue: { at: number; ev: GameEvent }[] = [];
@@ -415,10 +417,16 @@ export class BernardsClient {
       this.floor = late;
       this.excess = 20;
       this.delay = late + SNAP_EVERY * TICK_MS + 20;
+      this.lates.fill(late);
       this.ready = true;
       return;
     }
-    if (late < this.floor) this.floor = mix(this.floor, late, 0.25);
+    this.lates[this.lateAt++ % this.lates.length] = late;
+    const best = Math.min(...this.lates);
+    // Une perte retarde quelques paquets ; une pause les retarde tous. Au bout d'une seconde sans un seul
+    // paquet à l'heure, c'est l'horloge qui a changé : on se recale d'un coup.
+    if (this.lateAt > this.lates.length && best > this.floor + 40) this.floor = best;
+    else if (late < this.floor) this.floor = mix(this.floor, late, 0.25);
     else this.floor += Math.min(0.4, (late - this.floor) * 0.01);
     this.excess = Math.min(180, Math.max(this.excess * 0.985, late - this.floor));
   }

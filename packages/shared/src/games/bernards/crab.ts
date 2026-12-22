@@ -96,6 +96,9 @@ export interface CrabEnv {
   emit(e: CrabEvent): void;
 }
 
+/** Bit de `prev` : la touche « s'installer » n'a pas été relâchée depuis la dernière sortie. */
+const LATCH = 64;
+
 /** Portée du geste « s'installer », au-delà du bord de l'objet. */
 export const REACH = 0.95;
 const MAX_RIDERS = 3;
@@ -144,7 +147,9 @@ export function shellInReach(c: Crab, env: CrabEnv): { i: number; big: boolean }
 
 export function stepCrab(c: Crab, inp: Input, env: CrabEnv): void {
   const pressed = inp.b & ~c.prev;
-  c.prev = inp.b;
+  // « S'installer » se maintient : on attrape au passage. Après être sorti, il faut relâcher d'abord.
+  const latched = inp.b & Key.Use ? c.prev & LATCH : 0;
+  c.prev = inp.b | latched;
   if (c.cd > 0) c.cd--;
   if (c.signal > 0) c.signal--;
   if (pressed & Key.Signal && c.signal === 0) {
@@ -163,9 +168,10 @@ export function stepCrab(c: Crab, inp: Input, env: CrabEnv): void {
     return;
   }
 
-  if (pressed & Key.Use) {
-    if (c.shell >= 0) leave(c, inp, env);
-    else {
+  if (inp.b & Key.Use) {
+    if (c.shell >= 0) {
+      if (pressed & Key.Use) leave(c, inp, env);
+    } else if (!latched) {
       const { i, big } = shellInReach(c, env);
       if (i >= 0 && !big) {
         const p = env.props[i]!;
@@ -177,7 +183,7 @@ export function stepCrab(c: Crab, inp: Input, env: CrabEnv): void {
         // La recharge appartient à l'objet : en sortir et y rentrer ne la raccourcit pas.
         c.cd = Math.max(p.cool, 12);
         env.emit({ e: "enter", n: i });
-      } else if (i >= 0) env.emit({ e: "toobig", n: i });
+      } else if (i >= 0 && pressed & Key.Use) env.emit({ e: "toobig", n: i });
     }
   }
 
@@ -303,6 +309,7 @@ function leave(c: Crab, inp: Input, env: CrabEnv): void {
   c.cd = 0;
   c.shell = -1;
   c.st = CrabSt.Free;
+  c.prev |= LATCH;
   c.boost = 0;
   const a = inp.b & Key.Move ? turn(inp.dir) : turn(inp.aim);
   c.face = a;
