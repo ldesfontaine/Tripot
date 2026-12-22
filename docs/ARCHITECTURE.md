@@ -171,6 +171,14 @@ avec une ligne au journal ; l'acceptation revérifie tout. **Dettes** : `coverPl
   signe qu'à côté de son nom), points et bâtiment pour le niveau, panneau « En gage ».
 - `places.ts` : les petits lieux des cases spéciales et leur courte scène à l'arrivée d'un pion.
 
+- `sea.ts` : houle, écume, reflets et ombres de nuages se calculent dans le programme de la surface d'eau, déjà
+  dessinée : pas un appel de dessin de plus. Bateaux au mouillage de même. Seuls un sillage et un passage sous l'eau
+  (poissons, tortue) s'y ajoutent. « Réduire les animations » : rien ne bouge.
+
+**Cartes** (`common/card-art.ts`) : dessins à plat tracés en code, un par carte ; la somme est celle que le moteur
+applique (`card-art.ts` de chaque jeu, avec son test). `tsx scripts/galerie-cartes.ts` les met toutes sur une planche
+et nomme celles dont le texte déborde.
+
 **Mouvement** (`common/three/`) : `tweens.ts` déroule les animations selon l'horloge et passe le reste d'une
 image à la suivante ; `pawn-track.ts` donne du poids aux pions (ressort d'écrasement) ; `dice-cup.ts` lance
 les dés depuis la main, avec chocs et frottements ; `motes.ts` fait la poussière et les confettis ;
@@ -390,7 +398,7 @@ mêmes. En pause et en fin de partie, le jeu ralentit puis cesse de dessiner.
 - **Cran bas**, pour un laptop : 1,3 million de pixels au plus, ni post-traitement ni vernis, sol deux fois
   plus grossier, végétation éclaircie, ombres des seuls pions, dés, cartes et bâtiments.
 - **Au repos** : la boucle s'arrête. Jour de paie, dont le décor ne bouge pas, une seconde après la dernière
-  action ; MonoFlop laisse vivre son eau à 30 images/s, puis l'apaise (3, 10 ou 20 s selon le cran).
+  action ; MonoFlop laisse vivre son eau à 30 images/s, puis l'apaise et l'arrête (45, 30 ou 10 s selon le cran, tout de suite en pause).
   Onglet caché, plus d'images et animations terminées d'un coup.
 - **Ombres** (`shadows.ts`) : celles du décor sont calculées une fois et gardées ; en mouvement, on repart de
   cette copie et on n'y ajoute que les pièces qui bougent. La caméra seule n'en recalcule aucune.
@@ -454,6 +462,8 @@ les images par seconde se vérifient sur un vrai PC avec **F2**.
   déborde ni ne se chevauche, le détail s'ouvre au survol et au clavier.
 - `pnpm e2e:animations` : à 300 ms du serveur, une décision n'attend aucune animation ; onglet caché, rafale,
   animations réduites et repos vérifiés sur les deux plateaux.
+- `pnpm lisibilite` : à 1366 × 768 et 1920 × 1080, crans haut et bas, mesure la taille et le contraste de tout ce qui se lit
+  sur les deux plateaux.
 - `pnpm planches` : rejoue un événement à horloge virtuelle et range ses images dans une planche.
   `pnpm mesures:plateaux` : ce que coûtent les plateaux pendant leurs animations.
 - `pnpm e2e:qualite` : images ralenties exprès, la qualité descend ; fluide, elle remonte ; immobile, le

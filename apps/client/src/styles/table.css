@@ -14,7 +14,7 @@
 .column.right { right: 0; width: 344px; padding: var(--s4); align-items: flex-end; justify-content: flex-end; gap: var(--s3); }
 
 .turn { width: 264px; pointer-events: none; text-shadow: 0 1px 2px rgb(16 9 18 / 0.9), 0 0 14px rgb(16 9 18 / 0.8); }
-.turn-title p { color: var(--text-soft); font-size: var(--t-s); font-variant-numeric: tabular-nums; }
+.turn-title p { white-space: pre-line; line-height: 1.35; color: var(--text-soft); font-size: var(--t-s); font-variant-numeric: tabular-nums; }
 .turn-title h2 { font-size: var(--t-l); overflow-wrap: anywhere; }
 .turn-title h2.mine { font-size: var(--t-xl); color: var(--orange-hover); }
 .turn-hint { font-size: var(--t-s); line-height: 1.35; color: var(--text-soft); }
@@ -148,7 +148,7 @@
 .card-face.dealt .card-rule { padding-top: var(--s2); font-size: var(--t-m); line-height: 1.35; }
 /* Le dessin de la carte, sur une pastille à la couleur du paquet. */
 .card-frame { flex: 1 1 0; min-height: 64px; display: grid; place-items: center; margin: var(--s1) 0; border-radius: var(--r-float); background: color-mix(in srgb, var(--card-edge) 26%, var(--paper)); }
-.card-art { width: 100%; height: 100%; max-height: 124px; padding: var(--s2) 0; }
+.card-art { width: 100%; height: 100%; max-height: 156px; padding: var(--s2) 0; }
 .card-art .fill.e { fill: var(--paper-ink); }
 .card-art .fill.c { fill: var(--card-deep, var(--card-edge)); }
 .card-art .fill.p { fill: #fffaf0; }

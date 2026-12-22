@@ -6,9 +6,11 @@ import {
 import { sfx } from "../../sound.js";
 import { h, hex } from "../../ui/dom.js";
 import { BoardScreen, type SeatInfo, type Tag } from "../common/board-screen.js";
+import { drawing } from "../common/card-art.js";
 import { FAST } from "../common/prefs.js";
 import type { GameScreenDeps } from "../registry.js";
 import type { Board3D } from "./board3d.js";
+import { faceOf } from "./card-art.js";
 import { emblemBadge } from "./scene/emblems.js";
 import { capital, priceLine, progress, propertyDetails, rules, tooltip } from "./sheet.js";
 import { tradeCard, tradeForm } from "./trade.js";
@@ -86,7 +88,8 @@ export class MonoFlopScreen extends BoardScreen<MView, MEvent, MonoFlopMove, Boa
         sfx.card();
         await b.drawCard(ev.deck);
         const c = MonoFlop.CARDS[ev.deck][ev.card]!;
-        return this.showCard({ over: `${MonoFlop.DECK_NAMES[ev.deck]}, pour ${nameOf(next, ev.p)}`, title: c.title, text: c.text, rule: c.rule, tone: CARD_TONE[ev.deck], ms: 5200, dealt: true });
+        const { art, amount, plain } = faceOf(ev.deck, ev.card);
+        return this.showCard({ art: drawing(art), amount, over: `${MonoFlop.DECK_NAMES[ev.deck]}, pour ${nameOf(next, ev.p)}`, title: c.title, text: c.text, rule: plain ? undefined : c.rule, tone: CARD_TONE[ev.deck], ms: 5200, dealt: true });
       }
       case "camp":
         sfx.jail();
@@ -136,7 +139,7 @@ export class MonoFlopScreen extends BoardScreen<MView, MEvent, MonoFlopMove, Boa
     const over = `Tour ${v.round}${v.settings.maxRounds ? ` sur ${v.settings.maxRounds}` : ""}${v.settings.jackpot ? `, cagnotte ${money(v.pot)}` : ""}`;
     const alive = v.players.filter((p) => !p.bankrupt).sort((a, b) => netWorth(v, b) - netWorth(v, a));
     const rank = alive.findIndex((p) => p.id === this.me) + 1;
-    return { over: rank ? `${over}. Tu es ${rank === 1 ? "en tête" : `${rank}e`}` : over, title: mine ? "À toi de jouer" : `Au tour de ${cur.name}`, mine, hint: this.hint(v, cur, mine) };
+    return { over: rank ? `${over}\nTu es ${rank === 1 ? "en tête" : `${rank}e`}` : over, title: mine ? "À toi de jouer" : `Au tour de ${cur.name}`, mine, hint: this.hint(v, cur, mine) };
   }
 
   private hint(v: MView, cur: MPlayer, mine: boolean): string {

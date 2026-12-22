@@ -225,7 +225,7 @@ export class TileSet {
       return o.matrix;
     };
     this.pebbles.setMatrixAt(i, at(s.x, y, s.y));
-    this.pebbles.setColorAt(i, this.c.set(t.pledged ? 0x9a8c9c : 0xffffff).multiplyScalar(1 + t.glow));
+    this.pebbles.setColorAt(i, this.c.set(t.pledged ? 0xb8adb8 : 0xffffff).multiplyScalar(1 + t.glow));
     this.collars.setVisibleAt(i, !!t.owner);
     const c = t.claim;
     if (t.owner) {

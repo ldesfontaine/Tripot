@@ -28,6 +28,7 @@
     "e2e:comptes": "node scripts/e2e-comptes.mjs",
     "e2e:proxy": "tsx scripts/e2e-proxy.ts",
     "e2e:animations": "tsx scripts/e2e-animations.ts",
+    "lisibilite": "tsx scripts/lisibilite.ts",
     "planches": "tsx scripts/planches.ts",
     "mesures:plateaux": "tsx scripts/mesures-plateaux.ts",
     "e2e:relance": "tsx scripts/e2e-relance.ts",

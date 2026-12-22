@@ -2,9 +2,10 @@ import { DAYS, DEALS, GAME_TITLES, JourDePaie, MAIL, type JEvent, type JourDePai
 import { sfx } from "../../sound.js";
 import { h } from "../../ui/dom.js";
 import { BoardScreen, type SeatInfo, type Tag } from "../common/board-screen.js";
+import { drawing } from "../common/card-art.js";
 import { FAST } from "../common/prefs.js";
 import type { GameScreenDeps } from "../registry.js";
-import { drawing, faceOf } from "./card-art.js";
+import { faceOf } from "./card-art.js";
 import type { Calendar3D } from "./calendar3d.js";
 
 /* Écran de Jour de paie : dé, choix, votes et duels ; le calendrier fait le reste. */
@@ -125,7 +126,7 @@ export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove,
     if (v.ended) return { over: "Partie terminée", title: `${nameOf(v, v.ended.winner)} gagne`, mine: false, hint: "" };
     const mine = cur.id === this.me;
     const rank = v.players.filter((p) => !p.left).sort((a, b) => score(b) - score(a)).findIndex((p) => p.id === this.me) + 1;
-    const over = `Mois ${cur.month} sur ${v.settings.months}${v.pot ? `, cagnotte ${money(v.pot)}` : ""}${rank ? `. Tu es ${rank === 1 ? "en tête" : `${rank}e`}` : ""}`;
+    const over = `Mois ${cur.month} sur ${v.settings.months}${v.pot ? `, cagnotte ${money(v.pot)}` : ""}${rank ? `\nTu es ${rank === 1 ? "en tête" : `${rank}e`}` : ""}`;
     return { over, title: mine ? "À toi de jouer" : `Au tour de ${cur.name}`, mine, hint: this.hint(v, cur, mine) };
   }
 

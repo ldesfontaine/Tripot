@@ -55,6 +55,17 @@ noms. Chaque ligne du journal porte l'heure.
 
 Mode interactif (humain ou agent avec un terminal) : `pnpm playtest repl alice --invite "<invitation>"`.
 
+### Par le vrai écran
+
+`cli.ts` juge les règles ; `ecran.ts` juge l'écran. L'agent reçoit des photos de la page, clique et survole comme un
+joueur, sans rien lire du code. Des robots tiennent les autres sièges.
+
+```sh
+pnpm exec tsx scripts/playtest/ecran.ts monoflop 4701 [tours]   # ou jour-de-paie
+curl -s localhost:4701/voir                                     # attend son tour, rend le chemin d'une photo
+curl -s "localhost:4701/clic?x=640&y=400"                       # aussi /survol, /touche?k=Escape, /ecrire?texte=300
+```
+
 ### Jour de paie
 
 Mêmes commandes de salon (`salon creer jour-de-paie [nom]`, `regle months 1`…). En partie,
