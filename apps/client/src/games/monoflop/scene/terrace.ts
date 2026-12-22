@@ -96,8 +96,7 @@ function mat(): THREE.Mesh {
 
 /** Ombre portée des palmes au-dessus de la terrasse. */
 function palmShade(): THREE.Mesh {
-  const [c, g] = makeCanvas(768, 512);
-  g.filter = "blur(7px)";
+  const [sharp, g] = makeCanvas(768, 512);
   g.fillStyle = "#fff";
   const frond = (x: number, y: number, a: number, len: number) => {
     g.save();
@@ -122,6 +121,10 @@ function palmShade(): THREE.Mesh {
   frond(790, 60, 2.55, 400);
   frond(800, 0, 2.95, 380);
   frond(-40, 420, -0.35, 330);
+  // Un seul flou, sur le dessin fini.
+  const [c, soft] = makeCanvas(768, 512);
+  soft.filter = "blur(7px)";
+  soft.drawImage(sharp, 0, 0);
   const m = new THREE.Mesh(new THREE.PlaneGeometry(33, 23.4), new THREE.MeshBasicMaterial({ color: 0x1a0c18, alphaMap: canvasTexture(c, false), transparent: true, opacity: 0.4, depthWrite: false }));
   m.rotation.x = -Math.PI / 2;
   return m;

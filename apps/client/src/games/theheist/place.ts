@@ -172,6 +172,8 @@ function facades(def: MapDef): Solid[] {
 }
 
 /** Un étage de façade ou un linteau n'a pas de soubassement. */
+/** Niveaux où l'on marche : un mur qui en part a son soubassement, un linteau n'en a pas. */
+const FLOORS = [PLATFORM, 3.6];
 const def3 = (s: Solid): boolean => s.look === "facade" || s.look === "boutique";
 
 /** `lamp` : la lampe la plus proche, pour les volumes qui luisent avec elle. */
@@ -324,7 +326,7 @@ function dress(bag: Bag, s: Solid, amb: Ambiance, lamp?: number): void {
     return;
   }
   const under = s.z0 > 0.4;
-  bag.box(x0, y0, x1, y1, s.z0, s.z1, skin, { under, bare: s.z0 > 0.2 && def3(s) });
+  bag.box(x0, y0, x1, y1, s.z0, s.z1, skin, { under, bare: s.z0 > 0.2 && (def3(s) || !FLOORS.some((z) => Math.abs(s.z0 - z) < 0.03)) });
 }
 
 export interface Place {

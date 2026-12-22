@@ -116,6 +116,8 @@ const LAP = 0.05;
 /** Passage dans un mur : début, fin, hauteur. À `CRAWL`, on n'y passe qu'à plat ventre. */
 type Gap = [from: number, to: number, h?: number];
 export const CRAWL = 1.02;
+/** La même, au niveau du quai du métro. */
+const high = (x: number, y: number): GateDef => ({ kind: "grille", x, y, z0: 1.1, z1: 1.1 + CRAWL, w: 1, along: "x" });
 const grate = (x: number, y: number, along: "x" | "y"): GateDef => ({ kind: "grille", x, y, z0: 0, z1: CRAWL, w: 1, along });
 
 /** Atelier : pose des boîtes par leurs coins, et des murs percés. */
@@ -146,6 +148,10 @@ class Builder {
     if (at < y1) this.box(look, x - t / 2, at, x + t / 2, y1, z0, z1);
     return this;
   }
+  /** Un plancher percé d'un trou. */
+  slab(look: string, x0: number, y0: number, x1: number, y1: number, z0: number, z1: number, [a, b, c, d]: readonly [number, number, number, number]): this {
+    return this.box(look, x0, y0, a, y1, z0, z1).box(look, c, y0, x1, y1, z0, z1).box(look, a, y0, c, b, z0, z1).box(look, a, d, c, y1, z0, z1);
+  }
   rail(x0: number, y0: number, x1: number, y1: number, z: number): this {
     return this.box("rail", Math.min(x0, x1) - 0.04, Math.min(y0, y1) - 0.04, Math.max(x0, x1) + 0.04, Math.max(y0, y1) + 0.04, z, z + 0.9, { clear: true });
   }
@@ -161,6 +167,7 @@ function rue(b: Builder): Base {
   for (let x = 15; x <= 33; x += 4.5) b.box("pilier", x - 0.25, 3.45, x + 0.25, 3.95, 0, 3.3);
   b.box("facade", 0, 4, 0.6, d, 0, 6.5).box("facade", w - 0.6, 4, w, d, 0, 6.5).box("facade", 0.6, d - 0.6, w - 0.6, d, 0, 5);
   // Quatre boutiques, chacune avec une porte sur la rue et une sur la ruelle.
+  const gates: GateDef[] = [];
   const shops = [[3, 12], [14.5, 23], [25.5, 34], [36, 45]] as const;
   shops.forEach(([x0, x1], i) => {
     const flip = i % 2 === 1;
@@ -168,10 +175,20 @@ function rue(b: Builder): Base {
     b.box("boutique", x0, 13, x0 + (flip ? 0.8 : 0.5), 13.3, 0, 3.2).box("boutique", flip ? x1 - 0.5 : x1 - 0.8, 13, x1, 13.3, 0, 3.2);
     b.box("boutique", door[0], 13, door[1], 13.3, 2.4, 3.2);
     b.box("boutique", flip ? door[1] : win[1], 13, flip ? win[0] : door[0], 13.3, 0, 3.2);
-    b.box("boutique", win[0], 13, win[1], 13.3, 0, 0.5).box("vitre", win[0], 13.1, win[1], 13.2, 0.5, 2.6, { clear: true }).box("boutique", win[0], 13, win[1], 13.3, 2.6, 3.2);
+    b.box("boutique", win[0], 13, win[1], 13.3, 0, 0.5);
+    // La vitrine de la bijouterie se casse, ou s'ouvre ; les autres tiennent.
+    if (i) b.box("vitre", win[0], 13.1, win[1], 13.2, 0.5, 2.6, { clear: true });
+    else gates.push({ kind: "fenetre", x: (win[0] + win[1]) / 2, y: 13.15, z0: 0.5, z1: 2.6, w: win[1] - win[0], along: "x" });
+    b.box("boutique", win[0], 13, win[1], 13.3, 2.6, 3.2);
     const back: [number, number] = i === 2 ? [x0 + 0.6, x0 + 2.4] : flip ? [x1 - 2.8, x1 - 1] : [x0 + 1, x0 + 2.8];
-    b.wallX("boutique", x0, x1, 22.85, 0, 3.2, [back]).wallY("boutique", 13, 23, x0 + 0.15, 0, 3.2).wallY("boutique", 13, 23, x1 - 0.15, 0, 3.2);
-    b.box("dalle", x0, 13, x1, 23, 3.2, 3.4);
+    // Des bouches d'aération donnent sur les passages, entre les boutiques.
+    const vent = [18.75, 19.75, CRAWL] as const;
+    b.wallX("boutique", x0, x1, 22.85, 0, 3.2, [back]).wallY("boutique", 13, 23, x0 + 0.15, 0, 3.2, i ? [[...vent]] : []).wallY("boutique", 13, 23, x1 - 0.15, 0, 3.2, i < 3 ? [[...vent]] : []);
+    if (i) gates.push(grate(x0 + 0.15, 19.25, "y"));
+    if (i < 3) gates.push(grate(x1 - 0.15, 19.25, "y"));
+    // La verrière de la bijouterie est ouverte : on y tombe du toit, dans le dos de la cible.
+    if (i) b.box("dalle", x0, 13, x1, 23, 3.2, 3.4);
+    else b.slab("dalle", x0, 13, x1, 23, 3.2, 3.4, [9.4, 21, 10.6, 22.2]);
     b.box("comptoir", x0 + 2.6, 17, x0 + 5.6, 17.7, 0, 1.1);
     b.box("rayon", flip ? x0 + 1.6 : x1 - 2.2, 15.4, flip ? x0 + 2.2 : x1 - 1.6, 19.8, 0, 1.7);
     if (i !== 1) b.box("auvent", win[0] - 0.2, 11.7, win[1] + 0.2, 13, 2.62, 2.72);
@@ -182,6 +199,34 @@ function rue(b: Builder): Base {
   b.box("edicule", 28, 18.5, 30.4, 20.6, 3.4, 5.4);
   // Rideau à demi baissé : on passe dessous en glissant, un vigile doit s'accroupir.
   b.box("rideau", 23, 15.9, 25.5, 16.1, 1.02, 3.2);
+  // Par les toits : un échafaudage dans la ruelle, une planche entre deux boutiques.
+  b.box("caisse", 15, 23.05, 16.2, 24.35, 0, 0.92).box("echafaud", 16.2, 23.05, 17.7, 24.35, 1.76, 1.84).box("echafaud", 17.7, 23.05, 19.2, 24.35, 2.68, 2.76).box("echafaud", 19.2, 23.05, 20.15, 24.35, 3.04, 3.12);
+  b.box("planche", 11.6, 17.4, 14.9, 18.3, 3.36, 3.44);
+  // Des couverts, dans les îlots d'ombre : palissades, étals, bacs.
+  const screen = (x0: number, y0: number, x1: number, y1: number): void => void b.box("palissade", x0, y0, x1, y1, 0, 2.1);
+  const low = (x0: number, y0: number, x1: number, y1: number): void => void b.box("bac", x0, y0, x1, y1, 0, 1);
+  screen(6.2, 8.6, 6.36, 11.4);
+  screen(18, 8.6, 20, 8.76);
+  screen(24.2, 4.6, 24.36, 7.2);
+  screen(30.8, 5, 30.96, 7.6);
+  screen(40.6, 6, 40.76, 9);
+  low(3, 6.6, 5, 7.2);
+  low(12.6, 10, 14.6, 10.6);
+  low(20.6, 5.2, 22, 5.8);
+  low(26.8, 9.6, 27.4, 11.4);
+  low(41.8, 10, 43.8, 10.6);
+  // Dans la ruelle et les cours, en chicane.
+  screen(3.4, 25.9, 3.56, 27.5);
+  screen(10.9, 23.05, 11.06, 24.7);
+  screen(20.4, 25.9, 20.56, 27.5);
+  screen(35.4, 23.05, 35.56, 24.7);
+  screen(43, 25.9, 43.16, 27.5);
+  low(12.4, 26.6, 14, 27.2);
+  low(37.4, 28.6, 38, 30);
+  low(19.4, 28.6, 20, 30);
+  low(24.6, 31.4, 26.2, 32);
+  // La cible, prise dans une cloison de la bijouterie : deux faces.
+  b.box("paravent", 4.8, 20.12, 6.78, 20.28, 0, 2.1).box("paravent", 8.02, 20.12, 9.3, 20.28, 0, 2.1);
   // La ruelle et les cours.
   b.wallX("mur", 0.6, w - 0.6, 27.65, 0, 2.6, [[7.5, 10.5], [19.5, 22], [27, 29.5], [38, 41.5]], 0.3, 2.6);
   b.wallY("mur", 27.8, d - 0.6, 23.2, 0, 2.6, [[29.6, 31.6]], 0.3, 2.6);
@@ -222,7 +267,7 @@ function rue(b: Builder): Base {
     { x: 44.8, y: 29.4, z: 3.0, r: 3.8, color: 0xa8d8b0, power: 0.42, zone: 5, mains: false, solid: true },
   ];
   return {
-    id: "rue", name: "La rue", w, d, solids: b.solids, gates: [], event: "averse", ceiling: Infinity,
+    id: "rue", name: "La rue", w, d, solids: b.solids, gates, event: "averse", ceiling: Infinity,
     lamps,
     signs: [
       { x: 7.5, y: 12.95, z: 3.75, dir: S, w: 4.4, text: "BIJOUX" }, { x: 18.75, y: 12.95, z: 3.75, dir: S, w: 4, text: "DISQUES" },
@@ -246,14 +291,17 @@ function casino(b: Builder): Base {
   b.wallX("coulisse", 0.6, w - 0.6, 31, 0, H, [[7, 8.6], [22, 24], [36, 37.6]]);
   b.wallY("coulisse", 31, d - 0.6, 17, 0, H, [[35, 36.8], [37.75, 38.75, CRAWL]]).wallY("coulisse", 31, d - 0.6, 29, 0, H, [[33.4, 35.2], [37.4, 39]]);
   const gates: GateDef[] = [
-    ...[9.75, 17.25, 36.75].map((x) => grate(x, 8, "x")), ...[9.25, 22.25, 37.25].map((x) => grate(x, 28, "x")), grate(12, 17.75, "y"), grate(34, 17.75, "y"), grate(17, 38.25, "y"),
+    ...[9.75, 17.25, 36.75].map((x) => grate(x, 8, "x")), ...[9.25, 22.25, 37.25].map((x) => grate(x, 28, "x")), grate(12, 17.75, "y"), grate(34, 17.75, "y"), grate(17, 38.25, "y"), { ...grate(28.25, 31.1, "x"), z0: 3.6, z1: 3.6 + CRAWL },
     { kind: "porte", x: 12, y: 23.05, z0: 0, z1: 2.4, w: 1.6, along: "y" }, { kind: "porte", x: 34, y: 13.05, z0: 0, z1: 2.4, w: 1.6, along: "y" },
     // Le passe-plat du bar.
     { kind: "volet", x: 34, y: 20.25, z0: 1, z1: 2, w: 1.4, along: "y" },
   ];
   // Le balcon : trois côtés et les coulisses, autour du vide de la grande salle.
-  b.box("dalle", 0.6, 0.6, 12, 31.15, H, H + 0.2).box("dalle", 34, 0.6, w - 0.6, 31.15, H, H + 0.2).box("dalle", 12, 0.6, 34, 8, H, H + 0.2).box("dalle", 12, 28, 34, 31.15, H, H + 0.2);
-  b.box("dalle", 0.6, 31.15, w - 0.6, d - 0.6, H, H + 0.2).wallX("mur", 0.6, w - 0.6, 31.1, H + 0.2, 7.2);
+  // Deux puits dans le balcon, au-dessus de l'entrée : on en saute.
+  b.slab("dalle", 0.6, 0.6, 12, 31.15, H, H + 0.2, [4.4, 4.4, 5.6, 5.6]).slab("dalle", 34, 0.6, w - 0.6, 31.15, H, H + 0.2, [40.4, 4.4, 41.6, 5.6]).box("dalle", 12, 0.6, 34, 8, H, H + 0.2).box("dalle", 12, 28, 34, 31.15, H, H + 0.2);
+  // Les combles : une grille au fond du balcon nord, et une trappe qui tombe dans le dos de la cible.
+  b.slab("dalle", 0.6, 31.15, w - 0.6, d - 0.6, H, H + 0.2, [26.4, 37.8, 27.6, 39]).wallX("mur", 0.6, w - 0.6, 31.1, H + 0.2, 7.2, [[27.75, 28.75, CRAWL]]);
+  b.box("cloison", 20, 31.2, 20.2, d - 0.6, H + 0.2, 7.2).box("cloison", 31, 31.2, 31.2, d - 0.6, H + 0.2, 7.2);
   b.box("escalier", 12, 25.6, 19, 27.6, 0, H + 0.2, { ramp: 3 }).box("escalier", 27, 8.4, 34, 10.4, 0, H + 0.2, { ramp: 1 });
   const z = H + 0.2;
   b.rail(12, 8, 12, 25.5, z).rail(34, 10.5, 34, 28, z).rail(12, 8, 34, 8, z).rail(12, 28, 34, 28, z).rail(12, 27.7, 12, 28, z);
@@ -276,6 +324,8 @@ function casino(b: Builder): Base {
   low(25.8, 32.6, 27.6, 33.4);
   island(10.6, 33.2, 13.4, 34.1);
   low(30.6, 32.4, 32.6, 33.1);
+  // Un écran derrière la porte du coffre : du couloir, on ne voit pas qui y entre par les côtés.
+  screen(21.4, 33.7, 24.6, 33.86);
   // L'entrée.
   screen(12.9, 4.6, 13.06, 7.85);
   screen(32.94, 4.6, 33.1, 7.85);
@@ -371,20 +421,47 @@ function metro(b: Builder): Base {
   b.box("mur", 0, 0, w, 0.6, 0, T).box("mur", 0, d - 0.6, w, d, 0, T).box("mur", 0, 0.6, 0.6, 14, 0, T).box("mur", 0, 17, 0.6, d - 0.6, 0, T).box("mur", w - 0.6, 0.6, w, 14, 0, T).box("mur", w - 0.6, 17, w, d - 0.6, 0, T);
   b.box("tunnel", 0, 14, 0.6, 17, 0, T).box("tunnel", w - 0.6, 14, w, 17, 0, T);
   // Les quais ; aux deux bouts, une rampe de service remonte de la fosse.
-  b.box("quai", 0.6, 0.6, 53.6, 14, 0, P).box("quai", 53.6, 0.6, w - 0.6, 10.6, 0, P).box("rampe", 53.6, 10.6, w - 0.6, 14, 0, P, { ramp: 4 });
+  // Sous le quai sud, un tunnel de service : de la voie jusque derrière les guichets, à plat ventre.
+  b.box("quai", 0.6, 0.6, 21.75, 14, 0, P).box("quai", 22.75, 0.6, 53.6, 14, 0, P).box("quai", 21.75, 0.6, 22.75, 1.3, 0, P).box("quai", 21.75, 2.7, 22.75, 14, CRAWL, P).box("quai", 21.75, 1.3, 22.75, 2, 0, 0.55);
+  b.box("quai", 53.6, 0.6, w - 0.6, 10.6, 0, P).box("rampe", 53.6, 10.6, w - 0.6, 14, 0, P, { ramp: 4 });
   b.box("quai", 2.4, 17, w - 0.6, d - 0.6, 0, P).box("quai", 0.6, 20.4, 2.4, d - 0.6, 0, P).box("rampe", 0.6, 17, 2.4, 20.4, 0, P, { ramp: 2 });
   // Côté sud : la salle des billets, derrière ses portiques.
-  b.wallX("carrelage", 0.6, w - 0.6, 6.15, P, 4.6, [[9, 14], [27, 28.8], [41, 46]], 0.3, 2.8);
+  const gates: GateDef[] = [
+    { ...grate(22.25, 13.9, "x"), z1: CRAWL }, ...[20.25, 35.25].map((x) => high(x, 6.15)), ...[12.25, 33.25, 49.75].map((x) => high(x, 25.15)), high(40.25, 28.65), high(10.25, 28.65),
+  ];
+  b.wallX("carrelage", 0.6, w - 0.6, 6.15, P, 4.6, [[9, 14], [19.75, 20.75, CRAWL], [27, 28.8], [34.75, 35.75, CRAWL], [41, 46]], 0.3, 2.8);
   for (const x of GATES) for (let k = 0; k < 3; k++) for (const e of [-1, 1]) b.box("portique", x + k * 1.6 + e * 0.66 - 0.14, 5.55, x + k * 1.6 + e * 0.66 + 0.14, 6.75, P, P + 1.04);
   b.box("kiosque", 18, 1.6, 21.4, 3.8, P, P + 2.5).box("kiosque", 33.6, 1.6, 37, 3.8, P, P + 2.5);
   for (const x of [6, 14.6, 41.4, 50]) b.box("pilier", x - 0.35, 9.4, x + 0.35, 10.1, P, T);
   for (const x of [8, 15, 41, 49]) b.box("pilier", x - 0.35, 20.6, x + 0.35, 21.3, P, T);
   // Côté nord : le quai, un couloir technique, quatre locaux.
-  b.wallX("carrelage", 0.6, w - 0.6, 25.15, P, 4.6, [[4.4, 6.4], [21.6, 23.4], [46.6, 48.6]]);
-  b.wallX("technique", 0.6, w - 0.6, 28.65, P, 4.6, [[6.8, 8.4], [19, 20.6], [34.4, 36], [50, 51.6]]);
+  b.wallX("carrelage", 0.6, w - 0.6, 25.15, P, 4.6, [[4.4, 6.4], [11.75, 12.75, CRAWL], [21.6, 23.4], [32.75, 33.75, CRAWL], [46.6, 48.6], [49.25, 50.25, CRAWL]]);
+  b.wallX("technique", 0.6, w - 0.6, 28.65, P, 4.6, [[6.8, 8.4], [9.75, 10.75, CRAWL], [19, 20.6], [34.4, 36], [39.75, 40.75, CRAWL], [50, 51.6]]);
   b.wallY("technique", 28.8, d - 0.6, 14, P, 4.6, [[30, 31.6]]).wallY("technique", 28.8, d - 0.6, 28, P, 4.6, [[30, 31.6]]).box("rideau", 27.9, 30, 28.1, 31.6, P + 1.02, P + 2.4).wallY("technique", 28.8, d - 0.6, 42, P, 4.6, [[30, 31.6]]);
   b.box("dalle", 0.6, 25, w - 0.6, d - 0.6, 4.6, 4.8);
   b.box("caisson", 9.4, 31, 12.4, 32.2, P, P + 1.2).box("caisson", 22, 29.6, 25.6, 30.4, P, P + 1.7).box("caisson", 32, 31.2, 33.6, 32.2, P, P + 1.7);
+  // Les couverts : cloisons d'affichage et distributeurs dans la salle, abris sur les quais, casiers dans les locaux.
+  const screen = (x0: number, y0: number, x1: number, y1: number): void => void b.box("panneau", x0, y0, x1, y1, P, P + 2.1);
+  const low = (x0: number, y0: number, x1: number, y1: number): void => void b.box("bac", x0, y0, x1, y1, P, P + 1);
+  screen(15, 0.7, 15.16, 3.4);
+  screen(24.2, 2.9, 24.36, 5.95);
+  screen(31.6, 2.9, 31.76, 5.95);
+  screen(39.6, 0.7, 39.76, 3.4);
+  low(25.4, 4.9, 26.6, 5.5);
+  low(29.4, 4.9, 30.6, 5.5);
+  low(47.4, 3, 48, 5);
+  low(7, 3, 7.6, 5);
+  // La cible, dans une cloison à deux faces, dans la salle comme dans le local technique.
+  for (const [x, y] of [[28, 3.2], [37, 30.9]] as const) screen(x - 2.4, y - 0.08, x - 0.62, y + 0.08), screen(x + 0.62, y - 0.08, x + 2.4, y + 0.08);
+  for (const x of [10.4, 33.4, 46]) screen(x, 7.6, x + 0.16, 10.4);
+  for (const x of [11.4, 26.8, 44.6]) screen(x, 20, x + 0.16, 23);
+  low(29.4, 7.2, 31, 7.8);
+  low(19, 7.2, 20.6, 7.8);
+  low(20, 19.6, 21.6, 20.2);
+  low(37.4, 22.6, 39, 23.2);
+  // Le couloir technique, en chicane.
+  for (const [x, n] of [[9.4, 0], [17, 1], [29.6, 0], [38, 1], [45, 0]] as const) screen(x, n ? 27 : 25.3, x + 0.16, n ? 28.5 : 26.8);
+  low(30, 29.4, 31.4, 30);
   // La passerelle : on la prend en long, le long des quais.
   const Z = 5.1;
   b.box("dalle", 26, 9.6, 30, 21.4, 4.9, Z);
@@ -413,7 +490,7 @@ function metro(b: Builder): Base {
     { x: 50.0, y: 30.8, z: 4.0, r: 3.6, color: 0xd88848, power: 0.32, zone: 5, mains: false, solid: true },
   ];
   return {
-    id: "metro", name: "Le métro", w, d, solids: b.solids, gates: [], event: "rame", ceiling: T,
+    id: "metro", name: "Le métro", w, d, solids: b.solids, gates, event: "rame", ceiling: T,
     lamps,
     signs: [
       { x: 28, y: 6.33, z: 4.1, dir: N, w: 5, text: "TERMINUS" }, { x: 11.5, y: 5.98, z: 4.25, dir: S, w: 4, text: "QUAI A" }, { x: 43.5, y: 5.98, z: 4.25, dir: S, w: 4, text: "QUAI B" },
@@ -482,7 +559,7 @@ const PLANS: Record<MapId, { petite: Plan; grande: Plan; breaker: Spot }> = {
   rue: {
     breaker: at(9.6, 23.02, N),
     petite: {
-      target: at(7.4, 20.8, S),
+      target: { ...at(7.4, 20.2, S), two: true },
       exits: [way(20.6, 31.8, S, "dans la cour"), way(24.2, 3, N, "sous la galerie")],
       thieves: [at(21.4, 29.4, S), at(24.4, 10.6, W), at(22.4, 25.4, W), at(16.4, 3, N)],
       guards: [at(7.6, 15.2, N), at(3, 9, E), at(5, 25.4, E)],
@@ -491,7 +568,7 @@ const PLANS: Record<MapId, { petite: Plan; grande: Plan; breaker: Spot }> = {
       shut: (b) => b.box("grille", 25.95, 1.8, 26.05, 13, 0, 2.6, { clear: true }).box("grille", 25.95, 23, 26.05, 27.5, 0, 2.6, { clear: true }).box("rideau", 23.1, 29.6, 23.3, 31.6, 0, 2.6),
     },
     grande: {
-      target: at(7.4, 20.8, S),
+      target: { ...at(7.4, 20.2, S), two: true },
       exits: [way(44.8, 29, S, "au fourgon", 1.8), way(31.4, 2.8, N, "sous la galerie")],
       thieves: [at(40, 25.4, W), at(46, 26.6, W), at(44.6, 9, W), at(32.4, 29.4, W)],
       guards: [at(7.6, 15.2, N), at(3, 9, E), at(5, 25.4, E)],
@@ -522,9 +599,9 @@ const PLANS: Record<MapId, { petite: Plan; grande: Plan; breaker: Spot }> = {
   metro: {
     breaker: at(20, 24.98, S, PLATFORM),
     petite: {
-      target: at(28, 1.9, N, PLATFORM),
+      target: { ...at(28, 3.2, N, PLATFORM), two: true },
       exits: [way(3, 9, E, "au bout du quai, côté ouest", 1.4, PLATFORM), way(53.2, 8, W, "au bout du quai, côté est", 1.4, PLATFORM)],
-      thieves: [at(24, 23, W, PLATFORM), at(33, 23.6, E, PLATFORM), at(12.6, 19, E, PLATFORM), at(44, 19, W, PLATFORM)],
+      thieves: [at(24, 23, W, PLATFORM), at(6.4, 11.6, E, PLATFORM), at(49.4, 11.6, W, PLATFORM), at(43, 19, W, PLATFORM)],
       guards: [at(24, 4.4, N, PLATFORM), at(32.4, 4.6, N, PLATFORM), at(28, 8.4, N, PLATFORM)],
       patrols: [[[8, 8.2], [28, 8], [48, 8.2], [28, 12.6]]],
       // Le couloir de service est fermé.
@@ -533,7 +610,7 @@ const PLANS: Record<MapId, { petite: Plan; grande: Plan; breaker: Spot }> = {
       },
     },
     grande: {
-      target: at(37, 31.9, S, PLATFORM),
+      target: { ...at(37, 30.9, S, PLATFORM), two: true },
       exits: [way(3, 9, E, "au bout du quai, côté ouest", 1.4, PLATFORM), way(53.2, 8, W, "au bout du quai, côté est", 1.4, PLATFORM)],
       thieves: [at(24, 4.4, N, PLATFORM), at(30.6, 4.4, N, PLATFORM), at(11.5, 3, N, PLATFORM), at(44, 3, N, PLATFORM)],
       guards: [at(38, 26.8, W, PLATFORM), at(22, 26.8, E, PLATFORM), at(33, 30, E, PLATFORM)],
@@ -551,6 +628,8 @@ export function mapDef(id: MapId, small = false): MapDef {
   const l = plan.target;
   const along = Math.abs(Math.cos(l.dir)) > 0.5;
   b.solids.push({ x: l.x, y: l.y, hw: along ? 0.3 : 0.6, hd: along ? 0.6 : 0.3, z0: l.z, z1: l.z + 1.1, look: "vitrine" });
+  // À deux faces, un panneau la surmonte : d'un côté, on ne voit pas les mains qui se servent de l'autre.
+  if (l.two) b.solids.push({ x: l.x, y: l.y, hw: along ? 0.08 : 0.66, hd: along ? 0.66 : 0.08, z0: l.z + 1.12, z1: l.z + 2.1, look: id === "metro" ? "panneau" : "paravent" });
   const zones = ZONES[id];
   const switches = zones.flatMap((q, zone) => (q.switches ?? []).map(([x, y, dir, floor]) => ({ x, y, z: floor ?? (id === "metro" ? PLATFORM : 0), dir, zone })));
   return { ...base, ...plan, breaker: PLANS[id].breaker, zones, switches, small };

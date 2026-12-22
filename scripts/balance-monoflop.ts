@@ -1,16 +1,19 @@
 /*
  * Mesure l'équilibrage de MonoFlop avec le vrai moteur : des robots aux tempéraments différents
- * (de tête brûlée à prudent) achètent bâti, enchérissent, construisent et s'échangent les terrains
- * qui complètent une région. Sans échange ni prise de risque, on sous-estime les gros loyers.
- * Usage : pnpm balance [parties] [joueurs, 4 5 6 par défaut] [tours]
+ * (de tête brûlée à prudent) achètent, enchérissent, s'échangent les terrains qui réunissent une région,
+ * puis la bâtissent. Dit aussi quand sortent les premières maisons : une partie qui finit avant est ratée.
+ * Usage : pnpm balance [parties] [joueurs, 2 à 6 par défaut] [tours]
  */
-import { MonoFlop, MonoFlopSettingsSchema, REGIONS, TILES, buildRefusal, builtValue, levelCost, netWorth, nextBid, ownedBy, redeemOf, regionTiles, type MonoFlopMove, type MState } from "../packages/shared/src/index.ts";
+import { MonoFlop, MonoFlopSettingsSchema, TILES, buildRefusal, levelCost, netWorth, nextBid, ownedBy, redeemOf, type MonoFlopMove, type MState } from "../packages/shared/src/index.ts";
+import { monoflopDeal } from "./lib/robots.ts";
 import { seeded } from "../packages/shared/src/games/test-utils.ts";
 
 const { applyMove, createGame, player, tick } = MonoFlop;
 const GAMES = Number(process.argv[2] ?? 200);
-const TABLES = process.argv[3] ? [Number(process.argv[3])] : [4, 5, 6];
-const ROUNDS = Number(process.argv[4] ?? 30);
+const TABLES = process.argv[3] ? [Number(process.argv[3])] : [2, 3, 4, 5, 6];
+const ROUNDS = Number(process.argv[4] ?? MonoFlopSettingsSchema.parse({}).maxRounds);
+/** Durée d'un tour de joueur entre amis : dés, trajet, achat, paiement, le temps de se moquer. Une hypothèse, pas une mesure. */
+const SECONDS = 25;
 /** Réserve gardée par chaque tempérament, en part de l'argent de départ. */
 const RESERVES = [0.02, 0.05, 0.1, 0.2, 0.05, 0.1];
 
@@ -23,11 +26,7 @@ function decide(s: MState, pid: string, reserve: number): MonoFlopMove {
   const mine = ownedBy(s, pid);
   switch (st.k) {
     case "buy": {
-      const t = TILES[st.tile]!;
-      const left = p.cash - t.price!;
-      if (left <= reserve) return { k: "decline" };
-      const level = t.kind === "land" ? [2, 1].find((k) => left - builtValue(t, k) > reserve * 2) : 0;
-      return { k: "buy", level: level ?? 0 };
+      return { k: p.cash - TILES[st.tile]!.price! > reserve ? "buy" : "decline" };
     }
     case "bus": {
       const best = st.options.filter((i) => i !== p.pos && TILES[i]!.kind === "land" && s.tiles[i]!.level < 4 && !s.tiles[i]!.pledged).sort((a, b) => TILES[b]!.price! - TILES[a]!.price!)[0];
@@ -46,23 +45,6 @@ function decide(s: MState, pid: string, reserve: number): MonoFlopMove {
   }
 }
 
-/** Il manque un terrain à sa région : contre un bien qui complète celle de l'autre, sinon 1,7 fois le prix. */
-function deal(s: MState, pid: string): Extract<MonoFlopMove, { k: "propose" }> | null {
-  for (let r = 0; r < REGIONS.length; r++) {
-    const missing = regionTiles(r).filter((i) => s.tiles[i]!.owner !== pid);
-    const o = s.tiles[missing[0] ?? -1];
-    if (missing.length !== 1 || !o?.owner || o.level) continue;
-    const swap = ownedBy(s, pid).find((i) => {
-      const region = TILES[i]!.region;
-      return region !== undefined && region !== r && !s.tiles[i]!.level && regionTiles(region).every((j) => j === i || s.tiles[j]!.owner === o.owner);
-    });
-    const cash = swap === undefined ? Math.round(TILES[missing[0]!]!.price! * 1.7) : 0;
-    if (player(s, pid)!.cash < cash) continue;
-    return { k: "propose", to: o.owner, give: { cash, tiles: swap === undefined ? [] : [swap], exits: 0 }, get: { cash: 0, tiles: [missing[0]!], exits: 0 } };
-  }
-  return null;
-}
-
 function playGame(seed: number, seats: number) {
   const rng = seeded(seed);
   let now = 0;
@@ -71,12 +53,16 @@ function playGame(seed: number, seats: number) {
   let s = createGame(ids.map((id, color) => ({ id, name: id, color })), settings, { rng, now });
   const reserve = new Map(ids.map((id, k) => [id, RESERVES[(k + seed) % RESERVES.length]! * settings.startingCash]));
   const rents: Rent[] = [];
-  const out = { bankrupt: 0, builds: 0, trades: 0 };
+  const out = { bankrupt: 0, builds: 0, trades: 0, first: 0, turns: 0 };
   const take = (r: { state: MState; events: MState["log"] }) => {
     for (const e of r.events) {
       if (e.e === "pay" && e.from && e.to && e.why.startsWith("loyer,")) rents.push({ from: e.from, to: e.to, amount: e.amount, share: e.amount / Math.max(1, netWorth(s, player(s, e.from)!)) });
       if (e.e === "bankrupt") out.bankrupt++;
-      if (e.e === "build") out.builds++;
+      if (e.e === "build") {
+        out.builds++;
+        out.first ||= s.round;
+      }
+      if (e.e === "turn") out.turns++;
       if (e.e === "trade" && e.how === "accepted") out.trades++;
     }
     s = { ...r.state, log: [] }; // le journal ne sert pas ici, et le cloner coûte cher
@@ -106,7 +92,7 @@ function playGame(seed: number, seats: number) {
     const key = `${s.round}.${s.turn}`;
     if (st.k === "roll" && asked !== key) {
       asked = key;
-      const offer = rng(100) < 40 ? deal(s, pid) : null;
+      const offer = rng(100) < 40 ? monoflopDeal(s, pid, reserve.get(pid)!) : null;
       if (offer) {
         act(pid, offer);
         act(offer.to, { k: "accept", trade: s.trades.at(-1)!.id });
@@ -122,6 +108,7 @@ function playGame(seed: number, seats: number) {
   const final = worth();
   return {
     ...out,
+    rounds: s.round,
     max: top?.amount ?? 0,
     share: top?.share ?? 0,
     big: rents.filter((r) => r.amount >= settings.startingCash / 4).length,
@@ -137,10 +124,13 @@ for (const seats of TABLES) {
   const q = (f: (g: G) => number, x: number) => all.map(f).sort((a, b) => a - b)[Math.floor((all.length - 1) * x)]!;
   const mean = (f: (g: G) => number) => (all.reduce((a, g) => a + f(g), 0) / all.length).toFixed(1).replace(".", ",");
   const pc = (x: number) => `${Math.round(x * 100)} %`;
+  const none = all.filter((g) => !g.first).length;
   console.log(
     `${seats} joueurs, ${ROUNDS} tours (${GAMES} parties)\n` +
       `  plus gros loyer : ${Math.round(q((g) => g.max, 0.5))} F en médiane, ${Math.round(q((g) => g.max, 0.9))} au 9e décile, soit ${pc(q((g) => g.share, 0.5))} et ${pc(q((g) => g.share, 0.9))} du patrimoine de qui paie\n` +
       `  gros loyers (un quart du départ ou plus) ${mean((g) => g.big)} · faillites ${mean((g) => g.bankrupt)} · un seul loyer change le vainqueur : ${pc(all.filter((g) => g.decisive).length / GAMES)}\n` +
-      `  premier sur deuxième ×${q((g) => g.gap, 0.5).toFixed(2).replace(".", ",")} · niveaux bâtis ${mean((g) => g.builds)} · échanges ${mean((g) => g.trades)}`,
+      `  premier sur deuxième ×${q((g) => g.gap, 0.5).toFixed(2).replace(".", ",")} · niveaux bâtis ${mean((g) => g.builds)} · échanges ${mean((g) => g.trades)}\n` +
+      `  première maison : tour ${q((g) => g.first || 99, 0.5)} en médiane, ${q((g) => g.first || 99, 0.9)} au 9e décile (99 : jamais) · parties sans maison ${pc(none / GAMES)} · tours joués après elle ${q((g) => (g.first ? g.rounds - g.first : 0), 0.5)}\n` +
+      `  durée : ${q((g) => g.rounds, 0.5)} tours de table, ${q((g) => g.turns, 0.5)} tours de joueur, soit environ ${Math.round((q((g) => g.turns, 0.5) * SECONDS) / 60)} min à ${SECONDS} s le tour`,
   );
 }
