@@ -20,7 +20,8 @@ const must = (ok, what) => {
 /** Page neuve, navigateur neuf : ni cookie ni mémoire. */
 const visit = async ({ browser, errors }, who, url, before) => {
   const page = await (await browser.newContext({ viewport: VIEW })).newPage();
-  page.setDefaultTimeout(15_000);
+  // Sans carte graphique et machine partagée, ouvrir un plateau prend parfois plus de quinze secondes.
+  page.setDefaultTimeout(60_000);
   page.on("pageerror", (e) => errors.push(`[${who}] ${e.message}`));
   // Un refus attendu (401, 410, 429) s'affiche dans la console du navigateur : ce n'est pas une erreur de la page.
   page.on("console", (m) => m.type() === "error" && !/status of 4\d\d/.test(m.text()) && errors.push(`[${who}] ${m.text()}`));
@@ -30,7 +31,7 @@ const visit = async ({ browser, errors }, who, url, before) => {
   await page.goto(fast(url));
   return page;
 };
-const says = (page, text) => page.locator(".door-form, .note, .toasts", { hasText: text }).first().waitFor({ timeout: 8000 });
+const says = (page, text) => page.locator(".door-form, .note, .toasts", { hasText: text }).first().waitFor({ timeout: 30_000 });
 const login = async (page, name, password) => {
   await page.fill("#pseudo", name);
   await page.fill("#mot-de-passe", password);
@@ -118,7 +119,22 @@ const door = withTripot("e2e:comptes", async (bench) => {
   await says(bob, "Ce compte est désactivé");
   log("déconnexion, nouveau mot de passe et désactivation : immédiats");
 
-  // 6. Mon compte, puis la sortie.
+  // 6. Le réseau tombe pile quand le serveur répond « compte créé » : la personne entre quand même.
+  const unlucky = await visit(bench, "Dan", await invite("Dan"));
+  let lost = 0;
+  await unlucky.route("**/api/signup", async (route) => {
+    if (lost++) return route.continue();
+    await route.fetch();
+    await route.abort();
+  });
+  await unlucky.fill("#mot-de-passe", PASSWORD);
+  await unlucky.keyboard.press("Enter");
+  await unlucky.locator(".den .counter").waitFor();
+  must(lost === 2, `${lost} demandes au lieu de deux`);
+  bench.errors.splice(0, bench.errors.length, ...bench.errors.filter((e) => !/\[Dan\] Failed to load resource: net::ERR_FAILED/.test(e)));
+  log("réponse perdue à la création du compte : entrée quand même");
+
+  // 7. Mon compte, puis la sortie.
   await click(lucas, ".admin header button");
   const cleo = await visit(bench, "Cleo", await invite("Cleo"));
   await cleo.fill("#mot-de-passe", PASSWORD);

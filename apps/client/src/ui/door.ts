@@ -1,5 +1,5 @@
 import { PASSWORD_MAX, PASSWORD_MIN, ACCOUNT_ERRORS, sanitizeName, type AccountError, type LinkInfo, type Me } from "@tripot/shared";
-import { AccountRefusal, ask } from "../net/account.js";
+import { AccountRefusal, Offline, ask } from "../net/account.js";
 import { h } from "./dom.js";
 import type { Screen } from "./screen.js";
 
@@ -92,6 +92,24 @@ export function submitter(button: HTMLButtonElement, place: (code: AccountError 
   };
 }
 
+/**
+ * Création de compte et nouveau mot de passe consomment un lien. Si la réponse se perd en route (VPN qui
+ * hoquette), on ne sait pas si c'est fait : on redemande, et un lien « déjà utilisé » veut alors dire que oui.
+ * Il ne reste qu'à se connecter avec ce qu'on vient de choisir.
+ */
+async function once(send: () => Promise<Me>, login: () => Promise<Me>): Promise<Me> {
+  try {
+    return await send();
+  } catch (e) {
+    if (!(e instanceof Offline)) throw e;
+    await new Promise((r) => setTimeout(r, 1000));
+    return send().catch((again) => {
+      if (again instanceof AccountRefusal && again.code === "link") return login();
+      throw again;
+    });
+  }
+}
+
 export function doorScreen(o: DoorOptions): Screen {
   const { gate } = o;
   const login = gate.k === "login";
@@ -124,11 +142,12 @@ export function doorScreen(o: DoorOptions): Screen {
     e.preventDefault();
     void send(async () => {
       const body = { password: password.input.value, keep: keep.checked };
-      if (gate.k === "password") return o.entered(await ask("reset", { ...body, token: gate.token }));
-      if (login) return o.entered(await ask("login", { ...body, name: name.input.value }));
+      const enter = () => ask("login", { ...body, name: name.input.value });
+      if (gate.k === "password") return o.entered(await once(() => ask("reset", { ...body, token: gate.token }), enter));
+      if (login) return o.entered(await enter());
       if (!sanitizeName(name.input.value)) throw new AccountRefusal("name_invalid");
       if ([...body.password].length < PASSWORD_MIN) throw new AccountRefusal("password_short");
-      o.entered(await ask("signup", { ...body, token: gate.token, name: name.input.value }));
+      o.entered(await once(() => ask("signup", { ...body, token: gate.token, name: name.input.value }), enter));
     });
   };
   password.input.addEventListener("keyup", (e) => {
