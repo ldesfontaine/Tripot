@@ -4,7 +4,7 @@
  * Usage : pnpm modeles:voir <sortie.png> <modèle,modèle…> [--cran=bas] [--clips=walk,run] [--pose=run --t=0.2]
  *         [--pieces=acc_casque] [--cols=2] [--w=1600] [--h=300 par ligne]
  */
-import { writeFileSync } from "node:fs";
+import { rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -32,4 +32,6 @@ try {
 } finally {
   await browser.close();
   await vite.close();
+  // Rien ne reste en mémoire vive.
+  rmSync(vite.config.cacheDir, { recursive: true, force: true });
 }

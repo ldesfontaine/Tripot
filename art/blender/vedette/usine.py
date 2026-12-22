@@ -418,6 +418,11 @@ def cuire(passe, paires, cote, essais, gonfle=0.012):
         for o in bpy.data.objects:
             if o.get("leger"):
                 o.hide_render = o is not bas
+        # Le relief ne regarde que ses propres pièces : une scène plus petite va bien plus vite.
+        for o in bpy.data.objects:
+            if passe == "relief" and not o.get("leger") and o.type == "MESH":
+                o.hide_render = o not in hauts
+        img.pixels.foreach_set(np.zeros(cote * cote * 4, np.float32))
         bpy.ops.object.select_all(action="DESELECT")
         for h in hauts:
             h.select_set(True)
@@ -425,7 +430,7 @@ def cuire(passe, paires, cote, essais, gonfle=0.012):
         bpy.context.view_layer.objects.active = bas
         genre = {"couleur": "EMIT", "rm": "EMIT", "relief": "NORMAL", "ombre": "AO"}[passe]
         k = g or gonfle
-        bpy.ops.object.bake(type=genre, use_selected_to_active=True, cage_extrusion=k, max_ray_distance=k * 2.2, margin=0, use_clear=True, normal_space="TANGENT")
+        bpy.ops.object.bake(type=genre, use_selected_to_active=True, cage_extrusion=k, max_ray_distance=k * 2.2, margin=0, use_clear=False, normal_space="TANGENT")
         a = np.empty(cote * cote * 4, np.float32)
         img.pixels.foreach_get(a)
         a = a.reshape(cote, cote, 4)

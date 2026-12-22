@@ -32,10 +32,11 @@ dit = lambda *a: print(f"[{time.time() - t0:6.1f} s]", *a, flush=True)
 bpy.ops.wm.read_factory_settings(use_empty=True)
 
 # Pièce légère -> pièces détaillées qu'elle reçoit, et de combien on s'écarte pour les voir.
+# Les pièces d'un même lot se cuisent ensemble : ([pièces légères], [pièces détaillées], écart).
 CUISSON = {
-    "cylindre": [("cylindre", "cuvette", ["cuvette"], 0.006), ("cylindre", "losanges", ["losanges"], 0.004), ("rotor", "rotor", ["rotor", "ailettes"], 0.0195), ("rotor", "ailettes", ["ailettes"], 0.003), ("rotor", "tourelle", ["tourelle"], 0.005), ("rotor", "bras", ["bras"], 0.004), ("rotor", "bille", ["bille"], 0.003)],
-    "plateau": [("plateau", "plateau", ["plateau"], 0.012), ("plateau", "clous", ["clous"], 0.003)] + [("plateau", f"pile_{n}", [f"pile_{n}"], 0.0025) for n in roulette.JETONS],
-    "pied": [("pied", "ceinture", ["ceinture"], 0.010), ("pied", "colonne", ["colonne"], 0.012), ("pied", "pied", ["pied"], 0.008), ("pied", "cercle", ["cercle"], 0.005), ("pied", "rayon", ["rayon"], 0.006)],
+    "cylindre": [([("cylindre", "cuvette"), ("cylindre", "losanges"), ("rotor", "ailettes"), ("rotor", "tourelle"), ("rotor", "bras"), ("rotor", "bille")], ["cuvette", "losanges", "ailettes", "tourelle", "bras", "bille"], 0.005), ([("rotor", "rotor")], ["rotor", "ailettes"], 0.0195)],
+    "plateau": [([("plateau", "plateau")], ["plateau"], 0.012), ([("plateau", "clous")] + [("plateau", f"pile_{n}") for n in roulette.JETONS], ["clous"] + [f"pile_{n}" for n in roulette.JETONS], 0.0025)],
+    "pied": [([("pied", n) for n in ("ceinture", "colonne", "pied", "cercle", "rayon")], ["ceinture", "colonne", "pied", "cercle", "rayon"], 0.009)],
 }
 
 if ordre[0] == "emballe":
@@ -92,8 +93,9 @@ if ordre[0] == "cuire":
     cote = int(opt.get("cote", 2048 if image != "pied" else 1024))
     essais = int(opt.get("essais", {"couleur": 12, "rm": 12, "relief": 8, "ombre": 48}[passe]))
     L = roulette.leger("haut", cuisson=True)
-    paires = [(usine.objet("bas_" + n, L[z][n]), [o for g in gs for o in G[g]], d) for z, n, gs, d in CUISSON[image]]
+    lots = CUISSON[image] if "lot" not in opt else [CUISSON[image][int(opt["lot"])]]
+    paires = [(usine.objet(f"bas_{i}", usine.reunit([L[z][n] for z, n in ps])), [o for g in gs for o in G[g]], d) for i, (ps, gs, d) in enumerate(lots)]
     a, vu = usine.cuire(passe, paires, cote, essais)
     dit(image, passe, cote, f"{vu.mean() * 100:.0f} % de l'image occupée")
-    np.savez(SORTIE / f"{image}-{passe}.npz", a=usine.deborde(a, vu, max(4, cote // 128))[..., :3].astype(np.float16), vu=vu)
+    np.savez(SORTIE / (f"{image}-{passe}.npz" if "lot" not in opt else f"{image}-{passe}-{opt['lot']}.npz"), a=a[..., :3].astype(np.float16), vu=vu)
     dit("fini")

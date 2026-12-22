@@ -3,7 +3,7 @@
  * Revue des classes de TheHeist, plusieurs planches en un seul navigateur.
  * Usage : tsx scripts/art/classes.ts <dossier> "nom|1600x700|f=tireur&clips=long_tenu:run" …   (paramètres : apps/client/src/art/classes.ts, ou scene=modeles&f=…)
  */
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -33,4 +33,6 @@ try {
 } finally {
   await browser.close();
   await vite.close();
+  // Rien ne reste en mémoire vive.
+  rmSync(vite.config.cacheDir, { recursive: true, force: true });
 }

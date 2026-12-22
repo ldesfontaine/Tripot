@@ -77,6 +77,22 @@ function toward(q: Float32Array, j: number, to: Float32Array, i: number, k: numb
 }
 const qa = new Float32Array(12);
 
+/** Membres qu'on peut poser sur le décor, et le point qui touche, depuis leur dernier os : milieu de la paume, boule du pied. */
+export type Limb = "main_g" | "main_d" | "pied_g" | "pied_d";
+const PALM: Record<Limb, THREE.Vector3> = { main_g: new THREE.Vector3(-0.028, -0.05, 0), main_d: new THREE.Vector3(0.028, -0.05, 0), pied_g: new THREE.Vector3(0, -0.085, 0.115), pied_d: new THREE.Vector3(0, -0.085, 0.115) };
+interface Touch {
+  bones: [upper: number, lower: number, end: number];
+  /** Des os du bassin à l'épaule ou à la hanche. */
+  up: number[];
+  l1: number;
+  l2: number;
+  palm: THREE.Vector3;
+  at: THREE.Vector3;
+  k: number;
+}
+const [t0, t1, t2, t3, t4, t5, t6] = Array.from({ length: 7 }, () => new THREE.Vector3()) as [THREE.Vector3, THREE.Vector3, THREE.Vector3, THREE.Vector3, THREE.Vector3, THREE.Vector3, THREE.Vector3];
+const [q0, q1, q2, q3, q4] = Array.from({ length: 5 }, () => new THREE.Quaternion()) as [THREE.Quaternion, THREE.Quaternion, THREE.Quaternion, THREE.Quaternion, THREE.Quaternion];
+
 export class Animator {
   /** Pose finale : rotations locales, puis décalage du bassin. */
   readonly pose: Float32Array;
@@ -108,9 +124,14 @@ export class Animator {
   private readonly bag: number;
   /** Coup reçu : reste de la secousse, de 1 à 0, et son côté. */
   private jolt = 0;
+  private readonly touches: Record<Limb, Touch>;
+  /** Geste ajouté par-dessus tout le reste : la tête d'un garde qui balaie. */
+  private extra: Clip | null = null;
+  private extraT = 0;
   private joltSide = 1;
   private swing = 0;
   private swingV = 0;
+  private readonly trunk: boolean[];
   private readonly spine: [hips: number, back: number, chest: number];
   /** Bras menés par un geste d'arme : les deux, un seul, ou aucun. */
   private readonly arms: Record<string, Float32Array>;
@@ -126,8 +147,19 @@ export class Animator {
     this.masks = Float32Array.from(rig.names, (b) => (UPPER.test(b) ? 1 : UPPER_HALF.test(b) ? 0.5 : 0));
     this.head = rig.names.indexOf("tete");
     this.bag = rig.names.indexOf("sac");
+    this.trunk = rig.names.map((b) => /^(dos|torse|cou|tete)$/.test(b));
     this.spine = [rig.names.indexOf("bassin"), rig.names.indexOf("dos"), rig.names.indexOf("torse")];
     this.arms = Object.fromEntries(["gd", "g", "d", ""].map((k) => [k, Float32Array.from(rig.names, (b) => (UPPER.test(b) && k.includes(b.slice(-1)) ? 1 : /^(cou|tete)$/.test(b) ? 0.6 : 0))]));
+    const idx = (b: string): number => rig.names.indexOf(b);
+    const touch = (limb: Limb, chain: [string, string]): Touch => {
+      const c = limb.slice(-1);
+      const bones: [number, number, number] = [idx(`${chain[0]}_${c}`), idx(`${chain[1]}_${c}`), idx(limb)];
+      const up: number[] = [];
+      for (let b = rig.parent[bones[0]]!; b >= 0; b = rig.parent[b]!) up.unshift(b);
+      const len = (b: number): number => Math.hypot(rig.offset[b * 3]!, rig.offset[b * 3 + 1]!, rig.offset[b * 3 + 2]!);
+      return { bones, up, l1: len(bones[1]), l2: len(bones[2]), palm: PALM[limb], at: new THREE.Vector3(), k: 0 };
+    };
+    this.touches = { main_g: touch("main_g", ["bras", "avantbras"]), main_d: touch("main_d", ["bras", "avantbras"]), pied_g: touch("pied_g", ["cuisse", "tibia"]), pied_d: touch("pied_d", ["cuisse", "tibia"]) };
     sample(rig.clips.get("idle")!, 0, this.n, this.pose);
     this.plain.set(this.pose);
   }
@@ -159,6 +191,32 @@ export class Animator {
     this.clip = c;
     this.t = o.at ?? 0;
     this.rate = o.speed ?? 1;
+  }
+
+  /**
+   * Montre un geste à une phase imposée, de 0 à 1 : un franchissement suit la hauteur du bord, pas l'horloge. À rappeler
+   * à chaque image, avant `update`.
+   */
+  scrub(name: string, phase: number, fade = 0.06): void {
+    if (this.clip?.name !== name) this.play(name, { fade });
+    if (this.clip) (this.t = Math.max(0, Math.min(0.9999, phase)) * this.clip.info.duration), (this.rate = 0);
+  }
+
+  /**
+   * Pose une paume ou la boule d'un pied sur un point du décor, dans le repère du personnage (x à sa gauche, y vers le haut,
+   * z devant). `k` : part du contact, 0 relâche. La main garde l'orientation du geste ; hors de portée, le bras se tend vers le point.
+   */
+  touch(limb: Limb, x: number, y: number, z: number, k: number): void {
+    const t = this.touches[limb];
+    t.at.set(x, y, z);
+    t.k = Math.max(0, Math.min(1, k));
+  }
+
+  /** Geste ajouté au reste (`tete_balaie`) : les mains gardent leur arme. Rejouer le même ne fait rien tant qu'il dure. */
+  add(name: string): void {
+    if (this.extra) return;
+    this.extra = this.rig.clips.get(name) ?? null;
+    this.extraT = 0;
   }
 
   /** Revient au déplacement (attente, marche, course). */
@@ -252,6 +310,7 @@ export class Animator {
     // Buste d'aplomb : la tête suit déjà la visée avec lui.
     const nod = this.lookPitch * (this.top?.info.aplomb ? 1 - this.topW : 1);
     if (this.lookYaw || nod) this.turn(this.head, this.lookYaw, nod);
+    if (this.extra) this.layer(dt);
     if (this.jolt > 0) {
       this.jolt = Math.max(0, this.jolt - dt / 0.2);
       // Monte en 40 ms, redescend en 160.
@@ -268,6 +327,72 @@ export class Animator {
       this.swing += this.swingV * h;
     }
     if (Math.abs(this.swing) > 0.002) this.turn(this.bag, 0, Math.max(-0.35, Math.min(0.35, this.swing)));
+    for (const k in this.touches) if (this.touches[k as Limb].k > 0) this.settle(this.touches[k as Limb]);
+  }
+
+  /** Ajoute l'écart entre le geste et sa première image, sur le tronc et la tête. */
+  private layer(dt: number): void {
+    const c = this.extra!;
+    this.extraT += dt;
+    if (this.extraT >= c.info.duration) return void (this.extra = null);
+    sample(c, this.extraT, this.n, sa);
+    for (let b = 0; b < this.n; b++) {
+      if (!this.trunk[b]) continue;
+      const j = b * 4;
+      q0.fromArray(c.rot, j).invert();
+      q1.fromArray(sa, j);
+      q2.fromArray(this.pose, j).multiply(q0.multiply(q1)).toArray(this.pose, j);
+    }
+  }
+
+  /** Deux os vers un point : la main ou le pied y va, le coude ou le genou reste dans son plan. */
+  private settle(t: Touch): void {
+    const { rig, pose, n } = this;
+    // De la racine à l'attache du membre : q0 l'orientation, t0 la place.
+    q0.identity();
+    t0.set(0, 0, 0);
+    for (const b of t.up) {
+      const hips = b === this.spine[0];
+      t1.set(hips ? pose[n * 4]! : rig.offset[b * 3]!, hips ? pose[n * 4 + 1]! : rig.offset[b * 3 + 1]!, hips ? pose[n * 4 + 2]! : rig.offset[b * 3 + 2]!);
+      t0.add(t1.applyQuaternion(q0));
+      q0.multiply(q1.fromArray(pose, b * 4));
+    }
+    const [a, b, c] = t.bones;
+    const off = (i: number, out: THREE.Vector3, q: THREE.Quaternion): THREE.Vector3 => out.fromArray(rig.offset, i * 3).applyQuaternion(q);
+    t0.add(off(a, t1, q0)); // épaule
+    q1.copy(q0).multiply(q3.fromArray(pose, a * 4)); // bras, dans le repère du personnage
+    t2.copy(t0).add(off(b, t1, q1)); // coude
+    q2.copy(q1).multiply(q3.fromArray(pose, b * 4)); // avant-bras
+    t3.copy(t2).add(off(c, t1, q2)); // poignet
+    q4.copy(q2).multiply(q3.fromArray(pose, c * 4)); // main : elle garde son orientation
+    // Là où doit aller le poignet pour que la paume touche.
+    t4.copy(t.at).sub(t1.copy(t.palm).applyQuaternion(q4)).lerp(t3, 1 - t.k);
+    t5.copy(t4).sub(t0);
+    const d = Math.max(0.05, Math.min((t.l1 + t.l2) * 0.9995, t5.length()));
+    t5.normalize();
+    // Le coude reste du côté où le geste l'a mis.
+    t6.copy(t2).sub(t0);
+    t6.addScaledVector(t5, -t6.dot(t5));
+    if (t6.lengthSq() < 1e-6) t6.set(0, 0, -1).addScaledVector(t5, t5.z);
+    t6.normalize();
+    const cos = Math.max(-1, Math.min(1, (t.l1 * t.l1 + d * d - t.l2 * t.l2) / (2 * t.l1 * d)));
+    t6.multiplyScalar(Math.sqrt(1 - cos * cos) * t.l1).addScaledVector(t5, cos * t.l1); // coude neuf, depuis l'épaule
+    t4.copy(t5).multiplyScalar(d); // poignet neuf, depuis l'épaule
+    // Bras.
+    t1.copy(t2).sub(t0).normalize();
+    t5.copy(t6).normalize();
+    q3.setFromUnitVectors(t1, t5);
+    t3.sub(t2).applyQuaternion(q3).normalize(); // avant-bras, une fois le bras tourné
+    q1.premultiply(q3);
+    q2.premultiply(q3);
+    // Avant-bras.
+    t4.sub(t6).normalize();
+    q3.setFromUnitVectors(t3, t4);
+    q2.premultiply(q3);
+    // Retour aux rotations locales.
+    q3.copy(q0).invert().multiply(q1).toArray(pose, a * 4);
+    q3.copy(q1).invert().multiply(q2).toArray(pose, b * 4);
+    q3.copy(q2).invert().multiply(q4).toArray(pose, c * 4);
   }
 
   /** Rend au buste l'orientation du geste, inclinée par la visée, quoi que fassent les jambes. `sa` tient encore le geste. */

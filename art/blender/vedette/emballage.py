@@ -33,11 +33,27 @@ def webp(chemin, a, qualite):
     return chemin.stat().st_size
 
 
+def passe(source, image, nom):
+    """Réunit les lots d'une passe, puis fait déborder les îlots."""
+    from usine import deborde
+
+    a = vu = None
+    for f in sorted(source.glob(f"{image}-{nom}*.npz")):
+        q = np.load(f)
+        if a is None:
+            a, vu = q["a"].astype(np.float32), q["vu"].copy()
+            continue
+        neuf = q["vu"] & ~vu
+        a[neuf] = q["a"][neuf]
+        vu |= neuf
+    return deborde(a, vu, 16)
+
+
 def tout(objet, source, dest, dit):
     dest.mkdir(parents=True, exist_ok=True)
     bilan = {}
     for image in ("cylindre", "plateau", "pied"):
-        P = {p: np.load(source / f"{image}-{p}.npz")["a"].astype(np.float32) for p in ("couleur", "rm", "relief", "ombre")}
+        P = {p: passe(source, image, p) for p in ("couleur", "rm", "relief", "ombre")}
         n = P["relief"] * 2 - 1
         for q, tailles in QUALITES.items():
             c, r, o = tailles[image]

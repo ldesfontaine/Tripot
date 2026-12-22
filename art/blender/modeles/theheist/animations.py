@@ -530,6 +530,139 @@ clip("releve_avant", 0.6, {
     0.36: {"bassin.pl": 32, "bassin.z": -0.32, "bassin.x": -0.02, "torse.pl": 16, "tete.pl": -22, "tete.la": 0, "jambes.k": 0, "bras_g.av": 34, "bras_d.av": 28, "bras_g.ec": 20, "bras_d.ec": 22},
     0.6: {k: _leve.get(k, GARDE.get(k, 0.0)) for k in SUR_LE_VENTRE},
 }, GARDE)
+
+# --- Passages : ramper, enjamber, se hisser, grimper --------------------------------------------------------------------
+# Les règles déplacent le corps ; ces clips le suivent. `enjambe`, `agrippe` et `hisse` ne se jouent pas à l'horloge : leur phase vient
+# de la hauteur du bord par rapport aux pieds (docs/MODELES.md). `range` : l'arme quitte les mains.
+
+pose = lambda c, x, y, z, k=1, la=0, le=0, coude=0: {f"pose_{c}.x": x, f"pose_{c}.y": y, f"pose_{c}.z": z, f"pose_{c}.k": k, f"pose_{c}.la": la, f"pose_{c}.le": le, f"pose_{c}.coude": coude}
+jambe = lambda c, av, fl, ec=0, pl=0: {f"cuisse_{c}.av": av, f"tibia_{c}.fl": fl, f"cuisse_{c}.ec": ec, f"pied_{c}.pl": pl}
+
+
+def rampe(f):
+    """À quatre pattes, ventre bas : main gauche avec genou droit. Mains et genoux restent sur place pendant l'appui."""
+    a = TAU * f
+    p = {"jambes.k": 1, "bassin.z": -0.455 + 0.010 * cos(2 * a), "bassin.x": -0.20, "bassin.pl": 80, "bassin.la": 7 * sin(a), "bassin.ro": 5 * cos(a), "bassin.y": 0.018 * cos(a),
+         "dos.pl": 4, "torse.pl": -2, "torse.la": -11 * sin(a), "torse.ro": -5 * cos(a), "cou.pl": -30, "tete.pl": -40, "tete.la": 5 * sin(a), "sac.pl": 3 * cos(2 * a)}
+    demi = 1.8 * 0.5 * 0.5 / 2
+    for c, s, d in (("g", 1, 0.0), ("d", -1, 0.5)):
+        u = (f + d) % 1
+        x, h = (demi - 2 * demi * u / 0.5, 0.0) if u < 0.5 else (-demi + 2 * demi * (lambda t: t * t * (3 - 2 * t))((u - 0.5) / 0.5), 0.085 * sin(math.pi * (u - 0.5) / 0.5))
+        p |= pose(c, 0.235 + x, 0.200 * s, 0.004 + h, 1, 10, 8 * h / 0.085)
+        # Le genou opposé avance avec la main.
+        o, t = ("d", -1) if c == "g" else ("g", 1)
+        phi = math.degrees(math.asin(max(-0.98, min(0.98, (x * 0.92) / 0.37))))
+        p |= jambe(o, 80 + phi + 6 * h / 0.085, phi + 86 - 10 * h / 0.085, 9, 40)
+    return p
+
+
+cycle("rampe", 0.5, rampe, ips=40, speed=1.8, height=0.95, range=True)
+
+# Enjamber, main gauche posée. Phase 0 à 0,5 : le bord descend de 1,15 m au niveau des pieds ; 0,5 à 1 : on passe et on retombe.
+T = 0.45
+clip("enjambe", T, {
+    0.0: {"bassin.z": -0.07, "bassin.x": 0.0, "bassin.pl": 12, "bassin.ro": 0, "bassin.la": -8, "torse.pl": 12, "torse.la": -18, "torse.ro": -4, "tete.pl": -14, "tete.la": 14,
+          **jambe("d", 2, 10, 2, 28), **jambe("g", 78, 86, 2, 20), "bras_d.av": -40, "bras_d.ec": 34, "avantbras_d.fl": 50, **pose("g", 0.41, 0.20, 1.15, 1, 18, 0, 0.3)},
+    0.25 * T: {"bassin.z": 0.02, "bassin.x": -0.02, "bassin.pl": 26, "bassin.ro": -12, "bassin.la": -14, "torse.pl": 20, "torse.la": -14, "torse.ro": -12, "tete.pl": -26, "tete.la": 14,
+               **jambe("d", 62, 88, 26, 30), **jambe("g", 104, 112, 6, 24), "bras_d.av": -10, "bras_d.ec": 62, "avantbras_d.fl": 46, **pose("g", 0.27, 0.25, 0.575, 1, 20, 0, 0.2)},
+    0.42 * T: {"bassin.z": -0.30, "bassin.pl": 38, "bassin.ro": -26},
+    0.50 * T: {"bassin.z": -0.415, "bassin.x": -0.10, "bassin.pl": 40, "bassin.ro": -28, "bassin.la": -12, "torse.pl": 24, "torse.la": -10, "torse.ro": -16, "tete.pl": -34, "tete.la": 12,
+               **jambe("d", 116, 104, 40, 4), **jambe("g", 126, 136, 4, -20), "bras_d.av": 26, "bras_d.ec": 78, "avantbras_d.fl": 34, **pose("g", 0.09, 0.30, 0.0, 1, 24, 0, 0.1)},
+    0.68 * T: {"bassin.z": -0.385, "bassin.x": -0.12, "bassin.pl": 34, "bassin.ro": -24, "bassin.la": -4, "torse.pl": 24, "torse.la": -4, "torse.ro": -14, "tete.pl": -20, "tete.la": 2,
+               **jambe("d", 112, 74, 24, -6), **jambe("g", 120, 118, 2, -16), "bras_d.av": 40, "bras_d.ec": 60, **pose("g", -0.13, 0.30, 0.0, 1, 24, 0, 0)},
+    0.78 * T: {"pose_g.k": 0, "pose_g.x": -0.24, "pose_g.z": 0.10},
+    0.86 * T: {"bassin.z": -0.07, "bassin.pl": 10, "bassin.ro": -4, "torse.pl": 10, "torse.la": 10, **jambe("d", 52, 24, 6, -8), **jambe("g", 62, 78, 2, 20), "bras_d.av": 34, "bras_d.ec": 44},
+    1.0 * T: {"bassin.z": -0.035, "bassin.x": 0.0, "bassin.pl": 14, "bassin.ro": 0, "bassin.la": 8, "torse.pl": 12, "torse.la": 16, "torse.ro": 0, "tete.pl": -14, "tete.la": -10,
+              **jambe("d", 34, 40, 2, 2), **jambe("g", 38, 92, 2, 34), "bras_d.av": 24, "bras_d.ec": 26, "avantbras_d.fl": 56},
+}, avec(GARDE, **{"jambes__k": 1, "bras_g__av": -8, "bras_g__ec": 34, "avantbras_g__fl": 40}), ips=60, height=1.15)
+
+# Se hisser. Phase 0 à 1 : le bord descend de 1,62 m (bras tendus) au niveau des pieds.
+HAUT = 1.60
+ph = lambda k: (1 - k / HAUT) * 0.38
+_a = 0.335
+PENDU = {"bassin.z": 0.0, "bassin.x": 0.02, "bassin.pl": -2, "bassin.ro": 0, "bassin.la": 0, "dos.pl": 0, "torse.pl": 5, "torse.la": 0, "torse.ro": 0, "cou.pl": -8, "tete.pl": -16, "epaule_g.ec": 24, "epaule_d.ec": 24,
+         **jambe("g", 26, 48, 4, 26), **jambe("d", 6, 30, 4, 34), **pose("g", _a, 0.200, HAUT, 1, 0, 58, 0.4), **pose("d", _a, -0.200, HAUT, 1, 0, 58, 0.4)}
+clip("agrippe", 0.12, {0.0: {**PENDU, "bassin.z": -0.08, "bassin.pl": 6, "torse.pl": 4, "tete.pl": -24, **jambe("g", 60, 84, 4, 30), **jambe("d", -14, 16, 4, 44), "pose_g.k": 0.75, "pose_d.k": 0.75}, 0.12: PENDU}, avec(GARDE, jambes__k=1), hold=True, ips=60, range=True)
+clip("hisse", 0.38, {
+    0.0: PENDU,
+    ph(1.30): {"bassin.x": 0.0, "bassin.pl": 0, "torse.pl": 5, "tete.pl": -18, **jambe("g", 70, 92, 6, 24), **jambe("d", 2, 24, 4, 40), **pose("g", _a, 0.205, 1.30, 1, 4, 50, 0.2), **pose("d", _a, -0.205, 1.30, 1, 4, 50, 0.2)},
+    ph(1.00): {"bassin.x": -0.03, "bassin.pl": 8, "dos.pl": 6, "torse.pl": 14, "tete.pl": -20, "epaule_g.ec": 14, "epaule_d.ec": 14, **jambe("g", 94, 104, 10, 20), **jambe("d", -4, 20, 4, 44), **pose("g", _a, 0.215, 1.00, 1, 22, 16, 0.7), **pose("d", _a, -0.215, 1.00, 1, 22, 16, 0.7)},
+    ph(0.70): {"bassin.x": -0.05, "bassin.z": 0.0, "bassin.pl": 32, "dos.pl": 14, "torse.pl": 24, "tete.pl": -36, "epaule_g.ec": 4, "epaule_d.ec": 4, **jambe("g", 128, 112, 16, 14), **jambe("d", 10, 26, 4, 46), **pose("g", _a, 0.225, 0.70, 1, 36, 0, 0.5), **pose("d", _a, -0.225, 0.70, 1, 36, 0, 0.5)},
+    ph(0.42): {"bassin.x": -0.07, "bassin.z": -0.07, "bassin.pl": 50, "dos.pl": 14, "torse.pl": 22, "torse.ro": 4, "tete.pl": -46, **jambe("g", 150, 118, 16, 4), **jambe("d", 30, 44, 4, 44), **pose("g", 0.31, 0.230, 0.42, 1, 38, 0, 0.2), **pose("d", 0.31, -0.230, 0.42, 1, 38, 0, 0.2)},
+    ph(0.18): {"bassin.x": -0.10, "bassin.z": -0.30, "bassin.pl": 54, "dos.pl": 14, "torse.pl": 24, "tete.pl": -50, **jambe("g", 152, 128, 14, 0), **jambe("d", 68, 92, 6, 40), **pose("g", 0.20, 0.240, 0.18, 1, 36, 0, 0), **pose("d", 0.20, -0.240, 0.18, 1, 36, 0, 0)},
+    ph(0.05): {"pose_g.k": 0.6, "pose_d.k": 0.8},
+    0.38: {"bassin.x": -0.05, "bassin.z": -0.34, "bassin.pl": 34, "dos.pl": 10, "torse.pl": 16, "torse.ro": 0, "tete.pl": -34, **jambe("g", 112, 116, 8, 38), **jambe("d", 84, 118, 6, 62), **pose("g", 0.05, 0.26, 0.0, 0, 30, 0, 0), **pose("d", 0.05, -0.26, 0.0, 0, 30, 0, 0)},
+}, avec(GARDE, jambes__k=1, bras_g__av=30, bras_d__av=20, bras_g__ec=30, bras_d__ec=34, avantbras_g__fl=40, avantbras_d__fl=40), hold=True, ips=60, reach=HAUT, range=True)
+
+# Échelle : barreaux tous les 30 cm, à 24 cm devant l'axe du corps. Un cycle monte de 1,20 m ; à rebours, on descend.
+MONTE, BARREAU = 1.2, 0.24
+
+
+def grimpe(f):
+    a = TAU * f
+    p = {"jambes.k": 0, "bassin.x": -0.10, "bassin.z": -0.06 + 0.014 * cos(2 * a), "bassin.y": 0.030 * cos(a), "bassin.pl": 8, "bassin.ro": 5 * cos(a), "bassin.la": 6 * cos(a), "dos.pl": 2, "torse.pl": 4, "torse.la": -9 * cos(a), "torse.ro": -5 * cos(a), "cou.pl": -8, "tete.pl": -24, "sac.pl": 3 * cos(2 * a - 1)}
+    doux = lambda t: t * t * (3 - 2 * t)
+    for c, s, d in (("g", 1, 0.0), ("d", -1, 0.5)):
+        # La main tient son barreau une demi-période, puis monte de deux barreaux de plus que lui.
+        u = (f + d) % 1
+        z, h = (1.50 - MONTE * u, 0) if u < 0.5 else (0.90 + 0.60 * doux((u - 0.5) * 2), math.sin(math.pi * (u - 0.5) * 2))
+        p |= pose(c, BARREAU + 0.012 - 0.07 * h, 0.17 * s, z, 1, 0, 62, 0.35) | {f"epaule_{c}.ec": 26 * max(0, (z - 1.15) / 0.4)}
+        u = (f + d + 0.5) % 1
+        z, h = (0.60 - MONTE * u, 0) if u < 0.5 else (0.0 + 0.60 * doux((u - 0.5) * 2), math.sin(math.pi * (u - 0.5) * 2))
+        # La semelle porte sur le barreau par la boule du pied.
+        p |= {f"pied_{c}.x": BARREAU - 0.105 - 0.09 * h, f"pied_{c}.y": 0.030 * s, f"pied_{c}.z": z + 0.004, f"pied_{c}.pl": 4 - 10 * h, f"pied_{c}.la": 10, f"genou_{c}.ec": 22}
+    return p
+
+
+cycle("echelle", MONTE / 2.2, grimpe, ips=40, climb=MONTE, rung=0.30, range=True)
+
+# --- Portes, grille, jeton, guet -----------------------------------------------------------------------------------------------
+
+_o = _p(GARDE, "torse.la", "torse.pl", "tete.la", "tete.pl")
+arme("ouvre_porte", 0.2, {
+    0.0: {**_o, **pose("g", 0.30, 0.16, 1.00, 0, 0, 80)},
+    0.06: {"torse.la": -14, "torse.pl": 8, **pose("g", 0.44, 0.12, 1.05, 1, 0, 80)},
+    0.13: {"torse.la": -26, "torse.pl": 12, **pose("g", 0.50, 0.14, 1.07, 1, 0, 80)},
+    0.2: {**_o, **pose("g", 0.34, 0.24, 1.00, 0, 0, 70)},
+}, GARDE, "g", push=0.06)
+arme("epaule_porte", 0.35, {
+    0.0: {"torse.la": 0, "torse.pl": 6, "torse.ro": 0, "tete.la": 0, "tete.pl": 0, "bras_d.av": 10, "bras_d.ec": 16, "avantbras_d.fl": 60, "bras_g.av": 10, "bras_g.ec": 14, "avantbras_g.fl": 40, "epaule_d.av": 0},
+    0.10: {"torse.la": -20, "torse.pl": -4, "tete.la": 14, "bras_d.av": -6, "avantbras_d.fl": 96},
+    0.18: {"torse.la": 52, "torse.pl": 26, "torse.ro": 8, "tete.la": -34, "tete.pl": -8, "epaule_d.av": 18, "bras_d.av": 26, "bras_d.ec": 6, "avantbras_d.fl": 118, "bras_g.av": 40, "avantbras_g.fl": 86},
+    0.23: {"torse.la": 46, "torse.pl": 18, "epaule_d.av": 10},
+    0.35: {"torse.la": 0, "torse.pl": 6, "torse.ro": 0, "tete.la": 0, "tete.pl": 0, "bras_d.av": 10, "bras_d.ec": 16, "avantbras_d.fl": 60, "bras_g.av": 10, "bras_g.ec": 14, "avantbras_g.fl": 40, "epaule_d.av": 0},
+}, GARDE, hit=0.18)
+
+# Grille d'un mètre : on la saisit par les bords, on la décroche d'un à-coup, on la couche à gauche.
+_g2 = {k: ACCROUPI.get(k, 0.0) for k in ("bassin.x", "bassin.z", "bassin.y", "bassin.la", "bassin.pl", "torse.la", "torse.pl", "tete.pl", "tete.la")}
+clip("degage_grille", 0.65, {
+    0.0: {**_g2, **pose("g", 0.36, 0.26, 0.60, 0, 0, 84), **pose("d", 0.36, -0.26, 0.60, 0, 0, 84)},
+    0.10: {"bassin.x": -0.02, "torse.pl": 8, **pose("g", 0.43, 0.40, 0.58, 1, 14, 84), **pose("d", 0.43, -0.40, 0.58, 1, 14, 84)},
+    0.20: {"bassin.x": -0.02, "torse.pl": 14, "tete.pl": -20, **pose("g", 0.43, 0.40, 0.58, 1, 14, 84), **pose("d", 0.43, -0.40, 0.58, 1, 14, 84)},
+    0.28: {"bassin.x": -0.17, "bassin.z": -0.30, "torse.pl": -4, "tete.pl": -26, **pose("g", 0.24, 0.40, 0.66, 1, 14, 84), **pose("d", 0.24, -0.40, 0.66, 1, 14, 84)},
+    0.46: {"bassin.la": 26, "torse.la": 42, "torse.pl": 12, "tete.la": -34, "bassin.y": 0.05, **pose("g", -0.02, 0.44, 0.52, 1, 14, 84), **pose("d", 0.28, 0.16, 0.52, 1, 14, 84)},
+    0.54: {"bassin.la": 24, "torse.la": 38, "pose_g.k": 0.9, "pose_d.k": 0.9, "pose_g.z": 0.42, "pose_d.z": 0.42},
+    0.65: {**_g2, **pose("g", 0.20, 0.34, 0.50, 0, 0, 70), **pose("d", 0.30, -0.24, 0.50, 0, 0, 70)},
+}, ACCROUPI, loose=0.28, down=0.52, range=True)
+
+arme("lance_jeton", 0.25, {
+    0.0: {**_o, "bras_g.av": 4, "bras_g.ec": 13, "avantbras_g.fl": 24, "main_g.pl": 8},
+    0.08: {"torse.la": 16, "torse.pl": 8, "bras_g.av": -26, "bras_g.ec": 18, "avantbras_g.fl": 62, "main_g.pl": 34},
+    0.15: {"torse.la": -14, "torse.pl": 2, "bras_g.av": 62, "bras_g.ec": 10, "avantbras_g.fl": 30, "main_g.pl": -26},
+    0.25: {**_o, "bras_g.av": 4, "bras_g.ec": 13, "avantbras_g.fl": 24, "main_g.pl": 8},
+}, GARDE, "g", release=0.14)
+
+# Un garde robot regarde avant de se tourner : la tête part, le buste suit, la tête revient la première. À ajouter par-dessus tout le reste.
+clip("tete_balaie", 1.2, {
+    0.0: {"tete.la": 0, "cou.la": 0, "torse.la": 0, "tete.pl": 0},
+    0.20: {"tete.la": 38, "cou.la": 14, "torse.la": 2, "tete.pl": -3},
+    0.36: {"tete.la": 40, "cou.la": 16, "torse.la": 13},
+    0.50: {"tete.la": 38, "cou.la": 14, "torse.la": 14, "tete.pl": 0},
+    0.74: {"tete.la": -38, "cou.la": -14, "torse.la": 2, "tete.pl": -3},
+    0.88: {"tete.la": -40, "cou.la": -16, "torse.la": -13},
+    1.00: {"tete.la": -36, "cou.la": -12, "torse.la": -13, "tete.pl": 0},
+    1.2: {"tete.la": 0, "cou.la": 0, "torse.la": 0, "tete.pl": 0},
+}, {}, ips=20, ajout=True)
 del miroir
 
 
