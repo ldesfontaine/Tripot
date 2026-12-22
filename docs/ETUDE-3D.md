@@ -138,7 +138,20 @@ Quatre règles, ajoutées par-dessus nos animations sans en refaire une seule (`
 Une part est normale : la cheville avance quand le talon se lève. **Coût : 0,12 ms par personnage et par image.** Pas d'anticipation avant un tir : il doit partir au clic.
 
 **Une vraie capture ?** [100STYLE](https://zenodo.org/records/8127870) (Ian Mason, CC BY 4.0) se reporte bien sur notre squelette (`scripts/etude/capture.ts`). Mais sur les six courses
-essayées, la plus rapide va à 2,4 m/s, et la nôtre à 5,6. Elle peut servir pour la marche et le trot, pas pour le sprint. Notre course reste donc la nôtre.
+essayées, la plus rapide va à 2,4 m/s, et la nôtre à 5,6. Elle peut servir pour la marche et le trot, pas pour le sprint.
+
+**La vraie cause de la course « jouet » : la cadence.** Nous faisons des petits pas trop vite. Comparé à neuf coureurs mesurés sur piste
+([Dorn, Schache et Pandy, 2012](https://journals.biologists.com/jeb/article/215/11/1944/10883/Muscular-strategy-shift-in-human-running), tableau 2 ; leurs foulées ramenées au pas) :
+
+| | Pas par seconde | Longueur d'un pas | Pied au sol |
+|---|---:|---:|---:|
+| Coureurs, 5,0 m/s | 2,9 | 1,71 m | 188 ms |
+| Coureurs, 7,0 m/s | 3,5 | 2,00 m | 145 ms |
+| Coureurs, 8,9 m/s | 4,4 | 2,05 m | 118 ms |
+| **Notre course, 5,6 m/s** | **4,0** | **1,40 m** | **125 ms** |
+
+Un vrai coureur à notre vitesse serait vers 3,1 pas par seconde. Nos personnages ont les jambes plus courtes : viser 3,4 à 3,5. Pour l'atelier : cycle `run` de 0,50 à
+0,58 s, appui de 0,25 à 0,27 du cycle, puis reposer bras et genoux sur ce rythme plus lent. La vitesse du jeu ne change pas.
 
 ## 7. Ce que font les plus belles démos
 

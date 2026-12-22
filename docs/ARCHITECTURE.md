@@ -374,6 +374,21 @@ mémoire vidéo ; les cartes d'ombres des torches, 15,7, 8,8 ou 3,9 Mo selon le 
 Un joueur caché n'est pas dessiné, et son fondu vient du réseau : ni la luminosité ni la qualité ne le montrent. Le sol affiche la lumière
 que recevrait un corps debout, et la lumière affichée tombe vite sous le seuil `LIT` : on voit où passer caché.
 
+**Matières** (`apps/client/src/games/common/matter/`, casino pour l'instant) : la couleur reste dans les sommets, et un numéro par sommet (`kind`) dit
+ce que c'est : noyer, papier peint, laiton, peau. Onze feuilles grises, communes à tous les lieux, font varier cette couleur et donnent relief et rugosité.
+
+| Fichier | Rôle |
+|---|---|
+| `matter/kinds.ts` | Les matières et leurs réglages. Même liste que `art/blender/tripot/matieres.py`. |
+| `matter/sheets.ts`, `bc5.ts`, `decode*.ts` | Télécharge les feuilles (1,5 Mo ; 6,3 Mo au cran haut) et les compresse pour la carte graphique, dans un ouvrier, sans WebAssembly. |
+| `matter/matter.glsl.ts` | Teinte, relief, rugosité, éclat, reflet. Rien d'un jeu. |
+| `matter/surface.ts` | La sonde : un cube du lieu, pris une fois, qui sert aux reflets. |
+| `theheist/light/surface.ts` | La matière sous la lumière des règles : un reflet se rapporte à la lumière reçue, il s'éteint avec elle. |
+| `theheist/light/grounds.ts` | Ce qui pose un objet au sol : contact et ombre de ses deux lampes, un seul appel de dessin. |
+
+Un lieu s'y met quand sa boîte figure dans `ROOMS` (`stage.ts`). Le menu « Matières du casino » remet celles d'avant. `scripts/theheist/matieres.ts`
+photographie les deux ; `scripts/theheist/pannes.ts` vérifie les cas où quelque chose manque. L'étude : [ETUDE-3D.md](ETUDE-3D.md).
+
 **Écran** (`apps/client/src/games/theheist/`) : le lieu est fondu en quelques maillages par carrés de 13 m, avec des motifs
 calculés dans le shader. Objets et mobilier sont des instances, un appel de dessin par modèle ; un voleur déguisé passe par le même
 chemin que le décor. Un modèle qui n'est pas arrivé est remplacé par une forme simple de la même taille, et redemandé.
