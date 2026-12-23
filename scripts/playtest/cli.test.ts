@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { JourDePaie } from "../../packages/shared/src/index.ts";
 import { loadConfig } from "../../apps/server/src/config.js";
 import { InviteStore, inviteLink } from "../../apps/server/src/invites.js";
 import { createTripotServer } from "../../apps/server/src/server.js";
@@ -90,10 +91,15 @@ describe("client de playtest", () => {
     const state = await cli("do", "bob", "etat");
     expect(state).toMatch(/Ta case : /);
     expect(state).toMatch(/tour automatique dans \d+ s/);
-    const [first, second] = /c'est à bob/i.test(state) ? (["bob", "requin"] as const) : (["requin", "bob"] as const);
+    const second = /c'est à bob/i.test(state) ? "requin" : "bob";
     const wait = cli("do", second, "attendre 20", "--url", one.url);
-    await cli("do", first, "jouer lancer", "--url", one.url);
     expect(await Promise.race([wait, new Promise((r) => setTimeout(() => r("attend encore"), 1500))])).toBe("attend encore");
+    // Joué côté serveur : le client de l'hôte, piloté ci-dessus dans son dos, a un numéro d'action de retard. Une affaire ou une
+    // assurance se refuse, puis le tour passe tout seul.
+    const game = () => [...back.srv.lobby.rooms.values()][0]!.state as JourDePaie.JState;
+    const who = back.srv.lobby.sessions.get(game().players[game().turn]!.id)!;
+    for (let k = 0; k < 6 && game().players[game().turn]!.id === who.id; k++) expect(back.srv.lobby.apply(who, { t: "game.move", id: who.lastActionId + 1, move: JourDePaie.autoMove(game(), who.id)! })).toBeNull();
+    expect(await wait).toMatch(new RegExp(`c'est à ${second}`, "i"));
 
     await Promise.all([cli("stop", "mj"), cli("stop", "bob"), cli("stop", "requin", "--url", one.url), cli("stop", "requin", "--url", two.url)]);
     await Promise.all([back.srv.close(), two.srv.close()]);
