@@ -483,6 +483,8 @@ export class Figures implements SkinSource {
   private readonly inverse: Float32Array;
   private readonly depth: THREE.Material;
   private readonly batches = new Map<string, Batch>();
+  /** Corps qui existent aussi d'un seul tenant avec leur arme. */
+  readonly armed = new Set<string>();
   private readonly n: number;
   private readonly hips: number;
 

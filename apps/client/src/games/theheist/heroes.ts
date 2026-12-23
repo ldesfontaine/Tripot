@@ -6,11 +6,14 @@ import { placeMaterial, type Light } from "./place.js";
 
 /*
  * Objets vedettes d'un lieu (docs/VEDETTES.md) : la table de roulette du casino. Au cran bas, ou tant que ses images ne sont pas
- * là, c'est la table simple qui se montre : jamais les deux.
+ * là, c'est la table simple qui se montre : jamais les deux. Le tri par les murs (sight.ts) range les pièces fixes comme le reste
+ * du mobilier ; ce qui tourne suit ce qu'il a gardé.
  */
 export class Heroes {
   readonly group = new THREE.Group();
   private readonly pieces: Piece[];
+  /** Une pièce fixe triée : ses places sont celles à dessiner. */
+  private guide: THREE.InstancedMesh | null = null;
   private readonly wheels: THREE.InstancedMesh[] = [];
   private state: "vide" | "attend" | "pret" = "vide";
   private low = true;
@@ -20,7 +23,7 @@ export class Heroes {
   private readonly m = new THREE.Matrix4();
   private readonly spin = new THREE.Matrix4();
 
-  constructor(def: MapDef, private readonly light: Light, private readonly simple: () => THREE.Object3D | undefined) {
+  constructor(def: MapDef, private readonly light: Light, private readonly simple: () => THREE.Object3D | undefined, private readonly adopt: (o: THREE.InstancedMesh) => void) {
     this.pieces = lots(def).find((l) => l.model === "table_roulette")?.pieces ?? [];
     this.group.visible = false;
   }
@@ -38,7 +41,8 @@ export class Heroes {
     for (const p of parts) {
       const mesh = stand(p.geo, placeMaterial(this.light, { images: p.images }), this.pieces);
       this.group.add(mesh);
-      if (p.rotor) this.wheels.push(mesh);
+      if (p.rotor) (mesh.frustumCulled = false), this.wheels.push(mesh);
+      else (this.guide ??= mesh), this.adopt(mesh);
     }
     this.state = "pret";
     this.swap();
@@ -46,17 +50,20 @@ export class Heroes {
   private swap(): void {
     this.group.visible = this.state === "pret" && !this.low;
     this.old ??= this.simple();
-    if (this.old) this.old.visible = !this.group.visible;
+    // Le tri par les murs décide de `visible` : on passe par les couches.
+    if (this.old) this.old.layers.mask = this.group.visible ? 0 : 1;
   }
 
   /** La roue tourne lentement, comme laissée là par un croupier. */
   update(sec: number): void {
     // La table simple peut arriver après.
     if (this.pieces.length && !this.old) this.swap();
-    if (!this.group.visible || !sec) return;
+    if (!this.group.visible || !this.guide) return;
     this.turned += sec * 0.35;
     for (const w of this.wheels) {
-      this.pieces.forEach((p, i) => w.setMatrixAt(i, this.m.makeRotationY(p.rot).setPosition(p.x, p.z, -p.y).multiply(this.spin.makeRotationY(this.turned))));
+      w.count = this.guide.visible ? this.guide.count : 0;
+      w.visible = w.count > 0;
+      for (let i = 0; i < w.count; i++) this.guide.getMatrixAt(i, this.m), w.setMatrixAt(i, this.m.multiply(this.spin.makeRotationY(this.turned)));
       w.instanceMatrix.needsUpdate = true;
     }
   }

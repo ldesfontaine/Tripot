@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { CLASSES, Cls, Job, St, Team, type ActorPose, type MapDef, type Space } from "@tripot/shared/theheist";
 import { Animator, Figures } from "../common/models/figures.js";
 import { loadModel, loadRig, type Anchor } from "../common/models/glb.js";
@@ -79,6 +80,13 @@ interface Memory {
 export type Gesture = "fire" | "reload" | "throw" | "pulse" | "door" | "shoulder" | "coin";
 const OTHER: Partial<Record<Gesture, string>> = { pulse: "impulsion", door: "ouvre_porte", shoulder: "epaule_porte", coin: "lance_jeton" };
 
+/** Une géométrie sans ses attributs par personnage : chaque maillage a les siens. */
+function bare(g: THREE.BufferGeometry): THREE.BufferGeometry {
+  const out = g.clone();
+  out.deleteAttribute("row");
+  out.deleteAttribute("allume");
+  return out;
+}
 const at = new THREE.Vector3();
 const to = new THREE.Vector3();
 
@@ -126,7 +134,15 @@ export class People {
     const [rig, ...bodies] = await Promise.all([loadRig(`theheist/animations${more}`), ...CLASSES.map((c) => loadModel(`theheist/${LOOKS[c.id]!.id}${more}`))]);
     const figures = new Figures(rig, MAX);
     const mat = dressMaterial(placeMaterial(light, { body: true }), { skin: figures, allume: true });
-    if (!real) for (const b of bodies) for (const [name, geo] of b.parts) figures.add(name, geo, mat);
+    if (!real) {
+      for (const b of bodies) for (const [name, geo] of b.parts) figures.add(name, geo, mat);
+      // Au cran bas, un corps et son arme font un seul dessin.
+      for (const l of Object.values(LOOKS)) {
+        const parts = bodies.map((b) => b.parts).find((p) => p.has(l.low) && p.has(l.gun));
+        const both = parts && mergeGeometries([bare(parts.get(l.low)!), bare(parts.get(l.gun)!)]);
+        if (both) figures.add(`arme:${l.low}`, both, mat), figures.armed.add(l.low);
+      }
+    }
     // Une silhouette par corps, pour toutes les ombres : elle ne se dessine jamais elle-même.
     else for (const b of bodies) for (const [name, geo] of b.parts) if (name.endsWith("_ombre")) figures.add(name, geo, mat);
     const p = new People(figures, bodies.map((b) => b.points), mat, light, real ? new Map(bodies.flatMap((b) => [...b.parts])) : null);
@@ -263,9 +279,11 @@ export class People {
       const c = this.tints[p.slot];
       // La lampe d'un vigile éteinte, ou à terre, ne luit plus.
       const lit = !guard || (p.lamp && p.st !== St.Down) ? 1 : 0;
+      const gun = (p.st !== St.Search || p.cls !== Cls.Tireur) && !mem.over && a.playing !== "rampe";
       const fine = this.fine === "haut" && eye && Math.hypot(p.x - eye.x, p.y - eye.y) > FAR ? "moyen" : this.fine;
-      this.figures.show(fine ? persoNode(mine.id, fine) : this.low ? mine.low : mine.id, p.slot, this.m, c, lit, p.vis);
-      if ((p.st !== St.Search || p.cls !== Cls.Tireur) && !mem.over && a.playing !== "rampe") this.figures.show(fine ? persoNode(mine.gun, fine) : mine.gun, p.slot, this.m, c, lit, p.vis);
+      const both = gun && !fine && this.low && this.figures.armed.has(mine.low);
+      this.figures.show(fine ? persoNode(mine.id, fine) : both ? `arme:${mine.low}` : this.low ? mine.low : mine.id, p.slot, this.m, c, lit, p.vis);
+      if (gun && !both) this.figures.show(fine ? persoNode(mine.gun, fine) : mine.gun, p.slot, this.m, c, lit, p.vis);
     }
     this.figures.end();
   }

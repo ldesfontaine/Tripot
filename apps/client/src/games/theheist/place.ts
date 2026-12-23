@@ -398,7 +398,7 @@ const TILE = 13;
 const ROOF = new Set(["dalle"]);
 
 /** `furniture` : matière des modèles, partagée avec les objets. */
-export function buildPlace(def: MapDef, space: Space, light: Light, furniture: THREE.Material): Place {
+export function buildPlace(def: MapDef, space: Space, light: Light, furniture: THREE.Material, adopt?: (o: THREE.InstancedMesh) => void): Place {
   const amb = AMBIANCES[def.id];
   fineNow = !!light.surface;
   plasterNow = PLASTER[def.id];
@@ -482,7 +482,7 @@ export function buildPlace(def: MapDef, space: Space, light: Light, furniture: T
   if (panes.pos.length) group.add(new THREE.Mesh(panes.build(), glass));
 
   let gone = false;
-  void furnish(def, furniture, (o) => (gone ? (o as THREE.InstancedMesh).geometry.dispose() : void group.add(o)), (look) => {
+  void furnish(def, furniture, (o) => (gone ? (o as THREE.InstancedMesh).geometry.dispose() : (group.add(o), adopt?.(o as THREE.InstancedMesh))), (look) => {
     const m = spares.get(look);
     if (m) group.remove(m), m.geometry.dispose(), spares.delete(look);
   });

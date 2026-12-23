@@ -22,6 +22,8 @@ export interface Lot {
   model: string;
   /** Pièce du modèle ; la première sinon. */
   node?: string;
+  /** Pièce allégée du même modèle, pour le cran bas. */
+  light?: string;
   /** Volumes de la map que ce lot remplace. */
   look?: string;
   pieces: Piece[];
@@ -75,7 +77,7 @@ export function lots(def: MapDef): Lot[] {
       ...(shutters.pieces.length ? [shutters] : []),
       { model: "table_roulette", look: "roulette", pieces: of("roulette").map((s, i) => ({ x: s.x, y: s.y, z: 0, rot: i * 2.1 })) },
       { model: "table_cartes", look: "tapis", pieces: of("tapis").map((s, i) => ({ x: s.x, y: s.y, z: 0, rot: long(s) ? (i % 2 ? N : 0) : E })) },
-      { model: "rampe", look: "rail", pieces: of("rail").flatMap((s) => run(s, 2.4, 1, 0.9)) },
+      { model: "rampe", node: "rampe", light: "rampe_basse", look: "rail", pieces: of("rail").flatMap((s) => run(s, 2.4, 1, 0.9)) },
       // Deux ordres superposés : une colonne par étage, comme la salle.
       { model: "colonne", look: "colonne", pieces: of("colonne").flatMap((s): Piece[] => (s.z0 > 0 ? [{ x: s.x, y: s.y, z: s.z0, rot: 0, scale: [1.4, (s.z1 - s.z0) / 3.2, 1.4] }] : [0, 3.6].map((z) => ({ x: s.x, y: s.y, z, rot: 0, scale: [0.9, 3.6 / 3.2, 0.9] })))) },
       // La trappe des combles, relevée : elle donne derrière la cible.
@@ -189,6 +191,9 @@ export async function furnish(def: MapDef, mat: THREE.Material, add: (o: THREE.O
       if (!geo) return;
       const mesh = place(geo, mat, l.pieces);
       mesh.name = l.model;
+      if (l.look?.startsWith("front")) mesh.userData.flush = 0.45;
+      const light = l.light && parts?.get(l.light);
+      if (light) mesh.userData.light = light;
       add(mesh);
       if (l.look) ready(l.look);
     }),

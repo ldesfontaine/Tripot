@@ -81,6 +81,8 @@ export class TorchMaps {
   private skin: THREE.Material | null = null;
   private side = 512;
   private light = false;
+  /** Passages fermés, comme des caisses. Au cran bas, ils partent dans le même dessin qu'elles. */
+  private closed: THREE.Matrix4[] = [];
   /** Largeur de la carte, pour un cône de 1. */
   wide = 1.06;
   private readonly to = new THREE.Vector3();
@@ -115,6 +117,7 @@ export class TorchMaps {
 
   /** Ce qui est fermé en ce moment. À appeler quand un passage change. */
   shut(leaves: readonly Solid[]): void {
+    this.closed = leaves.map((s) => new THREE.Matrix4().makeScale(s.hw * 2, s.z1 - s.z0, s.hd * 2).setPosition(s.x, s.z0, -s.y));
     for (const { leaves: mesh } of this.views) {
       leaves.forEach((s, i) => mesh.setMatrixAt(i, this.m.makeScale(s.hw * 2, s.z1 - s.z0, s.hd * 2).setPosition(s.x, s.z0, -s.y)));
       mesh.count = leaves.length;
@@ -226,6 +229,8 @@ export class TorchMaps {
       else if (to.geometry !== this.shapes[k]!.mesh.geometry) to.geometry = this.shapes[k]!.mesh.geometry;
       to.setMatrixAt(to.count++, this.m);
     }
+    v.leaves.visible = !this.light && v.leaves.count > 0;
+    if (this.light) for (const c of this.closed) if (v.things[0]!.count < MOST) v.things[0]!.setMatrixAt(v.things[0]!.count++, c);
     for (const o of v.things) {
       o.visible = o.count > 0;
       if (o.visible) o.instanceMatrix.needsUpdate = true;
@@ -276,7 +281,9 @@ export function slim(figures: Figs): [src: THREE.InstancedMesh, geo: THREE.Buffe
       const shade = o.name.endsWith("_ombre") ? undefined : named.get(`${o.name.replace(/_(haut|bas)$/, "")}_ombre`);
       return shade ? [[o, shade.geometry]] : [];
     }
-    const low = named.get(o.name.endsWith("_bas") ? o.name : `${o.name.replace(/_haut$/, "")}_bas`);
+    // Un corps et son arme d'un seul tenant (people.ts) : l'ombre reste celle du corps.
+    const id = o.name.replace(/^arme:|_haut$/g, "");
+    const low = named.get(id.endsWith("_bas") ? id : `${id}_bas`);
     return low ? [[o, low.geometry]] : [];
   });
 }
