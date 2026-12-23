@@ -191,7 +191,7 @@ def outils(P, M, p, n):
         o.append(U.disperse("rivet", clou, [U.repere(g[:3, 3], g[:3, 0], g[:3, 1])], M["laiton"]))
     pas = [A.boite("passant", decale(m, x, -e / 2 - 0.002, h / 2 + 0.016), 0.030, 0.012, 0.075, M["cuir"], 0.003, 3) for x in (-0.055, 0.055)]
     w = os_poids(bassin=0.85, cuisse_g=0.15)
-    P.met("sac", o + pas, A.boite_bas(m, l + 0.004, e + 0.005, h + 0.002, faces="abcde"), 0.012, poids=w, densite=0.85)
+    P.met("sac", o + pas, A.boite_bas(m, l + 0.004, e + 0.005, h + 0.002, faces="abcdef"), 0.012, poids=w, densite=0.85)
     haut = decale(m, 0, 0, h / 2)
     # Tournevis, marteau, clé : trois manches de tailles différentes.
     X, Y, Z = haut[:3, 0], haut[:3, 1], haut[:3, 2]

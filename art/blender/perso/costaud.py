@@ -256,7 +256,7 @@ def sac(P, M):
         objs += a
         q = L[20] + m[:3, 1] * 0.006
         objs.append(U.tube("boucle", np.array([q + m[:3, 0] * i + m[:3, 2] * j for i, j in arrondi(np.array([(-0.018, -0.013), (0.018, -0.013), (0.018, 0.013), (-0.018, 0.013)]), 0.005)]), 0.0024, 8, M["laiton"], 0.05, ferme=True))
-    P.met("sac", objs, A.boite_bas(_decale(m, 0, 0.004, 0.002), l + 0.010, e + 0.016, h + 0.004, faces="abcde"), 0.016, poids=os_poids(sac=0.6, torse=0.4), densite=0.8)
+    P.met("sac", objs, A.boite_bas(_decale(m, 0, 0.004, 0.002), l + 0.010, e + 0.016, h + 0.004, faces="abcdef"), 0.016, poids=os_poids(sac=0.6, torse=0.4), densite=0.8)
     # Couverture : une spirale aux deux bouts, trois raies claires, deux courroies.
     at = np.array([dos - 0.085, 0, 1.435])
     R, L_ = 0.074, 0.420
