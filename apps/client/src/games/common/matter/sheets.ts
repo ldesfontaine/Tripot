@@ -1,3 +1,4 @@
+/// <reference types="vite/client" />
 import * as THREE from "three";
 import { decode, type Decoded } from "./decode.js";
 import { type Sheet } from "./kinds.js";

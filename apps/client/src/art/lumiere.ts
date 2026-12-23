@@ -7,6 +7,9 @@ import { PostFx } from "../games/common/three/postfx.js";
 import { AMBIANCES, type Night } from "../games/theheist/ambiance.js";
 import { disposeBackdrop, loadBackdrop, type Backdrop } from "../games/theheist/fonds.js";
 import { Objects, pose } from "../games/theheist/objects.js";
+import { Surface } from "../games/common/matter/surface.js";
+import { HUSH, Nightfall } from "../games/theheist/light/night.js";
+import { ROOMS, SHEETS_OF } from "../games/theheist/matters.js";
 import { LIGHT_PARS, TORCHES } from "../games/theheist/light/shader.js";
 import { Light, bakeSome, buildPlace, placeMaterial } from "../games/theheist/place.js";
 
@@ -58,6 +61,8 @@ export async function lightStudio(el: HTMLElement): Promise<void> {
   let space!: Space;
   let figs!: Figures;
   let low = false;
+  let surface: Surface | null = null;
+  let nightfall: Nightfall | null = null;
   let props: Thing[] = [];
   /** Les objets du lieu, à redonner à chaque image à la carte d'ombres. */
   const casting = (): void => props.forEach((o) => light.cast(o.k, pose(m, o.x, o.y, o.z, o.dir)));
@@ -80,6 +85,16 @@ export async function lightStudio(el: HTMLElement): Promise<void> {
       bakeSome(id, Infinity, small);
       light = new Light(def);
       light.matter = matter;
+      // Les matières du jeu, sauf si on demande celles d'avant (?anciennes).
+      surface?.dispose();
+      nightfall?.dispose();
+      surface = nightfall = null;
+      if (!location.search.includes("anciennes") && HUSH[id]) {
+        surface = new Surface(renderer, SHEETS_OF[id]);
+        await surface.load(quality === "haute" ? 1024 : 512);
+        nightfall = new Nightfall(def, HUSH[id]!);
+        light.surface = { ...surface.uniforms, ...nightfall.uniforms };
+      }
       light.detail(quality);
       const ready = performance.now() - t;
       const amb = AMBIANCES[id];
@@ -107,12 +122,22 @@ export async function lightStudio(el: HTMLElement): Promise<void> {
       for (const n of ["voleur", "vigile"]) for (const [name, geo] of (await loadModel(`theheist/${n}`)).parts) figs.add(name, geo, mat);
       light.bodies(figs);
       scene.add(figs.group);
-      // Les matières travaillées élargissent la carte des torches pour leur couronne : même mesure, même carte.
-      if (location.search.includes("large")) light.surface = {};
       low = quality === "basse";
       post?.dispose();
       post = low ? null : new PostFx(renderer);
       if (post) post.setSize(W, H), post.shade.set(...amb.shade);
+      const room = ROOMS[id];
+      if (surface && room) {
+        // La sonde du jeu : lampes allumées, sans objets ni personnages.
+        const lamps = new Uint8Array(def.lamps.length).fill(1);
+        const state: LightState = { lamps, torches: [], flashes: [] };
+        const [b, at] = [room.box, room.at];
+        things.visible = figs.group.visible = false;
+        light.settle(state);
+        light.frame(renderer, camera, state, { x: at[0], y: at[1], z: 0, night: 0 }, 0);
+        surface.look(scene, { low: new THREE.Vector3(b[0], b[2], -b[4]), high: new THREE.Vector3(b[3], b[5], -b[1]), at: new THREE.Vector3(at[0], at[2], -at[1]) });
+        things.visible = figs.group.visible = true;
+      }
       return ready;
     },
     get def(): MapDef {
@@ -155,6 +180,9 @@ export async function lightStudio(el: HTMLElement): Promise<void> {
       casting();
       back?.update?.(sec);
       light.frame(renderer, camera, state, { x: s.from[0], y: s.from[1], z: s.from[2] - 1, night: s.night ?? 0 }, sec);
+      const [contrast, tint] = nightfall?.h.grade ?? [0, 0];
+      nightfall?.grade.set(post ? 0 : contrast, post ? 0 : tint);
+      post?.grade.set(contrast, tint, 0);
       if (post) post.render(scene, camera);
       else renderer.render(scene, camera);
       return { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, cpu: performance.now() - t };

@@ -1,7 +1,7 @@
 #!/usr/bin/env tsx
 /*
  * Photos de l'éclairage, sans partie : la même vue éteinte, aux lampes, à la torche.
- *   tsx scripts/theheist/lumiere.ts [--out=/tmp/lum] [--lieu=casino] [--cran=haute,basse] [--etat=lampes,coupe,torche] [--vue=0] [--w=1280 --h=720] [--nuit='{"lamps":1.4}']
+ *   tsx scripts/theheist/lumiere.ts [--out=/tmp/lum] [--lieu=casino] [--cran=haute,basse] [--anciennes : matières d'avant] [--etat=lampes,coupe,torche] [--vue=0] [--w=1280 --h=720] [--nuit='{"lamps":1.4}']
  */
 import { mkdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -27,7 +27,7 @@ try {
     await page.addInitScript(() => void ((globalThis as any).__name ??= (f: unknown) => f));
     page.on("pageerror", (e) => console.error("page :", e.message));
     page.on("console", (m) => m.type() === "error" && console.error("page :", m.text().slice(0, 1500)));
-    await page.goto(`${vite.resolvedUrls!.local[0]!}lumiere.html${process.argv.includes("--large") ? "?large" : ""}`);
+    await page.goto(`${vite.resolvedUrls!.local[0]!}lumiere.html${process.argv.includes("--anciennes") ? "?anciennes" : ""}`);
     await page.waitForFunction(() => (window as any).__ready, null, { timeout: 90_000 });
     const ready = await page.evaluate(([i, s, c, n, m]) => (window as any).__lumiere.open(i, s, c, n, m), [id, arg("zone", "petite") === "petite", q, JSON.parse(arg("nuit", "{}")), { ...(arg("relief", "") ? { relief: arg("relief", "") } : {}), ...(arg("brillance", "") ? { gloss: arg("brillance", "") } : {}) }] as const);
     console.log(`${id} ${q} : prêt en ${ready.toFixed(0)} ms`);
