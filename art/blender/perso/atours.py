@@ -176,7 +176,10 @@ def ruban(nom, p, dehors, l, e, mat, ferme=False, pas=0.004, bas=24, fil=None, b
     kb = 1.0 if largeur is None else np.array([largeur(i / bas) for i in range(bas)])[:, None]
     B = np.stack([qb - wb * l / 2 * kb - nb * 0.001, qb - wb * (l / 2 - e * 0.3) * kb + nb * (e + bombe * 0.4), qb + wb * (l / 2 - e * 0.3) * kb + nb * (e + bombe * 0.4), qb + wb * l / 2 * kb - nb * 0.001])
     N = np.stack([unit(nb - wb * 1.2), unit(nb * 1.5 - wb * 0.6), unit(nb * 1.5 + wb * 0.6), unit(nb + wb * 1.2)])
-    return objs, bas_nappe(B, N, ferme)
+    b = bas_nappe(B, N, ferme)
+    rang = np.repeat(np.arange(4), len(b["pos"]) // 4)
+    b["milieu"] = np.flatnonzero(np.isin(rang[b["tri"]], (1, 2)).all(1))
+    return objs, b
 
 
 def points_de_couture(nom, p, n, mat, long=0.0042, vide=0.0018, r=0.00055, ferme=False):
@@ -447,6 +450,10 @@ def imbrique(pieces, marge, cote=1024, grille=256):
         for t in ilots(p["tri"]):
             n = np.unique(t)
             q = p["uv"][n] * p.get("densite", 1.0)
+            x = p["uv"][t]
+            if ((x[:, 1, 0] - x[:, 0, 0]) * (x[:, 2, 1] - x[:, 0, 1]) - (x[:, 1, 1] - x[:, 0, 1]) * (x[:, 2, 0] - x[:, 0, 0])).sum() < 0:
+                # Jamais en miroir : le jeu calcule le relief d'après les UV et l'inverserait.
+                q = q * (-1, 1)
             r = np.full(len(p["uv"]), -1)
             r[n] = np.arange(len(n))
             L.append([p, n, q - q.min(0), r[t]])
@@ -584,7 +591,8 @@ def manchon(nom, surfaces, at, axe, x, y, bas_, haut_, e, mat, fil=None, jeu=0.0
             a, b, t = int(i), min(rangs - 1, int(i) + 1), i - int(i)
             objs.append(points_de_couture(f"{nom}_fil", ext[a] * (1 - t) + ext[b] * t + D[a] * 0.0002, D[a], fil, ferme=True))
     kj = np.linspace(0, n, seg + 1).astype(int)[:-1]
-    ii = [0, rangs // 2, rangs - 1]
-    N = [unit(D[0] - axe * 0.35), D[rangs // 2], unit(D[-1] + axe * 0.35)]
-    B = np.array([S[i][kj] + D[i][kj] * e * (0.85 if i in (0, rangs - 1) else 1) for i in ii])
+    # Aux deux bouts, un rebord qui rentre : on ne voit pas au travers.
+    ii = [0, 0, rangs // 2, rangs - 1, rangs - 1]
+    N = [unit(-axe * 1.0 + D[0] * 0.2), unit(D[0] - axe * 0.35), D[rangs // 2], unit(D[-1] + axe * 0.35), unit(axe * 1.0 + D[-1] * 0.2)]
+    B = np.array([S[i][kj] + D[i][kj] * (-0.014 if k in (0, 4) else e * (0.85 if i in (0, rangs - 1) else 1)) for k, i in enumerate(ii)])
     return objs, bas_nappe(B, np.array([q[kj] for q in N]), ferme=True), lambda h: S[int(round(np.interp(h, H, np.arange(rangs))))] + D[0] * e

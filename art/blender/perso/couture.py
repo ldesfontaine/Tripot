@@ -59,7 +59,7 @@ def normales(v, f):
     n = np.zeros_like(v)
     for k in {len(x) for x in f}:
         q = np.array([x for x in f if len(x) == k])
-        a = np.cross(v[q[:, 2]] - v[q[:, 0]], v[q[:, 3 if k > 3 else 1]] - v[q[:, 1 if k > 3 else 0]])
+        a = np.cross(v[q[:, 2]] - v[q[:, 0]], v[q[:, 3]] - v[q[:, 1]]) if k > 3 else np.cross(v[q[:, 1]] - v[q[:, 0]], v[q[:, 2]] - v[q[:, 0]])
         for c in range(k):
             np.add.at(n, q[:, c], a)
     return n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)

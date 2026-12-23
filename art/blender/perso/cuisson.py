@@ -111,16 +111,21 @@ def reduit_modele(p, but):
     k = np.concatenate([t.ravel()[:, None], np.round(uv * 1e5).astype(int)], 1)
     _, un, inv = np.unique(k, axis=0, return_index=True, return_inverse=True)
     s = t.ravel()[un]
+    # Les normales d'origine valent mieux que celles d'un maillage éclairci, quand le sommet en est resté proche.
     return {"pos": v[s], "nor": n[s], "uv": uv[un], "tri": inv.reshape(-1, 3), "w": w[s] / np.maximum(w[s].sum(1, keepdims=True), 1e-9), "teinte": np.full(len(s), p["teinte"].max()), "lueur": np.full(len(s), p["lueur"].max() if "lueur" in p else 0.0)}
 
 
-def modele(L, parts, but):
+def modele(L, parts, but, bandes=False):
     """Réunit les pièces ; `parts` : {pièce: triangles voulus}, 0 pour l'omettre ; le reste se partage ce qui manque."""
     dur = {p["nom"]: parts[p["nom"]] for p in L if p["nom"] in parts}
     libre = [p for p in L if p["nom"] not in dur]
     k = min(1.0, (but - sum(min(n, len(next(p for p in L if p["nom"] == q)["bas"]["tri"])) for q, n in dur.items())) / max(1, sum(len(p["bas"]["tri"]) for p in libre)))
     for p in L:
         p["bas"].setdefault("lueur", np.zeros(len(p["bas"]["pos"])))
+    k = 1.0 if k > 0.93 else k
+    if bandes:
+        # Une sangle ne garde que son dessus.
+        L = [p | {"bas": p["bas"] | {"tri": p["bas"]["tri"][p["bas"]["milieu"]]}} if "milieu" in p["bas"] else p for p in L]
     out = [reduit_modele(p["bas"], dur.get(p["nom"], int(len(p["bas"]["tri"]) * k))) for p in L if dur.get(p["nom"], 1) > 0]
     d = np.cumsum([0] + [len(p["pos"]) for p in out])
     return {c: np.concatenate([p[c] for p in out]) for c in ("pos", "nor", "uv", "w", "teinte", "lueur")} | {"tri": np.concatenate([p["tri"] + x for p, x in zip(out, d)])}

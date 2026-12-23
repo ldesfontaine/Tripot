@@ -58,7 +58,7 @@ vec2 pattern(float id, vec3 p, vec3 n) {
  */
 export function placeMaterial(light: Light, o: { still?: boolean; bulbs?: boolean; body?: boolean; images?: BodyImages } = {}): THREE.MeshLambertMaterial {
   const img = o.images;
-  const m = new THREE.MeshLambertMaterial({ vertexColors: true, ...(img && { map: img.map, normalMap: img.normalMap }) });
+  const m = new THREE.MeshLambertMaterial({ vertexColors: true, ...(img && { map: img.map, normalMap: img.normalMap, side: THREE.DoubleSide }) });
   const still = !!o.still;
   /** Matières travaillées : relief, rugosité, reflets. Sinon, celles d'avant : teinte et motif. */
   const fine = !!light.surface && !img;

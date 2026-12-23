@@ -200,6 +200,25 @@ class Perso(Atelier):
         bas["w"] = W[num][bas.pop("source")]
         return o, bas
 
+    def jamais_vues(self):
+        """L'intérieur de la bouche et des narines : des faces d'où aucun rayon ne sort."""
+        c, v = self.c, self.v
+        D = A.unit(np.random.default_rng(1).normal(size=(900, 3)))
+        out = set()
+        for i in c.faces("body"):
+            q = c.f[i]
+            if (c.W[q, RANG["tete"]] > 0.5).all():
+                m, n = v[q].mean(0), A.unit(np.cross(v[q[2]] - v[q[0]], v[q[-1]] - v[q[1]]))
+                libre = lambda ds: any(self.crane.rayon(m + n * 3e-4, d, 0.6) is None for d in ds if d @ n > 0.02)
+                if not libre(D[:60]) and not libre(D):
+                    out.add(tuple(q))
+        # Une face isolée n'est qu'un raté du calcul : une cavité, ce sont des faces voisines.
+        pres = {}
+        for q in out:
+            for i in q:
+                pres[i] = pres.get(i, 0) + 1
+        return {q for q in out if sum(pres[i] for i in q) - len(q) >= 5}
+
     def tete(self, cache, densite=1.9, yeux="oeil"):
         """`cache(points)` : ce que la coiffe, le col ou le masque cachent ne se dessine pas."""
         c, W, n = self.c, self.c.W, self.peau
@@ -207,7 +226,8 @@ class Perso(Atelier):
         visible = np.ones(len(self.v), bool)
         k = np.nonzero(tc[:n] > 0.5)[0]
         visible[k] = ~cache(self.v[k])
-        o, bas = self.chair("tete", lambda q: visible[q].any() and (tc[q] > 0.5).all(), 2)
+        dedans = self.jamais_vues()
+        o, bas = self.chair("tete", lambda q: visible[q].any() and (tc[q] > 0.5).all() and tuple(q) not in dedans, 2)
         self.met("tete", [o], bas, 0.004, densite=densite)
         for d, mat in (("eyes/low-poly", yeux), ("eyebrows/eyebrow001", "sourcil"), ("eyelashes/eyelashes01", "cil")):
             v, vt, f, ft, w = c.ajuste(d)
@@ -392,7 +412,7 @@ def botte(a, M, s, sg, soulier, vs, corps, haut=0.400, lacets=True, cuir="cuir",
         # Seule cette jambe compte : l'autre est loin.
         return A.tour_de([corps], at, (1, 0, 0), (0, 1, 0), n, flou=flou, loin=0.095), at
 
-    Z = np.linspace(0.066 if droit else 0.082, haut, 90)
+    Z = np.linspace(0.064, haut, 90)
     n = 128
     th = np.linspace(0, U.TAU, n, endpoint=False)
     R, N = [], []
@@ -414,14 +434,15 @@ def botte(a, M, s, sg, soulier, vs, corps, haut=0.400, lacets=True, cuir="cuir",
         objs += lacer(R, N, n, M, cuir, fil)
     ki, kj = [2, 14, 26, 44, 66, 89], np.linspace(0, n, 11).astype(int)[:-1]
     Rb = np.stack([moyenne(R, i, 5) for i in ki])[:, kj]
+    Rb[0] += N[0][kj] * 0.004
     b = A.bas_nappe(np.roll(Rb, 5, 1), np.roll(N[ki][:, kj], 5, 1), ferme=True)
     t = np.clip((0.150 - b["pos"][:, 2]) / 0.07, 0, 1)[:, None]
     b["w"] = (os_poids(**{f"tibia_{s}": 1})[None] * (1 - t) + os_poids(**{f"pied_{s}": 1})[None] * t)
     a.met(f"tige_{s}", objs, b, 0.011, densite=0.9)
     # Le bord du haut, vu de dessus : un revers sombre, sans quoi la botte serait creuse.
-    q = np.stack([R[-1][kj], R[-1][kj] - N[-1][kj] * 0.026 - (0, 0, 0.030)])
-    h_ = A.nappe("revers", np.stack([R[-1] + (0, 0, 0.001), R[-1] - N[-1] * 0.026 - (0, 0, 0.030)]), M[cuir], ferme=True)
-    a.met(f"revers_{s}", [h_], A.bas_nappe(q, np.repeat(np.array([[[0, 0, 1.0]]]), 2, 0).repeat(len(kj), 1), ferme=True), 0.004, poids=os_poids(**{f"tibia_{s}": 1}), densite=0.5)
+    q = np.stack([R[-1][kj], R[-1][kj] - N[-1][kj] * 0.030 - (0, 0, 0.005)])
+    h_ = A.nappe("revers", np.stack([R[-1] + (0, 0, 0.001), R[-1] - N[-1] * 0.030 - (0, 0, 0.005)]), M[cuir], ferme=True)
+    a.met(f"revers_{s}", [h_], A.bas_nappe(q, np.repeat(np.array([[[0, 0, 1.0]]]), 2, 0).repeat(len(kj), 1), ferme=True), 0.004, poids=os_poids(**{f"tibia_{s}": 1}), densite=0.5, crans="hm")
 
 
 def lacer(R, N, n, M, cuir, fil):
@@ -488,7 +509,7 @@ def semelle(a, M, s, v, pied, cheville):
     loc = (b["pos"] - pied[:3, 3]) @ pied[:3, :3]
     f = np.clip((loc[:, 0] - m[0] - x.min() - 0.66 * L) / (0.10 * L) + 0.5, 0, 1)[:, None]
     b["w"] = os_poids(**{f"pied_{s}": 1})[None] * (1 - f) + os_poids(**{f"orteils_{s}": 1})[None] * f
-    a.met(f"semelle_{s}", o, b, 0.004, densite=0.6)
+    a.met(f"semelle_{s}", o, b, 0.004, densite=0.6, crans="hm")
 
 
 def apercu(opt, sortie, dit, vues):
@@ -554,7 +575,7 @@ def ceinture(a, M, surfaces, z=1.040, large=0.044, cuir="cuir", fil="fil_cuir", 
     objs += A.ruban("passant", *travers(p, n, 14, large + 0.008), 0.013, 0.0035, M[cuir], bas=4)[0]
     for k in range(18, 40, 4):
         objs.append(A.anneau("trou", p[k] + n[k] * 0.0107, n[k], 0.0022, 0.0007, M[metal], 12, 5))
-    a.met("ceinture", objs, b, 0.010, poids=os_poids(bassin=0.75, dos=0.25))
+    a.met("ceinture", objs, b, 0.010, surface=surfaces[0])
     return p, n
 
 
@@ -820,16 +841,29 @@ class Classe:
             cuisson.images(self.nom, sortie, dest, dit, L, self.maquille)
             cuisson.images(self.nom_arme, sortie, dest, dit, Lf, tailles={"haut": 512, "bas": 256})
         g = Glb(f"{self.nom}_vrai")
-        for suite, but, but_arme, chair in (("_haut", 10500, 1500, (2400, 680, 420)), ("", 4500, 500, (900, 260, 170)), ("_bas", 2100, 400, (380, 90, 70))):
-            parts = {"tete": chair[0], "main_g": chair[1], "main_d": chair[1], "soulier_g": chair[2], "soulier_d": chair[2]}
+        gros = {p["nom"] for p in L if len(p["bas"]["tri"]) > 1000}
+        for suite, cran, but, but_arme, chair in (("_haut", "h", 11000, 1500, (2400, 680, 420, 1.0)), ("", "m", 4500, 500, (800, 200, 130, 0.36)), ("_bas", "b", 2100, 400, (330, 70, 50, 0.16))):
+            # Le visage, les mains et les souliers ont leur part ; les grands vêtements, une fraction ; les petites pièces restent entières.
+            parts = {}
             for p in L:
-                if {"_haut": "h", "": "m", "_bas": "b"}[suite] not in p["crans"]:
-                    parts[p["nom"]] = 0
-            if suite != "_haut":
-                parts |= {"oeil_g": 12 if not suite else 4, "oeil_d": 12 if not suite else 4}
-            m = cuisson.modele(L, parts, but)
+                n, t = p["nom"], len(p["bas"]["tri"])
+                if cran not in p["crans"]:
+                    parts[n] = 0
+                elif n == "tete":
+                    parts[n] = chair[0]
+                elif n.startswith("main_") or n.startswith("soulier_"):
+                    parts[n] = chair[1 if n[0] == "m" else 2]
+                elif n in gros:
+                    parts[n] = int(t * chair[3])
+                elif n.startswith("oeil_"):
+                    parts[n] = {"h": t, "m": 12, "b": 4}[cran]
+                elif cran == "b" and t > 90 and "milieu" not in p["bas"]:
+                    parts[n] = t // 2
+                else:
+                    parts[n] = t
+            m = cuisson.modele(L, parts, but, bandes=cran == "b")
             g.maillage_image(self.nom + suite, m)
-            a = cuisson.modele(Lf, {p["nom"]: 0 for p in Lf if {"_haut": "h", "": "m", "_bas": "b"}[suite] not in p.get("crans", "hmb")}, but_arme)
+            a = cuisson.modele(Lf, {p["nom"]: 0 for p in Lf if cran not in p.get("crans", "hmb")}, but_arme)
             g.maillage_image(self.nom_arme + suite, a)
             dit(self.nom + suite, len(m["tri"]), "triangles,", self.nom_arme + suite, len(a["tri"]))
         inv = np.array(VERS_REPOS["main_d"].inverted())

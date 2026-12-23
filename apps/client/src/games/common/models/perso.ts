@@ -35,6 +35,6 @@ export async function persoImages(path: string, q: PersoQuality): Promise<{ map:
 /** Matière d'un personnage sous des lampes ordinaires. En `bas`, une matière mate sans reflet : la moins chère. */
 export async function persoMaterial(path: string, q: PersoQuality, skin: SkinSource): Promise<THREE.Material> {
   const { orm, ...x } = await persoImages(path, q);
-  if (!orm) return dressMaterial(new THREE.MeshLambertMaterial({ ...x, vertexColors: true }), { skin });
-  return dressMaterial(new THREE.MeshStandardMaterial({ ...x, aoMap: orm, roughnessMap: orm, metalnessMap: orm, roughness: 1, metalness: 1, vertexColors: true }), { skin });
+  if (!orm) return dressMaterial(new THREE.MeshLambertMaterial({ ...x, vertexColors: true, side: THREE.DoubleSide }), { skin });
+  return dressMaterial(new THREE.MeshStandardMaterial({ ...x, aoMap: orm, roughnessMap: orm, metalnessMap: orm, roughness: 1, metalness: 1, vertexColors: true, side: THREE.DoubleSide }), { skin });
 }

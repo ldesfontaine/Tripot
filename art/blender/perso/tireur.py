@@ -68,7 +68,7 @@ def patron_pantalon(c, niveau):
 
 
 def matieres():
-    M = Penderie("young_caucasian_female2/young_lightskinned_female_diffuse2.png")
+    M = Penderie("young_caucasian_female2/young_lightskinned_female_diffuse2.png", cheveux=(0x2E1D14, 0x603E29))
     M.tissu("veste", 0x34465A, 0x667A8F, 0x121923)
     M.tissu("sombre", 0x2A303A, 0x5B6675, 0x12161D, 0.90)
     M.tissu("clair", 0xDDD3BC, 0xF6F1E4, 0x8E826C, 0.88, 900.0, 0.4)
@@ -86,9 +86,9 @@ def habille(P, M, dit):
     P.tete(lambda v: ((v - CASQUE) @ CV > 0.016) | (v[:, 2] < 1.432))
     P.gants()
     objs, bas = P.haut()
-    P.met("veste", [*objs, *poitrine(P, M)], bas, 0.013)
+    P.met("veste", [*objs, *poitrine(P, M)], bas, 0.019)
     objs, bas = P.bas()
-    P.met("pantalon", objs, bas, 0.012, densite=0.85)
+    P.met("pantalon", objs, bas, 0.021, densite=0.85)
     dit("vêtements")
     soulier = P.c.ajuste("clothes/shoes04")
     poids = P.c.nos_poids(soulier[4])
@@ -168,7 +168,7 @@ def col(P, M):
         objs.append(A.points_de_couture("col_fil", ext[2:, j] + nor[2:, j] * 0.0002, nor[2:, j], M["fil_sombre"]))
     objs.append(A.points_de_couture("col_fil_haut", ext[-3, 3:-3] + nor[-3, 3:-3] * 0.0002, nor[-3, 3:-3], M["fil_sombre"]))
     kj = np.linspace(0, n - 1, 15).astype(int)
-    Rb = np.stack([ext[0], ext[8], ext[-1] + (0, 0, 0.001), dedans[-1], dedans[7]])[:, kj]
+    Rb = np.stack([ext[0], ext[8], ext[-1] + (0, 0, 0.001), dedans[-1] - nor[-1] * 0.003, dedans[0] - nor[0] * 0.006])[:, kj]
     Nb = np.stack([nor[0], nor[8], nor[-1] + (0, 0, 0.8), -nor[-1] + (0, 0, 0.8), -nor[7]])[:, kj]
     b = A.bas_nappe(Rb, Nb)
     P.met("col", objs, b, 0.006, poids=os_poids(torse=0.45, cou=0.55))
@@ -178,7 +178,7 @@ def col(P, M):
     nn = A.unit(p - at)
     rg = [p + nn * 0.0015 + (0, 0, 0.016), p + nn * 0.0050 + (0, 0, 0.017), p + nn * 0.0058 + (0, 0, 0.010), p + nn * 0.0070 - (0, 0, 0.012), p + nn * 0.020 - (0, 0, 0.040)]
     kj = np.linspace(0, 90, 13).astype(int)[:-1]
-    P.met("maillot", [A.nappe("maillot", np.array(rg), M["maille"], ferme=True)], A.bas_nappe(np.array([rg[0], rg[2], rg[4]])[:, kj], np.stack([nn + (0, 0, 0.8), nn, nn + (0, 0, 0.5)])[:, kj], ferme=True), 0.005, poids=os_poids(cou=0.6, torse=0.4), densite=0.7)
+    P.met("maillot", [A.nappe("maillot", np.array(rg), M["maille"], ferme=True)], A.bas_nappe(np.array([rg[0], rg[2], rg[4]])[:, kj], np.stack([nn + (0, 0, 0.8), nn, nn + (0, 0, 0.5)])[:, kj], ferme=True), 0.005, poids=os_poids(cou=0.6, torse=0.4), densite=0.7, crans="hm")
 
 
 def poignets(P, M):
@@ -279,9 +279,9 @@ def casquette(a, M, crane):
         v = (x + 0.5) / 8.5
         if v < 0.97:
             objs.append(A.points_de_couture("visiere_fil", visiere(v, ep(v) + 0.0002)[3:-3], CV, M["fil_sombre"]))
-    kj = np.linspace(0, m - 1, 11).astype(int)
+    kj = np.linspace(0, m - 1, 17).astype(int)
     vb = [-0.03, 0.5, 1.0]
-    Rb = np.array([visiere(v, ep(v) + 0.0006)[kj] for v in vb] + [visiere(v, -ep(v) - 0.0006)[kj] for v in (1.0, 0.5, -0.03)])
+    Rb = np.array([visiere(v, ep(v) + 0.0010)[kj] for v in vb] + [visiere(v, -ep(v) - 0.0024)[kj] for v in (1.0, 0.5, -0.03)])
     Nb = np.array([np.repeat((CV * 1.0 + CH * x)[None], len(kj), 0) for x in (0, 0, 0.9)] + [np.repeat((-CV + CH * x)[None], len(kj), 0) for x in (0.9, 0, 0)])
     Rb = np.delete(Rb, 3, 0)
     Nb = np.delete(Nb, 3, 0)
@@ -331,7 +331,7 @@ def cheveux(a, M, crane):
             c += (np.sin(np.linspace(0, 9, 18) + g.uniform(0, 6)) * 0.0006)[:, None] * g.normal(size=3)
             r = g.uniform(0.0013, 0.0026)
             brin(c, lambda t, r=r: r * (0.25 + 0.75 * math.sin(math.pi * min(1, 0.08 + t * 0.92)) ** 0.5))
-    axe = np.array([(-0.116, 0, 1.600), (-0.150, 0, 1.604), (-0.184, 0, 1.584), (-0.204, 0.003, 1.535), (-0.210, 0.006, 1.470), (-0.203, 0.008, 1.400), (-0.190, 0.006, 1.335), (-0.182, 0.004, 1.290)])
+    axe = np.array([(-0.106, 0, 1.599), (-0.150, 0, 1.604), (-0.184, 0, 1.584), (-0.204, 0.003, 1.535), (-0.210, 0.006, 1.470), (-0.203, 0.008, 1.400), (-0.190, 0.006, 1.335), (-0.182, 0.004, 1.290)])
     fin_axe, long = A.reechantillonne(axe, 60)
     fin_axe = A.doux(fin_axe, 3, False)
     tt = np.linspace(0, 1, 60)
@@ -372,7 +372,7 @@ def cheveux(a, M, crane):
     b["w"] = os_poids(tete=1)[None] * (1 - 0.45 * t) + os_poids(sac=1)[None] * 0.45 * t
     a.met("queue", [o], b, 0.010)
     o, b = A.anneau("noeud", NOEUD + np.array([-0.010, 0, 0.001]), T[2], 0.0115, 0.0050, M["teinte"], 32, 12, bas=(9, 5))
-    a.met("elastique", [o], b, 0.003, poids=os_poids(tete=1), teinte=1.0)
+    a.met("elastique", [o], b, 0.003, poids=os_poids(tete=1), teinte=1.0, crans="hm")
 
 
 CLASSE = Classe("tireur", "fusil", MORPHO, {"veste": patron_veste, "pantalon": patron_pantalon}, matieres, habille, lambda M: armes_vraies.fusil(armes_vraies.matieres(M)), 0x2A1A12)
