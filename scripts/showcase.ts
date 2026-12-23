@@ -89,7 +89,7 @@ async function shootBoard<S>(tag: "monoflop" | "jour-de-paie", scene: Scene<S>, 
     rec.onFrame = (jpg) => void kept.push(jpg);
     await rec.roll(500);
     // La partie avance au pas de la caméra : un coup (d'Ana, sinon d'un autre) dès que l'écran a fini le précédent.
-    for (let k = 0; k < 20; k++) {
+    for (let k = 0; k < (large ? 17 : 20); k++) {
       const played = await page.evaluate(() => {
         if (document.querySelector(".table")!.getAttribute("aria-busy") === "true") return "occupé";
         // Le bouton principal, sinon le premier choix proposé (un vote, un adversaire).
