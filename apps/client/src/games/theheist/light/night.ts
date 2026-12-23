@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { COOL, WARM } from "../../common/three/postfx.js";
+import { openOf } from "./openness.js";
 import { CELL, gridsOf, sliceZ, type MapDef, type MapId } from "@tripot/shared/theheist";
 
 /*
@@ -9,15 +10,20 @@ import { CELL, gridsOf, sliceZ, type MapDef, type MapId } from "@tripot/shared/t
  */
 type Glow = [color: number, power: number];
 type V3 = [number, number, number];
-interface Hush {
+export interface Hush {
   sky: Glow;
   ground: Glow;
   fill: { color: number; power: number; from: V3 };
-  moon: { color: number; power: number; from: V3 };
-  /** Verrière : milieu, hauteur, demi-tailles, travées. */
-  pane: { at: V3; hw: number; hd: number; cols: number; rows: number };
+  /** Lune. Dehors, elle suit celle d'ambiance.ts, dont les ombres sont déjà calculées. */
+  moon: { color: number; power: number; from: V3 } | null;
+  /** Verrière : milieu, hauteur, demi-tailles, travées. Rien : le ciel est ouvert, ou il n'y en a pas. */
+  pane: { at: V3; hw: number; hd: number; cols: number; rows: number } | null;
   /** Veilleuses sur pile : teinte, force, portée ; `cut` : part qui reste, plus rouge, quand le secteur tombe. */
   lamp: { color: number; power: number; reach: number; cut: number };
+  /** Étalonnage : contraste, force des teintes. */
+  grade: readonly [number, number];
+  /** Sol mouillé par endroits : part de flaques, de 0 à 1 ; sous l'averse, tout le sol brille. */
+  wet: number;
   /** Place au mur, et vers où elles regardent. */
   spots: readonly [x: number, y: number, z: number, to: "n" | "s" | "e" | "w"][];
 }
@@ -31,6 +37,7 @@ export const HUSH: Partial<Record<MapId, Hush>> = {
     moon: { color: 0xb6c4e2, power: 0.6, from: [0.44, -0.4, 0.8] },
     pane: { at: [23, 18.31, 6.75], hw: 10.3, hd: 6.7, cols: 6, rows: 4 },
     lamp: { color: 0xff9c4a, power: 0.95, reach: 3.4, cut: 0.75 },
+    grade: [0.6, 1], wet: 0,
     spots: [
       // Grande salle.
       [14, 8.15, L, "n"], [18.8, 8.15, L, "n"], [28, 8.15, L, "n"], [33, 8.15, L, "n"], [16.4, 27.85, L, "s"], [20.6, 27.85, L, "s"], [25.4, 27.85, L, "s"], [30.4, 27.85, L, "s"],
@@ -41,6 +48,16 @@ export const HUSH: Partial<Record<MapId, Hush>> = {
       // Balcon.
       [7, 0.6, UP, "n"], [15, 0.6, UP, "n"], [31, 0.6, UP, "n"], [39, 0.6, UP, "n"], [0.6, 16, UP, "e"], [45.4, 20, UP, "w"],
     ],
+  },
+  // Dehors, la nuit est bleue et claire en haut ; le pavé mouillé rend la lumière des lampadaires.
+  rue: {
+    sky: [0x7d95c4, 0.36], ground: [0x7a7470, 0.2],
+    fill: { color: 0x93a9d6, power: 0.26, from: [0.8, -0.45, 0.3] },
+    moon: { color: 0xadc2ee, power: 0.62, from: [0.5, 0.42, 0.76] },
+    pane: null,
+    lamp: { color: 0xffb066, power: 0.7, reach: 3, cut: 0.75 },
+    grade: [0.45, 0.8], wet: 0.5,
+    spots: [],
   },
 };
 const TO = { n: [0, 1], s: [0, -1], e: [1, 0], w: [-1, 0] } as const;
@@ -82,7 +99,9 @@ function* night(def: MapDef, h: Hush): Generator<void, Uint8Array> {
   const out = new Uint8Array(plane * layers * 4);
   const warm = new Float32Array(plane * 2);
   const lamps = nightLamps(def);
-  const [mx, my, mz] = unit(h.moon.from);
+  const [mx, my, mz] = unit(h.moon?.from ?? [0, 0, 1]);
+  // À ciel ouvert, ombres de la lune déjà calculées avec l'ouverture du lieu.
+  const sky = h.pane ? null : openOf(def);
   const R = 9;
   const a = new Float32Array(plane);
   const sum = new Float32Array(Math.max(cols, rows) + 1);
@@ -116,7 +135,7 @@ function* night(def: MapDef, h: Hush): Generator<void, Uint8Array> {
       }
     yield;
     const p = h.pane;
-    const up = (p.at[2] - z) / mz;
+    const up = p ? (p.at[2] - z) / mz : 0;
     for (let j = 0; j < rows; j++) {
       if (j % 4 === 3) yield;
       for (let i = 0; i < cols; i++) {
@@ -127,6 +146,10 @@ function* night(def: MapDef, h: Hush): Generator<void, Uint8Array> {
       out[o] = signed(warm[c * 2]!);
       out[o + 1] = signed(warm[c * 2 + 1]!);
       out[o + 2] = Math.round(255 * Math.min(1, Math.max(0, (a[c]! - 0.25) / 0.7)));
+      if (!p) {
+        out[o + 3] = h.moon ? sky![(k * plane + c) * 2 + 1]! : 0;
+        continue;
+      }
       const seen = !solid[k * plane + c] && Math.abs(x + mx * up - p.at[0]) < p.hw + 0.4 && Math.abs(y + my * up - p.at[1]) < p.hd + 0.4;
       out[o + 3] = seen && !walls.blocks(x, y, z, x + mx * up, y + my * up, p.at[2]) ? 255 : 0;
      }
@@ -177,8 +200,10 @@ export class Nightfall {
   private on = 1;
   /** Étalonnage posé par la matière, quand aucun post-traitement ne s'en charge (cran bas). */
   readonly grade = new THREE.Vector2();
+  /** Flaques, et film d'eau partout. */
+  private readonly wet = new THREE.Vector2();
 
-  constructor(def: MapDef, private readonly h: Hush) {
+  constructor(def: MapDef, readonly h: Hush) {
     bakeNight(def);
     const src = done.get(def)!;
     const { cols, rows, layers } = gridsOf(def);
@@ -188,18 +213,21 @@ export class Nightfall {
     this.map = new THREE.DataTexture(flat, W, H);
     this.map.magFilter = this.map.minFilter = THREE.LinearFilter;
     this.map.needsUpdate = true;
-    this.pane = shadowOfPane(h.pane.cols, h.pane.rows);
+    this.pane = shadowOfPane(h.pane?.cols ?? 1, h.pane?.rows ?? 1);
+    const p = h.pane;
     const v3 = ([hex, k]: Glow): THREE.Vector3 => (c.setHex(hex), new THREE.Vector3(c.r * k, c.g * k, c.b * k));
     const u = <T>(value: T): { value: T } => ({ value });
     this.uniforms = {
       uSky: u(v3(h.sky)), uGround: u(v3(h.ground)), uFill: u(v3([h.fill.color, h.fill.power])), uFillFrom: u(new THREE.Vector3(...unit(h.fill.from))),
-      uHush: u(this.map), uPaneMap: u(this.pane), uPane: u(new THREE.Vector4(h.pane.at[0], h.pane.at[1], 0.5 / h.pane.hw, 0.5 / h.pane.hd)), uPaneZ: u(h.pane.at[2]),
-      uSilver: u(v3([h.moon.color, h.moon.power])), uSilverFrom: u(new THREE.Vector3(...unit(h.moon.from))), uEmber: u(this.glow), uGrade: u(this.grade), uCool: u(COOL), uWarm: u(WARM),
+      uHush: u(this.map), uPaneMap: u(this.pane), uPane: u(p ? new THREE.Vector4(p.at[0], p.at[1], 0.5 / p.hw, 0.5 / p.hd) : new THREE.Vector4()), uPaneZ: u(p?.at[2] ?? 0), uWet: u(this.wet),
+      uSilver: u(v3(h.moon ? [h.moon.color, h.moon.power] : [0, 0])), uSilverFrom: u(new THREE.Vector3(...unit(h.moon?.from ?? [0, 0, 1]))), uEmber: u(this.glow), uGrade: u(this.grade), uCool: u(COOL), uWarm: u(WARM),
     };
-    this.frame(false, 9);
+    this.wet.x = h.wet;
+    this.frame(false, false, 9);
   }
   /** `cut` : le secteur est coupé. Les veilleuses passent sur pile : plus basses, plus rouges. */
-  frame(cut: boolean, sec: number): void {
+  frame(cut: boolean, rain: boolean, sec: number): void {
+    if (this.h.wet) this.wet.y += ((rain ? 1 : 0) - this.wet.y) * (1 - Math.exp(-sec / 2.5));
     this.on += ((cut ? 0 : 1) - this.on) * (1 - Math.exp(-sec / 0.4));
     c.setHex(this.h.lamp.color);
     const k = this.h.lamp.power * (this.h.lamp.cut + (1 - this.h.lamp.cut) * this.on);
@@ -214,11 +242,11 @@ export class Nightfall {
 export const NIGHT_PARS = /* glsl */ `
 #ifdef SANS_NUIT
 // Le coin d'étude n'a ni verrière ni veilleuses.
-const vec3 uSilver = vec3(0.0); const vec3 uSilverFrom = vec3(0.0, 0.0, 1.0); const vec4 uEmber = vec4(0.0);
+const vec3 uSilver = vec3(0.0); const vec3 uSilverFrom = vec3(0.0, 0.0, 1.0); const vec4 uEmber = vec4(0.0); const vec2 uWet = vec2(0.0);
 vec4 hushAt(vec3 p) { return vec4(0.498, 0.498, 0.79, 0.0); }
 float silverAt(vec3 p, float seen) { return 0.0; }
 #else
-uniform sampler2D uHush; uniform sampler2D uPaneMap; uniform vec4 uPane; uniform float uPaneZ; uniform vec3 uSilver; uniform vec3 uSilverFrom; uniform vec4 uEmber;
+uniform sampler2D uHush; uniform sampler2D uPaneMap; uniform vec4 uPane; uniform float uPaneZ; uniform vec3 uSilver; uniform vec3 uSilverFrom; uniform vec4 uEmber; uniform vec2 uWet;
 /** Veilleuses (x, y), vide alentour, lune : la même grille que les lampes. */
 vec4 hushAt(vec3 p) {
   float s = sliceOf(p.z);
@@ -228,6 +256,7 @@ vec4 hushAt(vec3 p) {
 }
 /** Clair de lune à travers la verrière. */
 float silverAt(vec3 p, float seen) {
+  if (uPaneZ <= 0.0) return seen;
   vec2 q = (p.xy + uSilverFrom.xy * ((uPaneZ - p.z) / uSilverFrom.z) - uPane.xy) * uPane.zw + 0.5;
   return smoothstep(0.15, 0.85, seen) * texture2D(uPaneMap, q).r;
 }

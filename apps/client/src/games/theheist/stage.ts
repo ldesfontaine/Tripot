@@ -8,7 +8,7 @@ import { PostFx } from "../common/three/postfx.js";
 import { Moonbeams } from "./light/beams.js";
 import { Grounds } from "./light/grounds.js";
 import { HUSH, Nightfall } from "./light/night.js";
-import { fineMatter } from "./matters.js";
+import { SHEETS_OF, fineMatter } from "./matters.js";
 import { AMBIANCES } from "./ambiance.js";
 import { buildDetails, type DetailSet } from "./details.js";
 import { disposeBackdrop, loadBackdrop, type Backdrop } from "./fonds.js";
@@ -47,9 +47,8 @@ const AUTO_KEY = "tripot.theheist.cran";
 /** Pour chaque lieu prêt : la boîte où se cherchent les reflets, et d'où on les prend. Repère des règles. */
 const ROOMS: Partial<Record<MapDef["id"], { box: [number, number, number, number, number, number]; at: [number, number, number] }>> = {
   casino: { box: [12, 8, 0, 34, 28, 6.4], at: [20.4, 18.4, 2.4] },
+  rue: { box: [0, 4, 0, 48, 13, 9], at: [22, 8.6, 2.6] },
 };
-/** Étalonnage des lieux travaillés : contraste, teintes. */
-const GRADED = [0.6, 1] as const;
 const CALM_AFTER = 1500;
 const CALM_FRAME = 1000 / 24;
 const HOLD_MS = 4000;
@@ -191,14 +190,19 @@ export class Stage {
     if (this.beams) this.scene.remove(this.beams.mesh), this.beams.dispose();
     this.beams = null;
     if (ROOMS[def.id] && fineMatter.get() && !FAST) {
-      this.surface ??= new Surface(this.renderer);
+      // Chaque lieu a ses feuilles ; ce que la qualité a déjà allégé le reste.
+      if (this.surface && this.surface.names !== SHEETS_OF[def.id]) this.surface.dispose(), (this.surface = null);
+      if (!this.surface) (this.surface = new Surface(this.renderer, SHEETS_OF[def.id])), this.surface.trim((this.pace?.level ?? 0) % TRIMS);
       this.loadSheets();
       this.nightfall = new Nightfall(def, HUSH[def.id]!);
       light.surface = { ...this.surface.uniforms, ...this.nightfall.uniforms };
       this.grounds = new Grounds(def, fieldOf(def), { ...light.uniforms, ...this.nightfall.uniforms }, light.level);
-      this.beams = new Moonbeams({ ...light.uniforms, ...this.nightfall.uniforms }, 0.011);
-      this.beams.detail(LEVELS[this.quality]!.name);
-      this.scene.add(this.grounds.mesh, this.beams.mesh);
+      this.scene.add(this.grounds.mesh);
+      if (this.nightfall.h.pane) {
+        this.beams = new Moonbeams({ ...light.uniforms, ...this.nightfall.uniforms }, 0.011);
+        this.beams.detail(LEVELS[this.quality]!.name);
+        this.scene.add(this.beams.mesh);
+      }
       this.probeAt = 3;
     }
     this.objects = new Objects(light);
@@ -548,7 +552,7 @@ export class Stage {
       else if (this.probeAt === 1 && !this.post) this.warmProbe();
     }
     place.light.frame(this.renderer, this.camera, s.light, { x: me.x, y: me.y, z: me.z, night: CLASSES[me.cls]?.night ?? 0 }, sec);
-    this.nightfall?.frame(s.cut, sec);
+    this.nightfall?.frame(s.cut, s.map.event === "averse" && !!s.eventOn, sec);
     this.surface?.frame(sec);
     this.beams?.frame(this.camera);
     this.render();
@@ -570,11 +574,12 @@ export class Stage {
   }
 
   private render(): void {
-    if (this.nightfall) this.nightfall.grade.set(this.post ? 0 : GRADED[0], this.post ? 0 : GRADED[1]);
+    const { nightfall } = this;
+    if (nightfall) nightfall.grade.set(this.post ? 0 : nightfall.h.grade[0], this.post ? 0 : nightfall.h.grade[1]);
     if (this.post) {
       this.post.focus = 6;
       this.post.aperture = 0;
-      if (this.nightfall) this.post.grade.set(GRADED[0], GRADED[1], CALM.matches ? 1 : 1 + ((this.time * 24) | 0) % 61);
+      if (nightfall) this.post.grade.set(nightfall.h.grade[0], nightfall.h.grade[1], CALM.matches ? 1 : 1 + ((this.time * 24) | 0) % 61);
       else this.post.grade.set(0, 0, 0);
       this.post.render(this.scene, this.camera);
     } else this.renderer.render(this.scene, this.camera);

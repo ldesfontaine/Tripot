@@ -1,6 +1,7 @@
 import { bc5, moitie, octetsBc5, type Canaux } from "../../games/common/matter/bc5.js";
 import { MATIERES, type Matiere } from "./matiere.glsl.js";
 import infos from "../../games/common/matter/sheets/sheets.json";
+import { SHEETS_OF } from "../../games/theheist/matters.js";
 
 /*
  * Étude 3D : les feuilles de matières. Deux textures à étages, communes à tout le lieu : changer de matière ne change ni de
@@ -8,7 +9,7 @@ import infos from "../../games/common/matter/sheets/sheets.json";
  */
 
 export type Couche = keyof typeof infos;
-export const COUCHES = Object.keys(infos) as Couche[];
+export const COUCHES = SHEETS_OF.casino;
 const URLS = import.meta.glob<string>("../../games/common/matter/sheets/*.webp", { query: "?url", import: "default", eager: true });
 
 /** Réglage d'une matière : sa couche, la force de son relief, métal, rugosité ajoutée, duvet d'étoffe, peau. */
@@ -29,6 +30,7 @@ const R: Record<Matiere, Reglage> = {
   feutre: { c: "feutre", duvet: 0.45 }, velours: { c: "velours", duvet: 0.9 }, cuir: { c: "cuir", serre: 1.5 }, tissu: { c: "tissu", duvet: 0.35, serre: 1.25 },
   laiton: { c: "laiton", metal: 1, rug: 0.05, relief: 0.4, uni: 0.8 }, acier: { c: "laiton", metal: 0.4, rug: 0.2, relief: 0.5, uni: 0.7 }, porcelaine: { c: "lisse", rug: -0.40, relief: 0.5 }, peau: { c: "lisse", rug: -0.02, relief: 2.2, peau: 1 },
   cheveux: { c: "noyer", rug: 0.18, relief: 1, serre: 3, uni: 0.1 }, lueur: { c: "lisse" }, platre: { c: "lisse", rug: 0.42, relief: 0.15 },
+  pave: { c: "pave" }, brique: { c: "brique" }, enduit: { c: "enduit" }, beton: { c: "beton" }, faience: { c: "faience" }, inox: { c: "laiton", metal: 0.85, rug: 0.04, relief: 0.6, uni: 0.85 },
 };
 
 export interface Tables {
@@ -49,7 +51,7 @@ export function tables(bois?: Bois): Tables {
     const r = R[id];
     const f = r.c === "noyer" && bois ? { ...infos[r.c], ...FICHES["./essais/essais.json"]![bois]! } : infos[r.c];
     const k = r.serre ?? 1;
-    t.m0.set([COUCHES.indexOf(r.c), k / f.cote[0]!, k / f.cote[1]!, r.relief ?? 1], i * 4);
+    t.m0.set([Math.max(0, COUCHES.indexOf(r.c)), k / f.cote[0]!, k / f.cote[1]!, r.relief ?? 1], i * 4);
     t.m1.set([r.metal ?? 0, r.rug ?? 0, r.duvet ?? 0, r.peau ?? 0], i * 4);
     const mix = (v: number): number => 1 + (v - 1) * (1 - (r.uni ?? 0));
     t.bas.set([...f.bas.map(mix), (1 - f.bas[1]!) / Math.max(1e-3, f.haut[1]! - f.bas[1]!)], i * 4);

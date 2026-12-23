@@ -1,7 +1,7 @@
 #!/usr/bin/env tsx
 /*
- * Les matières travaillées du casino, à côté de celles d'avant : mêmes places, même lumière, dans le vrai jeu.
- *   tsx scripts/theheist/matieres.ts --out=<dossier> [--q=haute,basse] [--vues=scene,bar] [--etats=lampes,coupe] [--grande]
+ * Les matières travaillées d'un lieu, à côté de celles d'avant : mêmes places, même lumière, dans le vrai jeu.
+ *   tsx scripts/theheist/matieres.ts --out=<dossier> [--lieu=rue] [--q=haute,basse] [--vues=scene,bar] [--etats=lampes,coupe] [--grande]
  *   tsx scripts/theheist/matieres.ts --marche=<dossier> --mode=avant|nouvelles     un trajet à la torche, une image par dixième de seconde
  *   tsx scripts/theheist/matieres.ts --marche=<dossier> --montage=<fichier.gif>    les deux trajets à la suite
  * Chaque ligne donne appels de dessin et triangles. x est, y nord, z haut.
@@ -29,6 +29,19 @@ const VUES: Record<string, { moi: [number, number, number, number, number]; gens
   /** Contre le mur du fond, la torche presque à plat sur le papier et le lambris. */
   rasante: { moi: [30.4, 26.7, 0, PI - 0.5, -0.3] },
 };
+const VUES_RUE: typeof VUES = {
+  /** Grande rue vers l'est, sous les lampadaires ; vers l'ouest ; la ruelle ; une boutique de près, à la torche. */
+  est: { moi: [9, 8.4, 0, 0.06, -0.08], gens: [[15, 9.6, 0, 3]] },
+  ouest: { moi: [38, 7.4, 0, PI - 0.08, -0.1], gens: [[31, 9.4, 0, 0.4]] },
+  ruelle: { moi: [9, 25.4, 0, 0.02, -0.08], gens: [[15.4, 25.8, 0, 3]] },
+  vitrine: { moi: [21, 9.4, 0, 1.15, -0.1] },
+  cour: { moi: [27, 30.4, 0, PI - 0.3, -0.06] },
+};
+const VUES_METRO: typeof VUES = {
+  quai: { moi: [11, 12.4, 1.1, 0.02, -0.08], gens: [[18, 13, 1.1, 3]] },
+  fosse: { moi: [28, 9, 1.1, -1.5, -0.12] },
+  salle: { moi: [12, 26.9, 1.1, 0.02, -0.08], gens: [[18, 26.6, 1.1, 3]] },
+};
 /** Clarté moyenne d'une image, de 0 à 255 : l'œil doit retrouver la même pièce. */
 const clarity = (page: { evaluate: Function }, file: string): Promise<number> => page.evaluate(async (src: string) => {
   const i = await createImageBitmap(await (await fetch(src)).blob());
@@ -39,6 +52,8 @@ const clarity = (page: { evaluate: Function }, file: string): Promise<number> =>
   for (let k = 0; k < d.length; k += 4) n += d[k]! * 0.3 + d[k + 1]! * 0.55 + d[k + 2]! * 0.15;
   return n / (d.length / 4);
 }, `data:image/png;base64,${readFileSync(file).toString("base64")}`);
+const lieu = arg("lieu", "casino") as "casino" | "rue" | "metro";
+const vues = lieu === "rue" ? VUES_RUE : lieu === "metro" ? VUES_METRO : VUES;
 const out = arg("out", "e2e-out/matieres");
 mkdirSync(out, { recursive: true });
 const film = arg("marche");
@@ -99,13 +114,13 @@ if (film) {
 }
 try {
   for (const q of arg("q", "haute").split(",")) {
-    const s = await st.open({ map: "casino", names: process.argv.includes("--grande") ? ["Ana", "Bo", "Cléo", "Dan"] : ["Ana", "Bo", "Cléo"], play: true, calm: true, quality: q as "haute", width: Number(arg("w", "1280")), height: Number(arg("h", "720")), learned: ["objet", "vitrine", "issue", "leurre", "tourne", "tir", "scanner", "fumee"] });
+    const s = await st.open({ map: lieu, names: process.argv.includes("--grande") ? ["Ana", "Bo", "Cléo", "Dan"] : ["Ana", "Bo", "Cléo"], play: true, calm: true, quality: q as "haute", width: Number(arg("w", "1280")), height: Number(arg("h", "720")), learned: ["objet", "vitrine", "issue", "leurre", "tourne", "tir", "scanner", "fumee"] });
     for (const mode of arg("modes", "avant,nouvelles").split(",")) {
       await matter(s, mode);
       // allege1 à allege3 : ce que coupe la qualité automatique, l'une après l'autre.
       await s.page.evaluate((n) => (window as any).__heist.stage().surface?.trim(n), Number(/^allege(\d)$/.exec(mode)?.[1] ?? 0));
-      for (const nom of arg("vues", Object.keys(VUES).join(",")).split(",")) for (const etat of arg("etats", "lampes").split(",")) {
-        const v = VUES[nom]!;
+      for (const nom of arg("vues", Object.keys(vues).join(",")).split(",")) for (const etat of arg("etats", "lampes").split(",")) {
+        const v = vues[nom]!;
         await s.page.evaluate(([v, coupe, fusee]) => {
           const w = (window as any).__world;
           const B = (window as any).__B;

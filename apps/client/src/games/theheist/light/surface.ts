@@ -16,6 +16,19 @@ vec3 surfaceHere(vec3 base) {
   const vec3 LUMA = vec3(0.3, 0.55, 0.15);
   vec3 ng = normalize(vFacing);
   Matter m = matterAt(base, vKind, vPlace, ng, vLocal, vBare);
+  // Sol mouillé : l'eau remplit d'abord les creux, puis fait miroir. Elle assombrit la pierre et efface son relief.
+  float wet = 0.0;
+  if (uWet.x > 0.0 && ng.y > 0.9) {
+    float pool = noise3(vPlace * vec3(0.42, 1.0, 0.42)) * 0.72 + noise3(vPlace * vec3(1.7, 1.0, 1.7)) * 0.28;
+    float low = 1.0 - clamp(m.color.g / max(base.g, 0.01), 0.0, 1.4) / 1.4;
+    wet = max(smoothstep(0.62 - 0.22 * uWet.x, 0.74 - 0.22 * uWet.x, pool + 0.22 * low), 0.55 * uWet.y);
+    m.n = normalize(mix(m.n, ng, 0.94 * wet));
+    m.color *= 1.0 - 0.45 * wet;
+    m.rough = mix(m.rough, 0.09, wet);
+    float r2 = m.rough * m.rough;
+    m.a2 = mix(m.a2, r2 * r2, wet);
+    m.f0 = mix(m.f0, vec3(0.035), wet);
+  }
   vec3 eye = normalize(cameraPosition - vPlace);
   vec3 v = vec3(eye.x, -eye.z, eye.y);
   vec3 n = vec3(m.n.x, -m.n.z, m.n.y);

@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { tables } from "./kinds.js";
+import { tables, type Sheet } from "./kinds.js";
 import { Sheets, type Side } from "./sheets.js";
 
 /** Boîte d'un lieu et place de sa sonde, dans le repère de l'image. */
@@ -24,11 +24,11 @@ export class Surface {
   private readonly part = [1, 1, 1];
   private cut = 0;
 
-  constructor(private readonly renderer: THREE.WebGLRenderer, side = 128) {
-    this.sheets = new Sheets(renderer);
+  constructor(private readonly renderer: THREE.WebGLRenderer, readonly names: readonly Sheet[], side = 128) {
+    this.sheets = new Sheets(renderer, names);
     this.cube = new THREE.WebGLCubeRenderTarget(side, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
     this.k.x = Math.log2(side);
-    const t = tables();
+    const t = tables(names);
     const u = <T>(value: T): { value: T } => ({ value });
     this.uniforms = {
       uRelief: this.sheets.relief, uGrain: this.sheets.grain, uKindA: u(t.a), uKindB: u(t.b), uKindLow: u(t.low), uKindHigh: u(t.high),

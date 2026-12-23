@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { PLATFORM, POSTS, train, type MapDef, type Solid, type Space } from "@tripot/shared/theheist";
+import { PLATFORM, POSTS, train, type MapDef, type MapId, type Solid, type Space } from "@tripot/shared/theheist";
 import { LIGHT_PARS, shadeOf } from "./light/shader.js";
 import type { Light } from "./light/lighting.js";
 import { AMBIANCES, METRO, Pat, type Ambiance, type Skin } from "./ambiance.js";
@@ -84,7 +84,7 @@ export function placeMaterial(light: Light, o: { still?: boolean; bulbs?: boolea
         ${fine ? surfaceOf(still ? "0.3" : "0.12", still) : shadeOf(still ? "0.3" : "0.12")}`,
       )
       .replace("#include <color_fragment>", `${o.body ? "if (vFade < 0.99 && vFade <= fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715))))) discard;" : ""}
-#include <color_fragment>\n${still && !fine ? "vec2 pt = pattern(floor(vPat + 0.5), vPlace, normalize(vFacing)); diffuseColor.rgb = mix(diffuseColor.rgb, vAlt, pt.x) * (1.0 - pt.y);" : ""}`)
+#include <color_fragment>\n${still ? `${fine ? "if (abs(vPat - 10.0) < 1.5 && abs(vPat - 10.0) > 0.5) {" : "{"} vec2 pt = pattern(floor(vPat + 0.5), vPlace, normalize(vFacing)); diffuseColor.rgb = mix(diffuseColor.rgb, vAlt, pt.x) * (1.0 - pt.y); }` : ""}`)
       .replace(
         "#include <opaque_fragment>",
         `outgoingLight = ${fine ? "surfaceHere(diffuseColor.rgb)" : `shadeHere(diffuseColor.rgb, ${still ? "vColor.rgb" : "diffuseColor.rgb"})`};
@@ -100,14 +100,17 @@ export function placeMaterial(light: Light, o: { still?: boolean; bulbs?: boolea
 
 /** Le lieu qu'on bâtit a-t-il ses matières travaillées ? */
 let fineNow = false;
+/** Ce qu'est un mur « enduit », selon le lieu. */
+let plasterNow: Kind = "platre";
+const PLASTER: Record<MapId, Kind> = { casino: "platre", rue: "enduit", metro: "beton" };
 
 /** De quoi est faite une face : son motif le dit, sinon sa peinture. */
 function skinKind(color: number, skin: Skin, along: 0 | 1 | 2): number {
-  const of: Record<number, Kind> = { [Pat.Carpet]: "moquette", [Pat.Marble]: "marbre", [Pat.Wood]: "noyer", [Pat.Stripes]: "noyer", [Pat.Metal]: "acier", [Pat.Glow]: "lueur" };
+  const of: Record<number, Kind> = { [Pat.Cobble]: "pave", [Pat.Tile]: "faience", [Pat.Terrazzo]: "beton", [Pat.Brick]: "brique", [Pat.Stripe]: "tissu", [Pat.Ballast]: "pave", [Pat.Carpet]: "moquette", [Pat.Marble]: "marbre", [Pat.Wood]: "noyer", [Pat.Stripes]: "noyer", [Pat.Metal]: "acier", [Pat.Glow]: "lueur" };
   const known = skin.kind ?? of[skin.pat];
   if (known) return kindOf(known, known === "moquette" || known === "marbre" ? 0 : along);
   col.setHex(color);
-  return skin.pat === Pat.Plaster ? kindOf("platre", 0) : kindOf(kindOfPaint(col.r, col.g, col.b), along);
+  return skin.pat === Pat.Plaster ? kindOf(plasterNow, 0) : kindOf(kindOfPaint(col.r, col.g, col.b), along);
 }
 
 /** Rassemble des volumes en une géométrie, par sommets non partagés. */
@@ -380,6 +383,7 @@ const ROOF = new Set(["dalle"]);
 export function buildPlace(def: MapDef, space: Space, light: Light, furniture: THREE.Material): Place {
   const amb = AMBIANCES[def.id];
   fineNow = !!light.surface;
+  plasterNow = PLASTER[def.id];
   const still = placeMaterial(light, { still: true });
   const glass = new THREE.MeshBasicMaterial({ color: 0x6f8ba3, transparent: true, opacity: 0.12, depthWrite: false, side: THREE.DoubleSide });
   const group = new THREE.Group();

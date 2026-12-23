@@ -4,7 +4,7 @@ import infos from "./sheets/sheets.json";
  * Les matières. Chaque sommet porte la sienne (attribut `kind` : numéro × 4 + sens du fil) ; sa couleur reste celle de la direction
  * artistique, la feuille n'apporte que ce qui varie autour d'elle, de moyenne 1. Même liste, même ordre que art/blender/tripot/matieres.py.
  */
-export const KINDS = ["peint", "noyer", "lambris", "moquette", "marbre", "papier", "feutre", "velours", "cuir", "tissu", "laiton", "acier", "porcelaine", "peau", "cheveux", "lueur", "platre"] as const;
+export const KINDS = ["peint", "noyer", "lambris", "moquette", "marbre", "papier", "feutre", "velours", "cuir", "tissu", "laiton", "acier", "porcelaine", "peau", "cheveux", "lueur", "platre", "pave", "brique", "enduit", "beton", "faience", "inox"] as const;
 export type Kind = (typeof KINDS)[number];
 /** Sens du fil : l'axe de la pièce que suivent les veines. */
 export const AXIS = { x: 0, y: 1, z: 2 } as const;
@@ -33,6 +33,7 @@ const SET: Record<Kind, Setting> = {
   feutre: { sheet: "feutre", fuzz: 0.45 }, velours: { sheet: "velours", fuzz: 0.9 }, cuir: { sheet: "cuir", tight: 1.5 }, tissu: { sheet: "tissu", fuzz: 0.35, tight: 1.25 },
   laiton: { sheet: "laiton", metal: 1, rough: 0.05, relief: 0.4, even: 0.8 }, acier: { sheet: "laiton", metal: 0.4, rough: 0.2, relief: 0.5, even: 0.7 }, porcelaine: { sheet: "lisse", rough: -0.4, relief: 0.5 }, peau: { sheet: "lisse", rough: -0.02, relief: 2.2, skin: 1 },
   cheveux: { sheet: "noyer", rough: 0.18, tight: 3, even: 0.9 }, lueur: { sheet: "lisse" }, platre: { sheet: "lisse", rough: 0.42, relief: 0.15 },
+  pave: { sheet: "pave" }, brique: { sheet: "brique" }, enduit: { sheet: "enduit" }, beton: { sheet: "beton" }, faience: { sheet: "faience" }, inox: { sheet: "laiton", metal: 0.85, rough: 0.04, relief: 0.6, even: 0.85 },
 };
 
 /** Réglages rangés pour la carte graphique : (couche, répétitions en u, en v, relief), (métal, rugosité, duvet, peau), teinte basse et milieu de la feuille, teinte haute. */
@@ -42,14 +43,16 @@ export interface Tables {
   low: Float32Array;
   high: Float32Array;
 }
-export function tables(): Tables {
+/** `sheets` : les feuilles chargées, dans l'ordre de leurs couches. Une matière dont la feuille manque prend la plus neutre. */
+export function tables(sheets: readonly Sheet[] = SHEETS): Tables {
   const n = KINDS.length;
   const t: Tables = { a: new Float32Array(n * 4), b: new Float32Array(n * 4), low: new Float32Array(n * 4), high: new Float32Array(n * 3) };
   KINDS.forEach((id, i) => {
-    const s = SET[id];
+    const own = SET[id];
+    const s = sheets.includes(own.sheet) ? own : { ...own, sheet: "lisse" as const };
     const f = infos[s.sheet];
     const k = s.tight ?? 1;
-    t.a.set([SHEETS.indexOf(s.sheet), k / f.cote[0]!, k / f.cote[1]!, s.relief ?? 1], i * 4);
+    t.a.set([sheets.indexOf(s.sheet), k / f.cote[0]!, k / f.cote[1]!, s.relief ?? 1], i * 4);
     t.b.set([s.metal ?? 0, s.rough ?? 0, s.fuzz ?? 0, s.skin ?? 0], i * 4);
     const ease = (v: number): number => 1 + (v - 1) * (1 - (s.even ?? 0));
     // Le milieu : la valeur de la feuille qui laisse la couleur du sommet telle quelle.
