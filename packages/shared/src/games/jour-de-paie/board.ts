@@ -1,11 +1,11 @@
-import { SPECIALS } from "./cards.js";
+import { SPECIALS, type SpecialDay } from "./cards.js";
 import { NAMES as N } from "./names.js";
 
 /*
- * Le plateau est un calendrier : case 0 « Départ », puis les jours 1 à 31. Les cases spéciales du pack sont
- * posées sur leur jour suggéré ; le salaire est versé le dernier jour. Les noms des cases et des cartes sont ceux
- * du jeu de société d'époque, chaque fois que l'effet s'y prête (sources : docs/JOUR-DE-PAIE.md) ; les règles et
- * les textes sont les nôtres.
+ * Le plateau est un calendrier : case 0 « Départ », puis les jours 1 à 31. Le 1er est un lundi.
+ * La notice de 1996 ne donne que quelques jours : le 8, le 10, le 30, le 31, les dimanches, et une case Transactions juste avant
+ * le changement d'heure (le 26 d'après les éditions en euros). Les autres sont à nous, avec les seules cases de l'original.
+ * Pour coller à un vrai plateau, il suffit de corriger OFFICIAL : une ligne par semaine, une case par jour.
  */
 
 export type DayKind =
@@ -13,20 +13,21 @@ export type DayKind =
   | "courrier"
   | "affaire"
   | "acheteur"
+  | "dimanche"
+  | "apero"
+  | "pari"
+  | "heure"
+  | "loterie"
+  | "paie"
+  // Règles maison
   | "malus"
   | "bonus"
   | "mini"
-  | "loterie"
-  | "dimanche"
-  | "pari"
   | "soldes"
-  | "vide-grenier"
   | "fisc"
-  | "apero"
   | "cafe"
   | "empoisonne"
-  | "banque"
-  | "paie";
+  | "banque";
 
 export interface Day {
   d: number;
@@ -37,56 +38,55 @@ export interface Day {
   rule: string;
 }
 
-const SPECIAL_KIND: Record<number, DayKind> = {
-  4: "loterie",
-  7: "dimanche",
-  9: "pari",
-  12: "soldes",
-  15: "vide-grenier",
-  17: "fisc",
-  20: "apero",
-  23: "cafe",
-  26: "empoisonne",
-  28: "banque",
-  31: "paie",
-};
+/** 1, 2, 3 : courrier, avec son nombre de lettres. T : transactions. V : ventes. */
+type Cell = 1 | 2 | 3 | "T" | "V" | Exclude<DayKind, "start" | "courrier" | "affaire" | "acheteur">;
 
-const BASIC: Record<number, [DayKind, string, string, number?]> = {
-  1: ["courrier", N.mail, "Tu reçois une lettre.", 1],
-  2: ["affaire", N.deal, `Pioche une carte ${N.dealDeck} : achète-la, ou laisse-la.`],
-  3: ["courrier", N.mail, "Tu reçois deux lettres.", 2],
-  5: ["malus", N.news, `Pioche un ${N.anEvent}. Ici, il est mauvais.`],
-  6: ["acheteur", N.sell, `Vends une de tes ${N.deals}, même en passant. Rien à vendre ? On t'en propose une à 10 % de moins.`],
-  8: ["courrier", N.mail, "Tu reçois une lettre.", 1],
-  10: ["affaire", N.deal, `Pioche une carte ${N.dealDeck} : achète-la, ou laisse-la.`],
-  11: ["bonus", N.news, `Pioche un ${N.anEvent}. Ici, il est bon.`],
-  13: ["acheteur", N.sell, `Vends une de tes ${N.deals}, même en passant. Rien à vendre ? On t'en propose une à 10 % de moins.`],
-  14: ["mini", "Mini-jeu", "Un mini-jeu entre joueurs."],
-  16: ["courrier", N.mail, "Tu reçois deux lettres.", 2],
-  18: ["malus", N.news, `Pioche un ${N.anEvent}. Ici, il est mauvais.`],
-  19: ["affaire", N.deal, `Pioche une carte ${N.dealDeck} : achète-la, ou laisse-la.`],
-  21: ["bonus", N.news, `Pioche un ${N.anEvent}. Ici, il est bon.`],
-  22: ["courrier", N.mail, "Tu reçois une lettre.", 1],
-  24: ["acheteur", N.sell, `Vends une de tes ${N.deals}, même en passant. Rien à vendre ? On t'en propose une à 10 % de moins.`],
-  25: ["affaire", N.deal, `Pioche une carte ${N.dealDeck} : achète-la, ou laisse-la.`],
-  27: ["malus", N.news, `Pioche un ${N.anEvent}. Ici, il est mauvais.`],
-  29: ["courrier", N.mail, "Tu reçois deux lettres.", 2],
-  30: ["mini", "Mini-jeu", "Un mini-jeu entre joueurs."],
-};
-
-export const DAYS: Day[] = [
-  { d: 0, kind: "start", name: N.start, rule: "On repart d'ici chaque nouveau mois." },
-  ...Array.from({ length: 31 }, (_, k): Day => {
-    const d = k + 1;
-    const special = SPECIAL_KIND[d];
-    if (special) {
-      const card = SPECIALS.find((s) => s.jour_suggere === d);
-      return { d, kind: special, name: special === "paie" ? N.payday : (card?.nom ?? special), rule: card?.regle ?? "" };
-    }
-    const [kind, name, rule, letters] = BASIC[d]!;
-    return { d, kind, name, rule, ...(letters ? { letters } : {}) };
-  }),
+// prettier-ignore
+const OFFICIAL: Cell[] = [
+  // lundi  mardi  mercredi  jeudi  vendredi  samedi  dimanche
+  1,        "T",   3,        "V",   2,        "T",    "dimanche",
+  "apero",  2,     "pari",   "T",   1,        "V",    "dimanche",
+  3,        "T",   "V",      1,     "T",      2,      "dimanche",
+  "V",      1,     3,        "T",   "heure",  "V",    "dimanche",
+  2,        "loterie", "paie",
 ];
+
+/** Avec les règles maison, nos cases prennent la place de courriers, de transactions ou de ventes. */
+const HOUSE: Record<number, Cell> = { 3: "malus", 5: "banque", 6: "bonus", 12: "soldes", 17: "fisc", 18: "malus", 20: "bonus", 23: "cafe", 27: "empoisonne", 29: "mini" };
+
+const special = (kind: DayKind): SpecialDay | undefined => SPECIALS.find((s) => s.kind === kind);
+
+function day(d: number, cell: Cell): Day {
+  switch (cell) {
+    case 1:
+    case 2:
+    case 3:
+      return { d, kind: "courrier", name: N.mail, letters: cell, rule: `Tu reçois ${["une lettre", "deux lettres", "trois lettres"][cell - 1]}.` };
+    case "T":
+      return { d, kind: "affaire", name: N.deal, rule: `Pioche une carte ${N.dealDeck} : achète-la, ou laisse-la.` };
+    case "V":
+      return { d, kind: "acheteur", name: N.sell, rule: `En t'arrêtant ici, vends une de tes ${N.deals}. Puis chacun lance le dé : le plus haut touche la commission.` };
+    case "malus":
+    case "bonus":
+      return { d, kind: cell, name: N.news, rule: `Pioche un ${N.anEvent}. Ici, il est ${cell === "malus" ? "mauvais" : "bon"}.` };
+    case "mini":
+      return { d, kind: cell, name: "Mini-jeu", rule: "Un mini-jeu entre joueurs." };
+    default:
+      return { d, kind: cell, name: special(cell)!.nom, rule: special(cell)!.regle };
+  }
+}
+
+const start: Day = { d: 0, kind: "start", name: N.start, rule: "On repart d'ici chaque nouveau mois." };
+
+/** Le plateau des vraies règles. */
+export const DAYS: Day[] = [start, ...OFFICIAL.map((c, k) => day(k + 1, c))];
+/** Le même, avec nos cases. */
+export const HOUSE_DAYS: Day[] = DAYS.map((x) => {
+  const cell = HOUSE[x.d];
+  if (cell !== undefined) return day(x.d, cell);
+  return x.kind === "apero" ? { ...x, rule: "Chacun verse 300 dans la cagnotte. Raconte une histoire dans le chat, puis tout le monde vote : le plus drôle rafle tout." } : x;
+});
+export const daysOf = (house: boolean): Day[] => (house ? HOUSE_DAYS : DAYS);
 
 /** Jour de la semaine (le 1er du mois est un lundi), pour l'affichage du calendrier. */
 export const WEEKDAYS = ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"];

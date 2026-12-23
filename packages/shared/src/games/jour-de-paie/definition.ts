@@ -1,6 +1,6 @@
 import { defineGame, type GameEngine } from "../types.js";
 import { GAME_TITLES } from "../titles.js";
-import { applyMove, autoPlay, createGame, forfeit, toView, upgradeState, waitingFor, type JEvent, type JState } from "./engine.js";
+import { applyMove, autoPlay, createGame, forfeit, shiftTime, tick, toView, upgradeState, waitingFor, type JEvent, type JState } from "./engine.js";
 import { JourDePaieMoveSchema, type JourDePaieMove } from "./moves.js";
 import { JOUR_DE_PAIE_FIELDS, JourDePaieSettingsSchema } from "./settings.js";
 
@@ -10,6 +10,8 @@ const engine: GameEngine<JState, JourDePaieMove, JEvent> = {
   apply: applyMove,
   view: (s, pid) => toView(s, pid),
   forfeit,
+  tick,
+  shiftTime,
   waitingFor,
   autoPlay,
   isOver: (s) => s.ended !== null,

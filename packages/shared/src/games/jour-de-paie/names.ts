@@ -11,19 +11,21 @@ interface Names {
   dealDeck: string;
   aDeal: string;
   deals: string;
-  /** Vendre une affaire, puis en vendre autant qu'on veut. */
   sell: string;
-  sellAll: string;
   news: string;
   event: string;
   anEvent: string;
   lottery: string;
+  /** La carte à garder pour le 30. */
+  ticket: string;
   dice: string;
   ballot: string;
+  clock: string;
+  need: string;
   payday: string;
 }
 
-/** Édition en francs : les noms que donnent ensemble trois sources. */
+/** Édition en francs, d'après sa notice de 1996. */
 export const FRANCS: Names = {
   start: "Départ",
   mail: "Jour de courrier",
@@ -32,13 +34,15 @@ export const FRANCS: Names = {
   aDeal: "transaction",
   deals: "transactions",
   sell: "Faites vos ventes",
-  sellAll: "Vendez !",
   news: "Quoi de neuf ?",
   event: "Évènement",
   anEvent: "évènement",
-  lottery: "Loterie",
+  lottery: "Billets gagnants",
+  ticket: "Billet de loterie",
   dice: "Partie de dé",
   ballot: "Caisse électorale",
+  clock: "Changement d'heure",
+  need: "En cas de besoin",
   payday: "Jour de paye",
 };
 
@@ -51,7 +55,8 @@ export const NOTICE_2014: Names = {
   aDeal: "acquisition",
   deals: "acquisitions",
   sell: "Vendez !",
-  sellAll: "Faites vos ventes",
+  lottery: "Loterie",
+  need: "Besoin d'argent ?",
 };
 
 export const NAMES: Names = FRANCS;

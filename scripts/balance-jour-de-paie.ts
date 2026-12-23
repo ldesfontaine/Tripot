@@ -1,60 +1,72 @@
 /*
- * Mesure l'équilibrage de Jour de paie : quatre robots jouent des parties complètes de trois mois.
- * Usage : pnpm balance:jdp [parties] [chemin d'un autre packages/shared/src/index.ts à comparer]
+ * Mesure l'équilibrage de Jour de paie : des robots raisonnables jouent des parties complètes, de deux à six joueurs.
+ * Usage : pnpm balance:jdp [parties par taille] [mois] [maison]
  */
-import { pathToFileURL } from "node:url";
-import { resolve } from "node:path";
 import { seeded } from "../packages/shared/src/games/test-utils.ts";
-import * as here from "../packages/shared/src/index.ts";
+import { DAYS, DEALS, JourDePaie, defaultSettings } from "../packages/shared/src/index.ts";
 import { jourDePaieStep } from "./lib/robots.ts";
 
-const GAMES = Number(process.argv[2] ?? 400);
-const other = process.argv[3];
-const m = other ? ((await import(pathToFileURL(resolve(other)).href)) as typeof here) : here;
-
-const IDS = ["a", "b", "c", "d"];
+const GAMES = Number(process.argv[2] ?? 300);
+const months = Number(process.argv[3] ?? 3);
+const houseRules = process.argv[4] === "maison";
+const IDS = ["a", "b", "c", "d", "e", "f"];
 const med = (a: number[]) => [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)] ?? 0;
-const rows: { turns: number; solo: number; salary: number; moved: number; gap: number; deals: number; loan: number }[] = [];
-const perDeal = new Map<number, { n: number; gain: number }>();
+const avg = (a: number[]) => a.reduce((x, y) => x + y, 0) / Math.max(1, a.length);
+const pct = (x: number) => `${Math.round(x * 100)} %`;
 
-for (let seed = 1; seed <= GAMES; seed++) {
-  const rng = seeded(seed);
-  const settings = m.defaultSettings("jour-de-paie");
-  let s = m.JourDePaie.createGame(IDS.map((id, color) => ({ id, name: id, color })), settings, { rng, now: 0 });
-  const row = { turns: 0, solo: 0, salary: 0, moved: 0, gap: 0, deals: 0, loan: 0 };
-  const paid = new Map<string, number>();
-  for (let k = 0; k < 20_000 && !s.ended; k++) {
-    const alone = s.players.filter((p) => !p.finished).length === 1;
-    const r = jourDePaieStep(s, { rng, now: 0 }, m);
-    s = { ...r.state, log: [] };
-    for (const e of r.events) {
-      if (e.e === "turn") {
-        row.turns++;
-        if (alone) row.solo++;
-      } else if (e.e === "payday") row.salary += e.salary / 4;
-      else if (e.e === "pay") row.moved += e.amount / 4;
-      else if (e.e === "pays") row.moved += e.list.reduce((a, x) => a + x.amount, 0) / 4;
-      else if (e.e === "loan") row.loan += e.amount / 4;
-      else if (e.e === "deal" && !e.sold) {
-        row.deals++;
-        paid.set(`${e.p}:${e.card}`, e.price);
-      } else if (e.e === "deal") {
-        const d = perDeal.get(e.card) ?? { n: 0, gain: 0 };
-        d.n++;
-        d.gain += e.price - (paid.get(`${e.p}:${e.card}`) ?? 0);
-        perDeal.set(e.card, d);
+console.log(`${GAMES} parties de ${months} mois par taille, ${houseRules ? "avec les règles maison" : "vraies règles"}, plateau de ${DAYS.length - 1} jours`);
+for (const n of [2, 3, 4, 5, 6]) {
+  const rows = { turns: [] as number[], asks: [] as number[], solo: [] as number[], broke: 0, end: [] as number[], win: [] as number[], gap: [] as number[], first: 0, firstMonth: 0, loans: 0, saved: 0, pots: [] as number[], bought: 0, sold: 0, bills: 0, covered: 0, tickets: 0, clocks: 0, auctions: 0, gambles: 0 };
+  const perDeal = new Map<number, number>();
+  for (let seed = 1; seed <= GAMES; seed++) {
+    const rng = seeded(seed * 31 + n);
+    let now = 0;
+    let s = JourDePaie.createGame(IDS.slice(0, n).map((id, color) => ({ id, name: id, color })), { ...defaultSettings("jour-de-paie"), months, houseRules }, { rng, now });
+    const starter = s.players[0]!.id;
+    let [turns, solo, asks, lead] = [0, 0, 0, ""];
+    for (let k = 0; !s.ended; k++) {
+      if (k > 20_000) throw new Error(`partie sans fin, graine ${seed}, ${n} joueurs`);
+      if (s.stage.k !== "roll") asks++;
+      const alone = s.players.filter((p) => !p.finished && !p.left).length === 1;
+      const r = jourDePaieStep(s, { rng, now: (now += 1000) });
+      s = { ...r.state, log: [] };
+      for (const e of r.events) {
+        if (e.e === "turn") (turns++, alone && solo++);
+        else if (e.e === "month" && e.month === 2) lead = [...s.players].sort((a, b) => JourDePaie.score(b) - JourDePaie.score(a))[0]!.id;
+        else if (e.e === "loan") rows.loans++;
+        else if (e.e === "save") rows.saved += e.amount;
+        else if (e.e === "jackpot") rows.pots.push(e.amount);
+        else if (e.e === "bill") rows.bills++;
+        else if (e.e === "covered") rows.covered++;
+        else if (e.e === "tickets") rows.tickets++;
+        else if (e.e === "clock") rows.clocks++;
+        else if (e.e === "auction") rows.auctions++;
+        else if (e.e === "gamble") rows.gambles++;
+        else if (e.e === "deal") {
+          if (!e.sold) rows.bought++;
+          else (rows.sold++, perDeal.set(e.card, (perDeal.get(e.card) ?? 0) + 1));
+        }
       }
     }
+    const { ranking, scores } = s.ended;
+    const alive = s.players.filter((p) => !p.left).map((p) => scores[p.id]!);
+    rows.turns.push(turns / n);
+    rows.asks.push(asks / n);
+    rows.solo.push(solo);
+    rows.broke += s.players.filter((p) => p.broke).length;
+    rows.end.push(avg(alive));
+    rows.win.push(scores[ranking[0]!]!);
+    rows.gap.push(Math.max(...alive) - Math.min(...alive));
+    if (ranking[0] === starter) rows.first++;
+    if (ranking[0] === lead) rows.firstMonth++;
   }
-  const scores = Object.values(s.ended!.scores).sort((x, y) => y - x);
-  row.gap = (scores[0]! - scores.at(-1)!) / Math.max(1, scores[0]!);
-  rows.push(row);
+  const per = (x: number) => (x / GAMES / n).toFixed(1);
+  console.log(`\n${n} joueurs`);
+  console.log(`  ${Math.round(med(rows.turns))} tours et ${Math.round(med(rows.asks))} décisions par joueur ; ${Math.round(med(rows.solo))} tours joués seul à la fin`);
+  console.log(`  faillites : ${pct(rows.broke / GAMES / n)} des joueurs`);
+  console.log(`  bilan final : ${Math.round(avg(rows.end))} en moyenne, ${Math.round(med(rows.win))} pour le gagnant, écart ${Math.round(med(rows.gap))}`);
+  console.log(`  le premier à jouer gagne ${pct(rows.first / GAMES)} (hasard : ${pct(1 / n)}) ; le plus riche à la fin du premier mois gagne ${pct(rows.firstMonth / GAMES)}`);
+  console.log(`  par joueur : ${per(rows.bought)} achats, ${per(rows.sold)} ventes, ${per(rows.loans)} prêts, ${Math.round(rows.saved / GAMES / n)} épargnés, ${per(rows.bills)} factures, ${per(rows.covered)} annulées, ${per(rows.gambles)} « en cas de besoin »`);
+  console.log(`  par partie : ${(rows.pots.length / GAMES).toFixed(1)} cagnottes gagnées (${Math.round(avg(rows.pots))} en moyenne), ${(rows.tickets / GAMES).toFixed(1)} fois des billets payés, ${(rows.clocks / GAMES).toFixed(1)} changements d'heure, ${(rows.auctions / GAMES).toFixed(2)} enchères`);
+  if (n === 4) console.log(`  jamais vendues : ${DEALS.filter((_, i) => !perDeal.has(i)).map((d) => d.titre).join(", ") || "aucune"}`);
 }
-
-const of = (k: keyof (typeof rows)[number]) => med(rows.map((r) => r[k]));
-console.log(`${GAMES} parties de 3 mois, 4 robots${other ? ` (${other})` : ""}`);
-console.log(`  tours ${of("turns")}, dont joués seul à la fin ${of("solo")}`);
-console.log(`  par joueur : salaires ${of("salary")}, autres mouvements ${Math.round(of("moved"))}, emprunts ${of("loan")}`);
-console.log(`  écart entre premier et dernier : ${Math.round(of("gap") * 100)} % du score du premier`);
-console.log(`  affaires achetées ${of("deals")}`);
-for (const [card, d] of [...perDeal].sort((x, y) => y[1].gain / y[1].n - x[1].gain / x[1].n)) console.log(`    ${m.DEALS[card]!.titre.padEnd(34)} ${String(Math.round(d.gain / d.n)).padStart(5)} de gain moyen à la revente (${d.n})`);

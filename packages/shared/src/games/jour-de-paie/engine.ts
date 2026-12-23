@@ -1,64 +1,89 @@
 import { NAMES } from "./names.js";
 import { announceAuto, type AutoEvent } from "../auto.js";
 import type { GameCtx, GamePlayer } from "../types.js";
-import { DAYS } from "./board.js";
-import { BONUS, DEALS, MAIL, MALUS, MINI_GAMES, luckRule, mailRule, type LuckEffect } from "./cards.js";
+import { daysOf } from "./board.js";
+import { BONUS, DEALS, MAIL, MALUS, MINI_GAMES, commission, luckRule, mailRule, type LuckEffect, type MailType } from "./cards.js";
 import type { JourDePaieMove } from "./moves.js";
 import { JourDePaieSettingsSchema, type JourDePaieSettings } from "./settings.js";
 
 /*
  * Moteur de Jour de paie. Fonctions pures : (état, coup, ctx) → nouvel état + événements.
  * Le hasard (dé, pioches, votes à égalité, tombola) vient de ctx.rng côté serveur.
- * Pas de faillite : quand on ne peut pas payer, la banque prête automatiquement (par 100).
+ *
+ * Les règles sont celles de la notice de 1996, vérifiées par regles-officielles.test.ts. L'option « Règles maison » y ajoute nos
+ * cases et nos évènements. Le tour passe tout seul au suivant dès que la case est jouée.
  */
 
 export type Deck = "courrier" | "affaires" | "malus" | "bonus";
 export type Rps = "pierre" | "feuille" | "ciseaux";
+/** Ce qu'on doit le 31, dans l'ordre : intérêts des prêts, factures, prêts à échéance. */
+export type Due = "interest" | "bills" | "loans";
+/** Ce qu'un joueur à court peut mettre aux enchères : une transaction ou une assurance. */
+export type SaleItem = "deal" | "cover";
 
-/** Affaire possédée. */
-export interface OwnedDeal {
-  /** Index de la carte affaire. */
-  card: number;
-  boughtTurn: number;
-  /** Meuble monté. */
-  built?: boolean;
-  /** Dernier mois où l'on s'est servi de la trottinette. */
-  usedMonth?: number;
-}
+/** Un prêt, uniforme : 10 000 F. */
+export const LOAN = 3000;
+/** Cartes de prêt de la banque. */
+export const LOAN_CARDS = 16;
+/** Frais de chaque retrait du livret : 1 000 F. */
+export const WITHDRAW_FEE = 300;
+/** Intérêts du livret (%). */
+export const SAVINGS_RATE = 10;
+/** Dernier jour où l'on peut verser sur son livret ; ce jour-là, sans intérêts pour le mois. */
+export const LAST_SAVING_DAY = 23;
+/** Caisse électorale, par joueur : 1 000 F. */
+export const BALLOT = 300;
+/** Partie de dé : 2 000 F. */
+export const DICE_PRIZE = 600;
+/** « En cas de besoin » : la mise reste en dessous de 2 000 F. */
+export const MAX_STAKE = 600;
+export const STAKE_WIN = 10;
+/** Un prêt se rend au plus tard le 31 du deuxième mois qui suit. */
+export const LOAN_MONTHS = 2;
+export const AUCTION_STEP = 100;
+const AUCTION_MS = 20_000;
+const AUCTION_EXTEND_MS = 8_000;
+/** Règles maison : tours restants pour les autres quand un joueur a fini. */
+export const LAST_TURNS = 3;
 
 export interface JPlayer {
   id: string;
   name: string;
   color: number;
   cash: number;
-  /** Prêt bancaire (avec intérêts mensuels). */
-  loan: number;
-  /** Prêt à taux zéro (carte bonus). */
-  freeLoan: number;
+  /** Livret d'épargne. */
+  savings: number;
+  /** Part du livret versée le 23 : pas d'intérêts ce mois-ci. */
+  lateSavings: number;
+  /** Un élément par carte de prêt : le mois où il a été pris. */
+  loans: number[];
   pos: number;
   month: number;
   finished: boolean;
+  /** Transactions en main (index de carte). */
+  deals: number[];
+  /** Courrier en main (index de carte) : factures, billets, assurances, « En cas de besoin », cartes postales. */
+  mail: number[];
+  /** Assurances prises ce mois-ci, prime encore à payer. */
+  premiums: number[];
+  /** Ce que la banque n'a pas pu lui prêter, à payer avec ses factures. */
+  arrears: number;
+  /** Un de ses prêts échoit ce 31 : plus d'emprunt d'ici au mois suivant. */
+  noBorrow: boolean;
+  left: boolean;
+  /** Il s'est retiré, insolvable. */
+  broke: boolean;
+  /** Ordre de sortie, pour le classement. */
+  leftAt: number | null;
+  // Règles maison
+  /** Prêt à taux zéro (évènement). */
+  freeLoan: number;
+  /** Factures annulées d'avance (évènement). */
+  billCancels: number;
   /** Tours à passer. */
   skip: number;
-  deals: OwnedDeal[];
-  /** Poêles en stock (pub en lettres dorées), revendables sur une case de vente. */
-  pans: number;
-  /** Cases en plus au prochain dé (trottinette). */
-  boost: number;
-  /** Prêts reçus d'autres joueurs, soldés à son prochain jour de paie. */
-  ious: { to: string; amount: number }[];
-  /** Factures reçues, payées le jour de paie (index de carte courrier). */
-  bills: number[];
-  coupons: number;
-  /** Factures annulées d'avance (carte bonus). */
-  billCancels: number;
-  /** Protections contre le prochain malus (offre de matelas). */
-  shields: number;
-  /** Nombre de tours joués. */
-  turns: number;
   /** Tours qui lui restent une fois que quelqu'un a fini (null : pas de limite). */
   lastTurns: number | null;
-  left: boolean;
 }
 
 export interface Option {
@@ -68,13 +93,8 @@ export interface Option {
 
 export type ChoiceCtx =
   | { c: "buy"; card: number; price: number; refusePenalty: number }
-  /** day : vente en passant devant cette case, sans s'y arrêter. */
-  | { c: "sell"; again: boolean; day?: number }
-  /** D'abord la mise, puis l'adversaire. */
-  | { c: "pari"; stake?: number }
-  | { c: "beaufrere" }
-  | { c: "matelas" }
-  | { c: "pizza" }
+  | { c: "sell" }
+  | { c: "cover"; card: number }
   | { c: "empoisonne"; target: string }
   | { c: "banque" }
   | { c: "duel"; game: number };
@@ -83,30 +103,56 @@ export type VoteCtx = { v: "apero" } | { v: "mauvaisefoi" } | { v: "tribunal"; a
 
 export type Stage =
   | { k: "roll" }
+  /** Le moteur travaille : jamais envoyé aux joueurs. */
   | { k: "done" }
   | { k: "choice"; who: string; title: string; text: string; options: Option[]; ctx: ChoiceCtx }
+  /** Le 31, il manque de quoi payer. */
+  | { k: "need"; who: string; due: Due; amount: number }
+  /** Le 31, tout est réglé : prêts à rendre et livret, si l'on veut. */
+  | { k: "payday"; who: string }
+  | { k: "auction"; seller: string; item: SaleItem; card: number; bid: number; bidder: string | null; active: string[]; deadline: number; due: Due }
   | { k: "vote"; title: string; text: string; voters: string[]; candidates: string[]; votes: Record<string, string>; ctx: VoteCtx }
   | { k: "rps"; a: string; b: string; picks: Record<string, Rps>; round: number }
   | { k: "ended" };
 
-type Task = { t: "land" } | { t: "mail" } | { t: "malus" } | { t: "bonus" } | { t: "joke" } | { t: "deal"; discount: number; penalty: number; from?: string } | { t: "sell"; again: boolean; day?: number } | { t: "payday" } | { t: "mini" };
+type Task = { p: string } & ({ t: "land" } | { t: "mail" } | { t: "luck"; deck: "malus" | "bonus" } | { t: "joke" } | { t: "deal"; discount: number; penalty: number; from?: string } | { t: "sell" } | { t: "payday" } | { t: "mini" } | { t: "again" });
 
 export type JEvent =
   | { e: "turn"; p: string }
   /** result : ce que le lancer a donné, en clair (gagné, perdu, effet). */
   | { e: "dice"; p: string; d: number[]; why: string; result?: string }
+  /** Toute la table lance le dé, et relance entre premiers ex æquo : le plus haut touche `prize` de la banque. */
+  | { e: "table"; why: "partie" | "commission"; rounds: { p: string; d: number }[][]; winner: string; prize: number }
+  /** Le premier 6 ramasse la cagnotte. */
+  | { e: "jackpot"; p: string; amount: number }
   | { e: "move"; p: string; from: number; to: number }
+  /** Changement d'heure : tout le monde recule ensemble. `again` : déjà sur Départ, ils touchent une paye. */
+  | { e: "clock"; p: string; moves: { p: string; from: number; to: number }[]; again: string[] }
   | { e: "pay"; from: string | null; to: string | null; amount: number; why: string; pot?: boolean }
   /** Paiements simultanés (chacun paie, ou chacun reçoit) : une seule animation. */
   | { e: "pays"; list: { from: string | null; to: string | null; amount: number }[]; why: string; pot?: boolean }
-  /** Tout le monde a tourné la page du mois ; `first` : le plus endetté, qui joue en premier. */
+  /** Tout le monde a tourné la page du mois ; `first` (règles maison) : le plus endetté, qui joue en premier. */
   | { e: "month"; month: number; first: string | null }
   | { e: "card"; p: string; deck: Deck; title: string; text: string; rule?: string }
   | { e: "deal"; p: string; card: number; price: number; sold: boolean }
-  | { e: "loan"; p: string; amount: number; free?: boolean }
-  | { e: "repay"; p: string; amount: number }
+  | { e: "loan"; p: string; amount: number; free?: boolean; auto?: boolean }
+  | { e: "repay"; p: string; amount: number; auto?: boolean }
+  | { e: "save"; p: string; amount: number }
+  | { e: "withdraw"; p: string; amount: number; fee: number; auto?: boolean }
+  | { e: "gamble"; p: string; d: number; stake: number; won: boolean }
   | { e: "bill"; p: string; card: number }
-  | { e: "payday"; p: string; salary: number; bills: number; interest: number; month: number }
+  /** L'assurance annule cette facture. */
+  | { e: "covered"; p: string; card: number }
+  | { e: "cover"; p: string; card: number }
+  | { e: "tickets"; p: string; cards: number[]; amount: number }
+  | { e: "payday"; p: string; salary: number; earned: number; bills: number; interest: number; due: number; month: number }
+  | { e: "need"; p: string; due: Due; missing: number }
+  | { e: "auction"; p: string; item: SaleItem; card: number }
+  | { e: "bid"; p: string; amount: number }
+  /** p null : personne n'en a voulu, la banque paie. */
+  | { e: "sold"; seller: string; p: string | null; item: SaleItem; card: number; amount: number }
+  | { e: "broke"; p: string }
+  | { e: "done"; p: string }
   | { e: "skip"; p: string }
   | AutoEvent
   /** Quelqu'un a fini : chacun des autres n'a plus que `turns` tours. */
@@ -117,7 +163,7 @@ export type JEvent =
   | { e: "end"; winner: string };
 
 export interface JState {
-  v: 1;
+  v: 2;
   settings: JourDePaieSettings;
   players: JPlayer[];
   turn: number;
@@ -126,7 +172,10 @@ export interface JState {
   month: number;
   stage: Stage;
   queue: Task[];
+  /** Pioches, la première carte au-dessus ; les cartes en main n'y sont pas. */
   decks: Record<Deck, number[]>;
+  /** Courrier utilisé, remélangé quand la pioche est vide. */
+  used: number[];
   /** Cagnotte au centre du plateau. */
   pot: number;
   dice: number[] | null;
@@ -136,7 +185,7 @@ export interface JState {
 }
 
 /** Vue d'un joueur : l'ordre des pioches et les choix secrets (pierre-feuille-ciseaux) sont masqués. */
-export type JView = Omit<JState, "decks" | "queue"> & { deckSizes: Record<Deck, number> };
+export type JView = Omit<JState, "decks" | "queue" | "used"> & { deckSizes: Record<Deck, number> };
 
 export type Ctx = GameCtx;
 export type MoveResult = { ok: true; state: JState; events: JEvent[] } | { ok: false; error: string };
@@ -144,36 +193,33 @@ export type MoveResult = { ok: true; state: JState; events: JEvent[] } | { ok: f
 const LOG_SIZE = 200;
 /** Cadeau empoisonné : petit gain sûr pour celui qui choisit, ou malus (83 en moyenne) pour l'autre. */
 const GIFT = 40;
-/** Prêt bancaire volontaire : plafond total, partout. Seul le prêt d'office (de quoi payer) peut le dépasser. */
-export const MAX_LOAN = 1000;
-const STAKES = [50, 100, 200];
-/** Remise du coupon sur les factures du mois. */
-const COUPON = 40;
-const GARDEN = new Set(["Barbecue géant", "Four à pizza de jardin"]);
 
-function shuffle(n: number, rng: Ctx["rng"]): number[] {
-  const a = Array.from({ length: n }, (_, i) => i);
-  for (let i = n - 1; i > 0; i--) {
+function mixed(list: number[], rng: Ctx["rng"]): number[] {
+  const a = [...list];
+  for (let i = a.length - 1; i > 0; i--) {
     const j = rng(i + 1);
     [a[i], a[j]] = [a[j]!, a[i]!];
   }
   return a;
 }
+const shuffle = (n: number, rng: Ctx["rng"]): number[] => mixed(Array.from({ length: n }, (_, i) => i), rng);
 
 export function createGame(players: GamePlayer[], settings: JourDePaieSettings, ctx: Ctx): JState {
   return {
-    v: 1,
+    v: 2,
     settings,
-    players: shuffle(players.length, ctx.rng).map((i) => {
-      const p = players[i]!;
-      return { ...p, cash: settings.startingCash, loan: 0, freeLoan: 0, pos: 0, month: 1, finished: false, skip: 0, deals: [], pans: 0, boost: 0, ious: [], bills: [], coupons: 0, billCancels: 0, shields: 0, turns: 0, lastTurns: null, left: false };
-    }),
+    players: shuffle(players.length, ctx.rng).map((i) => ({
+      ...players[i]!,
+      ...{ cash: settings.startingCash, savings: 0, lateSavings: 0, loans: [], pos: 0, month: 1, finished: false, deals: [], mail: [], premiums: [], arrears: 0, noBorrow: false },
+      ...{ left: false, broke: false, leftAt: null, freeLoan: 0, billCancels: 0, skip: 0, lastTurns: null },
+    })),
     turn: 0,
     turnCount: 0,
     month: 1,
     stage: { k: "roll" },
     queue: [],
     decks: { courrier: shuffle(MAIL.length, ctx.rng), affaires: shuffle(DEALS.length, ctx.rng), malus: shuffle(MALUS.length, ctx.rng), bonus: shuffle(BONUS.length, ctx.rng) },
+    used: [],
     pot: 0,
     dice: null,
     extraTurn: false,
@@ -183,7 +229,7 @@ export function createGame(players: GamePlayer[], settings: JourDePaieSettings, 
 }
 
 export function toView(s: JState, viewer?: string): JView {
-  const { decks, queue: _q, ...rest } = s;
+  const { decks, queue: _q, used: _u, ...rest } = s;
   const view = structuredClone({ ...rest, deckSizes: { courrier: decks.courrier.length, affaires: decks.affaires.length, malus: decks.malus.length, bonus: decks.bonus.length } });
   // Pierre-feuille-ciseaux : on ne voit que son propre choix (et si l'autre a choisi).
   if (view.stage.k === "rps") {
@@ -192,74 +238,105 @@ export function toView(s: JState, viewer?: string): JView {
   return view;
 }
 
+/**
+ * Une partie d'avant les vraies règles n'a ni livret, ni prêts datés, ni les mêmes cartes : elle ne peut pas continuer.
+ * null : la salle revient au salon, joueurs compris, prête à relancer.
+ */
+export function upgradeState(s: JState): JState | null {
+  return (s.v as number) === 2 ? { ...s, settings: JourDePaieSettingsSchema.parse(s.settings) } : null;
+}
+
+type Table = Pick<JState, "players" | "stage" | "settings">;
+
 export const current = (s: { players: JPlayer[]; turn: number }) => s.players[s.turn]!;
 export const player = (s: { players: JPlayer[] }, id: string | null) => (id ? s.players.find((p) => p.id === id) : undefined);
 
-/** Une partie sauvegardée par une version précédente reçoit les champs apparus depuis. */
-export function upgradeState(s: JState): JState {
+// --- Ce qu'un joueur a, doit et peut faire (moteur, écran et robots) -------------------------------
+
+const COVERS: Partial<Record<MailType, MailType>> = { medecin: "assurance-medecin", garage: "assurance-garage" };
+const isBill = (card: number): boolean => ["facture", "medecin", "garage"].includes(MAIL[card]!.type);
+const price = (card: number): number => MAIL[card]!.montant ?? 0;
+const sum = (list: number[]): number => list.reduce((a, b) => a + b, 0);
+/** Cartes de courrier d'une sorte, dans sa main. */
+export const held = (p: Pick<JPlayer, "mail">, ...types: MailType[]): number[] => p.mail.filter((i) => types.includes(MAIL[i]!.type));
+export const covers = (p: Pick<JPlayer, "mail">): number[] => held(p, "assurance-medecin", "assurance-garage");
+const covered = (p: Pick<JPlayer, "mail">, card: number): boolean => {
+  const by = COVERS[MAIL[card]!.type];
+  return !!by && held(p, by).length > 0;
+};
+/** Factures en attente et primes d'assurance, à payer le 31. */
+export const billsOf = (p: JPlayer): number => sum(p.mail.filter((i) => isBill(i) && !covered(p, i)).map(price)) + sum(p.premiums.map(price)) + p.arrears;
+export const interestOf = (p: Pick<JPlayer, "loans">, S: Pick<JourDePaieSettings, "loanRate">): number => Math.round((p.loans.length * LOAN * S.loanRate) / 100);
+/** Prêts à rendre à la fin de ce mois. */
+export const loansDue = (p: Pick<JPlayer, "loans" | "month">): number => p.loans.filter((m) => m + LOAN_MONTHS <= p.month).length;
+/** Tout ce qu'il doit, prêt à taux zéro compris. */
+export const debt = (p: JPlayer): number => p.loans.length * LOAN + p.freeLoan + billsOf(p);
+export const loansLeft = (s: Pick<JState, "players">): number => LOAN_CARDS - sum(s.players.map((p) => p.loans.length));
+
+/** Bilan : argent et livret, moins prêts et factures. Les transactions gardées ne comptent pas. */
+export const score = (p: JPlayer): number => p.cash + p.savings - debt(p);
+
+/** Prochain jour du mois où l'on peut vendre (null : plus avant le mois prochain). */
+export const nextSaleDay = (pos: number, house = false): number | null => daysOf(house).find((x) => x.d > pos && x.kind === "acheteur")?.d ?? null;
+
+/** Peut-il s'occuper de son argent maintenant ? À son tour, ou quand la partie attend une décision de lui. */
+export function handsOn(s: Pick<JState, "players" | "turn" | "stage">, pid: string): boolean {
+  const st = s.stage;
+  if (st.k === "roll") return current(s).id === pid;
+  if (st.k === "choice") return st.who === pid && ["buy", "sell", "cover", "banque"].includes(st.ctx.c);
+  return (st.k === "need" || st.k === "payday") && st.who === pid;
+}
+
+/** Pourquoi il ne peut pas verser sur son livret, ou null. */
+export function saveRefusal(s: Pick<JState, "stage">, p: JPlayer): string | null {
+  if (s.stage.k === "need") return "Règle d'abord ce que tu dois.";
+  if (s.stage.k !== "payday" && p.pos > LAST_SAVING_DAY) return `Après le ${LAST_SAVING_DAY}, le livret n'accepte plus d'argent avant le jour de paye.`;
+  return p.cash > 0 ? null : "Tu n'as pas d'argent à y mettre.";
+}
+
+/** Pourquoi la banque ne lui prête pas, ou null. */
+export function loanRefusal(s: Table, p: JPlayer): string | null {
+  if (p.noBorrow) return "Un prêt arrive à échéance : pas de nouvel emprunt aujourd'hui.";
+  if (loansLeft(s) <= 0) return "La banque a déjà prêté ses seize cartes de prêt.";
+  const st = s.stage;
+  const wanted = st.k === "choice" && st.who === p.id && st.ctx.c === "buy" ? st.ctx.price : 0;
+  const interest = st.k === "need" && st.due === "interest" ? st.amount : 0;
+  if (p.savings > 0 && p.savings >= debt(p) + wanted + interest) return "Ton livret suffit : retires-en l'argent avant d'emprunter.";
+  return null;
+}
+
+/** Pourquoi il ne peut pas jouer « En cas de besoin », ou null. */
+export function gambleRefusal(s: Pick<JState, "stage">, p: JPlayer): string | null {
+  if (!held(p, "besoin").length) return `Tu n'as pas de carte « ${NAMES.need} ».`;
+  if (!debt(p) && s.stage.k !== "need") return "Cette carte attend que tu aies des dettes : une facture ou un prêt.";
+  return p.cash > 0 ? null : "Tu n'as rien à miser.";
+}
+
+/** À court le 31 : son livret suffit-il ? */
+const savedEnough = (p: JPlayer, amount: number): boolean => p.cash + p.savings - WITHDRAW_FEE >= amount;
+
+/** Moyens de payer qui restent à un joueur à court. Aucun : il se retire. */
+export function rescues(s: Table, p: JPlayer, amount: number): { withdraw: boolean; borrow: boolean; sell: boolean; gamble: boolean } {
   return {
-    ...s,
-    settings: JourDePaieSettingsSchema.parse(s.settings),
-    month: s.month ?? 1,
-    players: s.players.map((p) => ({ ...p, pans: p.pans ?? 0, boost: p.boost ?? 0, ious: p.ious ?? [], lastTurns: p.lastTurns ?? null })),
+    withdraw: p.savings > WITHDRAW_FEE,
+    borrow: !loanRefusal(s, p),
+    // Les enchères sont pour qui ne peut plus faire face autrement : ni livret, ni prêt.
+    sell: !savedEnough(p, amount) && (p.noBorrow || loansLeft(s) <= 0) && p.deals.length + covers(p).length > 0,
+    gamble: !gambleRefusal(s, p),
   };
 }
 
-/** Tout ce qui se rembourse à la banque, prêt à taux zéro compris. */
-export const debt = (p: Pick<JPlayer, "loan" | "freeLoan">): number => p.loan + p.freeLoan;
-/** Ce que la banque accepte encore de prêter. */
-export const credit = (p: Pick<JPlayer, "loan">): number => Math.max(0, MAX_LOAN - p.loan);
+export const nextBid = (st: Extract<Stage, { k: "auction" }>): number => st.bid + AUCTION_STEP;
+/** Ce que la banque paie une carte dont personne ne veut. */
+export const fairValue = (item: SaleItem, card: number): number => (item === "deal" ? DEALS[card]!.prix_revente : price(card));
+
 /** « Ana 2, Bob 6 : perdu ». */
 const versus = (a: JPlayer, da: number, b: JPlayer, db: number, end: string): string => `${a.name} ${da}, ${b.name} ${db} : ${end}`;
 
-const titleOf = (d: OwnedDeal) => DEALS[d.card]!.titre;
-const owns = (p: JPlayer, titre: string) => p.deals.filter((d) => titleOf(d) === titre).length;
-
-/** Ce que le joueur courant peut faire maintenant de son affaire n° k (libellé du bouton), ou null. */
-export function dealAction(s: Pick<JState, "stage">, p: JPlayer, k: number): string | null {
-  const d = p.deals[k];
-  if (!d || (s.stage.k !== "roll" && s.stage.k !== "done")) return null;
-  switch (titleOf(d)) {
-    case "Vélo électrique d'occasion":
-      return p.turns > d.boughtTurn ? `Revendre le vélo (+${DEALS[d.card]!.prix_revente})` : null;
-    case "Trottinette d'enfant (adulte)":
-      return s.stage.k === "roll" && p.boost === 0 && d.usedMonth !== p.month ? "Prendre la trottinette (+2 cases)" : null;
-    case "Meuble à monter soi-même":
-      return d.built ? null : "Monter le meuble (passe le prochain tour)";
-    default:
-      return null;
-  }
-}
-
-/** Une affaire gardée jusqu'au bout compte pour la moitié de son prix d'achat ou de revente, le plus bas des deux. */
-export const keptValue = (card: number): number => Math.floor(Math.min(DEALS[card]!.prix_achat, DEALS[card]!.prix_revente) / 2);
-
-/** Score : argent + valeur des affaires gardées − prêts − factures en attente. À la fin, il n'y a plus de factures. */
-export function score(p: JPlayer): number {
-  const bills = p.bills.reduce((a, i) => a - MAIL[i]!.effet.montant, 0);
-  return p.cash + p.deals.reduce((a, d) => a + keptValue(d.card), 0) - p.loan - p.freeLoan - bills;
-}
-
-/** Prix de revente du moment, hors dés. */
-export function resalePrice(p: Pick<JPlayer, "pos" | "month">, d: OwnedDeal, months: number): number {
-  const c = DEALS[d.card]!;
-  switch (c.titre) {
-    case "Machine à pain":
-      return p.pos <= 15 ? c.prix_revente : 45;
-    case "Appareil à raclette 12 personnes":
-      return p.month === months ? 120 : c.prix_revente;
-    case "Meuble à monter soi-même":
-      return d.built ? c.prix_revente : 40;
-    default:
-      return c.prix_revente;
-  }
-}
-
-/** Prochain jour du mois où l'on peut vendre (null : plus avant le mois prochain). */
-export const nextSaleDay = (pos: number): number | null => DAYS.find((x) => x.d > pos && (x.kind === "acheteur" || x.kind === "vide-grenier"))?.d ?? null;
-
 class Engine {
   readonly ev: JEvent[] = [];
+  /** Cagnottes ramassées, à raconter après le dé qui les a gagnées. */
+  private jackpots: JEvent[] = [];
   constructor(
     readonly s: JState,
     readonly ctx: Ctx,
@@ -267,52 +344,73 @@ class Engine {
 
   emit(e: JEvent): void {
     this.ev.push(e);
+    if (e.e === "dice" || e.e === "table" || e.e === "gamble") this.ev.push(...this.jackpots.splice(0));
   }
 
   get cur(): JPlayer {
     return current(this.s);
   }
 
+  get house(): boolean {
+    return this.s.settings.houseRules;
+  }
+
   others(p: JPlayer): JPlayer[] {
     return this.s.players.filter((q) => q !== p && !q.left);
   }
 
-  die(): number {
-    return this.ctx.rng(6) + 1;
+  /** Toute la table encore en jeu, dans l'ordre, à partir de p. */
+  around(p: JPlayer): JPlayer[] {
+    const k = this.s.players.indexOf(p);
+    return [...this.s.players.slice(k), ...this.s.players.slice(0, k)].filter((q) => !q.left);
   }
 
-  /** Emprunt automatique si besoin, par tranches de 100. */
-  ensure(p: JPlayer, amount: number): void {
-    if (p.cash >= amount) return;
-    const need = Math.ceil((amount - p.cash) / 100) * 100;
-    p.loan += need;
-    p.cash += need;
-    this.emit({ e: "loan", p: p.id, amount: need });
+  /** Un lancer. « Ce pot va au premier joueur qui, avec le dé, fait un 6 » : peu importe pourquoi il lance. */
+  die(p: JPlayer): number {
+    const d = this.ctx.rng(6) + 1;
+    if (d === 6 && this.s.pot > 0) {
+      this.jackpots.push({ e: "jackpot", p: p.id, amount: this.s.pot });
+      p.cash += this.s.pot;
+      this.s.pot = 0;
+    }
+    return d;
+  }
+
+  // --- Argent -------------------------------------------------------------------------
+
+  /** De quoi payer sans attendre le 31 : d'abord le livret s'il suffit, sinon un prêt. Rend ce qu'il peut verser. */
+  ensure(p: JPlayer, amount: number): number {
+    const short = amount - p.cash;
+    if (short <= 0) return amount;
+    if (p.savings >= short + WITHDRAW_FEE) this.withdraw(p, short + WITHDRAW_FEE, true);
+    while (p.cash < amount && loansLeft(this.s) > 0) this.borrow(p, true);
+    const paid = Math.min(amount, p.cash);
+    // Plus une carte de prêt à la banque : le reste attend avec ses factures.
+    p.arrears += amount - paid;
+    return paid;
   }
 
   pay(from: JPlayer | null, to: JPlayer | null, amount: number, why: string, pot = false): void {
     if (amount <= 0) return;
+    this.settleOne(from, to, amount, pot);
+    this.emit({ e: "pay", from: from?.id ?? null, to: to?.id ?? null, amount, why, ...(pot ? { pot } : {}) });
+  }
+
+  private settleOne(from: JPlayer | null, to: JPlayer | null, amount: number, pot: boolean): void {
     if (from) {
-      this.ensure(from, amount);
-      from.cash -= amount;
+      // D'abord trouver l'argent : ensure() change la caisse.
+      const paid = this.ensure(from, amount);
+      from.cash -= paid;
     }
     if (to) to.cash += amount;
     else if (pot) this.s.pot += amount;
-    this.emit({ e: "pay", from: from?.id ?? null, to: to?.id ?? null, amount, why, ...(pot ? { pot } : {}) });
   }
 
   /** Paiements simultanés : mêmes règles que pay(), un seul événement. */
   payMany(list: { from: JPlayer | null; to: JPlayer | null; amount: number }[], why: string, pot = false): void {
     const real = list.filter((x) => x.amount > 0);
     if (!real.length) return;
-    for (const { from, to, amount } of real) {
-      if (from) {
-        this.ensure(from, amount);
-        from.cash -= amount;
-      }
-      if (to) to.cash += amount;
-      else if (pot) this.s.pot += amount;
-    }
+    for (const { from, to, amount } of real) this.settleOne(from, to, amount, pot);
     this.emit({ e: "pays", list: real.map((x) => ({ from: x.from?.id ?? null, to: x.to?.id ?? null, amount: x.amount })), why, ...(pot ? { pot } : {}) });
   }
 
@@ -321,22 +419,114 @@ class Engine {
     this.payMany(this.others(p).map((o) => ({ from: o, to: p, amount })), why);
   }
 
-  /** Une affaire entre dans la collection d'un joueur. */
-  acquire(p: JPlayer, card: number, price: number): void {
-    p.deals.push({ card, boughtTurn: p.turns });
-    this.emit({ e: "deal", p: p.id, card, price, sold: false });
-    if (DEALS[card]!.titre === "Lot de 200 mugs de congrès") this.payMany(this.others(p).slice(0, 3).map((o) => ({ from: o, to: p, amount: 10 })), "un mug de congrès chacun");
+  borrow(p: JPlayer, auto = false): void {
+    p.loans.push(p.month);
+    p.cash += LOAN;
+    this.emit({ e: "loan", p: p.id, amount: LOAN, ...(auto ? { auto } : {}) });
   }
 
-  draw(deck: Deck): number {
-    let pile = this.s.decks[deck];
-    if (!pile.length) {
-      const n = { courrier: MAIL.length, affaires: DEALS.length, malus: MALUS.length, bonus: BONUS.length }[deck];
-      pile = this.s.decks[deck] = shuffle(n, this.ctx.rng);
+  /** Rend les prêts les plus anciens. */
+  repay(p: JPlayer, loans: number, auto = false): void {
+    p.loans.splice(0, loans);
+    p.cash -= loans * LOAN;
+    this.emit({ e: "repay", p: p.id, amount: loans * LOAN, ...(auto ? { auto } : {}) });
+  }
+
+  save(p: JPlayer, amount: number): void {
+    p.cash -= amount;
+    p.savings += amount;
+    if (this.s.stage.k !== "payday" && p.pos === LAST_SAVING_DAY) p.lateSavings += amount;
+    this.emit({ e: "save", p: p.id, amount });
+  }
+
+  withdraw(p: JPlayer, amount: number, auto = false): void {
+    p.savings -= amount;
+    p.lateSavings = Math.max(0, p.lateSavings - amount);
+    p.cash += amount - WITHDRAW_FEE;
+    this.emit({ e: "withdraw", p: p.id, amount, fee: WITHDRAW_FEE, ...(auto ? { auto } : {}) });
+  }
+
+  gamble(p: JPlayer, stake: number): void {
+    this.discard(p, held(p, "besoin").slice(0, 1));
+    const d = this.die(p);
+    const won = d >= 5;
+    if (won) p.cash += stake * STAKE_WIN;
+    else {
+      p.cash -= stake;
+      this.s.pot += stake;
     }
-    const idx = pile.shift()!;
-    pile.push(idx);
-    return idx;
+    this.emit({ e: "gamble", p: p.id, d, stake, won });
+  }
+
+  // --- Cartes -------------------------------------------------------------------------
+
+  draw(deck: Deck): number | undefined {
+    const { decks } = this.s;
+    if (deck === "courrier" && !decks.courrier.length) {
+      decks.courrier = mixed(this.s.used, this.ctx.rng);
+      this.s.used = [];
+    }
+    const card = decks[deck].shift();
+    // Les évènements ne restent jamais en main.
+    if (card !== undefined && (deck === "malus" || deck === "bonus")) decks[deck].push(card);
+    return card;
+  }
+
+  private drop(p: JPlayer, cards: number[]): void {
+    for (const c of cards) p.mail.splice(p.mail.indexOf(c), 1);
+  }
+
+  /** Lettres utilisées : au banquier, qui les remélangera. */
+  discard(p: JPlayer, cards: number[]): void {
+    this.drop(p, cards);
+    this.s.used.push(...cards);
+  }
+
+  /** Lettres remises sous le paquet. */
+  under(p: JPlayer, cards: number[]): void {
+    this.drop(p, cards);
+    this.s.decks.courrier.push(...cards);
+  }
+
+  /** Ses assurances annulent les factures qu'elles couvrent. */
+  cover(p: JPlayer): void {
+    for (const c of p.mail.filter((i) => isBill(i) && covered(p, i))) {
+      this.discard(p, [c]);
+      this.emit({ e: "covered", p: p.id, card: c });
+    }
+  }
+
+  // --- File de résolution -------------------------------------------------------------
+
+  /** Traite les tâches en attente jusqu'à ce qu'une décision soit nécessaire, puis passe la main. */
+  drain(): void {
+    while (this.s.stage.k === "done" && this.s.queue.length) this.run(this.s.queue.shift()!);
+    if (this.s.stage.k === "done") this.nextTurn();
+  }
+
+  run(t: Task): void {
+    const p = player(this.s, t.p)!;
+    if (p.left || p.finished) return;
+    switch (t.t) {
+      case "land":
+        return this.land(p);
+      case "mail":
+        return this.mail(p);
+      case "luck":
+        return this.luck(p, t.deck);
+      case "deal":
+        return this.offerDeal(p, t.discount, t.penalty, t.from);
+      case "sell":
+        return this.offerSell(p);
+      case "joke":
+        return this.joke(p);
+      case "payday":
+        return this.payday(p);
+      case "mini":
+        return this.mini(p);
+      case "again":
+        return this.pay(null, p, this.s.settings.payday, `${NAMES.clock.toLowerCase()}, une nouvelle paye`);
+    }
   }
 
   moveBy(p: JPlayer, n: number): void {
@@ -347,288 +537,297 @@ class Engine {
     this.emit({ e: "move", p: p.id, from, to });
   }
 
-  /** Avance et joue la case d'arrivée ; en passant devant une case de vente, on peut vendre une affaire. */
+  /** Avance, sans jamais dépasser le 31, et joue la case d'arrivée. */
   advance(p: JPlayer, n: number): void {
-    const from = p.pos;
     this.moveBy(p, n);
-    const day = nextSaleDay(from);
-    const passed = day !== null && day < p.pos && (p.deals.length > 0 || p.pans > 0);
-    this.s.queue.unshift(...(passed ? [{ t: "sell" as const, again: false, day }] : []), { t: "land" });
-  }
-
-  // --- File de résolution -------------------------------------------------------------
-
-  /** Traite les tâches en attente jusqu'à ce qu'une décision soit nécessaire. */
-  drain(): void {
-    while (this.s.stage.k === "done" && this.s.queue.length) {
-      const t = this.s.queue.shift()!;
-      this.run(t);
-    }
-  }
-
-  run(t: Task): void {
-    const p = this.cur;
-    switch (t.t) {
-      case "land":
-        return this.land(p);
-      case "mail":
-        return this.mail(p);
-      case "malus":
-        return this.malus(p);
-      case "bonus":
-        return this.bonus(p);
-      case "deal":
-        return this.offerDeal(p, t.discount, t.penalty, t.from);
-      case "sell":
-        return this.offerSell(p, t.again, t.day);
-      case "joke":
-        return this.joke(p);
-      case "payday":
-        return this.payday(p);
-      case "mini":
-        return this.mini(p);
-    }
+    this.s.queue.unshift({ t: "land", p: p.id });
   }
 
   land(p: JPlayer): void {
-    const day = DAYS[p.pos]!;
-    const q = this.s.queue;
-    const S = this.s.settings;
+    const day = daysOf(this.house)[p.pos]!;
+    const next = (...tasks: Task[]) => void this.s.queue.unshift(...tasks);
+    const id = p.id;
     switch (day.kind) {
       case "courrier":
-        for (let k = 0; k < (day.letters ?? 1); k++) q.push({ t: "mail" });
-        break;
+        return next(...Array.from({ length: day.letters ?? 1 }, (): Task => ({ t: "mail", p: id })));
       case "affaire":
-        q.push({ t: "deal", discount: 0, penalty: 0 });
-        break;
+        return next({ t: "deal", p: id, discount: 0, penalty: 0 });
       case "acheteur":
-        q.push({ t: "sell", again: false });
-        break;
-      case "vide-grenier":
-        q.push({ t: "sell", again: true });
-        break;
-      case "malus":
-        q.push({ t: "malus" });
-        break;
-      case "bonus":
-        q.push({ t: "bonus" });
-        break;
-      case "mini":
-        q.push(S.miniGames ? { t: "mini" } : { t: "bonus" });
-        break;
+        return next({ t: "sell", p: id });
       case "loterie": {
-        if (!S.lottery) {
-          q.push({ t: "mail" });
-          break;
-        }
-        this.pay(p, null, 20, `mise, ${NAMES.lottery.toLowerCase()}`);
-        const d = [this.die(), this.die()];
-        const won = d[0] === d[1];
-        this.emit({ e: "dice", p: p.id, d, why: "loterie", result: won ? `double ${d[0]} : gagné, 200` : `${d.join(" et ")}, pas de double : perdu` });
-        if (won) this.pay(null, p, 200, "double à la loterie");
-        break;
+        const tickets = held(p, "loterie");
+        if (!tickets.length) return;
+        const amount = sum(tickets.map(price));
+        p.cash += amount;
+        this.under(p, tickets);
+        return this.emit({ e: "tickets", p: id, cards: tickets, amount });
       }
       case "dimanche":
-        if (!owns(p, "Canapé en cuir")) p.skip++;
-        else this.emit({ e: "info", text: `${p.name} fait la sieste sur son canapé : pas de tour passé.` });
-        this.pay(null, p, 30, "paix intérieure du dimanche");
-        for (const o of this.others(p)) this.pay(p, o, 20 * owns(o, "Casque de réalité virtuelle"), "location du casque de réalité virtuelle");
-        break;
-      case "pari": {
-        const others = this.others(p);
-        if (!S.bets || !others.length) {
-          q.push({ t: "bonus" });
-          break;
-        }
-        this.ask(p, day.name, day.rule, [{ id: "non", label: "Ne pas jouer" }, ...STAKES.filter((s) => s <= p.cash).map((s) => ({ id: String(s), label: `Miser ${s}` }))], { c: "pari" });
-        break;
-      }
-      case "soldes":
-        q.push({ t: "deal", discount: 0.2, penalty: 10, from: day.name });
-        break;
-      case "fisc":
-        this.pay(p, null, Math.ceil((Math.max(0, p.cash) * 0.05) / 10) * 10, `contrôle fiscal, 5 % de ${p.cash}`);
-        break;
+      case "start":
+        return;
+      case "pari":
+        return this.tableDice(p, "partie", DICE_PRIZE);
       case "apero": {
-        const guests = this.s.players.filter((x) => !x.left);
-        this.payMany(guests.map((o) => ({ from: o, to: null, amount: 15 })), NAMES.ballot.toLowerCase(), true);
-        for (const o of guests) this.pay(null, o, 15 * (guests.length - 1) * owns(o, "Barbecue géant"), "grillades du barbecue géant");
-        this.startVote(day.name, day.rule, { v: "apero" });
-        break;
+        const all = this.around(p);
+        this.payMany(all.map((o) => ({ from: o, to: null, amount: BALLOT })), NAMES.ballot.toLowerCase(), true);
+        if (this.house) this.startVote(day.name, day.rule, { v: "apero" });
+        return;
       }
-      case "cafe": {
+      case "heure":
+        return this.clock(p);
+      case "paie":
+        return next({ t: "payday", p: id });
+      case "malus":
+      case "bonus":
+        return next({ t: "luck", p: id, deck: day.kind });
+      case "mini":
+        return next({ t: "mini", p: id });
+      case "soldes":
+        return next({ t: "deal", p: id, discount: 0.2, penalty: 10, from: day.name });
+      case "fisc":
+        return this.pay(p, null, Math.ceil((Math.max(0, p.cash) * 0.05) / 10) * 10, `contrôle fiscal, 5 % de ${p.cash}`);
+      case "cafe":
         // Le bonus d'abord, la blague ensuite.
-        q.unshift({ t: "bonus" }, { t: "joke" });
-        break;
-      }
+        return next({ t: "luck", p: id, deck: "bonus" }, { t: "joke", p: id });
       case "empoisonne": {
-        const idx = this.s.players.indexOf(p);
-        const n = this.s.players.length;
-        let left: JPlayer | undefined;
-        for (let k = 1; k < n; k++) {
-          const c = this.s.players[(idx + k) % n]!;
-          if (!c.left) {
-            left = c;
-            break;
-          }
-        }
-        if (!left) break;
-        this.ask(left, "Cadeau empoisonné", `${left.name}, à toi de choisir : ${p.name} te donne ${GIFT}, ou pioche un mauvais ${NAMES.anEvent}.`, [
+        const left = this.around(p)[1];
+        if (!left) return;
+        return this.ask(left, day.name, `${left.name}, à toi de choisir : ${p.name} te donne ${GIFT}, ou pioche un mauvais ${NAMES.anEvent}.`, [
           { id: "recevoir", label: `Recevoir ${GIFT} de ${p.name}` },
           { id: "malus", label: `${p.name} pioche un mauvais ${NAMES.anEvent}` },
-        ], { c: "empoisonne", target: p.id });
-        break;
+        ], { c: "empoisonne", target: id });
       }
       case "banque":
-        this.ask(p, "Journée de la banque", `Emprunte (${MAX_LOAN} en tout au plus, intérêts ${S.loanRate} % par mois) ou rembourse sans pénalité.`, [
-          { id: "rien", label: "Rien, merci" },
-          ...[500, 1000].filter((n) => n <= credit(p)).map((n) => ({ id: `e${n}`, label: `Emprunter ${n}` })),
-          ...(debt(p) > 0 && p.cash > 0 ? [{ id: "rembourser", label: `Rembourser ${Math.min(debt(p), p.cash)}` }] : []),
-        ], { c: "banque" });
-        break;
-      case "paie":
-        q.unshift({ t: "payday" });
-        break;
-      case "start":
-        break;
+        return this.ask(p, day.name, `Emprunte ${LOAN}, ou rends un prêt sans attendre le 31.`, this.bankOptions(p), { c: "banque" });
     }
+  }
+
+  bankOptions(p: JPlayer): Option[] {
+    return [...(p.loans.length && p.cash >= LOAN ? [{ id: "rembourser", label: `Rendre un prêt (${LOAN})` }] : []), { id: "rien", label: "Rien, merci" }];
+  }
+
+  /** Tout le monde recule d'un jour et joue sa nouvelle case, à partir de celui qui est tombé dessus. */
+  clock(p: JPlayer): void {
+    const days = daysOf(this.house);
+    const moves: { p: string; from: number; to: number }[] = [];
+    const again: string[] = [];
+    const tasks: Task[] = [];
+    for (const q of this.around(p)) {
+      if (q.finished) continue;
+      if (q.pos === 0) {
+        again.push(q.id);
+        tasks.push({ t: "again", p: q.id });
+        continue;
+      }
+      const from = q.pos;
+      q.pos--;
+      if (days[q.pos]!.kind === "heure") q.pos--;
+      moves.push({ p: q.id, from, to: q.pos });
+      if (q.pos > 0) tasks.push({ t: "land", p: q.id });
+    }
+    this.emit({ e: "clock", p: p.id, moves, again });
+    this.s.queue.unshift(...tasks);
+  }
+
+  /** Toute la table lance, joueurs qui ont fini compris ; les ex æquo relancent. */
+  tableDice(first: JPlayer, why: "partie" | "commission", prize: number): void {
+    const rounds: { p: string; d: number }[][] = [];
+    let left = this.around(first);
+    while (left.length > 1 && rounds.length < 12) {
+      const round = left.map((q) => ({ p: q.id, d: this.die(q) }));
+      rounds.push(round);
+      const top = Math.max(...round.map((x) => x.d));
+      left = left.filter((_, k) => round[k]!.d === top);
+    }
+    const winner = left[0]!;
+    this.emit({ e: "table", why, rounds, winner: winner.id, prize });
+    this.pay(null, winner, prize, why === "partie" ? NAMES.dice.toLowerCase() : "commission");
   }
 
   ask(who: JPlayer, title: string, text: string, options: Option[], ctx: ChoiceCtx): void {
     this.s.stage = { k: "choice", who: who.id, title, text, options, ctx };
   }
 
-  startVote(title: string, text: string, ctx: VoteCtx, candidates?: string[], voters?: string[]): void {
-    const alive = this.s.players.filter((x) => !x.left).map((x) => x.id);
-    this.s.stage = { k: "vote", title, text, voters: voters ?? alive, candidates: candidates ?? alive, votes: {}, ctx };
-  }
-
   mail(p: JPlayer): void {
     const i = this.draw("courrier");
+    if (i === undefined) return this.emit({ e: "info", text: "Toutes les lettres sont déjà chez quelqu'un : le facteur repart." });
     const c = MAIL[i]!;
+    p.mail.push(i);
     this.emit({ e: "card", p: p.id, deck: "courrier", title: c.titre, text: c.texte, rule: mailRule(c) });
-    const m = c.effet.montant;
-    switch (c.titre) {
-      case "Taxe sur le barbecue":
-        p.bills.push(i);
-        if (p.deals.some((d) => GARDEN.has(DEALS[d.card]!.titre))) p.bills.push(i); // payée deux fois
-        this.emit({ e: "bill", p: p.id, card: i });
-        return;
-      case "Offre exceptionnelle de matelas":
-        this.ask(p, c.titre, `Payer 100 maintenant pour annuler ton prochain mauvais ${NAMES.anEvent} ?`, [
-          { id: "non", label: "Non merci" },
-          { id: "oui", label: "Payer 100" },
-        ], { c: "matelas" });
-        return;
-      case "Catalogue de jardinage":
-        this.s.queue.unshift({ t: "deal", discount: 0.2, penalty: 0, from: c.titre });
-        return;
-      case "Coupon de réduction":
-        p.coupons++;
-        return;
-      case "Vous avez gagné (peut-être) !":
-        this.pay(p, null, 80, "une poêle dorée");
-        p.pans++;
-        return;
-      case "Pizzeria en promo": {
-        this.pay(p, null, 30, c.titre);
-        const others = this.others(p);
-        if (others.length) this.ask(p, c.titre, "Avec qui partages-tu la pizza ? L'heureux élu te rembourse 15.", others.map((o) => ({ id: o.id, label: o.name })), { c: "pizza" });
-        return;
-      }
-      case "Tapage nocturne": {
-        const others = this.others(p);
-        const share = Math.floor(70 / Math.max(1, others.length));
-        this.payMany(others.map((o) => ({ from: p, to: o, amount: share })), "excuses aux voisins");
-        this.pay(p, null, 70 - share * others.length, c.titre);
-        return;
-      }
-      case "Pub pour une salle de sport":
-        this.pay(p, null, 40, c.titre);
-        this.moveBy(p, -1);
-        return;
-      case "Excès de vitesse":
-        this.pay(p, null, 90, c.titre);
-        p.skip++;
-        return;
-      case "Feu rouge ignoré":
-        this.pay(p, null, 135, c.titre);
-        this.moveBy(p, -2);
-        return;
-      case "Cagnotte pour le pot de départ":
-        this.pay(p, null, 20, c.titre, true);
-        return;
-      case "Beau-frère en difficulté": {
-        // Un joueur qui a fini ses mois n'aura plus de jour de paie pour rendre l'argent.
-        const others = this.others(p).filter((o) => !o.finished);
-        this.ask(p, c.titre, mailRule(c), [{ id: "refuser", label: "Refuser poliment (50)" }, ...others.map((o) => ({ id: o.id, label: `Prêter 200 à ${o.name}` }))], { c: "beaufrere" });
-        return;
-      }
-      case "Cotisation du club de pétanque": {
-        this.pay(p, null, 60, c.titre);
-        for (const o of this.others(p)) {
-          const d = [this.die(), this.die()];
-          const won = d[0]! > d[1]!;
-          this.emit({ e: "dice", p: p.id, d, why: `pétanque contre ${o.name}`, result: versus(p, d[0]!, o, d[1]!, won ? "gagné, 10" : "perdu") });
-          if (won) this.pay(null, p, 10, `victoire à la pétanque contre ${o.name}`);
-        }
-        return;
-      }
-      case "Mariage d'un ami":
-        this.pay(p, null, 150, c.titre);
-        this.advance(p, 4);
-        return;
-      case "Déménagement d'un pote":
-        p.skip++;
-        this.pay(null, p, 30, "pizza du déménagement");
-        return;
-      case "Grève des trains":
-        this.pay(p, null, 20, c.titre);
-        this.moveBy(p, -3);
-        return;
-      case "Covoiturage réussi":
-        this.pay(p, null, 10, c.titre);
-        this.advance(p, 5);
-        return;
-      case "Week-end chez belle-maman":
-        this.pay(p, null, 60, c.titre);
-        p.skip++;
-        this.pay(null, p, 10, "part de tarte");
-        return;
+    if (isBill(i)) {
+      if (!covered(p, i)) return this.emit({ e: "bill", p: p.id, card: i });
+      return this.cover(p);
     }
-    if (c.type === "facture") {
-      p.bills.push(i);
-      this.emit({ e: "bill", p: p.id, card: i });
-    } else if (m > 0) this.pay(null, p, m, c.titre);
-    else if (m < 0) this.pay(p, null, -m, c.titre);
+    if (c.type !== "assurance-medecin" && c.type !== "assurance-garage") return;
+    if (held(p, c.type).length > 1) {
+      this.under(p, [i]);
+      return this.emit({ e: "info", text: `${p.name} a déjà cette assurance : la carte retourne sous le paquet.` });
+    }
+    this.ask(p, c.titre, `${mailRule(c)}`, [{ id: "prendre", label: `S'assurer (${c.montant} le 31)` }, { id: "refuser", label: "Non merci" }], { c: "cover", card: i });
   }
 
-  luck(p: JPlayer, deck: "malus" | "bonus"): void {
-    const i = this.draw(deck);
-    const c = (deck === "malus" ? MALUS : BONUS)[i]!;
-    this.emit({ e: "card", p: p.id, deck, title: c.titre, text: c.texte, rule: luckRule(c.effet) });
-    if (deck === "malus" && p.shields > 0) {
-      p.shields--;
-      this.emit({ e: "info", text: `Le matelas de ${p.name} amortit le coup.` });
+  offerDeal(p: JPlayer, discount: number, penalty: number, from?: string): void {
+    const i = this.draw("affaires");
+    if (i === undefined) return this.emit({ e: "info", text: `Toutes les ${NAMES.deals} sont déjà en main : rien à proposer.` });
+    const c = DEALS[i]!;
+    const cost = Math.round(c.prix_achat * (1 - discount));
+    this.emit({ e: "card", p: p.id, deck: "affaires", title: c.titre, text: c.texte });
+    this.ask(p, from ? `${from} : ${c.titre}` : c.titre, `Achat ${cost}${cost < c.prix_achat ? ` au lieu de ${c.prix_achat}` : ""}, valeur réelle ${c.prix_revente}. À vendre en t'arrêtant sur « ${NAMES.sell} ». Gardée jusqu'à la fin, elle ne vaut rien.`, [
+      { id: "acheter", label: `Acheter (${cost})` },
+      { id: "refuser", label: penalty ? `Refuser (${penalty} de regrets)` : "Refuser" },
+    ], { c: "buy", card: i, price: cost, refusePenalty: penalty });
+  }
+
+  offerSell(p: JPlayer): void {
+    if (!p.deals.length) return this.emit({ e: "info", text: `${p.name} n'a aucune ${NAMES.aDeal} à vendre.` });
+    this.ask(p, NAMES.sell, `Vends une de tes ${NAMES.deals} à la banque. Ensuite, chacun lance le dé : le plus haut touche la commission.`, [
+      ...p.deals.map((d, k) => ({ id: String(k), label: `${DEALS[d]!.titre} (${DEALS[d]!.prix_revente})` })),
+      { id: "rien", label: "Ne rien vendre" },
+    ], { c: "sell" });
+  }
+
+  // --- Jour de paye ---------------------------------------------------------------------
+
+  /** Étapes 1 et 2, puis les dettes dans l'ordre : intérêts, factures, prêts échus. */
+  payday(p: JPlayer): void {
+    const S = this.s.settings;
+    this.cover(p);
+    while (p.billCancels > 0 && p.mail.some(isBill)) {
+      p.billCancels--;
+      this.discard(p, [this.worstBill(p)!]);
+    }
+    const earned = Math.floor(((p.savings - p.lateSavings) * SAVINGS_RATE) / 100);
+    p.cash += S.payday + earned;
+    p.noBorrow = loansDue(p) > 0;
+    this.emit({ e: "payday", p: p.id, salary: S.payday, earned, bills: billsOf(p), interest: interestOf(p, S), due: loansDue(p) * LOAN, month: p.month });
+    this.settle(p, "interest");
+  }
+
+  worstBill(p: JPlayer): number | undefined {
+    return p.mail.filter(isBill).sort((a, b) => price(b) - price(a))[0];
+  }
+
+  private owed(p: JPlayer, due: Due): number {
+    return due === "interest" ? interestOf(p, this.s.settings) : due === "bills" ? billsOf(p) : loansDue(p) * LOAN;
+  }
+
+  /** Paie ce qui est dû à partir de l'étape `from` ; s'il manque de l'argent, le joueur doit en trouver. */
+  settle(p: JPlayer, from: Due): void {
+    const steps: Due[] = ["interest", "bills", "loans"];
+    for (const due of steps.slice(steps.indexOf(from))) {
+      const amount = this.owed(p, due);
+      if (p.cash < amount) {
+        this.s.stage = { k: "need", who: p.id, due, amount };
+        if (Object.values(rescues(this.s, p, amount)).some(Boolean)) return this.emit({ e: "need", p: p.id, due, missing: amount - p.cash });
+        return this.broke(p);
+      }
+      if (due === "bills") {
+        p.premiums = [];
+        p.arrears = 0;
+        this.discard(p, p.mail.filter(isBill));
+      }
+      if (!amount) continue;
+      if (due === "loans") this.repay(p, loansDue(p), true);
+      else this.pay(p, null, amount, due === "interest" ? "intérêts des prêts" : "factures du mois");
+    }
+    // Étapes 5 et 6 : rendre, épargner ou retirer n'a plus de sens au dernier jour de la partie.
+    if (p.month >= this.s.settings.months || this.rushed(p)) return this.turnMonth(p);
+    this.s.stage = { k: "payday", who: p.id };
+  }
+
+  private rushed(p: JPlayer): boolean {
+    return p.lastTurns !== null && p.lastTurns <= 0;
+  }
+
+  /** Étapes 7 et 8 : billets, cartes postales et publicités rendus, puis retour au Départ. */
+  turnMonth(p: JPlayer): void {
+    const S = this.s.settings;
+    this.s.stage = { k: "done" };
+    this.under(p, held(p, "loterie"));
+    this.discard(p, held(p, "postale", "publicite"));
+    p.lateSavings = 0;
+    p.noBorrow = false;
+    if (p.month < S.months) {
+      p.month++;
+      this.emit({ e: "move", p: p.id, from: p.pos, to: 0 });
+      p.pos = 0;
+      if (this.rushed(p)) this.rushHome(p);
       return;
     }
+    p.finished = true;
+    this.s.decks.affaires.push(...p.deals.splice(0));
+    this.emit({ e: "done", p: p.id });
+    this.lastCall(p);
+  }
+
+  /** Il ne peut plus payer : il se retire, et rend tout à la banque. */
+  broke(p: JPlayer): void {
+    this.emit({ e: "broke", p: p.id });
+    p.broke = true;
+    this.s.stage = { k: "done" };
+    this.retire(p);
+  }
+
+  /** Sort de la partie : ses cartes et ses prêts retournent à la banque. */
+  retire(p: JPlayer): void {
+    const s = this.s;
+    p.left = true;
+    p.leftAt = 1 + s.players.filter((q) => q.leftAt !== null).length;
+    s.decks.affaires.push(...p.deals.splice(0));
+    this.discard(p, [...p.mail]);
+    Object.assign(p, { loans: [], premiums: [], arrears: 0, cash: 0, savings: 0, lateSavings: 0, freeLoan: 0 });
+    s.queue = s.queue.filter((t) => t.p !== p.id);
+    if (s.players.filter((q) => !q.left).length <= 1) this.endGame();
+  }
+
+  // --- Enchères ------------------------------------------------------------------------
+
+  startAuction(p: JPlayer, item: SaleItem, card: number, due: Due): void {
+    const active = this.others(p).filter((o) => !o.finished && o.cash >= AUCTION_STEP).map((o) => o.id);
+    this.s.stage = { k: "auction", seller: p.id, item, card, bid: 0, bidder: null, active, deadline: this.ctx.now + AUCTION_MS, due };
+    this.emit({ e: "auction", p: p.id, item, card });
+    this.checkAuction();
+  }
+
+  checkAuction(): void {
+    const st = this.s.stage;
+    if (st.k !== "auction") return;
+    // Qui n'a plus de quoi monter ne fait pas attendre.
+    st.active = st.active.filter((id) => id === st.bidder || player(this.s, id)!.cash >= nextBid(st));
+    if (st.active.some((id) => id !== st.bidder) && this.ctx.now < st.deadline) return;
+    const seller = player(this.s, st.seller)!;
+    const winner = player(this.s, st.bidder);
+    const amount = winner ? st.bid : fairValue(st.item, st.card);
+    this.s.stage = { k: "done" };
+    if (winner) winner.cash -= amount;
+    seller.cash += amount;
+    if (st.item === "deal") {
+      seller.deals.splice(seller.deals.indexOf(st.card), 1);
+      (winner?.deals ?? this.s.decks.affaires).push(st.card);
+    } else if (winner) {
+      this.drop(seller, [st.card]);
+      winner.mail.push(st.card);
+    } else this.under(seller, [st.card]);
+    this.emit({ e: "sold", seller: seller.id, p: winner?.id ?? null, item: st.item, card: st.card, amount });
+    if (winner) this.cover(winner);
+    this.settle(seller, st.due);
+  }
+
+  // --- Règles maison -------------------------------------------------------------------
+
+  luck(p: JPlayer, deck: "malus" | "bonus"): void {
+    const i = this.draw(deck)!;
+    const c = (deck === "malus" ? MALUS : BONUS)[i]!;
+    this.emit({ e: "card", p: p.id, deck, title: c.titre, text: c.texte, rule: luckRule(c.effet) });
     this.applyLuck(p, c.effet, c.titre);
   }
 
   /** Pause café, après le bonus. */
   joke(p: JPlayer): void {
-    const d = this.die();
+    const d = this.die(p);
     const flat = d <= 2;
     this.emit({ e: "dice", p: p.id, d: [d], why: "blague de la pause café", result: `${d}, ${flat ? "elle tombe à plat : 2 cases en arrière" : "tout le monde rit"}` });
     if (flat) this.moveBy(p, -2);
-  }
-
-  malus(p: JPlayer): void {
-    this.luck(p, "malus");
-  }
-
-  bonus(p: JPlayer): void {
-    this.luck(p, "bonus");
   }
 
   applyLuck(p: JPlayer, f: LuckEffect, why: string): void {
@@ -638,9 +837,9 @@ class Engine {
     if (f.donner_aux_autres) this.payMany(this.others(p).map((o) => ({ from: p, to: o, amount: f.donner_aux_autres! })), why);
     if (f.prendre_aux_autres) this.collect(p, f.prendre_aux_autres, why);
     if (f.annuler_facture) {
-      if (p.bills.length) {
-        const worst = [...p.bills].sort((a, b) => MAIL[a]!.effet.montant - MAIL[b]!.effet.montant)[0]!;
-        p.bills.splice(p.bills.indexOf(worst), 1);
+      const worst = this.worstBill(p);
+      if (worst !== undefined) {
+        this.discard(p, [worst]);
         this.emit({ e: "info", text: `${p.name} n'aura pas à payer « ${MAIL[worst]!.titre} ».` });
       } else p.billCancels++;
     }
@@ -649,153 +848,30 @@ class Engine {
       p.cash += f.pret_banque;
       this.emit({ e: "loan", p: p.id, amount: f.pret_banque, free: true });
     }
-    if (f.rejouer) this.s.extraTurn = true;
+    // Hors de son tour (changement d'heure), rejouer n'a pas de sens.
+    if (f.rejouer) p === this.cur ? (this.s.extraTurn = true) : this.emit({ e: "info", text: `${p.name} rejouera… à son tour.` });
     if (f.reculer) this.moveBy(p, -f.reculer);
     if (f.avancer) this.advance(p, f.avancer);
   }
 
-  offerDeal(p: JPlayer, discount: number, penalty: number, from?: string): void {
-    const i = this.draw("affaires");
-    const c = DEALS[i]!;
-    const price = Math.round(c.prix_achat * (1 - discount));
-    this.emit({ e: "card", p: p.id, deck: "affaires", title: c.titre, text: c.texte, rule: c.notes });
-    this.ask(p, from ? `${from} : ${c.titre}` : c.titre, `Achat ${price}${price < c.prix_achat ? ` au lieu de ${c.prix_achat}` : ""}, revente annoncée ${c.prix_revente}. ${c.notes ?? ""}`, [
-      { id: "acheter", label: `Acheter (${price})` },
-      { id: "refuser", label: penalty ? `Refuser (${penalty} de regrets)` : "Refuser" },
-    ], { c: "buy", card: i, price, refusePenalty: penalty });
-  }
-
-  offerSell(p: JPlayer, again: boolean, day?: number): void {
-    if (!p.deals.length && !p.pans) {
-      if (again) this.emit({ e: "info", text: `${p.name} n'a aucune ${NAMES.aDeal} à vendre.` });
-      else if (day === undefined) this.offerDeal(p, 0.1, 0, DAYS[p.pos]!.name);
-      return;
-    }
-    const where = DAYS[day ?? p.pos]!.name;
-    const text = day ? `Tu passes devant le ${day} sans t'arrêter : tu peux vendre une ${NAMES.aDeal} au passage.` : again ? `Vends tout ce que tu veux, une ${NAMES.aDeal} après l'autre.` : `Vends une de tes ${NAMES.deals} (certaines se jouent au dé).`;
-    this.ask(p, day ? `En passant : ${where}` : where, text, [
-      { id: "rien", label: "Ne rien vendre" },
-      ...p.deals.map((d, k) => ({ id: String(k), label: `${DEALS[d.card]!.titre} (revente ${resalePrice({ ...p, pos: day ?? p.pos }, d, this.s.settings.months)})` })),
-      ...(p.pans ? [{ id: "poele", label: "La poêle dorée (revente 20)" }] : []),
-    ], { c: "sell", again, ...(day ? { day } : {}) });
-  }
-
-  /** Vente à la banque, avec les règles particulières du pack (dés à la place des actions en vrai). */
-  sellDeal(p: JPlayer, k: number, day = p.pos): void {
-    const d = p.deals[k]!;
-    const c = DEALS[d.card]!;
-    let price = resalePrice({ ...p, pos: day }, d, this.s.settings.months);
-    /** Un dé : à partir de `from`, la vente rapporte `good`, sinon `bad`. */
-    const roll = (why: string, from: number, good: [price: number, text: string], bad: [price: number, text: string]): number => {
-      const v = this.die();
-      const [won, text] = v >= from ? good : bad;
-      this.emit({ e: "dice", p: p.id, d: [v], why, result: `${v}, ${text} : vendu ${won}` });
-      return won;
-    };
-    switch (c.titre) {
-      case "Montre « de marque »":
-        price = roll("contrefaçon ?", 4, [200, "une vraie"], [price, "une contrefaçon"]);
-        break;
-      case "Collection de timbres":
-        price = roll("expertise des timbres", 6, [300, "la rareté y est"], [price, "pas de rareté"]);
-        break;
-      case "Aquarium avec poissons":
-        price = roll("Kevin a-t-il grandi ?", 4, [160, "Kevin a grandi"], [price, "Kevin n'a pas grandi"]);
-        break;
-      case "Vieux vinyles de disco":
-        price = roll("refrain en chœur", 5, [price + 50, "tout le monde chante"], [price, "personne ne chante"]);
-        break;
-      case "Guitare de collection":
-        price = roll("petit air de guitare", 5, [price + 30, "l'air a plu"], [price, "l'air n'a pas pris"]);
-        break;
-      case "Costume de mascotte":
-        price = roll("défilé en mascotte", 6, [price * 2, "défilé triomphal"], [price, "défilé discret"]);
-        break;
-    }
-    p.deals.splice(k, 1);
-    p.cash += price;
-    this.emit({ e: "deal", p: p.id, card: d.card, price, sold: true });
-  }
-
-  /** Se servir d'une affaire pendant son tour (voir dealAction). */
-  useDeal(p: JPlayer, k: number): void {
-    const d = p.deals[k]!;
-    switch (titleOf(d)) {
-      case "Vélo électrique d'occasion":
-        this.sellDeal(p, k);
-        break;
-      case "Trottinette d'enfant (adulte)":
-        d.usedMonth = p.month;
-        p.boost = 2;
-        this.emit({ e: "info", text: `${p.name} sort la trottinette : 2 cases de plus au prochain dé.` });
-        break;
-      case "Meuble à monter soi-même":
-        d.built = true;
-        p.skip++;
-        this.emit({ e: "info", text: `${p.name} monte le meuble. Il manque une vis, mais ça tient.` });
-        break;
-    }
-  }
-
-  /** Le beau-frère rembourse… s'il s'en souvient. */
-  settleIous(p: JPlayer): void {
-    for (const iou of p.ious) {
-      const lender = player(this.s, iou.to);
-      if (!lender || lender.left) continue;
-      const d = this.die();
-      this.emit({ e: "dice", p: p.id, d: [d], why: `se souvient-on du prêt de ${lender.name} ?`, result: `${d}, ${d > 2 ? `remboursé ${iou.amount}` : "oublié"}` });
-      if (d > 2) this.pay(p, lender, iou.amount, "remboursement du beau-frère");
-      else this.emit({ e: "info", text: `${p.name} a complètement oublié l'argent de ${lender.name}.` });
-    }
-    p.ious = [];
-  }
-
-  payday(p: JPlayer): void {
-    const S = this.s.settings;
-    let bills = p.bills.reduce((a, i) => a - MAIL[i]!.effet.montant, 0);
-    while (p.billCancels > 0 && p.bills.length) {
-      p.billCancels--;
-      bills += MAIL[p.bills.pop()!]!.effet.montant;
-    }
-    bills = Math.max(0, bills - p.coupons * COUPON);
-    p.coupons = 0;
-    p.bills = [];
-    const interest = Math.ceil((p.loan * S.loanRate) / 100 / 10) * 10;
-    p.cash += S.payday;
-    this.emit({ e: "payday", p: p.id, salary: S.payday, bills, interest, month: p.month });
-    if (bills) this.pay(p, null, bills, "factures du mois");
-    if (interest) this.pay(p, null, interest, "intérêts du prêt");
-    this.settleIous(p);
-    this.collect(p, 20 * owns(p, "Four à pizza de jardin"), "une pizza chacun");
-    if (p.month < S.months) {
-      p.month++;
-      this.emit({ e: "move", p: p.id, from: p.pos, to: 0 });
-      p.pos = 0;
-    } else {
-      p.finished = true;
-      // Son mois est clos : plus aucune carte ni aucune case ne le concerne.
-      this.s.queue = [];
-      this.emit({ e: "info", text: `${p.name} a fini ${S.months > 1 ? `ses ${S.months} mois` : "son mois"}.` });
-      this.lastCall(p);
-    }
+  startVote(title: string, text: string, ctx: VoteCtx, candidates?: string[], voters?: string[]): void {
+    const alive = this.s.players.filter((x) => !x.left).map((x) => x.id);
+    this.s.stage = { k: "vote", title, text, voters: voters ?? alive, candidates: candidates ?? alive, votes: {}, ctx };
   }
 
   /** Le premier arrivé ferme la marche : personne ne joue seul pendant dix tours. */
   lastCall(p: JPlayer): void {
-    const turns = this.s.settings.lastTurns;
     const late = this.others(p).filter((o) => !o.finished && o.lastTurns === null);
-    if (!turns || !late.length) return;
-    for (const o of late) o.lastTurns = turns;
-    this.emit({ e: "lastcall", p: p.id, turns });
+    if (!this.house || !late.length) return;
+    for (const o of late) o.lastTurns = LAST_TURNS;
+    this.emit({ e: "lastcall", p: p.id, turns: LAST_TURNS });
   }
 
   /** Plus de tours : ses paies restantes tombent d'un coup, factures et intérêts compris. */
   rushHome(p: JPlayer): void {
     this.emit({ e: "info", text: `${p.name} n'a plus de tours : la fin du mois tombe.` });
-    while (!p.finished) {
-      if (p.pos < DAYS.length - 1) this.moveBy(p, DAYS.length - 1 - p.pos);
-      this.payday(p);
-    }
+    this.moveBy(p, 31);
+    this.s.queue.unshift({ t: "payday", p: p.id });
   }
 
   mini(p: JPlayer): void {
@@ -818,7 +894,7 @@ class Engine {
         let best: JPlayer[] = [];
         let top = 0;
         for (const o of all) {
-          const d = this.die();
+          const d = this.die(o);
           this.emit({ e: "dice", p: o.id, d: [d], why: "dictée du banquier", result: `${o.name} fait ${d}` });
           if (d > top) {
             top = d;
@@ -836,100 +912,6 @@ class Engine {
         return;
       }
     }
-  }
-
-  resolveChoice(who: JPlayer, st: Extract<Stage, { k: "choice" }>, option: string): string | null {
-    if (!st.options.some((o) => o.id === option)) return "Option inconnue.";
-    const p = this.cur;
-    const cx = st.ctx;
-    this.s.stage = { k: "done" };
-    switch (cx.c) {
-      case "buy":
-        if (option === "acheter") {
-          this.pay(p, null, cx.price, `achat : ${DEALS[cx.card]!.titre}`);
-          this.acquire(p, cx.card, cx.price);
-        } else if (cx.refusePenalty) this.pay(p, null, cx.refusePenalty, "regrets des soldes");
-        break;
-      case "sell":
-        if (option === "rien") break;
-        if (option === "poele") {
-          p.pans--;
-          this.pay(null, p, 20, "vente de la poêle dorée");
-        } else this.sellDeal(p, Number(option), cx.day);
-        if (cx.again && (p.deals.length || p.pans)) this.offerSell(p, true);
-        break;
-      case "pizza":
-        this.pay(player(this.s, option)!, p, 15, "sa part de pizza");
-        break;
-      case "pari": {
-        if (option === "non") break;
-        if (cx.stake === undefined) {
-          const stake = Number(option);
-          this.ask(p, st.title, `${stake} en jeu. Contre qui ? Un dé chacun : plus haut, tu touches ${stake * 2} ; égalité, ta mise te revient.`, this.others(p).map((o) => ({ id: o.id, label: o.name })), { c: "pari", stake });
-          break;
-        }
-        const rival = player(this.s, option)!;
-        const d = [this.die(), this.die()];
-        const [mine, his] = d as [number, number];
-        this.pay(p, null, cx.stake, `${NAMES.dice.toLowerCase()} contre ${rival.name}`);
-        this.emit({ e: "dice", p: p.id, d, why: `${NAMES.dice.toLowerCase()} contre ${rival.name}`, result: versus(p, mine, rival, his, mine > his ? `gagné, ${cx.stake * 2}` : mine === his ? "égalité, mise rendue" : "perdu") });
-        if (mine >= his) this.pay(null, p, mine > his ? cx.stake * 2 : cx.stake, mine > his ? `${NAMES.dice.toLowerCase()} gagnée` : "mise rendue");
-        break;
-      }
-      case "beaufrere":
-        if (option === "refuser") this.pay(p, null, 50, "refus poli au beau-frère");
-        else {
-          const o = player(this.s, option)!;
-          this.pay(p, o, 200, "prêt au beau-frère");
-          o.ious.push({ to: p.id, amount: 240 });
-        }
-        break;
-      case "matelas":
-        if (option === "oui") {
-          this.pay(p, null, 100, "matelas exceptionnel");
-          p.shields++;
-        }
-        break;
-      case "empoisonne": {
-        const target = player(this.s, cx.target)!;
-        if (option === "recevoir") this.pay(target, who, GIFT, "cadeau empoisonné");
-        else this.luck(target, "malus");
-        break;
-      }
-      case "banque":
-        if (option === "e500" || option === "e1000") this.borrow(p, option === "e500" ? 500 : 1000);
-        if (option === "rembourser") this.repay(p, Math.min(debt(p), Math.max(0, p.cash)));
-        break;
-      case "duel": {
-        const o = player(this.s, option)!;
-        if (cx.game === 2) {
-          this.s.stage = { k: "rps", a: p.id, b: o.id, picks: {}, round: 1 };
-          return null;
-        }
-        if (cx.game === 4) {
-          const jury = this.s.players.filter((x) => !x.left && x !== p && x !== o).map((x) => x.id);
-          if (jury.length) {
-            this.startVote("Le tribunal des voisins", `${p.name} accuse ${o.name} de tapage. Jurés, votez pour le camp qui a raison : le perdant paie 40.`, { v: "tribunal", a: p.id, b: o.id }, [p.id, o.id], jury);
-            return null;
-          }
-        }
-        // Duel de dés (marchandage express, ou tribunal sans jurés).
-        let a = 0;
-        let b = 0;
-        while (a === b) {
-          a = this.die();
-          b = this.die();
-        }
-        const [w, l] = a > b ? [p, o] : [o, p];
-        this.emit({ e: "dice", p: p.id, d: [a, b], why: `duel contre ${o.name}`, result: versus(p, a, o, b, `${w.name} l'emporte`) });
-        if (cx.game === 0) {
-          const i = this.draw("affaires");
-          this.acquire(w, i, 0);
-        } else this.pay(l, w, 40, "verdict du tribunal");
-        break;
-      }
-    }
-    return null;
   }
 
   finishVote(st: Extract<Stage, { k: "vote" }>): void {
@@ -963,14 +945,9 @@ class Engine {
     this.emit({ e: "rps", a: st.a, b: st.b, pa, pb, winner });
     if (!winner && st.round >= 3) {
       // Trois égalités d'affilée : un dé départage (sinon deux têtus bloqueraient la partie).
-      let da = 0;
-      let db = 0;
-      while (da === db) {
-        da = this.die();
-        db = this.die();
-      }
-      winner = da > db ? st.a : st.b;
       const [a, b] = [player(this.s, st.a)!, player(this.s, st.b)!];
+      const [da, db] = this.duel(a, b);
+      winner = da > db ? st.a : st.b;
       this.emit({ e: "dice", p: st.a, d: [da, db], why: "départage après trois égalités", result: versus(a, da, b, db, `${player(this.s, winner)!.name} l'emporte`) });
     }
     if (!winner) {
@@ -982,32 +959,95 @@ class Engine {
     this.pay(player(this.s, loser)!, player(this.s, winner)!, 25, "pierre-feuille-facture");
   }
 
-  borrow(p: JPlayer, amount: number): void {
-    p.loan += amount;
-    p.cash += amount;
-    this.emit({ e: "loan", p: p.id, amount });
+  resolveChoice(who: JPlayer, st: Extract<Stage, { k: "choice" }>, option: string): string | null {
+    if (!st.options.some((o) => o.id === option)) return "Option inconnue.";
+    const cx = st.ctx;
+    if (cx.c === "buy" && option === "acheter" && who.cash < cx.price) return `Il te manque ${cx.price - who.cash} : retire de ton livret ou emprunte, puis achète.`;
+    this.s.stage = { k: "done" };
+    switch (cx.c) {
+      case "buy":
+        if (option === "acheter") {
+          who.cash -= cx.price;
+          who.deals.push(cx.card);
+          this.emit({ e: "deal", p: who.id, card: cx.card, price: cx.price, sold: false });
+          break;
+        }
+        this.s.decks.affaires.push(cx.card);
+        this.pay(who, null, cx.refusePenalty, "regrets des soldes");
+        break;
+      case "sell": {
+        if (option === "rien") break;
+        const [card] = who.deals.splice(Number(option), 1) as [number];
+        who.cash += DEALS[card]!.prix_revente;
+        this.s.decks.affaires.push(card);
+        this.emit({ e: "deal", p: who.id, card, price: DEALS[card]!.prix_revente, sold: true });
+        this.tableDice(who, "commission", commission(card));
+        break;
+      }
+      case "cover":
+        if (option === "prendre") {
+          who.premiums.push(cx.card);
+          this.emit({ e: "cover", p: who.id, card: cx.card });
+          this.cover(who);
+        } else this.under(who, [cx.card]);
+        break;
+      case "empoisonne": {
+        const target = player(this.s, cx.target)!;
+        if (option === "recevoir") this.pay(target, who, GIFT, "cadeau empoisonné");
+        else this.luck(target, "malus");
+        break;
+      }
+      case "banque":
+        if (option === "rembourser") {
+          this.repay(who, 1);
+        }
+        break;
+      case "duel": {
+        const p = who;
+        const o = player(this.s, option)!;
+        if (cx.game === 2) {
+          this.s.stage = { k: "rps", a: p.id, b: o.id, picks: {}, round: 1 };
+          return null;
+        }
+        if (cx.game === 4) {
+          const jury = this.s.players.filter((x) => !x.left && x !== p && x !== o).map((x) => x.id);
+          if (jury.length) {
+            this.startVote("Le tribunal des voisins", `${p.name} accuse ${o.name} de tapage. Jurés, votez pour le camp qui a raison : le perdant paie 40.`, { v: "tribunal", a: p.id, b: o.id }, [p.id, o.id], jury);
+            return null;
+          }
+        }
+        const [a, b] = this.duel(p, o);
+        const [w, l] = a > b ? [p, o] : [o, p];
+        this.emit({ e: "dice", p: p.id, d: [a, b], why: `duel contre ${o.name}`, result: versus(p, a, o, b, `${w.name} l'emporte`) });
+        // Le gagnant peut avoir déjà fini : une transaction ne lui servirait plus.
+        if (cx.game === 0 && !w.finished) this.offerDeal(w, 0.5, 0, MINI_GAMES[0]!.nom);
+        else if (cx.game === 4) this.pay(l, w, 40, "verdict du tribunal");
+        break;
+      }
+    }
+    return null;
   }
 
-  repay(p: JPlayer, amount: number): void {
-    if (amount <= 0) return;
-    // Le prêt qui coûte des intérêts d'abord, puis celui à taux zéro.
-    const paid = Math.min(p.loan, amount);
-    p.loan -= paid;
-    p.freeLoan -= amount - paid;
-    p.cash -= amount;
-    this.emit({ e: "repay", p: p.id, amount });
+  /** Un dé chacun, jusqu'à les départager. */
+  duel(p: JPlayer, o: JPlayer): [number, number] {
+    let a = 0;
+    let b = 0;
+    for (let k = 0; a === b && k < 30; k++) {
+      a = this.die(p);
+      b = this.die(o);
+    }
+    return a === b ? [a + 1, b] : [a, b];
   }
+
+  // --- Tours -----------------------------------------------------------------------------
 
   roll(): void {
     const p = this.cur;
-    const d = this.die();
+    const d = this.die(p);
     this.s.dice = [d];
     this.emit({ e: "dice", p: p.id, d: [d], why: "déplacement" });
     this.s.stage = { k: "done" };
-    const steps = d + p.boost;
-    p.boost = 0;
-    this.advance(p, steps);
-    this.drain();
+    this.advance(p, d);
   }
 
   /** Un joueur s'en va : la décision en cours continue sans lui, ou s'annule si elle le visait. */
@@ -1022,7 +1062,17 @@ class Engine {
       else if (st.voters.every((v) => st.votes[v])) this.finishVote(st);
     } else if (st.k === "rps") {
       if (st.a === pid || st.b === pid) this.s.stage = { k: "done" };
+    } else if (st.k === "auction") {
+      if (st.seller === pid) this.s.stage = { k: "done" };
+      else {
+        st.active = st.active.filter((x) => x !== pid);
+        if (st.bidder === pid) Object.assign(st, { bidder: null, bid: 0 });
+        this.checkAuction();
+      }
+    } else if (st.k === "need" || st.k === "payday") {
+      if (st.who === pid) this.s.stage = { k: "done" };
     } else if (st.k === "choice") {
+      if (st.ctx.c === "empoisonne" && st.ctx.target === pid) st.options = [];
       st.options = st.options.filter((o) => o.id !== pid);
       if (st.who === pid || !st.options.length) this.s.stage = { k: "done" };
     }
@@ -1032,38 +1082,36 @@ class Engine {
   nextTurn(): void {
     const s = this.s;
     s.dice = null;
-    if (s.extraTurn && !this.cur.finished) {
+    const p = this.cur;
+    if (s.extraTurn && !p.finished && !p.left) {
       s.extraTurn = false;
-      s.stage = { k: "roll" };
-      this.startTurn();
-      return;
+      return this.startTurn();
     }
     s.extraTurn = false;
-    if (this.cur.lastTurns !== null && !this.cur.finished && !this.cur.left && --this.cur.lastTurns <= 0) this.rushHome(this.cur);
+    if (p.lastTurns !== null && !p.finished && !p.left && --p.lastTurns <= 0) {
+      this.rushHome(p);
+      return this.drain();
+    }
     this.closeMonth();
     const n = s.players.length;
     for (let guard = 0; guard < n * 12; guard++) {
-      if (s.players.every((p) => p.finished || p.left)) return this.endGame();
+      if (s.players.every((q) => q.finished || q.left)) return this.endGame();
       s.turn = (s.turn + 1) % n;
-      const p = this.cur;
-      if (p.finished || p.left) continue;
-      if (p.skip > 0) {
-        p.skip--;
-        this.emit({ e: "skip", p: p.id });
+      const q = this.cur;
+      if (q.finished || q.left) continue;
+      if (q.skip > 0) {
+        q.skip--;
+        this.emit({ e: "skip", p: q.id });
         continue;
       }
-      s.stage = { k: "roll" };
-      this.startTurn();
-      return;
+      break;
     }
-    // Tout le monde passe son tour : on rejoue le tour suivant directement.
-    s.stage = { k: "roll" };
     this.startTurn();
   }
 
   /**
-   * Chacun avance à son rythme ; quand le dernier a touché sa paie, le mois est clos pour tout le
-   * monde et le plus endetté joue en premier (personne n'attend, il gagne juste la main).
+   * Chacun avance à son rythme ; quand le dernier a touché sa paie, le mois est clos pour tout le monde. Règles maison : le plus
+   * endetté joue alors en premier (personne n'attend, il gagne juste la main).
    */
   closeMonth(): void {
     const s = this.s;
@@ -1072,28 +1120,25 @@ class Engine {
     const month = Math.min(...active.map((p) => p.month));
     if (month <= s.month) return;
     s.month = month;
-    const first = active.filter((p) => debt(p) > 0 && p.skip === 0).sort((a, b) => debt(b) - debt(a) || a.cash - b.cash)[0];
+    const first = this.house ? active.filter((p) => debt(p) > 0 && p.skip === 0).sort((a, b) => debt(b) - debt(a) || a.cash - b.cash)[0] : undefined;
     if (first) s.turn = (s.players.indexOf(first) - 1 + s.players.length) % s.players.length;
     this.emit({ e: "month", month, first: first?.id ?? null });
   }
 
   startTurn(): void {
-    const p = this.cur;
-    p.turns++;
+    this.s.stage = { k: "roll" };
     this.s.turnCount++;
-    this.emit({ e: "turn", p: p.id });
-    this.pay(null, p, 5 * owns(p, "Poule pondeuse"), "œufs de la poule pondeuse");
-    this.collect(p, 5 * owns(p, "Table de ping-pong"), "une partie de ping-pong");
+    this.emit({ e: "turn", p: this.cur.id });
   }
 
+  /** Les plus riches d'abord ; ceux qui se sont retirés, du dernier parti au premier. */
   endGame(): void {
     const s = this.s;
-    const scores: Record<string, number> = {};
-    for (const p of s.players) scores[p.id] = p.left ? -Infinity : score(p);
-    const ranking = [...s.players].sort((a, b) => scores[b.id]! - scores[a.id]!).map((p) => p.id);
-    for (const p of s.players) if (p.left) scores[p.id] = score(p);
+    const scores = Object.fromEntries(s.players.map((p) => [p.id, score(p)]));
+    const ranking = [...s.players].sort((a, b) => Number(a.left) - Number(b.left) || (a.left ? b.leftAt! - a.leftAt! : scores[b.id]! - scores[a.id]!)).map((p) => p.id);
     s.ended = { winner: ranking[0]!, ranking, scores };
     s.stage = { k: "ended" };
+    s.queue = [];
     this.emit({ e: "end", winner: ranking[0]! });
   }
 }
@@ -1103,26 +1148,109 @@ export function applyMove(state: JState, pid: string, move: JourDePaieMove, ctx:
   const s = structuredClone(state);
   const g = new Engine(s, ctx);
   const p = player(s, pid);
-  if (!p || p.left) return { ok: false, error: "Tu ne joues pas dans cette partie." };
+  if (!p || p.left) return { ok: false, error: "Tu ne joues plus dans cette partie." };
   const err = (e: string): MoveResult => ({ ok: false, error: e });
-  const mine = current(s).id === pid;
   const st = s.stage;
+  /** L'argent a bougé : si on attendait de quoi payer, on regarde si c'est bon. */
+  const retry = () => {
+    if (st.k === "choice" && st.ctx.c === "banque") st.options = g.bankOptions(p);
+    if (st.k !== "need") return;
+    s.stage = { k: "done" };
+    g.settle(p, st.due);
+    g.drain();
+  };
   switch (move.k) {
     case "roll":
-      if (!mine) return err("Ce n'est pas ton tour.");
-      if (st.k !== "roll") return err("Tu as déjà lancé le dé.");
+      if (current(s).id !== pid) return err("Ce n'est pas ton tour.");
+      if (st.k !== "roll") return err("Une décision est en attente.");
       g.roll();
+      g.drain();
       break;
     case "end":
-      if (!mine) return err("Ce n'est pas ton tour.");
-      if (st.k !== "done") return err(st.k === "roll" ? "Lance d'abord le dé." : "Une décision est en attente.");
-      g.nextTurn();
+      if (st.k !== "payday" || st.who !== pid) return err(st.k === "need" && st.who === pid ? "Règle d'abord ce que tu dois." : "Rien à terminer.");
+      g.turnMonth(p);
+      g.drain();
       break;
     case "choose": {
       if (st.k !== "choice") return err("Aucun choix en attente.");
       if (st.who !== pid) return err("Ce choix revient à un autre joueur.");
       const e = g.resolveChoice(p, st, move.option);
       if (e) return err(e);
+      g.drain();
+      break;
+    }
+    case "save": {
+      if (!handsOn(s, pid)) return err("Ton livret s'ouvre pendant ton tour.");
+      const no = saveRefusal(s, p);
+      if (no) return err(no);
+      if (move.amount > p.cash) return err("Tu n'as pas cette somme.");
+      g.save(p, move.amount);
+      retry();
+      break;
+    }
+    case "withdraw":
+      if (!handsOn(s, pid)) return err("Ton livret s'ouvre pendant ton tour.");
+      if (move.amount > p.savings) return err("Ton livret ne contient pas cette somme.");
+      if (p.cash + move.amount < WITHDRAW_FEE) return err(`Chaque retrait coûte ${WITHDRAW_FEE} : retire davantage.`);
+      g.withdraw(p, move.amount);
+      retry();
+      break;
+    case "borrow": {
+      if (!handsOn(s, pid)) return err("Emprunte pendant ton tour.");
+      const no = loanRefusal(s, p);
+      if (no) return err(no);
+      g.borrow(p);
+      retry();
+      break;
+    }
+    case "repay":
+      if (st.k !== "payday" || st.who !== pid) return err("Les prêts se rendent le jour de paye.");
+      if (move.loans > p.loans.length) return err("Tu n'as pas autant de prêts.");
+      if (p.cash < move.loans * LOAN) return err("Pas assez d'argent.");
+      g.repay(p, move.loans);
+      break;
+    case "gamble": {
+      if (!handsOn(s, pid)) return err("Joue cette carte pendant ton tour.");
+      const no = gambleRefusal(s, p);
+      if (no) return err(no);
+      if (move.amount >= MAX_STAKE) return err(`Mise moins de ${MAX_STAKE}.`);
+      if (move.amount > p.cash) return err("Tu n'as pas cette somme.");
+      g.gamble(p, move.amount);
+      retry();
+      break;
+    }
+    case "auction": {
+      if (st.k !== "need" || st.who !== pid) return err("Les enchères sont pour qui ne peut pas payer, le 31.");
+      if (!rescues(s, p, st.amount).sell) return err("Tu peux encore payer avec ton livret ou un prêt.");
+      const card = (move.item === "deal" ? p.deals : covers(p))[move.index];
+      if (card === undefined) return err("Tu n'as pas cette carte.");
+      g.startAuction(p, move.item, card, st.due);
+      g.drain();
+      break;
+    }
+    case "bid":
+      if (st.k !== "auction") return err("Pas d'enchère en cours.");
+      if (!st.active.includes(pid)) return err("Tu ne participes pas, ou plus, à cette enchère.");
+      if (move.amount < nextBid(st)) return err(`Mise minimale : ${nextBid(st)}.`);
+      if (move.amount > p.cash) return err("Tu n'as pas cette somme.");
+      Object.assign(st, { bid: move.amount, bidder: pid, deadline: Math.max(st.deadline, ctx.now + AUCTION_EXTEND_MS) });
+      g.emit({ e: "bid", p: pid, amount: move.amount });
+      g.checkAuction();
+      g.drain();
+      break;
+    case "pass":
+      if (st.k !== "auction") return err("Pas d'enchère en cours.");
+      if (!st.active.includes(pid)) return err("Tu ne participes pas, ou plus, à cette enchère.");
+      if (st.bidder === pid) return err("Tu as la meilleure offre : impossible de te retirer.");
+      st.active = st.active.filter((x) => x !== pid);
+      g.checkAuction();
+      g.drain();
+      break;
+    case "giveup": {
+      if (st.k !== "need" || st.who !== pid) return err("Rien ne t'oblige à te retirer.");
+      const left = rescues(s, p, st.amount);
+      if (left.withdraw || left.borrow || left.sell) return err("Il te reste de quoi trouver de l'argent.");
+      g.broke(p);
       g.drain();
       break;
     }
@@ -1150,56 +1278,89 @@ export function applyMove(state: JState, pid: string, move: JourDePaieMove, ctx:
       }
       break;
     }
-    case "use":
-      if (!mine) return err("Ce n'est pas ton tour.");
-      if (!dealAction(s, p, move.deal)) return err(`Rien à faire de cette ${NAMES.aDeal} maintenant.`);
-      g.useDeal(p, move.deal);
-      break;
-    case "borrow":
-      if (!mine || (st.k !== "roll" && st.k !== "done")) return err("Emprunte pendant ton tour.");
-      if (move.amount > credit(p)) return err(credit(p) ? `La banque ne te prête plus que ${credit(p)} (${MAX_LOAN} en tout).` : `Tu as déjà emprunté le maximum (${MAX_LOAN}).`);
-      g.borrow(p, move.amount);
-      break;
-    case "repay": {
-      if (!mine || (st.k !== "roll" && st.k !== "done")) return err("Rembourse pendant ton tour.");
-      const amount = Math.min(move.amount, debt(p));
-      if (amount <= 0) return err("Aucun prêt à rembourser.");
-      if (p.cash < amount) return err("Pas assez d'argent.");
-      g.repay(p, amount);
-      break;
-    }
   }
-  s.log = [...s.log, ...g.ev].slice(-LOG_SIZE);
-  return { ok: true, state: s, events: g.ev };
+  return { ok: true, ...finish(g) };
+}
+
+function finish(g: Engine): { state: JState; events: JEvent[] } {
+  g.s.log = [...g.s.log, ...g.ev].slice(-LOG_SIZE);
+  return { state: g.s, events: g.ev };
+}
+
+/** Fin d'une enchère à l'échéance. */
+export function tick(state: JState, ctx: Ctx): { state: JState; events: JEvent[] } | null {
+  if (state.ended || state.stage.k !== "auction" || ctx.now < state.stage.deadline) return null;
+  const g = new Engine(structuredClone(state), ctx);
+  g.checkAuction();
+  g.drain();
+  return finish(g);
+}
+
+/** Décale l'échéance d'une enchère après une pause. */
+export function shiftTime(state: JState, ms: number): JState {
+  return state.stage.k === "auction" ? { ...state, stage: { ...state.stage, deadline: state.stage.deadline + ms } } : state;
 }
 
 /** Joueurs dont la partie attend une décision. */
-export function waitingFor(s: JState): string[] {
+export function waitingFor(s: Pick<JState, "ended" | "stage" | "players" | "turn">): string[] {
   const st = s.stage;
   if (s.ended) return [];
-  if (st.k === "choice") return [st.who];
+  if (st.k === "choice" || st.k === "need" || st.k === "payday") return [st.who];
+  if (st.k === "auction") return st.active.filter((id) => id !== st.bidder);
   if (st.k === "vote") return st.voters.filter((v) => !st.votes[v]);
   if (st.k === "rps") return [st.a, st.b].filter((v) => !st.picks[v]);
   return [current(s).id];
 }
 
-/** Coup prudent pour un absent : lancer, refuser les achats, ne rien vendre, voter, finir. */
-export function autoMove(s: JState, pid: string, ctx: Ctx): JourDePaieMove | null {
+/** De quoi sortir d'un 31 difficile, du moins coûteux au plus coûteux. */
+export function needMove(s: Table, p: JPlayer, st: Extract<Stage, { k: "need" }>): JourDePaieMove {
+  const can = rescues(s, p, st.amount);
+  const missing = st.amount - p.cash;
+  if (can.withdraw && savedEnough(p, st.amount)) return { k: "withdraw", amount: missing + WITHDRAW_FEE };
+  if (can.borrow) return { k: "borrow" };
+  // Livret trop maigre pour payer, mais assez garni pour que la banque refuse : il se vide, puis on emprunte.
+  if (can.withdraw && !can.sell) return { k: "withdraw", amount: p.savings };
+  if (can.sell) {
+    const worth = [...p.deals.map((c, index) => ({ item: "deal" as const, index, v: fairValue("deal", c) })), ...covers(p).map((c, index) => ({ item: "cover" as const, index, v: fairValue("cover", c) }))].sort((a, b) => a.v - b.v);
+    const { item, index } = worth.find((x) => x.v >= missing) ?? worth.at(-1)!;
+    return { k: "auction", item, index };
+  }
+  if (can.withdraw) return { k: "withdraw", amount: p.savings };
+  if (can.gamble) return { k: "gamble", amount: Math.min(p.cash, MAX_STAKE - 10) };
+  return { k: "giveup" };
+}
+
+/** Coup prudent pour un absent : ni achat, ni assurance, ni enchère ; il vend, règle ses dettes et rend ses prêts s'il le peut. */
+export function autoMove(s: Table & Pick<JState, "turn" | "ended">, pid: string, ctx: Ctx): JourDePaieMove | null {
   const st = s.stage;
-  if (s.ended) return null;
-  if (st.k === "choice" && st.who === pid) {
-    const safe = ["refuser", "rien", "non", "recevoir"].find((id) => st.options.some((o) => o.id === id));
-    return { k: "choose", option: safe ?? st.options[0]!.id };
+  const p = player(s, pid);
+  if (!p || !waitingFor(s).includes(pid)) return null;
+  switch (st.k) {
+    case "choice": {
+      if (st.ctx.c === "sell") {
+        const best = p.deals.reduce((a, d, k) => (DEALS[d]!.prix_revente > DEALS[p.deals[a]!]!.prix_revente ? k : a), 0);
+        return { k: "choose", option: String(best) };
+      }
+      const safe = ["refuser", "rien", "recevoir"].find((id) => st.options.some((o) => o.id === id));
+      return { k: "choose", option: safe ?? st.options[0]!.id };
+    }
+    case "need":
+      return needMove(s, p, st);
+    case "payday": {
+      const loans = Math.min(p.loans.length, Math.floor((p.cash - 500) / LOAN));
+      return loans > 0 ? { k: "repay", loans } : { k: "end" };
+    }
+    case "auction":
+      return { k: "pass" };
+    case "vote": {
+      const c = st.candidates.filter((x) => x !== pid);
+      return { k: "vote", for: c[ctx.rng(c.length)] ?? st.candidates[0]! };
+    }
+    case "rps":
+      return { k: "rps", pick: (["pierre", "feuille", "ciseaux"] as const)[ctx.rng(3)]! };
+    default:
+      return { k: "roll" };
   }
-  if (st.k === "vote" && st.voters.includes(pid) && !st.votes[pid]) {
-    const c = st.candidates.filter((x) => x !== pid);
-    return { k: "vote", for: c[ctx.rng(c.length)] ?? st.candidates[0]! };
-  }
-  if (st.k === "rps" && (st.a === pid || st.b === pid) && !st.picks[pid]) return { k: "rps", pick: (["pierre", "feuille", "ciseaux"] as const)[ctx.rng(3)]! };
-  if (current(s).id !== pid) return null;
-  if (st.k === "roll") return { k: "roll" };
-  if (st.k === "done") return { k: "end" };
-  return null;
 }
 
 export function autoPlay(s: JState, pid: string, ctx: Ctx): { state: JState; events: JEvent[] } | null {
@@ -1210,26 +1371,21 @@ export function autoPlay(s: JState, pid: string, ctx: Ctx): { state: JState; eve
   return announceAuto(s, r, pid, LOG_SIZE) as { state: JState; events: JEvent[] };
 }
 
-/** Un joueur quitte la partie (option abandon) : il est retiré du jeu et classé dernier. */
+/** Un joueur quitte la partie (option abandon) : il est retiré du jeu et classé après ceux qui restent. */
 export function forfeit(state: JState, pid: string, ctx: Ctx): { state: JState; events: JEvent[] } | null {
-  const p = player(state, pid);
-  if (state.ended || !p || p.left) return null;
-  const s = structuredClone(state);
-  const g = new Engine(s, ctx);
-  const q = player(s, pid)!;
-  q.left = true;
-  g.emit({ e: "info", text: `${q.name} quitte la partie.` });
-  if (s.players.filter((x) => !x.left).length <= 1) g.endGame();
-  else {
-    const mine = current(s).id === pid;
+  const before = player(state, pid);
+  if (state.ended || !before || before.left) return null;
+  const g = new Engine(structuredClone(state), ctx);
+  const { s } = g;
+  g.emit({ e: "info", text: `${before.name} quitte la partie.` });
+  // La transaction qu'on lui proposait retourne sous le paquet.
+  const st = s.stage;
+  if (st.k === "choice" && st.who === pid && st.ctx.c === "buy") s.decks.affaires.push(st.ctx.card);
+  g.retire(player(s, pid)!);
+  if (!s.ended) {
     g.dropFromStage(pid);
-    if (mine) {
-      s.queue = [];
-      s.extraTurn = false;
-      g.nextTurn();
-    } else if (s.players.every((x) => x.finished || x.left)) g.endGame();
-    else g.drain();
+    if (s.players[s.turn]!.id === pid && s.stage.k === "roll") s.stage = { k: "done" };
+    g.drain();
   }
-  s.log = [...s.log, ...g.ev].slice(-LOG_SIZE);
-  return { state: s, events: g.ev };
+  return finish(g);
 }

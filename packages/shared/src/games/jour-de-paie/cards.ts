@@ -3,22 +3,24 @@ import { named } from "./names.js";
 
 
 /*
- * Pack de cartes original de Lucas (cartes.json). `notes` et `regle` décrivent exactement ce que
- * fait le moteur : ce qui se jouait « en vrai » (chanter, négocier…) passe par des dés ou des votes.
+ * Les cartes (cartes.json). Leurs sortes sont celles de la notice de 1996, leurs textes sont les nôtres, repris du pack de
+ * Lucas quand c'est possible. 16 transactions et 80 lettres, comme l'original. Les évènements servent aux règles maison.
  */
 
+export type MailType = "facture" | "medecin" | "garage" | "assurance-medecin" | "assurance-garage" | "loterie" | "besoin" | "postale" | "publicite";
+
 export interface MailCard {
-  type: "facture" | "pub" | "amende" | "cadeau" | "demande_argent" | "deplacement";
+  type: MailType;
   titre: string;
   texte: string;
-  effet: { montant: number; notes?: string };
+  /** Ce qu'on doit (facture), ce que coûte l'assurance (prime), ou ce que rapporte le billet. */
+  montant?: number;
 }
 export interface DealCard {
   titre: string;
   texte: string;
   prix_achat: number;
   prix_revente: number;
-  notes?: string;
 }
 export interface LuckEffect {
   montant?: number;
@@ -37,7 +39,7 @@ export interface LuckCard {
   effet: LuckEffect;
 }
 export interface SpecialDay {
-  jour_suggere: number;
+  kind: string;
   nom: string;
   regle: string;
 }
@@ -56,12 +58,30 @@ export const BONUS: LuckCard[] = cartes.bonus as LuckCard[];
 export const SPECIALS: SpecialDay[] = cartes.cases_speciales as SpecialDay[];
 export const MINI_GAMES: MiniGame[] = cartes.mini_jeux as MiniGame[];
 
+/** Ce que la banque verse, en plus, à la vente d'une transaction : 10 % du prix d'achat. */
+export const commission = (card: number): number => DEALS[card]!.prix_achat / 10;
+
 /** Effet d'une lettre en une phrase. */
 export function mailRule(c: MailCard): string {
-  if (c.effet.notes) return c.effet.notes;
-  const m = c.effet.montant;
-  if (c.type === "facture") return `${-m} à payer le jour de paye.`;
-  return m > 0 ? `Recevez ${m}.` : `Payez ${-m}.`;
+  switch (c.type) {
+    case "facture":
+      return `${c.montant} à payer le jour de paye.`;
+    case "medecin":
+      return `${c.montant} à payer le jour de paye, sauf avec une assurance maladie.`;
+    case "garage":
+      return `${c.montant} à payer le jour de paye, sauf avec une assurance auto.`;
+    case "assurance-medecin":
+      return `Prends-la ou laisse-la. Prime de ${c.montant}, une seule fois, le jour de paye. Elle annule toutes tes factures de médecin.`;
+    case "assurance-garage":
+      return `Prends-la ou laisse-la. Prime de ${c.montant}, une seule fois, le jour de paye. Elle annule toutes tes factures de garage.`;
+    case "loterie":
+      return `Vaut ${c.montant} si tu t'arrêtes sur le 30. Perdu le 31.`;
+    case "besoin":
+      return "Garde-la. Un jour de dettes, mise moins de 600 et lance le dé : 5 ou 6, la banque te paie dix fois ta mise. Sinon, elle va à la cagnotte.";
+    case "postale":
+    case "publicite":
+      return "";
+  }
 }
 
 /** Effet d'une carte malus ou bonus en une phrase : ce que le joueur lit est ce que le moteur fait. */

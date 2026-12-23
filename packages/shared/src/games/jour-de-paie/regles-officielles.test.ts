@@ -1015,13 +1015,13 @@ describe('Jour de Paye', () => {
   // l'argent emprunté », « Réglez toutes les factures accumulées »
   it('paye, intérêts de l’épargne, intérêts des prêts, puis factures', () => {
     const t = nouvelleTable({ joueurs: 2 });
-    t.poser(A, { jour: 30, argent: 0, epargne: 1000, prets: [1], main: ['facture', 'medecin', 'garage'] });
+    t.poser(A, { jour: 30, argent: 1000, epargne: 1000, prets: [1], main: ['facture', 'medecin', 'garage'] });
     const factures = somme(t.joueur(A).main);
     t.tourDe(A);
     t.des(1);
     t.lancer(A);
     const { argent, epargne, main } = t.joueur(A);
-    expect(argent + epargne).toBe(PAYE + 100 - INTERET_PRET - factures + 1000);
+    expect(argent + epargne).toBe(1000 + PAYE + 100 - INTERET_PRET - factures + 1000);
     expect(main).toEqual([]);
   });
 
