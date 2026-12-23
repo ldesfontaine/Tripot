@@ -13,8 +13,8 @@ const code = await withTripot("bandeau", async ({ join, hostLink, log, invite })
   for (const [game, name] of [["thestick", "ana"], ["monoflop", "bob"], ["theheist", "cleo"]] as const) {
     const host: Page = await join(name, game === "thestick" ? hostLink : await invite(name), { query: "debug", viewport: { width: 1280, height: 720 } });
     const link = await createRoom(host, game);
-    // Un plateau se joue à deux au moins.
-    if (game === "monoflop") await BotClient.join(await invite("Max"), "Max", 0, link), await host.waitForTimeout(800);
+    // Il faut deux joueurs, sauf à TheHeist.
+    if (game !== "theheist") await BotClient.join(await invite(`Max ${game}`), "Max", 0, link), await host.waitForTimeout(800);
     await start(host);
     await host.waitForTimeout(1500);
     for (const width of [1000, 1280]) {

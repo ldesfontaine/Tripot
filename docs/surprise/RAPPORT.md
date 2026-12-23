@@ -23,17 +23,17 @@ Joueur loin, pour essayer : `TRIPOT_LAG_MS=75 TRIPOT_JITTER_MS=15 TRIPOT_LOSS=0.
 
 ## Équilibre, mesuré par des robots
 
-Des robots vifs à toutes les places : réaction de 180 ms, visée sûre. Soixante-quatre manches par case, part gagnée par les voleurs.
+Des robots vifs à toutes les places : réaction de 180 ms, visée sûre. Soixante-quatre manches par case au moins, vingt-huit pour le casino à six, part gagnée par les voleurs.
 
 | Joueurs | Casino | Rue | Métro |
 |---|---:|---:|---:|
-| 2 (un contre un) | 41 % | 45 % | 53 % |
-| 3 (deux contre un) | 50 % | 63 % | 55 % |
-| 4 (deux contre deux) | 52 % | 42 % | 58 % |
-| 5 (trois contre deux) | 59 % | 53 % | 45 % |
-| 6 (quatre contre deux) | 58 % | 42 % | 59 % |
+| 2 (un contre un) | 55 % | 55 % | 56 % |
+| 3 (deux contre un) | 58 % | 46 % | 50 % |
+| 4 (deux contre deux) | 45 % | 45 % | 48 % |
+| 5 (trois contre deux) | 48 % | 55 % | 52 % |
+| 6 (quatre contre deux) | 50 % | 56 % | 56 % |
 
-L'objectif était de 40 à 60 %. À cet effectif de manches, une case se lit à six points près. Trois contre trois donne 13 à 16 % aux voleurs :
+L'objectif était de 40 à 60 % : les quinze cases y sont. À cinq, on joue dans la petite zone ; les lieux entiers sont réservés à six. À cet effectif de manches, une case se lit à six points près. Trois contre trois donne 13 à 16 % aux voleurs :
 à six, le jeu reste à quatre contre deux.
 
 ## Peut-on se cacher ?
@@ -42,13 +42,13 @@ Un voleur simulé qui ne cherche qu'à ne pas être vu, contre des vigiles vifs.
 
 | Joueurs | Casino | Rue | Métro |
 |---|---|---|---|
-| 2 | 26 s ; 29 % | 24 s ; 22 % | 27 s ; 17 % |
-| 3 | 30 s ; 10 % | 33 s ; 6 % | 33 s ; 6 % |
+| 2 | 28 s ; 35 % | 24 s ; 15 % | 26 s ; 20 % |
+| 3 | 30 s ; 8 % | 34 s ; 8 % | 33 s ; 12 % |
 | 4 | 26 s ; 5 % | 29 s ; 0 % | 33 s ; 0 % |
-| 5 | 41 s ; 5 % | 57 s ; 4 % | 71 s ; 4 % |
+| 5 | 24 s ; 4 % | 31 s ; 4 % | 36 s ; 17 % |
 | 6 | 44 s ; 4 % | 58 s ; 0 % | 61 s ; 0 % |
 
-Temps médian sans être vu depuis le départ, puis part des voleurs qui prennent la cible sans l'avoir jamais été. Avant les nouveaux lieux, un
+Vingt à vingt-six voleurs par case à deux, trois et cinq : ordre de grandeur, pas plus. Temps médian sans être vu depuis le départ, puis part des voleurs qui prennent la cible sans l'avoir jamais été. Avant les nouveaux lieux, un
 seul voleur sur plus de trois cents y arrivait, tous lieux confondus. Face à deux vigiles, cela reste rare : il faut s'y mettre à plusieurs,
 ou accepter d'être vu et courir.
 

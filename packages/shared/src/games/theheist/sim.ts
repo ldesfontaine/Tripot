@@ -206,13 +206,13 @@ const ODDS: Record<string, Odds> = {
   "4:2": { lives: 11, thief: 6, guard: 8 },
   "3:3": { lives: 12, thief: 4, guard: 12 },
 };
-/** Ce que le lieu coûte aux voleurs, à deux, à trois ou quatre, à cinq, à six : distances, recoins, lampes. */
-const HARD: Record<MapId, [deux: number, quatre: number, cinq: number, six: number]> = { rue: [-1.5, -1.1, -1.4, -1.1], casino: [-0.3, -0.2, -1.2, 0.8], metro: [1.4, 0.8, -0.6, -0.4] };
+/** Ce que le lieu coûte aux voleurs, de deux à six joueurs : distances, recoins, lampes. */
+const HARD: Record<MapId, readonly number[]> = { rue: [-1.1, -1.25, -1.1, -1.4, -0.8], casino: [-0.3, -0.2, 0, -1.2, 0.8], metro: [1.4, 1, 0.6, -0.6, -0.4] };
 const odds = (w: World): Required<Odds> => {
   const n = [0, 0];
   for (const a of w.actors) if (!a.patrol && !a.gone) n[a.team]!++;
   const o = ODDS[`${n[0]}:${n[1]}`] ?? ODDS[n[0]! > n[1]! ? "4:2" : "2:2"]!;
-  const hard = HARD[w.def.id][w.humans <= 2 ? 0 : w.humans <= 4 ? 1 : w.humans === 5 ? 2 : 3]!;
+  const hard = HARD[w.def.id][Math.max(2, Math.min(6, w.humans)) - 2]!;
   return { work: o.work ?? 1, lives: Math.round(o.lives * (1 + 0.3 * hard)), thief: Math.max(3, o.thief - hard), guard: Math.max(3, Math.min(15, o.guard + 3 * hard)) };
 };
 const BOT_NAMES = ["Nox", "Ruz", "Kit", "Vic"];
