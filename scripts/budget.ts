@@ -17,7 +17,7 @@ import { beJoueur, writeScene } from "./lib/stage.ts";
 import { blind, installBlinds } from "./lib/tape.mjs";
 import { autopilot } from "./theheist/pilote.ts";
 
-interface Perf { fps: number; cpu: number; cpuMax: number; calls: number; triangles: number; geometries: number; textures: number }
+interface Perf { fps: number; cpu: number; /** Le meilleur des relevés : celui que le reste de la machine a le moins gêné. */ best?: number; cpuMax: number; calls: number; triangles: number; geometries: number; textures: number }
 type Quality = "haute" | "moyenne" | "basse";
 interface Budget { cpu: number; calls: number; triangles: number }
 const BUDGET: Record<"monoflop" | "jour-de-paie" | "theheist", { full: Budget; low: Budget }> & { thestick: Budget } = {
@@ -40,7 +40,7 @@ async function sample(page: Page, act: () => Promise<unknown>): Promise<Perf> {
   }
   const med = (f: (p: Perf) => number) => all.map(f).sort((a, b) => a - b)[3]!;
   const max = (f: (p: Perf) => number) => Math.max(...all.map(f));
-  return { fps: med((p) => p.fps), cpu: med((p) => p.cpu), cpuMax: med((p) => p.cpuMax), calls: max((p) => p.calls), triangles: max((p) => p.triangles), geometries: max((p) => p.geometries), textures: max((p) => p.textures) };
+  return { fps: med((p) => p.fps), cpu: med((p) => p.cpu), best: Math.min(...all.map((p) => p.cpu)), cpuMax: med((p) => p.cpuMax), calls: max((p) => p.calls), triangles: max((p) => p.triangles), geometries: max((p) => p.geometries), textures: max((p) => p.textures) };
 }
 
 async function board(game: "monoflop" | "jour-de-paie", quality: Quality, seed: (dir: string) => unknown): Promise<Perf> {
@@ -77,13 +77,15 @@ async function stick(): Promise<Perf> {
   return out;
 }
 
+/** `--persos=anciens` : les mêmes parties avec les personnages d'avant, pour comparer. */
+const BODIES = process.argv.find((a) => a.startsWith("--persos="))?.slice(9) ?? "";
 const LEVELS = ["haute", "moyenne", "basse"] as const;
 const WHERE = { rue: "Rue", casino: "Casino", metro: "Métro" } as const;
 /** Un lieu de TheHeist aux trois crans, à six joueurs, pendant que le personnage parcourt la map. */
 async function theheist(map: keyof typeof WHERE): Promise<Perf[]> {
   const out: Perf[] = [];
   const code = await withTripot("budget", async ({ join, invite, hostLink }) => {
-    const page = await join("Ana", hostLink, { query: "debug", viewport: VIEW, before: async (p) => { await installBlinds(p); await p.addInitScript((old) => (localStorage.setItem("tripot.qualite", "haute"), old && localStorage.setItem("tripot.theheist.matieres", "avant")), process.argv.includes("--avant")); } });
+    const page = await join("Ana", hostLink, { query: `debug${BODIES ? `&persos=${BODIES}` : ""}`, viewport: VIEW, before: async (p) => { await installBlinds(p); await p.addInitScript((old) => (localStorage.setItem("tripot.qualite", "haute"), old && localStorage.setItem("tripot.theheist.matieres", "avant")), process.argv.includes("--avant")); } });
     const link = await createRoom(page, "theheist");
     await page.locator(`.seg:text-is("${WHERE[map]}")`).first().dispatchEvent("click");
     const bots = await Promise.all(["Bob", "Cleo", "Dan", "Eve", "Fred"].map(async (n) => BotClient.join(await invite(n), n, 0, link)));
@@ -124,7 +126,7 @@ const n = (v: number, d = 0) => v.toLocaleString("fr-FR", { minimumFractionDigit
 console.log("| Jeu, qualité | CPU par image (budget) | Appels de dessin (budget) | Triangles (budget) | Géométries | Textures |\n|---|---:|---:|---:|---:|---:|");
 for (const [name, b, p] of rows) {
   ok &&= p.cpu <= b.cpu && p.calls <= b.calls && p.triangles <= b.triangles;
-  console.log(`| ${name} | ${n(p.cpu, 1)} ms (${b.cpu}) | ${n(p.calls)} (${b.calls}) | ${n(p.triangles)} (${n(b.triangles)}) | ${n(p.geometries)} | ${n(p.textures)} |`);
+  console.log(`| ${name} | ${n(p.cpu, 1)} ms (${b.cpu})${p.best === undefined ? "" : `, au mieux ${n(p.best, 1)}`} | ${n(p.calls)} (${b.calls}) | ${n(p.triangles)} (${n(b.triangles)}) | ${n(p.geometries)} | ${n(p.textures)} |`);
 }
 for (const [map, b] of Object.entries(weight)) console.log(`${GAME_TITLES.theheist}, ${map} : ${n(b / 1024)} Ko à télécharger en entrant en partie.`);
 process.exit(ok ? 0 : 1);
