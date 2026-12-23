@@ -8,6 +8,7 @@ import { mkdirSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { loadMap, type MapId } from "../../packages/shared/src/games/theheist/index.ts";
 import type { Body, Shot, Who } from "../../apps/client/src/art/lumiere.ts";
 import { launchBrowser } from "../lib/harness.mjs";
 
@@ -15,8 +16,22 @@ import { launchBrowser } from "../lib/harness.mjs";
 const arg = (k: string, d: string) => process.argv.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3) ?? d;
 const out = arg("out", "/tmp/visi");
 mkdirSync(out, { recursive: true });
-/** Une ligne droite dégagée par lieu : place du sujet, regard de la caméra. */
-const LINE = { rue: [24, 9, 0, 0], casino: [23, 24, 0, Math.PI / 2], metro: [30, 12.4, 1.1, 0] } as const;
+/** Une ligne droite de seize mètres, dégagée sur la largeur d'un groupe : place du sujet, et regard de la caméra. */
+function line(id: MapId): [number, number, number, number] {
+  const { def, space } = loadMap(id, true);
+  const z = id === "metro" ? 1.1 : 0;
+  let best: [number, number, number, number, number] = [0, 0, z, 0, -1];
+  for (let x = 2; x < def.w - 2; x += 0.75) for (let y = 2; y < def.d - 2; y += 0.75) for (const yaw of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) {
+    const [c, s] = [Math.cos(yaw), Math.sin(yaw)];
+    const [ax, ay] = [x - c * 15.5, y - s * 15.5];
+    if (ax < 1 || ay < 1 || ax > def.w - 1 || ay > def.d - 1) continue;
+    let clear = 0;
+    for (const e of [-1.8, -0.9, 0, 0.9, 1.8]) for (const h of [0.15, 0.9, 1.7]) clear += space.ray(ax - s * e, ay + c * e, z + h, x - s * e, y + c * e, z + h, true) > 15.4 && Math.abs(space.groundAt(x - s * e, y + c * e, z + 0.3, 0.2) - z) < 0.05 ? 1 : 0;
+    if (clear > best[4]) best = [x, y, z, yaw, clear];
+  }
+  console.log(`${id} : sujet en ${best.slice(0, 2).map((v) => v.toFixed(1))}, regard ${best[3].toFixed(2)}, ligne dégagée à ${Math.round((best[4] / 15) * 100)} %`);
+  return [best[0], best[1], best[2], best[3]];
+}
 const WHO: Who[] = ["ombre", "technicien", "tireur", "costaud"];
 const COLOR = 0xd96542;
 const { createServer } = await import(pathToFileURL(createRequire(resolve("apps/client/package.json")).resolve("vite")).href);
@@ -24,13 +39,14 @@ const vite = await createServer({ root: "apps/client", configFile: false, server
 await vite.listen();
 const browser = await launchBrowser();
 try {
-  await Promise.all((arg("lieu", "rue,casino,metro").split(",") as (keyof typeof LINE)[]).map(async (id) => {
-    const page = await (await browser.newContext({ viewport: { width: 1280, height: 720 } })).newPage();
+  await Promise.all((arg("lieu", "rue,casino,metro").split(",") as MapId[]).map(async (id) => {
+    const page = await (await browser.newContext({ viewport: { width: 640, height: 360 } })).newPage();
     page.on("pageerror", (e) => console.error("page :", e.message));
+    await page.addInitScript(() => void ((globalThis as any).__name ??= (f: unknown) => f));
     await page.goto(`${vite.resolvedUrls!.local[0]!}lumiere.html`);
     await page.waitForFunction(() => (window as any).__ready, null, { timeout: 90_000 });
     await page.evaluate((i) => (window as any).__lumiere.open(i, true, "moyenne"), id);
-    const [x, y, z, yaw] = LINE[id];
+    const [x, y, z, yaw] = line(id);
     const [c, s] = [Math.cos(yaw), Math.sin(yaw)];
     const at = (d: number, lit: boolean, bodies: Body[]): Shot => ({
       from: [x - c * d, y - s * d, z + 1.75], to: [x, y, z + 1.0], fov: 60, lamps: "aucune", bodies,
@@ -40,7 +56,6 @@ try {
     const seen = (shot: Shot): Promise<{ gap: number; area: number; tone: number[] }> => page.evaluate((sh) => {
       const L = (window as any).__lumiere;
       const read = (q: unknown): Uint8ClampedArray => {
-        L.shoot(q);
         L.shoot(q);
         const cv = document.querySelector("canvas")!;
         const g = new OffscreenCanvas(cv.width, cv.height).getContext("2d")!;
@@ -58,7 +73,7 @@ try {
       }
       return { gap: n ? sum / n : 0, area: n, tone: tone.map((v) => Math.round(v / Math.max(1, n))) };
     }, shot);
-    for (const [name, d, lit] of [["ombre", 4, false], ["ombre", 8, false], ["torche", 15, true]] as const) {
+    for (const [name, d, lit] of [["ombre", 5, false], ["torche", 15, true]] as const) {
       for (const who of WHO) {
         const both = [];
         for (const toy of [true, false]) both.push(await seen(at(d, lit, [{ x, y, z, dir: yaw + Math.PI, who, color: COLOR, ...(toy ? { toy } : { real: "moyen" as const }) }])));
@@ -66,7 +81,7 @@ try {
       }
       // Les quatre côte à côte, réalistes, pour l'œil ; en haut les anciens.
       for (const toy of [true, false]) {
-        await page.evaluate((sh) => ((window as any).__lumiere.shoot(sh), (window as any).__lumiere.shoot(sh)), at(d, lit, WHO.map((who, i) => ({ x: x - s * (i - 1.5) * 1.1, y: y + c * (i - 1.5) * 1.1, z, dir: yaw + Math.PI, who, color: COLOR, ...(toy ? { toy } : { real: "moyen" as const }) }))));
+        await page.evaluate((sh) => (window as any).__lumiere.shoot(sh), at(d, lit, WHO.map((who, i) => ({ x: x - s * (i - 1.5) * 1.1, y: y + c * (i - 1.5) * 1.1, z, dir: yaw + Math.PI, who, color: COLOR, ...(toy ? { toy } : { real: "moyen" as const }) }))));
         await page.locator("canvas").first().screenshot({ path: `${out}/${id}-${name}${d}-${toy ? "avant" : "apres"}.png` });
       }
     }

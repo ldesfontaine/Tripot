@@ -141,6 +141,7 @@ export async function lightStudio(el: HTMLElement): Promise<void> {
         for (const id of CREW) {
           const { parts } = await loadModel(`theheist/${id}_vrai`);
           for (const who of [id, GUNS[id][0]]) for (const q of ["haut", "moyen", "bas"] as const) people.add(persoNode(who, q), parts.get(persoNode(who, q))!, dressMaterial(placeMaterial(light, { body: true, images: await persoImages(`theheist/${who}`, q) }), { skin: people }));
+          people.add(`${id}_ombre`, parts.get(`${id}_ombre`)!, mat);
         }
         light.bodies(people);
         scene.add(people.group);

@@ -883,6 +883,9 @@ class Classe:
             a = cuisson.modele(Lf, {p["nom"]: 0 for p in Lf if cran not in p.get("crans", "hmb")}, but_arme)
             g.maillage_image(self.nom_arme + suite, a)
             dit(self.nom + suite, len(m["tri"]), "triangles,", self.nom_arme + suite, len(a["tri"]))
+        o = cuisson.silhouette([(L, 0.07), (Lf, 0.09)], 760)
+        g.maillage_image(f"{self.nom}_ombre", o)
+        dit("ombre", len(o["tri"]), "triangles")
         inv = np.array(VERS_REPOS["main_d"].inverted())
         for nom, (p, vers) in points.items():
             q = (inv @ np.array([*p, 1.0]))[:3] - np.array(ZERO["main_d"])

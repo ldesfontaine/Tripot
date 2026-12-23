@@ -141,6 +141,24 @@ def reduit_modele(p, but):
     return {"pos": v[s], "nor": n[s], "uv": uv[un], "tri": inv.reshape(-1, 3), "w": w[s] / np.maximum(w[s].sum(1, keepdims=True), 1e-9), "teinte": np.full(len(s), p["teinte"].max()), "lueur": np.full(len(s), p["lueur"].max() if "lueur" in p else 0.0)}
 
 
+def silhouette(lots, but):
+    """Le maillage des ombres : tout le corps et son arme en une pièce, sans image ni couture. `lots` : [(pièces, plancher de taille en m)]."""
+    V, T, W, k = [], [], [], 0
+    for L, petit in lots:
+        for p in L:
+            b = p["bas"]
+            if np.ptp(b["pos"][np.unique(b["tri"])], axis=0).max() < petit:
+                continue
+            _, un, inv = np.unique(np.round(b["pos"] * 400).astype(int), axis=0, return_index=True, return_inverse=True)
+            t = inv.reshape(-1)[b["tri"]]
+            t = t[(t[:, 0] != t[:, 1]) & (t[:, 1] != t[:, 2]) & (t[:, 0] != t[:, 2])]
+            V.append(b["pos"][un]), T.append(t + k), W.append(b["w"][un])
+            k += len(un)
+    v, t, w = np.concatenate(V), np.concatenate(T), np.concatenate(W)
+    p = {"pos": v, "uv": np.zeros((len(v), 2)), "tri": t, "w": w, "nor": np.tile((0, 0, 1.0), (len(v), 1)), "teinte": np.zeros(len(v)), "lueur": np.zeros(len(v))}
+    return reduit_modele(p, but)
+
+
 def modele(L, parts, but, bandes=False):
     """Réunit les pièces ; `parts` : {pièce: triangles voulus}, 0 pour l'omettre ; le reste se partage ce qui manque."""
     dur = {p["nom"]: parts[p["nom"]] for p in L if p["nom"] in parts}

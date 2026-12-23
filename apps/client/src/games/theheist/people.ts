@@ -54,6 +54,8 @@ export async function preloadPeople(level: number): Promise<void> {
   if (!realPeople.get()) return;
   for (const l of Object.values(LOOKS)) for (const id of [l.id, l.gun]) await fetchPerso(`theheist/${id}`, FINE[level] ?? "bas").catch(() => {});
 }
+/** Au-delà (m), le maillage moyen suffit : à cette distance, un corps tient dans un sixième de la hauteur de l'écran. */
+const FAR = 5;
 /** Fichiers à précharger. */
 export const peopleModels = (): string[] => (realPeople.get() ? ["animations_vrai", ...Object.values(LOOKS).map((l) => `${l.id}_vrai`)] : ["animations", ...Object.values(LOOKS).map((l) => l.id)]);
 
@@ -125,8 +127,8 @@ export class People {
     const figures = new Figures(rig, MAX);
     const mat = dressMaterial(placeMaterial(light, { body: true }), { skin: figures, allume: true });
     if (!real) for (const b of bodies) for (const [name, geo] of b.parts) figures.add(name, geo, mat);
-    // Les plus légers servent aussi à toutes les ombres.
-    else for (const b of bodies) for (const [name, geo] of b.parts) if (name.endsWith("_bas")) figures.add(name, geo, mat);
+    // Une silhouette par corps, pour toutes les ombres : elle ne se dessine jamais elle-même.
+    else for (const b of bodies) for (const [name, geo] of b.parts) if (name.endsWith("_ombre")) figures.add(name, geo, mat);
     const p = new People(figures, bodies.map((b) => b.points), mat, light, real ? new Map(bodies.flatMap((b) => [...b.parts])) : null);
     for (let i = 0; i < MAX; i++) p.animators.push(new Animator(rig));
     p.wanted = FINE[level] ?? "bas";
@@ -150,11 +152,13 @@ export class People {
       if (this.gone || this.dressed.has(q)) return false;
       this.dressed.add(q);
       ids.forEach((id, i) => {
-        const node = persoNode(id, q);
         const mat = dressMaterial(placeMaterial(this.light, { body: true, images: images[i]! }), { skin: this.figures, allume: true });
-        const there = this.figures.group.children.find((o) => o.name === node) as THREE.InstancedMesh | undefined;
-        if (there) there.material = mat;
-        else this.figures.add(node, this.parts!.get(node)!, mat), (news = true);
+        // Au plus fin, les corps éloignés prennent le maillage moyen avec les mêmes images : rien de plus en mémoire.
+        for (const node of q === "haut" ? [persoNode(id, q), persoNode(id, "moyen")] : [persoNode(id, q)]) {
+          const there = this.figures.group.children.find((o) => o.name === node) as THREE.InstancedMesh | undefined;
+          if (there) there.material = mat;
+          else this.figures.add(node, this.parts!.get(node)!, mat), (news = true);
+        }
       });
     }
     if (this.wanted === q) this.fine = q;
@@ -213,6 +217,7 @@ export class People {
   /** `hide` : à ne pas dessiner (ma tête quand la caméra entre dedans). */
   draw(actors: readonly ActorPose[], dt: number, over: { won: number } | null, hide: number, look: { yaw: number; pitch: number } | null, near: (x: number, y: number, z: number) => boolean): void {
     this.figures.begin();
+    const eye = actors.find((p) => p.local);
     for (const p of actors) {
       const mem = this.memory[p.slot]!;
       this.cls[p.slot] = p.cls;
@@ -258,8 +263,9 @@ export class People {
       const c = this.tints[p.slot];
       // La lampe d'un vigile éteinte, ou à terre, ne luit plus.
       const lit = !guard || (p.lamp && p.st !== St.Down) ? 1 : 0;
-      this.figures.show(this.fine ? persoNode(mine.id, this.fine) : this.low ? mine.low : mine.id, p.slot, this.m, c, lit, p.vis);
-      if ((p.st !== St.Search || p.cls !== Cls.Tireur) && !mem.over && a.playing !== "rampe") this.figures.show(this.fine ? persoNode(mine.gun, this.fine) : mine.gun, p.slot, this.m, c, lit, p.vis);
+      const fine = this.fine === "haut" && eye && Math.hypot(p.x - eye.x, p.y - eye.y) > FAR ? "moyen" : this.fine;
+      this.figures.show(fine ? persoNode(mine.id, fine) : this.low ? mine.low : mine.id, p.slot, this.m, c, lit, p.vis);
+      if ((p.st !== St.Search || p.cls !== Cls.Tireur) && !mem.over && a.playing !== "rampe") this.figures.show(fine ? persoNode(mine.gun, fine) : mine.gun, p.slot, this.m, c, lit, p.vis);
     }
     this.figures.end();
   }

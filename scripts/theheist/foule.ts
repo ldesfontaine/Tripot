@@ -36,8 +36,8 @@ try {
       await s.photo(`${out}/${map}-${q}-${process.env.PERSOS || "vrais"}.png`);
       const r = await s.page.evaluate(() => {
         const h = (window as any).__heist;
-        const p = (window as any).tripotPerf?.() ?? {};
-        return { appels: p.calls, triangles: p.triangles, textures: p.textures, dessines: h.scene().actors.filter((a: any) => a.seen).length };
+        const i = h.stage().renderer.info;
+        return { appels: i.render.calls, triangles: i.render.triangles, textures: i.memory.textures, dessines: h.scene().actors.filter((a: any) => a.seen).length };
       });
       console.log(`${map}, ${q}, ${process.env.PERSOS || "vrais"} : ${n} personnages, ${JSON.stringify(r)}`);
       await s.page.context().close();
