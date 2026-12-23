@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 // @ts-expect-error : le texte du fichier, tel quel.
 import source from "./terrain.ts?raw";
 import { ARENA_W, arenaOf } from "./arenas.js";
-import { Drawing, HANDMADE } from "./drawing.js";
+import { Drawing } from "./drawing.js";
 import { inspectNow } from "./inspect.js";
 import { BrClient, BrHost } from "./net.js";
 import { theStickGame } from "./definition.js";
@@ -74,8 +74,8 @@ describe("le tirage", () => {
       kinds.add(f);
       [family, place] = [f, a.place ?? a.id];
     }
-    // Les trois lieux faits à la main reviennent à leur tour ; en secours, presque jamais.
-    expect(spare).toBeLessThanOrEqual(HANDMADE.length * 2 + 3);
+    // Un lieu fait à la main par tour de sac ; en secours, presque jamais.
+    expect(spare).toBeLessThanOrEqual(6);
     expect(kinds.size).toBeGreaterThanOrEqual(FAMILY_IDS.length);
   }, 60_000);
 

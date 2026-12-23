@@ -7,7 +7,7 @@ import { FAMILIES, FAMILY_IDS, terrainId } from "./terrain.js";
  * suite, et l'ambiance change à chaque manche. Une graine refusée à l'inspection en appelle une autre.
  */
 
-/** Trois lieux dessinés à la main valent chacun une famille : on n'y joue nulle part ailleurs comme ça. */
+/** Trois lieux dessinés à la main, où l'on joue comme nulle part ailleurs. Toujours pareils : un seul par tour. */
 export const HANDMADE = ["roue", "hotel", "train"] as const;
 export const KINDS: readonly string[] = [...FAMILY_IDS, ...HANDMADE];
 /** Graines essayées avant de se rabattre sur un lieu fait à la main. */
@@ -21,6 +21,9 @@ export class Drawing {
   /** Ce qu'on joue en ce moment : la suite sera autre chose. */
   private last = "";
   private place = "";
+  /** Dernière ambiance de chaque famille : elle revient autrement. */
+  private readonly worn = new Map<string, string>();
+  private hand = -1;
   private tries = 0;
   private id = "";
   private job: ReturnType<typeof inspect> | null = null;
@@ -36,7 +39,8 @@ export class Drawing {
   private pick(): string {
     if (this.only) return this.only;
     if (!this.bag.length) {
-      this.bag = [...KINDS];
+      if (this.hand < 0) this.hand = this.random(HANDMADE.length);
+      this.bag = [...FAMILY_IDS, HANDMADE[this.hand++ % HANDMADE.length]!];
       for (let k = this.bag.length - 1; k > 0; k--) {
         const j = this.random(k + 1);
         [this.bag[k], this.bag[j]] = [this.bag[j]!, this.bag[k]!];
@@ -50,7 +54,8 @@ export class Drawing {
 
   private deal(): void {
     const f = FAMILIES[this.kind]!;
-    const places = f.places.filter((p) => p !== this.place);
+    const fresh = f.places.filter((p) => p !== this.place && p !== this.worn.get(this.kind));
+    const places = fresh.length ? fresh : f.places.filter((p) => p !== this.place);
     this.id = terrainId(f.id, places[this.random(places.length)]!, this.random(1_000_000_000), this.seats);
     this.job = inspect(arenaOf({ arena: this.id }), this.seats);
   }
@@ -82,6 +87,7 @@ export class Drawing {
     this.ready = id;
     this.last = kind;
     this.place = place;
+    this.worn.set(kind, place);
     this.job = null;
   }
 
