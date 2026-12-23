@@ -432,4 +432,4 @@ def moustache(P, M):
     P.met("moustache", [o], A.bas_nappe(np.array(B), A.unit(np.array(NB))), 0.005, poids=os_poids(tete=1), densite=1.7)
 
 
-CLASSE = Classe("costaud", "canon", MORPHO, {"chemise": patron_chemise, "pantalon": patron_pantalon}, lambda: armes_vraies.matieres(matieres()), habille, armes_vraies.canon, 0x241813, peau=(0.94, 1.05, 1.18), clarte=1.7)
+CLASSE = Classe("costaud", "canon", MORPHO, {"chemise": patron_chemise, "pantalon": patron_pantalon}, lambda: armes_vraies.matieres(matieres()), habille, armes_vraies.canon, 0x241813, peau=(0.94, 1.05, 1.18), clarte=1.7, bandes=[("sac", 1.318, 0.027, lambda x, y, z, bras: z > 0), ("tige_", 0.246, 0.025, lambda x, y, z, bras: z > 0)])
