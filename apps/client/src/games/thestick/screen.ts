@@ -6,7 +6,7 @@ import { sfx } from "../../sound.js";
 import { reportFrame, stopReporting } from "../../perf.js";
 import { clear, h } from "../../ui/dom.js";
 import { modal, segmented } from "../../ui/kit.js";
-import { FAST, SHAKES, calmMotion, qualityPref, shakePref } from "../common/prefs.js";
+import { FAST, SHAKES, calmMotion, choice, qualityPref, shakePref } from "../common/prefs.js";
 import { Pace, firstLevel, pixelRatio } from "../common/three/pace.js";
 import type { GameScreen, GameScreenDeps } from "../registry.js";
 import { Body, Pt, type Around } from "./body.js";
@@ -15,6 +15,7 @@ import { BrushMesh } from "./brush-mesh.js";
 import { Controls } from "./controls.js";
 import { bright, detach, drawStickman, drawTrails, marker } from "./figures.js";
 import { backdrop, darkness, omens, stage, toneOf } from "./flat.js";
+import { Framing, watch } from "./framing.js";
 import { Effects, Shake } from "./fx.js";
 import { Guide } from "./guide.js";
 import { drawLoose } from "./things.js";
@@ -35,6 +36,8 @@ const LAST_WORDS = {
   armed: ["EN MIETTES", "DÉCOUPÉ", "RAPLATI", "FINI"],
   hazard: ["AU MAUVAIS ENDROIT", "RAPLATI", "PAS DE CHANCE"],
 } as const;
+/** Cadre : il suit les combattants, ou reste au large. */
+const camPref = choice<"suivie" | "fixe">("tripot.stick.camera", ["suivie", "fixe"], "suivie");
 const DEBUG = location.search.includes("debug");
 
 /**
@@ -88,6 +91,8 @@ export class TheStickScreen implements GameScreen {
   private clock = -1;
   /** Coups que j'ai déjà montrés : sur qui, et à quel tick. */
   private readonly touched = new Map<number, number>();
+  private readonly framing = new Framing();
+  private readonly wide = { x: 0, y: 0, w: 1, h: 1 };
   private readonly cam = { x: ARENA_W / 2, y: ARENA_H / 2 - 30, z: 1 };
   private round = -1;
   /** Début de la manche à l'image : la flèche au-dessus de moi ne reste qu'un instant. */
@@ -179,6 +184,7 @@ export class TheStickScreen implements GameScreen {
       this.began = performance.now();
       this.word.hidden = true;
       this.told = -1;
+      this.framing.reset();
       this.whole.clear();
       Object.assign(this.moment, { length: 0, gone: true });
     }
@@ -212,7 +218,7 @@ export class TheStickScreen implements GameScreen {
         /** Nouvelle manche, dans un film où le serveur ne parle plus. */
         show: (view: StickView) => this.onView(view),
         /** Où regarde la caméra : pour suivre l'action de près dans un film. */
-        camera: () => ({ ...this.cam, w: this.app?.screen.width ?? 0, h: this.app?.screen.height ?? 0 }),
+        camera: () => ({ x: this.framing.x, y: this.framing.y, z: this.cam.z, w: this.app?.screen.width ?? 0, h: this.app?.screen.height ?? 0 }),
         pending: () => this.net?.pendingCount ?? 0,
         corrections: () => this.net?.corrections.slice(-50) ?? [],
       };
@@ -310,8 +316,8 @@ export class TheStickScreen implements GameScreen {
   }
 
   /**
-   * Caméra large et presque fixe : toute l'arène tient dans l'écran, comme une scène. Elle penche un peu du
-   * côté des joueurs, et se rapproche quand un KO est joué.
+   * Au large, toute l'arène tient dans l'écran, comme une scène. La caméra se rapproche d'un groupe (voir
+   * framing.ts), et un peu plus quand un KO est joué.
    */
   private frameFighters(rs: RenderState, dt: number): void {
     let [x, y, n] = [0, 0, 0];
@@ -330,12 +336,16 @@ export class TheStickScreen implements GameScreen {
     const k = 1 - Math.pow(0.05, dt / 1000);
     this.cam.x += (gx - this.cam.x) * k;
     this.cam.y += (gy - this.cam.y) * k;
-    this.cam.z = z;
     this.shaker.update(dt);
+    Object.assign(this.wide, { x: this.cam.x, y: this.cam.y, w: width / z, h: height / z });
+    const still = camPref.get() === "fixe" || slim || this.calm || this.began + 1200 > performance.now() || !hazardPhase(rs.hazard, this.net!.stageTick(performance.now())).over;
+    watch(this.framing, rs.fighters, rs.items, this.wide, dt, still);
+    const zoom = this.framing.zoom;
+    this.cam.z = z * zoom;
     const near = this.calm ? 0 : this.focus * (this.moment.last ? 1 : 0.35);
-    const cz = z * (1 + 0.34 * near);
-    const cx = this.cam.x + (this.moment.x - this.cam.x) * 0.5 * near;
-    const cy = this.cam.y + (this.moment.y - this.cam.y) * 0.5 * near;
+    const cz = z * Math.max(zoom, 1 + 0.34 * near);
+    const cx = this.framing.x + (this.moment.x - this.framing.x) * 0.5 * near;
+    const cy = this.framing.y + (this.moment.y - this.framing.y) * 0.5 * near;
     this.world.scale.set(cz);
     this.world.position.set(width / 2 - cx * cz + this.shaker.x, height / 2 - cy * cz + this.shaker.y);
   }
@@ -354,7 +364,7 @@ export class TheStickScreen implements GameScreen {
 
     const b = paint.begin();
     const dark = darkness(rs.hazard, tick);
-    backdrop(b, arena, this.cam, tick);
+    backdrop(b, arena, this.framing, tick);
     // Plus de lumière : une lueur au fond, et tout ce qui est devant n'est qu'une ombre.
     if (dark) b.home().rect(-900, -900, ARENA_W + 1800, ARENA_H + 1800, 0x07090d, dark * 0.9);
     if (dark === 1) b.halo(ARENA_W / 2, 470, 860, 0x8d8a92, 0.62);
@@ -790,6 +800,7 @@ export class TheStickScreen implements GameScreen {
     const close = modal(this.el, "", [
       h("h2", {}, "Affichage"),
       row("Qualité", `Auto : s'adapte à la machine.${qualityPref.get() === "auto" ? ` En ce moment : ${LEVELS[this.quality]!.name}.` : ""}`, segmented(["auto", "haute", "moyenne", "basse"], qualityPref.get(), (q) => (qualityPref.set(q), this.applyQuality()))),
+      row("Caméra", this.calm ? "Fixe : ton système demande moins de mouvement." : "Suivie : elle se rapproche quand tout le monde est groupé.", segmented(["suivie", "fixe"], camPref.get(), (v) => camPref.set(v))),
       row("Secousses", this.calm ? "Coupées : ton système demande moins de mouvement." : "Quand un coup porte.", segmented(["aucune", "légère", "forte"], shakePref.get(), (v) => (shakePref.set(v), this.setLevel(this.quality)))),
       h("div", { class: "row end" }, h("button", { class: "btn primary", on: { click: () => close() } }, "Fermer")),
     ]);

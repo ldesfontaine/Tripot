@@ -42,7 +42,7 @@ export interface StickStage {
 export async function stickStage(browser: Browser, arena: string, names: string[], o: { width?: number; height?: number; settings?: object; quality?: string; player?: Link; robots?: boolean; rounds?: number; pool?: string[]; seed?: number } = {}): Promise<StickStage> {
   const dir = mkdtempSync(join(tmpdir(), "tripot-stick-"));
   const invites = new InviteStore(dir);
-  const srv = createTripotServer(loadConfig({ TRIPOT_PORT: "0", TRIPOT_DATA_DIR: dir, TRIPOT_STATIC_DIR: "apps/client/dist" }, process.cwd()), invites);
+  const srv = createTripotServer(loadConfig({ TRIPOT_PORT: "0", TRIPOT_DATA_DIR: dir, TRIPOT_STATIC_DIR: process.env.STICK_DIST ?? "apps/client/dist" }, process.cwd()), invites);
   const base = `http://127.0.0.1:${(await srv.listen()).port}`;
   const host = await BotClient.join(inviteLink(base, invites.create("scène").token), names[0]!);
   await host.act({ t: "room.create", game: "thestick" });
