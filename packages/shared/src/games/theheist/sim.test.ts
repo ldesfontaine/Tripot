@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { bareStreet } from "./bench.js";
 import { Key, St, Team, newBody, stepBody, toTurn, type Env, type Input } from "./body.js";
 import { CLASSES, Cls, DISGUISE_TICKS } from "./classes.js";
 import { Gate } from "./gates.js";
@@ -699,6 +700,26 @@ describe("une manche trop calme", () => {
     put(w, 1, 16, 11);
     run(w, FADE.after + 60, { 0: aim(0) });
     expect(heard(w, "fade")).toBe(false);
+  });
+});
+
+describe("un corps allongé", () => {
+  /** Un tir à hauteur de cuisse, en travers du voleur, décalé de `off` mètres le long de son corps. */
+  const shot = (st: number, off: number): boolean => {
+    bareStreet();
+    const w = world(2, { map: "rue" });
+    clear(w, 18, 11, 9);
+    lamps(w, true);
+    put(w, 1, 18, 11, Math.PI / 2, { st, t: 1 });
+    put(w, 0, 14, 11 + off, 0);
+    for (let i = 0; i < 3; i++) record(w);
+    const hp = w.actors[1]!.hp;
+    playInput(w, 0, aim(0, Key.Main, -Math.atan2(1.05, 4)), w.tick);
+    return w.actors[1]!.hp < hp;
+  };
+  it("en glissade, les jambes se touchent autant que le buste ; debout, à côté, c'est raté", () => {
+    expect([shot(St.Free, 0), shot(St.Free, -0.55)]).toEqual([true, false]);
+    expect([shot(St.Slide, 0), shot(St.Slide, -0.55), shot(St.Slide, 0.55), shot(St.Slide, 1)]).toEqual([true, true, true, false]);
   });
 });
 

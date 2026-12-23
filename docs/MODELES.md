@@ -204,7 +204,7 @@ En jeu, ils sont allumés d'office. `?persos=anciens` dans l'adresse ramène les
 réalistes. Les quatre changent ensemble. Au cran haut, un corps à plus de cinq mètres prend le maillage moyen, avec les mêmes images.
 `<classe>_ombre` (760 triangles, arme comprise) sert à toutes les ombres.
 
-Trois contrôles : `zones.test.ts` (le corps visible tient dans la zone touchée par les tirs), `scripts/theheist/visibilite.ts` (contraste à
+Trois contrôles : `zones.test.ts` (le corps visible tient dans la zone touchée par les tirs ; allongé, trois cylindres en couvrent 97 %), `scripts/theheist/visibilite.ts` (contraste à
 l'ombre et sous une torche, avant et après) et `scripts/theheist/foule.ts` (huit personnages à l'écran, par lieu et par cran).
 
 Le détail (`atours.py`, `mannequin.py`) et la version légère naissent de la même fonction : ils tombent toujours au même endroit. Les

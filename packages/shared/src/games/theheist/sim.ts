@@ -331,22 +331,26 @@ export function emit(w: World, e: GameEvent["e"], h: number, n = 0, at: { x: num
   w.events.push({ e, h, n, x: at?.x ?? 0, y: at?.y ?? 0, z: at?.z ?? 0, to });
 }
 
+/** À plat ventre ou en glissade, le corps s'allonge dans le sens du regard : la zone touchée aussi, en trois cylindres. */
+export const LYING = [-0.4, 0, 0.4] as const;
+const lying = (w: World, b: Body): boolean => b.k < 0 && (b.st === St.Slide || (!!b.duck && w.space.ceilingAt(b.x, b.y, b.z, 0.3) < b.z + 1.35));
+
 export function record(w: World): void {
   const at = (w.tick % HIST) * MAX_ACTORS * HW;
   w.actors.forEach((a, i) => {
     const b = a.body;
     const k = at + i * HW;
     const h = w.hist;
-    (h[k] = b.x), (h[k + 1] = b.y), (h[k + 2] = b.z), (h[k + 3] = b.k), (h[k + 4] = b.pdir), (h[k + 5] = b.st), (h[k + 6] = heightOf(b)), (h[k + 7] = a.safe), (h[k + 8] = b.face);
+    (h[k] = b.x), (h[k + 1] = b.y), (h[k + 2] = b.z), (h[k + 3] = b.k), (h[k + 4] = b.pdir), (h[k + 5] = b.st), (h[k + 6] = heightOf(b)), (h[k + 7] = a.safe), (h[k + 8] = b.face), (h[k + 9] = lying(w, b) ? 1 : 0);
   });
 }
 
 /** Où était cet acteur, à ce tick. */
-export function past(w: World, slot: number, tick: number): { x: number; y: number; z: number; k: number; dir: number; st: number; h: number; safe: number; face: number } {
+export function past(w: World, slot: number, tick: number): { x: number; y: number; z: number; k: number; dir: number; st: number; h: number; safe: number; face: number; flat: boolean } {
   const t = Math.max(0, w.tick - REWIND, Math.min(w.tick, tick));
   const at = (t % HIST) * MAX_ACTORS * HW + slot * HW;
   const h = w.hist;
-  return { x: h[at]!, y: h[at + 1]!, z: h[at + 2]!, k: h[at + 3]!, dir: h[at + 4]!, st: h[at + 5]!, h: h[at + 6]!, safe: h[at + 7]!, face: h[at + 8]! };
+  return { x: h[at]!, y: h[at + 1]!, z: h[at + 2]!, k: h[at + 3]!, dir: h[at + 4]!, st: h[at + 5]!, h: h[at + 6]!, safe: h[at + 7]!, face: h[at + 8]!, flat: h[at + 9]! > 0 };
 }
 
 // --- Lumière et regards ----------------------------------------------------------------------------------
@@ -601,7 +605,8 @@ function attack(w: World, a: Actor): void {
     if (o.team === a.team || o.gone) continue;
     const p = past(w, o.slot, a.view);
     if (p.st === St.Down || o.body.st === St.Down || o.safe > 0) continue;
-    const d = p.k >= 0 ? rayThing({ k: p.k, x: p.x, y: p.y, z: p.z, dir: p.dir }, b.x, b.y, ez, u.x, u.y, u.z, 0.04) : rayMan(p, b.x, b.y, ez, u, 0.34 + g.fat);
+    const d = p.k >= 0 ? rayThing({ k: p.k, x: p.x, y: p.y, z: p.z, dir: p.dir }, b.x, b.y, ez, u.x, u.y, u.z, 0.04) : !p.flat ? rayMan(p, b.x, b.y, ez, u, 0.34 + g.fat)
+      : Math.min(...LYING.map((k) => rayMan({ ...p, x: p.x + Math.cos(p.face) * k, y: p.y + Math.sin(p.face) * k }, b.x, b.y, ez, u, 0.34 + g.fat)));
     if (d < near && !sheltered(w, a, o)) (near = d), (prey = o.slot), (lamp = -1);
   }
   const at = { x: b.x + u.x * near, y: b.y + u.y * near, z: ez + u.z * near };
