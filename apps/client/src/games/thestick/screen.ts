@@ -213,6 +213,8 @@ export class TheStickScreen implements GameScreen {
         feed: (bytes: number[]) => this.net?.onSnapshot(new Uint8Array(bytes), performance.now()),
         /** Nouvelle manche, dans un film où le serveur ne parle plus. */
         show: (view: StickView) => this.onView(view),
+        /** Le terrain tel que cette page l'a construit, à comparer à celui du serveur. */
+        terrain: () => JSON.stringify(arenaOf(this.view!)),
         /** Où regarde la caméra : pour suivre l'action de près dans un film. */
         camera: () => ({ ...this.cam, w: this.app?.screen.width ?? 0, h: this.app?.screen.height ?? 0 }),
         pending: () => this.net?.pendingCount ?? 0,

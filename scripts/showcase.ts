@@ -6,7 +6,7 @@
  */
 import { mkdirSync, readFileSync } from "node:fs";
 import type { Page } from "playwright-core";
-import { Act, Hz, ITEMS, Item, TILES, type JourDePaie, type MonoFlop } from "../packages/shared/src/index.ts";
+import { Act, Drawing, Hz, ITEMS, Item, TILES, type JourDePaie, type MonoFlop } from "../packages/shared/src/index.ts";
 import { COASTS, REEFS } from "../apps/client/src/games/monoflop/scene/caledonie-data.ts";
 import { BotClient } from "./lib/bot-client.ts";
 import { gif } from "./lib/gif.ts";
@@ -285,29 +285,26 @@ const PARTS: Record<string, () => Promise<void>> = {
 
   /** Une scène par arène : la vraie simulation, filmée à horloge virtuelle, avec un événement choisi. `thestick:train` n'en fait qu'une. */
   async thestick() {
+    const dice = (seed: number) => {
+      let a = seed * 7919 + 3;
+      return (n: number) => (a = (a * 48271) % 2147483647) % n;
+    };
     // Une scène par lieu, une pour les objets, une pour les événements : des robots, des manches qui s'enchaînent.
     // `seed` retrouve toujours le même combat ; `cues` : à quel tick, quel événement.
     const all: { name: string; arena: string; seed: number; seats?: number; ticks?: number; cues?: [number, number][]; gifts?: number[] }[] = [
-      { name: "chantier", arena: "chantier", seed: 57 },
-      { name: "toits", arena: "toits", seed: 60 },
-      { name: "usine", arena: "usine", seed: 4 },
-      { name: "volcan", arena: "volcan", seed: 8 },
-      { name: "roue", arena: "roue", seed: 30 },
-      { name: "cave", arena: "cave", seed: 17 },
-      { name: "cirque", arena: "cirque", seed: 40 },
-      { name: "train", arena: "train", seed: 30 },
-      { name: "pistes", arena: "pistes", seed: 44 },
-      { name: "hotel", arena: "hotel", seed: 58 },
-      { name: "nuages", arena: "nuages", seed: 40 },
+      ...["tour", "couloir", "pont", "colline", "balance", "moitie"].map((f, k) => ({ name: f, arena: new Drawing(dice(k * 31 + 5), 4, f).take(), seed: 11 + k })),
+      { name: "terrains", arena: "", seed: 3, ticks: 900 },
       { name: "objets", arena: "usine", seed: 12, ticks: 560, gifts: [Item.Canon, Item.Grappin, Item.Boomerang, Item.Poisson, Item.Bombe, Item.Gant, Item.Pogo, Item.Epee, Item.Arc, Item.Parapluie, Item.Poele, Item.Chapeau] },
       { name: "evenements", arena: "chantier", seed: 13, ticks: 660, cues: [[4, Hz.Traverse], [180, Hz.Noir], [360, Hz.Rebond], [510, Hz.Averse]] },
     ];
+    // Le tour des terrains : un autre toutes les 75 images de jeu, tirés comme en vrai.
+    const tour = new Drawing(dice(2026), 4);
     const chosen = process.argv.slice(2).filter((x) => x.startsWith("thestick:")).map((x) => x.slice(9));
     const scenes = chosen.length ? all.filter((x) => chosen.includes(x.name)) : all;
     const browser = await launchBrowser();
     const shoot = async (sc: (typeof scenes)[number]) => {
       const long = !!(sc.cues || sc.gifts);
-      const s = await stickStage(browser, sc.arena, NAMES.slice(0, sc.seats ?? 4), { width: 1280, height: 720, seed: sc.seed, rounds: 9, settings: { events: "aucun", items: !sc.gifts, lives: long ? 9 : 1 } });
+      const s = await stickStage(browser, sc.arena || tour.take(), NAMES.slice(0, sc.seats ?? 4), { width: 1280, height: 720, seed: sc.seed, rounds: 9, settings: { events: "aucun", items: !sc.gifts, lives: long ? 9 : 1 } });
       s.page.setDefaultTimeout(120_000);
       await s.page.evaluate(() => document.querySelectorAll<HTMLElement>(".stick-keys, .stick-hint").forEach((e) => (e.style.display = "none")));
       await s.play(30);
@@ -320,6 +317,7 @@ const PARTS: Record<string, () => Promise<void>> = {
           const item = sc.gifts[given % sc.gifts.length]!;
           if (f) (given++, Object.assign(f, { item, uses: ITEMS[item]!.uses }));
         }
+        if (!sc.arena && t && t % 76 === 0) await s.move(tour.take());
         await s.play(4);
         frames.push(await s.page.screenshot({ type: "jpeg", quality: 90, clip: { x: 0, y: 53, width: 1280, height: 667 } }));
       }

@@ -27,14 +27,12 @@ Plateforme privée de jeux multijoueur, sur invitation, **sur PC uniquement**. Q
 
 ### TheStick
 
-Des stickmen en trait, mous comme des pantins. Une vie par manche, une autre arène à chaque fois, et on repart
+Des stickmen en trait, mous comme des pantins. Une vie par manche, un terrain neuf à chaque fois, et on repart
 tout de suite.
 
-| Le Chantier | L'Hôtel |
+| Les terrains | La balance |
 |---|---|
-| ![Le Chantier](docs/showcase/thestick-chantier.gif) | ![L'Hôtel](docs/showcase/thestick-hotel.gif) |
-| **La Grande Roue** | **Les Nuages** |
-| ![La Grande Roue](docs/showcase/thestick-roue.gif) | ![Les Nuages](docs/showcase/thestick-nuages.gif) |
+| ![Des terrains tirés à la suite](docs/showcase/thestick-terrains.gif) | ![La balance](docs/showcase/thestick-balance.gif) |
 | **Les objets** | **Les événements** |
 | ![Les objets](docs/showcase/thestick-objets.gif) | ![Les événements](docs/showcase/thestick-evenements.gif) |
 

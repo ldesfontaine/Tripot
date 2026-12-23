@@ -3,18 +3,16 @@
 ## 0.8.0 : TheStick, redessiné
 
 De vrais stickmen : une tête ronde et des traits, sur un corps physique qui bascule, s'enroule et retombe.
-Des lieux en aplats, une seule couleur vive chacun, un élément physique chacun. La vraie simulation, jouée par
+Un terrain neuf à chaque manche, tiré d'une graine et contrôlé avant d'être joué. La vraie simulation, jouée par
 des robots.
 
-| Le Chantier | Les Toits | L'Usine |
+![Douze terrains tirés à la suite](thestick-terrains.gif)
+
+| La tour | Le couloir | Le pont |
 |---|---|---|
-| ![Le Chantier](thestick-chantier.gif) | ![Les Toits](thestick-toits.gif) | ![L'Usine](thestick-usine.gif) |
-| **Le Volcan** | **La Grande Roue** | **La Cave** |
-| ![Le Volcan](thestick-volcan.gif) | ![La Grande Roue](thestick-roue.gif) | ![La Cave](thestick-cave.gif) |
-| **Le Cirque** | **Le Train** | **Les Pistes** |
-| ![Le Cirque](thestick-cirque.gif) | ![Le Train](thestick-train.gif) | ![Les Pistes](thestick-pistes.gif) |
-| **L'Hôtel** | **Les Nuages** | |
-| ![L'Hôtel](thestick-hotel.gif) | ![Les Nuages](thestick-nuages.gif) | |
+| ![La tour](thestick-tour.gif) | ![Le couloir](thestick-couloir.gif) | ![Le pont](thestick-pont.gif) |
+| **La colline** | **La balance** | **Moitié-moitié** |
+| ![La colline](thestick-colline.gif) | ![La balance](thestick-balance.gif) | ![Moitié-moitié](thestick-moitie.gif) |
 
 | Les objets | Les événements : poutre géante, panne de lumière, sol qui rebondit, pluie d'objets |
 |---|---|

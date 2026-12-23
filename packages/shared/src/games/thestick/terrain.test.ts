@@ -5,6 +5,8 @@ import { ARENA_W, arenaOf } from "./arenas.js";
 import { Drawing } from "./drawing.js";
 import { inspectNow } from "./inspect.js";
 import { BrClient, BrHost } from "./net.js";
+import { Btn } from "../../binary.js";
+import { createWorld, stepWorld } from "./sim.js";
 import { theStickGame } from "./definition.js";
 import { FAMILIES, FAMILY_IDS, buildTerrain, terrainId } from "./terrain.js";
 
@@ -87,5 +89,51 @@ describe("le tirage", () => {
     const b = structuredClone(buildTerrain(terrainId("plateau", "toits", 5, 2))!);
     b.solids.push({ x: 1500, y: 60, w: 200, h: 40 });
     expect(inspectNow(b, 2).join()).toMatch(/hors d'atteinte/);
+  });
+});
+
+describe("pentes et poutre qui bascule", () => {
+  const play = (id: string, keys: (t: number, f: { x: number; y: number; ground: boolean }) => number, ticks: number, at?: { x: number; y: number }) => {
+    const w = createWorld([{ id: "a", name: "", color: 0 }], { mode: "ffa", lives: 9, roundSec: 600, items: false, events: "aucun", arena: id }, 3);
+    const f = w.fighters[0]!;
+    if (at) Object.assign(f, at);
+    let [air, leap] = [0, 0];
+    for (let t = 0; t < ticks; t++) {
+      const [x, y] = [f.x, f.y];
+      stepWorld(w, [keys(t, f)]);
+      if (t > 30 && !f.ground) air++;
+      if (t > 30) leap = Math.max(leap, Math.hypot(f.x - x, f.y - y));
+    }
+    return { f, air, leap };
+  };
+
+  it("on monte et on descend une pente en courant, sans quitter le sol", () => {
+    let slopes = 0;
+    for (let seed = 1; seed < 40 && slopes < 6; seed++) {
+      const a = buildTerrain(terrainId("colline", "roue", seed, 2))!;
+      const steps = a.solids.filter((s) => s.hill).sort((p, q) => p.x - q.x);
+      const foot = steps[0]!;
+      // Une pente d'un seul tenant, assez longue pour y courir une demi-seconde.
+      if (steps.length < 25 || a.solids.some((s) => !s.hill && s.x < foot.x + 260 && s.x + s.w > foot.x + 20)) continue;
+      slopes++;
+      const up = play(a.id, (t) => (t > 30 ? Btn.Right : 0), 60, { x: foot.x + 20, y: foot.y - 30 });
+      expect(up.air).toBeLessThan(3);
+      const down = play(a.id, (t) => (t > 30 ? Btn.Left : 0), 55, { x: foot.x + 240, y: foot.y - 260 });
+      expect(down.air).toBeLessThan(3);
+    }
+    expect(slopes).toBeGreaterThan(2);
+  });
+
+  it("sur la balance, on est porté par la poutre, et jamais éjecté le long d'elle", () => {
+    for (let seed = 1; seed < 9; seed++) {
+      const a = buildTerrain(terrainId("balance", "roue", seed, 2))!;
+      const beam = a.movers!.filter((m) => m.kind === "tilt");
+      const tip = beam.at(-1)! as { x: number; y: number };
+      const still = play(a.id, () => 0, 500, { x: tip.x + 20, y: tip.y - 60 });
+      expect(still.f.y).toBeLessThan(tip.y + 170);
+      // Sauter sans arrêt dessous : la poutre descend sur lui.
+      const under = play(a.id, (t) => (t % 20 < 10 ? Btn.Jump : 0) | (t % 80 < 40 ? Btn.Left : Btn.Right), 40, { x: tip.x - 40, y: tip.y + 130 });
+      expect(under.leap).toBeLessThan(60);
+    }
   });
 });

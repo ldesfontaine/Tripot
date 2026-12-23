@@ -16,7 +16,7 @@ const code = await withTripot(
     const link = await createRoom(a, "thestick");
     await setToLimit(a, "Manches à gagner");
     await setToLimit(a, "Durée d'une manche, au plus");
-    await click(a, ".seg", { hasText: "L'Usine" }); // sol dégagé autour des départs
+    await click(a, ".seg", { hasText: "La Grande Roue" }); // un lieu fixe, au sol dégagé autour des départs
     const b = await join("Bob", link, { query: "debug&fast", before: installBlinds });
     await ready(b);
     await start(a);

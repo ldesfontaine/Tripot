@@ -218,14 +218,24 @@ de sa manche. L'ancienne manche à plusieurs vies reste en réglage. Chacun pour
   d'affilée, on part plus loin et l'étourdissement raccourcit. L'arrêt à l'impact suit la force (`stopFor`,
   3 à 12 ticks), pour les deux. `HARD` et `HUGE` séparent coup faible, fort, et coup qui éjecte. Quand la
   victime ne peut plus éviter le KO (`doomed`), elle reste suspendue : 16 ticks, 27 si la manche finit là.
-- **Onze arènes**, chacune avec un élément physique qui change la façon de se battre : poutrelle qui balance,
-  porte et assomme (Le Chantier), verrière qui se fissure (Les Toits), caisses à envoyer dans les jambes
-  (L'Usine), dalles fragiles (Le Volcan), nacelles (La Grande Roue), murs à ricochets et tonneaux (La Cave),
-  trapèze et toiles tendues (Le Cirque), sol qui file (Le Train), glace et télésiège (Les Pistes), portes qui
-  communiquent (L'Hôtel), nuages qui se dissipent (Les Nuages). Tout ce qui bouge est une fonction pure du
-  tick ou du compteur de l'arène ; les dalles fissurées voyagent dans le snapshot. `envAt` garde les derniers
-  décors calculés, que la prédiction redemande à chaque paquet.
-- **Neuf événements**, possibles partout : vent, plateforme qui s'écroule, pluie d'objets, panne de lumière,
+- **Terrains à la graine** (`terrain.ts`) : treize familles, chacune une façon de se battre (tour, couloir au
+  plafond bas, pont qui casse, cuvette, colline, dalles, escalier, gros bloc, petit plateau, poutre qui bascule,
+  cage, piliers, moitié-moitié). La graine choisit la variante, les morceaux, un accident une fois sur deux ou
+  presque (trou, muret, plafond, toile, planche, tapis roulant, caisse), les proportions et le sens. L'identifiant
+  de l'arène, `famille.ambiance.graine.joueurs`, est tout ce qui voyage : `arenaOf` construit le même terrain des
+  deux côtés. Des entiers seulement, donc le même résultat dans tous les navigateurs ; `pnpm e2e:thestick` le
+  vérifie dans une vraie page.
+- **Inspection** (`inspect.ts`) : avant d'être joué, un terrain est parcouru par un bonhomme qui y saute pour de
+  bon, avec la physique du jeu. Refusé si un départ tombe, si un appui ou un objet est hors d'atteinte ou sans
+  retour, si un départ est bien plus exposé qu'un autre, si la taille ne va pas au nombre de joueurs, ou si l'on
+  ne peut pas en tomber. Elle avance de 3 ms par tick pendant le mot de la fin. Après quatorze refus, un lieu fait
+  à la main la remplace.
+- **Tirage** (`drawing.ts`) : toutes les familles passent avant qu'une revienne, jamais la même famille ni la même
+  ambiance deux manches de suite. Un seul lieu fait à la main par tour : La Grande Roue, L'Hôtel ou Le Train.
+- **Onze lieux faits à la main** (`arenas.ts`) : trois se jouent encore, les autres servent aux tests et aux
+  mesures. Tout ce qui bouge est une fonction pure du tick ou du compteur de l'arène ; les dalles fissurées
+  voyagent dans le snapshot. `envAt` garde les derniers décors calculés, que la prédiction redemande sans cesse.
+- **Neuf événements**, sauf ceux qu'un terrain exclut (`without`) : vent, plateforme qui s'écroule, pluie d'objets, panne de lumière,
   gravité faible, verglas, sol qui rebondit, poutre géante, ralenti. Le serveur tire lequel, quand, et un
   nombre ; le reste est une fonction pure du tick. Le décor prévient une seconde avant, jamais un texte ;
   jamais deux fois de suite. Réglage : aucun, quelques-uns, beaucoup. Au ralenti, `Env.pace` raccourcit le pas
@@ -244,6 +254,10 @@ de sa manche. L'ancienne manche à plusieurs vies reste en réglage. Chacun pour
 - **Lieux** (`flat.ts`) : trois plans de silhouettes presque ton sur ton, des plateformes sombres coiffées de
   la seule couleur vive du lieu (`TONES`), une ou deux masses de cette couleur. Vignettage et grain sont
   calculés par le nuanceur, sans passe de plus. Les annonces d'événements y sont aussi.
+- **Habit des terrains** (`dress.ts`) : la même graine tire l'heure, la lumière, le morceau de fond, la matière des
+  masses, le repère et les ombres du premier plan. Le cadre se cale sur la taille du terrain, puis ne bouge plus :
+  un essai à l'aveugle a préféré le plan fixe à une caméra qui suit. Une tranche vive, on y marche ; une plaque
+  pâle et fendue, ça casse ; des flèches qui montent, ça renvoie ; pas de tranche, on s'y cogne.
 - **Stickmen** (`figures.ts`, `body.ts`) : une tête ronde et des traits. Le corps est physique : onze points,
   dix os, des muscles qui tirent chaque point vers la posture du moment. Le tonus baisse quand il est touché ;
   éjecté ou assommé, il est à zéro : c'est un pantin. Tout est calculé chez chaque joueur à partir de l'état

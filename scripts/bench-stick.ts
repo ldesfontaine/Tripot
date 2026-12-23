@@ -7,12 +7,12 @@
  *
  *   pnpm build && pnpm bench:stick [arènes, séparées par des virgules] [qualité]
  */
-import { ARENA_IDS } from "../packages/shared/src/index.ts";
+import { KINDS } from "../packages/shared/src/index.ts";
 import { BotClient } from "./lib/bot-client.ts";
 import { ready, withTripot } from "./lib/harness.mjs";
 import { blind, installBlinds } from "./lib/tape.mjs";
 
-const wanted = process.argv[2] && process.argv[2] !== "toutes" ? process.argv[2].split(",") : ARENA_IDS;
+const wanted = process.argv[2] && process.argv[2] !== "toutes" ? process.argv[2].split(",") : [...KINDS];
 const quality = process.argv[3] ?? "haute";
 const SECONDS = 4;
 

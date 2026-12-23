@@ -10,7 +10,7 @@ import type { Browser, Page } from "playwright-core";
 import { loadConfig } from "../../apps/server/src/config.ts";
 import { InviteStore, inviteLink } from "../../apps/server/src/invites.ts";
 import { createTripotServer } from "../../apps/server/src/server.ts";
-import { Act, BrHost, arenaOf, encodeInputPacket, envAt, theStickGame, type BrEvent, type World } from "../../packages/shared/src/index.ts";
+import { Act, BrHost, arenaOf, createWorld, encodeInputPacket, envAt, theStickGame, type BrEvent, type World } from "../../packages/shared/src/index.ts";
 import { robotKeys, type RobotView } from "../../packages/shared/src/games/thestick/robot.ts";
 import { BotClient } from "./bot-client.ts";
 import { PASSWORD } from "./harness.mjs";
@@ -34,6 +34,8 @@ export interface StickStage {
   slot: number;
   /** Annonce un événement tout de suite. */
   hazard(kind: number, roll?: number): void;
+  /** Passe tout de suite sur un autre terrain. */
+  move(arena: string): Promise<void>;
   /** Fait avancer le match et la page de `ticks` soixantièmes de seconde. */
   play(ticks: number): Promise<void>;
   close(): Promise<void>;
@@ -80,7 +82,7 @@ export async function stickStage(browser: Browser, arena: string, names: string[
   const room = srv.lobby.rooms.get(code)!;
   // Un match tout neuf : celui du salon a déjà commencé sans la caméra.
   const old = room.state as BrHost;
-  const match = new BrHost(old.world.fighters.map(({ id, name, color }) => ({ id, name, color })), { ...old.world.settings, arena, rounds: o.rounds ?? 9, ...(o.terrains === undefined ? {} : { terrains: o.terrains }) }, o.seed ?? 5);
+  const match = new BrHost(old.world.fighters.map(({ id, name, color }) => ({ id, name, color })), { ...old.world.settings, arena, rounds: o.rounds ?? 9, terrains: o.terrains }, o.seed ?? 5);
   match.round = old.round + 1;
   room.state = match;
   let { world } = match;
@@ -157,6 +159,18 @@ export async function stickStage(browser: Browser, arena: string, names: string[
     },
     events,
     slot,
+    async move(to) {
+      world = match.world = createWorld(match.world.fighters.map(({ id, name, color }) => ({ id, name, color })), { ...match.world.settings, arena: to }, match.round * 97 + 13);
+      match.round++;
+      // Ce que le serveur fait entre deux manches.
+      const inner = match as unknown as { remotes: Map<string, object>; history: Map<number, unknown>; current: unknown; since: number };
+      for (const r of inner.remotes.values()) Object.assign(r, { queue: [], views: [], late: 0, away: false, fresh: 0, owed: 0, silent: 0, lastQueued: 0, ackSnap: 0xffff, started: false });
+      inner.history.clear();
+      inner.current = null;
+      inner.since = 0;
+      past.length = 0;
+      await show();
+    },
     async play(ticks) {
       if (slot >= 0) {
         for (let k = 0; k < ticks; k++) {

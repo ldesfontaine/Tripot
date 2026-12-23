@@ -620,13 +620,16 @@ function carry(f: { x: number; y: number }, half: number, env: Env): void {
 /** Le corps touche-t-il ce solide ? Appelé des milliers de fois par seconde : aucun objet créé. */
 const within = (f: { x: number; y: number }, s: Rect): boolean => f.x - BODY_W / 2 < s.x + s.w && f.x + BODY_W / 2 > s.x && f.y - BODY_H < s.y + s.h && f.y > s.y;
 
+/** Un tronçon de poutre : une marche qui ne descend pas jusqu'au sol. */
+const beam = (s: Solid): boolean => !!s.hill && s.h < 100;
+
 function moveAndCollide(f: Fighter, env: Env, buttons: number, down: boolean, out: StepOut): void {
   const wasGround = f.ground;
   if (wasGround) carry(f, BODY_W / 2, env);
   const prevBottom = f.y;
   f.x += f.vx * dt;
   for (const s of env.solids) {
-    if (s.thin || s.bounce || !within(f, s)) continue;
+    if (s.thin || s.bounce || beam(s) || !within(f, s)) continue;
     // Raté de peu : les pieds accrochent le rebord.
     if (f.act !== Act.Stun && f.vy > -260 && f.y - s.y < LEDGE) {
       f.y = s.y;
@@ -654,7 +657,15 @@ function moveAndCollide(f: Fighter, env: Env, buttons: number, down: boolean, ou
       // Plateforme fine : on ne s'y pose qu'en tombant d'au-dessus.
       if (fromAbove && !through) land(f, s.y);
     } else if (fromAbove) land(f, s.y);
-    else if (f.vy < 0 && prevBottom - BODY_H >= s.y + s.h - 1) {
+    else if (beam(s)) {
+      // Une poutre qui bascule : on monte dessus, ou elle pousse vers le bas. Jamais de côté, tronçon après tronçon.
+      if (f.y - s.y < s.h && f.vy > -260) land(f, s.y);
+      else {
+        // Peu à peu : dessous, on est repoussé, pas téléporté.
+        f.y = Math.min(f.y + 16, Math.max(f.y, s.y + s.h + BODY_H));
+        f.vy = Math.max(f.vy, f.act === Act.Stun ? -f.vy * 0.45 : 0);
+      }
+    } else if (f.vy < 0 && prevBottom - BODY_H >= s.y + s.h - 1) {
       f.y = s.y + s.h + BODY_H;
       // Projeté au plafond, on en redescend plus vite.
       f.vy = f.act === Act.Stun ? -f.vy * 0.45 : 0;
@@ -1043,7 +1054,7 @@ function whack(w: World, a: Fighter, box: Rect): boolean {
 /** Giflé par un poisson, on lâche ce qu'on tient. */
 function dropItem(w: World, v: Fighter, ev: BrEvent[]): void {
   ev.push({ e: "disarm", v: v.slot, kind: v.item });
-  w.items.push(loosen(v.item, v.x, v.y - 44, { id: w.nextId++, vx: v.vx * 0.5, vy: -330, va: v.face * -9, uses: v.uses, hits: 0xf00 }));
+  w.items.push(loosen(v.item, v.x, v.y - 44, { id: w.nextId++, vx: v.vx * 0.5, vy: -330, va: v.face * -9, uses: v.uses, hits: 0x3f00 }));
   v.item = Item.None;
   v.uses = 0;
 }
