@@ -466,13 +466,13 @@ export function stage(b: Brush, a: ArenaDef, env: Env, tick = 0, hz: Hazard | nu
     }
     if (s.bounce) {
       if (!a.family) for (const x of [s.x + 14, s.x + s.w - 26]) b.rect(x, s.y + 6, 12, 300, t.body);
-      // Un gros coussin clair, plein de flèches qui montent : ça renvoie, ça ne blesse pas.
-      b.box(s.x - 4, s.y, s.w + 8, 34, 14).fill(mixed(t.edge, 0xffffff, 0.35));
-      const n = Math.max(1, Math.floor(s.w / 48));
+      // Un coussin lisse, où de petites balles rebondissent sans arrêt : on voit que ça renvoie, et que ça ne blesse pas.
+      const pad = mixed(t.edge, 0xffffff, 0.35);
+      const n = Math.max(1, Math.floor(s.w / 90));
+      b.box(s.x - 4, s.y, s.w + 8, 30, 15).fill(pad).box(s.x + 8, s.y + 17, s.w - 16, 7, 3).fill(mixed(pad, t.body, 0.35));
       for (let q = 0; q < n; q++) {
-        const x = s.x + (s.w * (q + 0.5)) / n;
-        const up = Math.sin(tick / 11 - q * 0.6) * 2.5;
-        b.points([x, s.y + 7 + up, x + 13, s.y + 25 + up, x - 13, s.y + 25 + up]).fill(t.body);
+        const u = wrap(tick / 46 + q * 0.37, 1);
+        b.disc(s.x + (s.w * (q + 0.5)) / n, s.y - 7 - 4 * u * (1 - u) * 58, 6.5, pad);
       }
       return;
     }

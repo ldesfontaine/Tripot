@@ -338,7 +338,7 @@ export class TheStickScreen implements GameScreen {
     const my = n ? y / n : ARENA_H / 2;
     // Un petit terrain se voit de plus près : le cadre se cale sur lui, puis ne bouge plus.
     const frame = frameFor(arenaOf(this.view!));
-    const [gx, gy] = slim ? [mx, my - 60] : [frame.x + (mx - frame.x) * 0.12, frame.y + (my - frame.y - 30) * 0.08];
+    const [gx, gy] = slim ? [mx, my - 60] : [frame.x, frame.y];
     const z = slim ? height / 760 : Math.min(width / 1660, height / 930) * frame.zoom;
     const k = 1 - Math.pow(0.05, dt / 1000);
     this.cam.x += (gx - this.cam.x) * k;
