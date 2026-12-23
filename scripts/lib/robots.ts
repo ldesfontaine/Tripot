@@ -2,8 +2,7 @@
  * Robots raisonnables, branchés directement sur les moteurs : équilibrage, mises en scène du
  * showcase et endurance. Chaque appel joue un pas et rend le nouvel état avec ses événements.
  */
-import * as shared from "../../packages/shared/src/index.ts";
-import { MonoFlop, REGIONS, TILES, levelCost, regionTiles, type JourDePaie } from "../../packages/shared/src/index.ts";
+import { MonoFlop, REGIONS, TILES, levelCost, regionTiles, DEALS, JourDePaie as J, type JourDePaie as Jdp } from "../../packages/shared/src/index.ts";
 
 const { applyMove, buildRefusal, coverPlan, nextBid, ownedBy, player, regionBuilt, tick, waitingFor } = MonoFlop;
 type MState = MonoFlop.MState;
@@ -11,7 +10,6 @@ type Ctx = { rng: (n: number) => number; now: number };
 type Step = { state: MState; events: MonoFlop.MEvent[] };
 
 type MView = Omit<MState, "decks">;
-type Rng = (n: number) => number;
 
 type Proposal = Extract<MonoFlop.MonoFlopMove, { k: "propose" }>;
 
@@ -109,31 +107,46 @@ export function monoflopStep(s: MState, ctx: Ctx): Step {
   return next;
 }
 
-type JModule = typeof import("../../packages/shared/src/index.ts");
-type JState = JourDePaie.JState;
-type JView = Omit<JState, "decks" | "queue">;
+type JState = Jdp.JState;
+type JView = Omit<JState, "decks" | "queue" | "used" | "fresh">;
 
-/** Coup d'un robot de Jour de paie : acheter ce qui se revend, vendre dès que possible, rembourser. */
-export function jourDePaieMove(s: JView, pid: string, rng: Rng, m: JModule = shared): JourDePaie.JourDePaieMove | null {
+/** Coup d'un robot de Jour de paie : un joueur raisonnable, qui garde de quoi payer ses factures et place le reste. */
+export function jourDePaieMove(s: JView, pid: string): Jdp.JourDePaieMove | null {
   const p = s.players.find((x) => x.id === pid);
-  if (!p || s.ended || !m.JourDePaie.waitingFor(s as JState).includes(pid)) return null;
+  if (!p || s.ended || !J.waitingFor(s).includes(pid)) return null;
   const st = s.stage;
-  if (st.k === "choice") {
-    const cx = st.ctx;
-    if (cx.c === "buy" && p.cash > cx.price + 200 && m.DEALS[cx.card]!.prix_revente > cx.price * 0.9) return { k: "choose", option: "acheter" };
-    if (cx.c === "sell") return { k: "choose", option: st.options.find((o) => o.id !== "rien")!.id };
-  } else if (st.k === "roll" && p.loan > 0 && p.cash > p.loan + 300) return { k: "repay", amount: p.loan };
-  else if (st.k === "roll" || st.k === "done") {
-    const bike = p.deals.findIndex((_, k) => m.JourDePaie.dealAction?.(s, p, k)?.startsWith("Revendre"));
-    if (bike >= 0) return { k: "use", deal: bike };
+  const last = p.month >= s.settings.months;
+  const bills = J.billsOf(p);
+  // Le coup de dé vaut la peine : une chance sur trois de toucher dix fois la mise.
+  if (J.handsOn(s, pid) && !J.gambleRefusal(s, p) && p.cash >= 100) return { k: "gamble", amount: Math.min(J.MAX_STAKE - 10, p.cash) };
+  if (st.k === "choice" && st.ctx.c === "buy") {
+    const { card, price } = st.ctx;
+    const deal = DEALS[card]!;
+    const canSell = !last || J.nextSaleDay(p.pos) !== null;
+    if (canSell && deal.prix_revente - price >= 300) {
+      if (p.cash >= price) return { k: "choose", option: "acheter" };
+      const short = price - p.cash;
+      if (p.savings >= short + J.WITHDRAW_FEE && deal.prix_revente - price > 700) return { k: "withdraw", amount: short + J.WITHDRAW_FEE };
+      if (!last && p.loans.length < 2 && short <= J.LOAN && deal.prix_revente - price > 900 && !J.loanRefusal(s, p)) return { k: "borrow" };
+    }
+  } else if (st.k === "choice" && st.ctx.c === "cover") return { k: "choose", option: last ? "refuser" : "prendre" };
+  else if (st.k === "auction") {
+    const bid = J.nextBid(st);
+    if ((!last || J.nextSaleDay(p.pos) !== null) && bid <= J.fairValue(st.item, st.card) * 0.6 && p.cash - bid >= bills) return { k: "bid", amount: bid };
+  } else if (st.k === "payday" || st.k === "roll") {
+    // De quoi payer ses factures et saisir une affaire ; le reste travaille sur le livret.
+    const spare = Math.floor((p.cash - bills - 2500) / 100) * 100;
+    if (st.k === "payday" && p.loans.length && p.cash - J.LOAN >= 600) return { k: "repay", loans: 1 };
+    if (spare >= 500 && p.loans.length === 0 && (st.k === "payday" || p.pos < J.LAST_SAVING_DAY) && !J.saveRefusal(s, p)) return { k: "save", amount: spare };
+    if (st.k === "payday") return { k: "end" };
   }
-  return m.JourDePaie.autoMove(s as JState, pid, { rng, now: 0 });
+  return J.autoMove(s, pid);
 }
 
-export function jourDePaieStep(s: JState, ctx: Ctx, m: JModule = shared): { state: JState; events: JourDePaie.JEvent[] } {
-  const pid = m.JourDePaie.waitingFor(s)[0]!;
-  const move = jourDePaieMove(s, pid, ctx.rng, m);
-  const r = move && m.JourDePaie.applyMove(s, pid, move, ctx);
+export function jourDePaieStep(s: JState, ctx: Ctx): { state: JState; events: Jdp.JEvent[] } {
+  const pid = J.waitingFor(s)[0]!;
+  const move = jourDePaieMove(s, pid);
+  const r = move && J.applyMove(s, pid, move, ctx);
   if (!r?.ok) throw new Error(`Jour de paie bloqué : ${s.stage.k}${r ? `, ${r.error}` : ""}`);
   return r;
 }

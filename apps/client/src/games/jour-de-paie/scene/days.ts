@@ -20,19 +20,11 @@ const LOOK: Record<DayKind, [base: string, ink: string]> = {
   courrier: ["#c6cbee", INK],
   affaire: ["#f0c465", INK],
   acheteur: ["#eadbb8", INK],
-  malus: ["#d3506a", CREAM],
-  bonus: ["#7486dc", CREAM],
-  mini: ["#b8408a", CREAM],
   loterie: ["#f08a4b", INK],
   dimanche: ["#f7efe0", INK],
-  pari: ["#f08a4b", INK],
-  soldes: ["#f08a4b", INK],
-  "vide-grenier": ["#eadbb8", INK],
-  fisc: ["#8d3550", CREAM],
-  apero: ["#f08a4b", INK],
-  cafe: ["#8a5a44", CREAM],
-  empoisonne: ["#5d3d73", CREAM],
-  banque: ["#39406e", CREAM],
+  partie: ["#f08a4b", INK],
+  heure: ["#39406e", CREAM],
+  caisse: ["#f08a4b", INK],
   paie: ["#d6532c", CREAM],
 };
 
@@ -99,46 +91,6 @@ const ICONS: Partial<Record<DayKind, (g: G, back: string, day: Day) => void>> = 
     g.fillStyle = back;
     for (const y of [-0.5, -0.2, 0.1]) g.fillRect(-0.55, y, y === 0.1 ? 0.7 : 1.1, 0.13);
   },
-  malus: (g, back) => {
-    // Une tuile qui se casse.
-    g.save();
-    g.rotate(0.28);
-    slabShape(g, -0.62, -0.85, 1.24, 1.7, 0.18);
-    g.strokeStyle = back;
-    line(g, 0.17, [-0.1, -0.95], [0.16, -0.4], [-0.2, 0.0], [0.14, 0.42], [-0.04, 0.95]);
-    g.restore();
-  },
-  bonus: (g) => {
-    // Un coup de vent dans le dos.
-    g.lineCap = "round";
-    line(g, 0.24, [-0.9, -0.4], [0.35, -0.4]);
-    g.beginPath();
-    g.arc(0.35, -0.68, 0.28, Math.PI / 2, -Math.PI * 0.9, true);
-    g.stroke();
-    line(g, 0.24, [-0.6, 0.1], [0.62, 0.1]);
-    g.beginPath();
-    g.arc(0.62, 0.4, 0.3, -Math.PI / 2, Math.PI * 0.85);
-    g.stroke();
-    line(g, 0.24, [-0.9, 0.58], [0.0, 0.58]);
-  },
-  mini: (g, back) => {
-    slabShape(g, -0.95, -0.7, 1.2, 1.2, 0.24);
-    g.save();
-    g.translate(0.42, 0.3);
-    g.rotate(0.4);
-    g.strokeStyle = back;
-    g.lineWidth = 0.16;
-    g.beginPath();
-    g.roundRect(-0.55, -0.55, 1.1, 1.1, 0.22);
-    g.fill();
-    g.stroke();
-    g.fillStyle = back;
-    disc(g, -0.2, -0.2, 0.11);
-    disc(g, 0.2, 0.2, 0.11);
-    g.restore();
-    g.fillStyle = back;
-    disc(g, -0.58, -0.33, 0.12);
-  },
   loterie: (g, back) => {
     g.save();
     g.rotate(-0.2);
@@ -160,97 +112,44 @@ const ICONS: Partial<Record<DayKind, (g: G, back: string, day: Day) => void>> = 
     g.fill();
     disc(g, -0.42, -0.12, 0.2);
   },
-  pari: (g, back) => {
-    slabShape(g, -0.95, -0.75, 1.9, 1.2, 0.16);
-    line(g, 0.18, [-0.4, 0.8], [0.4, 0.8]);
+  partie: (g, back) => {
+    // Un dé, sur la face six.
+    g.save();
+    g.rotate(-0.18);
+    slabShape(g, -0.8, -0.8, 1.6, 1.6, 0.3);
+    g.fillStyle = back;
+    for (const x of [-0.38, 0.38]) for (const y of [-0.46, 0, 0.46]) disc(g, x, y, 0.15);
+    g.restore();
+  },
+  heure: (g, back) => {
+    // Une horloge, et sa flèche qui revient en arrière.
+    disc(g, 0.05, 0.08, 0.72);
     g.strokeStyle = back;
-    line(g, 0.13, [0, -0.62], [0, 0.32]);
-    disc(g, 0, 0, 0);
-    g.fillStyle = back;
-    g.font = "800 0.72px 'Bricolage Grotesque Variable', sans-serif";
-    g.textAlign = "center";
-    g.fillText("2", -0.47, 0.1);
-    g.fillText("1", 0.47, 0.1);
-  },
-  soldes: (g) => {
-    disc(g, -0.48, -0.45, 0.32);
-    disc(g, 0.48, 0.45, 0.32);
-    line(g, 0.2, [0.55, -0.75], [-0.55, 0.75]);
-  },
-  "vide-grenier": (g, back) => {
-    slabShape(g, -0.85, -0.2, 1.7, 1.0, 0.1);
-    g.beginPath();
-    g.moveTo(-0.85, -0.25);
-    g.lineTo(-1.0, -0.72);
-    g.lineTo(-0.18, -0.5);
-    g.lineTo(0, -0.25);
-    g.lineTo(0.18, -0.5);
-    g.lineTo(1.0, -0.72);
-    g.lineTo(0.85, -0.25);
-    g.fill();
-    g.fillStyle = back;
-    g.fillRect(-0.32, 0.12, 0.64, 0.15);
-  },
-  fisc: (g, back) => {
     g.lineCap = "round";
-    line(g, 0.24, [0.35, 0.35], [0.9, 0.9]);
-    disc(g, -0.12, -0.12, 0.68);
-    g.fillStyle = back;
-    disc(g, -0.12, -0.12, 0.46);
-    g.fillStyle = g.strokeStyle;
-    g.fillRect(-0.36, -0.28, 0.48, 0.12);
-    g.fillRect(-0.36, -0.02, 0.32, 0.12);
-  },
-  apero: (g) => {
-    for (const s of [-1, 1]) {
-      g.save();
-      g.translate(s * 0.44, 0);
-      g.rotate(s * 0.22);
-      g.beginPath();
-      g.moveTo(-0.34, -0.75);
-      g.lineTo(0.34, -0.75);
-      g.quadraticCurveTo(0.3, 0.12, 0, 0.12);
-      g.quadraticCurveTo(-0.3, 0.12, -0.34, -0.75);
-      g.fill();
-      g.fillRect(-0.06, 0.05, 0.12, 0.62);
-      g.fillRect(-0.26, 0.64, 0.52, 0.13);
-      g.restore();
-    }
-  },
-  cafe: (g) => {
-    slabShape(g, -0.75, -0.2, 1.2, 0.95, 0.24);
-    g.lineWidth = 0.17;
+    line(g, 0.15, [0.05, -0.32], [0.05, 0.1], [0.34, 0.28]);
+    g.strokeStyle = g.fillStyle;
+    g.lineWidth = 0.15;
     g.beginPath();
-    g.arc(0.5, 0.2, 0.28, -Math.PI / 2, Math.PI / 2);
+    g.arc(0.05, 0.08, 0.95, -Math.PI * 0.35, -Math.PI * 0.85, true);
     g.stroke();
-    g.lineCap = "round";
-    for (const x of [-0.45, -0.05]) {
-      g.beginPath();
-      g.moveTo(x, -0.42);
-      g.quadraticCurveTo(x + 0.22, -0.66, x, -0.92);
-      g.stroke();
-    }
-  },
-  empoisonne: (g, back) => {
-    slabShape(g, -0.8, -0.18, 1.6, 1.05, 0.1);
-    g.fillRect(-0.92, -0.42, 1.84, 0.32);
-    g.fillStyle = back;
-    g.fillRect(-0.13, -0.42, 0.26, 1.3);
-    g.lineWidth = 0.17;
-    for (const s of [-1, 1]) {
-      g.beginPath();
-      g.ellipse(s * 0.3, -0.66, 0.28, 0.17, s * -0.45, 0, Math.PI * 2);
-      g.stroke();
-    }
-  },
-  banque: (g) => {
     g.beginPath();
-    g.moveTo(0, -0.95);
-    g.lineTo(0.98, -0.4);
-    g.lineTo(-0.98, -0.4);
+    g.moveTo(-1.08, -0.2);
+    g.lineTo(-0.98, -0.72);
+    g.lineTo(-0.52, -0.42);
     g.fill();
-    for (const x of [-0.65, -0.22, 0.22, 0.65]) g.fillRect(x - 0.1, -0.26, 0.2, 0.78);
-    g.fillRect(-0.95, 0.62, 1.9, 0.22);
+  },
+  caisse: (g, back) => {
+    // Une urne, et le billet qu'on y glisse.
+    g.save();
+    g.rotate(0.1);
+    slabShape(g, -0.36, -0.98, 0.72, 0.8, 0.06);
+    g.fillStyle = back;
+    g.fillRect(-0.2, -0.78, 0.4, 0.11);
+    g.restore();
+    slabShape(g, -0.85, -0.25, 1.7, 1.15, 0.12);
+    g.fillStyle = back;
+    g.fillRect(-0.5, -0.1, 1.0, 0.13);
+    disc(g, 0, 0.45, 0.2);
   },
   paie: (g, back) => {
     slabShape(g, -1.0, -0.5, 1.7, 1.0, 0.14);

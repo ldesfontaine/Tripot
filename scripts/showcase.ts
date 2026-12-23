@@ -92,7 +92,7 @@ async function shootBoard<S>(tag: "monoflop" | "jour-de-paie", scene: Scene<S>, 
     for (let k = 0; k < (large ? 17 : 20); k++) {
       const played = await page.evaluate(() => {
         if (document.querySelector(".table")!.getAttribute("aria-busy") === "true") return "occupé";
-        // Le bouton principal, sinon le premier choix proposé (un vote, un adversaire).
+        // Le bouton principal, sinon le premier choix proposé.
         const b = document.querySelector<HTMLButtonElement>(".actions button.primary:not([disabled]), .actions > .btn:not([disabled])");
         b?.click();
         return b ? "Ana" : null;
@@ -268,7 +268,7 @@ const monoflop = (only: Prise) =>
 const jourDePaie = (only: Prise) =>
   shootBoard<JourDePaie.JState>(
       "jour-de-paie",
-      { game: "jour-de-paie", names: NAMES, seed: 7, settings: { idleSec: 0 }, step: jourDePaieStep, until: (s) => s.month >= 2 && s.players[s.turn]!.name === "Ana" && s.stage.k === "roll" && s.players[s.turn]!.pos >= 8, prep: (s) => void (s.pot = 180) },
+      { game: "jour-de-paie", names: NAMES, seed: 7, settings: { idleSec: 0 }, step: jourDePaieStep, until: (s) => s.month >= 2 && s.players[s.turn]!.name === "Ana" && s.stage.k === "roll" && s.players[s.turn]!.pos >= 8, prep: (s) => void (s.pot = 900) },
       async (page, shot) => {
         await page.locator(".seat.me .chip").dispatchEvent("click");
         await skip(page, 400, 90);
@@ -362,7 +362,7 @@ const PARTS: Record<string, () => Promise<void>> = {
   /** La mer à vitesse réelle : cinq secondes à la vue normale, puis la caméra s'approche. */
   "monoflop-eau": water,
   ...clipParts("monoflop", { achat: 4600, hotel: 3400, victoire: 5200, coutume: 4600 }),
-  ...clipParts("jour-de-paie", { mois: 2200, courrier: 4600, victoire: 5200 }),
+  ...clipParts("jour-de-paie", { mois: 2200, courrier: 4600, table: 3600, heure: 3800, victoire: 5200 }),
 
   /** Les deux planches comparées, à partir des captures déjà prises. */
   planches: compare,

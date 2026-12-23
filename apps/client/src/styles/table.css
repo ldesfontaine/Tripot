@@ -41,7 +41,7 @@
 .pname { font-weight: 600; font-size: var(--t-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .seat.me .pname { color: var(--orange-hover); }
 .cash { position: relative; font-family: var(--font-display); font-weight: 700; font-size: var(--t-m); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.tags { display: flex; gap: var(--s2); min-width: 0; overflow: hidden; }
+.tags { display: flex; flex-wrap: wrap; gap: 0 var(--s2); min-width: 0; overflow: hidden; }
 .tag { font-size: var(--t-xs); color: var(--mauve-light); white-space: nowrap; }
 .tag.warn { color: var(--amber); }
 .floater { position: absolute; left: 0; top: -2px; pointer-events: none; animation: float-up 1.9s linear forwards; }
@@ -70,7 +70,6 @@
 .ledger { display: flex; flex-direction: column; gap: var(--s1); font-size: var(--t-s); line-height: 1.4; }
 .ledger ul { list-style: none; margin: 0; padding: 0; }
 .ledger li { display: flex; justify-content: space-between; gap: var(--s2); }
-.bank { display: flex; flex-wrap: wrap; gap: var(--s2); }
 
 /* L'action du moment : des boutons nus, ou une fiche quand il faut choisir. */
 .play { width: 168px; flex: none; }
@@ -89,6 +88,9 @@
 .play.sheeted .turn-clock { max-width: none; }
 .play.sheeted .actions { margin-top: var(--s2); font-size: var(--t-s); }
 .btn-note { font-size: var(--t-xs); font-weight: 500; }
+.receipt { list-style: none; margin: 0; padding: 0; font-variant-numeric: tabular-nums; }
+.receipt li { display: flex; justify-content: space-between; gap: var(--s2); }
+.row-label { margin-top: var(--s1); font-size: var(--t-xs); color: var(--text-soft); }
 .bids { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--s2); }
 .bids .btn, .bids .btn.primary { justify-content: center; padding: var(--s3) var(--s1); font-size: var(--t-s); }
 .own-bid { display: grid; grid-template-columns: 1fr auto; gap: var(--s2); }
@@ -170,6 +172,19 @@
 .card-amount.good strong { color: #2f3f9e; }
 .card-amount span { font-size: var(--t-m); line-height: 1.25; color: var(--paper-ink); }
 .card-amount + .card-rule { margin-top: 0; }
+/* Toute la table lance le dé : un nom, ses faces ; les ex æquo relancent. */
+.throws { list-style: none; margin: var(--s1) 0; padding: 0; display: flex; flex-direction: column; gap: var(--s2); }
+.throws li { display: flex; justify-content: space-between; align-items: center; gap: var(--s3); font-size: var(--t-m); animation: rise 0.35s var(--ease) backwards; }
+.throws li:nth-child(2) { animation-delay: 0.12s; }
+.throws li:nth-child(3) { animation-delay: 0.24s; }
+.throws li:nth-child(n + 4) { animation-delay: 0.36s; }
+.throws li.won { font-weight: 700; color: #a5401f; }
+.faces { display: flex; gap: var(--s1); }
+.die { display: grid; grid-template-columns: repeat(3, 1fr); width: 30px; height: 30px; padding: 5px; border-radius: 7px; background: #fffaf0; box-shadow: inset 0 0 0 2px var(--paper-ink); }
+.die i { width: 5px; height: 5px; margin: auto; border-radius: 50%; }
+.die i.on { background: var(--paper-ink); }
+.throws li.won .die:last-child { background: var(--orange); }
+.card-text { white-space: pre-line; }
 .card-face.amber { --card-edge: #edb84f; --card-deep: #c47f1d; }
 .card-face.mauve { --card-edge: #8a5a9c; }
 .card-face.rose { --card-edge: #d95f7b; }

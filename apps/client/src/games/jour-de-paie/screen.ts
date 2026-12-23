@@ -8,17 +8,27 @@ import type { GameScreenDeps } from "../registry.js";
 import { faceOf } from "./card-art.js";
 import type { Calendar3D } from "./calendar3d.js";
 
-/* Écran de Jour de paie : dé, choix, votes et duels ; le calendrier fait le reste. */
+/* Écran de Jour de paie : dé, choix, livret, prêts, jour de paye, enchères ; le calendrier fait le reste. */
 
-const { money, nameOf, describeEvent, DECK_NAMES, NAMES, credit, dealAction, debt, keptValue, nextSaleDay, resalePrice, score } = JourDePaie;
-const TONE: Record<JourDePaie.Deck, string> = { courrier: "blue", affaires: "amber", malus: "rose", bonus: "blue" };
+const { money, nameOf, describeEvent, itemTitle, DECK_NAMES, NAMES, DUES, LOAN, LOAN_MONTHS, WITHDRAW_FEE, SAVINGS_RATE, LAST_SAVING_DAY, BALLOT, DICE_PRIZE, MAX_STAKE, STAKE_WIN } = JourDePaie;
+const { billsOf, covers, fairValue, gambleRefusal, handsOn, held, interestOf, loanRefusal, loansDue, nextBid, nextSaleDay, rescues, saveRefusal, score, waitingFor } = JourDePaie;
+const TONE: Record<JourDePaie.Deck, string> = { courrier: "blue", affaires: "amber" };
 /** Options qui reviennent à ne rien faire. */
-const PASS = new Set(["rien", "non", "refuser"]);
-/** En dessous, une bonne affaire peut passer sous le nez : la banque se propose d'elle-même. */
-const SHORT_OF_CASH = 300;
+const PASS = new Set(["rien", "refuser"]);
+const PRIMARY = new Set(["acheter", "prendre"]);
 const lcfirst = (s: string) => s[0]!.toLowerCase() + s.slice(1);
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n > 1 ? many : one}`;
+/** Temps de lecture d'une carte (ms) : la mienne, celle d'un autre, et une lettre sans effet. */
+const READ = { mine: 5000, theirs: 2600, quiet: 2600, quietTheirs: 1300 };
+
+/** Les comptoirs de la banque, ouverts à la demande avant de lancer le dé. */
+type Counter = "livret" | "pret" | "besoin";
 
 export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove, Calendar3D> {
+  private counter: Counter | null = null;
+  /** Se retirer du jeu demande deux clics. */
+  private leaving = false;
+
   constructor(deps: GameScreenDeps) {
     super(deps);
   }
@@ -29,9 +39,9 @@ export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove,
   }
 
   protected notable(ev: JEvent): boolean {
-    // Les cartes, votes et fins de mois ont déjà leur grande carte au centre. Tout ce qui touche à mon argent s'explique.
+    // Les cartes et fins de mois ont déjà leur grande carte au centre. Tout ce qui touche à mon argent s'explique.
     if (ev.e === "pay") return (!!ev.from && !!ev.to) || ev.from === this.me || ev.to === this.me;
-    return ["pays", "deal", "loan", "repay", "bill", "skip", "auto"].includes(ev.e);
+    return ["pays", "deal", "loan", "repay", "save", "withdraw", "gamble", "bill", "covered", "cover", "need", "auction", "bid", "sold", "auto", "info"].includes(ev.e);
   }
 
   protected money = money;
@@ -61,8 +71,7 @@ export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove,
         if (ev.p === this.me) sfx.turn();
         return;
       case "dice":
-        if (ev.why === "déplacement") return b.showDie(ev.d[0]!);
-        return this.showCard({ over: `${n(ev.p)}, ${ev.why}`, title: ev.d.join(" et "), rule: ev.result, tone: "mauve", ms: 2400 });
+        return b.showDie(ev.d);
       case "move":
         return b.moveToken(ev.p, ev.from, ev.to);
       case "pay":
@@ -82,38 +91,87 @@ export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove,
         sfx.card();
         await b.drawCard(ev.deck);
         const { art, sort, amount, plain } = faceOf(ev.deck, ev.title);
-        return this.showCard({ art: drawing(art), amount, over: `${sort ?? DECK_NAMES[ev.deck]}, pour ${n(ev.p)}`, title: ev.title, text: ev.text, rule: plain ? undefined : ev.rule, tone: TONE[ev.deck], ms: 5000, dealt: true });
+        const mine = ev.p === this.me;
+        const ms = ev.deck === "courrier" && !ev.rule ? (mine ? READ.quiet : READ.quietTheirs) : mine ? READ.mine : READ.theirs;
+        return this.showCard({ art: drawing(art), amount, over: `${sort ?? DECK_NAMES[ev.deck]}, pour ${n(ev.p)}`, title: ev.title, text: ev.text, rule: plain ? undefined : ev.rule, tone: TONE[ev.deck], ms, dealt: true });
       }
-      case "payday":
-        await bank(ev.p, ev.salary);
-        return this.showCard({ over: `Fin du mois ${ev.month}`, title: `${n(ev.p)} touche sa paye`, text: `Salaire ${money(ev.salary)}.`, rule: [ev.bills ? `Factures ${money(ev.bills)}` : "Aucune facture", ev.interest ? `intérêts ${money(ev.interest)}` : ""].filter(Boolean).join(", "), ms: 3400 });
+      case "payday": {
+        await bank(ev.p, ev.salary + ev.earned);
+        const lines = [ev.earned ? `Intérêts du livret : ${money(ev.earned)}` : "", ev.interest ? `Intérêts des prêts : ${money(-ev.interest)}` : "", ev.bills ? `Factures : ${money(-ev.bills)}` : "Aucune facture", ev.due ? `Prêts à rendre : ${money(-ev.due)}` : ""];
+        return this.showCard({ over: `Fin du mois ${ev.month}`, title: `${n(ev.p)} touche sa paye`, text: `Paye : ${money(ev.salary)}`, rule: lines.filter(Boolean).join("\n"), ms: ev.p === this.me ? 3600 : 2200 });
+      }
+      case "table": {
+        const last = new Map(ev.rounds.flatMap((round) => round.map((x) => [x.p, x.d] as const)));
+        const rows = h("ul", { class: "throws" }, ...ev.rounds[0]!.map((x) => h("li", { class: x.p === ev.winner ? "won" : "" }, h("span", {}, n(x.p)), h("span", { class: "faces" }, ...ev.rounds.flatMap((round) => round.filter((y) => y.p === x.p).map((y) => dieFace(y.d)))))));
+        sfx.dice();
+        b.nudge(ev.winner, 4.5);
+        return this.showCard({ over: ev.why === "partie" ? `${NAMES.dice}, toute la table lance` : "Commission, toute la table lance", title: `${n(ev.winner)} gagne ${money(ev.prize)}`, throws: rows, text: ev.rounds.length > 1 ? `Égalité : on relance. ${n(ev.winner)} finit par un ${last.get(ev.winner)}.` : undefined, tone: "mauve", ms: 3000 });
+      }
+      case "jackpot":
+        sfx.win();
+        b.setPot(0);
+        void this.showCard({ over: "Un 6 !", title: `${n(ev.p)} ramasse la cagnotte`, amount: { text: `+${money(ev.amount)}`, good: true, note: "au centre du plateau" }, ms: 2600 });
+        return b.pay([{ from: null, to: ev.p }], ev.amount, true, () => this.cash(ev.p, ev.amount, prev));
+      case "clock":
+        await this.showCard({ over: NAMES.clock, title: "Tout le monde recule d'une case", text: "Et chacun joue sa nouvelle case.", rule: ev.again.length ? `Déjà sur ${NAMES.start} : une nouvelle paye pour ${ev.again.map(n).join(" et ")}.` : undefined, tone: "mauve", ms: 2400 });
+        return b.stepBack(ev.moves);
+      case "save":
+        return bank(ev.p, -ev.amount);
+      case "withdraw":
+        return bank(ev.p, ev.amount - ev.fee);
+      case "gamble":
+        await b.showDie(ev.d);
+        await this.showCard({ over: `${NAMES.need}, ${n(ev.p)} mise ${money(ev.stake)}`, title: `${ev.d} : ${ev.won ? "gagné" : "perdu"}`, amount: { text: money(ev.won ? ev.stake * STAKE_WIN : -ev.stake), good: ev.won, note: ev.won ? "payés par la banque" : "à la cagnotte" }, tone: "blue", ms: 2400 });
+        if (ev.won) return bank(ev.p, ev.stake * STAKE_WIN);
+        this.cash(ev.p, -ev.stake, prev);
+        return b.pay([{ from: ev.p, to: null }], ev.stake, true, () => b.setPot(next.pot));
+      case "tickets":
+        await bank(ev.p, ev.amount);
+        return this.showCard({ over: `Le 30, ${lcfirst(NAMES.lottery)}`, title: `${n(ev.p)} a gagné`, text: ev.cards.map((c) => `${MAIL[c]!.titre} : ${money(MAIL[c]!.montant!)}`).join("\n"), amount: { text: `+${money(ev.amount)}`, good: true, note: "payés par la banque" }, tone: "blue", ms: 3000 });
+      case "covered":
+        return this.showCard({ over: `L'assurance de ${n(ev.p)}`, title: "Facture annulée", text: `${MAIL[ev.card]!.titre} : ${money(MAIL[ev.card]!.montant!)} de moins à payer.`, tone: "blue", ms: ev.p === this.me ? 2400 : 1300 });
+      case "cover":
+        b.nudge(ev.p, 3);
+        return;
+      case "need":
+        b.nudge(ev.p, -4.5);
+        return;
+      case "auction":
+        sfx.turn();
+        return this.showCard({ over: `Enchère, ${n(ev.p)} doit vendre`, title: itemTitle(ev.item, ev.card), text: `Valeur : ${money(fairValue(ev.item, ev.card))}.`, tone: "amber", ms: 1800 });
+      case "bid":
+        b.nudge(ev.p, 3);
+        return;
+      case "sold":
+        if (ev.p) {
+          this.cash(ev.p, -ev.amount, prev);
+          return b.pay([{ from: ev.p, to: ev.seller }], ev.amount, false, () => this.cash(ev.seller, ev.amount, prev));
+        }
+        return bank(ev.seller, ev.amount);
+      case "broke":
+        sfx.bankrupt();
+        b.nudge(ev.p, -6);
+        return this.showCard({ over: NAMES.payday, title: `${n(ev.p)} se retire du jeu`, text: "Plus rien à vendre, plus rien à emprunter. La partie continue sans ce joueur.", tone: "rose", ms: 3200 });
+      case "done":
+        b.nudge(ev.p, 4.5);
+        this.deps.toast(`${describeEvent(ev, next)}.`);
+        return;
       case "loan":
         return bank(ev.p, ev.amount);
       case "repay":
         return bank(ev.p, -ev.amount);
       case "deal":
-        return ev.sold ? bank(ev.p, ev.price) : b.nudge(ev.p, 3);
+        return ev.sold ? bank(ev.p, ev.price) : bank(ev.p, -ev.price);
       case "month":
         await b.turnPage(ev.month, next.settings.months);
-        return this.showCard({ over: "Tout le monde a tourné la page", title: `Mois ${ev.month}`, rule: ev.first ? `${n(ev.first)} a le plus de dettes et joue en premier.` : undefined, tone: "mauve", ms: 2600 });
-      case "lastcall":
-        return this.showCard({ over: `${n(ev.p)} a fini`, title: `Plus que ${ev.turns} tours`, text: "Ensuite, chacun touche sa dernière paye, factures et intérêts déduits.", ms: 4200 });
-      case "vote":
-        sfx.notice();
-        b.nudge(ev.winner, 4.5);
-        return this.showCard({ over: ev.title, title: `${n(ev.winner)} l'emporte`, text: Object.entries(ev.tally).map(([id, k]) => `${n(id)} ${k}`).join(", "), tone: "mauve", ms: 2600 });
-      case "rps":
-        if (ev.winner) b.nudge(ev.winner, 4.5);
-        return this.showCard({ over: "Pierre-feuille-facture", title: ev.winner ? `${n(ev.winner)} gagne` : "Égalité", text: `${n(ev.a)} joue ${ev.pa}, ${n(ev.b)} joue ${ev.pb}.`, tone: "mauve", ms: 2400 });
+        return;
       case "auto":
         this.deps.toast(describeEvent(ev, next));
         return;
-      case "skip":
-        b.nudge(ev.p, -4.5);
-        this.deps.toast(`${n(ev.p)} passe son tour.`);
-        return;
       case "bill":
-        return b.deliver(ev.p);
+        if (ev.p === this.me) return b.deliver(ev.p);
+        b.nudge(ev.p, -3.4);
+        return;
       case "end":
         return this.fanfare(ev.winner);
     }
@@ -127,18 +185,31 @@ export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove,
     const mine = cur.id === this.me;
     const rank = v.players.filter((p) => !p.left).sort((a, b) => score(b) - score(a)).findIndex((p) => p.id === this.me) + 1;
     const over = `Mois ${cur.month} sur ${v.settings.months}${v.pot ? `, cagnotte ${money(v.pot)}` : ""}${rank ? `\nTu es ${rank === 1 ? "en tête" : `${rank}e`}` : ""}`;
-    return { over, title: mine ? "À toi de jouer" : `Au tour de ${cur.name}`, mine, hint: this.hint(v, cur, mine) };
+    // Un changement d'heure ou une enchère peut m'attendre pendant le tour d'un autre.
+    const asked = !mine && waitingFor(v).includes(this.me ?? "");
+    return { over, title: mine ? "À toi de jouer" : asked ? "À toi de choisir" : `Au tour de ${cur.name}`, mine: mine || asked, hint: this.hint(v) };
   }
 
-  private hint(v: JView, cur: JPlayer, mine: boolean): string {
+  private hint(v: JView): string {
     const st = v.stage;
     const me = this.me ?? "";
-    const last = mine && cur.lastTurns !== null ? ` Il te reste ${cur.lastTurns} tour${cur.lastTurns > 1 ? "s" : ""}.` : "";
-    if (st.k === "choice") return st.who === me ? st.title : `${nameOf(v, st.who)} choisit : ${lcfirst(st.title)}.`;
-    if (st.k === "vote") return st.voters.includes(me) && !st.votes[me] ? "À toi de voter." : `On attend le vote de ${st.voters.filter((x) => !st.votes[x]).map((x) => nameOf(v, x)).join(", ")}.`;
-    if (st.k === "rps") return `Pierre-feuille-facture : ${nameOf(v, st.a)} contre ${nameOf(v, st.b)}.`;
-    if (st.k === "done" && mine && v.extraTurn) return "Tu rejoues juste après ce tour.";
-    return last.trim();
+    const who = "who" in st ? nameOf(v, st.who) : "";
+    if (st.k === "choice") return st.who === me ? st.title : `${who} choisit : ${lcfirst(st.title)}.`;
+    if (st.k === "need") return st.who === me ? "Il te manque de quoi payer" : `${who} cherche de quoi payer ${DUES[st.due]}.`;
+    if (st.k === "payday") return st.who === me ? `${NAMES.payday}, tout est réglé` : `${who} fait ses comptes de fin de mois.`;
+    if (st.k === "auction") return `Enchère : ${itemTitle(st.item, st.card)}`;
+    return "";
+  }
+
+  protected override gameClock(v: JView, now: number): string | null {
+    return v.stage.k === "auction" ? `Fin de l'enchère dans ${Math.max(0, Math.ceil((v.stage.deadline - now) / 1000))} s` : null;
+  }
+
+  protected override move(m: JourDePaieMove): void {
+    this.leaving = false;
+    // Un comptoir se referme quand on en a fini ; le dé et les choix ferment tout.
+    this.counter = null;
+    super.move(m);
   }
 
   protected override anticipate(m: JourDePaieMove): void {
@@ -148,54 +219,172 @@ export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove,
   protected renderActions(v: JView): void {
     const box = this.actions;
     const me = v.players.find((p) => p.id === this.me);
-    if (!me || me.left) return void box.append(h("p", { class: "muted" }, "Tu regardes la partie."));
+    if (!me) return void box.append(h("p", { class: "muted" }, "Tu regardes la partie."));
+    if (me.left) return void box.append(h("p", { class: "muted" }, me.broke ? "Tu t'es retiré du jeu. Regarde la fin, ou quitte : la partie continue sans toi." : "Tu regardes la partie."));
     const st = v.stage;
-    if (st.k === "choice") {
-      if (st.who !== me.id) return;
-      this.roomy = true;
-      box.append(h("p", {}, st.text));
-      // Passer son tour d'agir vient en dernier ; seul un choix qui fait avancer mérite le bouton principal.
-      const options = [...st.options].sort((a, b) => Number(PASS.has(a.id)) - Number(PASS.has(b.id)));
-      for (const o of options) box.append(this.button(o.label, { k: "choose", option: o.id }, { primary: o.id === "acheter" || o.id === "recevoir" }));
-      return;
+    switch (st.k) {
+      case "choice":
+        if (st.who === me.id) this.choice(v, me, st);
+        return;
+      case "need":
+        if (st.who === me.id) this.need(v, me, st);
+        return;
+      case "payday":
+        if (st.who === me.id) this.payday(v, me);
+        return;
+      case "auction":
+        return this.auction(v, me, st);
+      case "roll": {
+        if (!handsOn(v, me.id)) return void (this.counter = null);
+        box.append(this.button("Lancer le dé", { k: "roll" }, { primary: true }));
+        if (this.counter) return this.showCounter(v, me, this.counter);
+        // Le livret et la banque gardent leur place ; fermés, ils disent pourquoi.
+        box.append(this.openCounter(me.savings ? `Livret, ${money(me.savings)}` : "Livret d'épargne", "livret"));
+        box.append(this.openCounter(me.loans.length ? `Prêts, ${money(me.loans.length * LOAN)}` : "Emprunter", "pret"));
+        if (!gambleRefusal(v, me)) box.append(this.openCounter(NAMES.need, "besoin"));
+      }
     }
-    if (st.k === "vote") {
-      if (!st.voters.includes(me.id) || st.votes[me.id]) return;
-      this.roomy = true;
-      box.append(h("p", {}, st.text));
-      for (const c of st.candidates) if (c !== me.id || st.candidates.length === 1) box.append(this.button(nameOf(v, c), { k: "vote", for: c }));
-      return;
-    }
-    if (st.k === "rps") {
-      if (st.a !== me.id && st.b !== me.id) return;
-      this.roomy = true;
-      if (st.picks[me.id]) return void box.append(h("p", { class: "muted" }, "C'est noté. On attend l'autre."));
-      box.append(h("p", {}, "Choix secret. Le perdant paie 25."));
-      const row = h("div", { class: "bids" });
-      for (const pick of ["pierre", "feuille", "ciseaux"] as const) row.append(this.button(pick[0]!.toUpperCase() + pick.slice(1), { k: "rps", pick }));
-      box.append(row);
-      return;
-    }
-    if (v.players[v.turn]!.id !== me.id || (st.k !== "roll" && st.k !== "done")) return;
-    box.append(st.k === "roll" ? this.button("Lancer le dé", { k: "roll" }, { primary: true }) : this.button("Finir le tour", { k: "end" }, { primary: true }));
-    me.deals.forEach((_, k) => {
-      const label = dealAction(v, me, k);
-      if (label) box.append(this.button(label, { k: "use", deal: k }));
-    });
-    // La banque ne se montre ici que si elle rend service ; sinon, elle attend dans mon dossier.
-    const back = Math.min(debt(me), me.cash);
-    if (me.cash < SHORT_OF_CASH && credit(me) >= 500) box.append(this.button("Emprunter 500", { k: "borrow", amount: 500 }));
-    if (back > 0 && back === debt(me)) box.append(this.button(`Rembourser ${back}`, { k: "repay", amount: back }));
   }
 
-  /** La banque, dans mon propre dossier : ouverte pendant mon tour. */
-  private bank(v: JView, me: JPlayer): HTMLElement | null {
-    const open = v.players[v.turn] === me && (v.stage.k === "roll" || v.stage.k === "done");
-    const back = Math.min(debt(me), me.cash);
-    const go = (label: string, m: JourDePaieMove) => h("button", { class: "btn", on: { click: () => this.move(m) } }, label);
-    const offers = [credit(me) >= 500 ? go("Emprunter 500", { k: "borrow", amount: 500 }) : null, back > 0 ? go(`Rembourser ${back}`, { k: "repay", amount: back }) : null];
-    if (!open) return h("p", { class: "muted small" }, "La banque ouvre pendant ton tour.");
-    return offers.some(Boolean) ? h("div", { class: "bank" }, ...offers) : null;
+  private openCounter(label: string, counter: Counter): HTMLElement {
+    return h("button", { class: "btn", attrs: { "data-open": counter }, on: { click: () => ((this.counter = counter), this.renderTurn()) } }, label);
+  }
+
+  private showCounter(v: JView, me: JPlayer, counter: Counter): void {
+    this.roomy = true;
+    const box = this.actions;
+    if (counter === "livret") box.append(...this.savings(v, me));
+    if (counter === "pret") {
+      const no = loanRefusal(v, me);
+      box.append(h("p", {}, `Un prêt vaut toujours ${money(LOAN)} et coûte ${this.loanCost(v)}. Celui-ci serait à rendre au plus tard ${this.dueMonth(v, me.month)}.`));
+      if (me.loans.length) box.append(h("p", {}, `${plural(me.loans.length, "prêt")} en cours. Tu pourras en rendre chaque 31, avec ${money(LOAN)} en poche.`));
+      box.append(no ? h("p", { class: "accent" }, no) : this.button(`Emprunter ${money(LOAN)}`, { k: "borrow" }));
+    }
+    if (counter === "besoin") box.append(...this.stakes(me));
+    box.append(h("button", { class: "btn ghost", on: { click: () => ((this.counter = null), this.renderTurn()) } }, "Fermer"));
+  }
+
+  private dueMonth(v: JView, taken: number): string {
+    const due = taken + LOAN_MONTHS;
+    return due > v.settings.months ? "à la fin de la partie" : `le 31 du mois ${due}`;
+  }
+
+  private loanCost(v: JView): string {
+    return `${money((LOAN * v.settings.loanRate) / 100)} d'intérêts à chaque jour de paye`;
+  }
+
+  /** Verser et retirer, en sommes rondes. */
+  private savings(v: JView, me: JPlayer): HTMLElement[] {
+    const out: HTMLElement[] = [];
+    const no = saveRefusal(v, me);
+    const late = v.stage.k !== "payday" && me.pos === LAST_SAVING_DAY;
+    out.push(h("p", {}, h("strong", {}, `Livret : ${money(me.savings)}.`), ` ${SAVINGS_RATE} % d'intérêts chaque jour de paye. Chaque retrait coûte ${money(WITHDRAW_FEE)}.`));
+    const round = (max: number, small: number[]) => [...small.filter((n) => n < max), max];
+    if (no) out.push(h("p", { class: "muted small" }, no));
+    else {
+      if (late) out.push(h("p", { class: "accent" }, "Attention : versé le 23, l'argent ne rapportera rien le 31. Mieux vaut attendre le jour de paye pour le placer."));
+      out.push(h("p", { class: "row-label" }, "Verser"), h("div", { class: "bids" }, ...round(me.cash, [500, 1000]).map((amount) => this.button(amount === me.cash ? "Tout" : money(amount), { k: "save", amount }))));
+    }
+    if (me.savings + me.cash >= WITHDRAW_FEE && me.savings > 0) {
+      out.push(h("p", { class: "row-label" }, "Retirer"), h("div", { class: "bids" }, ...round(me.savings, [1000, 2000]).map((amount) => this.button(amount === me.savings ? "Tout" : money(amount), { k: "withdraw", amount }, { disabled: me.cash + amount < WITHDRAW_FEE }))));
+    }
+    return out;
+  }
+
+  /** « En cas de besoin » : trois mises, et ce qu'elles peuvent rapporter. */
+  private stakes(me: JPlayer): HTMLElement[] {
+    const top = MAX_STAKE - 10;
+    const list = [100, 300, top].filter((n) => n <= me.cash);
+    return [
+      h("p", {}, h("strong", {}, `${NAMES.need}.`), ` Sur un 5 ou un 6, la banque te paie ${STAKE_WIN} fois ta mise. Sinon, elle va à la cagnotte. La carte ne sert qu'une fois.`),
+      h("div", { class: "bids" }, ...(list.length ? list : [me.cash]).map((amount) => this.button(`Miser ${money(amount)}`, { k: "gamble", amount }))),
+    ];
+  }
+
+  private choice(v: JView, me: JPlayer, st: Extract<JView["stage"], { k: "choice" }>): void {
+    this.roomy = true;
+    const box = this.actions;
+    const buying = st.ctx.c === "buy" ? st.ctx.price : 0;
+    const short = Math.max(0, buying - me.cash);
+    box.append(h("p", {}, st.text));
+    // Passer son tour d'agir vient en dernier ; seul un choix qui fait avancer mérite le bouton principal.
+    const options = [...st.options].sort((a, b) => Number(PASS.has(a.id)) - Number(PASS.has(b.id)));
+    for (const o of options) {
+      const blocked = o.id === "acheter" && short > 0;
+      if (o.id === "refuser" && short) box.append(...this.fund(v, me, short));
+      const note = st.ctx.c === "sell" && o.id !== "rien" ? `commission ${money(JourDePaie.commission(me.deals[Number(o.id)]!))}` : blocked ? `il manque ${money(short)}` : undefined;
+      box.append(this.button(o.label, { k: "choose", option: o.id }, { primary: PRIMARY.has(o.id), disabled: blocked, ...(note ? { note } : {}) }));
+    }
+  }
+
+  /** De quoi compléter : le livret s'il suffit, sinon un prêt, ou les deux. */
+  private fund(v: JView, me: JPlayer, short: number): HTMLElement[] {
+    const out: HTMLElement[] = [];
+    const need = short + WITHDRAW_FEE;
+    if (me.savings > WITHDRAW_FEE) {
+      const amount = Math.min(me.savings, need);
+      out.push(this.button(`Retirer ${money(amount)} du livret`, { k: "withdraw", amount }, { note: `dont ${money(WITHDRAW_FEE)} de frais${amount < need ? `, il manquera ${money(need - amount)}` : ""}` }));
+    }
+    if (!loanRefusal(v, me)) out.push(this.button(`Emprunter ${money(LOAN)}`, { k: "borrow" }, { note: `${this.loanCost(v)}, à rendre au plus tard ${this.dueMonth(v, me.month)}` }));
+    return out;
+  }
+
+  /** Le 31, à court : chaque façon de trouver l'argent, dans l'ordre où la notice les donne. */
+  private need(v: JView, me: JPlayer, st: Extract<JView["stage"], { k: "need" }>): void {
+    this.roomy = true;
+    const box = this.actions;
+    const can = rescues(v, me, st.amount);
+    const short = st.amount - me.cash;
+    box.append(h("p", { class: "debt" }, `Tu dois ${money(st.amount)} pour ${DUES[st.due]}. Il manque ${money(short)}.`));
+    box.append(...this.fund(v, me, short));
+    if (me.noBorrow) box.append(h("p", { class: "muted small" }, "Un prêt arrive à échéance : la banque n'en accorde pas d'autre aujourd'hui."));
+    if (can.sell) {
+      box.append(h("p", { class: "row-label" }, "Mettre aux enchères (à défaut d'offre, la banque paie la valeur)"));
+      me.deals.forEach((c, index) => box.append(this.button(DEALS[c]!.titre, { k: "auction", item: "deal", index }, { note: `vaut ${money(fairValue("deal", c))}` })));
+      covers(me).forEach((c, index) => box.append(this.button(MAIL[c]!.titre, { k: "auction", item: "cover", index }, { note: `vaut ${money(fairValue("cover", c))}` })));
+    }
+    if (can.gamble) box.append(...this.stakes(me));
+    if (can.withdraw || can.borrow || can.sell) return;
+    if (this.leaving) box.append(this.button("Oui, me retirer du jeu", { k: "giveup" }, { danger: true }));
+    else box.append(h("button", { class: "btn danger", on: { click: () => ((this.leaving = true), this.renderTurn()) } }, "Me retirer du jeu"));
+  }
+
+  /** Étapes 5 et 6 du jour de paye, facultatives : le bouton principal les passe toutes. */
+  private payday(v: JView, me: JPlayer): void {
+    this.roomy = true;
+    const box = this.actions;
+    box.append(this.button(`Commencer le mois ${me.month + 1}`, { k: "end" }, { primary: true }));
+    box.append(...this.receipt(v, me));
+    if (me.loans.length) {
+      const all = Math.min(me.loans.length, Math.floor(me.cash / LOAN));
+      box.append(h("p", {}, `${plural(me.loans.length, "prêt")} en cours, ${this.loanCost(v)}${me.loans.length > 1 ? " chacun" : ""}. ${all ? "" : `Il faut ${money(LOAN)} en poche pour en rendre un. `}Le plus ancien est à rendre au plus tard ${this.dueMonth(v, me.loans[0]!)}.`));
+      if (all) box.append(this.button(`Rendre un prêt, ${money(LOAN)}`, { k: "repay", loans: 1 }));
+      if (all > 1) box.append(this.button(`Rendre ${all} prêts, ${money(all * LOAN)}`, { k: "repay", loans: all }));
+    }
+    box.append(...this.savings(v, me));
+  }
+
+  /** Ce que ce 31 a rapporté et coûté, ligne par ligne. */
+  private receipt(v: JView, me: JPlayer): HTMLElement[] {
+    const e = v.log.filter((x) => x.e === "payday" && x.p === me.id).at(-1);
+    if (e?.e !== "payday") return [];
+    const lines: [string, number][] = [["Paye", e.salary], ["Intérêts du livret", e.earned], ["Intérêts des prêts", -e.interest], ["Factures", -e.bills], ["Prêts à échéance", -e.due]];
+    return [h("ul", { class: "receipt" }, ...lines.filter(([, n]) => n).map(([what, n]) => h("li", {}, h("span", {}, what), h("span", {}, `${n > 0 ? "+" : "−"}${money(Math.abs(n))}`))))];
+  }
+
+  private auction(v: JView, me: JPlayer, st: Extract<JView["stage"], { k: "auction" }>): void {
+    this.roomy = true;
+    const box = this.actions;
+    const min = nextBid(st);
+    const sale = nextSaleDay(me.pos);
+    box.append(h("p", {}, st.bidder ? h("strong", {}, `${nameOf(v, st.bidder)} tient à ${money(st.bid)}.`) : "Aucune offre.", ` ${st.item === "deal" ? "Valeur réelle" : "Prime"} ${money(fairValue(st.item, st.card))}.`));
+    if (st.seller === me.id) return void box.append(h("p", { class: "muted" }, "Ta carte part au plus offrant. Si personne n'en veut, la banque te paie sa valeur."));
+    if (st.bidder === me.id) return void box.append(h("p", { class: "accent" }, "Tu as la meilleure offre."));
+    if (!st.active.includes(me.id)) return void box.append(h("p", { class: "muted" }, me.finished ? "Tu as fini : cette enchère ne te concerne plus." : "Tu ne participes pas, ou plus."));
+    if (st.item === "deal") box.append(h("p", { class: "muted small" }, sale ? `Prochaine case de vente : le ${sale}.` : me.month >= v.settings.months ? "Attention : il ne te reste plus de case de vente." : "Prochaine case de vente : le mois prochain."));
+    const row = h("div", { class: "bids" });
+    [0, 400, 900].forEach((inc, k) => row.append(this.button(money(min + inc), { k: "bid", amount: min + inc }, { primary: k === 0, disabled: min + inc > me.cash })));
+    box.append(row, this.button("Je passe", { k: "pass" }));
   }
 
   // --- Joueurs ------------------------------------------------------------------------------------------
@@ -203,39 +392,49 @@ export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove,
   protected seat(p: JPlayer, v: JView): SeatInfo {
     const tags: Tag[] = p.finished ? [{ text: "a fini" }] : [];
     const where = p.finished ? "A fini" : p.pos ? `Le ${p.pos}${v.settings.months > 1 ? `, mois ${p.month}` : ""}` : `${NAMES.start} du mois ${p.month}`;
-    if (p.skip) tags.push({ text: "passe un tour", warn: true });
-    const bills = p.bills.reduce((a, i) => a - MAIL[i]!.effet.montant, 0);
+    if (loansDue(p) && !p.finished) tags.push({ text: "prêt dû", warn: true, title: `${money(loansDue(p) * LOAN)} à rendre le 31` });
+    const bills = billsOf(p);
+    // Le rang se joue au bilan : on le montre dès qu'il diffère de l'argent en poche.
+    if (!p.left && score(p) !== p.cash) tags.push({ text: `bilan ${money(score(p))}`, title: "Argent et livret, moins les prêts et les factures" });
+    const due = p.id === this.me && !p.left ? [...p.mail.filter((c) => ["facture", "medecin", "garage"].includes(MAIL[c]!.type)), ...p.premiums] : [];
+    if (p.id === this.me && (p.deals.length || p.mail.length)) tags.push({ text: "voir mes cartes" });
+    const tickets = held(p, "loterie");
+    const interest = interestOf(p, v.settings);
+    const rows: [string, string][] = [
+      ["Livret d'épargne", p.savings ? money(p.savings) : ""],
+      [`${plural(p.loans.length, "prêt")}, à rendre dès ${p.loans.length ? this.dueMonth(v, p.loans[0]!) : ""}`, p.loans.length ? money(p.loans.length * LOAN) : ""],
+      ["À payer le 31", !p.finished && bills + interest ? money(bills + interest) : ""],
+      [plural(tickets.length, "billet de loterie", "billets de loterie"), tickets.length ? `${money(tickets.reduce((a, c) => a + MAIL[c]!.montant!, 0))} le 30` : ""],
+    ];
     const notes = [
-      bills ? `Factures à venir ${money(bills)}` : "",
-      p.loan ? `prêt ${money(p.loan)}` : "",
-      p.freeLoan ? `prêt sans intérêt ${money(p.freeLoan)}` : "",
-      p.shields ? `matelas contre un mauvais ${NAMES.anEvent}` : "",
-      p.billCancels ? "prochaine facture annulée" : "",
-      p.coupons ? `${p.coupons} coupon${p.coupons > 1 ? "s" : ""}` : "",
-      p.pans ? "poêle dorée" : "",
-    ].filter(Boolean);
+      ...(held(p, "assurance-medecin").length ? ["Assurance maladie"] : []),
+      ...(held(p, "assurance-garage").length ? ["Assurance auto"] : []),
+      ...(held(p, "besoin").length ? [`« ${NAMES.need} »${held(p, "besoin").length > 1 ? ` × ${held(p, "besoin").length}` : ""}`] : []),
+    ];
     const sale = nextSaleDay(p.pos);
-    const deals = p.deals.map((d) => {
-      const c = DEALS[d.card]!;
-      return h("li", { attrs: { title: `${c.notes ?? ""} Invendue à la fin : ${keptValue(d.card)}.` } }, h("span", {}, c.titre), h("span", { class: "muted" }, money(resalePrice(p, d, v.settings.months))));
-    });
+    const line = (a: string, b: string, title = "") => h("li", { attrs: { title } }, h("span", {}, a), h("span", { class: "muted" }, b));
+    const full = rows.filter(([, b]) => b);
+    const deals = p.deals.map((c) => line(DEALS[c]!.titre, money(DEALS[c]!.prix_revente), `Achetée ${money(DEALS[c]!.prix_achat)}`));
     return {
       tags,
-      worth: p.left ? "" : `${where}. Score, si tout s'arrêtait maintenant : ${money(score(p))}`,
+      worth: p.left ? (p.broke ? "S'est retiré du jeu, insolvable." : "") : `${where}. Bilan, si tout s'arrêtait maintenant : ${money(score(p))}`,
       out: p.left,
       body: [
-        notes.length || deals.length
+        !p.left && (full.length || notes.length || deals.length)
           ? h(
               "div",
               { class: "ledger" },
+              full.length ? h("ul", {}, ...full.map(([a, b]) => line(a, b))) : null,
+              due.length ? h("p", { class: "row-label" }, "Factures et primes à payer le 31") : null,
+              due.length ? h("ul", {}, ...due.map((c) => line(MAIL[c]!.titre, money(MAIL[c]!.montant!)))) : null,
               notes.length ? h("p", {}, `${notes.join(", ")}.`) : null,
+              deals.length ? h("p", { class: "row-label" }, `${NAMES.deals[0]!.toUpperCase()}${NAMES.deals.slice(1)}, à leur valeur réelle`) : null,
               deals.length ? h("ul", {}, ...deals) : null,
-              deals.length && p.id === this.me ? h("p", { class: "muted" }, sale ? `Prochaine vente le ${sale}, même en passant.` : "Plus de vente avant le mois prochain.") : null,
+              deals.length && p.id === this.me ? h("p", { class: "muted" }, sale ? `Prochaine case de vente : le ${sale}. Il faut s'y arrêter.` : "Plus de vente avant le mois prochain.") : null,
             )
           : null,
-        p.id === this.me && !p.left && !v.ended ? this.bank(v, p) : null,
       ],
-      key: JSON.stringify([notes, p.deals, sale, p.month, p.id === this.me && [v.turn, v.stage.k, p.cash, !!v.ended]]),
+      key: JSON.stringify([rows, notes, due, p.deals, sale, p.month, p.left]),
     };
   }
 
@@ -252,20 +451,24 @@ export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove,
 
   protected rules(v: JView): { title: string; items: [string, string][] } {
     const S = v.settings;
+    const sales = DAYS.filter((d) => d.kind === "acheteur").map((d) => d.d).join(", ").replace(/, (\d+)$/, " et $1");
     return {
       title: GAME_TITLES["jour-de-paie"],
       items: [
-        ["Gagner", `Avoir le meilleur score après ${S.months > 1 ? `${S.months} mois` : "un mois"} : argent, plus la moitié de la valeur des ${NAMES.deals} gardées, moins les prêts.`],
-        ["Ton tour", "Un dé, tu avances d'autant de jours, tu joues la case. On s'arrête toujours au 31. Les jours barrés en rouge sont ceux que tu as déjà passés."],
-        [NAMES.payday, `Le 31 : ${money(S.payday)}, moins tes factures en attente et ${S.loanRate} % d'intérêts sur ton prêt.${S.months > 1 ? ` Puis retour au ${NAMES.start}.` : ""}`],
-        ["Courrier", "Les factures attendent le jour de paye. Amendes, cadeaux et demandes d'argent tombent tout de suite."],
-        [NAMES.deal, `Achète bas, revends sur « ${NAMES.sell} » (le 6, le 13, le 24) ou « ${NAMES.sellAll} » (le 15), en t'arrêtant ou en passant. Certaines se jouent au dé ou rapportent en attendant.`],
-        [NAMES.news, `Tu pioches un ${NAMES.anEvent} : mauvais sur les cases rouges, bon sur les bleues.`],
-        ["Banque", `Pendant ton tour, emprunte jusqu'à ${JourDePaie.MAX_LOAN} en tout et rembourse quand tu veux. S'il te manque de quoi payer, elle prête d'office par 100. Pour voir ses boutons, survole ton nom, à gauche.`],
-        ["Fin de partie", S.lastTurns ? `Quand un joueur a fini, les autres ont encore ${S.lastTurns} tours. Ensuite chacun touche sa dernière paye, factures et intérêts déduits.` : "Chacun finit ses mois à son rythme."],
-        ["À la table", "Votes, duels et pierre-feuille-ciseaux s'affichent à droite quand c'est à toi. Racontez vos histoires dans le chat."],
-        ["Reculer", "Une carte qui te fait reculer ne fait pas jouer la case d'arrivée."],
-        ...(S.months > 1 ? [["Nouveau mois", "Quand tout le monde a tourné la page, le plus endetté joue en premier."] as [string, string]] : []),
+        ["Gagner", `Être le plus riche après ${S.months > 1 ? `${S.months} mois` : "un mois"} : argent et livret, moins les prêts. Une ${NAMES.aDeal} gardée ne vaut rien.`],
+        ["Ton tour", "Un dé, tu avances d'autant de jours, tu joues la case. Le tour passe ensuite tout seul. On s'arrête toujours au 31. Avant de lancer, tu peux verser sur ton livret, y retirer de l'argent ou emprunter."],
+        ["Cagnotte", `Le 8, tout le monde verse ${money(BALLOT)} au centre. Le premier qui fait un 6 au dé, peu importe pourquoi il lance, ramasse tout.`],
+        [NAMES.dice, `Le 10, toute la table lance. Le plus haut gagne ${money(DICE_PRIZE)}, payés par la banque. À égalité, on relance.`],
+        [NAMES.deal, `Achète, puis revends en t'arrêtant sur « ${NAMES.sell} » (le ${sales}) : une seule carte à la fois. Après une vente, chacun lance le dé, et le plus haut touche la commission, 10 % du prix d'achat.`],
+        ["Courrier", "Les factures se paient le 31. Les cartes postales et les publicités sont là pour rire. Une assurance maladie annule tes factures de médecin, une assurance auto celles du garage : prime unique, le 31."],
+        [NAMES.need, `Un jour de dettes, mise moins de ${money(MAX_STAKE)} : sur un 5 ou un 6, la banque te paie ${STAKE_WIN} fois ta mise. Sinon, elle va à la cagnotte.`],
+        ["Loterie", "Garde tes billets : ils sont payés si tu t'arrêtes sur le 30. Le 31, ils sont perdus."],
+        [NAMES.clock, `Le 26, tout le monde recule d'une case et la joue. Qui est sur ${NAMES.start} touche une nouvelle paye.`],
+        ["Livret", `${SAVINGS_RATE} % d'intérêts le 31, pour l'argent versé avant le ${LAST_SAVING_DAY}. Après, plus de versement jusqu'au 31. Chaque retrait coûte ${money(WITHDRAW_FEE)}.`],
+        ["Prêts", `Toujours ${money(LOAN)}, avec ${S.loanRate} % d'intérêts chaque 31. À rendre au plus tard le 31 du deuxième mois suivant, sans nouveau prêt ce jour-là. La banque refuse si ton livret suffit.`],
+        [NAMES.payday, `Dans l'ordre : ta paye de ${money(S.payday)}, les intérêts du livret, ceux des prêts, tes factures, puis tes prêts et ton livret comme tu veux.`],
+        ["Plus d'argent", `Le 31, si tu ne peux pas payer, tes ${NAMES.deals} et assurances partent aux enchères, sinon à la banque. Si cela ne suffit pas, tu te retires du jeu.`],
+        ["Fin de partie", "Chacun finit ses mois à son rythme. Qui a fini verse encore à la caisse électorale et lance encore le dé avec la table."],
         ["Monnaie", "¤ est la monnaie du jeu."],
       ],
     };
@@ -273,6 +476,7 @@ export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove,
 
   protected quitEffect(v: JView | null): string {
     if (!v || v.ended) return "Tu retournes à l'accueil.";
+    if (v.players.find((p) => p.id === this.me)?.left) return "Tu es déjà hors jeu : la partie continue sans toi.";
     return v.settings.leaveMode === "auto" ? "La partie continue : tes tours seront joués automatiquement et prudemment." : "Tu abandonnes : tu seras classé dernier et la partie continue.";
   }
 
@@ -280,12 +484,18 @@ export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove,
     const end = v.ended!;
     return {
       over: v.settings.months > 1 ? `Après ${v.settings.months} mois` : "Fin du mois",
-      title: `${nameOf(v, end.winner)} a le plus gros bas de laine`,
-      how: `Score : argent, moitié de la valeur des ${NAMES.deals} gardées, moins les prêts.`,
+      title: `${nameOf(v, end.winner)} ${(end.scores[end.winner] ?? 0) < 0 ? "est le moins endetté" : "a le plus gros bas de laine"}`,
+      how: `Bilan : argent et livret, moins les prêts. Les ${NAMES.deals} gardées ne comptent pas.`,
       rows: end.ranking.map((id) => {
         const p = v.players.find((x) => x.id === id)!;
-        return [`${p.name}${id === this.me ? " (toi)" : ""}`, p.left ? "a quitté" : money(end.scores[id] ?? 0)];
+        return [`${p.name}${id === this.me ? " (toi)" : ""}`, p.left ? (p.broke ? "insolvable" : "a quitté") : money(end.scores[id] ?? 0)];
       }),
     };
   }
+}
+
+/** Une face de dé, dessinée. */
+function dieFace(d: number): HTMLElement {
+  const at: Record<number, number[]> = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
+  return h("span", { class: "die", attrs: { role: "img", "aria-label": String(d) } }, ...Array.from({ length: 9 }, (_, k) => h("i", { class: at[d]!.includes(k) ? "on" : "" })));
 }

@@ -4,7 +4,7 @@
  *   pnpm build && pnpm e2e:interface
  */
 import type { Page } from "playwright-core";
-import { TILES, regionTiles, type GameId, type JourDePaie, type MonoFlop } from "../packages/shared/src/index.ts";
+import { TILES, JourDePaie as Jdp, regionTiles, type GameId, type JourDePaie, type MonoFlop } from "../packages/shared/src/index.ts";
 import { withTripot } from "./lib/harness.mjs";
 import { faults } from "./lib/lisible.ts";
 import { jourDePaieStep, monoflopStep } from "./lib/robots.ts";
@@ -22,18 +22,46 @@ const patient = (s: State): void => {
 };
 
 /** Première graine où la partie passe par cet état. */
-function scene<S extends State>(game: GameId, n: number, step: Scene<S>["step"], until: (s: S, me: string) => boolean): (dir: string) => unknown {
+function scene<S extends State>(game: GameId, n: number, step: Scene<S>["step"], until: (s: S, me: string) => boolean, settings: object = {}): (dir: string) => unknown {
   return (dir) => {
     for (let seed = 1; seed < 80; seed++) {
       const mine = (s: S) => s.players.find((p) => p.name === ME)!.id;
-      const sc: Scene<S> = { game, names: NAMES.slice(0, n), seed, settings: { idleSec: 0 }, step, until: (s) => !!s.ended || until(s, mine(s)), prep: patient };
+      const sc: Scene<S> = { game, names: NAMES.slice(0, n), seed, settings: { idleSec: 0, ...settings }, step, until: (s) => !!s.ended || until(s, mine(s)), prep: patient };
       if (!playScene(sc).state.ended) return writeScene(dir, sc);
     }
     throw new Error("aucune graine ne mène à cet état");
   };
 }
 const mono = (n: number, until: (s: MonoFlop.MState, me: string) => boolean) => scene<MonoFlop.MState>("monoflop", n, monoflopStep, until);
-const jdp = (n: number, until: (s: JourDePaie.JState, me: string) => boolean) => scene<JourDePaie.JState>("jour-de-paie", n, jourDePaieStep, until);
+const jdp = (n: number, until: (s: JourDePaie.JState, me: string) => boolean, settings: object = {}) => scene<JourDePaie.JState>("jour-de-paie", n, jourDePaieStep, until, settings);
+/** Les robots font rarement faillite : on les y amène, un prêt échu et rien en caisse, puis ils lancent le dé. */
+const cornered = (n: number, then: (s: JourDePaie.JState, mine: string) => JourDePaie.JState) => (dir: string) =>
+  writeScene<JourDePaie.JState>(dir, {
+    game: "jour-de-paie", names: NAMES.slice(0, n), seed: 3, settings: { idleSec: 0, months: 6 }, step: jourDePaieStep, until: (s) => s.stage.k === "roll",
+    prep: (s) => {
+      Object.assign(s, then(s, s.players.find((p) => p.name === ME)!.id));
+      patient(s);
+    },
+  });
+const owing = (s: JourDePaie.JState, who: string): JourDePaie.JState => {
+  const p = s.players.find((x) => x.id === who)!;
+  Object.assign(p, { cash: 0, savings: 0, pos: 30, month: 3, loans: [1], deals: s.decks.affaires.splice(0, 3) });
+  s.turn = s.players.indexOf(p);
+  s.stage = { k: "roll" };
+  const r = Jdp.applyMove(s, who, { k: "roll" }, { rng: () => 0, now: Date.now() });
+  if (!r.ok) throw new Error(r.error);
+  return r.state;
+};
+const short = (n: number) => cornered(n, owing);
+const auctioned = (n: number) =>
+  cornered(n, (s, mine) => {
+    const seller = s.players.find((p) => p.id !== mine)!.id;
+    for (const p of s.players) p.cash = 3000;
+    const r = Jdp.applyMove(owing(s, seller), seller, { k: "auction", item: "deal", index: 0 }, { rng: () => 0, now: Date.now() });
+    if (!r.ok) throw new Error(r.error);
+    return r.state;
+  });
+const faultless = async (page: Page) => !(await faults(page)).length;
 const turnOf = (s: State, me: string) => s.players[s.turn]!.id === me;
 
 /** Un de mes terrains dont ce qui manque à la région est à un autre joueur. */
@@ -110,16 +138,23 @@ const CASES: Record<string, [(dir: string) => unknown, (page: Page) => Promise<v
   "MonoFlop à 6, dette": [mono(6, (s, me) => turnOf(s, me) && s.stage.k === "debt"), async (page) => must(visible(page, ".debt"), "la dette n'est pas annoncée")],
   "MonoFlop à 2": [mono(2, (s, me) => turnOf(s, me) && s.stage.k === "roll" && s.round > 8), async () => {}],
   "Jour de paie à 6, choix": [jdp(6, (s, me) => s.stage.k === "choice" && s.stage.who === me), async (page) => must((await page.locator(".actions .btn").count()) >= 2, "les choix manquent")],
-  "Jour de paie à 4, vote": [jdp(4, (s, me) => s.stage.k === "vote" && s.stage.voters.includes(me) && !s.stage.votes[me]), async (page) => must((await page.locator(".actions .btn").count()) >= 1, "le vote manque")],
-  "Jour de paie à 2, ma banque": [
-    jdp(2, (s, me) => turnOf(s, me) && s.stage.k === "done" && s.players[s.turn]!.cash > 1000 && !s.players[s.turn]!.loan),
+  "Jour de paie à 2, livret et prêt": [
+    jdp(2, (s, me) => turnOf(s, me) && s.stage.k === "roll" && s.players[s.turn]!.pos < 15 && s.players[s.turn]!.cash > 1500 && !s.players[s.turn]!.savings && !s.players[s.turn]!.loans.length),
     async (page) => {
-      await must(!(await visible(page, ".actions >> text=Emprunter")), "la banque s'affiche alors qu'elle ne sert pas");
-      await page.hover(".seat.me .chip");
-      await page.locator(".seat.me .bank button", { hasText: "Emprunter 500" }).click({ timeout: 5000 });
-      await page.locator(".seat.me .ledger", { hasText: "prêt" }).waitFor({ state: "attached", timeout: 5000 });
+      const act = (text: string) => page.locator(".actions .btn", { hasText: text }).first().click({ timeout: 5000 });
+      await must(visible(page, ".actions .primary"), "le lancer n'est pas visible");
+      await act("Emprunter");
+      await act("Emprunter 3");
+      await page.locator(".seat.me .ledger", { hasText: "1 prêt" }).waitFor({ state: "attached", timeout: 5000 });
+      await act("Livret");
+      await act("1 000");
+      await page.locator(".actions .btn", { hasText: /Livret, 1.000/ }).waitFor({ timeout: 5000 });
+      await must(faultless(page), "le livret déborde");
     },
   ],
+  "Jour de paie à 4, jour de paye": [jdp(4, (s, me) => s.stage.k === "payday" && s.stage.who === me && s.players[s.turn]!.loans.length > 0), async (page) => must(visible(page, ".actions .primary"), "le mois suivant n'est pas proposé")],
+  "Jour de paie à 6, à court le 31": [short(6), async (page) => must((await page.locator(".actions .btn").count()) >= 2 && (await visible(page, ".debt")), "rien pour trouver l'argent")],
+  "Jour de paie à 6, enchère": [auctioned(6), async (page) => must((await visible(page, ".play .turn-clock")) && (await page.locator(".bids .btn").count()) === 3, "l'enchère ne se comprend pas")],
 };
 
 const run = (w: number, h: number) => ([tag, [seed, check]]: [string, (typeof CASES)[string]]) =>

@@ -38,6 +38,8 @@ export class ChatDock {
       this.seen = 0;
     }
     const last = room.chat.at(-1)?.at ?? 0;
+    // Un mot de la table elle-même (partie fermée par une mise à jour) se montre sans qu'on ouvre le chat.
+    if (room.phase === "lobby" && room.chat.some((m) => !m.from && m.at > this.seen)) this.panel.hidden = false;
     const open = !this.panel.hidden;
     if (open) this.seen = Math.max(this.seen, last);
     const unread = room.chat.filter((m) => m.at > this.seen && m.from !== s.playerId).length;

@@ -8,7 +8,7 @@ répartis dans le monde (150 à 300 ms d'aller-retour, gigue, pertes).
 | Id | Nom | Ce que c'est | Type |
 |---|---|---|---|
 | `monoflop` | **MonoFlop** | « Le Tour du Caillou » : une boucle de 38 cases autour d'une île. On achète, on bâtit, on enchérit, on négocie, on fait la coutume dans les tribus. | Plateau 3D |
-| `jour-de-paie` | **Jour de paie** | Un bloc-calendrier sur la table de la cuisine : trente et un jours de courrier, d'affaires et de tuiles, puis la paie. | Plateau 3D |
+| `jour-de-paie` | **Jour de paie** | Un bloc-calendrier sur la table de la cuisine : trente et un jours de courrier, de transactions et de ventes, puis la paye. | Plateau 3D |
 | `thestick` | **TheStick** | Baston de bonshommes bâtons dans un théâtre de papier. | Temps réel 2D |
 | `theheist` | **TheHeist** | Des voleurs dans le noir, des vigiles avec une lampe, une seule cible à sortir. Quatre classes, trois lieux. | Temps réel 3D |
 
@@ -219,22 +219,17 @@ instances pour le décor. Dés : lancer physique simulé, puis rotation fixe qui
 
 ## 8. Jour de paie
 
-**Calendrier** (`board.ts`) et **pack de cartes** original (`cartes.json`) : `regle` et `notes`
-disent exactement ce que fait le moteur. Ce qui se jouait « en vrai » passe par des votes, des dés ou
-un pierre-feuille-ciseaux à choix secrets. Pas de faillite : la banque prête d'office par 100.
+Les règles sont celles de La Bonne Paye de 1996, une par essai dans `regles-officielles.test.ts`. Montants, choix faits là où
+la notice se tait, plateau et sources : [`JOUR-DE-PAIE.md`](JOUR-DE-PAIE.md).
 
-Noms des cases et des cartes, avec leurs sources : [`JOUR-DE-PAIE.md`](JOUR-DE-PAIE.md).
-
-**Règles notables** : on vend en s'arrêtant sur une case de vente, ou une seule affaire en passant
-devant ; « Faites vos ventes » utile même sans rien à vendre (une transaction à 10 % de moins) ; partie de dé
-facultative, mise au choix, égalité remboursée ; cadeau empoisonné à vrai choix ; 1000 d'emprunt
-volontaire au plus, prêt à taux zéro remboursable ; score estimé visible à tout moment, où une affaire
-gardée vaut la moitié du plus bas de ses deux prix ; quand un joueur a fini, les autres ont trois tours,
-puis chacun touche sa dernière paie ; un joueur qui a fini ne tire plus rien ; le plus endetté ouvre le
-mois suivant.
+**Moteur** : une file de tâches, chacune au nom d'un joueur, puisqu'un changement d'heure fait jouer toute la table. `drain()`
+la vide jusqu'à une décision, puis passe la main tout seul : pas de « finir le tour ». Le 31, `settle()` règle intérêts,
+factures et prêts échus dans l'ordre ; s'il manque de l'argent, l'étape `need` propose livret, prêt, enchères, et se referme dès
+que la somme y est. Sans aucun recours, le joueur se retire (`left`, `broke`) et regarde. `handsOn`, `loanRefusal`,
+`saveRefusal`, `gambleRefusal` et `rescues` disent ce qui est permis au moteur, à l'écran et aux robots.
 
 **Écran** (`calendar3d.ts`, `scene/`) : trente-deux cartons dans un atlas, jours vécus barrés au
-crayon, quatre pioches, piste du dé dans les cases vides, bocal de la cagnotte, six objets pour pions.
+crayon, deux pioches, piste du dé dans les cases vides, bocal de la cagnotte, six objets pour pions.
 
 ## 9. TheStick et netcode temps réel
 

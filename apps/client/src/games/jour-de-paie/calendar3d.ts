@@ -25,11 +25,9 @@ export type DeckName = (typeof DECKS)[number]["deck"];
 const COINS = 34;
 const TOP = PAD.top + TILE.top;
 
-const DECK_LOOKS: Record<DeckName, Omit<DeckLook, "motif"> & { icon: "courrier" | "affaire" | "malus" | "bonus" }> = {
+const DECK_LOOKS: Record<DeckName, Omit<DeckLook, "motif"> & { icon: "courrier" | "affaire" }> = {
   courrier: { title: "Courrier", back: "#c6cbee", ink: "#2a1b2c", icon: "courrier" },
   affaires: { title: JourDePaie.NAMES.dealDeck, back: "#f0c465", ink: "#2a1b2c", icon: "affaire" },
-  malus: { title: JourDePaie.NAMES.event, back: "#d3506a", ink: "#fdf4e3", icon: "malus" },
-  bonus: { title: JourDePaie.NAMES.event, back: "#7486dc", ink: "#fdf4e3", icon: "bonus" },
 };
 
 export class Calendar3D extends Stage3D {
@@ -99,7 +97,7 @@ export class Calendar3D extends Stage3D {
 
     DECKS.forEach(({ deck, at }, k) => {
       const { icon, ...look } = DECK_LOOKS[deck];
-      const d = new Deck3D({ ...look, motif: (g) => dayIcon(g, icon, look.back) }, at, [0.04, -0.03, 0.02, -0.05][k]!, aniso);
+      const d = new Deck3D({ ...look, motif: (g) => dayIcon(g, icon, look.back) }, at, [0.04, -0.03][k]!, aniso);
       this.decks.set(deck, d);
       this.scene.add(d.group);
     });
@@ -179,7 +177,7 @@ export class Calendar3D extends Stage3D {
   }
 
   private coinsFor(pot: number): number {
-    return pot > 0 ? Math.min(COINS, 3 + Math.floor(pot / 8)) : 0;
+    return pot > 0 ? Math.min(COINS, 3 + Math.floor(pot / 75)) : 0;
   }
 
   /** La cagnotte change : les pièces tombent une à une dans le bocal. */
@@ -293,6 +291,21 @@ export class Calendar3D extends Stage3D {
     }
     await this.wait(320);
     this.rig.rest();
+  }
+
+  /** Changement d'heure : tous les pions reculent ensemble. */
+  async stepBack(moves: { p: string; from: number; to: number }[]): Promise<void> {
+    const still = () => {};
+    await Promise.all(
+      moves.map((m) =>
+        this.pawns.walk(m.p, Array.from({ length: m.from - m.to }, (_, k) => m.from - k - 1), this.play, {
+          hop: 420,
+          follow: still,
+          landed: (d) => this.dip(d, 1),
+        }),
+      ),
+    );
+    await this.wait(200);
   }
 
   /** Le carton s'enfonce sous le poids du pion, puis remonte un rien trop haut. */

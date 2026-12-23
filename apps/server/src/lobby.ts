@@ -1,6 +1,7 @@
 import {
   GAMES,
   GAME_IDS,
+  GAME_TITLES,
   NAME_MAX,
   PLAYER_COLORS,
   RECONNECT_GRACE_MS,
@@ -1272,6 +1273,10 @@ export class Lobby {
       asleep: new Set(),
       lastAuto: 0,
     };
+    if (x.state !== null && state === null) {
+      const text = `La partie en cours datait d'une version précédente de ${GAME_TITLES[x.game]} : elle ne peut pas continuer. Tout le monde est encore là, il suffit d'en relancer une.`;
+      room.chat = [...room.chat, { at: now, from: "", name: "Tripot", text }].slice(-50);
+    }
     if (room.state === null) room.paused = false;
     else {
       for (const id of engine?.waitingFor?.(room.state) ?? []) room.awaitSince.set(id, now);
