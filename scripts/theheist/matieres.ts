@@ -79,7 +79,7 @@ async function matter(s: Awaited<ReturnType<typeof st.open>>, mode: string): Pro
 }
 if (film) {
   mkdirSync(film, { recursive: true });
-  const s = await st.open({ map: "casino", names: ["Ana", "Bo", "Cléo"], play: true, calm: true, quality: arg("q", "haute") as "haute", width: 640, height: 360, learned: ["objet", "vitrine", "issue", "leurre", "tourne", "tir", "scanner", "fumee"] });
+  const s = await st.open({ map: lieu, names: ["Ana", "Bo", "Cléo"], play: true, calm: true, quality: arg("q", "haute") as "haute", width: 640, height: 360, learned: ["objet", "vitrine", "issue", "leurre", "tourne", "tir", "scanner", "fumee"] });
   const [x0, y0, cap] = arg("de", "21.6,23.2,2.45").split(",").map(Number) as [number, number, number];
   for (const mode of arg("mode", "avant,nouvelles").split(",")) {
     await matter(s, mode);
