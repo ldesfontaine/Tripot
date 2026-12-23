@@ -22,6 +22,11 @@ async function sheet(browser: Browser, frames: { t: number; jpg: Buffer }[], fil
 async function film<V, E>(browser: Browser, page: Page, name: string, take: Take<V, E>, dir: string, width: number): Promise<void> {
   const view = (await page.evaluate(() => (window as unknown as Hook).__plateau.view())) as V;
   // Le premier rôle revient au joueur local : ses traits de crayon, ses comptes.
+  if (take.from) {
+    take.from(view);
+    await page.evaluate((v) => (window as unknown as Hook).__plateau.play(v, []), view);
+    await skip(page, 4000, 90);
+  }
   const events = take.act(view);
   await page.evaluate(([v, e]) => (window as unknown as Hook).__plateau.play(v, e as unknown[]), [view, events] as const);
   const frames: { t: number; jpg: Buffer }[] = [];

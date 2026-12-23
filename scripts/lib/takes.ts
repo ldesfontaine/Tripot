@@ -2,7 +2,7 @@
  * Événements de plateau à rejouer dans la vraie page, un par animation : ils partent de la vue affichée, la
  * modifient et rendent ce qu'il faut raconter. Servent aux planches (`pnpm planches`) et au showcase.
  */
-import { CAMP, JourDePaie, MAIL, TILES, type JEvent, type JView, type MEvent, type MView, type MonoFlop } from "../../packages/shared/src/index.ts";
+import { CAMP, JourDePaie, MAIL, TILES, netWorth, regionTiles, type JEvent, type JView, type MEvent, type MView, type MonoFlop } from "../../packages/shared/src/index.ts";
 import { jourDePaieStep, monoflopStep } from "./robots.ts";
 import { writeScene } from "./stage.ts";
 
@@ -10,6 +10,8 @@ export interface Take<V, E> {
   /** Durée filmée et pas entre deux vignettes (ms). */
   ms: number;
   every: number;
+  /** Ce qui doit être vrai avant la scène : posé d'un coup, sans animation. */
+  from?: (v: V) => void;
   /** Modifie la vue et rend les événements à jouer. */
   act: (v: V) => E[];
 }
@@ -17,6 +19,10 @@ export interface Take<V, E> {
 const me = <P extends { name: string }>(v: { players: P[] }): P => v.players.find((p) => p.name === "Ana")!;
 const free = (v: MView) => v.tiles.findIndex((t, i) => t.owner === null && TILES[i]!.kind === "land");
 const landOf = (v: MView, k: number, level: (n: number) => boolean) => v.tiles.findIndex((t, i) => t.owner === v.players[k]!.id && TILES[i]!.kind === "land" && level(t.level) && !t.pledged);
+
+/** Une région entière d'Ana : là seulement on bâtit. */
+const mine = (v: MView) => TILES.filter((t) => t.kind === "land" && regionTiles(t.region!).every((i) => v.tiles[i]!.owner === me(v).id && !v.tiles[i]!.pledged)).map((t) => t.i);
+const raise = (v: MView, level: number) => mine(v).forEach((i) => (v.tiles[i]!.level = level));
 
 const gather = (v: MView, n: number): MEvent[] => {
   const to = v.tiles.findIndex((t, i) => t.level > 0 && i > 25);
@@ -40,9 +46,9 @@ export const MONOFLOP: Record<string, Take<MView, MEvent>> = {
   des: { ms: 3600, every: 150, act: (v) => [{ e: "dice", p: v.players[1]!.id, d: [3, 5], why: "move" }] },
   pas: { ms: 4200, every: 140, act: (v) => ((me(v).pos = (me(v).pos + 7) % 38), [{ e: "move", p: me(v).id, from: (me(v).pos + 31) % 38, to: me(v).pos, steps: 7 }]) },
   vol: { ms: 3000, every: 150, act: (v) => { const p = me(v); const from = p.pos; p.pos = 0; return [{ e: "move", p: p.id, from, to: 0, steps: 0 }]; } },
-  achat: { ms: 4400, every: 185, act: (v) => { const i = free(v); v.tiles[i]!.owner = me(v).id; return [{ e: "pay", from: me(v).id, to: null, amount: 1200, why: "achat" }, { e: "buy", p: me(v).id, tile: i, price: 1200 }]; } },
-  chantier: { ms: 3000, every: 125, act: (v) => { const i = landOf(v, v.turn, (l) => l < 3); const t = v.tiles[i]!; t.level += 1; return [{ e: "build", p: t.owner!, tile: i, level: t.level }]; } },
-  hotel: { ms: 3000, every: 125, act: (v) => { const i = landOf(v, v.turn, (l) => l < 4); const t = v.tiles[i]!; t.level = 4; return [{ e: "build", p: t.owner!, tile: i, level: 4 }]; } },
+  achat: { ms: 4400, every: 185, act: (v) => { const i = free(v); const price = TILES[i]!.price!; v.tiles[i]!.owner = me(v).id; me(v).cash -= price; return [{ e: "pay", from: me(v).id, to: null, amount: price, why: "achat" }, { e: "buy", p: me(v).id, tile: i, price }]; } },
+  chantier: { ms: 3000, every: 125, from: (v) => raise(v, 1), act: (v) => { const i = mine(v)[0]!; v.tiles[i]!.level = 2; return [{ e: "build", p: me(v).id, tile: i, level: 2 }]; } },
+  hotel: { ms: 3000, every: 125, from: (v) => raise(v, 3), act: (v) => { const i = mine(v)[0]!; v.tiles[i]!.level = 4; return [{ e: "build", p: me(v).id, tile: i, level: 4 }]; } },
   vente: { ms: 3000, every: 170, act: (v) => { const i = v.tiles.findIndex((t) => t.level > 0); const t = v.tiles[i]!; t.level -= 1; return [{ e: "sell", p: t.owner!, tile: i, level: t.level }]; } },
   loyer: { ms: 2400, every: 120, act: (v) => ((me(v).cash -= 2400), (v.players[2]!.cash += 2400), [{ e: "pay", from: me(v).id, to: v.players[2]!.id, amount: 2400, why: "loyer" }]) },
   cagnotte: { ms: 2400, every: 120, act: (v) => ((v.pot += 3000), [{ e: "pay", from: me(v).id, to: null, amount: 3000, why: "taxe", pot: true }]) },
@@ -54,7 +60,7 @@ export const MONOFLOP: Record<string, Take<MView, MEvent>> = {
   echange: { ms: 4200, every: 180, act: (v) => { const a = me(v); const b = v.players.find((p) => p !== a); const x = landOf(v, v.players.indexOf(a), () => true); const y = landOf(v, v.players.indexOf(b!), () => true); v.tiles[x]!.owner = b!.id; v.tiles[y]!.owner = a!.id; return [{ e: "pay", from: a!.id, to: b!.id, amount: 900, why: "échange" }, { e: "trade", trade: { id: 1, from: a!.id, to: b!.id, give: { cash: 900, tiles: [x], exits: 0 }, get: { cash: 0, tiles: [y], exits: 0 } }, how: "accepted" }]; } },
   gage: { ms: 2800, every: 160, act: (v) => { const i = landOf(v, v.turn, () => true); Object.assign(v.tiles[i]!, { pledged: true, level: 0 }); return [{ e: "pledge", p: me(v).id, tile: i, on: true }]; } },
   tour: { ms: 1600, every: 100, act: (v) => ((v.turn = (v.turn + 1) % v.players.length), [{ e: "turn", p: v.players[v.turn]!.id, round: v.round }]) },
-  victoire: { ms: 7200, every: 300, act: (v) => ((v.ended = { winner: v.players[2]!.id, ranking: v.players.map((p) => p.id), reason: "rounds" } as MView["ended"]), (v.stage = { k: "ended" }), [{ e: "end", winner: v.players[2]!.id, reason: "rounds" }]) },
+  victoire: { ms: 7200, every: 300, from: (v) => void (v.round = v.settings.maxRounds), act: (v) => { const ranking = [...v.players].sort((a, b) => netWorth(v, b) - netWorth(v, a)).map((p) => p.id); v.ended = { winner: ranking[0]!, ranking, reason: "rounds" }; v.stage = { k: "ended" }; return [{ e: "end", winner: ranking[0]!, reason: "rounds" }]; } },
 };
 
 export const JDP: Record<string, Take<JView, JEvent>> = {
@@ -68,12 +74,12 @@ export const JDP: Record<string, Take<JView, JEvent>> = {
   facture: { ms: 2000, every: 100, act: (v) => [{ e: "bill", p: me(v).id, card: 0 }] },
   affaire: { ms: 2200, every: 120, act: (v) => ((me(v).cash += 400), [{ e: "deal", p: me(v).id, card: 0, price: 400, sold: true }]) },
   paie: { ms: 6400, every: 270, act: (v) => ((me(v).cash += 2000), [{ e: "payday", p: me(v).id, salary: 2000, bills: 300, interest: 0, month: v.month }]) },
-  mois: { ms: 4600, every: 160, act: (v) => { v.month += 1; for (const p of v.players) Object.assign(p, { month: v.month, pos: 0 }); return [{ e: "month", month: v.month, first: v.players[1]!.id }]; } },
+  mois: { ms: 4600, every: 160, from: (v) => v.players.forEach((p) => (p.pos = 0)), act: (v) => { v.month += 1; for (const p of v.players) p.month = v.month; const first = v.players[1]!; v.turn = 1; return [{ e: "month", month: v.month, first: first.id }]; } },
   tous: { ms: 2400, every: 120, act: (v) => [{ e: "pays", list: v.players.filter((p) => p !== me(v)).map((p) => ({ from: p.id, to: me(v).id, amount: 60 })), why: "cadeau" }] },
   cagnotte: { ms: 2400, every: 120, act: (v) => ((v.pot += 160), [{ e: "pay", from: me(v).id, to: null, amount: 160, why: "amende", pot: true }]) },
   vote: { ms: 4000, every: 200, act: (v) => [{ e: "vote", title: "Qui offre l'apéro ?", winner: v.players[1]!.id, tally: { [v.players[1]!.id]: 3, [me(v).id]: 1 } }] },
   tour: { ms: 1600, every: 100, act: (v) => ((v.turn = (v.turn + 1) % v.players.length), [{ e: "turn", p: v.players[v.turn]!.id }]) },
-  victoire: { ms: 7200, every: 300, act: (v) => ((v.ended = { winner: me(v).id, ranking: v.players.map((p) => p.id), scores: {} } as JView["ended"]), [{ e: "end", winner: me(v).id }]) },
+  victoire: { ms: 7200, every: 300, from: (v) => { v.month = v.settings.months; for (const p of v.players) p.month = v.month; me(v).cash = 6400; }, act: (v) => { const scores = Object.fromEntries(v.players.map((p) => [p.id, JourDePaie.score(p)])); const ranking = [...v.players].sort((a, b) => scores[b.id]! - scores[a.id]!).map((p) => p.id); v.ended = { winner: ranking[0]!, ranking, scores }; return [{ e: "end", winner: ranking[0]! }]; } },
 };
 
 /** Une partie bien avancée, au tour d'Ana. */

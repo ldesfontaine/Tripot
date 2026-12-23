@@ -62,8 +62,10 @@ async function gif(browser: Browser, frames: Buffer[], file: string, width: numb
 
 const friends = (base: string) => Promise.all(NAMES.slice(1).map((n, k) => BotClient.join(joueur(base, k + 1), n, Infinity)));
 
-async function shootBoard<S>(tag: "monoflop" | "jour-de-paie", scene: Scene<S>, extra: (p: Page, shot: (name: string) => Promise<void>) => Promise<void>, only: "photos" | "film"): Promise<void> {
-  // Deux passages, l'un après l'autre si on les demande à part : les photos en grand, le film en plus petit.
+/** Photos en grand ; `film` : le GIF ; `webm` : le même tour en pleine taille. Une prise par lancement. */
+type Prise = "photos" | "film" | "webm";
+
+async function shootBoard<S>(tag: "monoflop" | "jour-de-paie", scene: Scene<S>, extra: (p: Page, shot: (name: string) => Promise<void>) => Promise<void>, only: Prise): Promise<void> {
   const seed = (dir: string) => writeScene(dir, scene);
   const photos = () => withTripot(tag, async ({ browser, base, log }) => {
     const bots = await friends(base);
@@ -78,9 +80,11 @@ async function shootBoard<S>(tag: "monoflop" | "jour-de-paie", scene: Scene<S>, 
   }, { seed });
   const film = () => withTripot(`${tag}:film`, async ({ browser, base, log }) => {
     const bots = await friends(base);
-    const page = await openPlateau(browser, base, { viewport: { width: 1120, height: 700 }, scale: 0.6 });
+    const large = only === "webm";
+    const page = await openPlateau(browser, base, { viewport: { width: 1120, height: 700 }, scale: large ? 0.8 : 0.6 });
     const FPS = 10;
-    const rec = recorder(page, `${OUT}/${tag}.webm`, { fps: FPS, bitrate: "4M" });
+    // Le GIF passe aussi par le film : il s'enregistre à côté, hors du dépôt.
+    const rec = recorder(page, large ? `${OUT}/${tag}.webm` : `e2e-out/${tag}.webm`, { fps: FPS, bitrate: "4M" });
     const kept: Buffer[] = [];
     rec.onFrame = (jpg) => void kept.push(jpg);
     await rec.roll(500);
@@ -98,11 +102,11 @@ async function shootBoard<S>(tag: "monoflop" | "jour-de-paie", scene: Scene<S>, 
       await rec.roll(500);
     }
     await rec.end();
-    await gif(browser, kept.slice(0, 100), `${OUT}/${tag}.gif`, 520, FPS);
+    if (!large) await gif(browser, kept.slice(0, 100), `${OUT}/${tag}.gif`, 520, FPS);
     log("film");
     for (const b of bots) b.close();
   }, { seed });
-  if (await (only === "film" ? film() : photos())) throw new Error(`échec : ${tag}`);
+  if (await (only === "photos" ? photos() : film())) throw new Error(`échec : ${tag}`);
 }
 
 /** Une animation choisie, filmée à sa vraie cadence, dans son GIF. */
@@ -114,7 +118,13 @@ async function clips(game: "monoflop" | "jour-de-paie", list: [take: string, ms:
     const first = await page.evaluate(() => (window as unknown as Hook).__plateau.view());
     for (const [name, ms] of list) {
       const view = structuredClone(first);
-      const events = (game === "monoflop" ? MONOFLOP : JDP)[name]!.act(view as never);
+      const take = (game === "monoflop" ? MONOFLOP : JDP)[name]!;
+      if (take.from) {
+        take.from(view as never);
+        await play(view, []);
+        await skip(page, 4000, 90);
+      }
+      const events = take.act(view as never);
       await play(view, events);
       const frames: Buffer[] = [];
       const began = Date.now();
@@ -196,7 +206,7 @@ async function compare(): Promise<void> {
   await browser.close();
 }
 
-const monoflop = (only: "photos" | "film") =>
+const monoflop = (only: Prise) =>
   shootBoard<MonoFlop.MState>(
       "monoflop",
       { game: "monoflop", names: NAMES, seed: 7, settings: { idleSec: 0 }, step: monoflopStep, until: (s) => s.round >= 16 && s.players[s.turn]!.name === "Ana" && s.stage.k === "roll" && !s.players[s.turn]!.held },
@@ -224,7 +234,7 @@ const monoflop = (only: "photos" | "film") =>
       only,
     );
 
-const jourDePaie = (only: "photos" | "film") =>
+const jourDePaie = (only: Prise) =>
   shootBoard<JourDePaie.JState>(
       "jour-de-paie",
       { game: "jour-de-paie", names: NAMES, seed: 7, settings: { idleSec: 0 }, step: jourDePaieStep, until: (s) => s.month >= 2 && s.players[s.turn]!.name === "Ana" && s.stage.k === "roll" && s.players[s.turn]!.pos >= 8, prep: (s) => void (s.pot = 180) },
@@ -313,6 +323,7 @@ const PARTS: Record<string, () => Promise<void>> = {
 
   monoflop: () => monoflop("photos"),
   "monoflop-film": () => monoflop("film"),
+  "monoflop-webm": () => monoflop("webm"),
   "monoflop-bati": crowded,
 
   /** Les animations refaites, une par une. */
@@ -326,6 +337,7 @@ const PARTS: Record<string, () => Promise<void>> = {
 
   "jour-de-paie": () => jourDePaie("photos"),
   "jour-de-paie-film": () => jourDePaie("film"),
+  "jour-de-paie-webm": () => jourDePaie("webm"),
 
   /** Une scène par arène : la vraie simulation, filmée à horloge virtuelle, avec un événement choisi. `thestick:train` n'en fait qu'une. */
   async thestick() {

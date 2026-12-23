@@ -27,17 +27,26 @@ uniform vec2 size;
 /** Projection : (échelle x, échelle y, décalage x, décalage y) ; le plateau peut être décentré. */
 uniform vec4 proj;
 ${DEPTH}
-vec3 viewPos(vec2 uv) { float d = viewDepth(uv); return vec3((uv * 2.0 - 1.0 + proj.zw) / proj.xy * d, -d); }
+// Toujours au centre d'un pixel de la profondeur : lue à la frontière de deux pixels, elle bascule de l'un à l'autre
+// selon l'arrondi, et des lignes sombres apparaissent de près.
+vec3 viewPos(vec2 at) {
+  vec2 full = vec2(textureSize(tDepth, 0));
+  vec2 uv = (floor(at * full) + 0.5) / full;
+  float d = viewDepth(uv);
+  return vec3((uv * 2.0 - 1.0 + proj.zw) / proj.xy * d, -d);
+}
 float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
 void main() {
-  vec3 p = viewPos(vUv);
-  if (-p.z > far * 0.9) { gl_FragColor = vec4(1.0); return; }
   vec2 px = 1.0 / size;
+  // Le centre d'un pixel de demi-résolution tombe entre quatre pixels : on prend franchement l'un d'eux.
+  vec2 here = vUv + px * 0.25;
+  vec3 p = viewPos(here);
+  if (-p.z > far * 0.9) { gl_FragColor = vec4(1.0); return; }
   // Normale reconstruite du côté où la profondeur varie le moins (pas de liseré aux silhouettes).
-  vec3 r = viewPos(vUv + vec2(px.x, 0.0)) - p;
-  vec3 l = p - viewPos(vUv - vec2(px.x, 0.0));
-  vec3 u = viewPos(vUv + vec2(0.0, px.y)) - p;
-  vec3 d = p - viewPos(vUv - vec2(0.0, px.y));
+  vec3 r = viewPos(here + vec2(px.x, 0.0)) - p;
+  vec3 l = p - viewPos(here - vec2(px.x, 0.0));
+  vec3 u = viewPos(here + vec2(0.0, px.y)) - p;
+  vec3 d = p - viewPos(here - vec2(0.0, px.y));
   vec3 n = normalize(cross(abs(r.z) < abs(l.z) ? r : l, abs(u.z) < abs(d.z) ? u : d));
   float radius = 0.55;
   // Tout près de la caméra, quatorze points ne couvrent plus un grand rayon : on le borne, sinon des rayures paraissent.
@@ -49,7 +58,7 @@ void main() {
     float t = (float(i) + 0.5) / float(N);
     float a = spin + float(i) * 2.3999632;
     vec2 o = vec2(cos(a), sin(a)) * t * screenR;
-    vec3 v = viewPos(vUv + vec2(o.x * size.y / size.x, o.y)) - p;
+    vec3 v = viewPos(here + vec2(o.x * size.y / size.x, o.y)) - p;
     float vv = dot(v, v);
     float vn = dot(v, n) - 0.012;
     float f = max(radius * radius - vv, 0.0);
