@@ -56,7 +56,7 @@ class Atelier:
     def __init__(self):
         self.pieces = []
 
-    def met(self, nom, hauts, bas, ecart=0.006, poids=None, surface=None, teinte=0.0, densite=1.0, crans="hmb"):
+    def met(self, nom, hauts, bas, ecart=0.006, poids=None, surface=None, teinte=0.0, densite=1.0, crans="hmb", relief=1.0):
         hauts = [o for h in hauts for o in (h if isinstance(h, list) else [h])]
         if bas is not None:
             n = len(bas["pos"])
@@ -65,7 +65,7 @@ class Atelier:
             bas["densite"] = densite
             for o in hauts:
                 endroit(o, bas)
-        self.pieces.append(dict(nom=nom, hauts=hauts, bas=bas, ecart=ecart, crans=crans))
+        self.pieces.append(dict(nom=nom, hauts=hauts, bas=bas, ecart=ecart, crans=crans, relief=relief))
 
 
 def dans(m, p):
@@ -443,8 +443,8 @@ def botte(a, M, s, sg, soulier, vs, corps, haut=0.400, lacets=True, cuir="cuir",
     b["w"] = (os_poids(**{f"tibia_{s}": 1})[None] * (1 - t) + os_poids(**{f"pied_{s}": 1})[None] * t)
     a.met(f"tige_{s}", objs, b, 0.011, densite=0.9)
     # Le bord du haut, vu de dessus : un revers sombre, sans quoi la botte serait creuse.
-    q = np.stack([R[-1][kj], R[-1][kj] - N[-1][kj] * 0.030 - (0, 0, 0.005)])
-    h_ = A.nappe("revers", np.stack([R[-1] + (0, 0, 0.001), R[-1] - N[-1] * 0.030 - (0, 0, 0.005)]), M[cuir], ferme=True)
+    q = np.stack([R[-1][kj], R[-1][kj] - N[-1][kj] * 0.046 - (0, 0, 0.004)])
+    h_ = A.nappe("revers", np.stack([R[-1] + (0, 0, 0.001), R[-1] - N[-1] * 0.046 - (0, 0, 0.004)]), M[cuir], ferme=True)
     a.met(f"revers_{s}", [h_], A.bas_nappe(q, np.repeat(np.array([[[0, 0, 1.0]]]), 2, 0).repeat(len(kj), 1), ferme=True), 0.004, poids=os_poids(**{f"tibia_{s}": 1}), densite=0.5, crans="hm")
 
 
@@ -507,7 +507,7 @@ def semelle(a, M, s, v, pied, cheville):
     kj = np.linspace(0, 140, 15).astype(int)[:-1]
     n3 = np.concatenate([n2[:, :1] * av + n2[:, 1:] * lat, np.zeros((140, 1))], 1) @ pied[:3, :3].T
     hz = pied[:3, 2]
-    B, N = np.array([P(-0.008, haut), P(0.0036, haut - 0.001), P(0.0034, sol), P(-0.030, sol)])[:, kj], np.stack([n3 * 0.2 + hz, n3 + hz * 0.3, n3 - hz * 0.5, np.broadcast_to(-hz, n3.shape)])[:, kj]
+    B, N = np.array([P(-0.006, haut + 0.013), P(0.0036, haut + 0.004), P(0.0034, sol), P(-0.030, sol)])[:, kj], np.stack([n3 * 0.2 + hz, n3 + hz * 0.3, n3 - hz * 0.5, np.broadcast_to(-hz, n3.shape)])[:, kj]
     b = A.bas_nappe(B, A.unit(N), ferme=True)
     loc = (b["pos"] - pied[:3, 3]) @ pied[:3, :3]
     f = np.clip((loc[:, 0] - m[0] - x.min() - 0.66 * L) / (0.10 * L) + 0.5, 0, 1)[:, None]

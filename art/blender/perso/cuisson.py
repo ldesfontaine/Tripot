@@ -141,6 +141,12 @@ def images(classe, source, dest, dit, L, peinture=None, tailles=TAILLES):
     P = {p: passe(source, classe, p) for p in ("couleur", "rm", "relief", "ombre")}
     if peinture:
         P["couleur"] = peinture(P["couleur"], np.load(source / f"{classe}-masques.npz"))
+    # Des cheveux cuits point par point ressembleraient à une corde : leur relief s'adoucit.
+    cote = P["relief"].shape[0]
+    for p in L:
+        if p.get("relief", 1.0) < 1.0:
+            m = A.couvre(p["bas"]["uv"], p["bas"]["tri"], cote, 4)
+            P["relief"][m] = (P["relief"][m] - (0.5, 0.5, 1.0)) * p["relief"] + (0.5, 0.5, 1.0)
     bilan = {}
     for q, t in tailles.items():
         n = reduit(P["relief"] * 2 - 1, t)

@@ -394,7 +394,7 @@ def tignasse(P, M):
     bosse = 0.006 * np.sin(th * 7 + np.arange(len(base))[:, None] * 0.7) + 0.005 * np.sin(th * 4 - np.arange(len(base))[:, None] * 0.35)
     NB = np.concatenate([np.repeat(D[None], 5, 0), N])
     b = dome_bas(base + NB * (ep + bosse * (np.arange(len(base)) > 3)[:, None])[..., None], NB, rangs, 18)
-    P.met("cheveux", [masse, fond], b, 0.022, poids=os_poids(tete=1), densite=0.95)
+    P.met("cheveux", [masse, fond], b, 0.022, relief=0.6, poids=os_poids(tete=1), densite=0.95)
     i = 15
     lunettes(P, M, R[i] + N[i] * 0.017, N[i], CH, ecart=0.38, taille=0.86, sangle="cuir", monture="cuir")
 

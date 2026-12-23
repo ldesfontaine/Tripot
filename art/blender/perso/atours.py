@@ -538,6 +538,21 @@ def imbrique(pieces, marge, cote=1024, grille=256):
     return k * cote
 
 
+def couvre(uv, tri, cote, bord=0):
+    """Les points d'une image que touchent ces triangles, élargis de `bord`."""
+    m = np.zeros((cote, cote), bool)
+    for x in uv[tri] * cote:
+        e = int(np.linalg.norm(np.roll(x, -1, 0) - x, axis=1).max() * 1.5) + 2
+        u, v = np.meshgrid(np.linspace(0, 1, e), np.linspace(0, 1, e))
+        k = u + v <= 1 + 1e-6
+        z = x[0] + u[k][:, None] * (x[1] - x[0]) + v[k][:, None] * (x[2] - x[0])
+        i = np.clip(z.astype(int), 0, cote - 1)
+        m[i[:, 1], i[:, 0]] = True
+    for _ in range(bord):
+        m = m | np.roll(m, 1, 0) | np.roll(m, -1, 0) | np.roll(m, 1, 1) | np.roll(m, -1, 1)
+    return m
+
+
 def attribut(o, nom, val):
     a = o.data.attributes.new(nom, "FLOAT", "POINT")
     a.data.foreach_set("value", np.asarray(val, np.float32))
