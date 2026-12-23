@@ -625,7 +625,7 @@ describe("Lobby : observateur et redémarrage", () => {
   });
 
   it("une partie de Jour de paie d'avant les vraies règles revient au salon, avec ses joueurs, et se relance", () => {
-    const opts = { maxRooms: 3, rng: () => 0 };
+    const opts = { maxRooms: 3, rng: () => 0, isAdmin: () => true };
     const hooks = () => ({ roomChanged() {}, leftRoom() {}, gameChanged: vi.fn(), failed: vi.fn() });
     const lobby = new Lobby(hooks(), opts);
     const [a, b] = ["Ana", "Bob"].map((n) => lobby.sessionOf(`i-${n}`, n)) as [Session, Session];
