@@ -233,8 +233,10 @@ export const sfx = {
   punch: (level: 0 | 1 | 2) => {
     const v = 1 + (Math.random() - 0.5) * 0.12;
     if (level === 0) {
-      tone(190 * v, 0.07, { type: "triangle", gain: 0.2, slide: 0.4, attack: 0.002 });
-      noise(0.028, 0.2, 0, 2300);
+      // Trois couches, même pour le plus petit : le claquement, la chair, et un peu de grave.
+      noise(0.022, 0.24, 0, 2600);
+      tone(200 * v, 0.07, { type: "triangle", gain: 0.2, slide: 0.4, attack: 0.002 });
+      tone(92 * v, 0.1, { gain: 0.2, slide: 0.5, attack: 0.002 });
       return;
     }
     if (level === 1) {
@@ -256,6 +258,8 @@ export const sfx = {
     noise(0.5, 0.26, 0, 420);
     noise(0.7, 0.1, 0.06, 1500);
   },
+  /** Lâché après l'arrêt, le corps fend l'air. */
+  fly: (force: number) => noise(0.1 + force * 0.16, 0.05 + force * 0.13, 0, 700 + force * 700),
   /** Un corps qui cogne le décor. */
   thud: (force: number) => {
     tone(100, 0.12, { gain: 0.1 + force * 0.18, slide: 0.45, attack: 0.002 });

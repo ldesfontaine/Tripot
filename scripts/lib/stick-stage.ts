@@ -41,7 +41,7 @@ export interface StickStage {
   close(): Promise<void>;
 }
 
-export async function stickStage(browser: Browser, arena: string, names: string[], o: { width?: number; height?: number; settings?: object; quality?: string; player?: Link; robots?: boolean; rounds?: number; terrains?: string; seed?: number } = {}): Promise<StickStage> {
+export async function stickStage(browser: Browser, arena: string, names: string[], o: { width?: number; height?: number; settings?: object; quality?: string; player?: Link; robots?: boolean | ((world: World) => number[]); rounds?: number; terrains?: string; seed?: number } = {}): Promise<StickStage> {
   const dir = mkdtempSync(join(tmpdir(), "tripot-stick-"));
   const invites = new InviteStore(dir);
   const srv = createTripotServer(loadConfig({ TRIPOT_PORT: "0", TRIPOT_DATA_DIR: dir, TRIPOT_STATIC_DIR: "apps/client/dist" }, process.cwd()), invites);
@@ -115,9 +115,11 @@ export async function stickStage(browser: Browser, arena: string, names: string[
     past.push(view);
     if (past.length > 12) past.shift();
     seq++;
+    const script = typeof o.robots === "function" ? o.robots(world) : [];
     world.fighters.forEach((f, k) => {
       if (k === slot) return;
-      if (o.robots === false) keys[k] = 0;
+      if (typeof o.robots === "function") keys[k] = script[k] ?? 0;
+      else if (o.robots === false) keys[k] = 0;
       else keys[k] = f.act === Act.Dead ? 0 : robotKeys({ ...past[0]!, solids: view.solids, fighters: past[0]!.fighters.map((o, j) => (j === k ? f : o)) }, k, keys[k]!, minds[k]!);
       match.input(f.id, encodeInputPacket({ round: match.round, ackSnap: 0xffff, viewTick: world.tick, inputs: [{ seq, buttons: keys[k]! }] }));
     });

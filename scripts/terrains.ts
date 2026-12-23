@@ -9,7 +9,7 @@ import { Raster, sheet } from "./lib/raster.ts";
 import { Body } from "../apps/client/src/games/thestick/body.ts";
 import { Brush } from "../apps/client/src/games/thestick/brush.ts";
 import { bright, drawStickman } from "../apps/client/src/games/thestick/figures.ts";
-import { backdrop, foreground, frameFor, stage, toneFor } from "../apps/client/src/games/thestick/flat.ts";
+import { backdrop, foreground, stage, toneFor, viewOf } from "../apps/client/src/games/thestick/flat.ts";
 import { drawLoose } from "../apps/client/src/games/thestick/things.ts";
 import { Drawing, FAMILIES, FAMILY_IDS, arenaOf, clocked, createWorld, envAt, stepWorld, terrainId } from "../packages/shared/src/index.ts";
 
@@ -42,14 +42,14 @@ function scene(id: string, W: number, H: number): Uint8Array {
   }
   const b = new Brush();
   b.begin();
-  const frame = frameFor(a);
+  const frame = viewOf(a, W, H);
   backdrop(b, a, frame, w.tick);
   stage(b, a, envAt(a, null, w.tick, w.wheel, w.cracks), w.tick, null, w.cracks);
   for (const it of w.items) drawLoose(b, { ...it, sub: 0, by: 0, age: 99, rest: 0 }, it.x, it.y, 0);
   w.fighters.forEach((f, k) => drawStickman(b, { ...f, local: false }, bodies[k]!, bright(f.color), 0));
   foreground(b, a, w.tick);
   const r = new Raster(W, H, 2);
-  r.paint(b, { x: frame.x, y: frame.y, z: Math.min(W / 1660, H / 930) * frame.zoom }, toneFor(a).sky);
+  r.paint(b, { x: frame.x, y: frame.y, z: frame.z }, toneFor(a).sky);
   return r.pixels(0.55, 0.02);
 }
 

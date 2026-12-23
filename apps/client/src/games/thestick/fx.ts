@@ -8,7 +8,7 @@ import { crescent } from "./figures.js";
  */
 
 const SIZE = 220;
-const Kind = { Shard: 1, Dust: 2, Arc: 3, Chip: 4, Flash: 5 } as const;
+const Kind = { Shard: 1, Dust: 2, Arc: 3, Chip: 4, Flash: 5, Star: 6 } as const;
 const WHITE = 0xffffff;
 
 export class Effects {
@@ -59,7 +59,7 @@ export class Effects {
     this.shards(x, y, ux, uy, [8, 12, 20][level]!, [520, 700, 1050][level]!, [3.2, 3.7, 4.4][level]!);
     this.shards(x, y, ux, uy, [2, 4, 7][level]!, [340, 460, 760][level]!, 3, color);
     this.add(Kind.Arc, x - ux * 18, y - uy * 18, dir, 0, [44, 64, 104][level]!, [130, 155, 190][level]!, WHITE);
-    this.add(Kind.Flash, x, y, 0, 0, [15, 24, 46][level]!, [70, 70, 60][level]!, WHITE);
+    this.add(Kind.Star, x, y, dir, 0, [19, 27, 35][level]!, [70, 75, 80][level]!, WHITE);
   }
 
   dust(x: number, y: number, vx: number, n: number, color: number, size = 7): void {
@@ -109,6 +109,10 @@ export class Effects {
         crescent(b, this.x[i]!, this.y[i]!, this.vx[i]!, size * (0.7 + 0.5 * open), 0.95, size * 0.24 * (1 - k) + 1, color);
         continue;
       }
+      if (kind === Kind.Star) {
+        star(b, this.x[i]!, this.y[i]!, this.vx[i]!, size * (0.75 + 0.45 * Math.min(1, k * 3)), Math.max(0.15, 1 - k * k), color);
+        continue;
+      }
       if (kind === Kind.Flash) {
         b.disc(this.x[i]!, this.y[i]!, size * (1 - k), color);
         continue;
@@ -131,6 +135,21 @@ export class Effects {
   clear(): void {
     this.kind.fill(0);
   }
+}
+
+/** Étoile d'impact : des pointes longues dans l'axe du coup, courtes en travers. `left` : ce qu'il en reste (1 à 0). */
+function star(b: Brush, x: number, y: number, a: number, r: number, left: number, color: number): void {
+  const c = Math.cos(a);
+  const s = Math.sin(a);
+  b.start();
+  for (let q = 0; q < 16; q++) {
+    const t = (q / 16) * Math.PI * 2;
+    const axis = Math.abs(Math.cos(t));
+    const long = q % 2 ? 0.34 * left : (0.55 + 0.75 * axis ** 3) * (q % 4 ? 0.8 : 1);
+    const [u, v] = [Math.cos(t) * long * r, Math.sin(t) * long * r];
+    b.line(x + u * c - v * s, y + u * s + v * c);
+  }
+  b.close().fill(color);
 }
 
 const CHIP = [-1, -0.8, 1.1, -0.3, 0.6, 1, -0.7, 0.7];

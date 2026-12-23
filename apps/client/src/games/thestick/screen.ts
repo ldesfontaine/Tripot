@@ -14,7 +14,7 @@ import { mixed, type Brush } from "./brush.js";
 import { BrushMesh } from "./brush-mesh.js";
 import { Controls } from "./controls.js";
 import { bright, detach, drawStickman, drawTrails, marker } from "./figures.js";
-import { backdrop, darkness, foreground, frameFor, omens, stage, toneFor } from "./flat.js";
+import { backdrop, darkness, foreground, omens, stage, toneFor, viewOf } from "./flat.js";
 import { Effects, Shake } from "./fx.js";
 import { Guide } from "./guide.js";
 import { drawLoose } from "./things.js";
@@ -87,7 +87,9 @@ export class TheStickScreen implements GameScreen {
   private endTimer = 0;
   private clock = -1;
   /** Coups que j'ai déjà montrés : sur qui, et à quel tick. */
-  private readonly touched = new Map<number, number>();
+  private readonly touched = new Map<number, { tick: number; x: number; y: number; ux: number; uy: number }>();
+  /** Coup de zoom d'un choc, qui retombe aussitôt. */
+  private kick = 0;
   private readonly cam = { x: ARENA_W / 2, y: ARENA_H / 2 - 30, z: 1 };
   private round = -1;
   /** Début de la manche à l'image : la flèche au-dessus de moi ne reste qu'un instant. */
@@ -174,8 +176,7 @@ export class TheStickScreen implements GameScreen {
       }
       // Nouvelle manche : autre arène, corps neufs, et l'on repart tout de suite.
       this.round = v.round;
-      const { x, y } = frameFor(arenaOf(v));
-      Object.assign(this.cam, { x, y });
+      if (this.app) Object.assign(this.cam, viewOf(arenaOf(v), this.app.screen.width, this.app.screen.height));
       this.net = new BrClient(this.meSlot >= 0 ? this.meSlot : 99, v.arena, v.round);
       this.net.friends = (slot) => v.mode === "teams" && v.players.find((p) => p.slot === slot)?.team === v.players.find((p) => p.slot === this.meSlot)?.team;
       this.latest = null;
@@ -337,16 +338,17 @@ export class TheStickScreen implements GameScreen {
     const mx = n ? x / n : ARENA_W / 2;
     const my = n ? y / n : ARENA_H / 2;
     // Un petit terrain se voit de plus près : le cadre se cale sur lui, puis ne bouge plus.
-    const frame = frameFor(arenaOf(this.view!));
+    const frame = viewOf(arenaOf(this.view!), width, height);
     const [gx, gy] = slim ? [mx, my - 60] : [frame.x, frame.y];
-    const z = slim ? height / 760 : Math.min(width / 1660, height / 930) * frame.zoom;
+    const z = slim ? height / 760 : frame.z;
     const k = 1 - Math.pow(0.05, dt / 1000);
     this.cam.x += (gx - this.cam.x) * k;
     this.cam.y += (gy - this.cam.y) * k;
     this.cam.z = z;
     this.shaker.update(dt);
     const near = this.calm ? 0 : this.focus * (this.moment.last ? 1 : 0.35);
-    const cz = z * (1 + 0.34 * near);
+    this.kick *= Math.exp(-dt / 85);
+    const cz = z * (1 + 0.34 * near) * (1 + this.kick);
     const cx = this.cam.x + (this.moment.x - this.cam.x) * 0.5 * near;
     const cy = this.cam.y + (this.moment.y - this.cam.y) * 0.5 * near;
     this.world.scale.set(cz);
@@ -401,6 +403,7 @@ export class TheStickScreen implements GameScreen {
       if (f.local && fresh > 0) marker(b, f.x, f.y - 104 + (this.calm ? 0 : Math.sin(now / 160) * 3), fig.color, Math.min(1, fresh));
     }
     foreground(b, arena, tick);
+    this.beacons(b, rs);
     omens(b, arena, rs.hazard, tick);
     this.herald(rs.hazard, tick);
     if (env.pace < 1) this.linger(rs, dt);
@@ -413,6 +416,25 @@ export class TheStickScreen implements GameScreen {
     const [scale, at] = [this.world.scale.x, this.world.position];
     this.guide.quiet = !this.moment.gone;
     this.guide.update(rs, me?.local ? me : undefined, env, now, (me?.x ?? 0) * scale + at.x, ((me?.y ?? 0) - 118) * scale + at.y);
+  }
+
+  /** Qui sort du cadre se montre au bord : une pastille à sa couleur, et une pointe vers lui. */
+  private beacons(b: Brush, rs: RenderState): void {
+    const { width, height } = this.app!.screen;
+    const { x: z } = this.world.scale;
+    const at = this.world.position;
+    const pad = 30 / z;
+    const [l, r, t, d] = [-at.x / z + pad, (width - at.x) / z - pad, -at.y / z + pad, (height - at.y) / z - pad];
+    for (const f of rs.fighters) {
+      if (!this.seen(f)) continue;
+      const [fx, fy] = [f.x, f.y - 40];
+      if (fx > l - pad - 14 && fx < r + pad + 14 && fy > t - pad - 34 && fy < d + pad + 34) continue;
+      const x = Math.max(l, Math.min(r, fx));
+      const y = Math.max(t, Math.min(d, fy));
+      const color = this.figs.get(f.slot)!.color;
+      b.home().disc(x, y, 15 / z, 0x0c0b0d).disc(x, y, 11 / z, color);
+      b.at(x, y, Math.atan2(fy - y, fx - x), 1 / z).points([18, -9, 29, 0, 18, 9]).fill(color).home();
+    }
   }
 
   /** Éliminé, son pantin continue de tomber jusqu'à sortir de l'écran. */
@@ -566,7 +588,7 @@ export class TheStickScreen implements GameScreen {
     if (body.swung) sfx.swing(f.item === Item.Epee || f.item === Item.Poele);
   }
 
-  /** Mes coups qui viennent de porter à l'écran : tout part tout de suite, le serveur ne décide que des dégâts. */
+  /** Mes coups qui viennent de porter à l'écran : le contact se montre tout de suite, sans promettre plus. */
   private touches(rs: RenderState): void {
     const list = this.net!.touches;
     for (const t of list) {
@@ -574,20 +596,37 @@ export class TheStickScreen implements GameScreen {
       if (!me) break;
       const angle = (attackDef(me).angle * Math.PI) / 180;
       const [ux, uy] = me.actDir === 1 ? [0, -1] : [Math.cos(angle) * me.face, -Math.sin(angle)];
-      this.touched.set(t.v, rs.tick);
-      this.impact(t.v, t.x, t.y, ux, uy, t.kb, true);
+      this.touched.set(t.v, { tick: rs.tick, x: t.x, y: t.y, ux, uy });
+      this.contact(t.v, t.x, t.y, ux, uy, Math.min(0.45, t.kb / 1300), true);
     }
     list.length = 0;
+    // Le serveur l'accorde : c'est là, et là seulement, que part le grand effet. Les deux sont encore figés.
+    for (const g of this.net!.granted) {
+      const t = this.touched.get(g.v);
+      if (t && rs.tick - t.tick < 70) this.boom(g.v, t.x, t.y, t.ux, t.uy, g.kb, true);
+    }
+    this.net!.granted.length = 0;
   }
 
-  /** Un coup porte. Trois forces : elles se distinguent à l'éclat, à la secousse, au son et à la déformation. */
-  private impact(slot: number, x: number, y: number, ux: number, uy: number, kb: number, mine: boolean): void {
+  /** Le poing touche : une petite étoile, un claquement, et le corps commence à se plier. Vrai pour tout coup, fort ou faible. */
+  private contact(slot: number, x: number, y: number, ux: number, uy: number, blow: number, mine: boolean): void {
+    const fig = this.figs.get(slot);
+    this.fx.hit(x, y, ux, uy, 0, fig?.color ?? 0xffffff);
+    fig?.body.struck(ux, uy, blow, y);
+    // Les coups des autres secouent moins : à quatre, on suit d'abord les siens.
+    this.shaker.add(mine ? 0.3 : 0.14, ux, uy);
+    sfx.punch(0);
+  }
+
+  /** Le coup compte, et voici sa force : à l'éclat, à la secousse, au cadre qui saute, au son, et au corps qui se plie. */
+  private boom(slot: number, x: number, y: number, ux: number, uy: number, kb: number, mine: boolean): void {
     const level = kb >= HUGE ? 2 : kb >= HARD ? 1 : 0;
     const fig = this.figs.get(slot);
+    fig?.body.press(Math.min(1, kb / 1300));
+    if (!level) return;
     this.fx.hit(x, y, ux, uy, level, fig?.color ?? 0xffffff);
-    fig?.body.struck(ux, uy, Math.min(1, kb / 1300), y);
-    // Les coups des autres secouent moins : à quatre, on suit d'abord les siens.
-    this.shaker.add([0.24, 0.52, 0.95][level]! * (mine ? 1 : 0.5), ux, uy);
+    this.shaker.add([0, 0.62, 1][level]! * (mine ? 1 : 0.5), ux, uy);
+    if (!this.calm) this.kick = Math.max(this.kick, [0, 0.02, 0.05][level]! * (mine ? 1 : 0.5));
     sfx.punch(level);
   }
 
@@ -596,7 +635,9 @@ export class TheStickScreen implements GameScreen {
     const was = fig.was;
     const speed = Math.hypot(f.vx, f.vy);
     if (f.act === Act.Stun && f.stop === 0) {
-      if (was.stop > 0 && speed > HARD * 0.8) {
+      if (was.stop > 0 && speed > 500) sfx.fly(Math.min(1, speed / 2000));
+      // Le sol ne vole en éclats que sous un coup fort : on part 1,6 fois plus vite que sa force (voir sim.ts).
+      if (was.stop > 0 && speed > HARD * 1.4) {
         this.fx.dust(f.x, f.y - 20, -f.vx * 0.12, 6, 0xe8edf2, 5);
         if (fig.around.gap < 70) this.fx.chips(f.x, f.y + fig.around.gap, Math.sign(f.vx), 4 + Math.round(speed / 200), dust);
       } else if (was.vx * f.vx < 0 && Math.abs(was.vx) > 260) {
@@ -664,12 +705,15 @@ export class TheStickScreen implements GameScreen {
         const v = who(e.v);
         if (!v) break;
         // Mon coup a déjà fait son éclat quand je l'ai vu toucher ; le serveur ne fait que confirmer.
-        const shown = e.a === this.meSlot && e.a !== e.v && rs.tick - (this.touched.get(e.v) ?? -999) < 70;
+        const shown = e.a === this.meSlot && e.a !== e.v && rs.tick - (this.touched.get(e.v)?.tick ?? -999) < 70;
         this.touched.delete(e.v);
         if (!shown) {
           const speed = Math.hypot(v.vx, v.vy) || 1;
           const side = v.act === Act.Stun ? v.vx / speed : v.x >= e.x ? 0.8 : -0.8;
-          this.impact(e.v, e.x, e.y, side, v.act === Act.Stun ? v.vy / speed : -0.5, e.kb, v.local || e.a === this.meSlot);
+          const mine = v.local || e.a === this.meSlot;
+          const uy = v.act === Act.Stun ? v.vy / speed : -0.5;
+          this.contact(e.v, e.x, e.y, side, uy, Math.min(1, e.kb / 1300), mine);
+          this.boom(e.v, e.x, e.y, side, uy, e.kb, mine);
         }
         // Touché, moi : ça doit se sentir autant que quand je touche.
         if (v.local && e.a !== e.v) {

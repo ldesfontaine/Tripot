@@ -82,6 +82,10 @@ export class Body {
   skidding = 0;
   /** Frappe en cours : 0 non, 1 armement, 2 coup porté, 3 retour. */
   phase = 0;
+  /** Touché : éclair blanc sur tout le corps, le temps de deux ou trois images (0 à 1). */
+  flash = 0;
+  /** Allongement voulu à cette image, au départ d'un vol ou au bout d'un coup (1 : aucun). */
+  long = 1;
   /** Objet tout juste ramassé : ce qu'il lui reste de chemin jusqu'à la main, et d'où il vient. */
   lift = 0;
   liftX = 0;
@@ -120,9 +124,15 @@ export class Body {
   private wasTool = 0;
   private wasHandX = 0;
   private wasHandY = 0;
-  private jolt = 0;
+  /** Arrêt sur l'impact : depuis quand, force (0 à 1), et hauteur touchée. */
+  private held = 0;
   private shiver = 0;
   private blow = 0;
+  private spot = 0;
+  /** Depuis que le coup l'a lâché : le corps s'étire dans le sens du vol, puis reprend sa taille. */
+  private loose = 1;
+  private pull = 0;
+  private wasFrozen = false;
   private aimX = 0;
   private aimY = 0;
 
@@ -136,8 +146,9 @@ export class Body {
   /** Il encaisse un coup de direction (dx, dy), à la hauteur `y` du monde. L'endroit touché part le premier. */
   struck(dx: number, dy: number, blow: number, y: number): void {
     const l = Math.hypot(dx, dy) || 1;
-    this.blow = blow;
+    this.blow = Math.max(0.12, blow);
     this.shiver = 0;
+    this.spot = y;
     this.aimX = dx / l;
     this.aimY = dy / l;
     this.tone = Math.min(this.tone, 0.45 - blow * 0.45);
@@ -146,6 +157,76 @@ export class Body {
       const v = (120 + 900 * blow) * near * (0.6 + LIGHT[i]! * 0.5);
       this.push(i, this.aimX * v, this.aimY * v - v * 0.12);
     }
+  }
+
+  /**
+   * Le corps se plie autour du poing : le point touché part, la tête et les pieds restent en arrière. C'est la
+   * pose que l'œil lit pendant l'arrêt. `keep` : dans le corps lui-même, pour que le vol parte de là.
+   */
+  private bend(i: number, k: number, keep: boolean): void {
+    const deep = (9 + 21 * this.blow) * k;
+    const near = Math.exp(-(((this.py[i]! - this.spot) / 24) ** 2));
+    const by = deep * (near * 1.25 - 0.3);
+    // Cueilli par-dessous, il ne peut pas se plier vers le haut : il décolle, le ventre en avant, la tête rejetée.
+    const rise = this.aimY < -0.7 ? 1 : 0;
+    const x = this.aimX * by - rise * this.turn * by * 1.25;
+    const y = this.aimY * by * (rise ? 0.25 : 0.8) - rise * deep * 0.75;
+    if (keep) {
+      this.px[i] = this.px[i]! + x;
+      this.ox[i] = this.ox[i]! + x;
+      this.py[i] = this.py[i]! + y;
+      this.oy[i] = this.oy[i]! + y;
+    } else {
+      this.pts[i * 2] = this.pts[i * 2]! + x;
+      this.pts[i * 2 + 1] = this.pts[i * 2 + 1]! + y;
+    }
+  }
+
+  /** Celui qui frappe n'est jamais tout à fait figé : son buste et son poing continuent de pousser, de moins en moins. */
+  private drive(f: RenderFighter): void {
+    const k = 1 - Math.exp(-this.shiver / 0.07);
+    const far = (5 + 8 * this.held) * k;
+    const up = f.actDir === 1;
+    this.long = 1 + (far * 0.25) / 14.5;
+    for (let i = 0; i < N; i++) {
+      const share = i === Pt.HandA || i === Pt.HandB ? 1 : i === Pt.ElbowA || i === Pt.ElbowB ? 0.8 : i === Pt.Head || i === Pt.Neck ? 0.6 : i === Pt.Hip ? 0.25 : 0;
+      if (up) this.pts[i * 2 + 1] = this.pts[i * 2 + 1]! - far * share;
+      else this.pts[i * 2] = this.pts[i * 2]! + f.face * far * share;
+    }
+  }
+
+  /** Écrasé contre le coup, il tremble ; lâché, il s'allonge comme un élastique. */
+  private strain(f: RenderFighter, folded: boolean): void {
+    let long = 1;
+    let [ux, uy] = [this.aimX, this.aimY];
+    if (folded) long = 1 - 0.2 * this.blow * Math.exp(-this.shiver / 0.05);
+    else if (this.loose < 0.3 && f.act === Act.Stun) {
+      const v = Math.hypot(f.vx, f.vy) || 1;
+      [ux, uy] = [f.vx / v, f.vy / v];
+      long = 1 + (0.12 + 0.55 * this.pull) * Math.exp(-this.loose / 0.07);
+    }
+    if (Math.abs(long - 1) > 0.01) {
+      const thin = 1 / Math.sqrt(long);
+      this.long = Math.max(long, thin);
+      const cx = (this.pts[Pt.Neck * 2]! + this.pts[Pt.Hip * 2]!) / 2;
+      const cy = (this.pts[Pt.Neck * 2 + 1]! + this.pts[Pt.Hip * 2 + 1]!) / 2;
+      for (let i = 0; i < N; i++) {
+        const [x, y] = [this.pts[i * 2]! - cx, this.pts[i * 2 + 1]! - cy];
+        const along = x * ux + y * uy;
+        const side = y * ux - x * uy;
+        this.pts[i * 2] = cx + ux * along * long - uy * side * thin;
+        this.pts[i * 2 + 1] = cy + uy * along * long + ux * side * thin;
+      }
+    }
+    if (!folded) return;
+    // Au sol il tremble de gauche à droite, en l'air de haut en bas ; fort, puis de moins en moins.
+    const by = Math.sin(this.shiver * 190) * (2 + 6 * this.blow) * Math.exp(-this.shiver / 0.11);
+    for (let i = 0; i < N; i++) this.pts[i * 2 + (f.ground ? 0 : 1)] = this.pts[i * 2 + (f.ground ? 0 : 1)]! + by;
+  }
+
+  /** Le coup était plus fort qu'annoncé : il se plie davantage. */
+  press(blow: number): void {
+    this.blow = Math.max(this.blow, blow);
   }
 
   private push(i: number, vx: number, vy: number): void {
@@ -205,13 +286,40 @@ export class Body {
     this.rx = f.x;
     this.ry = f.y;
 
-    if (frozen && this.blow) {
-      this.shiver += real;
-      this.jolt = calm ? 0 : Math.sin(this.shiver * 95) * (1.5 + 4 * this.blow);
-    } else this.jolt = 0;
+    if (frozen && !this.wasFrozen) {
+      this.held = clamp((f.stop - 5) / 11, 0.1, 1);
+      this.shiver = 0;
+      // Le coup porte avant que le bras soit arrivé : la pose tendue se prend pendant l'arrêt, pas après.
+      if (f.act === Act.Attack) this.pose(f, around, 0);
+    }
+    if (frozen) this.shiver += real;
+    else if (this.wasFrozen && f.act === Act.Stun) {
+      // Il part : le corps garde le pli du coup, et s'étire dans le sens du vol.
+      this.loose = 0;
+      this.pull = this.blow;
+      for (let i = 0; i < N; i++) this.bend(i, 1, true);
+      this.blow = 0;
+    }
+    this.loose += real;
+    this.wasFrozen = frozen;
+    if (frozen && f.act === Act.Attack) {
+      const k = 1 - Math.exp(-real / 0.012);
+      for (let i = 0; i < N; i++) {
+        const [x, y] = [(this.tx[i]! - this.px[i]!) * k, (this.ty[i]! - this.py[i]!) * k];
+        this.px[i] = this.px[i]! + x;
+        this.ox[i] = this.ox[i]! + x;
+        this.py[i] = this.py[i]! + y;
+        this.oy[i] = this.oy[i]! + y;
+      }
+    }
+    this.flash = frozen && f.act === Act.Stun && this.shiver < 0.036 ? 1 : 0;
+    const folded = frozen && f.act === Act.Stun && this.blow > 0;
+    // Le pli se prend en deux images ; il ne revient pas tant que le coup le tient.
+    const fold = folded ? 1 - Math.exp(-this.shiver / 0.02) : 0;
     for (let i = 0; i < N; i++) {
-      this.pts[i * 2] = this.px[i]! + this.jolt;
+      this.pts[i * 2] = this.px[i]!;
       this.pts[i * 2 + 1] = this.py[i]!;
+      if (folded) this.bend(i, fold, false);
     }
     // Un os ne s'allonge pas à l'image, même quand le choc dépasse le calcul : du bassin vers les bouts.
     for (const [a, b, l] of OUTWARD) {
@@ -222,6 +330,9 @@ export class Body {
       this.pts[b * 2] = this.pts[a * 2]! + dx * k;
       this.pts[b * 2 + 1] = this.pts[a * 2 + 1]! + dy * k;
     }
+    this.long = 1;
+    if (frozen && f.act === Act.Attack) this.drive(f);
+    if (!calm) this.strain(f, folded);
     this.swing(f, dt);
     this.trails(f, f.act === Act.Stun && Math.hypot(f.vx, f.vy) > 420);
     this.wasPhase = this.phase;
@@ -252,7 +363,9 @@ export class Body {
     this.ry = f.y;
     this.turn = f.face;
     this.tone = 1;
-    this.lean = this.left = this.toolV = this.jolt = this.blow = 0;
+    this.lean = this.left = this.toolV = this.blow = this.pull = 0;
+    this.loose = 1;
+    this.wasFrozen = false;
     this.tool = f.face > 0 ? -0.8 : Math.PI + 0.8;
     this.landFor = this.throwFor = 1;
     this.wasGround = f.ground;
@@ -290,7 +403,6 @@ export class Body {
     if (f.act === Act.Stun && f.stop === 0 && this.blow > 0) {
       // Libéré de l'arrêt : il part, et il tourne d'autant plus que c'était fort.
       if (!calm) this.spin(Math.sign(f.vx || 1) * (3 + 13 * this.blow) * (this.aimY < -0.8 ? 0.5 : 1));
-      this.blow = 0;
     }
     this.runFor = f.ground && push && speed > 40 && f.vx * push > 0 ? this.runFor + dt : 0;
     if (this.runFor > 0 && this.runFor <= dt * 1.5 && speed < 330) this.started = 1;
@@ -501,7 +613,7 @@ export class Body {
   private strikeLean(f: RenderFighter): number {
     const a = attackDef(f);
     if (f.actDir === 1) return f.actT < a.startup ? 0.22 : -0.12;
-    if (f.actT < a.startup - 1) return -0.3 * (f.actT / a.startup);
+    if (f.actT < a.startup - 1) return -0.42 * (f.actT / a.startup);
     return !f.item && !f.ground ? -0.55 : 0.5;
   }
 

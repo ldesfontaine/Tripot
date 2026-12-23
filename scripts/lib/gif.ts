@@ -4,12 +4,12 @@ import type { Browser } from "playwright-core";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /** GIF par différences : ce qui n'a pas bougé reste transparent, le fichier est bien plus léger. */
-export async function gif(browser: Browser, frames: Buffer[], file: string, width: number, fps = 10, max = 5_000_000): Promise<number> {
+export async function gif(browser: Browser, frames: Buffer[], file: string, width: number, fps = 10, max = 5_000_000, still = 9): Promise<number> {
   const page = await browser.newPage();
   const lib = readFileSync(createRequire(import.meta.url).resolve("gifenc").replace(/gifenc\.js$/, "gifenc.esm.js"), "utf8");
   await page.evaluate(async (src) => void Object.assign(window, { G: await import(`data:text/javascript;base64,${src}`) }), Buffer.from(lib).toString("base64"));
   let out: Buffer;
-  for (let colors = 96, keep = 9; ; ) {
+  for (let colors = 96, keep = still; ; ) {
     await page.evaluate(() => void Object.assign(window, { enc: (window as any).G.GIFEncoder(), shown: null }));
     for (const f of frames)
       await page.evaluate(async ([b64, w, delay, colors, keep]) => {

@@ -390,7 +390,14 @@ export function stepFighter(f: Fighter, buttons: number, env: Env): StepOut {
   if (f.act === Act.Hang && hang(f, buttons, dir, env, out)) return out;
   if (env.beat) act(f, buttons, pressed, dir, out);
   if (f.act === Act.Stun) {
-    f.vx *= f.ground ? 0.94 ** env.pace : 0.985 ** env.pace;
+    if (f.ground) f.vx *= 0.94 ** env.pace;
+    else {
+      // L'air freine d'autant plus qu'on va vite, mais jamais au point de retenir qui doit sortir.
+      const v = Math.hypot(f.vx, f.vy);
+      const hold = 1 / (1 + (BRAKE * v * dt) / (1 + v / EASE));
+      f.vx *= hold;
+      if (f.vy < 0) f.vy *= hold;
+    }
     // Projeté, on n'est pas tout à fait passager : pousser vers l'arène raccourcit le vol.
     if (!f.ground && dir && Math.sign(f.vx) !== dir) f.vx += dir * DRIFT * dt;
   }
@@ -760,8 +767,16 @@ const POWER = 1;
 /** Force d'un coup (px/s), avant les séries : de base, puis proportionnelle aux dégâts accumulés. */
 export const force = (v: { dmg: number; item: number }, b: Pick<Blow, "dmg" | "base" | "growth">): number => (b.base + b.growth * Math.min(999, v.dmg + b.dmg)) * POWER * (v.item === Item.Enclume ? 0.35 : 1);
 
-/** Arrêt à l'impact (ticks) : un coup faible claque, un coup fort suspend le temps. Celui qui frappe s'arrête aussi. */
-export const stopFor = (kb: number): number => Math.round(Math.max(3, Math.min(12, 1 + kb / 115)));
+/**
+ * Arrêt à l'impact (ticks), pour les deux : 7 pour le premier coup d'une manche, 16 pour celui qui éjecte. C'est lui
+ * qui donne son poids au coup, et le temps au serveur de le confirmer (voir docs/playtests, « frappe »).
+ */
+export const stopFor = (kb: number): number => Math.round(Math.max(6, Math.min(16, 3.2 + kb / 108)));
+
+/** Projeté, on part bien plus vite que la force ne le dit, puis l'air freine : même distance, tout autre départ. */
+const BURST = 1.6;
+const BRAKE = 0.0036;
+const EASE = 2200;
 
 /** Sous cette force, un coup faible ; au-dessus de la seconde, un coup qui éjecte. */
 export const HARD = 760;
@@ -785,7 +800,7 @@ function doomed(w: World, v: Fighter, env: Env): 0 | 1 | 2 {
 function tell(w: World, ev: BrEvent[], a: number, v: Fighter, x: number, y: number, kb: number): void {
   const arena = arenaOf(w);
   const fatal = kb < HARD ? 0 : doomed(w, v, envAt(arena, w.hazard, w.tick, w.wheel, w.cracks));
-  if (fatal) v.stop = fatal === 2 ? 27 : 16;
+  if (fatal) v.stop = fatal === 2 ? 32 : 22;
   ev.push({ e: "hit", a, v: v.slot, x, y, kb: Math.round(kb), fatal });
 }
 
@@ -798,15 +813,15 @@ function strike(v: Fighter, from: Fighter | null, src: number, b: Blow, dirX: nu
   const spree = Math.max(0, v.combo - 2);
   const kb = raw + spree * 150 * (heavy(v) ? 0.35 : 1);
   const rad = (b.angle * Math.PI) / 180;
-  v.vx = Math.cos(rad) * kb * dirX;
-  v.vy = -Math.sin(rad) * kb;
+  v.vx = Math.cos(rad) * kb * dirX * BURST;
+  v.vy = -Math.sin(rad) * kb * BURST;
   v.ground = v.rising = false;
   v.coyote = v.drop = 0;
   v.act = Act.Stun;
   v.actT = Math.round(Math.min(46, 8 + kb / 38) / (1 + spree * 0.8));
   v.charge = 0;
   // Un peu moins que celui qui frappe : à l'écran, l'autre est déjà figé depuis que le coup l'a touché.
-  v.stop = Math.max(3, stopFor(kb) - 2);
+  v.stop = stopFor(kb) - 1;
   if (from) v.lastHitter = from.slot;
   v.lastSrc = src;
   return kb;

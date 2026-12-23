@@ -1,6 +1,6 @@
 import { ARENA_H, ARENA_W, BEAM, CRACK, Hz, WARN, beamAt, broken, cloudAt, falling, hazardPhase, hazardSide, ropesOf, type ArenaDef, type Env, type Hazard, type Solid } from "@tripot/shared";
 import { mixed, type Brush } from "./brush.js";
-import { front, grain, landmark, lookOf, props, slopes, treads } from "./dress.js";
+import { aimAt, front, grain, landmark, lookOf, props, slopes, treads } from "./dress.js";
 
 /*
  * Les lieux de TheStick, en aplats. Peu de choses : de grandes silhouettes presque ton sur ton au fond, du
@@ -40,8 +40,8 @@ export const TONES: Record<string, Tone> = {
 export const toneOf = (id: string): Tone => TONES[id] ?? TONES.chantier!;
 /** Les couleurs d'un terrain, à l'heure où on le joue. */
 export const toneFor = (a: ArenaDef): Tone => lookOf(a, toneOf(a.place ?? a.id)).tone;
-/** Son cadre : milieu, et de combien on s'approche du plan large. */
-export const frameFor = (a: ArenaDef): { x: number; y: number; zoom: number } => lookOf(a, toneOf(a.place ?? a.id)).frame;
+/** Où regarder ce terrain, dans une fenêtre de cette taille. */
+export const viewOf = (a: ArenaDef, width: number, height: number): { x: number; y: number; z: number } => aimAt(lookOf(a, toneOf(a.place ?? a.id)).frame, width, height);
 
 /** Hasard fixe : le même décor à chaque image. */
 const hash = (n: number): number => {

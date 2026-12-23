@@ -784,6 +784,8 @@ export class BrClient {
 
   /** Coups que je viens de voir porter : l'écran les montre sans attendre le serveur, qui juge avec ce que je voyais. */
   readonly touches: { v: number; x: number; y: number; kb: number }[] = [];
+  /** Mes coups que le serveur vient d'accorder, dès que la nouvelle arrive : l'image, elle, montre les autres plus tard. */
+  readonly granted: { v: number; kb: number }[] = [];
   /** Coéquipiers, que mes coups traversent. */
   friends: (slot: number) => boolean = () => false;
 
@@ -911,6 +913,7 @@ export class BrClient {
     this.buffer.push(s);
     while (this.buffer.length > 40) this.buffer.shift();
     for (const e of s.events) {
+      if (e.e === "hit" && e.a === this.slot && e.v !== e.a && this.granted.length < 8) this.granted.push({ v: e.v, kb: e.kb });
       const who = e.e === "hit" || e.e === "ko" || e.e === "disarm" ? e.v : e.e === "respawn" || e.e === "slip" || e.e === "bounce" ? e.p : e.e === "end" ? -1 : this.slot;
       if (who === this.slot && this.local) this.events.push(e);
       else this.later.push({ tick: s.tick, e });
