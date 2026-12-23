@@ -1,10 +1,21 @@
 # Jour de paie : les règles et leurs sources
 
-Jour de paie suit les règles de La Bonne Paye, **édition en francs**, d'après la notice d'éditeur de 1996 (8 pages,
-[PDF](https://ludosierre.ch/zwook/liens/catalogue/1656/texte_fck/image/labonnepaye.pdf)). Les textes des cartes, les
+Jour de paie suit les règles de La Bonne Paye, **grande boîte en euros**, réf. 00032 : la notice est datée de 2002, et la même
+référence figure encore sur celle de 2014. L'auteur a reconnu cette boîte sur photo : c'est celle de son enfance. Les textes des cartes, les
 dessins et le nom du jeu sont les nôtres.
 
-La comparaison faite avant ce changement est dans [`etudes/regles-jour-de-paie.md`](etudes/regles-jour-de-paie.md).
+## Sources
+
+- **Notice de 2002**, 4 pages, dans [ce PDF](https://regle.escaleajeux.fr/bonpa_rg.pdf), pages 2 à 5. Les pages 6 et 7 sont un autre produit, le
+  petit boîtier de voyage de 2005 : mêmes règles, moitié moins de cartes, et des factures de médecin et de garage tirées au dé. On
+  suit la grande boîte.
+- **Notice de 2014**, même jeu, pour départager : [PDF](https://i6.cdscdn.com/imagesOK/notice/la-bonne-paye-5010994858735.pdf).
+- **Plateau de 2002**, photos : [vue d'ensemble](https://apprendre-par-le-jeu.com/defi-6-semaines-3e-jeu-la-bonne-paye/),
+  [gros plan](https://en.1jour-1jeu.com/table-game/2002-la-bonne-paye), [autre exemplaire](https://revaltoys.fr/produit/la-bonne-paye-parker/).
+- **Plateau, livret et cartes de 2014**, photos : [petit-tom-daffaires.com](https://petit-tom-daffaires.com/la-bonne-paye/).
+
+Une version d'avant suivait l'édition en francs de 1996 ; l'étude qui y avait mené est dans
+[`etudes/regles-jour-de-paie.md`](etudes/regles-jour-de-paie.md).
 
 ## Où sont les règles
 
@@ -13,19 +24,25 @@ La comparaison faite avant ce changement est dans [`etudes/regles-jour-de-paie.m
   moteur. **Ils ne changent que si la notice a été mal lue.**
 - **Le moteur** : `engine.ts`. **Les cartes** : `cartes.json`. **Le plateau** : `board.ts`.
 
-## Nos montants
+## La cagnotte
 
-La paye de 6 500 F devient 2 000 ¤. Tout le reste suit à 1 000 F = 300 ¤.
+« Tout joueur qui obtient un 6 quand c'est son tour de lancer le dé rafle la Cagnotte ! La Cagnotte ne peut pas être réclamée si
+le 6 a été obtenu en jouant à la Loterie. » (notice de 2002, p. 2)
 
-| Dans la notice | Chez nous |
-|---|---:|
-| Paye, et argent de départ : 6 500 F | 2 000 ¤ |
-| Caisse électorale : 1 000 F par joueur | 300 ¤ |
-| Partie de dé : 2 000 F | 600 ¤ |
-| Frais d'un retrait du livret : 1 000 F | 300 ¤ |
-| « En cas de besoin » : mise inférieure à 2 000 F | moins de 600 ¤ |
-| Prêt : 10 000 F | 3 000 ¤ |
-| Cheval de course : 14 000 F, 28 000 F, commission 1 400 F | 4 200 ¤, 8 400 ¤, 420 ¤ |
+## Les vrais montants
+
+Paye et argent de départ : 1 500 €. Prêt : 1 500 €. Frais de retrait, caisse électorale et cadeau d'anniversaire : 150 €. Loterie :
+1 000 € de la banque, mise de 100 €. « Besoin d'argent ? » : mise sous 300 €. Assurances : 450 € et 600 €. Livret : 50 € dès 100 €, puis
+50 € de plus par tranche de 500 €.
+
+**À nous, faute de les avoir vus :** la plupart des prix des cartes. Quatre acquisitions sur 23 ont un prix lu (une dans la notice,
+trois sur des cartes de 2014) ; les autres, les factures et les évènements restent dans la fourchette de ce qu'on a lu.
+
+## Le plateau
+
+Les 31 cases sont à leur vrai jour, lues sur les photos de 2002. **Une seule est déduite** : l'anniversaire du 10, caché sur ces
+photos. La notice de 2002 décrit cette case, et le plateau de 2014, identique partout sauf le 8, la met au 10. Le 19, le prix du
+shopping est petit sur la photo de 2002 : on lit 250 €, comme en 2014. Le dessin est le nôtre.
 
 ## Ce que la notice ne dit pas, et ce qu'on a choisi
 
@@ -33,53 +50,25 @@ Chaque choix est aussi écrit « Choix : » à côté de son essai.
 
 | Point | Choix | Pourquoi |
 |---|---|---|
-| Un 6 lancé pour autre chose que son déplacement | Il gagne la cagnotte | « Au premier joueur qui, avec le dé, fait un 6 », sans autre condition. 2005 et 2014 n'excluent que leur loterie |
-| Égalité à la partie de dé ou à la commission | Les premiers relancent | « Celui qui obtient le meilleur score » : un seul gagnant |
-| Taux des prêts | 10 % (réglable) | Donné en 2005 et 2014 |
-| Intérêts le premier mois d'un prêt | Dus | 1996 : « à la fin du mois ». Seules les éditions suivantes en dispensent |
-| Échéance d'un prêt | Le 31 du deuxième mois après celui de l'emprunt | « Pendant le mois […] et durant les 2 mois suivants » |
-| Emprunter le jour d'une échéance | Interdit, même pour ses factures | Sinon un prêt « pour les factures » rembourserait l'ancien |
-| « Épargnes suffisantes pour payer ses dettes » | Dettes : factures en main, prêts, et prix de la transaction proposée | Permet de « combiner » livret et prêt pour acheter |
-| Rembourser une partie | Par prêt entier, le 31 | Un prêt est une carte. 2005 et 2014 : « par tranche » |
-| Verser le 23 même | Permis, sans intérêts ce mois-ci | Intérêts « avant la case 23 », interdit « après le 23 » |
-| Frais d'un retrait le 31 | Dus | « Pour tout retrait » |
-| Prime d'assurance | Payée le 31, une seule fois, la carte se garde | Page 5 : les primes se règlent « à la fin du mois » |
-| Qui n'a pas de quoi payer avant le 31 | Son livret s'il suffit, sinon un prêt, d'office | La contribution « ne peut être évitée » |
-| Sur Départ au changement d'heure | Une paye, et rien d'autre ; le pion reste au Départ | Les comptes du mois sont déjà faits |
-| « Juste valeur » d'une carte sans acheteur | Valeur réelle, ou prime pour une assurance | |
-| Celui qui a fini ses mois | Il verse encore à la caisse et lance encore avec la table, mais ne recule plus | « Tout le monde », « tous les joueurs » |
-| Transactions gardées à la fin | Ne valent rien | Absentes du bilan ; à rendre en 2005 et 2014 |
-| Un seul joueur encore en jeu | Il a gagné, la partie s'arrête | |
+| Un 6 lancé pour la commission ou « Besoin d'argent ? » | Il rafle la cagnotte | « Quand c'est son tour de lancer le dé » ; seule la loterie est exclue |
+| Égalité à la commission | Les premiers relancent | Un seul joueur la touche |
+| Intérêts d'un prêt le mois où on l'obtient | Rien si on le garde, 10 % si on le rend tout de suite | « Pas obligé de rembourser […] même les intérêts », mais « avant de commencer les remboursements, il faut d'abord payer » |
+| Nombre de prêts | Seize pour toute la table | Il y a seize cartes. Sans limite, on emprunterait sans fin pour toucher les intérêts du livret |
+| Plus de carte de prêt, et pas de quoi payer | Le reste se paie le 31 suivant | Personne n'est éliminé dans cette édition |
+| Verser le 23 même | Permis, sans intérêts ce mois-ci | Intérêts « avant la case 23 », plus de versement « une fois la case 23 passée » |
+| Prime d'assurance | Payée le 31, une seule fois, la carte se garde | Page 3 : les primes se règlent « à la fin du mois » |
+| « Vendez ! » avec une acquisition en main | On en vend une, au choix | C'est une instruction de la case |
+| Qui n'a pas de quoi payer avant le 31 | Son livret s'il suffit, sinon un prêt, d'office | « Tout le monde doit payer » |
+| « Se retrouver sur Départ » au changement d'heure | Une paye de plus, sans perdre son mois ; vaut depuis le 1er et pour qui y était déjà | La notice parle de chance ; celle de 1996 dit « encaisse de nouveau » |
+| « Besoin d'argent ? » et retraits « à n'importe quel moment » | À n'importe lequel de ses tours | Pendant celui d'un autre, l'écran s'y perdrait |
+| Loterie, choix des chiffres | Tous en même temps, 20 secondes, premier arrivé premier servi ; un absent ne mise pas | Personne n'attend son tour |
+| Qui a trop de dettes le 31 | Prêts et factures dépassent son argent et son livret | « Ne parvient pas à rembourser toutes ses dettes » |
+| Qui commence | Tiré au sort | La notice dit « le plus jeune » |
 
-## Le plateau
-
-La notice ne donne que quelques jours. Le 1er est un lundi, puisque le 30 est un mardi et le 31 un mercredi.
-
-- **Donnés par la notice de 1996 :** caisse électorale le 8, partie de dé le 10, billets de loterie le 30, paye le 31, les
-  quatre dimanches, une case Transactions juste avant le changement d'heure.
-- **D'après 2005 et 2014 :** changement d'heure le 26, Transactions le 25.
-- **À nous :** les 21 autres jours, avec les seules cases de l'original : 11 jours de courrier (21 lettres en tout), 5
-  transactions, 5 ventes.
-
-Pour coller à une vraie photo du plateau, il suffit de corriger le tableau `MONTH` de `board.ts` : une ligne par semaine,
-une case par jour.
-
-## Rien d'autre que l'original
-
-Nos anciens ajouts (mini-jeux, évènements, soldes, contrôle fiscal, pause café, cadeau empoisonné, journée de la banque, vote à
-la caisse électorale, pouvoirs des objets, lettres à effet immédiat, fin raccourcie) ont été retirés, à la demande du propriétaire.
-L'historique git les garde. Se règlent encore : nombre de mois, argent de départ, paye, taux des prêts, et le tour automatique
-d'un absent.
-
-**Et l'attente à la fin ?** Mesurée sur des parties de robots de trois mois : le dernier joueur reste seul en piste 2 tours ou
-moins dans la moitié des parties, et 6 au plus dans neuf parties sur dix. Pas besoin de raccourcir.
-
-## Les noms
-
-Cases et cartes portent les noms de l'édition en francs (`names.ts`). Les marques des assurances ne sont pas reprises :
-« Assurance maladie » et « Assurance auto ».
+**Une faille de l'original, laissée telle quelle.** Un prêt ne coûte rien le premier mois, et le livret rapporte environ 10 %. Au
+dernier mois, emprunter pour garnir son livret avant le 23 rapporte donc jusqu'à 150 € par prêt.
 
 ## Une partie enregistrée avant ce changement
 
-Elle n'a ni livret, ni prêts datés, ni les mêmes cartes : elle ne peut pas continuer. Au redémarrage, la salle et ses joueurs
-sont gardés, reviennent au salon, et le chat s'ouvre sur un mot qui l'explique.
+Elle n'a ni les mêmes cartes, ni les mêmes cases, ni les mêmes prix : elle ne peut pas continuer. Au redémarrage, la salle et ses
+joueurs sont gardés, reviennent au salon, et le chat s'ouvre sur un mot qui l'explique.

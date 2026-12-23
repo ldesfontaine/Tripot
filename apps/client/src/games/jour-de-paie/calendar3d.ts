@@ -25,9 +25,10 @@ export type DeckName = (typeof DECKS)[number]["deck"];
 const COINS = 34;
 const TOP = PAD.top + TILE.top;
 
-const DECK_LOOKS: Record<DeckName, Omit<DeckLook, "motif"> & { icon: "courrier" | "affaire" }> = {
+const DECK_LOOKS: Record<DeckName, Omit<DeckLook, "motif"> & { icon: "courrier" | "affaire" | "nouvelle" }> = {
   courrier: { title: "Courrier", back: "#c6cbee", ink: "#2a1b2c", icon: "courrier" },
-  affaires: { title: JourDePaie.NAMES.dealDeck, back: "#f0c465", ink: "#2a1b2c", icon: "affaire" },
+  affaires: { title: JourDePaie.NAMES.deal, back: "#f0c465", ink: "#2a1b2c", icon: "affaire" },
+  nouvelles: { title: JourDePaie.NAMES.event, back: "#b999c7", ink: "#2a1b2c", icon: "nouvelle" },
 };
 
 export class Calendar3D extends Stage3D {
@@ -97,7 +98,7 @@ export class Calendar3D extends Stage3D {
 
     DECKS.forEach(({ deck, at }, k) => {
       const { icon, ...look } = DECK_LOOKS[deck];
-      const d = new Deck3D({ ...look, motif: (g) => dayIcon(g, icon, look.back) }, at, [0.04, -0.03][k]!, aniso);
+      const d = new Deck3D({ ...look, motif: (g) => dayIcon(g, icon, look.back) }, at, [0.04, -0.03, 0.02][k]!, aniso);
       this.decks.set(deck, d);
       this.scene.add(d.group);
     });

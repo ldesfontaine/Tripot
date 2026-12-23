@@ -23,9 +23,9 @@ export const SPOTS: readonly THREE.Vector2[] = DAYS.map(({ d }) => {
   return new THREE.Vector2(left + (col + 0.5) * CELL.w, top + HEAD + (row + 0.5) * CELL.h);
 });
 
-/** En-tête : titre, puis les deux pioches. */
+/** En-tête : titre, puis les trois pioches. */
 export const TITLE = { x: left + CELL.w * 2.62, z: top + BAND, w: CELL.w * 3, h: 1.33 } as const;
-export const DECKS = (["courrier", "affaires"] as const).map((deck, k) => ({ deck, at: new THREE.Vector3(left + CELL.w * 5.3 + k * 1.36, PAD.top, top + BAND) }));
+export const DECKS = (["courrier", "affaires", "nouvelles"] as const).map((deck, k) => ({ deck, at: new THREE.Vector3(left + CELL.w * 4.85 + k * 1.24, PAD.top, top + BAND) }));
 
 const free = (col: number) => left + (col + 0.5) * CELL.w;
 const lastRow = top + HEAD + 4.5 * CELL.h;
