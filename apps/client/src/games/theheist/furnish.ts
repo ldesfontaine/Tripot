@@ -53,8 +53,11 @@ const CARS = [0x4d7a5e, 0xa8483c, 0xcfa042, 0x5c7f96];
 
 export function lots(def: MapDef): Lot[] {
   const of = (look: string): Solid[] => def.solids.filter((s) => s.look === look);
+  // Les rideaux de fer, baissés ou à demi : les lames du passe-plat, à la taille du passage.
+  const shutters: Lot = { model: "passe_plat", node: "ferme", look: "rideau", pieces: of("rideau").map((s) => ({ x: s.x, y: s.y, z: s.z0, rot: long(s) ? 0 : E, scale: [(Math.max(s.hw, s.hd) * 2) / 1.4, s.z1 - s.z0, 1], color: { rue: 0x6f7a80, casino: 0x9a3441, metro: 0x41729a }[def.id] })) };
   if (def.id === "rue")
     return [
+      ...(shutters.pieces.length ? [shutters] : []),
       { model: "fourgon", look: "fourgon", pieces: of("fourgon").map((s) => ({ x: s.x, y: s.y, z: 0, rot: 0 })) },
       { model: "voiture", look: "voiture", pieces: of("voiture").map((s, i) => ({ x: s.x, y: s.y, z: 0, rot: i % 2 ? N : 0, color: CARS[i % CARS.length]! })) },
       { model: "auvent", look: "auvent", pieces: of("auvent").flatMap((s) => run({ ...s, z0: 2.5 }, 3, 1, 1).map((p) => ({ ...p, y: 12.42 }))) },
@@ -69,6 +72,7 @@ export function lots(def: MapDef): Lot[] {
     ];
   if (def.id === "casino")
     return [
+      ...(shutters.pieces.length ? [shutters] : []),
       { model: "table_roulette", look: "roulette", pieces: of("roulette").map((s, i) => ({ x: s.x, y: s.y, z: 0, rot: i * 2.1 })) },
       { model: "table_cartes", look: "tapis", pieces: of("tapis").map((s, i) => ({ x: s.x, y: s.y, z: 0, rot: long(s) ? (i % 2 ? N : 0) : E })) },
       { model: "rampe", look: "rail", pieces: of("rail").flatMap((s) => run(s, 2.4, 1, 0.9)) },
@@ -78,7 +82,7 @@ export function lots(def: MapDef): Lot[] {
       { model: "trappe", node: "ouverte", pieces: [{ x: 27, y: 38.4, z: 3.6, rot: 0 }] },
       { model: "lustre", pieces: LUSTRES.map(([x, y, z, k]) => ({ x, y, z, rot: x, scale: [k, k, k] })) },
     ];
-  return [{ model: "portique", look: "portique", pieces: GATES.flatMap((x) => [0, 1, 2].map((k) => ({ x: x + k * 1.6, y: 6.15, z: PLATFORM, rot: 0, scale: [1.46, 1, 1] as [number, number, number] }))) }];
+  return [...(shutters.pieces.length ? [shutters] : []), { model: "portique", look: "portique", pieces: GATES.flatMap((x) => [0, 1, 2].map((k) => ({ x: x + k * 1.6, y: 6.15, z: PLATFORM, rot: 0, scale: [1.46, 1, 1] as [number, number, number] }))) }];
 }
 /** Lustres du casino : x, y, bas, taille. */
 export const LUSTRES: readonly [number, number, number, number][] = [[23, 14.4, 4.6, 1.5], [23, 21.6, 4.6, 1.5], [17.2, 14.2, 4.4, 1], [29.2, 20.8, 4.4, 1], [17.2, 21, 4.4, 1], [29.2, 14.8, 4.4, 1]];

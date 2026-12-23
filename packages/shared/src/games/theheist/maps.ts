@@ -603,7 +603,7 @@ const PLANS: Record<MapId, { petite: Plan; grande: Plan; breaker: Spot }> = {
     grande: {
       target: { ...at(23, 37, S), two: true },
       where: "dans le coffre, derrière la grande salle",
-      exits: [way(9.4, 1.9, N, "à l'entrée ouest"), way(36.8, 1.9, N, "à l'entrée est")],
+      exits: [way(9.4, 1.9, N, "dans le hall, côté machines"), way(36.8, 1.9, N, "dans le hall, côté bar")],
       thieves: [at(10.4, 5, N), at(36, 5, N), at(5, 4.6, E), at(41, 4.6, W)],
       guards: [at(23, 33.2, S), at(12, 33, E), at(34, 32.6, W)],
       patrols: [[[3, 29.6], [23, 29.6], [43, 29.6], [23, 29.4]], [[13.6, 12.6], [13.6, 22.6], [23, 26.4], [32.4, 23], [32.6, 13.4], [23, 9.6]]],
