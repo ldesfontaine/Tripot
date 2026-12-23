@@ -26,6 +26,24 @@ export interface MapDetails {
   dispose(): void;
 }
 
+/** Coupe une géométrie sans index en deux, de part et d'autre du milieu du casino. */
+function halves(g: THREE.BufferGeometry): THREE.BufferGeometry[] {
+  const at = g.getAttribute("position")!;
+  const sides: number[][] = [[], []];
+  for (let i = 0; i < at.count; i += 3) sides[at.getX(i) + at.getX(i + 1) + at.getX(i + 2) < 69 ? 0 : 1]!.push(i, i + 1, i + 2);
+  return sides.map((list) => {
+    const out = new THREE.BufferGeometry();
+    for (const [name, a] of Object.entries(g.attributes)) {
+      const n = a.itemSize;
+      const to = new Float32Array(list.length * n);
+      list.forEach((from, k) => { for (let c = 0; c < n; c++) to[k * n + c] = a.getComponent(from, c); });
+      out.setAttribute(name, new THREE.BufferAttribute(to, n));
+    }
+    out.computeBoundingSphere();
+    return out;
+  });
+}
+
 const tx = (x: number, y: number, z: number): [number, number, number] => [x, z, -y];
 
 const cTmp = new THREE.Color();
@@ -1763,13 +1781,9 @@ export function buildCasinoDetails(material: THREE.Material): MapDetails {
   const steamMesh = new THREE.InstancedMesh(steamGeo, steamMat, 4);
   live.add(steamMesh);
 
-  const coreGeo = core.build();
-  const coreMesh = new THREE.Mesh(coreGeo, material);
-  coreMesh.receiveShadow = true;
-
-  const richGeo = rich.build();
-  const richMesh = new THREE.Mesh(richGeo, material);
-  richMesh.receiveShadow = true;
+  // Deux moitiés, ouest et est : on ne dessine pas ce qu'on a dans le dos.
+  const coreMesh = new THREE.Group().add(...halves(core.build()).map((g) => new THREE.Mesh(g, material)));
+  const richMesh = new THREE.Group().add(...halves(rich.build()).map((g) => new THREE.Mesh(g, material)));
 
   const glowGeo = glow.build();
   const glowMesh = new THREE.Mesh(glowGeo, material);
@@ -1866,8 +1880,7 @@ export function buildCasinoDetails(material: THREE.Material): MapDetails {
       }
     },
     dispose(): void {
-      coreGeo.dispose();
-      richGeo.dispose();
+      for (const m of [...coreMesh.children, ...richMesh.children] as THREE.Mesh[]) m.geometry.dispose();
       glowGeo.dispose();
       decalGeo.dispose();
       decalMat.dispose();
