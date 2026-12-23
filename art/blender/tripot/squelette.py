@@ -162,7 +162,45 @@ def recale(p, rot, bassin):
             for e, v in zip("xyz", d):
                 if f"{k}.{e}" in p:
                     p[f"{k}.{e}"] += v
+        if p.get("libre.k", 0) > 0 and "libre.y" in p:
+            # La main libre cherche à la ceinture : ce corps y est plus épais.
+            r = math.hypot(p["libre.x"], p["libre.y"]) or 1
+            p["libre.x"] += 0.045 * p["libre.x"] / r
+            p["libre.y"] += 0.045 * p["libre.y"] / r
     return p, haut
+
+
+# Ce qui touche le sol : os, point depuis l'os, rayon de chair.
+APPUIS = [("tibia", (0.02, 0, 0), 0.058), ("pied", (-0.05, 0, -CHEVILLE), 0.0), ("orteils", (0.075, 0, -ORTEILS[1]), 0.0), ("avantbras", (0, 0, 0), 0.045), ("main", (0, 0, -0.09), 0.02), ("cuisse", (-0.05, 0, 0), 0.095)]
+
+
+def au_sol(p, souleve=True):
+    """Pour un geste joué à terre : plie d'abord les jambes trop longues, puis soulève le corps, jusqu'à ce que rien ne passe dessous."""
+    p = dict(p)
+
+    def bas(*os):
+        r, b = rotations(p)
+        m = monde(r, b)
+        return min((m[f"{o}_{c}"] @ Vector(at)).z - e for o, at, e in APPUIS for c in "gd" if (o, c) in os or not os)
+
+    for c in "gd":
+        if f"cuisse_{c}.av" not in p:
+            continue
+        for _ in range(16):
+            if bas(("tibia", c)) >= -0.004:
+                break
+            p[f"cuisse_{c}.av"] += 2.5
+            p[f"tibia_{c}.fl"] = p.get(f"tibia_{c}.fl", 0) + 2.5
+        for _ in range(12):
+            if bas(("pied", c), ("orteils", c)) >= -0.006:
+                break
+            p[f"tibia_{c}.fl"] = p.get(f"tibia_{c}.fl", 0) + 2.5
+    for _ in range(4 if souleve else 0):
+        d = bas()
+        if d >= -0.004:
+            break
+        p["bassin.z"] = p.get("bassin.z", 0) - d
+    return p
 
 
 # --- Poser une main sur le décor -----------------------------------------------------------------------------

@@ -6,10 +6,12 @@ mouvements (la tête suit le torse, la main finit après le bras).
 
 import math
 
-from .squelette import CHEVILLE, ORTEILS, rotations
+from .squelette import CHEVILLE, ORTEILS, VRAI, au_sol, rotations
 
 TAU = math.tau
 CLIPS = {}
+# Gestes joués à terre, à vérifier contre le sol quand le corps change de proportions.
+A_TERRE = ("rampe", "releve_", "tombe_", "slide", "stun")
 
 
 def courbe(cles, duree, boucle):
@@ -78,7 +80,8 @@ def echantillonne(nom, duree, pose, boucle, ips, extras):
     vrai = n / duree
     rot, bassin = [], []
     for i in range(n + 1):
-        r, b = rotations(pose(duree * (i % n if boucle else i) / n))
+        p = pose(duree * (i % n if boucle else i) / n)
+        r, b = rotations(au_sol(p, nom != "rampe") if VRAI and nom.startswith(A_TERRE) else p)
         rot.append(r), bassin.append(b)
     CLIPS[nom] = {"rot": rot, "bassin": bassin, "ips": vrai, "extras": {"loop": boucle, "duration": round(duree, 4), **extras}}
 
