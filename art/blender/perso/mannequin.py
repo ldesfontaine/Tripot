@@ -757,9 +757,9 @@ def coque(nom, surfaces, centre, z0, z1, ouvre, e, mat, bombe=0.0, motif=None, j
 class Classe:
     """Ce que chaque fichier de classe fournit, et les étapes qui en découlent (voir perso.py)."""
 
-    def __init__(self, nom, arme, morpho, patrons, matieres, habille, fait_arme, poils, vues=None, peau=None):
+    def __init__(self, nom, arme, morpho, patrons, matieres, habille, fait_arme, poils, vues=None, peau=None, clarte=1.0):
         self.nom, self.nom_arme, self.morpho, self.patrons, self.matieres, self.habille, self.fait_arme, self.poils = nom, arme, morpho, patrons, matieres, habille, fait_arme, poils
-        self.peau = peau
+        self.peau, self.clarte = peau, clarte
         self.vues = VUES | (vues or {})
 
     def tissus(self, args, opt, sortie, dit):
@@ -842,7 +842,7 @@ class Classe:
         Lf, df = cuisson.legers(f.pieces, 1024, serre=False)
         dit("densité", round(d / 2), "points par mètre à 1024 ; arme", round(df / 2), "à 512")
         if "sans-images" not in opt:
-            cuisson.images(self.nom, sortie, dest, dit, L, self.maquille, peau=self.peau)
+            cuisson.images(self.nom, sortie, dest, dit, L, self.maquille, peau=self.peau, clarte=self.clarte)
             cuisson.images(self.nom_arme, sortie, dest, dit, Lf, tailles={"haut": 512, "moyen": 256, "bas": 256})
         g = Glb(f"{self.nom}_vrai")
         for p in L:

@@ -66,6 +66,10 @@ float torchShade(int i, vec3 at, vec3 n, float far) {
  * de l'image ; GLOSS vaut de 0 (mat) à 1 (verni). Sans elles, rien ne s'ajoute.
  * `reach` : de combien on s'écarte de la surface avant de lire la lumière. */
 export const shadeOf = (reach: string): string => /* glsl */ `
+/** Part de la pénombre que rend une matière noire. */
+#ifndef FAINT
+#define FAINT 0.09
+#endif
 #ifndef FACING
 #define FACING vFacing
 #endif
@@ -156,7 +160,7 @@ vec3 shadeHere(vec3 albedo, vec3 base) {
   dusk *= uGains.y * (1.0 + uGains.z * (1.0 - smoothstep(uNight.w * 0.35, uNight.w, distance(p, uNight.xyz))));
   // Sous le seuil où un corps se voit, l'œil perd les couleurs : l'ombre se reconnaît à sa teinte.
   // Une matière noire garde un corps : sans cela, un tapis sombre avale la pénombre.
-  vec3 faint = mix(vec3(grey), albedo, 0.5) * 0.6 + 0.09;
+  vec3 faint = mix(vec3(grey), albedo, 0.5) * 0.6 + FAINT;
   float wake = smoothstep(${(LIT * 0.4).toFixed(3)}, ${(LIT * 1.3).toFixed(3)}, felt);
   return mix(mix(vec3(grey), albedo, 0.55), albedo, wake) * light * 0.94 + light * 0.012 + faint * dusk
   #ifdef GLOSS

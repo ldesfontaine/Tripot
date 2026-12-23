@@ -400,4 +400,4 @@ def tignasse(P, M):
     lunettes(P, M, R[i] + N[i] * 0.017, N[i], CH, ecart=0.38, taille=0.86, sangle="cuir", monture="cuir")
 
 
-CLASSE = Classe("technicien", "pistolet", MORPHO, {"pull": patron_pull, "salopette": patron_salopette}, lambda: armes_vraies.matieres(matieres()), habille, armes_vraies.pistolet, 0x120C0A)
+CLASSE = Classe("technicien", "pistolet", MORPHO, {"pull": patron_pull, "salopette": patron_salopette}, lambda: armes_vraies.matieres(matieres()), habille, armes_vraies.pistolet, 0x120C0A, clarte=1.2)

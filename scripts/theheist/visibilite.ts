@@ -8,7 +8,7 @@ import { mkdirSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { loadMap, type MapId } from "../../packages/shared/src/games/theheist/index.ts";
+import { Rng, dress, loadMap, type MapId } from "../../packages/shared/src/games/theheist/index.ts";
 import type { Body, Shot, Who } from "../../apps/client/src/art/lumiere.ts";
 import { launchBrowser } from "../lib/harness.mjs";
 
@@ -20,13 +20,14 @@ mkdirSync(out, { recursive: true });
 function line(id: MapId): [number, number, number, number] {
   const { def, space } = loadMap(id, true);
   const z = id === "metro" ? 1.1 : 0;
+  const props = dress(id, true, new Rng(7));
   let best: [number, number, number, number, number] = [0, 0, z, 0, -1];
   for (let x = 2; x < def.w - 2; x += 0.75) for (let y = 2; y < def.d - 2; y += 0.75) for (const yaw of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) {
     const [c, s] = [Math.cos(yaw), Math.sin(yaw)];
     const [ax, ay] = [x - c * 15.5, y - s * 15.5];
     if (ax < 1 || ay < 1 || ax > def.w - 1 || ay > def.d - 1) continue;
     let clear = 0;
-    for (const e of [-1.8, -0.9, 0, 0.9, 1.8]) for (const h of [0.15, 0.9, 1.7]) clear += space.ray(ax - s * e, ay + c * e, z + h, x - s * e, y + c * e, z + h, true) > 15.4 && Math.abs(space.groundAt(x - s * e, y + c * e, z + 0.3, 0.2) - z) < 0.05 ? 1 : 0;
+    for (const e of [-1.8, -0.9, 0, 0.9, 1.8]) for (const h of [0.15, 0.9, 1.7]) clear += props.every((o) => Math.abs((o.x - x) * s - (o.y - y) * c) > 0.5 + Math.abs(e) * 0.2 || Math.abs((o.x - x) * c + (o.y - y) * s + 7.5) > 8.5) && space.ray(ax - s * e, ay + c * e, z + h, x - s * e, y + c * e, z + h, true) > 15.4 && Math.abs(space.groundAt(x - s * e, y + c * e, z + 0.3, 0.2) - z) < 0.05 ? 1 : 0;
     if (clear > best[4]) best = [x, y, z, yaw, clear];
   }
   console.log(`${id} : sujet en ${best.slice(0, 2).map((v) => v.toFixed(1))}, regard ${best[3].toFixed(2)}, ligne dégagée à ${Math.round((best[4] / 15) * 100)} %`);
@@ -81,7 +82,8 @@ try {
       }
       // Les quatre côte à côte, réalistes, pour l'œil ; en haut les anciens.
       for (const toy of [true, false]) {
-        await page.evaluate((sh) => (window as any).__lumiere.shoot(sh), at(d, lit, WHO.map((who, i) => ({ x: x - s * (i - 1.5) * 1.1, y: y + c * (i - 1.5) * 1.1, z, dir: yaw + Math.PI, who, color: COLOR, ...(toy ? { toy } : { real: "moyen" as const }) }))));
+        // De loin, la photo se rapproche : on juge ce que l'œil distingue sur un grand écran.
+        await page.evaluate(([sh, fov]) => (window as any).__lumiere.shoot({ ...(sh as object), fov }), [at(d, lit, WHO.map((who, i) => ({ x: x - s * (i - 1.5) * 1.1, y: y + c * (i - 1.5) * 1.1, z, dir: yaw + Math.PI, who, color: COLOR, ...(toy ? { toy } : { real: "moyen" as const }) }))), lit ? 20 : 60] as const);
         await page.locator("canvas").first().screenshot({ path: `${out}/${id}-${name}${d}-${toy ? "avant" : "apres"}.png` });
       }
     }

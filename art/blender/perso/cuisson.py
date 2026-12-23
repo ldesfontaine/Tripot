@@ -224,7 +224,7 @@ def rassemble(classe, source, passe, L):
     return deborde(a, vu, 16)
 
 
-def images(classe, source, dest, dit, L, peinture=None, tailles=TAILLES, peau=None):
+def images(classe, source, dest, dit, L, peinture=None, tailles=TAILLES, peau=None, clarte=1.0):
     """Trois images par taille : couleur, relief, et (occlusion, rugosité, métal)."""
     marques = {f.name: int(np.load(f)["marque"]) for p in ("couleur", "rm", "relief", "ombre") for f in source.glob(f"{classe}-{p}*.npz")}
     if set(marques.values()) != {empreinte(L)}:
@@ -232,6 +232,14 @@ def images(classe, source, dest, dit, L, peinture=None, tailles=TAILLES, peau=No
     from emballage import reduit, srgb, webp
 
     P = {p: rassemble(classe, source, p, L) for p in ("couleur", "rm", "relief", "ombre")}
+    if clarte != 1.0:
+        # Les tenues s'éclaircissent sans que les blancs débordent ; la peau garde son teint.
+        chair = np.zeros(P["couleur"].shape[:2], bool)
+        for p in L:
+            if p["nom"] == "tete" or p["nom"].startswith(("main_", "oeil_")):
+                chair |= p["_couvre"]
+        c = P["couleur"]
+        P["couleur"] = np.where(chair[..., None], c, 1 - (1 - np.clip(c, 0, 1)) ** clarte)
     if peau:
         # Le teint se règle après coup, sur le visage et les mains seulement.
         for p in L:

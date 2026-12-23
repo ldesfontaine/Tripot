@@ -382,4 +382,4 @@ def cheveux(a, M, crane):
     a.met("elastique", [o], b, 0.003, poids=os_poids(tete=1), teinte=1.0, crans="hm")
 
 
-CLASSE = Classe("tireur", "fusil", MORPHO, {"veste": patron_veste, "pantalon": patron_pantalon}, matieres, habille, lambda M: armes_vraies.fusil(armes_vraies.matieres(M)), 0x2A1A12)
+CLASSE = Classe("tireur", "fusil", MORPHO, {"veste": patron_veste, "pantalon": patron_pantalon}, matieres, habille, lambda M: armes_vraies.fusil(armes_vraies.matieres(M)), 0x2A1A12, clarte=1.75)

@@ -85,7 +85,7 @@ export function placeMaterial(light: Light, o: { still?: boolean; bulbs?: boolea
     s.fragmentShader = s.fragmentShader
       .replace(
         "#include <common>",
-        `${o.bulbs ? "#define LUEUR lampNear\n" : ""}${img ? `#define FACING facingHere\nvec3 facingHere;\n${img.orm ? "#define SHINE\nuniform sampler2D uOrm;\n" : ""}` : ""}#include <common>
+        `${o.bulbs ? "#define LUEUR lampNear\n" : ""}${img ? `#define FACING facingHere\n#define FAINT 0.155\nvec3 facingHere;\n${img.orm ? "#define SHINE\nuniform sampler2D uOrm;\n" : ""}` : ""}#include <common>
         uniform vec3 uRim;
         ${still && light.matter.relief ? `vec3 relief(vec3 n, vec3 p) { ${light.matter.relief} }\n#define RELIEF(n, p) relief(n, p)` : ""}
         ${still && light.matter.gloss ? `#define GLOSS ${light.matter.gloss}` : ""}
@@ -99,7 +99,7 @@ export function placeMaterial(light: Light, o: { still?: boolean; bulbs?: boolea
       .replace(
         "#include <opaque_fragment>",
         `${img ? "facingHere = inverseTransformDirection(normal, viewMatrix);\n" : ""}${img?.orm ? "vec3 orm = texture2D(uOrm, vMapUv).rgb; roughHere = orm.g;\n" : ""}outgoingLight = ${fine ? "surfaceHere(diffuseColor.rgb)" : `shadeHere(diffuseColor.rgb${img?.orm ? " * (1.0 - 0.75 * orm.b)" : ""}, ${still ? "vColor.rgb" : "diffuseColor.rgb"})`};
-        ${img?.orm ? "outgoingLight = outgoingLight * mix(1.0, orm.r, 0.85) + shine * mix(vec3(0.05), diffuseColor.rgb, orm.b) * orm.r;" : ""}
+        ${img?.orm ? "outgoingLight = outgoingLight * mix(1.0, orm.r, 0.5) + shine * mix(vec3(0.05), diffuseColor.rgb, orm.b) * orm.r;" : ""}
         ${still ? "if (abs(vPat - 12.0) < 0.5) outgoingLight = diffuseColor.rgb * mix(0.05, 1.5, vLit);" : `float edge = pow(1.0 - saturate(dot(normalize(vNormal), normalize(vViewPosition))), 3.0);
         outgoingLight += uRim * edge * 0.25;`}
         #include <opaque_fragment>`,
