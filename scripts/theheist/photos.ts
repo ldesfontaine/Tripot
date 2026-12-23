@@ -1,5 +1,5 @@
 #!/usr/bin/env tsx
-/* Photos de moments choisis : tsx scripts/theheist/photos.ts [--out=/tmp/th/p] rue:x=24,y=9,yaw=0 … (options : z, pitch, k=poubelle, dessus=1, q=basse, garde=1, w, h, t=ms, ev=1, casse=rayon) */
+/* Photos de moments choisis : tsx scripts/theheist/photos.ts [--out=/tmp/th/p] rue:x=24,y=9,yaw=0 … (options : z, pitch, k=poubelle, dessus=1, q=basse, garde=1, w, h, t=ms, ev=1, casse=rayon, grand=1 : à six, vol=0 : sortie ouverte, fusee=1) */
 import { mkdirSync } from "node:fs";
 import { studio } from "./plateau.ts";
 
@@ -12,7 +12,7 @@ try {
     const [map, rest = ""] = spec.split(":");
     const o = Object.fromEntries(rest.split(",").filter(Boolean).map((x) => x.split("="))) as Record<string, string>;
     const n = (k: string, d: number) => Number(o[k] ?? d);
-    const s = await st.open({ map: map as "rue", play: true, calm: o.vivant !== "1", round: o.garde ? 1 : 0, quality: (o.q as "basse") ?? "haute", width: n("w", 1280), height: n("h", 720) });
+    const s = await st.open({ map: map as "rue", play: true, calm: o.vivant !== "1", names: o.grand ? ["Ana", "Bob", "Cléo", "Dan", "Eva", "Flo"] : ["Ana"], round: !!o.garde !== !!o.grand ? 1 : 0, quality: (o.q as "basse") ?? "haute", width: n("w", 1280), height: n("h", 720) });
     await s.page.evaluate(([x, y, z, k, ev, casse]) => {
       const w = (window as any).__world;
       const B = (window as any).__B;
@@ -32,11 +32,13 @@ try {
       const o = w.actors.find((a: any) => a.slot && a.team !== w.actors[0].team);
       if (thief && o) Object.assign(o.body, { x, y, z: w.actors[0].body.z, vx: 0, vy: 0, vz: 0 });
     }, [o.coupe ?? "", o.lampe ?? "", o.voleur ?? ""] as const);
+    if (o.vol) await s.page.evaluate((i) => { const w = (window as any).__world; const t = w.actors.find((a: any) => a.team === 0 && a.slot) ?? w.actors[0]; t.bag = true; Object.assign(w.prize, { st: 1, by: t.slot }); w.exit = i; w.wideAt = 1e9; }, Number(o.vol));
     // `acc=1` : accroupi ; `ouvert=1` : tous les passages ouverts, 2 : cassés, 3 : verrouillés.
     if (o.acc) await s.press("duck", true);
     if (o.ouvert) await s.page.evaluate((st) => { const w = (window as any).__world; w.gates.fill(st); w.space.extra = []; }, Number(o.ouvert));
     await s.look(n("yaw", 0), n("pitch", -0.12));
     if (o.dessus) await s.page.evaluate(() => ((window as any).__heist.stage().above = true));
+    if (o.fusee) await s.press("alt", true), await s.run(300), await s.press("alt", false);
     await s.run(n("t", 700));
     await s.photo(`${out}/${o.nom ?? `${map}${i}`}.png`);
     console.log(o.nom ?? `${map}${i}`, JSON.stringify(await s.page.evaluate(() => { const p = (window as any).tripotPerf?.() ?? {}; const me = (window as any).__heist.local(); const i = (window as any).__heist.stage().renderer.info; return { appels: i.render.calls, triangles: i.render.triangles, textures: i.memory.textures, me: [me.x, me.y, me.z].map((v: number) => +v.toFixed(1)), p }; })));

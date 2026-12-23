@@ -207,7 +207,7 @@ const ODDS: Record<string, Odds> = {
   "3:3": { lives: 12, thief: 4, guard: 12 },
 };
 /** Ce que le lieu coûte aux voleurs, à deux, à trois ou quatre, à cinq, à six : distances, recoins, lampes. */
-const HARD: Record<MapId, [deux: number, quatre: number, cinq: number, six: number]> = { rue: [-1.5, -1.1, -0.6, -1.1], casino: [-0.3, -0.2, 0.8, 0.8], metro: [1.4, 1, 0.1, -0.4] };
+const HARD: Record<MapId, [deux: number, quatre: number, cinq: number, six: number]> = { rue: [-1.5, -1.1, -1.4, -1.1], casino: [-0.3, -0.2, -1.2, 0.8], metro: [1.4, 0.8, -0.6, -0.4] };
 const odds = (w: World): Required<Odds> => {
   const n = [0, 0];
   for (const a of w.actors) if (!a.patrol && !a.gone) n[a.team]!++;
@@ -234,7 +234,8 @@ export function createWorld(players: { id: string; name: string; color: number }
   const rng = new Rng(seed);
   const order = settings.map === "hasard" ? rng.shuffle([...MAP_IDS]) : [settings.map];
   const maps = Array.from({ length: settings.rounds }, (_, i) => order[i % order.length]!);
-  const small = players.length <= 4;
+  // À six seulement, les lieux entiers : à cinq, on s'y perdait de vue.
+  const small = players.length <= 5;
   const first = loadMap(maps[0]!, small);
   const w: World = {
     seed, rng, settings, tick: 0, phase: Phase.Brief, phaseEnd: 0, round: 0, maps, small, def: first.def, space: first.space, nav: first.nav, things: [], heavy: new Float32Array(0),
@@ -808,11 +809,15 @@ function handwork(w: World): void {
 export const exitsOf = (w: World): number[] => (w.exit < 0 ? [] : w.wide ? [w.exit, 1 - w.exit] : [w.exit]);
 
 /** La cible au sol : un voleur la ramasse en passant, un vigile qui la touche la fait revenir. */
+/** Le tintement de la cible portée. */
+const RING = { every: 5 * TICK_RATE, reach: 28 } as const;
 function carry(w: World): void {
   const p = w.prize;
   if (p.st === Prize.Carried) {
     const a = w.actors[p.by]!;
     (p.x = a.body.x), (p.y = a.body.y), (p.z = a.body.z);
+    // Elle tinte en route : de quoi suivre un porteur qu'on ne voit pas. Un jeton lancé fait le même bruit, ailleurs.
+    if (w.tick % RING.every === 0) sound(w, p, RING.reach, 5);
     const at = exitsOf(w).find((i) => Math.hypot(a.body.x - w.def.exits[i]!.x, a.body.y - w.def.exits[i]!.y) < w.def.exits[i]!.r && Math.abs(a.body.z - w.def.exits[i]!.z) < 1);
     if (at !== undefined) {
       a.points += 3;

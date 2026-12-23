@@ -199,7 +199,7 @@ export class Light {
     ground.frustumCulled = sum.frustumCulled = false;
     this.ground.add(ground);
     this.stage.add(sum);
-    this.dyn = new Dyn(def, VERT, FRAG, add, new THREE.Vector2(W, H), ACROSS, MAX_LAMPS, even(new THREE.Vector4(), amb.night.torch.color), even(new THREE.Vector4(), 0xff6a3c, 0.12));
+    this.dyn = new Dyn(def, VERT, FRAG, add, new THREE.Vector2(W, H), ACROSS, MAX_LAMPS, even(new THREE.Vector4(), amb.night.torch.color), even(new THREE.Vector4(), 0xffa166, 0.12));
     this.stage.add(this.dyn.mesh);
 
     const moon = night.moon ? dirOf(night.moon.from) : [0, 0, 1];
