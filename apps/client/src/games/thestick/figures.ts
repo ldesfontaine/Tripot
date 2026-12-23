@@ -43,8 +43,8 @@ export function bright(color: number): number {
 
 export function drawStickman(b: Brush, f: RenderFighter, p: Body, color: number, now: number): void {
   b.home();
-  // Au moment où il encaisse, il n'est plus qu'un trait blanc.
-  const c = f.stop > 0 && f.act === Act.Stun ? WHITE : color;
+  // Au moment où il encaisse, il n'est plus qu'un trait blanc ; puis sa couleur revient, et l'on voit comment il se plie.
+  const c = p.flash ? WHITE : color;
   trace(b, p, LEG, c);
   trace(b, p, ARM_B, c);
   if (f.item) {
@@ -60,7 +60,7 @@ export function drawStickman(b: Brush, f: RenderFighter, p: Body, color: number,
 /** Traînées : le corps projeté derrière, l'arc blanc du coup devant. */
 export function drawTrails(b: Brush, f: RenderFighter, p: Body, color: number): void {
   b.home();
-  if (p.bodyCount > 2) b.streak(p.bodyX, p.bodyY, p.bodyFrom, p.bodyCount, TRAIL, 15, color, 0.3);
+  if (p.bodyCount > 2) b.streak(p.bodyX, p.bodyY, p.bodyFrom, p.bodyCount, TRAIL, Math.min(30, 9 + Math.hypot(f.vx, f.vy) / 75), color, 0.42);
   if (p.tipCount > 1) b.sweep(p.midX, p.midY, p.tipX, p.tipY, p.tipFrom, p.tipCount, TRAIL, WHITE, 1);
   if (p.phase !== 2 || f.act !== Act.Attack || (f.item && f.item !== Item.Pogo)) return;
   // À mains nues, un croissant net là où le coup porte vraiment.
