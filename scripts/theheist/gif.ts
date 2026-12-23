@@ -296,6 +296,8 @@ const trial = opt("essai");
 /** `--part=2/3 --images=dossier` : ne dessine qu'un morceau, et saute les images déjà là. La scène se rejoue à l'identique, les morceaux se raccordent. */
 const [part, parts] = (opt("part") ?? "1/1").split("/").map(Number) as [number, number];
 const store = opt("images");
+/** `--sortie=dossier` : range le GIF ailleurs que dans docs/showcase. */
+const dest = opt("sortie") ?? "docs/showcase";
 const wanted = process.argv.slice(2).filter((a) => !a.startsWith("--"));
 const names = wanted.length ? wanted : Object.keys(FILMS).filter((n) => n !== "franchir");
 const file = (name: string, i: number): string => `${trial ?? store}/${name}-${String(i).padStart(3, "0")}.jpg`;
@@ -307,7 +309,7 @@ if (process.argv.includes("--assemble")) {
     const list = readdirSync(store!).filter((f) => f.startsWith(`${name}-`)).sort();
     const want = Math.round(FILMS[name]!.seconds * FPS);
     if (list.length < want) throw new Error(`${name} : ${list.length} images sur ${want}`);
-    await gif(browser, list.map((f) => readFileSync(`${store}/${f}`)), `docs/showcase/theheist-${name}.gif`, 720);
+    await gif(browser, list.map((f) => readFileSync(`${store}/${f}`)), `${dest}/theheist-${name}.gif`, 720);
   }
   await browser.close();
   process.exit(0);
@@ -340,7 +342,7 @@ try {
       if (trial ?? store) writeFileSync(file(name, i), jpg);
       else frames.push(jpg);
     }
-    if (frames.length) await gif(st.browser, frames, `docs/showcase/theheist-${name}.gif`, 720);
+    if (frames.length) await gif(st.browser, frames, `${dest}/theheist-${name}.gif`, 720);
     console.log(name, "tourné", parts > 1 ? `${part}/${parts}` : "");
   }));
 } finally {
