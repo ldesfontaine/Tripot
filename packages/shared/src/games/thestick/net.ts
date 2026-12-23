@@ -408,6 +408,9 @@ export function decodeSnapshot(data: Uint8Array, baseOf: (id: number) => QF[] | 
 /** Trou de réseau couvert sans deviner (ticks, 430 ms : un paquet perdu puis renvoyé à 300 ms) ; au-delà, le bonhomme s'arrête et joue la suite. */
 const PATIENCE = 26;
 
+/** Au début d'une manche, personne ne bouge pendant ce temps : on lit le terrain, et une touche encore tenue ne jette personne dans le vide (ticks). */
+export const SETTLE = 36;
+
 /** Au retour d'un trou de réseau, une rafale de vieux gestes peut encore arriver pendant ce temps (ticks). */
 const FRESH = 30;
 /** Un retard que rien ne rattrape pendant ce temps ne le sera jamais (ticks). */
@@ -590,7 +593,7 @@ export class BrHost {
     if (r.owed > OWED) r.late = r.owed = 0;
     this.world.fighters[r.slot]!.lastSeq = run.at(-1)!.seq;
     r.views = run.map((i) => i.view);
-    return run.map((i) => i.buttons);
+    return this.world.tick < SETTLE ? run.map(() => 0) : run.map((i) => i.buttons);
   }
 
   /**
@@ -865,14 +868,16 @@ export class BrClient {
   /** Un pas de mon bonhomme, avec ce que ses mains font : ramasser et lancer n'attendent pas le serveur. */
   private play(f: Fighter, frame: InputFrame): void {
     const tick = this.nextTick++;
+    // La mise en place, comme sur le serveur (voir SETTLE) ; le geste, lui, reste noté.
+    const buttons = tick < SETTLE ? 0 : frame.buttons;
     const hook = f.act !== Act.Stun && f.act !== Act.Dead ? this.objects.hooked(tick) : null;
     if (hook) reel(f, hook.x, hook.y);
-    frame.side ??= aimAt(f, frame.buttons, this.foes());
+    frame.side ??= aimAt(f, buttons, this.foes());
     if (frame.side) f.face = frame.side;
-    const found = wantsItem(f, frame.buttons) ? this.objects.take(f, tick, frame.seq, reaches) : 0;
-    const out = stepFighter(f, found ? frame.buttons & ~Btn.Attack : frame.buttons, this.env(tick));
+    const found = wantsItem(f, buttons) ? this.objects.take(f, tick, frame.seq, reaches) : 0;
+    const out = stepFighter(f, found ? buttons & ~Btn.Attack : buttons, this.env(tick));
     if (found) {
-      f.prevButtons = frame.buttons;
+      f.prevButtons = buttons;
       grab(f, found);
     }
     // Au rejeu, mon coup peut ne plus avoir lieu : on m'a touché avant. Son arrêt ne compte alors plus.

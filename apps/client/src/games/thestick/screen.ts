@@ -664,6 +664,11 @@ export class TheStickScreen implements GameScreen {
           const side = v.act === Act.Stun ? v.vx / speed : v.x >= e.x ? 0.8 : -0.8;
           this.impact(e.v, e.x, e.y, side, v.act === Act.Stun ? v.vy / speed : -0.5, e.kb, v.local || e.a === this.meSlot);
         }
+        // Touché, moi : ça doit se sentir autant que quand je touche.
+        if (v.local && e.a !== e.v) {
+          this.fx.burst(v.x, v.y - 44, 9, 620, this.figs.get(e.v)?.color ?? 0xffffff, 30);
+          this.shaker.add(0.55, Math.sign(v.x - e.x) || 1, 0);
+        }
         if (e.fatal) this.suspend(v, e.fatal === 2);
         break;
       }
