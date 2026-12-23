@@ -106,6 +106,18 @@ const code = await withTripot("e2e:invites", async ({ browser, errors, hostLink,
   await says(far, "Lucio doit accepter");
   await says(lucio, "demande la place de Bob");
   await shot(lucio, "5-demande-hote");
+  // Volet du son ouvert, les deux réponses restent sous la souris, même sur un petit écran.
+  await click(lucio, ".bar-btn:has-text('Son')");
+  for (const width of [1000, 1440]) {
+    await lucio.setViewportSize({ width, height: 900 });
+    const free = () => [...document.querySelectorAll(".claim button")].every((b) => {
+      const r = b.getBoundingClientRect();
+      return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === b;
+    });
+    must(await lucio.locator(".son").isVisible(), "le volet du son ne s'ouvre pas");
+    must(await lucio.evaluate(free), `à ${width} px, le volet du son recouvre la demande de place`);
+  }
+  await click(lucio, ".son header button");
   await shot(far, "6-demande-invite");
   await click(lucio, ".claim button:has-text('Refuser')");
   await says(far, "n'a pas accepté");

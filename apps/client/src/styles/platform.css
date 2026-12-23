@@ -145,6 +145,8 @@
 .host-panel .players { margin: 0; max-height: 40vh; overflow-y: auto; }
 .claims { position: fixed; right: var(--s4); top: calc(var(--bar) + var(--s4)); z-index: 45; width: 360px; display: flex; flex-direction: column; gap: var(--s3); }
 .claims:empty { display: none; }
+/* Volet du son ouvert : la demande se range à sa gauche, ses boutons restent libres. */
+.son:not([hidden]) ~ .claims { right: calc(var(--s4) + 300px + var(--s3)); }
 .claim { background: var(--paper); color: var(--paper-ink); border-radius: var(--r-float); padding: var(--s4); display: flex; flex-direction: column; gap: var(--s2); font-size: var(--t-s); box-shadow: 0 16px 40px rgb(10 4 12 / 0.6); animation: rise 0.35s var(--ease); }
 .claim strong { font-size: var(--t-m); }
 .claim .btn:not(.primary):hover { background: rgb(42 27 44 / 0.08); }
