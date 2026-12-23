@@ -595,7 +595,8 @@ function details(def: MapDef, space: Space, into: (x: number, y: number) => Bag)
     for (let x = 1.4; x < def.w - 1; x += 1.1) into(x, 15.5).box(x, 14.5, x + 0.26, 16.5, 0, 0.05, { color: 0x4d453e, pat: Pat.Plain });
   } else if (def.id === "rue") {
     // Trottoirs, passage piéton, bandes au sol du parking.
-    const [slab, stone] = fineNow ? [0xa79e90, 0x8c857a] : [0xc4b9a8, 0];
+    // Assez sombre pour qu'au clair de lune il ne passe pas pour éclairé : `lumiere.ts --sols` le mesure.
+    const [slab, stone] = fineNow ? [0x776f64, 0x625c53] : [0x857c70, 0];
     for (let x = 0.6; x < 47; x += 11.7) flat(x, 11.4, x + 11.7, 13, 0.012, slab, "beton"), flat(x, 4, x + 11.7, 5.2, 0.012, slab, "beton");
     // Une bordure de pierre, trois centimètres : on la voit, on ne la sent pas.
     if (stone) for (const y of [5.12, 11.48]) for (let x = 0.6; x < 47; x += 1.17) into(x, y).box(x + 0.004, y - 0.09, x + 1.166, y + 0.09, 0, 0.032, { color: stone, pat: Pat.Plain, kind: "beton" });
