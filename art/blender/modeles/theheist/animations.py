@@ -122,6 +122,9 @@ ACCROUPI = {
     "genou_g.ec": 14, "genou_d.ec": 14,
     "bras_g.av": 42, "bras_d.av": 30, "bras_g.ec": 16, "bras_d.ec": 20, "bras_g.to": 24, "bras_d.to": 24, "avantbras_g.fl": 62, "avantbras_d.fl": 74, "main_g.pl": 18, "main_d.pl": 18,
 }
+if VRAI:
+    # Les règles visent 0,95 m quand on se baisse : ce corps, au buste plus long, descend jusqu'aux talons.
+    ACCROUPI |= {"bassin.z": -0.455, "bassin.x": -0.11, "bassin.pl": 30, "dos.pl": 20, "torse.pl": 18, "cou.pl": -12, "tete.pl": -44, "genou_g.ec": 22, "genou_d.ec": 22, "bras_g.ec": 26, "bras_d.ec": 28}
 clip("crouch", 3.0, {0.0: {"tete.la": -18, "torse.la": -4}, 0.6: {"tete.la": -18, "torse.la": -4}, 1.5: {"tete.la": 22, "torse.la": 5}, 2.2: {"tete.la": 22, "torse.la": 5}}, ACCROUPI, boucle=True, ips=12, plus=souffle(1.5, 0.8))
 cycle("crouch_walk", 0.72, accroupi_marche, speed=1.5, steps=[0.0, 0.5])
 
@@ -182,6 +185,9 @@ def frotte(t, p):
     p["sac.pl"] = 4 * sin(t * TAU / 0.2 + 1)
 
 
+if VRAI:
+    # Membres plus longs : la main levée et le genou plié dépasseraient de la zone touchée.
+    GLISSE |= {"cuisse_d.av": 60, "tibia_d.fl": 140, "cuisse_g.av": 64, "bras_g.av": 30, "bras_g.ec": 40}
 clip("slide", 0.4, {}, GLISSE, boucle=True, plus=frotte, height=0.9)
 
 # --- Gestes ----------------------------------------------------------------------------------------------------
