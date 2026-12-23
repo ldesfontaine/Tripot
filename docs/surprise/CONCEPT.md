@@ -57,6 +57,10 @@ bruit, quelques secondes de recherche, et un coup de sifflet plutôt qu'un tir j
 
 `scripts/theheist/discretion.ts` mesure tout cela : routes distinctes, et part des voleurs qui prennent la cible sans avoir été vus.
 
+**Suis-je caché ?** L'écran du voleur répond en quatre paliers : « Dans l'ombre », « Pénombre, encore caché », « Caché de justesse », puis « Dans la
+lumière ». « On te voit » s'ajoute quand un vigile qu'il voit lui fait face, ou après un coup. Dans la pénombre, le lieu paraît clair : sans ce mot,
+plusieurs joueurs neufs ne croyaient plus l'écran.
+
 **Quand rien ne se passe** : après 35 secondes sans qu'un vigile ait vu un voleur, les lampes autour de la cible clignotent, puis lâchent
 douze secondes. Les deux camps l'apprennent ensemble : l'un a une occasion, l'autre une raison d'y retourner.
 
