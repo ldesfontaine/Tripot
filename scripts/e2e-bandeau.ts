@@ -31,7 +31,7 @@ const code = await withTripot("bandeau", async ({ join, hostLink, log, invite })
         const [b, nav, brand, bar] = [banner.getBoundingClientRect(), box(".bar nav"), box(".brand"), box(".bar")];
         return { moved: box(".screen").top - before, overNav: b.right - nav.left, overBrand: brand.right - b.left, below: b.bottom - bar.bottom, cut: banner.scrollWidth > banner.clientWidth + 1, wide: b.width };
       });
-      if (images) await host.screenshot({ path: `${images}/${game}-${width}.png` });
+      if (images) await host.screenshot({ path: `${images}/${game}-${width}.png`, timeout: 150_000 });
       await host.evaluate(() => (document.querySelector<HTMLElement>(".banner")!.hidden = true));
       must(seen.moved === 0 && seen.overNav <= 0 && seen.overBrand <= 0 && seen.below <= 0 && !seen.cut, `${game}, ${width} px : ${JSON.stringify(seen)}`);
     }

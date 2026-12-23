@@ -50,9 +50,10 @@ const PIP = 2;
 const FLAG = 6;
 const MARKS = 7;
 
-/** Mêmes attributs pour tous les volumes d'un lot : position, normale, couleur, lueur. */
-function plainPaint(g: THREE.BufferGeometry): THREE.BufferGeometry {
-  g.deleteAttribute("tint");
+const PAINT = new Set(["position", "normal", "color", "glow"]);
+/** Mêmes attributs pour tous les volumes d'un lot, sinon il ne se construit pas : un modèle en porte d'autres, pour d'autres jeux. */
+export function plainPaint(g: THREE.BufferGeometry): THREE.BufferGeometry {
+  for (const name of Object.keys(g.attributes)) if (!PAINT.has(name)) g.deleteAttribute(name);
   if (!g.attributes.glow) g.setAttribute("glow", new THREE.BufferAttribute(new Float32Array(g.attributes.position!.count), 1));
   return g;
 }
