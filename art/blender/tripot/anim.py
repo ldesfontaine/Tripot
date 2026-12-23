@@ -81,7 +81,7 @@ def echantillonne(nom, duree, pose, boucle, ips, extras):
     rot, bassin = [], []
     for i in range(n + 1):
         p = pose(duree * (i % n if boucle else i) / n)
-        r, b = rotations(au_sol(p, nom != "rampe") if VRAI and nom.startswith(A_TERRE) else p)
+        r, b = rotations(au_sol(p, nom != "rampe", nom.startswith(("tombe_", "releve_"))) if VRAI and nom.startswith(A_TERRE) else p)
         rot.append(r), bassin.append(b)
     CLIPS[nom] = {"rot": rot, "bassin": bassin, "ips": vrai, "extras": {"loop": boucle, "duration": round(duree, 4), **extras}}
 

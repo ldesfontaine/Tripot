@@ -177,7 +177,11 @@ def recale(p, rot, bassin):
 APPUIS = [("tibia", (0.02, 0, 0), 0.058), ("pied", (-0.05, 0, -CHEVILLE), 0.0), ("orteils", (0.075, 0, -ORTEILS[1]), 0.0), ("avantbras", (0, 0, 0), 0.045), ("main", (0, 0, -0.09), 0.02), ("cuisse", (-0.05, 0, 0), 0.095)]
 
 
-def au_sol(p, souleve=True):
+# Tronc et tête, pour un corps couché : os, point, rayon de chair.
+COUCHE = [("bassin", (0, 0, 0), 0.115), ("torse", (0, 0, 0.10), 0.145), ("tete", (0.01, 0, 0.08), 0.105)]
+
+
+def au_sol(p, souleve=True, couche=False):
     """Pour un geste joué à terre : plie d'abord les jambes trop longues, puis soulève le corps, jusqu'à ce que rien ne passe dessous."""
     p = dict(p)
 
@@ -203,6 +207,16 @@ def au_sol(p, souleve=True):
         if d >= -0.004:
             break
         p["bassin.z"] = p.get("bassin.z", 0) - d
+    if couche:
+        # Étendu, on repose sur ce qui touche en premier ; debout, on n'y touche pas.
+        r, b = rotations(p)
+        m = monde(r, b)
+        h = (m["bassin"] @ Vector()).z
+        k = max(0.0, min(1.0, (0.55 - h) / 0.20))
+        k = k * k * (3 - 2 * k)
+        d = min([bas()] + [(m[o] @ Vector(at)).z - e for o, at, e in COUCHE])
+        # Le décalage est donné pour le corps jouet : `recale` l'agrandit ensuite.
+        p["bassin.z"] = p.get("bassin.z", 0) - (d - 0.004) * k / (CORPS["tronc"][0][2] / JOUET["tronc"][0][2])
     return p
 
 

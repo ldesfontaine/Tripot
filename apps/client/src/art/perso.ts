@@ -30,7 +30,8 @@ const NAMES: Record<string, string> = { actuelle: "Actuelle", bas: "Bas", moyen:
 interface One {
   a: Animator;
   figs: Figures;
-  draw(m: THREE.Matrix4): void;
+  /** `armed` : une main prise par le décor ne montre pas l'arme, comme en jeu. */
+  draw(m: THREE.Matrix4, armed?: boolean): void;
   triangles: number;
 }
 
@@ -49,12 +50,12 @@ async function make(v: string, id: Who, tint: THREE.Color, count = 1): Promise<O
   const a = new Animator(rig);
   return {
     rig, a, figs, triangles,
-    draw(m) {
+    draw(m, armed = true) {
       figs.begin();
       for (let k = 0; k < count; k++) {
         figs.put(k, a);
         const at = count > 1 ? new THREE.Matrix4().makeTranslation((k - (count - 1) / 2) * 0.9, 0, (k % 2) * -0.8).multiply(m) : m;
-        for (const n of names) figs.show(n, k, at, tint);
+        for (const [i, n] of names.entries()) if (armed || !i) figs.show(n, k, at, tint);
       }
       figs.end();
     },
@@ -180,6 +181,7 @@ export async function persoScene(el: HTMLElement, q: URLSearchParams): Promise<v
     last = t;
     const view = { ...VUES[vues[0]!]! };
     let yaw = view.yaw;
+    if (film === "saut") Object.assign(view, { dist: 9.5, mid: 1.35, pitch: 0.12 });
     m.identity();
     all.forEach((one, i) => {
       scene.add(one.figs.group);
@@ -226,7 +228,7 @@ export async function persoScene(el: HTMLElement, q: URLSearchParams): Promise<v
         }
         a.update(dt, 0);
       }
-      one.draw(m);
+      one.draw(m, film !== "saut" && !(a.playing && one.rig.clips.get(a.playing)?.info.range));
       shot(i * cw, 0, cw, H, view, yaw);
       scene.remove(one.figs.group);
     });
