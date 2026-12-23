@@ -7,7 +7,7 @@ wow », « les armes laguent dans leur chute », « j'ai pas compris les touches
 
 - **Stickmen** : une tête ronde et des traits. Le corps est un pantin physique, calculé chez chaque joueur.
 - **Manches éclair** : une vie, une autre arène à chaque fois, premier à cinq, reprise 1,7 s après le KO.
-- **Onze lieux** redessinés en aplats, une couleur vive et un élément physique chacun.
+- **Un terrain neuf à chaque manche**, en aplats, une seule couleur vive.
 - **Neuf événements** au hasard, annoncés par le décor et par un bruit. Aucun texte pendant l'action.
 - **Quatorze objets**, solides : ils tournent, cognent, se couchent, et une arme lancée se ramasse encore.
 - **Se rattraper** : rebords, chaînes, résistance pendant une projection, intouchable en se relevant.
@@ -36,9 +36,44 @@ Mon propre bonhomme avait un défaut voisin : 58 % d'images figées à 144 Hz, m
 Écart entre la tête ou le tronc affichés et la zone de coup, sur 17 500 corps en combat : 0 px dans 95 % des
 cas, 3,6 px à 99 %, 18 px au pire (`body.test.ts`).
 
-## Équilibre
+## Terrains à la graine
 
-Des robots, avec la vraie simulation, à la fin des réglages : 120 manches par lieu à deux, 80 à trois et à quatre.
+Retour de Lucas : « trois plateformes et c'est tout ». Les onze lieux laissent la place à treize familles de terrains,
+tirées d'une graine et contrôlées par de vrais sauts avant d'être jouées. Robots, un terrain neuf à chaque manche, 30
+manches par case :
+
+| Famille | À deux | À trois | À quatre |
+|---|---:|---:|---:|
+| La tour | 10 s | 16 s | 15 s |
+| Le couloir | 15 s | 14 s | 32 s |
+| Le pont | 9 s | 10 s | 18 s |
+| La cuvette | 10 s | 18 s | 26 s |
+| La colline | 9 s | 13 s | 16 s |
+| Les dalles | 10 s | 9 s | 11 s |
+| L'escalier | 12 s | 26 s | 20 s |
+| Le bloc | 14 s | 15 s | 19 s |
+| Le plateau | 11 s | 14 s | 12 s |
+| La balance | 13 s | 12 s | 13 s |
+| La cage | 7 s | 15 s | 16 s |
+| Les piliers | 13 s | 9 s | 17 s |
+| Moitié-moitié | 15 s | 16 s | 19 s |
+
+Durée médiane d'une manche, objectif 10 à 30 s. Trente manches : un écart de deux ou trois secondes ne veut rien dire.
+
+- **Trop courts à deux** : la cage (7 s), le pont et la colline (9 s). Le hasard ne tire pas les dalles à trois (9 s).
+- **Départs à quatre** : chaque place gagne entre 7 et 40 % des manches selon la famille, pour 25 % au hasard.
+- **Contrôle** : de 69 à 100 % des graines passent du premier coup, le reste est retiré. 3 ms par tick entre deux manches.
+- **Même terrain partout** : le serveur envoie l'empreinte et le plan de chaque terrain. Au moindre écart, la page prend
+  celui du serveur et le signale. Aucun écart sur 30 manches simulées, ni dans Chromium.
+- **Trois juges neufs**, chacun sur 24 terrains tirés sans tri. Le premier confondait deux collines et ne lisait pas les
+  dalles, le deuxième confondait deux balances, le troisième prenait les toiles pour des pièges. Tout cela a été refait.
+  Ils trouvent encore le plateau pauvre, et les bonshommes petits.
+- **Caméra** : un quatrième juge a comparé à l'aveugle un plan qui suit l'action et le plan fixe. Il a choisi le fixe.
+- Les robots tombent souvent seuls : un humain ne jouera pas au même rythme.
+
+## Équilibre des onze lieux et des objets
+
+Mesures prises avant les terrains à la graine. Des robots, avec la vraie simulation, à la fin des réglages : 120 manches par lieu à deux, 80 à trois et à quatre.
 
 | Lieu | À deux | À trois | À quatre |
 |---|---:|---:|---:|
