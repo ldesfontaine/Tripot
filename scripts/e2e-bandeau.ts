@@ -16,6 +16,7 @@ const code = await withTripot("bandeau", async ({ join, hostLink, log, invite })
     // Il faut deux joueurs, sauf à TheHeist.
     const mate = { thestick: "Max", monoflop: "Lou", theheist: "" }[game];
     if (mate) await BotClient.join(await invite(mate), mate, 0, link), await host.waitForTimeout(800);
+    if (game === "thestick") must(await host.evaluate(() => document.querySelector(".room-art-text .btn")!.getBoundingClientRect().left > document.querySelector(".chat-toggle")!.getBoundingClientRect().right), "le chat recouvre « S'entraîner en attendant »");
     await start(host);
     await host.waitForTimeout(1500);
     for (const width of [1000, 1280]) {

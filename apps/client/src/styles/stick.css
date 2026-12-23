@@ -39,7 +39,8 @@
 .room:has(.room-art.training) { grid-template-columns: clamp(420px, calc(100vw - 870px), 46vw) 1fr; }
 .room-practice { width: 100%; flex: 1; min-height: 0; max-height: 780px; }
 .room-art-text.row { width: 100%; padding-left: 84px; flex-direction: row; align-items: center; justify-content: space-between; }
-.room-art-text .btn { align-self: flex-start; margin-top: var(--s2); }
+/* À droite : le bouton du chat tient le coin gauche. */
+.room-art-text .btn { align-self: flex-end; margin-top: var(--s2); }
 .room-art-text.row .btn { align-self: center; margin-top: 0; }
 .stick.practice .stick-keys { max-width: calc(100% - 24px); padding: var(--s2) var(--s3); gap: var(--s2) var(--s4); font-size: var(--t-s); }
 .stick-objets { margin: var(--s2) 0 0; padding: 0; list-style: none; columns: 2; column-gap: var(--s6); font-size: var(--t-s); color: var(--text-soft); }
