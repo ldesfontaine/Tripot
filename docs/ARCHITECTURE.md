@@ -411,12 +411,12 @@ Budgets par image, mesurés sur la build de production :
 
 | Jeu, qualité | CPU par image (budget) | Appels de dessin (budget) | Triangles (budget) | Géométries | Textures |
 |---|---:|---:|---:|---:|---:|
-| MonoFlop, haute | 1,5 ms (6) | 65 (300) | 344 571 (850 000) | 56 | 41 |
-| MonoFlop, moyenne | 1,2 ms (6) | 68 (300) | 330 169 (850 000) | 56 | 41 |
-| MonoFlop, basse | 1,3 ms (6) | 61 (200) | 206 782 (350 000) | 53 | 35 |
-| Jour de paie, haute | 1,1 ms (5) | 37 (260) | 51 847 (300 000) | 33 | 29 |
-| Jour de paie, moyenne | 0,8 ms (5) | 37 (260) | 51 847 (300 000) | 33 | 29 |
-| Jour de paie, basse | 1,1 ms (5) | 35 (220) | 50 346 (150 000) | 31 | 23 |
+| MonoFlop, haute | 1,8 ms (6) | 65 (300) | 331 702 (850 000) | 57 | 43 |
+| MonoFlop, moyenne | 1,4 ms (6) | 70 (300) | 331 846 (850 000) | 57 | 43 |
+| MonoFlop, basse | 1,6 ms (6) | 58 (200) | 205 759 (350 000) | 54 | 37 |
+| Jour de paie, haute | 1,2 ms (5) | 40 (260) | 60 283 (300 000) | 33 | 30 |
+| Jour de paie, moyenne | 1,1 ms (5) | 36 (260) | 48 967 (300 000) | 33 | 29 |
+| Jour de paie, basse | 1,2 ms (5) | 29 (220) | 38 382 (150 000) | 32 | 23 |
 | TheStick | 1,5 ms (4) | 14 (40) | 5 594 (20 000) | 25 | 36 |
 | TheHeist, rue, haute | 2,2 ms (6) | 80 (130) | 170 067 (280 000) | 87 | 17 |
 | TheHeist, rue, moyenne | 2,2 ms (6) | 90 (130) | 186 001 (280 000) | 96 | 17 |

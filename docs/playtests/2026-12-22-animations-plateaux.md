@@ -42,6 +42,18 @@ Les durées sont à la vitesse « normale » ; la vitesse par défaut, « lente 
 | Facture | 1 | Une lueur. | 4 | L'enveloppe quitte la pioche et rejoint le pion. |
 | Paie | 2 | Aucun billet. | 4 | Les billets de la banque, puis le détail. |
 
+## La mer
+
+Houle, vaguelettes sur les plages, écume du récif, reflets, ombres de nuages, bateaux qui roulent au mouillage, un sillage,
+un banc de poissons ou une tortue de temps en temps. Tout est lent : l'œil reste aux cases. Elle s'arrête en pause et avec
+« réduire les animations », puis d'elle-même 45, 30 ou 10 s après la dernière action selon le cran. La surface était déjà
+dessinée, son programme fait le reste : le nombre d'appels n'a pas bougé.
+
+## Les cartes
+
+Chaque carte des deux jeux (129 en tout) a son dessin, sa phrase d'effet et, quand la somme est fixe, son montant en
+grand. Toutes gardent la même taille ; une planche vérifie qu'aucun texte ne déborde.
+
 ## Ce qui ne doit jamais gêner
 
 `pnpm e2e:animations`, à 300 ms du serveur, gigue 20 ms, perte 2 % :
@@ -52,6 +64,23 @@ Les durées sont à la vitesse « normale » ; la vitesse par défaut, « lente 
 - « réduire les animations » : caméra immobile, le résultat est montré ;
 - plus rien ne bouge : plus une image dessinée.
 
+## Deux joueurs neufs
+
+Deux agents qui ne connaissaient rien aux jeux ont joué chacun une partie par le vrai écran (`scripts/playtest/ecran.ts`).
+Ce qui les a fait hésiter, et ce qui a changé :
+
+| Jeu | Hésitation | Maintenant |
+|---|---|---|
+| MonoFlop | L'alerte d'inactivité se cachait derrière une fenêtre. | Elle passe devant. |
+| MonoFlop | La fenêtre d'échange gardait l'état du début pendant que les autres jouaient. | Elle suit la partie. |
+| MonoFlop | « Lesquels sont à moi ? » | Mes terrains sont cerclés d'ivoire et se soulèvent au survol de mon nom. |
+| Les deux | « Est-ce que je gagne ? » | Le rang est écrit sous le tour. |
+| Jour de paie | De l'argent bouge sans raison visible. | Chaque mouvement dit pourquoi. |
+| Jour de paie | Les règles parlaient de trois mois dans une partie d'un mois. | Elles suivent les réglages. |
+| Jour de paie | « Passer » : passer son tour ? | « Passer l'animation ». |
+| Jour de paie | Le journal et les règles s'ouvraient au milieu. | Ils s'ouvrent en haut. |
+| Les deux | Un bloc noir sous les fenêtres qui défilent. | Corrigé pour tout le site. |
+
 ## Ce que ça coûte
 
 `pnpm mesures:plateaux` sur les deux constructions, 1920 × 1080, sans carte graphique : ce sont des coûts de calcul, pas
@@ -61,20 +90,20 @@ qu'un ordre de grandeur ; les autres colonnes sont stables.
 | Pendant un trajet | Appels de dessin (pire) | Triangles (pire) | Processeur par image | Mémoire allouée par image |
 |---|---:|---:|---:|---:|
 | MonoFlop, haute, avant | 149 (192) | 500 000 (608 000) | 2,7 ms | 52 Ko |
-| MonoFlop, haute, après | 38 (64) | 275 000 (331 000) | 2,2 ms | 30 Ko |
+| MonoFlop, haute, après, mer comprise | 37 (65) | 275 000 (332 000) | 2,5 ms | 31 Ko |
 | MonoFlop, basse, avant | 100 (144) | 197 000 (313 000) | 1,8 ms | 37 Ko |
-| MonoFlop, basse, après | 31 (57) | 171 000 (205 000) | 1,7 ms | 29 Ko |
+| MonoFlop, basse, après, mer comprise | 30 (58) | 171 000 (206 000) | 1,7 ms | 30 Ko |
 | Jour de paie, haute, avant | 186 (198) | 101 000 (113 000) | 2,7 ms | 25 Ko |
-| Jour de paie, haute, après | 34 (40) | 50 000 (62 000) | 1,4 ms | 25 Ko |
+| Jour de paie, haute, après | 34 (40) | 50 000 (62 000) | 1,9 ms | 26 Ko |
 | Jour de paie, basse, avant | 181 (193) | 101 000 (113 000) | 2,5 ms | 23 Ko |
-| Jour de paie, basse, après | 29 (35) | 40 000 (52 000) | 1,3 ms | 24 Ko |
+| Jour de paie, basse, après | 29 (35) | 40 000 (52 000) | 1,3 ms | 25 Ko |
 
 | | MonoFlop avant | MonoFlop après | Jour de paie avant | Jour de paie après |
 |---|---:|---:|---:|---:|
 | Copies de textures gardées en mémoire | 61 Mo | 0,5 Mo | 31 Mo | 1,1 Mo |
 | Textures sur la carte graphique | 81 Mo | 73 Mo | 41 Mo | 37 Mo |
-| Ouverture du plateau, machine de test | 22 s | 5 s | 1,7 à 2,7 s | 1,6 s |
-| Le dessin s'arrête après la dernière action, cran haut | 60 s | 20 s | 60 s | 1 s |
+| Ouverture du plateau, machine de test | 22 s | 5 à 8 s | 1,7 à 2,7 s | 1,6 à 2,6 s |
+| Le dessin s'arrête après la dernière action, cran haut | 60 s | 45 s | 60 s | 1 s |
 
 L'ouverture lente venait surtout de l'écume du lagon : un flou recalculé pour chaque goutte. Un chantier redessine toutes
-les ombres au départ et à l'arrivée : c'est le pire cas de MonoFlop, 502 000 triangles sur ces images-là.
+les ombres au départ et à l'arrivée : c'est le pire cas de MonoFlop, 517 000 triangles sur ces images-là.
