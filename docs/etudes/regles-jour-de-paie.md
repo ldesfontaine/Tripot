@@ -1,6 +1,6 @@
 # Jour de paie et la vraie Bonne Paye : ce qui diverge
 
-> **Suite donnée.** Lucas a répondu « prends tout du vrai ». Le jeu suit maintenant la notice de 1996, et nos ajouts ont
+> **Suite donnée.** Le propriétaire a répondu « prends tout du vrai ». Le jeu suit maintenant la notice de 1996, et nos ajouts ont
 > été retirés. Les règles en service : [`JOUR-DE-PAIE.md`](../JOUR-DE-PAIE.md). Le texte ci-dessous
 > décrit le jeu d'avant.
 

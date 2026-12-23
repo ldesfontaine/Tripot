@@ -38,7 +38,7 @@ cas, 3,6 px à 99 %, 18 px au pire (`body.test.ts`).
 
 ## Terrains à la graine
 
-Retour de Lucas : « trois plateformes et c'est tout ». Les onze lieux laissent la place à treize familles de terrains,
+Retour du propriétaire : « trois plateformes et c'est tout ». Les onze lieux laissent la place à treize familles de terrains,
 tirées d'une graine et contrôlées par de vrais sauts avant d'être jouées. Robots, un terrain neuf à chaque manche, 30
 manches par case :
 

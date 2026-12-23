@@ -67,7 +67,7 @@ une case par jour.
 ## Rien d'autre que l'original
 
 Nos anciens ajouts (mini-jeux, évènements, soldes, contrôle fiscal, pause café, cadeau empoisonné, journée de la banque, vote à
-la caisse électorale, pouvoirs des objets, lettres à effet immédiat, fin raccourcie) ont été retirés, à la demande de Lucas.
+la caisse électorale, pouvoirs des objets, lettres à effet immédiat, fin raccourcie) ont été retirés, à la demande du propriétaire.
 L'historique git les garde. Se règlent encore : nombre de mois, argent de départ, paye, taux des prêts, et le tour automatique
 d'un absent.
 

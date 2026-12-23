@@ -35,7 +35,7 @@ vraiment : l'image et les règles font le même calcul.
 
 ## Se cacher, passer, laisser des traces
 
-Lucas : « j'ai peur qu'on puisse pas se cacher ou se déplacer plus de deux secondes en discret ». Les lieux ont été redessinés pour cela :
+Le propriétaire : « j'ai peur qu'on puisse pas se cacher ou se déplacer plus de deux secondes en discret ». Les lieux ont été redessinés pour cela :
 au moins trois routes vers chaque cible, qui ne se touchent pas, et aucun endroit d'où un vigile immobile les voit toutes. La cible est
 prise dans une cloison et se sert des deux côtés : on ne peut en garder qu'un.
 

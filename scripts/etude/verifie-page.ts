@@ -1,5 +1,5 @@
 #!/usr/bin/env tsx
-/* Étude 3D : ouvre la page d'essai comme le fera Lucas (fichier local, sans serveur) et vérifie qu'elle dessine. tsx scripts/etude/verifie-page.ts <fichier.html> [image.png] */
+/* Étude 3D : ouvre la page d'essai comme le fera le propriétaire (fichier local, sans serveur) et vérifie qu'elle dessine. tsx scripts/etude/verifie-page.ts <fichier.html> [image.png] */
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { launchBrowser } from "../lib/harness.mjs";

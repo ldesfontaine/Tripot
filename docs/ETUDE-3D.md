@@ -97,7 +97,7 @@ Sans l'extension, la page garde deux canaux nus : le double de mémoire, et une 
 
 - Le coffret vedette compte pour 19 400 des triangles du cran haut.
 - Le temps de décodage vient de cette machine chargée. Dans le jeu il se passe dans un ouvrier, pendant qu'on joue déjà.
-- Ce coin a un seul personnage. Le vrai casino peut montrer trois torches : c'est lui qu'il faudra mesurer sur les PC de Lucas, avec F2.
+- Ce coin a un seul personnage. Le vrai casino peut montrer trois torches : c'est lui qu'il faudra mesurer sur les PC du propriétaire, avec F2.
 
 ### Le vrai casino
 
@@ -210,7 +210,7 @@ Code lu, jamais exécuté ni copié.
 | Reflets | dans l'image, 28 pas | dans l'image, selon la rugosité | |
 | Image finale | anticrénelage temporel, AgX, étalonnage, exposition automatique | étalonnage bleu et orange, pluie sur la visière | |
 | Dessins, triangles | 11,3 millions de triangles | budget : 600 dessins, 5 millions de triangles | |
-| Fluidité **annoncée** | 28 à 30 images/s, portable Apple, écran Retina | visée : 14 ms sur **RTX 5090** | trop lourd pour le téléphone de Lucas |
+| Fluidité **annoncée** | 28 à 30 images/s, portable Apple, écran Retina | visée : 14 ms sur **RTX 5090** | trop lourd pour le téléphone du propriétaire |
 | Attente | 3,7 à 4,6 s | moins de 15 s visées | moins de 20 s |
 
 Ce que nous en retenons :
@@ -229,7 +229,7 @@ Ce que nous en retenons :
 
 | | Travail | Effet | Coût à l'image | Risque |
 |---:|---|---|---|---|
-| 1 | Matière commune et feuilles, casino puis rue et métro | très fort | deux lectures par pixel | puce intégrée, à confirmer sur les PC de Lucas |
+| 1 | Matière commune et feuilles, casino puis rue et métro | très fort | deux lectures par pixel | puce intégrée, à confirmer sur les PC du propriétaire |
 | 2 | Ombre sous les meubles | fort | un dessin | faible |
 | 3 | Sonde de reflets | fort sur laiton, marbre, vernis | deux lectures | une sonde par grande pièce, pas plus |
 | 4 | Poids des mouvements | fort | 0,1 ms par personnage | rester sous le rythme des tirs |

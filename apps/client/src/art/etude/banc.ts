@@ -5,7 +5,7 @@ import type { Moteur } from "./moteur.js";
 import { objetsTrois, type Banc } from "./objets.js";
 
 /*
- * Étude 3D : la page que Lucas ouvre sur ses PC. Un bouton mesure tout, en trois minutes environ ; le relevé se copie.
+ * Étude 3D : la page que le propriétaire ouvre sur ses PC. Un bouton mesure tout, en trois minutes environ ; le relevé se copie.
  *
  * L'écran bride un navigateur à 60, 120 ou 144 images par seconde : au-dessus, il ne dit plus rien. On relève donc deux choses :
  * les images vraiment affichées, puis le temps d'une image sans attendre l'écran (dix images d'affilée, et on attend la carte).

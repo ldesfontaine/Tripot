@@ -5,7 +5,7 @@ Prototype autonome sur `ldesfontaine/tripot-decors` (base `2b97898`), **sans rem
 - Module Three.js : `apps/client/src/games/theheist/lointain-rue.ts` (modes `"cartes"`, `"silhouettes"`, `"hybride"` [brume lunaire] et `"hybride_chaud"` [halo urbain chaud]).
 
 Planches vérifiées visuellement :
-- Terrasse côte à côte avec la référence de Lucas (`ref-3d-lucas.jpg`) : `/tmp/lointain-rue/planche_terrasse_vs_ref.png`
+- Terrasse côte à côte avec la référence du propriétaire (`ref-3d.jpg`) : `/tmp/lointain-rue/planche_terrasse_vs_ref.png`
 - Zoom sur les fenêtres à faux intérieur 3D (rideaux plissés, lampe suspendue, bibliothèque, tableau, parallaxe, bascule on/off et silhouette) : `/tmp/lointain-rue/planche_interieurs_zoom.png`
 - Avant / Cartes Blender 2K / Hybride lunaire / Hybride chaud (haute et basse) :
   - Grande rue : `/tmp/lointain-rue/planche_grande_rue.png`

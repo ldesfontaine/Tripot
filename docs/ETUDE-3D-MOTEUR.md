@@ -1,12 +1,12 @@
 # Étude 3D, volet 1 : le bon moteur
 
-Question de Lucas : « Three.js, c'est au top pour la perf et la qualité que je demande ? »
+Question du propriétaire : « Three.js, c'est au top pour la perf et la qualité que je demande ? »
 
 **Verdict : on garde Three.js, en WebGL 2, pour les jeux 3D, et PixiJS pour TheStick.** Le retard vient de nos matières, pas du moteur.
 Aucun moteur essayé ne donne une meilleure image avec les mêmes matières, et tous coûtent plus cher à charger ou à migrer.
 WebGPU se prépare, sans s'activer : dans Three.js, il est encore plus lent que WebGL quand les objets sont nombreux.
 
-*[Manhattan à vélo](https://bikenyc.netlify.app), la plus belle référence de Lucas, tourne sur Three.js 0.186 en WebGPU. Elle confirme Three.js, et ne change
+*[Manhattan à vélo](https://bikenyc.netlify.app), la plus belle référence du propriétaire, tourne sur Three.js 0.186 en WebGPU. Elle confirme Three.js, et ne change
 rien pour WebGPU : elle en a besoin pour une ville entière, alors que nos trois lieux fermés demandent moins de cent dessins par image.*
 
 **Comment lire les chiffres** : « mesuré ici » vient de nos scripts, sur une machine sans carte graphique, partagée avec d'autres travaux. Tout le reste porte
@@ -27,7 +27,7 @@ Trois preuves, de la plus directe à la plus large.
    ce programme, pas le moteur ; les matières et les ombres d'origine de PlayCanvas n'ont pas été essayées.
    Écart moyen entre les deux moteurs : **4,0 sur 255** aux lampes, 1,0 à la torche, un tiers de point sur le pixel médian. Il vient des halos et des
    décalques, que je n'ai pas portés. Entre les deux premières vignettes, dans le même moteur : **15,3 sur 255**, et 10,3 sur le pixel médian.
-3. **Ailleurs, même moteur.** *Standing Rain*, le jeu de tir le plus proche du niveau que Lucas demande, tourne sur Three.js r188 en WebGL 2 :
+3. **Ailleurs, même moteur.** *Standing Rain*, le jeu de tir le plus proche du niveau que le propriétaire demande, tourne sur Three.js r188 en WebGL 2 :
    exactement notre version. *Claude of Duty* aussi est en Three.js et WebGL 2.
 
 ## 2. Mesuré ici : le même coin, trois fois
@@ -89,7 +89,7 @@ Note de 0 à 5, multipliée par le poids du critère. Total sur 100. Babylon.js,
 | **Total** | **100** | **91** | **77** | **84** | **75** | **39** | **41** |
 
 **Si le projet partait de zéro**, PlayCanvas ferait jeu égal : 91 % des points sans le critère de migration, contre 90 % pour Three.js en WebGL et 81 % en WebGPU. C'est
-l'existant qui départage, et il pèse lourd : un changement ne rapporterait rien de visible à Lucas.
+l'existant qui départage, et il pèse lourd : un changement ne rapporterait rien de visible au propriétaire.
 
 Les notes qui se discutent :
 
@@ -171,7 +171,7 @@ plafonds de textures.
 
 ## 8. Ce qui nous ferait changer d'avis
 
-Lucas a trouvé l'aperçu 33a2171 « très fluide » sur un de ses PC, avant le nouvel éclairage. C'est encourageant, pas une mesure. **Aucun chiffre d'images par
+Le propriétaire a trouvé l'aperçu 33a2171 « très fluide » sur un de ses PC, avant le nouvel éclairage. C'est encourageant, pas une mesure. **Aucun chiffre d'images par
 seconde n'existe à ce jour** : la page d'essai les donnera (un fichier, un bouton, trois minutes). Voici ce que ses chiffres changeraient.
 
 | Si la page dit… | Alors |
