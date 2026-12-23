@@ -1,6 +1,7 @@
-import { spawnSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { promisify } from "node:util";
 import type { MView } from "@tripot/shared";
 import { describe, expect, it, vi } from "vitest";
 import { Visitor, linkToken, login, signup } from "../../../../scripts/lib/account.js";
@@ -13,7 +14,8 @@ vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
 /* Le passage des invitations aux comptes, sans laisser personne dehors. */
 
 describe("migration depuis les invitations", () => {
-  const cli = (dir: string, ...args: string[]) => spawnSync("apps/server/node_modules/.bin/tsx", ["apps/server/src/invite-cli.ts", ...args], { encoding: "utf8", env: { ...process.env, TRIPOT_DATA_DIR: dir } }).stdout;
+  // Sans bloquer : le serveur vit dans ce processus. Figé plus de six secondes, il couperait la connexion gardée ouverte pendant que le test s'en sert.
+  const cli = async (dir: string, ...args: string[]) => (await promisify(execFile)("apps/server/node_modules/.bin/tsx", ["apps/server/src/invite-cli.ts", ...args], { encoding: "utf8", env: { ...process.env, TRIPOT_DATA_DIR: dir } })).stdout;
 
   it("l'hôte, l'invité par lien personnel et l'invité par lien de salon retrouvent leur place en pleine partie", async () => {
     const own = await bench();
@@ -91,7 +93,7 @@ describe("migration depuis les invitations", () => {
     const v = await signup(inviteLink(own.url, own.invites.create("hôte", "host").token), "Lucio", GOOD);
     const p = await online(v);
     own.server.accounts.update(own.server.accounts.owner()!, { disabled: true });
-    const token = linkToken(cli(own.dir, "host"));
+    const token = linkToken(await cli(own.dir, "host"));
     const w = new Visitor(own.url);
     expect((await w.post("link", { token })).body).toEqual({ kind: "password", name: "Lucio", host: true });
     expect((await w.post("reset", { token, password: OTHER, keep: true })).body).toMatchObject({ name: "Lucio", admin: true });
