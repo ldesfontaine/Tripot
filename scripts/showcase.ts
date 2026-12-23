@@ -189,7 +189,7 @@ async function crowded(): Promise<void> {
       if (TILES[i]!.price === undefined) return;
       t.pledged = i % 11 === 0 || i === 13;
       t.owner = s.players[(i * 7) % s.players.length]!.id;
-      t.level = isLand(i) && !t.pledged ? 1 + (i % 4) : 0;
+      t.level = isLand(i) && !t.pledged ? 1 + (i % 5) : 0;
     }),
   };
   const code = await withTripot("monoflop:bâti", async ({ browser, base, log }) => {

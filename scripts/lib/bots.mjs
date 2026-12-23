@@ -4,7 +4,8 @@ import { fileURLToPath } from "node:url";
 /* Joueurs automatiques qui cliquent dans la vraie interface (parcours, endurance, showcase). */
 
 /** Ordre de préférence des boutons d'action de chaque jeu. */
-export const MONOFLOP = [/^Construire/, /^Acheter/, /^Payer \d/, /^Couvrir/, /^Lancer|^Tenter/, /^Rester/, /^\d[\d\s  ]* F$/, /^Je me retire/, /^Finir le tour/, /^Laisser/, /faillite/i];
+// La première mise est libre : on ouvre à 10 F, puis on se retire. Surenchérir de dix francs en dix francs n'en finirait pas.
+export const MONOFLOP = [/^Construire/, /^Acheter/, /^Payer \d/, /^Couvrir/, /^Lancer|^Relancer|^Tenter|^Dernier essai/, /^10[\s  ]F$/, /^Je me retire|^Je la laisse/, /^Finir le tour/, /^Laisser/, /faillite/i];
 
 export const JOUR_DE_PAIE = [/^Lancer le dé/, /^Finir le tour/, /^Acheter/, /^(?!Emprunter|Rembourser|Ne rien vendre).+/, /^Ne rien vendre/];
 
