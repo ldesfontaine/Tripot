@@ -5,6 +5,11 @@
 .bar-tools { display: flex; gap: var(--s5); }
 .bar-tools:empty { display: none; }
 .bar-tools:not(:empty) { margin-right: var(--s5); }
+/* Fenêtre étroite, tous les boutons présents : ils se serrent pour que l'état du réseau se lise en entier. */
+@media (max-width: 1180px) {
+  .bar nav, .bar-tools { gap: var(--s3); }
+  .bar-tools:not(:empty) { margin-right: var(--s2); }
+}
 .bar-btn { background: none; border: 0; padding: 0; font-size: var(--t-s); color: var(--muted); cursor: pointer; transition: color 0.2s var(--ease); }
 .bar-btn:hover { color: var(--text); }
 .ping { font-family: var(--font-mono); font-size: var(--t-xs); color: var(--muted); min-width: 6ch; text-align: right; }

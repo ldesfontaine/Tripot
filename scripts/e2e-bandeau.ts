@@ -11,7 +11,7 @@ const must = (ok: boolean, why: string): void => {
 const images = process.argv.find((a) => a.startsWith("--images="))?.slice(9);
 const code = await withTripot("bandeau", async ({ join, hostLink, log, invite }) => {
   for (const [game, name] of [["thestick", "ana"], ["monoflop", "bob"], ["theheist", "cleo"]] as const) {
-    const host: Page = await join(name, game === "thestick" ? hostLink : await invite(name), { query: "debug", viewport: { width: 1280, height: 720 } });
+    const host: Page = await join(name, hostLink, { query: "debug", viewport: { width: 1280, height: 720 } });
     const link = await createRoom(host, game);
     // Il faut deux joueurs, sauf à TheHeist.
     const mate = { thestick: "Max", monoflop: "Lou", theheist: "" }[game];
@@ -27,6 +27,11 @@ const code = await withTripot("bandeau", async ({ join, hostLink, log, invite })
         const before = box(".screen").top;
         // Le vrai élément, avec sa phrase la plus longue.
         banner.textContent = "Reconnexion en cours";
+        // Les libellés les plus longs que la barre puisse montrer.
+        const label = (from: RegExp, to: string) => [...document.querySelectorAll(".bar-btn")].filter((b) => from.test(b.textContent!)).forEach((b) => (b.textContent = to));
+        label(/^Pause$/, "Reprendre");
+        label(/^Son /, "Son coupé");
+        document.querySelector(".ping")!.textContent = "1091 ms";
         banner.hidden = false;
         const [b, nav, brand, bar] = [banner.getBoundingClientRect(), box(".bar nav"), box(".brand"), box(".bar")];
         return { moved: box(".screen").top - before, overNav: b.right - nav.left, overBrand: brand.right - b.left, below: b.bottom - bar.bottom, cut: banner.scrollWidth > banner.clientWidth + 1, wide: b.width };
