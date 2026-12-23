@@ -68,8 +68,10 @@
 .room-cols h2 { margin-bottom: var(--s3); }
 .room-people { display: flex; flex-direction: column; align-items: flex-start; }
 .players { list-style: none; margin: 0 0 var(--s6); padding: 0; width: 100%; }
-.players li { display: flex; align-items: center; gap: var(--s3); padding: var(--s1) 0; font-size: var(--t-s); animation: rise 0.4s var(--ease); }
-.players .pname { font-size: var(--t-m); }
+.players li { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s3); padding: var(--s1) 0; font-size: var(--t-s); animation: rise 0.4s var(--ease); }
+/* Le nom se lit toujours en entier : ce qui suit passe à la ligne plutôt que de le couper. */
+.players .pname { font-size: var(--t-m); flex: none; max-width: calc(100% - var(--s5)); }
+.players li > .muted, .players li > .ok { white-space: nowrap; }
 .players li > :last-child { margin-left: auto; }
 .players .me .pname, .players .ok { color: var(--orange-hover); }
 .players .away { opacity: 0.55; }

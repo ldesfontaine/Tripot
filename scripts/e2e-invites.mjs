@@ -66,6 +66,9 @@ const code = await withTripot("e2e:invites", async ({ browser, errors, hostLink,
   await lucio.locator(".players li", { hasText: "Bob" }).locator(".tag", { hasText: "invité" }).waitFor();
   await lucio.waitForFunction(() => [...document.querySelectorAll(".players .swatch")].some((e) => getComputedStyle(e).backgroundColor === "rgb(154, 107, 255)"));
   await shot(lucio, "2-salle-hote");
+  await lucio.setViewportSize({ width: 1280, height: 720 });
+  must(await lucio.evaluate(() => [...document.querySelectorAll(".players .pname")].every((e) => e.scrollWidth <= e.clientWidth)), "à 1280 px, un nom de joueur est coupé dans la salle");
+  await lucio.setViewportSize(VIEW);
   await bob.reload();
   await bob.locator(".room").waitFor();
   const cleo = await open("Cleo", table);
