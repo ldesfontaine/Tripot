@@ -23,17 +23,17 @@ Joueur loin, pour essayer : `TRIPOT_LAG_MS=75 TRIPOT_JITTER_MS=15 TRIPOT_LOSS=0.
 
 ## Équilibre, mesuré par des robots
 
-Des robots vifs à toutes les places : réaction de 180 ms, visée sûre. Soixante-quatre manches par case au moins, vingt-huit pour le casino à six, part gagnée par les voleurs.
+Des robots vifs à toutes les places : réaction de 180 ms, visée sûre. Soixante-quatre ou quatre-vingts manches par case, trente-deux pour le casino à six, part gagnée par les voleurs.
 
 | Joueurs | Casino | Rue | Métro |
 |---|---:|---:|---:|
-| 2 (un contre un) | 52 % | 39 % | 41 % |
-| 3 (deux contre un) | 45 % | 59 % | 41 % |
-| 4 (deux contre deux) | 48 % | 57 % | 50 % |
-| 5 (trois contre deux) | 52 % | 45 % | 56 % |
-| 6 (quatre contre deux) | 54 % | 43 % | 52 % |
+| 2 (un contre un) | 51 % | 41 % | 48 % |
+| 3 (deux contre un) | 46 % | 57 % | 44 % |
+| 4 (deux contre deux) | 46 % | 55 % | 49 % |
+| 5 (trois contre deux) | 53 % | 49 % | 56 % |
+| 6 (quatre contre deux) | 50 % | 44 % | 48 % |
 
-L'objectif était de 40 à 60 % : quatorze cases y sont, et la rue à deux est à 39 % : une vie de plus aux voleurs la ferait passer à 68 %. À cinq, on joue dans la petite zone ; les lieux entiers sont réservés à six. À cet effectif de manches, une case se lit à six points près. Trois contre trois donne 13 à 16 % aux voleurs :
+L'objectif était de 40 à 60 % : les quinze cases y sont. La rue à deux est au bord : une vie de plus aux voleurs la ferait passer à 68 %. À cinq, on joue dans la petite zone ; les lieux entiers sont réservés à six. À cet effectif de manches, une case se lit à six points près. Trois contre trois donne 13 à 16 % aux voleurs :
 à six, le jeu reste à quatre contre deux.
 
 ## Peut-on se cacher ?
