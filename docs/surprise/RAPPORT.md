@@ -104,7 +104,22 @@ Son meilleur moment : voir le coffret dans son dos et lire « La cible te trahit
 | 40 s de garde sans rien | Lampes qui lâchent dès 35 s, passages ouverts signalés |
 | Fusée sans lumière visible | Corrigée avec la nouvelle image du casino |
 
-SECOND
+**Casino à cinq, une manche entière : trois agents et deux automates.** Tous ont compris but, classe et lumière dès le premier écran, et suivi leurs
+équipiers à travers les murs. Meilleurs moments : se retrouver déguisé à côté de la caisse devant un vigile qui repart ; voir le vigile tomber
+pendant qu'une équipière reprend la caisse. Les vigiles ont gagné en une minute, un automate faisant l'essentiel. Ce qui a changé depuis :
+
+| Gêne | Correction |
+|---|---|
+| « Dans l'ombre » sur un sol presque blanc (trois joueurs) | Marbre assombri : clair veut dire éclairé |
+| Assommé sans comprendre | « Assommé par Max, dans le dos », arc rouge plus long |
+| Caisse mal repérée une fois devant | Lueur douce dans la vitrine et au sol |
+| Déguisé, mais en quoi ? | « Déguisé : poubelle », et « tu bouges » |
+| Lieu vide à cinq, porteur introuvable | Petite zone ; la cible portée tinte toutes les cinq secondes |
+| Rideau de fer pris pour un mur | Vraies lames, et la consigne de se baisser |
+| Sortie introuvable | Enseigne SORTIE allumée au-dessus de la bonne porte |
+
+Le banc a ses limites : la machine donnait 0,5 à 4 secondes de latence, et les agents ne voient qu'une image après chaque geste. Un arc rouge ou un
+éclair leur échappe souvent.
 
 ## Ce qui reste faible
 

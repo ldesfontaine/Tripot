@@ -1109,7 +1109,7 @@ export function titlesOf(actors: readonly Actor[]): string[] {
   award((t) => t.dark, (n) => `${n} coupure${s(n)} de lumière`, 2);
   award((t) => t.stolen, (n) => `${n} vol${s(n)}`);
   award((t) => t.fell, (n) => `Assommé ${n} fois`, 4);
-  actors.forEach((a) => (out[a.slot] ||= `${Math.round(a.tally.metres)} m parcourus`));
+  award((t) => t.metres, (n) => `${Math.round(n)} m parcourus`, 150);
   return out;
 }
 

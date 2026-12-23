@@ -480,7 +480,7 @@ describe("la rame", () => {
 });
 
 describe("la fin", () => {
-  it("chaque joueur a son titre, et des robots mènent des parties entières sans jamais rien casser", () => {
+  it("les titres se méritent, et des robots mènent des parties entières sans jamais rien casser", () => {
     for (const [seed, n] of [[1, 1], [2, 2], [3, 6]] as const) {
       const w = createWorld(Array.from({ length: n }, (_, i) => ({ id: `p${i}`, name: "", color: 0 })), { ...SET, map: "hasard", rounds: 2, roundSec: 60, robots: "plus" }, seed);
       for (const a of w.actors.slice(0, n)) a.gone = false;
@@ -495,7 +495,10 @@ describe("la fin", () => {
         expect(w.actors.filter((a) => a.bag).length).toBeLessThanOrEqual(1);
       }
       expect(w.phase).toBe(Phase.Over);
-      expect(titlesOf(w.actors).every(Boolean)).toBe(true);
+      // Un titre se mérite, et ne va qu'à un joueur.
+      const won = titlesOf(w.actors).filter(Boolean);
+      expect(won.length).toBeGreaterThan(0);
+      expect(new Set(won).size).toBe(won.length);
     }
   }, 120_000);
 });
