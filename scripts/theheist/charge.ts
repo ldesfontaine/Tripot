@@ -87,7 +87,7 @@ try {
       const z = dx || dy ? (window as any).__debout(v.x + dx, v.y + dy, v.z + 1.4) : null;
       return z === null ? [] : [[v.x + dx, v.y + dy, z] as [number, number, number]];
     }))), near));
-    const parts = process.argv.includes("--detail") ? await s.page.evaluate((v) => {
+    const detail = (v: View, most: number): Promise<string[]> => s.page.evaluate(([v, most]) => {
       const stage = (window as any).__heist.stage();
       const total = (window as any).__peser(v.x, v.y, v.z, v.yaw);
       const cam = stage.camera;
@@ -103,12 +103,14 @@ try {
       });
       list.sort((a, b) => b[0] - a[0]);
       const sum = list.reduce((n, l) => n + l[0], 0);
-      return [`scène ${sum} en ${list.length} dessins ; le reste, cartes d'ombres surtout : ${total.triangles - sum} en ${total.calls - list.length}`, ...list.slice(0, 34).map((l) => `${String(l[0]).padStart(7)}  ${l[1]}`)];
-    }, by("triangles")[0]!) : [];
+      return [`scène ${sum} en ${list.length} dessins ; le reste, cartes d'ombres surtout : ${total.triangles - sum} en ${total.calls - list.length}`, ...list.slice(0, most).map((l) => `${String(l[0]).padStart(7)}  ${l[1]}`)];
+    }, [v, most] as const);
+    // La vue la plus lourde, puis celle qui compte le plus de dessins, tous nommés.
+    const parts = process.argv.includes("--detail") ? [...await detail(by("triangles")[0]!, 34), ...await detail(by("calls")[0]!, 120)] : [];
     const mid = (f: "triangles" | "calls"): number => by(f)[all.length >> 1]![f];
     const r = { triangles: by("triangles"), calls: by("calls"), mid: [mid("triangles"), mid("calls")], over: all.filter((v) => v.triangles > most.triangles || v.calls > most.calls).length, parts };
     const say = (v: View): string => `${v.triangles} triangles, ${v.calls} dessins en (${v.x.toFixed(1)} ; ${v.y.toFixed(1)} ; ${v.z.toFixed(1)}), cap ${Math.round((v.yaw * 180) / Math.PI)}°`;
-console.log(`  après affinage : ${all.length} vues ; médiane ${r.mid[0]} triangles, ${r.mid[1]} dessins`);
+    console.log(`  après affinage : ${all.length} vues ; médiane ${r.mid[0]} triangles, ${r.mid[1]} dessins`);
     console.log(`  le plus de triangles : ${r.triangles.slice(0, 3).map(say).join("\n                         ")}`);
     console.log(`  le plus de dessins :   ${r.calls.slice(0, 2).map(say).join("\n                         ")}`);
     const over = r.triangles[0]!.triangles > most.triangles || r.calls[0]!.calls > most.calls;

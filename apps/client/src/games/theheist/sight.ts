@@ -23,6 +23,8 @@ const LIMIT = 6000;
 interface Item {
   /** Points d'essai, repère des règles. */
   pts: Float32Array;
+  /** Par point, le dernier mur qui l'a caché : d'une image à l'autre c'est presque toujours le même, on l'essaie d'abord. */
+  wall: Int16Array;
   ball: THREE.Sphere;
   shown: boolean;
   /** Dernière fois vue. */
@@ -85,7 +87,7 @@ function trimmed(def: MapDef): Solid[] {
     return { ...s, x: (x0 + x1) / 2, hw: (x1 - x0) / 2, y: (y0 + y1) / 2, hd: (y1 - y0) / 2, z0, z1 };
   });
 }
-const itemOf = (pts: Float32Array, ball: THREE.Sphere): Item => ({ pts, ball, shown: true, seen: -9, inside: false, hit: 0, from: new THREE.Vector3(1e9, 0, 0), turn: -9, thing: false });
+const itemOf = (pts: Float32Array, ball: THREE.Sphere): Item => ({ pts, wall: new Int16Array(pts.length / 3).fill(-1), ball, shown: true, seen: -9, inside: false, hit: 0, from: new THREE.Vector3(1e9, 0, 0), turn: -9, thing: false });
 
 /** Coupe une géométrie sans index en pans, selon où tombe chaque triangle (repère des règles). */
 export function split(g: THREE.BufferGeometry, zone: (x: number, y: number, z: number) => number): THREE.BufferGeometry[] {
@@ -255,22 +257,28 @@ export class Sight {
   private test(i: Item, sure = false): void {
     i.turn = this.count;
     i.from.copy(this.eyes[0]!);
-    if (this.sees(this.eyes[0]!, i.pts, i.hit) || this.eyes.some((e) => this.any(e, i))) (i.shown = true), (i.seen = this.time);
+    if (this.sees(this.eyes[0]!, i, i.hit) || this.eyes.some((e) => this.any(e, i))) (i.shown = true), (i.seen = this.time);
     else if (sure || this.time - i.seen > HOLD) i.shown = false;
   }
   private any(e: THREE.Vector3, i: Item): boolean {
-    for (let k = 0; k < i.pts.length; k += 3) if (this.sees(e, i.pts, k)) return (i.hit = k), true;
+    for (let k = 0; k < i.pts.length; k += 3) if (this.sees(e, i, k)) return (i.hit = k), true;
     return false;
   }
-  private sees(e: THREE.Vector3, p: Float32Array, k: number): boolean {
+  private sees(e: THREE.Vector3, i: Item, k: number): boolean {
+    const p = i.pts;
     const dx = p[k]! - e.x;
     const dy = p[k + 1]! + e.z;
     const dz = p[k + 2]! - e.y;
     const far = Math.sqrt(dx * dx + dy * dy + dz * dz);
     if (far < 1.5) return true;
-    this.rays++;
     const t = 1 - NEAR / far;
-    return !this.walls.blocks(e.x, -e.z, e.y, e.x + dx * t, -e.z + dy * t, e.y + dz * t);
+    const [x, y, z] = [e.x + dx * t, -e.z + dy * t, e.y + dz * t];
+    const was = i.wall[k / 3]!;
+    if (was >= 0 && this.walls.stops(was, e.x, -e.z, e.y, x, y, z)) return false;
+    this.rays++;
+    if (!this.walls.blocks(e.x, -e.z, e.y, x, y, z)) return true;
+    i.wall[k / 3] = this.walls.by;
+    return false;
   }
 
   /** Range en tête les instances à dessiner ; ne réécrit que si la liste change. */

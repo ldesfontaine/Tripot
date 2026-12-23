@@ -103,6 +103,8 @@ export class Walls {
   private readonly cols: number;
   private readonly rows: number;
   readonly n: number;
+  /** Volume qui a arrêté le dernier rayon, ou -1. */
+  by = -1;
 
   constructor(w: number, d: number, solids: readonly Solid[]) {
     const own = solids.filter((s) => !s.clear);
@@ -131,6 +133,11 @@ export class Walls {
     return -1;
   }
 
+  /** Ce volume-là se dresse-t-il entre ces deux points ? */
+  stops(i: number, ax: number, ay: number, az: number, bx: number, by: number, bz: number): boolean {
+    return crosses(this.box, i * 9, this.ramp[i]!, ax, ay, az, bx - ax, by - ay, bz - az);
+  }
+
   /** Quelque chose se dresse-t-il entre ces deux points ? `skip` : volume à ignorer (le mât d'un lampadaire). */
   blocks(ax: number, ay: number, az: number, bx: number, by: number, bz: number, skip = -1): boolean {
     const dx = bx - ax;
@@ -155,7 +162,7 @@ export class Walls {
           const i = list[e]!;
           if (stamp[i] === run || i === skip) continue;
           stamp[i] = run;
-          if (crosses(box, i * 9, ramp[i]!, ax, ay, az, dx, dy, dz)) return true;
+          if (crosses(box, i * 9, ramp[i]!, ax, ay, az, dx, dy, dz)) return (this.by = i), true;
         }
       }
       if (tx < ty) (cx += sx), (tx += ux);

@@ -410,7 +410,8 @@ export function buildPlace(def: MapDef, space: Space, light: Light, furniture: T
   group.add(roofs);
   const bags = new Map<string, Bag>();
   const into = (x: number, y: number, roof: boolean): Bag => {
-    const key = `${roof ? "t" : "m"}${Math.floor(x / TILE)}:${Math.floor(y / TILE)}`;
+    // Les dalles tiennent en quelques centaines de triangles : d'un seul tenant, elles ne coûtent qu'un dessin.
+    const key = roof ? "t" : `m${Math.floor(x / TILE)}:${Math.floor(y / TILE)}`;
     let b = bags.get(key);
     if (!b) bags.set(key, (b = new Bag()));
     return b;
