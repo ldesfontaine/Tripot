@@ -3,7 +3,7 @@
 Étude du 23 décembre 2026, écrite avant tout changement. « Chez nous » décrit donc l'ancien jeu, et les lignes de code
 citées sont celles du commit `1e232a9`.
 
-**Réponse de Lucas, le même jour : « on garde tout du vrai jeu, sauf le 7, on garde la tribu ».** C'est fait : les
+**Réponse du propriétaire du projet, le même jour : « on garde tout du vrai jeu, sauf le 7, on garde la tribu ».** C'est fait : les
 règles sont testées une par une dans `packages/shared/src/games/monoflop/officiel/regles.test.ts`. Mesures et ce qui
 diffère encore : [`2026-12-23-monoflop-vraies-regles.md`](../playtests/2026-12-23-monoflop-vraies-regles.md).
 

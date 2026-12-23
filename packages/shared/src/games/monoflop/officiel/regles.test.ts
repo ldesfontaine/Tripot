@@ -20,10 +20,10 @@ import { Table, offer } from "./table.js";
  * Quand les éditions se contredisent :
  *   - loyer doublé malgré une hypothèque dans le groupe, échanges à tout moment, bien hypothéqué échangeable, hôtel vendu seul :
  *     on suit [C], la plus récente ; [A] ou [B] disaient non.
- *   - mise à prix des enchères : libre, comme [A] et [B], choix de Lucas ; [C] part de 10 €.
+ *   - mise à prix des enchères : libre, comme [A] et [B], choix du propriétaire du projet ; [C] part de 10 €.
  *   - dernière maison comme dernier hôtel aux enchères, en partant du prix du titre : [A] et [B] ; [C] ne parle que de l'hôtel.
  *
- * Absents exprès, choix de Lucas : gares et compagnies (nos tribus), prix d'achat, montants des impôts, textes des cartes.
+ * Absents exprès, choix du propriétaire du projet : gares et compagnies (nos tribus), prix d'achat, montants des impôts, textes des cartes.
  * Variantes des notices non reprises : deux titres distribués au départ, partie rapide à trois maisons.
  */
 
@@ -618,7 +618,7 @@ describe("échanges", () => {
     expect(before - t.cash("b")).toBe(935);
   });
 
-  // Aucune notice n'interdit le don mot pour mot : c'est la lecture de Lucas, une offre doit avoir une contrepartie.
+  // Aucune notice n'interdit le don mot pour mot : c'est la lecture retenue pour le projet, une offre doit avoir une contrepartie.
   // [B] p. 1 « Aucun joueur ne peut prêter de l'argent ni emprunter à un autre joueur. » ; [C] p. 1 « Ne prêtez pas d'argent aux autres joueurs ».
   it("ni prêt ni don : chaque côté apporte quelque chose, et pas seulement de l'argent contre de l'argent", () => {
     const t = new Table().give("a", "Koné");

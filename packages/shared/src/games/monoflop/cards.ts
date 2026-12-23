@@ -1,6 +1,6 @@
 /*
- * Cartes « Événement de la vie » et « Coutume ». Les histoires viennent du projet d'origine de Lucas
- * et ses potes ; les effets sont propres à MonoFlop et s'appuient sur son plateau.
+ * Cartes « Événement de la vie » et « Coutume ». Les histoires viennent du projet d'origine,
+ * écrit entre amis ; les effets sont propres à MonoFlop et s'appuient sur son plateau.
  * `rule` est la phrase affichée sous l'histoire : c'est exactement ce que fait le moteur.
  */
 
