@@ -54,7 +54,7 @@ vec3 surfaceHere(vec3 base) {
   float felt = lum;
   vec3 shine = vec3(0.0);
   // La grille sait d'où vient l'essentiel de la lumière : assez pour un éclat, plus large quand elle vient de partout.
-  if (straight > 0.05) shine += min(lamps, vec3(1.6)) * straight * glint(n, v, to / max(length(to), 1e-4), min(1.0, m.a2 + 0.004 + 0.25 * (1.0 - straight)), m.f0);
+  if (straight > 0.05) shine += min(lamps, vec3(1.2)) * straight * glint(n, v, to / max(length(to), 1e-4), min(1.0, m.a2 + 0.004 + 0.25 * (1.0 - straight)), m.f0);
   vec3 beams = vec3(0.0);
   for (int i = 0; i < ${TORCHES}; i++) {
     if (uTorchAt[i].w <= 0.0) continue;
@@ -82,7 +82,7 @@ vec3 surfaceHere(vec3 base) {
     float body = c * (0.17 + 0.50 * max(0.0, in1)) + 0.03 * ring * ring * reach * reach * shade;
     vec3 tint = mix(vec3(1.12, 0.84, 0.58), vec3(1.04, 0.97, 0.88), smoothstep(-0.1, 0.65, in1));
     beams += uTorchGlow[i].rgb * tint * body * smoothstep(0.0, 0.1, face) * (0.42 + 0.58 * face) * slope;
-    shine += min(uTorchGlow[i].rgb, vec3(3.0)) * tint * c * glint(n, v, l, min(1.0, m.a2 + 0.0015), m.f0);
+    shine += min(uTorchGlow[i].rgb, vec3(3.0)) * tint * c * 0.4 * glint(n, v, l, min(1.0, m.a2 + 0.0015), m.f0);
     felt += c;
   }
   // Un îlot de lumière est franc ; juste sous le seuil où l'on se fait voir, il tombe vite.

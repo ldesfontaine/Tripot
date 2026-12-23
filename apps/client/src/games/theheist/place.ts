@@ -581,7 +581,7 @@ function pane(b: Bag, x: number, y: number, z: number, dir: number, shutter: num
 /** Marquages et finitions qui n'arrêtent personne. */
 function details(def: MapDef, space: Space, into: (x: number, y: number) => Bag): void {
   fixtures(def, space, into);
-  const flat = (x0: number, y0: number, x1: number, y1: number, z: number, c: number): void => into((x0 + x1) / 2, (y0 + y1) / 2).quad(three(x0, y0, z), three(x1, y0, z), three(x1, y1, z), three(x0, y1, z), c, { color: c, pat: 0 });
+  const flat = (x0: number, y0: number, x1: number, y1: number, z: number, c: number, kind?: Kind): void => into((x0 + x1) / 2, (y0 + y1) / 2).quad(three(x0, y0, z), three(x1, y0, z), three(x1, y1, z), three(x0, y1, z), c, { color: c, pat: 0, ...(kind ? { kind } : {}) });
   if (def.id === "metro") {
     for (let x = 0.6; x < def.w - 1; x += 8) {
       const x1 = Math.min(def.w - 0.6, x + 8);
@@ -592,7 +592,10 @@ function details(def: MapDef, space: Space, into: (x: number, y: number) => Bag)
     for (let x = 1.4; x < def.w - 1; x += 1.1) into(x, 15.5).box(x, 14.5, x + 0.26, 16.5, 0, 0.05, { color: 0x4d453e, pat: Pat.Plain });
   } else if (def.id === "rue") {
     // Trottoirs, passage piéton, bandes au sol du parking.
-    for (let x = 0.6; x < 47; x += 11.7) flat(x, 11.4, x + 11.7, 13, 0.012, 0xc4b9a8), flat(x, 4, x + 11.7, 5.2, 0.012, 0xc4b9a8);
+    const [slab, stone] = fineNow ? [0xa79e90, 0x8c857a] : [0xc4b9a8, 0];
+    for (let x = 0.6; x < 47; x += 11.7) flat(x, 11.4, x + 11.7, 13, 0.012, slab, "beton"), flat(x, 4, x + 11.7, 5.2, 0.012, slab, "beton");
+    // Une bordure de pierre, trois centimètres : on la voit, on ne la sent pas.
+    if (stone) for (const y of [5.12, 11.48]) for (let x = 0.6; x < 47; x += 1.17) into(x, y).box(x + 0.004, y - 0.09, x + 1.166, y + 0.09, 0, 0.032, { color: stone, pat: Pat.Plain, kind: "beton" });
     for (let k = 0; k < 8; k++) flat(23.4, 5.5 + k * 0.76, 25.1, 5.9 + k * 0.76, 0.014, 0xe9e2d4);
     for (const [x0, x1, y, dir, z] of [[1.6, 13, 4, 1, 4.75], [15.4, 33, 4, 1, 4.75], [35.4, 47, 4, 1, 4.75], [2, 46, 33.4, 3, 3.1]] as const) for (let x = x0, k = 0; x < x1; x += 2.75, k++) pane(into(x, y), x, y, z, dir, [0x4d7a5e, 0x35627a, 0x8a5f3c][Math.floor(x / 9) % 3]!);
     // Une porte au fond de chaque façade : bois plein en bas, vitre en haut.
