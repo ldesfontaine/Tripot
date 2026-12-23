@@ -104,7 +104,8 @@ function playGame(seed: number, seats: number) {
       const offer = rng(100) < 40 ? monoflopDeal(s, pid, reserve.get(pid)!) : null;
       if (offer) {
         act(pid, offer);
-        act(offer.to, { k: "accept", trade: s.trades.at(-1)!.id });
+        const t = s.trades.at(-1)!;
+        act(offer.to, { k: MonoFlop.tradeRefusal(s, t) ? "reject" : "accept", trade: t.id });
       }
     }
     act(pid, decide(s, pid, reserve.get(pid)!));

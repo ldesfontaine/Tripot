@@ -260,7 +260,7 @@ export class TileSet {
     show(SIGN, medal);
     // Un point par maison ; pour l'hôtel, les quatre se touchent et font une barre.
     const gap = t.level === MAX_LEVEL ? 0.052 : 0.115;
-    for (let k = 0; k < 4; k++) show(PIP + k, k < t.level ? at(s.x + 0.0025 + (k - 1.5) * gap, y + PEBBLE.top + 0.012, s.y - 0.37) : null);
+    for (let k = 0; k < 4; k++) show(PIP + k, k < t.level ? at(s.x + 0.1 + (k - 1.5) * gap, y + PEBBLE.top + 0.012, s.y - 0.37) : null);
     const lot = this.lots[i]!;
     // Le drapeau sort de terre et dépasse un peu avant de se caler.
     const f = ease.outBack(span(c, 0.5, 1));
