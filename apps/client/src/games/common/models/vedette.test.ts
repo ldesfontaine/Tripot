@@ -15,7 +15,7 @@ it.each(["haut", "bas"] as const)("la table vedette a sa taille : %s", async (cr
   });
   vi.spyOn(THREE.TextureLoader.prototype, "loadAsync").mockResolvedValue(new THREE.Texture() as never);
   vi.spyOn(THREE.FileLoader.prototype, "load").mockImplementation(((u: string, done: (x: ArrayBuffer) => void) => {
-    const b = readFileSync(join(DIR, u));
+    const b = readFileSync(join(DIR, u.split("?")[0]!));
     done(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer);
   }) as never);
   const h = await loadHero("roulette", cran, "laptop");

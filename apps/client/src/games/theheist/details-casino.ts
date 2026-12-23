@@ -1144,15 +1144,15 @@ export function buildCasinoDetails(material: THREE.Material): MapDetails {
     rich.pleatedDrape(cx, cy, nx, ny, -len * 0.5, len * 0.5, 0.075, 1.02, halfT + 0.005, halfT + 0.025, 0.14, C.velvet, C.velvetDark);
   }
 
-  // Habillage des 2 tables de roulette (z=0.85) : piles de jetons, râteau de croupier, verres
+  // Habillage des 2 tables de roulette (posé sur le drap, z=0.778) : piles de jetons, râteau de croupier, verres
   for (const [rx, ry] of [[17.2, 14.2], [29.2, 20.8]] as const) {
-    chipStack(core, rx - 0.65, ry + 0.25, 0.85, 6, C.chipR);
-    chipStack(core, rx - 0.56, ry + 0.34, 0.85, 4, C.chipB);
-    chipStack(core, rx + 0.62, ry - 0.3, 0.85, 5, C.gold);
-    rich.box(rx + 0.35, ry + 0.55, 0.87, 0.68, 0.025, 0.02, C.brass, 0.4);
-    rich.box(rx + 0.66, ry + 0.68, 0.875, 0.03, 0.16, 0.03, C.brass, 0.4);
-    drinkGlass(rich, rx - 0.78, ry - 0.28, 0.85, false, C.bottleA);
-    drinkGlass(rich, rx + 0.72, ry + 0.18, 0.85, true, C.gold);
+    chipStack(core, rx - 0.65, ry + 0.25, 0.778, 6, C.chipR);
+    chipStack(core, rx - 0.56, ry + 0.34, 0.778, 4, C.chipB);
+    chipStack(core, rx + 0.62, ry - 0.3, 0.778, 5, C.gold);
+    rich.box(rx + 0.35, ry + 0.55, 0.798, 0.68, 0.025, 0.02, C.brass, 0.4);
+    rich.box(rx + 0.66, ry + 0.68, 0.803, 0.03, 0.16, 0.03, C.brass, 0.4);
+    drinkGlass(rich, rx - 0.78, ry - 0.28, 0.778, false, C.bottleA);
+    drinkGlass(rich, rx + 0.72, ry + 0.18, 0.778, true, C.gold);
     wear.quad(rx, ry - 1.55, 0.015, 1.3, 1.3, "U", 1, 0, 0.3); // Cartes et jetons tombés près des tables
   }
 
