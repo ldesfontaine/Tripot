@@ -14,7 +14,8 @@ const code = await withTripot("bandeau", async ({ join, hostLink, log, invite })
     const host: Page = await join(name, game === "thestick" ? hostLink : await invite(name), { query: "debug", viewport: { width: 1280, height: 720 } });
     const link = await createRoom(host, game);
     // Il faut deux joueurs, sauf à TheHeist.
-    if (game !== "theheist") await BotClient.join(await invite(`Max ${game}`), "Max", 0, link), await host.waitForTimeout(800);
+    const mate = { thestick: "Max", monoflop: "Lou", theheist: "" }[game];
+    if (mate) await BotClient.join(await invite(mate), mate, 0, link), await host.waitForTimeout(800);
     await start(host);
     await host.waitForTimeout(1500);
     for (const width of [1000, 1280]) {
