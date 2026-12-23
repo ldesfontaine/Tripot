@@ -76,6 +76,7 @@ describe('Contenu et préparation', () => {
 });
 
 describe('Le tour de jeu', () => {
+  // p. 1 : « Le joueur le plus jeune commence ». Choix : le jeu ne demande pas l'âge ; l'ordre est tiré au sort.
   // p. 1 : « Lancez le dé et avancez votre pion du nombre de cases correspondant au chiffre obtenu. »
   it('avance du nombre indiqué par un seul dé', () => {
     const t = nouvelleTable();
@@ -305,10 +306,10 @@ describe('Courrier', () => {
       ['assurance-maladie', 'medecin', 'garage'],
       ['assurance-auto', 'garage', 'medecin'],
     ] as const) {
-      const t = recevoir(assurance, { main: [couverte, autre] });
+      const t = recevoir(assurance, { main: [couverte, autre, 'facture'] });
       t.assurer(A, true);
       const prime = t.joueur(A).main.find((c) => c.sorte === assurance)!.montant!;
-      const due = t.joueur(A).main.find((c) => c.sorte === autre)!.montant!;
+      const due = somme(t.joueur(A).main.filter((c) => c.sorte === autre || c.sorte === 'facture'));
       t.poser(A, { argent: 2000 });
       arriver(t, A, 31);
       t.finirLeMois(A);
@@ -355,7 +356,8 @@ describe('Besoin d’argent ?', () => {
   });
 
   // p. 3 : « Vous pouvez utiliser cette carte à n'importe quel moment de la partie. »
-  // Choix : à n'importe lequel de ses tours, dettes ou pas, et le 31 aussi. Le coup de dé ne remplace pas celui du tour.
+  // Choix : à n'importe lequel de ses tours, dettes ou pas, et le 31 aussi ; pendant le tour d'un autre, l'écran s'y perdrait. Le coup
+  // de dé ne remplace pas celui du tour, et la carte part au talon : elle ne sert qu'une fois.
   it('se garde d’un mois à l’autre et se joue quand on veut', () => {
     const t = table();
     arriver(t, A, 31);
@@ -414,7 +416,8 @@ describe('Acquisitions', () => {
   });
 
   // p. 3 : « 1 Collier de chien […] va vous coûter 1000€. Vous pouvez le vendre 1800€ » ; la carte montre 100 € de commission.
-  // Cartes de 2014 : 3 000, 7 500 et 300 ; 2 400, 3 600 et 150 ; 1 050, 1 800 et 150.
+  // Cartes de 2014 : 3 000, 7 500 et 300 ; 2 400, 3 600 et 150 ; 1 050, 1 800 et 150. Choix : on reprend ces trois-là, faute de voir celles de
+  // 2002, et les nôtres rapportent toutes, comme les quatre connues.
   it('ont les vrais prix quand on les connaît, et rapportent toujours', () => {
     const cartes = nouvelleTable().paquet('acquisition');
     for (const [achat, valeur, commission] of [
@@ -449,14 +452,18 @@ describe('Vendez !', () => {
     expect(t.auTour()).toBe(B);
   });
 
-  // p. 2 : « Choisissez parmi celles dont vous disposez ». Choix : on peut aussi ne rien vendre, comme en 1996 (« vous pourrez »).
-  it('on peut ne pas vendre', () => {
-    const t = table(['acquisition']);
-    t.passer(A);
-    expect(t.joueur(A)).toMatchObject({ argent: PAYE });
-    expect(t.auTour()).toBe(B);
+  // p. 2 : « C'est le moment de vendre une de vos acquisitions (si vous en avez). Choisissez parmi celles dont vous disposez » ;
+  // p. 3 : « Gardez chaque carte […] jusqu'à ce que vous arriviez sur une case VENDEZ ! et échangez-la alors ».
+  // Choix : c'est une instruction de la case, pas une offre : on choisit laquelle, pas si on vend.
+  it('avec une acquisition en main, on doit en vendre une', () => {
+    const t = table(['acquisition', 'acquisition'], 1, 2, 3);
+    expect(t.decident()).toEqual([A]);
+    expect(() => t.passer(A)).toThrow();
+    t.vendre(A, 1);
+    expect(t.joueur(A).main).toHaveLength(1);
   });
 
+  // Même phrase : « si vous en avez ».
   it('sans acquisition, il n’y a rien à décider', () => {
     const t = table([]);
     expect(t.decident()).toEqual([]);
@@ -633,7 +640,8 @@ describe('Changement d’heure', () => {
   // p. 2 : « Tout joueur ayant la chance de se retrouver sur la case DÉPART après le changement d'heure va directement au 31 et
   // touche 1500€ de la banque ! »
   // Choix : cela vaut pour qui recule du 1er, et pour qui était déjà sur Départ, d'où l'on ne recule pas. C'est une chance : il
-  // touche une paye de plus, sans refaire ses comptes ni perdre son mois, puis repart de Départ.
+  // touche une paye de plus, sans refaire ses comptes ni perdre son mois, puis repart de Départ. La notice de 1996, dont cette phrase
+  // descend, le dit mieux : il « retourne au mercredi 31 et encaisse de nouveau » sa paye.
   it('qui se retrouve sur Départ touche 1 500 € de plus', () => {
     const t = nouvelleTable({ joueurs: 3 });
     t.poser(B, { jour: 1, mois: 2, epargne: 1000, prets: [1], main: ['facture'] });
@@ -667,6 +675,7 @@ describe('Épargne', () => {
   };
 
   // p. 4 : « Épargnez de l'argent durant toute la partie en le plaçant dans votre livret d'épargne. »
+  // Choix : à son tour, comme tout le reste.
   it('on y met de l’argent à son tour', () => {
     const t = table();
     t.epargner(A, 500);
@@ -769,7 +778,8 @@ describe('Prêts', () => {
     expect(t.joueur(A)).toMatchObject({ prets: [1], epargne: 5000 });
   });
 
-  // p. 1 : « 16 cartes PRÊT ». Choix : la banque n'en a pas d'autre.
+  // p. 1 : « 16 cartes PRÊT ». Choix : la banque n'en a pas d'autre. Sans cette limite, on emprunterait sans fin pour toucher les
+  // intérêts du livret, puisque le premier mois d'un prêt ne coûte rien.
   it('la banque n’a que seize prêts', () => {
     expect(() => table({ prets: Array<number>(16).fill(1) }).emprunter(A)).toThrow();
   });
@@ -777,8 +787,8 @@ describe('Prêts', () => {
   // p. 4 : « Avant de commencer les remboursements, il faut d'abord payer à la banque 10% d'intérêts, calculés sur le solde
   // encore dû. » Et : « vous n'êtes pas obligé de rembourser quoi que ce soit, même les intérêts, dans le mois au cours duquel
   // vous avez obtenu votre prêt. »
-  // Choix : personne ne paierait des intérêts facultatifs ; le premier mois n'en compte donc pas, et rien n'est reporté.
-  it('coûte 10 % par mois, sauf le mois où on l’obtient', () => {
+  // Choix : ce premier mois, on ne paye donc rien si on ne rembourse rien, et rien n'est reporté.
+  it('coûte 10 % par mois, mais rien le mois où on l’obtient si on le garde', () => {
     for (const [mois, prets, interets] of [
       [1, [1, 1], 0],
       [2, [1, 1], 2 * INTERET_PRET],
@@ -788,6 +798,19 @@ describe('Prêts', () => {
       arriver(t, A, 31, { mois, prets: [...prets] });
       expect(t.joueur(A)).toMatchObject({ argent: 2 * PAYE - interets, prets });
     }
+  });
+
+  // Mêmes phrases : « Avant de commencer les remboursements, il faut d'abord payer à la banque 10% d'intérêts ». Qui rend un prêt le
+  // mois même en paye donc les intérêts.
+  it('rendu le mois même, coûte quand même ses intérêts', () => {
+    const t = table();
+    arriver(t, A, 31, { mois: 2, argent: 5000, prets: [1, 2, 2] });
+    const { argent } = t.joueur(A);
+    expect(argent).toBe(5000 + PAYE - INTERET_PRET);
+    t.rembourser(A, 1); // le plus ancien : ses intérêts sont déjà payés
+    expect(t.joueur(A)).toMatchObject({ argent: argent - PRET, prets: [2, 2] });
+    t.rembourser(A, 1);
+    expect(t.joueur(A)).toMatchObject({ argent: argent - 2 * PRET - INTERET_PRET, prets: [2] });
   });
 
   // p. 4 : « Vous pouvez alors décider de rembourser vos emprunts en totalité, de faire un remboursement partiel ou de reporter
@@ -801,8 +824,14 @@ describe('Prêts', () => {
     t.rembourser(A, 2);
     expect(t.joueur(A)).toMatchObject({ argent: argent - 2 * PRET, prets: [1] });
     expect(() => t.rembourser(A, 2)).toThrow();
+    // « Rendez les cartes à la banque au fur et à mesure de vos remboursements. »
+    expect(t.pretsEnBanque()).toBe(15);
     t.finirLeMois(A);
     expect(t.joueur(A)).toMatchObject({ prets: [1], mois: 3 });
+    const tout = table();
+    arriver(tout, A, 31, { mois: 2, argent: 5000, prets: [1, 1] });
+    tout.rembourser(A, 2);
+    expect(tout.joueur(A).prets).toEqual([]);
   });
 
   // Même phrase : « reporter le remboursement à plus tard », sans limite.
@@ -829,13 +858,13 @@ describe('Jour de Paye', () => {
   // seulement les factures.
   it('on peut rembourser un prêt avant de régler ses factures', () => {
     const t = nouvelleTable({ joueurs: 2 });
-    arriver(t, A, 31, { argent: 0, mois: 2, epargne: 1000, prets: [2], main: ['facture'] });
+    arriver(t, A, 31, { argent: 150, mois: 2, epargne: 1000, prets: [1], main: ['facture'] });
     const facture = somme(t.joueur(A).main);
-    expect(t.joueur(A)).toMatchObject({ argent: PAYE + 150, prets: [2] });
+    expect(t.joueur(A)).toMatchObject({ argent: 150 + PAYE + 150 - INTERET_PRET, prets: [1] });
     expect(t.joueur(A).main).toHaveLength(1);
     t.rembourser(A, 1);
     // Il ne reste que 150 € : la facture attend qu'il trouve l'argent.
-    expect(facture).toBeGreaterThanOrEqual(150);
+    expect(facture).toBeGreaterThan(150);
     t.emprunter(A);
     t.finirLeMois(A);
     expect(t.joueur(A)).toMatchObject({ argent: 150 + PRET - facture, prets: [2], main: [], mois: 3 });
@@ -893,6 +922,9 @@ describe('Trop de dettes, le 31', () => {
     const t = endetter(['acquisition', 'assurance-auto', 'besoin']);
     const carte = t.joueur(A).main.find((c) => c.sorte === 'acquisition')!;
     const rang = t.joueur(A).main.findIndex((c) => c.sorte === 'acquisition');
+    // « Ses cartes Acquisition et Assurance » : pas les autres.
+    const besoin = t.joueur(A).main.findIndex((c) => c.sorte === 'besoin');
+    expect(() => t.mettreAuxEncheres(A, besoin)).toThrow();
     t.mettreAuxEncheres(A, rang);
     t.encherir(B, 1000);
     expect(() => t.encherir(C, 900)).toThrow();
@@ -902,9 +934,6 @@ describe('Trop de dettes, le 31', () => {
     expect(t.joueur(B)).toMatchObject({ argent: 9000, main: [] });
     expect(t.joueur(C)).toMatchObject({ argent: 7500, main: [carte] });
     expect(t.joueur(A).argent).toBe(PAYE + 1500);
-    // « Ses cartes Acquisition et Assurance » : pas les autres.
-    const besoin = t.joueur(A).main.findIndex((c) => c.sorte === 'besoin');
-    expect(() => t.mettreAuxEncheres(A, besoin)).toThrow();
   });
 
   // p. 4 : « Si personne n'en veut, le joueur peut les vendre à la banque, mais il ne touchera alors que la moitié de leur prix
@@ -980,6 +1009,13 @@ describe('Les cartes utilisées', () => {
     expect(factures).toBeGreaterThan(0);
     expect(t.paquet('courrier')).toHaveLength(50);
     expect(t.paquet('acquisition')).toHaveLength(23);
+  });
+
+  // Même phrase, pour les Événements.
+  it('les événements reviennent aussi', () => {
+    const t = nouvelleTable({ joueurs: 2 });
+    for (let k = 0; k < 30; k++) arriver(t, A, 13, { argent: 50_000 });
+    expect(t.evenements()).toHaveLength(23);
   });
 
   // Choix : si toutes les acquisitions sont en main, la case ne propose rien.
