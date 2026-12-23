@@ -1,11 +1,12 @@
 import * as THREE from "three";
-import { PLATFORM, POSTS, train, type MapDef, type Solid, type Space } from "@tripot/shared/theheist";
+import { PLATFORM, POSTS, train, type MapDef, type MapId, type Solid, type Space } from "@tripot/shared/theheist";
 import { LIGHT_PARS, shadeOf } from "./light/shader.js";
 import type { Light } from "./light/lighting.js";
 import { AMBIANCES, METRO, Pat, type Ambiance, type Skin } from "./ambiance.js";
 import { FRONTS, LUSTRES, WAGONS, furnish, lots, place as stand } from "./furnish.js";
 import { kindOf, kindOfPaint, type Kind } from "../common/matter/kinds.js";
 import { nightLamps } from "./light/night.js";
+import { GRADE } from "../common/three/postfx.js";
 import { surfaceOf } from "./light/surface.js";
 import { model } from "./objects.js";
 
@@ -90,10 +91,11 @@ export function placeMaterial(light: Light, o: { still?: boolean; bulbs?: boolea
         ${still && light.matter.gloss ? `#define GLOSS ${light.matter.gloss}` : ""}
         ${LIGHT_PARS}
         ${still ? `varying vec3 vAlt; varying float vPat; varying float vLit;\n${PATTERN}` : ""}${o.body ? "varying float vFade;" : ""}
+        ${fine ? `${GRADE}\nuniform vec2 uGrade; uniform vec3 uCool; uniform vec3 uWarm;` : ""}
         ${fine ? surfaceOf(still ? "0.3" : "0.12", still) : shadeOf(still ? "0.3" : "0.12")}`,
       )
       .replace("#include <color_fragment>", `${o.body ? "if (vFade < 0.99 && vFade <= fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715))))) discard;" : ""}
-#include <color_fragment>\n${still && !fine ? "vec2 pt = pattern(floor(vPat + 0.5), vPlace, normalize(vFacing)); diffuseColor.rgb = mix(diffuseColor.rgb, vAlt, pt.x) * (1.0 - pt.y);" : ""}`)
+#include <color_fragment>\n${still ? `${fine ? "if (abs(vPat - 10.0) < 1.5 && abs(vPat - 10.0) > 0.5) {" : "{"} vec2 pt = pattern(floor(vPat + 0.5), vPlace, normalize(vFacing)); diffuseColor.rgb = mix(diffuseColor.rgb, vAlt, pt.x) * (1.0 - pt.y); }` : ""}`)
       .replace(
         "#include <opaque_fragment>",
         `${img ? "facingHere = inverseTransformDirection(normal, viewMatrix);\n" : ""}${img?.orm ? "vec3 orm = texture2D(uOrm, vMapUv).rgb; roughHere = orm.g;\n" : ""}outgoingLight = ${fine ? "surfaceHere(diffuseColor.rgb)" : `shadeHere(diffuseColor.rgb${img?.orm ? " * (1.0 - 0.75 * orm.b)" : ""}, ${still ? "vColor.rgb" : "diffuseColor.rgb"})`};
@@ -101,7 +103,8 @@ export function placeMaterial(light: Light, o: { still?: boolean; bulbs?: boolea
         ${still ? "if (abs(vPat - 12.0) < 0.5) outgoingLight = diffuseColor.rgb * mix(0.05, 1.5, vLit);" : `float edge = pow(1.0 - saturate(dot(normalize(vNormal), normalize(vViewPosition))), 3.0);
         outgoingLight += uRim * edge * 0.25;`}
         #include <opaque_fragment>`,
-      );
+      )
+      .replace("#include <dithering_fragment>", fine ? "if (uGrade.x > 0.0) gl_FragColor.rgb = graded(gl_FragColor.rgb, uGrade, uCool, uWarm);" : "");
   };
   m.customProgramCacheKey = () => `heist:${fine}:${still ? `${light.matter.relief}:${light.matter.gloss}` : ""}:${!!o.bulbs}:${!!o.body}:${img ? (img.orm ? 2 : 1) : 0}`;
   return m;
@@ -109,14 +112,22 @@ export function placeMaterial(light: Light, o: { still?: boolean; bulbs?: boolea
 
 /** Le lieu qu'on bâtit a-t-il ses matières travaillées ? */
 let fineNow = false;
+/** Ce qu'est un mur « enduit », selon le lieu. */
+let plasterNow: Kind = "platre";
+/** Au casino le jaune est du laiton ; ailleurs, c'est une peinture ou une couverture de journal. */
+let goldNow = true;
+const PLASTER: Record<MapId, Kind> = { casino: "platre", rue: "enduit", metro: "beton" };
 
 /** De quoi est faite une face : son motif le dit, sinon sa peinture. */
-function skinKind(color: number, skin: Skin, along: 0 | 1 | 2): number {
-  const of: Record<number, Kind> = { [Pat.Carpet]: "moquette", [Pat.Marble]: "marbre", [Pat.Wood]: "noyer", [Pat.Stripes]: "noyer", [Pat.Metal]: "acier", [Pat.Glow]: "lueur" };
+const COURSES = new Set<Kind>(["pave", "brique", "enduit", "beton", "faience"]);
+function skinKind(color: number, skin: Skin, along: 0 | 1 | 2, n?: THREE.Vector3): number {
+  const of: Record<number, Kind> = { [Pat.Cobble]: "pave", [Pat.Tile]: "faience", [Pat.Terrazzo]: "beton", [Pat.Brick]: "brique", [Pat.Stripe]: "tissu", [Pat.Ballast]: "pave", [Pat.Carpet]: "moquette", [Pat.Marble]: "marbre", [Pat.Wood]: "noyer", [Pat.Stripes]: "noyer", [Pat.Metal]: "acier", [Pat.Glow]: "lueur" };
   const known = skin.kind ?? of[skin.pat];
-  if (known) return kindOf(known, known === "moquette" || known === "marbre" ? 0 : along);
+  // Une maçonnerie a ses rangs couchés, quelle que soit la forme du mur.
+  const flat = n && Math.abs(n.x) > Math.abs(n.z) ? 2 : 0;
+  if (known) return kindOf(known, known === "moquette" || known === "marbre" ? 0 : COURSES.has(known) ? flat : along);
   col.setHex(color);
-  return skin.pat === Pat.Plaster ? kindOf("platre", 0) : kindOf(kindOfPaint(col.r, col.g, col.b), along);
+  return skin.pat === Pat.Plaster ? kindOf(plasterNow, flat) : kindOf(kindOfPaint(col.r, col.g, col.b, goldNow), along);
 }
 
 /** Rassemble des volumes en une géométrie, par sommets non partagés. */
@@ -133,7 +144,7 @@ class Bag {
     // Le fil du bois suit le grand côté.
     const long = a.distanceToSquared(b) >= a.distanceToSquared(d) ? b : d;
     const [lx, ly, lz] = [Math.abs(long.x - a.x), Math.abs(long.y - a.y), Math.abs(long.z - a.z)];
-    const kind = skinKind(color, skin, lx >= ly && lx >= lz ? 0 : ly >= lz ? 1 : 2);
+    const kind = skinKind(color, skin, lx >= ly && lx >= lz ? 0 : ly >= lz ? 1 : 2, n);
     for (const p of [a, b, c, a, c, d]) {
       this.pos.push(p.x, p.y, p.z);
       this.nor.push(n.x, n.y, n.z);
@@ -389,6 +400,8 @@ const ROOF = new Set(["dalle"]);
 export function buildPlace(def: MapDef, space: Space, light: Light, furniture: THREE.Material): Place {
   const amb = AMBIANCES[def.id];
   fineNow = !!light.surface;
+  plasterNow = PLASTER[def.id];
+  goldNow = def.id === "casino";
   const still = placeMaterial(light, { still: true });
   const glass = new THREE.MeshBasicMaterial({ color: 0x6f8ba3, transparent: true, opacity: 0.12, depthWrite: false, side: THREE.DoubleSide });
   const group = new THREE.Group();
@@ -470,7 +483,7 @@ export function buildPlace(def: MapDef, space: Space, light: Light, furniture: T
   let gone = false;
   void furnish(def, furniture, (o) => (gone ? (o as THREE.InstancedMesh).geometry.dispose() : void group.add(o)), (look) => {
     const m = spares.get(look);
-    if (m) group.remove(m), m.geometry.dispose();
+    if (m) group.remove(m), m.geometry.dispose(), spares.delete(look);
   });
   let rame: THREE.Group | null = null;
   if (def.event === "rame") {
@@ -583,7 +596,7 @@ function pane(b: Bag, x: number, y: number, z: number, dir: number, shutter: num
 /** Marquages et finitions qui n'arrêtent personne. */
 function details(def: MapDef, space: Space, into: (x: number, y: number) => Bag): void {
   fixtures(def, space, into);
-  const flat = (x0: number, y0: number, x1: number, y1: number, z: number, c: number): void => into((x0 + x1) / 2, (y0 + y1) / 2).quad(three(x0, y0, z), three(x1, y0, z), three(x1, y1, z), three(x0, y1, z), c, { color: c, pat: 0 });
+  const flat = (x0: number, y0: number, x1: number, y1: number, z: number, c: number, kind?: Kind): void => into((x0 + x1) / 2, (y0 + y1) / 2).quad(three(x0, y0, z), three(x1, y0, z), three(x1, y1, z), three(x0, y1, z), c, { color: c, pat: 0, ...(kind ? { kind } : {}) });
   if (def.id === "metro") {
     for (let x = 0.6; x < def.w - 1; x += 8) {
       const x1 = Math.min(def.w - 0.6, x + 8);
@@ -594,7 +607,11 @@ function details(def: MapDef, space: Space, into: (x: number, y: number) => Bag)
     for (let x = 1.4; x < def.w - 1; x += 1.1) into(x, 15.5).box(x, 14.5, x + 0.26, 16.5, 0, 0.05, { color: 0x4d453e, pat: Pat.Plain });
   } else if (def.id === "rue") {
     // Trottoirs, passage piéton, bandes au sol du parking.
-    for (let x = 0.6; x < 47; x += 11.7) flat(x, 11.4, x + 11.7, 13, 0.012, 0xc4b9a8), flat(x, 4, x + 11.7, 5.2, 0.012, 0xc4b9a8);
+    // Assez sombre pour qu'au clair de lune il ne passe pas pour éclairé : `lumiere.ts --sols` le mesure.
+    const [slab, stone] = fineNow ? [0x776f64, 0x625c53] : [0x857c70, 0];
+    for (let x = 0.6; x < 47; x += 11.7) flat(x, 11.4, x + 11.7, 13, 0.012, slab, "beton"), flat(x, 4, x + 11.7, 5.2, 0.012, slab, "beton");
+    // Une bordure de pierre, trois centimètres : on la voit, on ne la sent pas.
+    if (stone) for (const y of [5.12, 11.48]) for (let x = 0.6; x < 47; x += 1.17) into(x, y).box(x + 0.004, y - 0.09, x + 1.166, y + 0.09, 0, 0.032, { color: stone, pat: Pat.Plain, kind: "beton" });
     for (let k = 0; k < 8; k++) flat(23.4, 5.5 + k * 0.76, 25.1, 5.9 + k * 0.76, 0.014, 0xe9e2d4);
     for (const [x0, x1, y, dir, z] of [[1.6, 13, 4, 1, 4.75], [15.4, 33, 4, 1, 4.75], [35.4, 47, 4, 1, 4.75], [2, 46, 33.4, 3, 3.1]] as const) for (let x = x0, k = 0; x < x1; x += 2.75, k++) pane(into(x, y), x, y, z, dir, [0x4d7a5e, 0x35627a, 0x8a5f3c][Math.floor(x / 9) % 3]!);
     // Une porte au fond de chaque façade : bois plein en bas, vitre en haut.
@@ -611,7 +628,7 @@ function details(def: MapDef, space: Space, into: (x: number, y: number) => Bag)
   } else {
     // L'allée de marbre, de l'entrée au coffre.
     for (let y = 8; y < 28; y += 5) flat(20.7, y, 20.8, y + 5, 0.008, 0xb68b40), flat(25.2, y, 25.3, y + 5, 0.008, 0xb68b40);
-    for (let y = 0.6; y < 16; y += 5) into(23, y).quad(three(21, y, 0.01), three(25, y, 0.01), three(25, Math.min(16, y + 5), 0.01), three(21, Math.min(16, y + 5), 0.01), 0xddd3c0, { color: 0xddd3c0, alt: 0xb9ab92, pat: Pat.Marble });
+    for (let y = 0.6; y < 16; y += 5) into(23, y).quad(three(21, y, 0.01), three(25, y, 0.01), three(25, Math.min(16, y + 5), 0.01), three(21, Math.min(16, y + 5), 0.01), 0x85796a, { color: 0x85796a, alt: 0x6b6053, pat: Pat.Marble });
   }
 }
 
@@ -631,7 +648,10 @@ function signs(def: MapDef): THREE.Object3D[] {
   const style = { rue: ["#2f3a44", "#fbe9c8"], casino: ["#231814", "#ffd98a"], metro: ["#1c2a3a", "#f2f8fc"] }[def.id] as [string, string];
   const pos: number[] = [];
   const uv: number[] = [];
+  const lit: number[] = [];
   def.signs.forEach((s, i) => {
+    // L'enseigne de la cible est allumée : on la repère de loin, dans le noir. Les autres restent éteintes.
+    const glow = Math.hypot(s.x - def.target.x, s.y - def.target.y) < 0.3 ? 1 : 0.25;
     const x = (i % cols) * W;
     const y = Math.floor(i / cols) * H;
     g.fillStyle = style[0];
@@ -656,15 +676,16 @@ function signs(def: MapDef): THREE.Object3D[] {
     const at = (a: number, b: number): THREE.Vector3 => three(s.x + Math.cos(s.dir) * 0.05 - lx * a * hw, s.y + Math.sin(s.dir) * 0.05 - ly * a * hw, s.z + b * hh);
     const [p0, p1, p2, p3] = [at(-1, -1), at(1, -1), at(1, 1), at(-1, 1)];
     const [u0, u1, v0, v1] = [x / c.width, (x + W) / c.width, 1 - (y + H) / c.height, 1 - y / c.height];
-    for (const [p, u, v] of [[p0, u0, v0], [p1, u1, v0], [p2, u1, v1], [p0, u0, v0], [p2, u1, v1], [p3, u0, v1]] as const) pos.push(p.x, p.y, p.z), uv.push(u, v);
+    for (const [p, u, v] of [[p0, u0, v0], [p1, u1, v0], [p2, u1, v1], [p0, u0, v0], [p2, u1, v1], [p3, u0, v1]] as const) pos.push(p.x, p.y, p.z), uv.push(u, v), lit.push(glow, glow, glow);
   });
   const geo = new THREE.BufferGeometry();
   geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(pos), 3));
   geo.setAttribute("uv", new THREE.BufferAttribute(new Float32Array(uv), 2));
+  geo.setAttribute("color", new THREE.BufferAttribute(new Float32Array(lit), 3));
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 4;
-  return [new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: t, color: 0x8a8a8a }))];
+  return [new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: t, vertexColors: true }))];
 }
 
 function sky(k: { top: number; mid: number; low: number }, def: MapDef, moon: Ambiance["night"]["moon"]): THREE.Mesh {

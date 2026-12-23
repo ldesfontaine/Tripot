@@ -161,7 +161,7 @@ export async function trois(canvas: HTMLCanvasElement, o: Choix): Promise<Moteur
     expo = u(1);
     const communs = {
       ...light.uniforms, uRelief: u(relief), uGrain: u(grain), uKindA: u(t.m0), uKindB: u(t.m1), uKindLow: u(t.bas), uKindHigh: u(t.haut),
-      uProbe: u(cube.texture as THREE.Texture), uProbeAt: u(new THREE.Vector3(...BOITE.sonde)), uProbeLow: u(new THREE.Vector3(...BOITE.min)), uProbeHigh: u(new THREE.Vector3(...BOITE.max)), uProbeK: u(new THREE.Vector2(Math.log2(cube.width), 1)),
+      uProbe: u(cube.texture as THREE.Texture), uProbeAt: u(new THREE.Vector3(...BOITE.sonde)), uProbeLow: u(new THREE.Vector3(...BOITE.min)), uProbeHigh: u(new THREE.Vector3(...BOITE.max)), uProbeK: u(new THREE.Vector2(Math.log2(cube.width), 1)), uKeep: u(new THREE.Vector2(1, 1)),
       uBrume: u(new THREE.Color(amb.fog[0])), uLoin: u(new THREE.Vector2(amb.fog[1], amb.fog[2])), uLisere: u(new THREE.Color(amb.rim)), uExpo: expo, uBones: figs.texture,
     };
     const matiere = (d: Record<string, string>, lueur?: { value: number }): THREE.ShaderMaterial => {

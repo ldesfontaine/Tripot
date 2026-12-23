@@ -82,8 +82,7 @@ export class App implements Shell {
       if (room) this.act({ t: "room.pause", paused: !room.paused });
     });
     root.append(
-      h("header", { class: "bar" }, h("img", { attrs: { src: "/logo.svg", alt: "", width: 26, height: 26 } }), h("span", { class: "brand" }, "Tripot"), h("nav", {}, this.tools, this.accountBtn, this.adminBtn, this.pauseBtn, this.soundBtn, this.ping)),
-      this.banner,
+      h("header", { class: "bar" }, h("img", { attrs: { src: "/logo.svg", alt: "", width: 26, height: 26 } }), h("span", { class: "brand" }, "Tripot"), this.banner, h("nav", {}, this.tools, this.accountBtn, this.adminBtn, this.pauseBtn, this.soundBtn, this.ping)),
       this.main,
       this.pauseVeil,
       this.chat.el,
@@ -333,7 +332,7 @@ export class App implements Shell {
     this.accountBtn.textContent = this.who?.name ?? "";
     const lost = s?.status === "reconnecting";
     this.banner.hidden = !lost && !s?.stalled;
-    this.banner.textContent = lost ? "Connexion perdue. On se reconnecte, tes actions sont gardées." : "Connexion instable.";
+    this.banner.textContent = lost ? "Reconnexion en cours" : "Connexion instable";
     const rtt = s?.status === "online" ? s.rtt : null;
     this.ping.textContent = rtt === null || rtt === undefined ? "" : `${Math.round(rtt)} ms`;
     this.ping.dataset.level = rtt == null || rtt < 120 ? "" : rtt < 240 ? "mid" : "bad";

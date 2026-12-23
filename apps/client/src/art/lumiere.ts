@@ -8,6 +8,9 @@ import { PostFx } from "../games/common/three/postfx.js";
 import { AMBIANCES, type Night } from "../games/theheist/ambiance.js";
 import { disposeBackdrop, loadBackdrop, type Backdrop } from "../games/theheist/fonds.js";
 import { Objects, pose } from "../games/theheist/objects.js";
+import { Surface } from "../games/common/matter/surface.js";
+import { HUSH, Nightfall } from "../games/theheist/light/night.js";
+import { ROOMS, SHEETS_OF } from "../games/theheist/matters.js";
 import { LIGHT_PARS, TORCHES } from "../games/theheist/light/shader.js";
 import { Light, bakeSome, buildPlace, placeMaterial } from "../games/theheist/place.js";
 
@@ -64,6 +67,8 @@ export async function lightStudio(el: HTMLElement): Promise<void> {
   let space!: Space;
   let figs!: Figures;
   let low = false;
+  let surface: Surface | null = null;
+  let nightfall: Nightfall | null = null;
   let props: Thing[] = [];
   /** Les objets du lieu, à redonner à chaque image à la carte d'ombres. */
   const casting = (): void => props.forEach((o) => light.cast(o.k, pose(m, o.x, o.y, o.z, o.dir)));
@@ -88,6 +93,16 @@ export async function lightStudio(el: HTMLElement): Promise<void> {
       bakeSome(id, Infinity, small);
       light = new Light(def);
       light.matter = matter;
+      // Les matières du jeu, sauf si on demande celles d'avant (?anciennes).
+      surface?.dispose();
+      nightfall?.dispose();
+      surface = nightfall = null;
+      if (!location.search.includes("anciennes") && HUSH[id]) {
+        surface = new Surface(renderer, SHEETS_OF[id]);
+        await surface.load(quality === "haute" ? 1024 : 512);
+        nightfall = new Nightfall(def, HUSH[id]!);
+        light.surface = { ...surface.uniforms, ...nightfall.uniforms };
+      }
       light.detail(quality);
       const ready = performance.now() - t;
       const amb = AMBIANCES[id];
@@ -122,12 +137,22 @@ export async function lightStudio(el: HTMLElement): Promise<void> {
         for (const who of ["tireur", "fusil"]) for (const q of ["haut", "moyen", "bas"] as const) people.add(persoNode(who, q), parts.get(persoNode(who, q))!, dressMaterial(placeMaterial(light, { body: true, images: await persoImages(`theheist/${who}`, q) }), { skin: people }));
         scene.add(people.group);
       }
-      // Les matières travaillées élargissent la carte des torches pour leur couronne : même mesure, même carte.
-      if (location.search.includes("large")) light.surface = {};
       low = quality === "basse";
       post?.dispose();
       post = low ? null : new PostFx(renderer);
       if (post) post.setSize(W, H), post.shade.set(...amb.shade);
+      const room = ROOMS[id];
+      if (surface && room) {
+        // La sonde du jeu : lampes allumées, sans objets ni personnages.
+        const lamps = new Uint8Array(def.lamps.length).fill(1);
+        const state: LightState = { lamps, torches: [], flashes: [] };
+        const [b, at] = [room.box, room.at];
+        things.visible = figs.group.visible = false;
+        light.settle(state);
+        light.frame(renderer, camera, state, { x: at[0], y: at[1], z: 0, night: 0 }, 0);
+        surface.look(scene, { low: new THREE.Vector3(b[0], b[2], -b[4]), high: new THREE.Vector3(b[3], b[5], -b[1]), at: new THREE.Vector3(at[0], at[2], -at[1]) });
+        things.visible = figs.group.visible = true;
+      }
       return ready;
     },
     get def(): MapDef {
@@ -187,6 +212,9 @@ export async function lightStudio(el: HTMLElement): Promise<void> {
       casting();
       back?.update?.(sec);
       light.frame(renderer, camera, state, { x: s.from[0], y: s.from[1], z: s.from[2] - 1, night: s.night ?? 0 }, sec);
+      const [contrast, tint] = nightfall?.h.grade ?? [0, 0];
+      nightfall?.grade.set(post ? 0 : contrast, post ? 0 : tint);
+      post?.grade.set(contrast, tint, 0);
       if (post) post.render(scene, camera);
       else renderer.render(scene, camera);
       return { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, cpu: performance.now() - t };
@@ -409,7 +437,42 @@ export async function lightStudio(el: HTMLElement): Promise<void> {
     }
     return runs.sort((a, b) => a - b)[Math.floor(runs.length / 4)]!;
   };
-  Object.assign(api, { gap, options, cost, paint });
+  /**
+   * Le sol dit-il la même chose que les règles ? Des places où l'on tient debout, vues comme en jeu : la clarté du sol à l'écran,
+   * à côté de la lumière que les règles donnent à qui s'y tient. `night` : la vision de nuit de celui qui regarde.
+   */
+  const floors = (step: number, night: number): { x: number; y: number; z: number; rule: number; seen: number }[] => {
+    const lamps = new Uint8Array(def.lamps.length).fill(1);
+    const field = fieldOf(def);
+    const state: LightState = { lamps, torches: [], flashes: [] };
+    const out: { x: number; y: number; z: number; rule: number; seen: number }[] = [];
+    const gl = renderer.getContext();
+    const [w, h] = [Math.max(4, Math.round(W * 0.06)), Math.max(4, Math.round(H * 0.06))];
+    const px = new Uint8Array(w * h * 4);
+    things.visible = false;
+    for (let x = 1; x < def.w - 1; x += step)
+      for (let y = 1; y < def.d - 1; y += step) {
+        const z = space.groundAt(x, y, 1.3, 0.1);
+        let ok = true;
+        space.near(x, y, 0.35, (s) => void (ok &&= z + 1.7 < s.z0 || z + 0.1 > s.z1));
+        if (!ok) continue;
+        // De l'épaule de quelqu'un, à deux mètres et demi, là où rien ne s'interpose.
+        let from: [number, number, number] | null = null;
+        for (let k = 0; k < 8 && !from; k++) {
+          const e: [number, number, number] = [x + Math.cos(k * 0.785) * 1.9, y + Math.sin(k * 0.785) * 1.9, z + 1.7];
+          if (space.sees(x, y, z + 0.06, ...e)) from = e;
+        }
+        if (!from) continue;
+        api.shoot({ from, to: [x, y, z], fov: 50, lamps: "toutes", night });
+        gl.readPixels((W - w) >> 1, (H - h) >> 1, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
+        let sum = 0;
+        for (let i = 0; i < px.length; i += 4) sum += 0.2126 * (px[i]! / 255) ** 2.2 + 0.7152 * (px[i + 1]! / 255) ** 2.2 + 0.0722 * (px[i + 2]! / 255) ** 2.2;
+        out.push({ x, y, z, rule: Math.max(field.at(x, y, z + 1.36, state), field.at(x, y, z + 0.6, state)), seen: sum / (px.length / 4) });
+      }
+    things.visible = true;
+    return out;
+  };
+  Object.assign(api, { gap, options, cost, paint, floors });
   (window as unknown as { __lumiere: typeof api }).__lumiere = api;
 }
 

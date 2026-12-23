@@ -394,6 +394,65 @@ def lisse():
     return relief(0.000035 * orange, 0.4), 0.5 + 0.09 * doigt + 0.02 * orange, normalise(bruit(3, 4, 93) + 0.3 * orange, 0.5, 0.15), dict(cote=[0.4, 0.4], bas=[0.86] * 3, haut=[1.14] * 3)
 
 
+def tuiles_n(nom):
+    """Une photo carrée ramenée à N : valeur, teintes, reste, relief, rugosité, creux."""
+    a, lo, hi, reste = rampe(redim(photo(nom, "couleur"), N))
+    n = redim(photo(nom, "relief"), N)[..., :2] * 2 - 1
+    return a, lo, hi, reste, n, redim(photo(nom, "rugosite"), N)[..., 0], redim(photo(nom, "creux"), N)[..., 0]
+
+
+def pave():
+    a, lo, hi, reste, n, r, ao = tuiles_n("cobblestone_floor_08")
+    # Dessus polis par les pas, joints pleins de sable : le creux assombrit et ternit.
+    creux = marche(0.95, 0.45, ao)
+    return force(n, 1.25), np.clip(0.62 + 0.10 * normalise(r, 0, 1) + 0.25 * creux, 0.3, 1), np.clip(a * (1 - 0.65 * creux), 0, 1), dict(cote=[2, 2], bas=lo, haut=hi, reste=reste)
+
+
+def brique():
+    a, lo, hi, reste, n, r, ao = tuiles_n("red_brick_03")
+    return force(n, 1.1), np.clip(0.74 + 0.08 * normalise(r, 0, 1), 0.4, 1), np.clip(a * (0.55 + 0.45 * ao), 0, 1), dict(cote=[1.25, 1.25], bas=lo, haut=hi, reste=reste)
+
+
+def enduit():
+    a, lo, hi, reste, n, r, _ = tuiles_n("beige_wall_001")
+    # Une façade de ville : coulures sous les pluies, reprises de maçon, fines fissures.
+    coule = marche(0.2, 2.0, bruit(9, 3, 101, (1.6, 0.18)))
+    reprise = marche(0.7, 1.0, bruit(2, 3, 102))
+    fente = np.exp(-np.abs(bruit(3, 3, 103, (0.7, 1.0))) / 0.012) * marche(0.4, 1.4, bruit(2, 2, 104))
+    m = 0.62 + 0.10 * normalise(a, 0, 1) - 0.20 * coule + 0.07 * reprise - 0.35 * flou(fente, 0.8) + 0.04 * bruit(4, 4, 105)
+    rel = plus(force(n, 1.6), relief(0.0006 * flou(reprise, 3) - 0.0008 * flou(fente, 0.8), 3.0))
+    return rel, 0.86 - 0.05 * reprise + 0.03 * bruit(5, 3, 106), np.clip(m, 0, 1), dict(cote=[3, 3], bas=[0.55, 0.53, 0.50], haut=[1.18, 1.18, 1.17])
+
+
+def beton():
+    a, lo, hi, reste, n, r, ao = tuiles_n("concrete_wall_008")
+    # Traces d'humidité : plus sombres et un peu plus lisses.
+    eau = marche(0.5, 1.6, bruit(3, 4, 111, (1.4, 0.4)))
+    return force(n, 1.4), np.clip(0.78 + 0.07 * normalise(r, 0, 1) - 0.22 * eau, 0.3, 1), np.clip(normalise(a, 0.58, 0.13) * ao - 0.20 * eau, 0, 1), dict(cote=[2.71, 2.71], bas=[0.50, 0.51, 0.53], haut=[1.28, 1.27, 1.25])
+
+
+def faience():
+    """Carreaux de métro, 15 × 7,5 cm, émaillés et biseautés, à joints croisés. Chacun penche un peu : c'est ce qui casse les reflets."""
+    cu, cv = 8, 16
+    q = V * cv
+    p = U * cu + 0.5 * (np.floor(q) % 2)
+    i, j = np.floor(p).astype(int) % cu, np.floor(q).astype(int)
+    fu, fv = (p % 1) * 0.15, (q % 1) * 0.075
+    bord = np.minimum(np.minimum(fu, 0.15 - fu), np.minimum(fv, 0.075 - fv))
+    corps = marche(0.0012, 0.0022, bord)
+    biseau = marche(0.0015, 0.011, bord)
+    h = 0.0011 * corps + 0.0016 * biseau + 0.000010 * bruit(22, 3, 121)
+    sort = rng.normal(0, 1, (cv, cu, 4))
+    sort -= sort.mean((0, 1))
+    n = relief(flou(h, 0.6), 1.2)
+    n = plus(n, np.stack([sort[j, i, 0], sort[j, i, 1]], -1) * 0.022 * corps[..., None])
+    # Émail craquelé par endroits, carreaux un peu plus jaunes, joints gris.
+    craque = np.exp(-np.abs(bruit(30, 2, 122)) / 0.03) * marche(0.3, 1.0, bruit(3, 2, 123)) * corps
+    m = 0.80 * corps + 0.10 + 0.055 * sort[j, i, 2] * corps - 0.13 * craque + 0.03 * bruit(3, 3, 124)
+    rug = 0.13 + 0.62 * (1 - corps) + 0.05 * np.abs(bruit(5, 3, 125)) + 0.10 * marche(0.9, 2.2, bruit(4, 4, 126))
+    return n, rug, np.clip(m, 0, 1), dict(cote=[1.2, 1.2], bas=[0.36, 0.37, 0.38], haut=[1.10, 1.10, 1.08])
+
+
 # Le fil du placage photographié : 0 s'il suit déjà la hauteur de l'image, 1 s'il est couché.
 def fil():
     a = rampe(photo("black_walnut_veneer_01", "couleur"))[0]
@@ -491,7 +550,7 @@ def noyer_blender():
 
 
 ESSAIS = [noyer_code, noyer_blender]
-COUCHES = [noyer, lambris, moquette, marbre, papier, feutre, velours, cuir, tissu, laiton, lisse]
+COUCHES = [noyer, lambris, moquette, marbre, papier, feutre, velours, cuir, tissu, laiton, lisse, pave, brique, enduit, beton, faience]
 
 
 MARGE = 16

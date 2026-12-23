@@ -31,7 +31,7 @@ jouet est voulu, et il se lit bien : on n'y touche que par petites touches.
 
 | Élément | Ce que c'est | Coût mesuré ici |
 |---|---|---|
-| **Feuilles partagées** | Une couche par matière, commune à tous les lieux. Quatre valeurs : relief en x et y, rugosité, mélange de deux teintes. | 1,5 Mo à télécharger en 512, 6,3 Mo en 1024 |
+| **Feuilles partagées** | Une couche par matière, commune aux lieux qui s'en servent. Quatre valeurs : relief en x et y, rugosité, mélange de deux teintes. | 1,5 Mo à télécharger en 512, 6,3 Mo en 1024 |
 | **Couleurs gardées** | La couleur reste dans les sommets ; la feuille la fait varier autour de 1. La direction artistique et la couleur des joueurs ne bougent pas. | rien |
 | **Pas de dépliage** | La feuille se lit sur le plan qui regarde la face, en mètres. Aucun modèle à déplier. | deux lectures de texture par pixel |
 | **Numéro de matière** | Un octet par sommet, déjà libre dans nos fichiers. 42 modèles réécrits en moins d'une minute. | un octet au téléchargement, quatre en mémoire |
@@ -97,14 +97,52 @@ Sans l'extension, la page garde deux canaux nus : le double de mémoire, et une 
 
 - Le coffret vedette compte pour 19 400 des triangles du cran haut.
 - Le temps de décodage vient de cette machine chargée. Dans le jeu il se passe dans un ouvrier, pendant qu'on joue déjà.
-- **Dans le vrai casino**, trois joueurs, même endroit : 83 dessins et 180 500 triangles au cran haut, 74 et 167 400 au cran bas, avant comme après (200 triangles de plus). Clarté moyenne de
-  l'image, avant puis après, sur 255 : 26,4 et 26,4 à la scène, 34,6 et 35,4 à la roulette ; au cran bas 31,0 et 30,8, puis 40,9 et 41,4.
 - Ce coin a un seul personnage. Le vrai casino peut montrer trois torches : c'est lui qu'il faudra mesurer sur les PC de Lucas, avec F2.
 
-![Le vrai casino, avant et après, à la même place : cran haut, torche rasante, cran bas](etude-3d/casino.jpg)
+### Le vrai casino
 
-*Le vrai casino, mêmes murs et mêmes meubles : seules changent les matières et les ombres au sol. L'écart est plus discret que dans le coin d'essai (4,7 sur 255 en moyenne au cran haut, 5,3 au
-cran bas), parce que la salle se joue dans la pénombre. Le reste viendra des moulures, des modèles et des personnages.*
+![Le vrai casino, avant et après, à la même place : cran haut, puis cran bas](etude-3d/casino.jpg)
+
+**Les matières seules ne suffisaient pas.** À murs et meubles égaux, elles changeaient l'image de 5 points sur 255 en moyenne : la salle se joue dans la pénombre, et un voile bleu uniforme
+les endormait. Trois choses les ont réveillées :
+
+1. **Une pénombre qui a une direction** : clair de lune par la verrière, veilleuses au ras du sol, alcôves plus sombres (`light/night.ts`).
+2. **Une torche qui montre la matière** : cœur chaud, bord roux, couronne très faible. Avant, elle brûlait tout en blanc.
+3. **Des formes** : cloisons capitonnées, cadres et moulures (Gemini Neon).
+
+Un agent neuf a comparé trois vues sans savoir laquelle était la nouvelle : il l'a choisie trois fois, et l'a notée de 6 à 7 sur 10 à côté du coin d'essai.
+
+| Pire image, `pnpm budget` | Dessins (plafond) | Triangles (plafond) | Calcul (plafond) |
+|---|---:|---:|---:|
+| Casino, cran haut | 90 (130) | 212 600 (280 000) | 2,5 ms (6) |
+| Casino, cran moyen | 85 (130) | 205 600 (280 000) | 2,4 ms (6) |
+| Casino, cran bas | 60 (100) | 141 200 (200 000) | 1,9 ms (6) |
+
+L'écran dit toujours la même chose que les règles : 0,06 % de décisions différentes sur 16 384 points, murs seuls.
+
+### La rue et le métro
+
+![La rue et le métro, avant et après, aux mêmes places](etude-3d/rue-metro.jpg)
+
+Même recette, autres matières : pavé, brique, enduit et trottoir de pierre dehors ; béton, faïence et ballast sous terre ; de l'eau par endroits. Chaque lieu garde ses teintes et son contraste.
+Un agent neuf a préféré le nouveau rendu quatre fois sur quatre (net, net, net, hésitant), noté 5,5 à 6,5 sur 10. Sa critique la plus utile : au métro, les flaques passaient pour des endroits
+éclairés. Elles ont été assombries ensuite ; il n'a pas rejugé.
+
+L'écran suit toujours les règles : 0,12 % de décisions différentes dans la rue, 0,10 % au métro.
+
+### Feuilles partagées, ou textures propres à un objet ?
+
+L'atelier prépare une roulette vedette, avec ses neuf images à elle. Elles ne sont pas encore cuites : la qualité de près n'a donc **pas** pu être comparée. Les tailles prévues, elles, se calculent.
+
+| | Feuilles partagées | Roulette vedette |
+|---|---:|---:|
+| Mémoire vidéo, gros PC | 30,8 Mo pour tous les lieux | 113 Mo pour un objet |
+| Mémoire vidéo, portable | 7,7 Mo | 28 Mo |
+| Ce qu'on peut y mettre | grain, usure générale | chiffres peints, rayures et poussière à leur place |
+| Travail par objet | aucun dépliage, moins d'une minute | modèle détaillé, dépliage, plusieurs cuissons |
+
+**Règle proposée** : les feuilles partagées partout ; des textures propres pour un ou deux objets qu'on regarde de près, compressées comme nos feuilles, sinon elles dépassent à elles seules le
+plafond de 96 Mo.
 
 **Page d'essai** : `tsx scripts/etude/page.ts` donne un seul fichier HTML, à ouvrir d'un double clic. Un bouton mesure tout en trois minutes et le relevé se copie.
 
@@ -195,10 +233,11 @@ Ce que nous en retenons :
 | 2 | Ombre sous les meubles | fort | un dessin | faible |
 | 3 | Sonde de reflets | fort sur laiton, marbre, vernis | deux lectures | une sonde par grande pièce, pas plus |
 | 4 | Poids des mouvements | fort | 0,1 ms par personnage | rester sous le rythme des tirs |
-| 5 | Moulures : plinthe, cimaise, corniche | moyen | quelques milliers de triangles | aucun effet sur les collisions |
-| 6 | Personnages remodelés : tête, mains, plis | fort de près | mêmes triangles | silhouettes à garder distinctes |
-| 7 | Décalques | moyen | un dessin | ne pas salir les zones de lecture |
-| 8 | Cran « film » : reflets dans l'image, anticrénelage temporel | moyen | fort | gros PC seulement |
+| 5 | Lumière de la pénombre : direction, veilleuses, torche | très fort | trois lectures par pixel | ne jamais faire croire qu'on est vu |
+| 6 | Moulures : plinthe, cimaise, corniche | moyen | quelques milliers de triangles | aucun effet sur les collisions |
+| 7 | Personnages remodelés : tête, mains, plis | fort de près | mêmes triangles | silhouettes à garder distinctes |
+| 8 | Décalques | moyen | un dessin | ne pas salir les zones de lecture |
+| 9 | Cran « film » : reflets dans l'image, anticrénelage temporel | moyen | fort | gros PC seulement |
 
 **Jusqu'où pousser le réalisme.** Le décor peut aller loin. Trois limites :
 

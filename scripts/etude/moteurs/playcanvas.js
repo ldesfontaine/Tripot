@@ -98,7 +98,7 @@ export async function playcanvas(canvas, o) {
   lampe(lumiere("allumee"));
   for (const [k, v] of Object.entries({
     uRelief: feuille("relief"), uGrain: feuille("grain"), "uKindA[0]": t.m0, "uKindB[0]": t.m1, "uKindLow[0]": t.bas, "uKindHigh[0]": t.haut, uProbe: vide, uProbeAt: Float32Array.from(BOITE.sonde), uProbeLow: Float32Array.from(BOITE.min), uProbeHigh: Float32Array.from(BOITE.max),
-    uProbeK: Float32Array.of(Math.log2(cote), 0), uExpo: 1, uOeil: Float32Array.of(VUE.de[0], VUE.de[2], -VUE.de[1]), uBones: bones, uTorchMap: profondeur, "uTorchMat[0]": new Float32Array(48), uSoft: o.haut ? 1.1 / torcheCote : 0,
+    uProbeK: Float32Array.of(Math.log2(cote), 0), uKeep: Float32Array.of(1, 1), uExpo: 1, uOeil: Float32Array.of(VUE.de[0], VUE.de[2], -VUE.de[1]), uBones: bones, uTorchMap: profondeur, "uTorchMat[0]": new Float32Array(48), uSoft: o.haut ? 1.1 / torcheCote : 0,
   })) pose(k, v);
 
   // --- Couches et caméras ---

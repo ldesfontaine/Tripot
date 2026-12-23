@@ -31,7 +31,7 @@
 .heist-crew li { display: grid; grid-template-columns: 14px 1fr 24px; gap: var(--s2); align-items: center; }
 .heist-crew li.guard { color: #a9cdf5; }
 .heist-crew b { text-align: right; font-variant-numeric: tabular-nums; }
-.heist-crew em { grid-column: 2; color: #d9cfdc; font-style: normal; }
+.heist-crew li.away { opacity: 0.55; }
 
 .heist-cross { position: absolute; left: 50%; top: 50%; translate: -50% -50%; }
 .heist-cross i { display: block; width: 7px; height: 7px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1.5px rgb(20 12 24 / 0.65); transition: scale 0.12s var(--ease), background 0.12s; }
@@ -79,7 +79,11 @@
 .heist-body b i { display: block; height: 100%; background: #fdf7ee; transform-origin: left; transition: transform 0.15s var(--ease); }
 .heist-body.low b i { background: #ff7a66; }
 .heist-body span.lit { color: #ffd071; }
+.heist-body span.hot { color: #ff9a86; }
 .heist-body span.dark { color: #a9c0e8; }
+/* D'où vient le coup : un arc rouge autour du viseur. */
+.heist-from { position: absolute; left: 50%; top: 50%; width: 0; height: 0; opacity: 0; }
+.heist-from i { position: absolute; left: -110px; top: -110px; width: 220px; height: 220px; border-radius: 50%; border: 7px solid transparent; border-top-color: #ff6a55; mask: conic-gradient(from -32deg, transparent, #000 32deg, transparent 64deg); }
 .heist-hit { position: absolute; left: 50%; top: 50%; width: 26px; height: 26px; translate: -50% -50%; rotate: 45deg; opacity: 0; background: linear-gradient(#fff 0 0) 50% 0 / 2.5px 8px, linear-gradient(#fff 0 0) 50% 100% / 2.5px 8px, linear-gradient(#fff 0 0) 0 50% / 8px 2.5px, linear-gradient(#fff 0 0) 100% 50% / 8px 2.5px; background-repeat: no-repeat; }
 .heist-hit.ko { filter: sepia(1) saturate(9) hue-rotate(-18deg); scale: 1.35; }
 .heist-classes { display: flex; gap: var(--s4); justify-content: center; margin: var(--s4) 0; }

@@ -1,6 +1,7 @@
+/// <reference types="vite/client" />
 import * as THREE from "three";
 import { decode, type Decoded } from "./decode.js";
-import { SHEETS } from "./kinds.js";
+import { type Sheet } from "./kinds.js";
 
 /*
  * Les feuilles de matières sur la carte graphique : deux textures à étages, une couche par matière, communes à tout ce qui se dessine. Elles
@@ -43,8 +44,8 @@ class Decoder {
 }
 
 /** Range les feuilles dans le cache du navigateur pendant l'attente en salle. */
-export const fetchSheets = async (side: Side): Promise<void> => {
-  for (const s of SHEETS) await fetch(URLS[`./sheets/${s}-${side}.webp`]!, { priority: "low" } as RequestInit).then((r) => r.arrayBuffer(), () => {});
+export const fetchSheets = async (side: Side, sheets: readonly Sheet[]): Promise<void> => {
+  for (const s of sheets) await fetch(URLS[`./sheets/${s}-${side}.webp`]!, { priority: "low" } as RequestInit).then((r) => r.arrayBuffer(), () => {});
 };
 
 export class Sheets {
@@ -57,10 +58,10 @@ export class Sheets {
   private side: Side | 0 = 0;
   private gone = false;
 
-  constructor(private readonly renderer: THREE.WebGLRenderer) {
+  constructor(private readonly renderer: THREE.WebGLRenderer, private readonly names: readonly Sheet[]) {
     this.blocks = renderer.extensions.has("EXT_texture_compression_rgtc");
     const flat = (): THREE.Texture => {
-      const t = new THREE.DataArrayTexture(new Uint8Array(SHEETS.length * 2).fill(128), 1, 1, SHEETS.length);
+      const t = new THREE.DataArrayTexture(new Uint8Array(names.length * 2).fill(128), 1, 1, names.length);
       t.format = THREE.RGFormat;
       t.unpackAlignment = 1;
       t.needsUpdate = true;
@@ -121,7 +122,7 @@ export class Sheets {
     }
   }
   private async fetch(side: Side): Promise<Decoded[]> {
-    const urls = SHEETS.map((s) => URLS[`./sheets/${s}-${side}.webp`]!);
+    const urls = this.names.map((s) => URLS[`./sheets/${s}-${side}.webp`]!);
     let pool: Decoder | null = null;
     try {
       pool = new Decoder();

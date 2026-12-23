@@ -6,7 +6,7 @@ import { backdropModels } from "./fonds.js";
 import { lots } from "./furnish.js";
 import { gearModels } from "./gear.js";
 import { lampModels } from "./lamps.js";
-import { fineMatter } from "./matters.js";
+import { SHEETS_OF, fineMatter } from "./matters.js";
 import { passageModels } from "./passages.js";
 import { peopleModels } from "./people.js";
 import { bakeSome } from "./place.js";
@@ -27,7 +27,7 @@ export async function preload(): Promise<void> {
   };
   await Promise.all([next(), next(), next()]);
   // La petite taille d'abord : elle sert à trois crans sur quatre, et la grande arrive sans elle.
-  if (fineMatter.get()) await fetchSheets(512);
+  if (fineMatter.get()) await fetchSheets(512, [...new Set(Object.values(SHEETS_OF).flat())]);
   // Puis la lumière des lieux, dans les temps morts de la page.
   const idle = window.requestIdleCallback ?? ((f: () => void) => window.setTimeout(f, 60));
   const bake = (): void => {

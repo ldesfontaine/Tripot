@@ -75,7 +75,6 @@ async function serve(): Promise<void> {
     for (let i = 0; i < Number(opt("automates", "0")); i++) await BotClient.join(await invite(["Max", "Eva", "Sam", "Lou"][i]!), ["Max", "Eva", "Sam", "Lou"][i]!, 0, link);
     await host.waitForTimeout(1500);
     await start(host);
-    for (const s of seats) await s.page.waitForFunction(() => !!(window as any).__heist?.local?.(), null, { timeout: 60_000 });
     const veil = (p: Page) => p.evaluate(() => {
       const v = document.querySelector<HTMLElement>(".pause-veil")!;
       v.style.opacity = "0";
@@ -144,7 +143,16 @@ async function serve(): Promise<void> {
       }
       return null;
     };
-    await host.waitForTimeout(1200);
+    // Le temps ne coule que par petits bouts tant que tout le monde n'est pas là : la première manche les attend.
+    const here = (p: Page) => p.evaluate(() => !!(window as any).__heist?.local?.()).catch(() => false);
+    await host.waitForFunction(() => !!(window as any).__heist?.local?.(), null, { timeout: 60_000 });
+    for (let k = 0; k < 60; k++) {
+      await paused(true);
+      if ((await Promise.all(seats.map((s) => here(s.page)))).every(Boolean)) break;
+      await host.waitForTimeout(1500);
+      await paused(false);
+      await host.waitForTimeout(250);
+    }
     await paused(true);
     let busy = false;
     let alone: NodeJS.Timeout | null = null;

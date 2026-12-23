@@ -168,7 +168,7 @@ export interface World {
 export const HIST = 64;
 const HW = 10;
 /** Un tir ne remonte pas plus loin : on ne tombe pas longtemps après s'être mis à l'abri. */
-export const REWIND = 24;
+export const REWIND = 40;
 export const BRIEF_TICKS = 9 * TICK_RATE;
 export const SCORE_TICKS = 7 * TICK_RATE;
 const SAFE_TICKS = 2.5 * TICK_RATE;
@@ -206,13 +206,13 @@ const ODDS: Record<string, Odds> = {
   "4:2": { lives: 11, thief: 6, guard: 8 },
   "3:3": { lives: 12, thief: 4, guard: 12 },
 };
-/** Ce que le lieu coûte aux voleurs, à deux, à trois ou quatre, à cinq, à six : distances, recoins, lampes. */
-const HARD: Record<MapId, [deux: number, quatre: number, cinq: number, six: number]> = { rue: [-1.5, -1.1, -0.6, -1.1], casino: [-0.3, -0.2, 0.8, 0.8], metro: [1.4, 1, 0.1, -0.4] };
+/** Ce que le lieu coûte aux voleurs, de deux à six joueurs : distances, recoins, lampes. */
+const HARD: Record<MapId, readonly number[]> = { rue: [-1.1, -1.25, -1.1, -1.4, -0.8], casino: [-0.3, -0.2, 0, -1.2, 0.8], metro: [1.4, 1, 0.6, -0.6, -0.4] };
 const odds = (w: World): Required<Odds> => {
   const n = [0, 0];
   for (const a of w.actors) if (!a.patrol && !a.gone) n[a.team]!++;
   const o = ODDS[`${n[0]}:${n[1]}`] ?? ODDS[n[0]! > n[1]! ? "4:2" : "2:2"]!;
-  const hard = HARD[w.def.id][w.humans <= 2 ? 0 : w.humans <= 4 ? 1 : w.humans === 5 ? 2 : 3]!;
+  const hard = HARD[w.def.id][Math.max(2, Math.min(6, w.humans)) - 2]!;
   return { work: o.work ?? 1, lives: Math.round(o.lives * (1 + 0.3 * hard)), thief: Math.max(3, o.thief - hard), guard: Math.max(3, Math.min(15, o.guard + 3 * hard)) };
 };
 const BOT_NAMES = ["Nox", "Ruz", "Kit", "Vic"];
@@ -234,7 +234,8 @@ export function createWorld(players: { id: string; name: string; color: number }
   const rng = new Rng(seed);
   const order = settings.map === "hasard" ? rng.shuffle([...MAP_IDS]) : [settings.map];
   const maps = Array.from({ length: settings.rounds }, (_, i) => order[i % order.length]!);
-  const small = players.length <= 4;
+  // À six seulement, les lieux entiers : à cinq, on s'y perdait de vue.
+  const small = players.length <= 5;
   const first = loadMap(maps[0]!, small);
   const w: World = {
     seed, rng, settings, tick: 0, phase: Phase.Brief, phaseEnd: 0, round: 0, maps, small, def: first.def, space: first.space, nav: first.nav, things: [], heavy: new Float32Array(0),
@@ -632,7 +633,7 @@ function strike(w: World, a: Actor): void {
   const u = aimOf(a.aim);
   const yaw = Math.atan2(u.y, u.x);
   let best: Actor | null = null;
-  let near = g.range + (w.tick - Math.max(a.view, w.tick - REWIND)) * 0.012;
+  let near = g.range + Math.min(24, w.tick - a.view) * 0.012;
   let behind = false;
   for (const o of w.actors) {
     if (o.team === a.team || o.gone || o.safe > 0 || o.body.st === St.Down) continue;
@@ -808,11 +809,15 @@ function handwork(w: World): void {
 export const exitsOf = (w: World): number[] => (w.exit < 0 ? [] : w.wide ? [w.exit, 1 - w.exit] : [w.exit]);
 
 /** La cible au sol : un voleur la ramasse en passant, un vigile qui la touche la fait revenir. */
+/** Le tintement de la cible portée. */
+const RING = { every: 5 * TICK_RATE, reach: 28 } as const;
 function carry(w: World): void {
   const p = w.prize;
   if (p.st === Prize.Carried) {
     const a = w.actors[p.by]!;
     (p.x = a.body.x), (p.y = a.body.y), (p.z = a.body.z);
+    // Elle tinte en route : de quoi suivre un porteur qu'on ne voit pas. Un jeton lancé fait le même bruit, ailleurs.
+    if (w.tick % RING.every === 0) sound(w, p, RING.reach, 5);
     const at = exitsOf(w).find((i) => Math.hypot(a.body.x - w.def.exits[i]!.x, a.body.y - w.def.exits[i]!.y) < w.def.exits[i]!.r && Math.abs(a.body.z - w.def.exits[i]!.z) < 1);
     if (at !== undefined) {
       a.points += 3;
@@ -1005,7 +1010,7 @@ export function leave(w: World, a: Actor): void {
 // --- Trop calme ---------------------------------------------------------------------------------------------------
 
 /** Personne ne s'est croisé pendant `after` : les lampes autour de la cible clignotent, puis lâchent. */
-export const FADE = { after: 45 * TICK_RATE, warn: 150, dark: 12 * TICK_RATE, r: 9 } as const;
+export const FADE = { after: 35 * TICK_RATE, warn: 150, dark: 12 * TICK_RATE, r: 9 } as const;
 function calm(w: World): void {
   if (w.tick % 15 === 0 && w.actors.some((g) => g.team === Team.Guard && g.body.st !== St.Down && !g.gone && w.actors.some((o) => o.team === Team.Thief && o.body.k < 0 && canSee(w, g, o)))) w.met = w.tick;
   if (w.prize.st !== Prize.Home) w.met = w.tick;
@@ -1104,7 +1109,7 @@ export function titlesOf(actors: readonly Actor[]): string[] {
   award((t) => t.dark, (n) => `${n} coupure${s(n)} de lumière`, 2);
   award((t) => t.stolen, (n) => `${n} vol${s(n)}`);
   award((t) => t.fell, (n) => `Assommé ${n} fois`, 4);
-  actors.forEach((a) => (out[a.slot] ||= `${Math.round(a.tally.metres)} m parcourus`));
+  award((t) => t.metres, (n) => `${Math.round(n)} m parcourus`, 150);
   return out;
 }
 

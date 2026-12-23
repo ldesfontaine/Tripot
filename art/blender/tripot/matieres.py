@@ -5,7 +5,7 @@ et ses reflets. Même liste, même ordre que apps/client/src/games/common/matter
 
 import numpy as np
 
-MATIERES = ["peint", "noyer", "lambris", "moquette", "marbre", "papier", "feutre", "velours", "cuir", "tissu", "laiton", "acier", "porcelaine", "peau", "cheveux", "lueur", "platre"]
+MATIERES = ["peint", "noyer", "lambris", "moquette", "marbre", "papier", "feutre", "velours", "cuir", "tissu", "laiton", "acier", "porcelaine", "peau", "cheveux", "lueur", "platre", "pave", "brique", "enduit", "beton", "faience", "inox"]
 
 COULEURS = {
     "noyer": (0x6E4629, 0xB07C4A, 0x4A2A1E, 0x4A3024, 0x5A3324, 0x5E4030, 0x63382A, 0x5A2F22, 0xA37040, 0xA97746, 0xBC8954, 0x662F24),

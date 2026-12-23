@@ -329,7 +329,7 @@ voit pas n'y a ni place, ni classe, ni geste ; un voleur déguisé et éclairé 
 Reste une limite : deux directions d'un même faisceau, recoupées, situent son porteur.
 
 **Réseau** : gestes à 60 Hz rejoués à crédit après une perte, instantanés à 20 Hz en delta. Mon personnage est prédit, arme et rechargement
-compris. Un tir se juge au tick que montrait l'écran du tireur, 24 ticks en arrière au plus, et ne porte plus sur qui est à l'abri depuis
+compris. Un tir se juge au tick que montrait l'écran du tireur, 40 ticks en arrière au plus, et ne porte plus sur qui est à l'abri depuis
 14 ticks. Un adversaire est annoncé avec une avance égale au retard réel du joueur, 0,16 s au plus ; le fondu se fait à l'écran.
 
 **Pertes** : le jeu passe par TCP, une perte retient tous les paquets suivants ; répéter les touches ne servirait à rien. Garder le coup en
@@ -337,13 +337,14 @@ suspens jusqu'à leur arrivée a été essayé et retiré : les coups mérités 
 
 | Aller-retour (gigue ± 20 ms, perte 2 %) | Réaction | Correction médiane | Écarts > 30 cm | Tirs droits qui touchent | Coups reçus à l'abri |
 |---|---:|---:|---:|---:|---:|
-| 0 ms | même tick | 0,2 cm | 0 % | 6 sur 6 | 0 sur 11 |
-| 150 ms | même tick | 0,1 cm | 0 % | 7 sur 8 | 0 sur 12 |
-| 300 ms | même tick | 0 cm | 0 % | 8 sur 11 | 1 sur 13 |
-| 400 ms | même tick | 0 cm | 0,3 % | 3 sur 16 | 1 sur 10 |
+| 0 ms | même tick | 0,2 cm | 0,3 % | 18 sur 18 | 0 sur 28 |
+| 150 ms | même tick | 0,2 cm | 0,8 % | 23 sur 25 | 0 sur 32 |
+| 300 ms | même tick | 0,1 cm | 0,5 % | 18 sur 21 | 0 sur 36 |
+| 400 ms | même tick | 0,1 cm | 0 % | 16 sur 19 | 0 sur 24 |
 
-Relevé par `scripts/theheist/latence.ts`. Au-delà de 300 ms, viser devient difficile : c'est le prix de la borne qui protège les autres. Un
-joueur reçoit au plus 1,1 ko/s et en envoie 0,9.
+Relevé par `scripts/theheist/latence.ts`. `scripts/theheist/visee.ts` refait la mesure avec une main humaine (retard, tremblement) : à 60 ms
+comme à 300 ms, un tir parti viseur sur le corps touche dans 87 à 100 % des cas, et dans 80 à 100 % avec 2 % de pertes. Un joueur reçoit au plus
+1,1 ko/s et en envoie 0,9.
 
 **Lumière** (`light.ts`, puis `apps/client/src/games/theheist/light/`) : on ne voit un adversaire que s'il est éclairé, donc
 l'écran et les règles lisent la même chose. Chaque lampe a sa grille d'octets, tous les 25 cm et sur une douzaine de hauteurs,
@@ -378,8 +379,9 @@ mémoire vidéo ; les cartes d'ombres des torches, 15,7, 8,8 ou 3,9 Mo selon le 
 Un joueur caché n'est pas dessiné, et son fondu vient du réseau : ni la luminosité ni la qualité ne le montrent. Le sol affiche la lumière
 que recevrait un corps debout, et la lumière affichée tombe vite sous le seuil `LIT` : on voit où passer caché.
 
-**Matières** (`apps/client/src/games/common/matter/`, casino pour l'instant) : la couleur reste dans les sommets, et un numéro par sommet (`kind`) dit
-ce que c'est : noyer, papier peint, laiton, peau. Onze feuilles grises, communes à tous les lieux, font varier cette couleur et donnent relief et rugosité.
+**Matières** (`apps/client/src/games/common/matter/`) : la couleur reste dans les sommets, et un numéro par sommet (`kind`) dit
+ce que c'est : noyer, papier peint, laiton, peau. Seize feuilles grises font varier cette couleur et donnent relief et
+rugosité ; chaque lieu ne charge que les siennes (`matters.ts`, `SHEETS_OF`).
 
 | Fichier | Rôle |
 |---|---|
@@ -388,9 +390,13 @@ ce que c'est : noyer, papier peint, laiton, peau. Onze feuilles grises, communes
 | `matter/matter.glsl.ts` | Teinte, relief, rugosité, éclat, reflet. Rien d'un jeu. |
 | `matter/surface.ts` | La sonde : un cube du lieu, pris une fois, qui sert aux reflets. |
 | `theheist/light/surface.ts` | La matière sous la lumière des règles : un reflet se rapporte à la lumière reçue, il s'éteint avec elle. |
+| `theheist/light/night.ts`, `beams.ts` | La pénombre d'un lieu : lune, veilleuses, sol mouillé, étalonnage, rais de lune. L'image seulement. |
 | `theheist/light/grounds.ts` | Ce qui pose un objet au sol : contact et ombre de ses deux lampes, un seul appel de dessin. |
 
-Un lieu s'y met quand sa boîte figure dans `ROOMS` (`stage.ts`). Le menu « Matières du casino » remet celles d'avant. `scripts/theheist/matieres.ts`
+Un lieu s'y met quand sa boîte figure dans `ROOMS` (`stage.ts`) et sa pénombre dans `HUSH` (`night.ts`). Le menu « Matières » remet celles d'avant.
+
+En qualité automatique, une machine à la peine perd d'abord le relief, puis le reflet du lieu, puis les nuances lentes, en fondu d'une seconde ; ensuite seulement le cran
+change. Teintes, motifs et lumière des règles ne bougent pas. `scripts/theheist/matieres.ts`
 photographie les deux ; `scripts/theheist/pannes.ts` vérifie les cas où quelque chose manque. L'étude : [ETUDE-3D.md](ETUDE-3D.md).
 
 **Écran** (`apps/client/src/games/theheist/`) : le lieu est fondu en quelques maillages par carrés de 13 m, avec des motifs

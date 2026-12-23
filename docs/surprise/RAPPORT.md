@@ -23,17 +23,17 @@ Joueur loin, pour essayer : `TRIPOT_LAG_MS=75 TRIPOT_JITTER_MS=15 TRIPOT_LOSS=0.
 
 ## Équilibre, mesuré par des robots
 
-Des robots vifs à toutes les places : réaction de 180 ms, visée sûre. Soixante-quatre manches par case, part gagnée par les voleurs.
+Des robots vifs à toutes les places : réaction de 180 ms, visée sûre. Soixante-quatre manches par case au moins, vingt-huit pour le casino à six, part gagnée par les voleurs.
 
 | Joueurs | Casino | Rue | Métro |
 |---|---:|---:|---:|
-| 2 (un contre un) | 41 % | 45 % | 53 % |
-| 3 (deux contre un) | 50 % | 63 % | 55 % |
-| 4 (deux contre deux) | 52 % | 42 % | 58 % |
-| 5 (trois contre deux) | 59 % | 53 % | 45 % |
-| 6 (quatre contre deux) | 58 % | 42 % | 59 % |
+| 2 (un contre un) | 55 % | 55 % | 56 % |
+| 3 (deux contre un) | 58 % | 46 % | 50 % |
+| 4 (deux contre deux) | 45 % | 45 % | 48 % |
+| 5 (trois contre deux) | 48 % | 55 % | 52 % |
+| 6 (quatre contre deux) | 50 % | 56 % | 56 % |
 
-L'objectif était de 40 à 60 %. À cet effectif de manches, une case se lit à six points près. Trois contre trois donne 13 à 16 % aux voleurs :
+L'objectif était de 40 à 60 % : les quinze cases y sont. À cinq, on joue dans la petite zone ; les lieux entiers sont réservés à six. À cet effectif de manches, une case se lit à six points près. Trois contre trois donne 13 à 16 % aux voleurs :
 à six, le jeu reste à quatre contre deux.
 
 ## Peut-on se cacher ?
@@ -42,13 +42,13 @@ Un voleur simulé qui ne cherche qu'à ne pas être vu, contre des vigiles vifs.
 
 | Joueurs | Casino | Rue | Métro |
 |---|---|---|---|
-| 2 | 26 s ; 29 % | 24 s ; 22 % | 27 s ; 17 % |
-| 3 | 30 s ; 10 % | 33 s ; 6 % | 33 s ; 6 % |
+| 2 | 28 s ; 35 % | 24 s ; 15 % | 26 s ; 20 % |
+| 3 | 30 s ; 8 % | 34 s ; 8 % | 33 s ; 12 % |
 | 4 | 26 s ; 5 % | 29 s ; 0 % | 33 s ; 0 % |
-| 5 | 41 s ; 5 % | 57 s ; 4 % | 71 s ; 4 % |
+| 5 | 24 s ; 4 % | 31 s ; 4 % | 36 s ; 17 % |
 | 6 | 44 s ; 4 % | 58 s ; 0 % | 61 s ; 0 % |
 
-Temps médian sans être vu depuis le départ, puis part des voleurs qui prennent la cible sans l'avoir jamais été. Avant les nouveaux lieux, un
+Vingt à vingt-six voleurs par case à deux, trois et cinq : ordre de grandeur, pas plus. Temps médian sans être vu depuis le départ, puis part des voleurs qui prennent la cible sans l'avoir jamais été. Avant les nouveaux lieux, un
 seul voleur sur plus de trois cents y arrivait, tous lieux confondus. Face à deux vigiles, cela reste rare : il faut s'y mettre à plusieurs,
 ou accepter d'être vu et courir.
 
@@ -91,7 +91,35 @@ Agents Sonnet 5.6 neufs, sans explication, dans un vrai navigateur au ralenti.
 
 La version précédente avait eu un premier cycle de quatre personnes ; ses règles ont disparu, il ne compte plus ici.
 
-SECOND
+**Casino à deux, un joueur à 300 ms.** Le voleur a traversé 19 secondes dans l'ombre, assommé le vigile trois fois, pris la caisse et gagné la manche.
+Son meilleur moment : voir le coffret dans son dos et lire « La cible te trahit ». Ce que les deux ont signalé, et ce qui a changé :
+
+| Gêne | Correction |
+|---|---|
+| Caisse cherchée 15 à 40 s : « sous l'horloge » trompait | Texte « sous l'enseigne CAISSE », enseigne allumée |
+| Assommé sans savoir d'où | Arc rouge du côté du coup |
+| Caméra dans l'horloge ou l'enseigne | Elle passe devant |
+| Grille ouverte, mais comment passer ? | « Maintiens C pour te baisser, et passe » |
+| « garder : », « Retours » incompris | « Maintiens E », « Vies » |
+| 40 s de garde sans rien | Lampes qui lâchent dès 35 s, passages ouverts signalés |
+| Fusée sans lumière visible | Corrigée avec la nouvelle image du casino |
+
+**Casino à cinq, une manche entière : trois agents et deux automates.** Tous ont compris but, classe et lumière dès le premier écran, et suivi leurs
+équipiers à travers les murs. Meilleurs moments : se retrouver déguisé à côté de la caisse devant un vigile qui repart ; voir le vigile tomber
+pendant qu'une équipière reprend la caisse. Les vigiles ont gagné en une minute, un automate faisant l'essentiel. Ce qui a changé depuis :
+
+| Gêne | Correction |
+|---|---|
+| « Dans l'ombre » sur un sol presque blanc (trois joueurs) | Marbre assombri : clair veut dire éclairé |
+| Assommé sans comprendre | « Assommé par Max, dans le dos », arc rouge plus long |
+| Caisse mal repérée une fois devant | Lueur douce dans la vitrine et au sol |
+| Déguisé, mais en quoi ? | « Déguisé : poubelle », et « tu bouges » |
+| Lieu vide à cinq, porteur introuvable | Petite zone ; la cible portée tinte toutes les cinq secondes |
+| Rideau de fer pris pour un mur | Vraies lames, et la consigne de se baisser |
+| Sortie introuvable | Enseigne SORTIE allumée au-dessus de la bonne porte |
+
+Le banc a ses limites : la machine donnait 0,5 à 4 secondes de latence, et les agents ne voient qu'une image après chaque geste. Un arc rouge ou un
+éclair leur échappe souvent.
 
 ## Ce qui reste faible
 

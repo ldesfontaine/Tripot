@@ -178,6 +178,16 @@ export class BotClient {
     page.window = { __heist: { auto: (f: typeof play) => (play = f), net: () => net, local: () => net.local, nav: () => TheHeist.loadMap(net.scene(performance.now(), 1)!.map.id, net.scene(performance.now(), 1)!.map.small).nav } };
     autopilot();
     page.window = was;
+    // Une main humaine : 0,4 s pour réagir, des rafales, une visée qui tremble. Sans cela il assommait tout le monde.
+    let hot = 0;
+    let shake = 0;
+    const human = (i: TheHeist.Input): TheHeist.Input => {
+      if (!(i.b & TheHeist.Key.Main)) return (hot = 0), i;
+      hot++;
+      shake = shake * 0.94 + (Math.random() - 0.5) * 9;
+      const fire = hot > 24 && hot % 100 < 55;
+      return { ...i, b: fire ? i.b : i.b & ~TheHeist.Key.Main, yaw: (i.yaw + Math.round(shake) + 4096) & 4095 };
+    };
     this.stickTimer = setInterval(() => {
       const now = performance.now();
       const s = net.scene(now, 1);
@@ -185,7 +195,7 @@ export class BotClient {
       net.takeEvents(now);
       net.mine.length = 0;
       const me = s.actors.find((a) => a.local);
-      this.ws.send(net.tickInput(me && s.phase <= TheHeist.Phase.Play ? play!(s, me, net) : { b: 0, dir: 0, yaw: 0, pitch: 0 }, now));
+      this.ws.send(net.tickInput(me && s.phase <= TheHeist.Phase.Play ? human(play!(s, me, net)) : { b: 0, dir: 0, yaw: 0, pitch: 0 }, now));
     }, TICK_MS);
   }
 

@@ -6,7 +6,7 @@ import { Cls } from "./classes.js";
 import { AT_ACTORS, AT_THINGS, AT_TORCHES, HeistClient, HeistHost, SLOTS, decodeInput, decodeSnapshot, encodeInput } from "./net.js";
 import { propIndex } from "./props.js";
 import { Rng } from "./rng.js";
-import { Phase, To, canSee, leadOf, type GameEvent, type HeistSettings, type World } from "./sim.js";
+import { Phase, To, canSee, hurt, leadOf, type GameEvent, type HeistSettings, type World } from "./sim.js";
 
 const SET: HeistSettings = { maxPlayers: 6, map: "casino", rounds: 4, roundSec: 180, robots: "aucun" };
 
@@ -38,6 +38,22 @@ const rowsOf = (host: HeistHost, id: string) => {
 };
 
 describe("ce qu'apprend le client d'un vigile", () => {
+  it("touché par un tireur caché, on sait de quel côté vient le coup, jamais d'où au juste", () => {
+    const from = (x: number, y: number): GameEvent => {
+      const { host, w } = duel();
+      lamps(w, false);
+      place(w, 0, 20, 10);
+      place(w, 1, x, y);
+      for (let t = 0; t < 3; t++) host.step();
+      host.snapshotFor("g");
+      hurt(w, w.actors[0]!, w.actors[1]!, 10);
+      for (let t = 0; t < 3; t++) host.step();
+      return rowsOf(host, "g").events.find((e) => e.e === "hit")!;
+    };
+    const a = from(27, 10.4);
+    expect(Math.abs(Math.atan2(a.y - 10, a.x - 20))).toBeLessThan(0.4);
+    expect(from(27.8, 9.5)).toEqual(a);
+  });
   it("reçoit au bit près les mêmes messages, que l'objet éclairé devant lui soit vrai ou soit un voleur", () => {
     const run = (thief: boolean): string[] => {
       const { host, w } = duel();

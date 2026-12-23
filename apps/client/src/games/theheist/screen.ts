@@ -56,6 +56,7 @@ export class TheHeistScreen implements GameScreen {
   private readonly pips = h("div", { class: "heist-pips" });
   private readonly role = h("div", { class: "heist-role" });
   private readonly body = h("div", { class: "heist-body" }, h("small", {}, "Santé"), h("b", {}, h("i")), h("span"));
+  private readonly wound = h("div", { class: "heist-from" }, h("i"));
   private readonly hitmark = h("div", { class: "heist-hit" });
   private readonly crew = h("ul", { class: "heist-crew" });
   private readonly tip = h("p", { class: "heist-tip", attrs: { role: "status", hidden: true } });
@@ -100,6 +101,10 @@ export class TheHeistScreen implements GameScreen {
   private round = -1;
   private downBy = "";
   private hurtAt = -1e9;
+  private seenAt = -1e9;
+  private litAt = -1e9;
+  /** D'où vient le dernier coup, en direction du lieu. */
+  private from = 0;
   private hitAt = -1e9;
   private sounds: { x: number; y: number; z: number; until: number; text: string }[] = [];
   private readonly pulse = new Pulse();
@@ -114,7 +119,7 @@ export class TheHeistScreen implements GameScreen {
   ];
 
   constructor(private readonly deps: GameScreenDeps) {
-    this.hud = h("div", { class: "heist-hud" }, h("div", { class: "heist-top" }, this.clock, this.pips), this.role, this.crew, this.body, ...this.marks, this.cross, this.hitmark, this.prompt, this.tip, this.acts, this.big);
+    this.hud = h("div", { class: "heist-hud" }, h("div", { class: "heist-top" }, this.clock, this.pips), this.role, this.crew, this.body, ...this.marks, this.cross, this.wound, this.hitmark, this.prompt, this.tip, this.acts, this.big);
     this.el = h("section", { class: "heist" }, this.host, this.veil, this.hud, this.grab, this.board);
     this.unsub.push(
       deps.client.onGame((v) => this.onView(v as HeistView)),
@@ -344,6 +349,10 @@ export class TheHeistScreen implements GameScreen {
   private onEvent(e: GameEvent, s: Scene, me: ActorPose, now: number): void {
     if (e.e === "gate" && e.h === me.slot && e.n >> 3 === this.pushed.gate && now - this.pushed.at < 1500) return;
     const mine = e.h === me.slot || e.n === me.slot;
+    // Un coup reçu porte la direction du tireur ; l'image et le son, eux, sont sur moi.
+    const hurt = e.e === "hit" && e.h === me.slot;
+    if (hurt) this.from = Math.atan2(e.y - me.y, e.x - me.x);
+    if (hurt) e = { ...e, x: me.x, y: me.y, z: me.z };
     this.stage!.play(e, s, now, e.h === me.slot);
     hear(e, Math.max(0, 1 - Math.hypot(e.x - me.x, e.y - me.y) / 26), e.h === me.slot);
     const name = (slot: number): string => this.view?.players[slot]?.name ?? "un adversaire";
@@ -354,7 +363,10 @@ export class TheHeistScreen implements GameScreen {
         else if (e.n === me.slot) (this.hitAt = now), this.hitmark.classList.remove("ko");
         break;
       case "down":
-        if (e.h === me.slot) this.downBy = e.n >= 0 ? name(e.n) : "";
+        if (e.h === me.slot) {
+          const side = norm(this.from - me.face);
+          this.downBy = e.n >= 0 ? `${name(e.n)}, ${Math.abs(side) < 0.8 ? "de face" : Math.abs(side) > 2.3 ? "dans le dos" : side > 0 ? "par la gauche" : "par la droite"}` : "";
+        }
         else if (e.n === me.slot) (this.hitAt = now), this.hitmark.classList.add("ko"), this.tell(`${name(e.h)} est assommé.${this.view?.players[e.h]?.patrol ? "" : " +1 point."}`, 1800, "good");
         else if (mine || (e.h >= 0 && s.actors[e.h]?.team === me.team)) this.tell(`${name(e.h)} est assommé.`, 1600);
         break;
@@ -380,7 +392,7 @@ export class TheHeistScreen implements GameScreen {
         if (!thief) this.tell("Un garde a vu quelqu'un.", 2200, "good"), this.sounds.push({ x: e.x, y: e.y, z: e.z + 1.1, until: now + 3200, text: "Vu ici" });
         break;
       case "noise":
-        this.sounds.push({ x: e.x, y: e.y, z: e.z + 1.1, until: now + 900, text: "" });
+        this.sounds.push({ x: e.x, y: e.y, z: e.z + 1.1, until: now + (e.n === 5 ? 1500 : 900), text: e.n === 5 ? "Tintement" : "" });
         if (this.sounds.length > 5) this.sounds.shift();
         break;
       case "fade":
@@ -426,17 +438,20 @@ export class TheHeistScreen implements GameScreen {
       if (s.phase === Phase.Score && !this.hudKey.startsWith(`${s.round}|${Phase.Score}`) && this.hudKey) (this.view?.results[s.round]?.won === me.team ? say.win : say.lose)();
       this.hudKey = key;
       this.clock.textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
+      this.clock.hidden = s.phase >= Phase.Score;
       this.clock.classList.toggle("late", play && left <= 20);
       // Les retours des voleurs : tant qu'il en reste, on revient.
-      this.pips.replaceChildren(h("span", {}, thief ? "Retours" : "Retours des voleurs"), ...Array.from({ length: s.livesMax }, (_, i) => h("i", { class: i < s.lives ? "on" : "" })));
+      this.pips.replaceChildren(h("span", {}, thief ? "Vies" : "Vies des voleurs"), ...Array.from({ length: s.livesMax }, (_, i) => h("i", { class: i < s.lives ? "on" : "" })));
       const what = PRIZE[s.map.id];
-      const exit = s.exit < 0 ? "" : s.wide ? `${s.map.exits[0]!.name} ou ${s.map.exits[1]!.name}` : s.map.exits[s.exit]!.name;
+      const [one, two] = s.map.exits.map((e) => e.name) as [string, string];
+      const lead = one.slice(0, one.lastIndexOf(", ") + 2);
+      const exit = s.exit < 0 ? "" : s.wide ? `${one} ou ${lead.length > 2 && two.startsWith(lead) ? two.slice(lead.length) : two}` : s.map.exits[s.exit]!.name;
       const goal =
         p.st === Prize.Home
           ? `${thief ? "Vole" : "Protège"} ${what}, ${s.map.where}.`
           : p.st === Prize.Ground
             ? thief ? `Ramasse ${what}, puis sors ${exit}.` : `Touche ${what} pour la renvoyer.`
-            : thief ? (me.bag ? `Sors ${exit}.` : `Couvre le porteur. Sortie ${exit}.`) : `Arrête le porteur. Sortie ${exit}.`;
+            : thief ? (me.bag ? `Sors ${exit}.` : `Couvre ${this.view?.players[p.by]?.name ?? "le porteur"}, qui porte ${what}. Sortie ${exit}.`) : `Arrête le porteur. Sortie ${exit}.`;
       this.role.replaceChildren(h("strong", { class: thief ? "thief" : "guard" }, CLASSES[me.cls]?.name ?? ""), h("span", {}, goal), h("span", { class: "muted" }, `${MAP_NAMES[s.map.id]}, manche ${s.round + 1} sur ${s.rounds}`));
     }
     if (!this.tip.hidden && performance.now() > this.tipUntil) this.tip.hidden = true;
@@ -444,7 +459,7 @@ export class TheHeistScreen implements GameScreen {
     if (play && thief && !document.hidden && !this.deps.client.state.room?.paused) this.pulse.tick(now, this.danger(s, me));
     this.cross.hidden = !me.local || s.phase > Phase.Play || (s.phase === Phase.Brief && !thief) || me.st === St.Down;
     this.cross.className = `heist-cross${target.job >= 0 ? " on" : ""}`;
-    this.hitmark.style.opacity = String(Math.max(0, 1 - (now - this.hitAt) / 260));
+    this.hitmark.style.opacity = String(Math.max(0, 1 - (now - this.hitAt) / 420));
     this.grab.hidden = this.locked || this.slot < 0 || !!this.closeMenu || !!this.auto || s.phase > Phase.Play || this.keys.device === "manette" || !!this.deps.client.state.room?.paused;
     this.renderPrompt(s, me, target);
     this.renderBig(s, me, left);
@@ -462,9 +477,15 @@ export class TheHeistScreen implements GameScreen {
     const on = me.local && s.phase <= Phase.Play && me.st !== St.Down;
     this.body.hidden = !on;
     this.veil.style.opacity = String(Math.max(0, 0.75 - (now - this.hurtAt) / 700) + (on && m.hp < 35 ? 0.25 : 0));
+    const since = now - this.hurtAt;
+    this.wound.style.opacity = on && since < 2400 ? String(Math.min(1, 3 - since / 800)) : "0";
+    if (on && since < 2400) this.wound.style.rotate = `${norm(this.look.yaw - this.from).toFixed(3)}rad`;
     if (!on) return;
     const max = CLASSES[me.cls]!.hp;
-    const lit = me.team === Team.Thief && me.k < 0 ? (me.bag ? "La cible te trahit" : m.lit >= 0.25 ? "Dans la lumière" : "Dans l'ombre") : "";
+    // L'éclair d'un tir ou un coup de lampe ne dure qu'un instant : l'alerte, elle, reste le temps d'être lue.
+    if (now - this.hurtAt < 1600 || (this.watched(s, me) && (me.bag || m.lit >= 0.25))) this.seenAt = now;
+    if (m.lit >= 0.25) this.litAt = now;
+    const lit = me.team === Team.Thief && me.k < 0 ? (now - this.seenAt < 900 ? "On te voit" : me.bag ? "La cible te trahit" : now - this.litAt < 700 ? "Dans la lumière" : "Dans l'ombre") : me.k >= 0 ? `Déguisé : ${PROPS[me.k]!.name.toLowerCase()}${me.speed > 0.6 ? ", tu bouges" : ""}` : "";
     const key = `${m.hp}|${max}|${lit}`;
     if (key === this.bodyKey) return;
     this.bodyKey = key;
@@ -472,7 +493,13 @@ export class TheHeistScreen implements GameScreen {
     bar.style.transform = `scaleX(${Math.max(0, m.hp / max).toFixed(3)})`;
     this.body.classList.toggle("low", m.hp < max * 0.35);
     text.textContent = lit;
-    text.className = lit === "Dans l'ombre" ? "dark" : "lit";
+    text.className = lit === "Dans l'ombre" || (me.k >= 0 && me.speed <= 0.6) ? "dark" : lit === "On te voit" ? "hot" : "lit";
+  }
+
+  /** Un vigile que je vois est tourné vers moi, sans rien entre nous. */
+  private watched(s: Scene, me: ActorPose): boolean {
+    const space = this.net!.space;
+    return !!space && s.actors.some((g) => g.team === Team.Guard && g.seen && g.vis > 0.5 && g.st !== St.Down && g.st !== St.Stun && Math.abs(norm(Math.atan2(me.y - g.y, me.x - g.x) - g.face)) < 0.7 && space.sees(g.x, g.y, g.z + 1.55, me.x, me.y, me.z + (me.duck ? 0.6 : 1.2)));
   }
 
   /** De 0 à 1 : un vigile vu, proche, et tourné vers moi. */
@@ -487,23 +514,30 @@ export class TheHeistScreen implements GameScreen {
     return out;
   }
 
+  /** Un rideau à demi baissé, droit devant : il se passe accroupi. */
+  private shutter(s: Scene, me: ActorPose): boolean {
+    const [x, y] = [me.x + Math.cos(this.look.yaw) * 0.9, me.y + Math.sin(this.look.yaw) * 0.9];
+    return s.map.solids.some((o) => o.look === "rideau" && o.z0 - me.z > 0.9 && o.z0 - me.z < 1.4 && Math.abs(x - o.x) < o.hw + 0.5 && Math.abs(y - o.y) < o.hd + 0.5);
+  }
+
   private renderPrompt(s: Scene, me: ActorPose, target: { job: number; thing: Thing | null; aimed: boolean }): void {
     let text = "";
     if (me.local && s.phase === Phase.Play && me.st === St.Free) {
       const thief = me.team === Team.Thief;
-      if (target.job === Job.Target) text = `[use] garder : prendre ${PRIZE[s.map.id]}`;
-      else if (target.job === Job.Breaker) text = thief ? "[use] garder : couper le courant" : "[use] garder : remettre le courant";
+      if (target.job === Job.Target) text = `Maintiens [use] : prendre ${PRIZE[s.map.id]}`;
+      else if (target.job === Job.Breaker) text = thief ? "Maintiens [use] : couper le courant" : "Maintiens [use] : remettre le courant";
       else if (target.job >= Job.Switch) {
         const gate = target.job - Job.Switch - s.map.switches.length;
         if (gate >= 0) {
           const act = handle(s.map.gates[gate]!, s.gates[gate]!, thief);
-          text = act ? `[use] ${act.ticks > 20 ? "garder : " : ""}${act.name}` : "";
+          text = act ? (act.ticks > 20 ? `Maintiens [use] : ${act.name}` : `[use] ${act.name}`) : "";
         } else {
           const zone = s.map.switches[target.job - Job.Switch]!.zone;
           const on = s.map.lamps.some((l, i) => l.zone === zone && l.mains && s.light.lamps[i]);
           text = on ? "[use] éteindre" : "[use] allumer";
         }
-      } else if (target.thing && target.aimed) text = `[alt] ${PROPS[target.thing.k]!.the}`;
+      } else if (thief && !me.duck && s.map.gates.some((g, i) => g.kind === "grille" && s.gates[i] === Gate.Open && Math.abs(g.z0 - me.z) < 0.6 && Math.hypot(g.x - me.x, g.y - me.y) < 1.3 && Math.cos(Math.atan2(g.y - me.y, g.x - me.x) - this.look.yaw) > 0.4) || (!me.duck && this.shutter(s, me))) text = "Maintiens [duck] pour te baisser, et passe";
+      else if (target.thing && target.aimed) text = `[alt] ${PROPS[target.thing.k]!.the}`;
     }
     if (this.prompt.dataset.key !== text + this.keys.device) {
       this.prompt.dataset.key = text + this.keys.device;
@@ -577,7 +611,7 @@ export class TheHeistScreen implements GameScreen {
     };
     if (s.phase === Phase.Play) {
       for (const a of this.sounds) put(a.x, a.y, a.z, a.text, "noise");
-      for (const a of s.actors) if (a.slot !== me.slot && a.team === me.team && a.seen && a.st !== St.Down) put(a.x, a.y, a.z + (a.k >= 0 ? PROPS[a.k]!.h : 1.8) + 0.3, this.view?.players[a.slot]?.name ?? "", "mate", this.view?.players[a.slot]?.color);
+      for (const a of s.actors) if (a.slot !== me.slot && a.team === me.team && a.seen && a.st !== St.Down) put(a.x, a.y, a.z + (a.k >= 0 ? PROPS[a.k]!.h : 1.8) + 0.3, (this.view?.players[a.slot]?.name ?? "") + (a.bag ? " porte la cible" : ""), "mate", this.view?.players[a.slot]?.color);
     }
     for (let i = n; i < this.marks.length; i++) this.marks[i]!.hidden = true;
   }
@@ -615,7 +649,7 @@ export class TheHeistScreen implements GameScreen {
   private renderCrew(): void {
     const v = this.view;
     if (!v) return;
-    const row = (p: HeistView["players"][number]): HTMLElement => h("li", { class: p.team === Team.Guard ? "guard" : "" }, dot(p.color), h("span", {}, p.name), h("b", {}, String(p.points)), p.away ? h("em", {}, "absent") : null);
+    const row = (p: HeistView["players"][number]): HTMLElement => h("li", { class: `${p.team === Team.Guard ? "guard" : ""}${p.away ? " away" : ""}` }, dot(p.color), h("span", {}, p.away ? `${p.name}, absent` : p.name), h("b", {}, String(p.points)));
     this.crew.replaceChildren(...v.players.filter((p) => !p.patrol).sort((a, b) => a.team - b.team || b.points - a.points).map(row));
   }
 
@@ -649,7 +683,7 @@ export class TheHeistScreen implements GameScreen {
                 h("button", { class: "btn primary", attrs: { "data-again": true }, on: { click: () => (this.deps.client.act({ t: "room.end" }), this.deps.client.act({ t: "room.start" })) } }, "Rejouer"),
                 h("button", { class: "btn", attrs: { "data-back": true }, on: { click: () => this.deps.client.act({ t: "room.end" }) } }, "Retour à la salle"))
             : h("p", { class: "muted" }, "L'hôte peut relancer une partie depuis la salle.")
-          : h("p", { class: "muted" }, "Les rôles tournent."),
+          : h("p", { class: "muted" }, s.round + 1 < s.rounds ? "Les rôles tournent, la suite arrive." : "Résultats de la partie…"),
       ),
     );
     this.board.classList.toggle("podium", !!v.ended);
@@ -707,7 +741,7 @@ export class TheHeistScreen implements GameScreen {
       h("p", { class: "muted small" }, "Elle éclaircit le lieu. Un joueur caché reste caché."),
       h("div", { class: "row wrap" }, segmented(["auto", "haute", "moyenne", "basse"] as const, qualityPref.get(), (q) => (qualityPref.set(q), this.stage?.applyQuality(), quality()))),
       info,
-      h("div", { class: "row wrap" }, h("span", { class: "muted small" }, "Matières du casino"), segmented(["nouvelles", "avant"] as const, fineMatter.get() ? "nouvelles" : "avant", (q) => (fineMatter.set(q === "nouvelles"), this.stage?.applyMatter()))),
+      h("div", { class: "row wrap" }, h("span", { class: "muted small" }, "Matières"), segmented(["nouvelles", "avant"] as const, fineMatter.get() ? "nouvelles" : "avant", (q) => (fineMatter.set(q === "nouvelles"), this.stage?.applyMatter()))),
       h("div", { class: "row end" }, h("button", { class: "btn primary", on: { click: () => (close(), this.lock()) } }, "Reprendre")),
     ], () => {
       this.closeMenu = null;
