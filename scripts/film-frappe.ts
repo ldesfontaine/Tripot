@@ -44,15 +44,15 @@ await s.page.evaluate(() => document.querySelectorAll<HTMLElement>(".stick-keys,
 await s.play(72);
 // Le même morceau d'écran, au pixel près, centré sur le combat.
 const cam = await s.page.evaluate(() => (window as unknown as { __thestick: { camera(): { x: number; y: number; z: number; w: number; h: number } } }).__thestick.camera());
-const [W, H] = [720, 420];
-const [cx, cy] = [(800 - cam.x) * cam.z + cam.w / 2, (610 - cam.y) * cam.z + cam.h / 2 + 53];
+const [W, H] = [620, 350];
+const [cx, cy] = [(880 - cam.x) * cam.z + cam.w / 2, (600 - cam.y) * cam.z + cam.h / 2 + 53];
 const clip = { x: Math.round(Math.max(0, Math.min(1280 - W, cx - W / 2))), y: Math.round(Math.max(53, Math.min(720 - H, cy - H / 2))), width: W, height: H };
 const frames: Buffer[] = [];
 for (let k = 0; k < SCENES.length * LENGTH; k += 2) {
   await s.play(2);
   frames.push(await s.page.screenshot({ type: "jpeg", quality: 92, clip }));
 }
-await gif(browser, frames, out, 480, 30, 2_000_000);
+await gif(browser, frames, out, 620, 30, 2_000_000, 14);
 await s.close();
 await browser.close();
 console.log(out, frames.length, "images, bonhomme de", Math.round(76 * cam.z), "px");

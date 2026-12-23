@@ -635,8 +635,9 @@ export class TheStickScreen implements GameScreen {
     const was = fig.was;
     const speed = Math.hypot(f.vx, f.vy);
     if (f.act === Act.Stun && f.stop === 0) {
-      if (was.stop > 0 && speed > HARD * 0.8) {
-        sfx.fly(Math.min(1, speed / 2000));
+      if (was.stop > 0 && speed > 500) sfx.fly(Math.min(1, speed / 2000));
+      // Le sol ne vole en éclats que sous un coup fort : on part 1,6 fois plus vite que sa force (voir sim.ts).
+      if (was.stop > 0 && speed > HARD * 1.4) {
         this.fx.dust(f.x, f.y - 20, -f.vx * 0.12, 6, 0xe8edf2, 5);
         if (fig.around.gap < 70) this.fx.chips(f.x, f.y + fig.around.gap, Math.sign(f.vx), 4 + Math.round(speed / 200), dust);
       } else if (was.vx * f.vx < 0 && Math.abs(was.vx) > 260) {
