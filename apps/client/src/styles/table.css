@@ -89,6 +89,8 @@
 .btn-note { font-size: var(--t-xs); font-weight: 500; }
 .bids { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--s2); }
 .bids .btn, .bids .btn.primary { justify-content: center; padding: var(--s3) var(--s1); font-size: var(--t-s); }
+.own-bid { display: grid; grid-template-columns: 1fr auto; gap: var(--s2); }
+.own-bid .btn { justify-content: center; }
 .debt { color: var(--crit); font-weight: 600; }
 
 .offers { width: 312px; display: flex; flex-direction: column; gap: var(--s2); }

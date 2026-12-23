@@ -1,26 +1,29 @@
 /* MonoFlop dans le client de playtest : état lisible, actions possibles, commandes. */
 import {
-  BAIL,
   CURRENCY,
+  FINE,
   LEVEL_NAMES,
   MAX_LEVEL,
   MonoFlop,
-  PAROLE,
+  NIGHTS,
   REGIONS,
   TILES,
   buildRefusal,
   coverPlan,
   levelCost,
   manageRefusal,
-  minBid,
+  liftCost,
   ownsRegion,
   netWorth,
   nextBid,
   ownedBy,
   pledgeOf,
+  razeGain,
   redeemOf,
   regionTiles,
   sellRefusal,
+  sitesFor,
+  stock,
   tradeRefusal,
   type MonoFlopMove,
   type MView,
@@ -33,7 +36,7 @@ const T = (i: number) => TILES[i]!.name;
 export function monoMyTurn(v: MView, me: string): boolean {
   if (v.ended) return false;
   if (v.stage.k === "auction") return v.stage.active.includes(me) && v.stage.bidder !== me;
-  return v.trades.some((t) => t.to === me) || v.players[v.turn]?.id === me;
+  return v.trades.some((t) => t.to === me) || (v.stage.k === "debt" ? v.stage.p : v.players[v.turn]?.id) === me;
 }
 
 /** Tout ce qu'il faut pour décider d'un achat : prix, loyers par niveau, chantiers, région et ses propriétaires. */
@@ -57,15 +60,13 @@ function stageText(v: MView): string {
   const st = v.stage;
   switch (st.k) {
     case "roll":
-      return "lancer les dés";
+      return v.doubles ? "relancer les dés après un double" : "lancer les dés";
     case "buy":
       return `acheter ou non ${T(st.tile)}`;
     case "auction":
-      return `enchère sur ${T(st.tile)} (prix catalogue ${money(TILES[st.tile]!.price!)}) · meilleure offre : ${st.bidder ? `${money(st.bid)} par ${nameOf(v, st.bidder)}` : "aucune"} · mise minimale ${money(nextBid(st))} · en lice : ${st.active.map((id) => nameOf(v, id)).join(", ")}`;
+      return `${st.lot === "build" ? "dernière maison (ou dernier hôtel) de la banque, à poser à" : st.lot === "estate" ? `biens d'un joueur ruiné (encore ${v.estate.length} après) :` : "enchère sur"} ${T(st.tile)} (prix catalogue ${money(TILES[st.tile]!.price!)}) · meilleure offre : ${st.bidder ? `${money(st.bid)} par ${nameOf(v, st.bidder)}` : "aucune"} · mise minimale ${money(nextBid(st))} · en lice : ${st.active.map((id) => nameOf(v, id)).join(", ")}`;
     case "debt":
-      return `dette de ${money(st.debts.reduce((a, d) => a + d.amount, 0))} (${st.reason})`;
-    case "bus":
-      return "prendre le bus vers un de ses biens, ou rester";
+      return `${nameOf(v, st.p)} : dette de ${money(st.debts.reduce((a, d) => a + d.amount, 0))} (${st.reason})`;
     case "done":
       return "gérer ses biens puis finir le tour";
     case "ended":
@@ -80,8 +81,9 @@ export function monoState(v: MView, me: string | null, head: string): string {
   const lines = [
     head,
     v.ended ? `Tour ${v.round}, partie terminée` : `Tour ${v.round}${S.maxRounds ? ` sur ${S.maxRounds}` : ""} · à ${cur.name}${cur.id === me ? " (TOI)" : ""} · étape : ${stageText(v)}`,
-    `Gagne : ${goal} (patrimoine = argent + prix des biens + bâtiments ; un bien en gage compte pour 25 % de son prix) · ${S.jackpot ? `cagnotte de la Place des Cocotiers : ${money(v.pot)}` : "pas de cagnotte"}`,
-    `Règles : enchères ${S.auctions ? "oui" : "non"} · construire : région complète, sans gage, un niveau d'écart au plus, pendant ton tour · retour à Tontouta +${S.lapBonus}`,
+    `Gagne : ${goal} (patrimoine = argent + prix des biens + bâtiments ; un bien en gage compte pour la moitié de son prix) · ${S.jackpot ? `cagnotte de la Place des Cocotiers : ${money(v.pot)}` : "pas de cagnotte"}`,
+    `Règles : enchères ${S.auctions ? "oui" : "non"} · construire : région complète, sans gage, un étage d'écart au plus, à tout moment · double : on relance, au 3e Camp Est · retour à Tontouta +${S.lapBonus}`,
+    `Banque : ${stock(v).houses} maisons, ${stock(v).hotels} hôtels`,
   ];
   const rank = [...v.players].filter((p) => !p.bankrupt).sort((a, b) => netWorth(v, b) - netWorth(v, a));
   for (const p of v.players) {
@@ -90,7 +92,7 @@ export function monoState(v: MView, me: string | null, head: string): string {
     lines.push(
       p.bankrupt
         ? `- ${p.name} : FAILLITE`
-        : `- ${rank.indexOf(p) + 1}. ${p.name}${p.id === me ? " (toi)" : ""} : ${money(p.cash)} · patrimoine ${money(netWorth(v, p))} · case ${p.pos} ${T(p.pos)}${p.held ? ` · AU CAMP EST (caution ${BAIL[p.nights]}, ${p.nights === PAROLE.length - 1 ? "sortie libre au prochain lancer" : `bonne conduite à partir de ${PAROLE[p.nights]}`})` : ""}${bons.length ? ` · ${bons.join(", ")}` : ""}${biens.length ? ` · biens : ${biens.join(", ")}` : ""}`,
+        : `- ${rank.indexOf(p) + 1}. ${p.name}${p.id === me ? " (toi)" : ""} : ${money(p.cash)} · patrimoine ${money(netWorth(v, p))} · case ${p.pos} ${T(p.pos)}${p.held ? ` · AU CAMP EST (essai ${p.nights + 1} sur ${NIGHTS} : un double libère ; sinon ${FINE}${p.nights === NIGHTS - 1 ? ", dernier essai" : ""})` : ""}${bons.length ? ` · ${bons.join(", ")}` : ""}${biens.length ? ` · biens : ${biens.join(", ")}` : ""}`,
     );
   }
   if (v.stage.k === "buy" || v.stage.k === "auction") lines.push(tileSheet(v, v.stage.tile));
@@ -110,21 +112,21 @@ export function monoActions(v: MView, meId: string, host: boolean): string {
   const st = v.stage;
   const missing = (cost: number) => (me.cash < cost ? ` (il manque ${cost - me.cash})` : "");
   if (st.k === "auction") {
-    if (st.active.includes(me.id)) out.push(`jouer encherir <montant> (au moins ${nextBid(st)}) · ${st.bidder === me.id ? "tu mènes" : "jouer retirer"}`);
-  } else if (v.players[v.turn]!.id === me.id) {
+    if (st.active.includes(me.id)) out.push(`jouer encherir <montant>${st.lot === "build" ? " [case]" : ""} (au moins ${nextBid(st)}) · ${st.bidder === me.id ? "tu mènes" : `jouer retirer${v.estate.length ? " · jouer retirer tout (aucun des biens restants)" : ""}`}`);
+    if (st.lot === "build" && st.active.includes(me.id)) out.push(`où la poser : ${sitesFor(v, me.id, v.tiles[st.tile]!.level + 1 === MAX_LEVEL).map((i) => `${i}:${T(i)}`).join(", ")}`);
+  } else if ((st.k === "debt" ? st.p : v.players[v.turn]!.id) === me.id) {
     if (st.k === "roll") {
-      if (me.held) out.push(`jouer lancer (sortir avec ${PAROLE[me.nights]} ou plus) · jouer caution (${BAIL[me.nights]})${missing(BAIL[me.nights]!)}${me.vouchers.exit ? " · jouer bon-sortie" : ""}`);
+      if (me.held) out.push(`jouer lancer (un double te libère) · jouer amende (${FINE})${missing(FINE)}${me.vouchers.exit ? " · jouer bon-sortie" : ""}`);
       else out.push("jouer lancer");
     }
     if (st.k === "buy") {
       const t = TILES[st.tile]!;
       out.push(`jouer acheter (${t.price})${missing(t.price!)}`);
-      out.push(`jouer passer${v.settings.auctions ? ` (enchère à partir de ${minBid(st.tile)})` : ""}`);
+      out.push(`jouer passer${v.settings.auctions ? ` (enchère, première mise libre)` : ""}`);
     }
-    if (st.k === "bus") out.push(`jouer bus <case> (${st.options.map((i) => `${i}:${T(i)}`).join(", ")}) · jouer rester`);
     const plan = coverPlan(v);
     if (plan?.steps.length) out.push(plan.missing ? `même en gageant et en vendant tout, il manquera ${plan.missing} : négocie ou jouer faillite` : `jouer couvrir (${coverText(plan.steps)}, puis payer)`);
-    if (st.k === "debt") out.push(`jouer payer${missing(st.debts.reduce((a, d) => a + d.amount, 0))} · jouer vendre <case> · jouer gager <case> · jouer faillite`);
+    if (st.k === "debt") out.push(`jouer payer${missing(st.debts.reduce((a, d) => a + d.amount, 0))} · jouer vendre <case> · jouer gager <case>${plan?.missing ? " · jouer faillite" : ""}`);
     if (st.k === "done") out.push("jouer fin");
   }
   const busy = manageRefusal(v, me.id) !== null;
@@ -133,8 +135,8 @@ export function monoActions(v: MView, meId: string, host: boolean): string {
   if (blocked.length) out.push(`pas encore constructible : ${blocked.map((i) => `${REGIONS[TILES[i]!.region!]!.name} (${buildRefusal(v, me.id, i)})`).join(" · ")}`);
   if (sites.length) out.push(`chantiers possibles : ${sites.map((i) => `jouer construire ${i} (${T(i)}, ${LEVEL_NAMES[v.tiles[i]!.level + 1]}, ${me.vouchers.build ? "offert" : levelCost(TILES[i]!, v.tiles[i]!.level + 1)})`).join(" · ")}`);
   const mine = ownedBy(v, me.id);
-  if (st.k !== "auction" && mine.some((i) => v.tiles[i]!.level)) out.push(`revendre : ${mine.filter((i) => !sellRefusal(v, i)).map((i) => `jouer vendre ${i}`).join(" · ")}`);
-  if (!busy && mine.some((i) => v.tiles[i]!.pledged)) out.push(`racheter un gage : ${mine.filter((i) => v.tiles[i]!.pledged).map((i) => `jouer racheter ${i} (${redeemOf(i)})`).join(" · ")}`);
+  if (st.k !== "auction" && mine.some((i) => v.tiles[i]!.level)) out.push(`revendre : ${mine.filter((i) => !sellRefusal(v, i)).map((i) => `jouer vendre ${i}`).join(" · ") || mine.filter((i) => razeGain(v, i)).slice(0, 1).map((i) => `jouer raser ${i} (toute la région, +${razeGain(v, i)})`).join("")}`);
+  if (!busy && mine.some((i) => v.tiles[i]!.pledged)) out.push(`racheter un gage : ${mine.filter((i) => v.tiles[i]!.pledged).map((i) => `jouer racheter ${i} (${liftCost(v, i)})`).join(" · ")}`);
   for (const t of v.trades) {
     if (t.to === me.id) out.push(`offre #${t.id} de ${nameOf(v, t.from)} (tu reçois ${offerText(t.give, t.pledged)}, tu donnes ${offerText(t.get, t.pledged)}) : jouer accepter ${t.id} · jouer refuser ${t.id}`);
     if (t.from === me.id) out.push(`ton offre #${t.id} : jouer annuler ${t.id}`);
@@ -173,7 +175,7 @@ function parseOffer(s: string | undefined): Offer | string {
 
 export function monoParse(args: string[], v: MView): MonoFlopMove | string {
   const [k, a1, a2, a3] = args;
-  const onTile = (kind: "build" | "sell" | "pledge" | "redeem" | "bus"): MonoFlopMove | string => {
+  const onTile = (kind: "build" | "sell" | "pledge" | "redeem" | "raze"): MonoFlopMove | string => {
     const i = findTile(args.slice(1).join(" "));
     return typeof i === "string" ? i : { k: kind, tile: i };
   };
@@ -185,18 +187,22 @@ export function monoParse(args: string[], v: MView): MonoFlopMove | string {
     payer: { k: "pay" },
     couvrir: { k: "cover" },
     faillite: { k: "bankrupt" },
-    caution: { k: "bail" },
+    amende: { k: "bail" },
     "bon-sortie": { k: "exit" },
-    rester: { k: "stay" },
   };
+  if (k === "retirer" && a1 === "tout") return { k: "pass", all: true };
   if (k && simple[k]) return simple[k];
   switch (k) {
     case "acheter":
       return { k: "buy" };
     case "encherir":
-      return { k: "bid", amount: Number(a1) };
-    case "bus":
-      return onTile("bus");
+      if (!a2) return { k: "bid", amount: Number(a1) };
+      {
+        const tile = findTile(a2);
+        return typeof tile === "string" ? tile : { k: "bid", amount: Number(a1), tile };
+      }
+    case "raser":
+      return onTile("raze");
     case "construire":
       return onTile("build");
     case "vendre":
@@ -225,7 +231,7 @@ export function monoParse(args: string[], v: MView): MonoFlopMove | string {
 }
 
 export const MONO_HELP = `jouer <coup> (MonoFlop) :
-    lancer · acheter · passer · encherir <n> · retirer · fin · payer · couvrir (gage et vend le nécessaire, puis paie) · faillite
-    caution · bon-sortie · bus <case> · rester · construire|vendre|gager|racheter <case>
+    lancer · acheter · passer · encherir <n> [case] · retirer [tout] · fin · payer · couvrir (gage et vend le nécessaire, puis paie) · faillite
+    amende · bon-sortie · construire|vendre|raser|gager|racheter <case>
     echanger <joueur> donne=argent:500,cases:3+5 recoit=cases:6 · accepter|refuser|annuler <id>
   <case> = numéro (0-${TILES.length - 1}) ou morceau du nom ; niveaux : ${LEVEL_NAMES.slice(1, MAX_LEVEL + 1).join(", ")} ; monnaie : ${CURRENCY}`;

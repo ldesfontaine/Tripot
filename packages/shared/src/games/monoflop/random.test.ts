@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { defaultSettings } from "../../games.js";
 import { seeded } from "../test-utils.js";
-import { MAX_LEVEL, REGIONS, SIZE, TILES, regionTiles } from "./board.js";
+import { HOTELS, HOUSES, MAX_LEVEL, REGIONS, SIZE, TILES, regionTiles } from "./board.js";
 import { CARDS } from "./cards.js";
-import { applyMove, createGame, forfeit, nextBid, ownedBy, tick, type Ctx, type MState } from "./engine.js";
+import { applyMove, createGame, forfeit, nextBid, ownedBy, tick, waitingFor, type Ctx, type MState } from "./engine.js";
 import type { MonoFlopMove, Offer } from "./moves.js";
 
 const PLAYERS = ["a", "b", "c"].map((id, k) => ({ id, name: id.toUpperCase(), color: k }));
@@ -19,16 +19,17 @@ function tries(s: MState, rng: Ctx["rng"]): [string, MonoFlopMove][] {
     if (any !== cur) out.push([cur.id, { k: "propose", to: any.id, give: pick(cur.id), get: pick(any.id) }]);
     const t = s.trades[0];
     if (t) out.push([rng(2) ? t.to : t.from, { k: (["accept", "reject", "cancel"] as const)[rng(3)]!, trade: t.id }]);
-    out.push([any.id, { k: "redeem", tile: rng(SIZE) }], [any.id, { k: "build", tile: rng(SIZE) }]);
+    out.push([any.id, { k: "redeem", tile: rng(SIZE) }], [any.id, { k: "raze", tile: rng(SIZE) }]);
   }
+  // On bâtit aussi pendant le tour d'un autre.
+  if (rng(2)) for (const p of s.players) out.push([p.id, { k: "build", tile: ownedBy(s, p.id)[rng(20)] ?? 1 }]);
   if (st.k === "roll") out.push([cur.id, rng(3) ? { k: "roll" } : { k: "bail" }], [cur.id, { k: "roll" }]);
   if (st.k === "buy") out.push([cur.id, rng(4) ? { k: "buy" } : { k: "decline" }], [cur.id, { k: "decline" }]);
-  if (st.k === "bus") out.push([cur.id, rng(2) ? { k: "bus", tile: st.options[rng(st.options.length)]! } : { k: "stay" }]);
-  if (st.k === "auction") out.push([st.active[rng(st.active.length)]!, rng(2) ? { k: "bid", amount: nextBid(st) } : { k: "pass" }]);
+  if (st.k === "auction") out.push([st.active[rng(st.active.length)]!, rng(2) ? { k: "bid", amount: nextBid(st) + rng(30) * 10 } : { k: "pass", all: rng(3) === 0 }]);
   if (st.k === "debt") {
-    const mine = ownedBy(s, cur.id);
-    if (rng(2)) out.push([cur.id, { k: "cover" }]);
-    out.push([cur.id, { k: "pay" }], ...mine.map((tile): [string, MonoFlopMove] => [cur.id, { k: s.tiles[tile]!.level ? "sell" : "pledge", tile }]), [cur.id, { k: "bankrupt" }]);
+    const who = waitingFor(s)[0]!;
+    if (rng(2)) out.push([who, { k: "cover" }]);
+    out.push([who, { k: "pay" }], ...ownedBy(s, who).map((tile): [string, MonoFlopMove] => [who, { k: s.tiles[tile]!.level ? "sell" : "pledge", tile }]), [who, { k: "bankrupt" }]);
   }
   if (st.k === "done") out.push([cur.id, { k: "build", tile: rng(SIZE) }], [cur.id, { k: "end" }]);
   return out;
@@ -83,7 +84,12 @@ describe("MonoFlop : parties aléatoires complètes", () => {
           built = true;
         });
         must(s.settings.jackpot || s.pot === 0, `graine ${seed} : cagnotte coupée`);
-        for (const d of ["event", "custom"] as const) must(new Set(s.decks[d]).size === CARDS[d].length, `graine ${seed} : paquet ${d}`);
+        // Une carte de sortie est dans son paquet, ou dans une main : jamais les deux, jamais nulle part.
+        for (const d of ["event", "custom"] as const) must(new Set(s.decks[d]).size === s.decks[d].length && s.decks[d].length + (s.exits[d] ? 1 : 0) === CARDS[d].length, `graine ${seed} : paquet ${d}`);
+        for (const p of s.players) must(p.vouchers.exit === Object.values(s.exits).filter((id) => id === p.id).length, `graine ${seed} : bons de sortie`);
+        const levels = s.tiles.map((o) => o.level);
+        must(levels.reduce((a, l) => a + (l === MAX_LEVEL ? 0 : l), 0) <= HOUSES && levels.filter((l) => l === MAX_LEVEL).length <= HOTELS, `graine ${seed} : stock de la banque`);
+        must(!s.estate.length || s.stage.k === "auction" || s.stage.k === "ended", `graine ${seed} : vente oubliée`);
       }
       if (s.ended) ended++;
     }

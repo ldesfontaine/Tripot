@@ -1,5 +1,5 @@
 import {
-  DOUBLE_BONUS, LEVEL_NAMES, MonoFlop, REGIONS, TILES, TRIBE_MIN, TRIBE_SHARE,
+  DOUBLES, FINE, HOTELS, HOUSES, LEVEL_NAMES, MonoFlop, NIGHTS, REGIONS, TILES, TRIBE_MIN, TRIBE_SHARE,
   REGION_BONUS, levelCost, ownsRegion, pledgeOf, redeemOf, regionTiles, rentFor, type MView,
 } from "@tripot/shared";
 import { dot, h } from "../../ui/dom.js";
@@ -93,19 +93,19 @@ export function rules(v: MView): { title: string; items: [string, string][] } {
   return {
     title: "Le Tour du Caillou",
     items: [
-      ["Gagner", limit ? `Avoir le plus gros patrimoine au bout de ${limit}, ou rester seul debout. Patrimoine : argent, prix des biens et bâtiments ; un bien en gage n'y compte que pour le quart de son prix.` : "Être le dernier debout. Patrimoine : argent, prix des biens et bâtiments."],
-      ["Ton tour", `Deux dés, tu avances et tu joues la case. Un double est une bonne pêche : ${money(DOUBLE_BONUS)} par point, sans rejouer.`],
-      ["Terrains", `Achète le terrain libre où tu t'arrêtes, toujours nu.${S.auctions ? " Si tu le laisses, il part aux enchères." : ""}`],
-      ["Construire", "Il faut tous les terrains de la région, sans aucun gage. Pendant ton tour, monte-les ensemble : jamais plus d'un niveau d'écart. La revente suit l'ordre inverse."],
+      ["Gagner", `${limit ? `Avoir le plus gros patrimoine au bout de ${limit}, ou rester seul debout` : "Être le dernier debout"}. Patrimoine : argent, prix des biens (la moitié s'ils sont en gage) et bâtiments.`],
+      ["Ton tour", `Deux dés, tu avances et tu joues la case. Un double se rejoue ; au ${DOUBLES}e double de suite, Camp Est. Chaque passage à Tontouta rapporte ${money(S.lapBonus)}.`],
+      ["Terrains", `Achète le terrain libre où tu t'arrêtes, au prix affiché.${S.auctions ? " Si tu le laisses, il part aux enchères : la première mise est libre, et tu peux miser aussi." : ""}`],
+      ["Construire", "Il faut tous les terrains de la région, sans aucun gage. Quatre maisons, puis un hôtel, en montant toute la région ensemble. À tout moment, même pendant le tour d'un autre, sauf s'il achète, paie ou enchérit."],
       ["Région complète", "Le loyer d'un terrain encore nu y est doublé. S'il t'en manque un, propose un échange à son propriétaire."],
-      ["Niveaux", "Case, maison, villa, hôtel : le bâtiment se transforme à chaque fois."],
+      ["La banque", `Elle a ${HOUSES} maisons et ${HOTELS} hôtels, pas un de plus. S'il n'y en a plus, attends qu'un joueur en revende. Le dernier, si un autre joueur peut aussi le poser, va au plus offrant.`],
       ["Tribus", "On y fait la coutume : une part de ton argent, selon le nombre de tribus du propriétaire. Les riches donnent plus."],
-      ["Camp Est", "Sortie à la bonne conduite (9 aux dés, puis 7, puis libre), en payant une caution qui baisse chaque nuit, ou avec un bon."],
-      ["Cocotiers", `${S.jackpot ? "Taxes et amendes, et rien d'autre, remplissent la cagnotte. S'y arrêter la rafle. " : ""}Le bus emmène ensuite vers un de tes biens.`],
-      ["Gages", "La banque avance 60 % du prix d'un bien nu, qui reste à toi mais ne rapporte plus rien et bloque les chantiers de sa région. Le récupérer coûte 75 % du prix."],
-      ["Dettes", "Un bouton gage et vend le strict nécessaire pour payer (un bâtiment se revend 60 % de son coût). Tu peux aussi choisir toi-même, ou négocier."],
-      ["Faillite", "Le créancier prend l'argent, puis des biens à leur prix jusqu'à être remboursé. Le reste redevient libre."],
-      ["Échanges", "À tout moment, sauf pour une région déjà bâtie : argent, biens et bons de sortie, depuis le dossier d'un joueur ou la fiche d'un terrain. Si un bien proposé change d'état, l'offre tombe."],
+      ["Camp Est", `Pour sortir : un double, ${money(FINE)}, ou un bon de sortie. Au ${NIGHTS}e essai raté, tu paies et tu avances. Tu touches quand même tes loyers.`],
+      ...(S.jackpot ? [["Cocotiers", "Variante : taxes et amendes, et rien d'autre, remplissent la cagnotte. S'y arrêter la rafle."] as [string, string]] : []),
+      ["Gages", "La banque prête la moitié du prix d'un bien. Il reste à toi, mais ne rapporte plus rien et bloque les chantiers de sa région. Le récupérer coûte le prêt et 10 %. Bâtiments à vendre d'abord, à moitié prix."],
+      ["Dettes", "Un bouton gage et vend le strict nécessaire pour payer. Tu peux aussi choisir toi-même, ou céder un bien à ton créancier."],
+      ["Faillite", "Seulement si tu ne peux plus payer. Le joueur à qui tu dois prend tout. Si c'est la banque, tes biens sont vendus un par un aux enchères."],
+      ["Échanges", "À tout moment, sauf pour une région déjà bâtie : argent, biens et bons de sortie. Chacun apporte quelque chose : ni don, ni prêt. Un bien en gage coûte 10 % du prêt à celui qui le reçoit."],
       ["Règles actives", `${list({ enchères: S.auctions, cagnotte: S.jackpot })}.`],
     ],
   };

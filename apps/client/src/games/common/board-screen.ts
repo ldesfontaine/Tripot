@@ -305,10 +305,10 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
   }
 
   /** Bouton d'action ; un seul « primary » à la fois (touche Espace). */
-  protected button(label: string, m: M, o: { primary?: boolean; disabled?: boolean; danger?: boolean; note?: string; title?: string } = {}): HTMLElement {
+  protected button(label: string, m: M, o: { primary?: boolean; disabled?: boolean; danger?: boolean; note?: string; title?: string; /** Possible pendant le tour d'un autre : ce n'est pas une décision qu'on attend de moi. */ aside?: boolean } = {}): HTMLElement {
     return h(
       "button",
-      { class: `btn${o.primary ? " primary" : ""}${o.danger ? " danger" : ""}`, attrs: { "data-m": JSON.stringify(m), disabled: !!o.disabled || this.waiting, ...(o.title ? { title: o.title } : {}) }, on: { click: () => this.move(m) } },
+      { class: `btn${o.primary ? " primary" : ""}${o.danger ? " danger" : ""}${o.aside ? " aside" : ""}`, attrs: { "data-m": JSON.stringify(m), disabled: !!o.disabled || this.waiting, ...(o.title ? { title: o.title } : {}) }, on: { click: () => this.move(m) } },
       h("span", {}, label),
       o.note ? h("span", { class: "btn-note" }, o.note) : null,
     );
@@ -532,7 +532,7 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
     if (!next.ended) this.renderActions(next);
     if (held) {
       // La suite est pour moi, mais les dés roulent encore : libre à moi de ne pas attendre.
-      const mine = !!this.actions.querySelector("button");
+      const mine = !!this.actions.querySelector("button:not(.aside)");
       this.roomy = false;
       this.actions = h("div");
       if (mine) this.actions.append(h("button", { class: "btn pass", on: { click: () => performance.now() - this.movedAt > SKIP_GUARD && this.catchUp() } }, "Passer l'animation"));
