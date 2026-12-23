@@ -395,7 +395,11 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
 
   /** Carte lisible au centre ; un clic (ou Espace) la passe. */
   protected showCard(o: { over: string; title: string; text?: string | undefined; rule?: string | undefined; tone?: string | undefined; ms?: number | undefined; /** Le dessin, et la somme en grand. */ art?: Element | undefined; /** Les lancers de toute la table. */ throws?: Element | undefined; amount?: { text: string; good: boolean; note: string } | undefined; /** Elle prend la place d'une carte du plateau, déjà devant l'objectif. */ dealt?: boolean }): Promise<void> {
-    if (FAST || document.hidden || this.board?.hurry) return Promise.resolve();
+    if (FAST || document.hidden || this.board?.hurry) {
+      // La pioche avait rapproché la caméra : sans carte à lire, elle repart tout de suite.
+      this.board?.home();
+      return Promise.resolve();
+    }
     return new Promise((done) => {
       const card = h(
         "article",

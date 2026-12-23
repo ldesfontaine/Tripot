@@ -586,7 +586,7 @@ class Engine {
 
   offerSell(p: JPlayer): void {
     if (!p.deals.length) return this.emit({ e: "info", text: `${p.name} n'a aucune ${NAMES.aDeal} à vendre.` });
-    this.ask(p, NAMES.sell, `Vends une de tes ${NAMES.deals} à la banque. Ensuite, chacun lance le dé : le plus haut touche la commission.`, [
+    this.ask(p, NAMES.sell, `Vends une de tes ${NAMES.deals} à la banque. Ensuite, chacun lance le dé : la banque verse en plus une commission au plus haut.`, [
       ...p.deals.map((d, k) => ({ id: String(k), label: `${DEALS[d]!.titre} (${DEALS[d]!.prix_revente})` })),
       { id: "rien", label: "Ne rien vendre" },
     ], { c: "sell" });

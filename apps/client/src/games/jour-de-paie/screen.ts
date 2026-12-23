@@ -11,7 +11,7 @@ import type { Calendar3D } from "./calendar3d.js";
 /* Écran de Jour de paie : dé, choix, livret, prêts, jour de paye, enchères ; le calendrier fait le reste. */
 
 const { money, nameOf, describeEvent, itemTitle, DECK_NAMES, NAMES, DUES, LOAN, LOAN_MONTHS, WITHDRAW_FEE, SAVINGS_RATE, LAST_SAVING_DAY, BALLOT, DICE_PRIZE, MAX_STAKE, STAKE_WIN } = JourDePaie;
-const { billsOf, covers, fairValue, gambleRefusal, handsOn, held, interestOf, loanRefusal, loansDue, nextBid, nextSaleDay, rescues, saveRefusal, score } = JourDePaie;
+const { billsOf, covers, fairValue, gambleRefusal, handsOn, held, interestOf, loanRefusal, loansDue, nextBid, nextSaleDay, rescues, saveRefusal, score, waitingFor } = JourDePaie;
 const TONE: Record<JourDePaie.Deck, string> = { courrier: "blue", affaires: "amber" };
 /** Options qui reviennent à ne rien faire. */
 const PASS = new Set(["rien", "refuser"]);
@@ -185,7 +185,9 @@ export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove,
     const mine = cur.id === this.me;
     const rank = v.players.filter((p) => !p.left).sort((a, b) => score(b) - score(a)).findIndex((p) => p.id === this.me) + 1;
     const over = `Mois ${cur.month} sur ${v.settings.months}${v.pot ? `, cagnotte ${money(v.pot)}` : ""}${rank ? `\nTu es ${rank === 1 ? "en tête" : `${rank}e`}` : ""}`;
-    return { over, title: mine ? "À toi de jouer" : `Au tour de ${cur.name}`, mine, hint: this.hint(v) };
+    // Un changement d'heure ou une enchère peut m'attendre pendant le tour d'un autre.
+    const asked = !mine && waitingFor(v).includes(this.me ?? "");
+    return { over, title: mine ? "À toi de jouer" : asked ? "À toi de choisir" : `Au tour de ${cur.name}`, mine: mine || asked, hint: this.hint(v) };
   }
 
   private hint(v: JView): string {
@@ -236,9 +238,9 @@ export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove,
         if (!handsOn(v, me.id)) return void (this.counter = null);
         box.append(this.button("Lancer le dé", { k: "roll" }, { primary: true }));
         if (this.counter) return this.showCounter(v, me, this.counter);
-        // Chaque comptoir ne se montre que s'il peut servir.
-        if (me.savings > 0 || !saveRefusal(v, me)) box.append(this.openCounter(me.savings ? `Livret, ${money(me.savings)}` : "Livret d'épargne", "livret"));
-        if (!loanRefusal(v, me)) box.append(this.openCounter("Emprunter", "pret"));
+        // Le livret et la banque gardent leur place ; fermés, ils disent pourquoi.
+        box.append(this.openCounter(me.savings ? `Livret, ${money(me.savings)}` : "Livret d'épargne", "livret"));
+        box.append(this.openCounter(me.loans.length ? `Prêts, ${money(me.loans.length * LOAN)}` : "Emprunter", "pret"));
         if (!gambleRefusal(v, me)) box.append(this.openCounter(NAMES.need, "besoin"));
       }
     }
@@ -253,10 +255,10 @@ export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove,
     const box = this.actions;
     if (counter === "livret") box.append(...this.savings(v, me));
     if (counter === "pret") {
-      box.append(
-        h("p", {}, `Un prêt vaut toujours ${money(LOAN)}. Il coûte ${money((LOAN * v.settings.loanRate) / 100)} d'intérêts à chaque jour de paye. Celui-ci sera à rendre au plus tard ${this.dueMonth(v, me.month)}.`),
-        this.button(`Emprunter ${money(LOAN)}`, { k: "borrow" }),
-      );
+      const no = loanRefusal(v, me);
+      box.append(h("p", {}, `Un prêt vaut toujours ${money(LOAN)} et coûte ${this.loanCost(v)}. Celui-ci serait à rendre au plus tard ${this.dueMonth(v, me.month)}.`));
+      if (me.loans.length) box.append(h("p", {}, `${plural(me.loans.length, "prêt")} en cours. Tu pourras en rendre chaque 31, avec ${money(LOAN)} en poche.`));
+      box.append(no ? h("p", { class: "accent" }, no) : this.button(`Emprunter ${money(LOAN)}`, { k: "borrow" }));
     }
     if (counter === "besoin") box.append(...this.stakes(me));
     box.append(h("button", { class: "btn ghost", on: { click: () => ((this.counter = null), this.renderTurn()) } }, "Fermer"));
@@ -264,7 +266,11 @@ export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove,
 
   private dueMonth(v: JView, taken: number): string {
     const due = taken + LOAN_MONTHS;
-    return due > v.settings.months ? "à la fin de la partie, où il sera déduit de ton bilan" : `le 31 du mois ${due}`;
+    return due > v.settings.months ? "à la fin de la partie" : `le 31 du mois ${due}`;
+  }
+
+  private loanCost(v: JView): string {
+    return `${money((LOAN * v.settings.loanRate) / 100)} d'intérêts à chaque jour de paye`;
   }
 
   /** Verser et retirer, en sommes rondes. */
@@ -276,7 +282,7 @@ export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove,
     const round = (max: number, small: number[]) => [...small.filter((n) => n < max), max];
     if (no) out.push(h("p", { class: "muted small" }, no));
     else {
-      if (late) out.push(h("p", { class: "muted small" }, "Versé le 23, l'argent ne rapporte rien ce mois-ci."));
+      if (late) out.push(h("p", { class: "accent" }, "Attention : versé le 23, l'argent ne rapportera rien le 31. Mieux vaut attendre le jour de paye pour le placer."));
       out.push(h("p", { class: "row-label" }, "Verser"), h("div", { class: "bids" }, ...round(me.cash, [500, 1000]).map((amount) => this.button(amount === me.cash ? "Tout" : money(amount), { k: "save", amount }))));
     }
     if (me.savings + me.cash >= WITHDRAW_FEE && me.savings > 0) {
@@ -319,7 +325,7 @@ export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove,
       const amount = Math.min(me.savings, need);
       out.push(this.button(`Retirer ${money(amount)} du livret`, { k: "withdraw", amount }, { note: `dont ${money(WITHDRAW_FEE)} de frais${amount < need ? `, il manquera ${money(need - amount)}` : ""}` }));
     }
-    if (!loanRefusal(v, me)) out.push(this.button(`Emprunter ${money(LOAN)}`, { k: "borrow" }, { note: `à rendre ${this.dueMonth(v, me.month)}` }));
+    if (!loanRefusal(v, me)) out.push(this.button(`Emprunter ${money(LOAN)}`, { k: "borrow" }, { note: `${this.loanCost(v)}, à rendre au plus tard ${this.dueMonth(v, me.month)}` }));
     return out;
   }
 
@@ -348,13 +354,22 @@ export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove,
     this.roomy = true;
     const box = this.actions;
     box.append(this.button(`Commencer le mois ${me.month + 1}`, { k: "end" }, { primary: true }));
+    box.append(...this.receipt(v, me));
     if (me.loans.length) {
       const all = Math.min(me.loans.length, Math.floor(me.cash / LOAN));
-      box.append(h("p", {}, `${plural(me.loans.length, "prêt")} en cours. Le plus ancien est à rendre ${this.dueMonth(v, me.loans[0]!)}.`));
+      box.append(h("p", {}, `${plural(me.loans.length, "prêt")} en cours, ${this.loanCost(v)}${me.loans.length > 1 ? " chacun" : ""}. ${all ? "" : `Il faut ${money(LOAN)} en poche pour en rendre un. `}Le plus ancien est à rendre au plus tard ${this.dueMonth(v, me.loans[0]!)}.`));
       if (all) box.append(this.button(`Rendre un prêt, ${money(LOAN)}`, { k: "repay", loans: 1 }));
       if (all > 1) box.append(this.button(`Rendre ${all} prêts, ${money(all * LOAN)}`, { k: "repay", loans: all }));
     }
     box.append(...this.savings(v, me));
+  }
+
+  /** Ce que ce 31 a rapporté et coûté, ligne par ligne. */
+  private receipt(v: JView, me: JPlayer): HTMLElement[] {
+    const e = v.log.filter((x) => x.e === "payday" && x.p === me.id).at(-1);
+    if (e?.e !== "payday") return [];
+    const lines: [string, number][] = [["Paye", e.salary], ["Intérêts du livret", e.earned], ["Intérêts des prêts", -e.interest], ["Factures", -e.bills], ["Prêts à échéance", -e.due]];
+    return [h("ul", { class: "receipt" }, ...lines.filter(([, n]) => n).map(([what, n]) => h("li", {}, h("span", {}, what), h("span", {}, `${n > 0 ? "+" : "−"}${money(Math.abs(n))}`))))];
   }
 
   private auction(v: JView, me: JPlayer, st: Extract<JView["stage"], { k: "auction" }>): void {
@@ -379,16 +394,19 @@ export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove,
     const where = p.finished ? "A fini" : p.pos ? `Le ${p.pos}${v.settings.months > 1 ? `, mois ${p.month}` : ""}` : `${NAMES.start} du mois ${p.month}`;
     if (loansDue(p) && !p.finished) tags.push({ text: "prêt dû", warn: true, title: `${money(loansDue(p) * LOAN)} à rendre le 31` });
     const bills = billsOf(p);
+    // Le rang se joue au bilan : on le montre dès qu'il diffère de l'argent en poche.
+    if (!p.left && score(p) !== p.cash) tags.push({ text: `bilan ${money(score(p))}`, title: "Argent et livret, moins les prêts et les factures" });
+    const due = p.id === this.me && !p.left ? [...p.mail.filter((c) => ["facture", "medecin", "garage"].includes(MAIL[c]!.type)), ...p.premiums] : [];
+    if (p.id === this.me && (p.deals.length || p.mail.length)) tags.push({ text: "voir mes cartes" });
     const tickets = held(p, "loterie");
     const interest = interestOf(p, v.settings);
     const rows: [string, string][] = [
       ["Livret d'épargne", p.savings ? money(p.savings) : ""],
-      [plural(p.loans.length, "prêt"), p.loans.length ? money(p.loans.length * LOAN) : ""],
+      [`${plural(p.loans.length, "prêt")}, à rendre dès ${p.loans.length ? this.dueMonth(v, p.loans[0]!) : ""}`, p.loans.length ? money(p.loans.length * LOAN) : ""],
       ["À payer le 31", !p.finished && bills + interest ? money(bills + interest) : ""],
       [plural(tickets.length, "billet de loterie", "billets de loterie"), tickets.length ? `${money(tickets.reduce((a, c) => a + MAIL[c]!.montant!, 0))} le 30` : ""],
     ];
     const notes = [
-      ...(p.loans.length ? [`Premier prêt à rendre ${this.dueMonth(v, p.loans[0]!)}`] : []),
       ...(held(p, "assurance-medecin").length ? ["Assurance maladie"] : []),
       ...(held(p, "assurance-garage").length ? ["Assurance auto"] : []),
       ...(held(p, "besoin").length ? [`« ${NAMES.need} »${held(p, "besoin").length > 1 ? ` × ${held(p, "besoin").length}` : ""}`] : []),
@@ -407,6 +425,8 @@ export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove,
               "div",
               { class: "ledger" },
               full.length ? h("ul", {}, ...full.map(([a, b]) => line(a, b))) : null,
+              due.length ? h("p", { class: "row-label" }, "Factures et primes à payer le 31") : null,
+              due.length ? h("ul", {}, ...due.map((c) => line(MAIL[c]!.titre, money(MAIL[c]!.montant!)))) : null,
               notes.length ? h("p", {}, `${notes.join(", ")}.`) : null,
               deals.length ? h("p", { class: "row-label" }, `${NAMES.deals[0]!.toUpperCase()}${NAMES.deals.slice(1)}, à leur valeur réelle`) : null,
               deals.length ? h("ul", {}, ...deals) : null,
@@ -414,7 +434,7 @@ export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove,
             )
           : null,
       ],
-      key: JSON.stringify([rows, notes, p.deals, sale, p.month, p.left]),
+      key: JSON.stringify([rows, notes, due, p.deals, sale, p.month, p.left]),
     };
   }
 
