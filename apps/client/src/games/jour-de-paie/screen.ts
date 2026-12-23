@@ -386,7 +386,7 @@ export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove,
       const S = v.settings;
       let all = 0;
       while (all < me.loans.length && repayCost(me, all + 1, S) <= me.cash) all++;
-      box.append(h("p", {}, `${plural(me.loans.length, "prêt")} en cours, ${this.loanCost(v)}${me.loans.length > 1 ? " chacun" : ""}. ${all ? "" : `Il faut ${money(repayCost(me, 1, S))} en poche pour en rendre un.`}`));
+      box.append(h("p", {}, `${plural(me.loans.length, "prêt")} en cours : ${money((me.loans.length * LOAN * S.loanRate) / 100)} d'intérêts chaque 31. ${all ? "" : `Il faut ${money(repayCost(me, 1, S))} en poche pour en rendre un.`}`));
       if (all) box.append(this.button(`Rendre un prêt, ${money(repayCost(me, 1, S))}`, { k: "repay", loans: 1 }, repayCost(me, 1, S) > LOAN ? { note: `dont ${money(repayCost(me, 1, S) - LOAN)} d'intérêts, puisque tu l'as pris ce mois-ci` } : {}));
       if (all > 1) box.append(this.button(`Rendre ${all} prêts, ${money(repayCost(me, all, S))}`, { k: "repay", loans: all }));
     }
