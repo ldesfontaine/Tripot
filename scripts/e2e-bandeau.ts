@@ -25,7 +25,7 @@ const code = await withTripot("bandeau", async ({ join, hostLink, log, invite })
         const banner = document.querySelector<HTMLElement>(".banner")!;
         const before = box(".screen").top;
         // Le vrai élément, avec sa phrase la plus longue.
-        banner.textContent = "Connexion perdue. On se reconnecte.";
+        banner.textContent = "Reconnexion en cours";
         banner.hidden = false;
         const [b, nav, brand, bar] = [banner.getBoundingClientRect(), box(".bar nav"), box(".brand"), box(".bar")];
         return { moved: box(".screen").top - before, overNav: b.right - nav.left, overBrand: brand.right - b.left, below: b.bottom - bar.bottom, cut: banner.scrollWidth > banner.clientWidth + 1, wide: b.width };

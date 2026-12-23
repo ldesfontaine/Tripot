@@ -363,7 +363,10 @@ export class TheHeistScreen implements GameScreen {
         else if (e.n === me.slot) (this.hitAt = now), this.hitmark.classList.remove("ko");
         break;
       case "down":
-        if (e.h === me.slot) this.downBy = e.n >= 0 ? name(e.n) : "";
+        if (e.h === me.slot) {
+          const side = norm(this.from - me.face);
+          this.downBy = e.n >= 0 ? `${name(e.n)}, ${Math.abs(side) < 0.8 ? "de face" : Math.abs(side) > 2.3 ? "dans le dos" : side > 0 ? "par la gauche" : "par la droite"}` : "";
+        }
         else if (e.n === me.slot) (this.hitAt = now), this.hitmark.classList.add("ko"), this.tell(`${name(e.h)} est assommé.${this.view?.players[e.h]?.patrol ? "" : " +1 point."}`, 1800, "good");
         else if (mine || (e.h >= 0 && s.actors[e.h]?.team === me.team)) this.tell(`${name(e.h)} est assommé.`, 1600);
         break;
@@ -475,14 +478,14 @@ export class TheHeistScreen implements GameScreen {
     this.body.hidden = !on;
     this.veil.style.opacity = String(Math.max(0, 0.75 - (now - this.hurtAt) / 700) + (on && m.hp < 35 ? 0.25 : 0));
     const since = now - this.hurtAt;
-    this.wound.style.opacity = on && since < 1600 ? String(Math.min(1, 2 - since / 800)) : "0";
-    if (on && since < 1600) this.wound.style.rotate = `${norm(this.look.yaw - this.from).toFixed(3)}rad`;
+    this.wound.style.opacity = on && since < 2400 ? String(Math.min(1, 3 - since / 800)) : "0";
+    if (on && since < 2400) this.wound.style.rotate = `${norm(this.look.yaw - this.from).toFixed(3)}rad`;
     if (!on) return;
     const max = CLASSES[me.cls]!.hp;
     // L'éclair d'un tir ou un coup de lampe ne dure qu'un instant : l'alerte, elle, reste le temps d'être lue.
     if (now - this.hurtAt < 1600 || (this.watched(s, me) && (me.bag || m.lit >= 0.25))) this.seenAt = now;
     if (m.lit >= 0.25) this.litAt = now;
-    const lit = me.team === Team.Thief && me.k < 0 ? (now - this.seenAt < 900 ? "On te voit" : me.bag ? "La cible te trahit" : now - this.litAt < 700 ? "Dans la lumière" : "Dans l'ombre") : "";
+    const lit = me.team === Team.Thief && me.k < 0 ? (now - this.seenAt < 900 ? "On te voit" : me.bag ? "La cible te trahit" : now - this.litAt < 700 ? "Dans la lumière" : "Dans l'ombre") : me.k >= 0 ? `Déguisé : ${PROPS[me.k]!.name.toLowerCase()}${me.speed > 0.6 ? ", tu bouges" : ""}` : "";
     const key = `${m.hp}|${max}|${lit}`;
     if (key === this.bodyKey) return;
     this.bodyKey = key;
@@ -490,7 +493,7 @@ export class TheHeistScreen implements GameScreen {
     bar.style.transform = `scaleX(${Math.max(0, m.hp / max).toFixed(3)})`;
     this.body.classList.toggle("low", m.hp < max * 0.35);
     text.textContent = lit;
-    text.className = lit === "Dans l'ombre" ? "dark" : lit === "On te voit" ? "hot" : "lit";
+    text.className = lit === "Dans l'ombre" || (me.k >= 0 && me.speed <= 0.6) ? "dark" : lit === "On te voit" ? "hot" : "lit";
   }
 
   /** Un vigile que je vois est tourné vers moi, sans rien entre nous. */
@@ -608,7 +611,7 @@ export class TheHeistScreen implements GameScreen {
     };
     if (s.phase === Phase.Play) {
       for (const a of this.sounds) put(a.x, a.y, a.z, a.text, "noise");
-      for (const a of s.actors) if (a.slot !== me.slot && a.team === me.team && a.seen && a.st !== St.Down) put(a.x, a.y, a.z + (a.k >= 0 ? PROPS[a.k]!.h : 1.8) + 0.3, (this.view?.players[a.slot]?.name ?? "") + (a.bag ? ", la cible" : ""), "mate", this.view?.players[a.slot]?.color);
+      for (const a of s.actors) if (a.slot !== me.slot && a.team === me.team && a.seen && a.st !== St.Down) put(a.x, a.y, a.z + (a.k >= 0 ? PROPS[a.k]!.h : 1.8) + 0.3, (this.view?.players[a.slot]?.name ?? "") + (a.bag ? " porte la cible" : ""), "mate", this.view?.players[a.slot]?.color);
     }
     for (let i = n; i < this.marks.length; i++) this.marks[i]!.hidden = true;
   }
@@ -680,7 +683,7 @@ export class TheHeistScreen implements GameScreen {
                 h("button", { class: "btn primary", attrs: { "data-again": true }, on: { click: () => (this.deps.client.act({ t: "room.end" }), this.deps.client.act({ t: "room.start" })) } }, "Rejouer"),
                 h("button", { class: "btn", attrs: { "data-back": true }, on: { click: () => this.deps.client.act({ t: "room.end" }) } }, "Retour à la salle"))
             : h("p", { class: "muted" }, "L'hôte peut relancer une partie depuis la salle.")
-          : h("p", { class: "muted" }, "Les rôles tournent, la suite arrive."),
+          : h("p", { class: "muted" }, s.round + 1 < s.rounds ? "Les rôles tournent, la suite arrive." : "Résultats de la partie…"),
       ),
     );
     this.board.classList.toggle("podium", !!v.ended);
