@@ -41,14 +41,17 @@ describe("le corps d'un stickman", () => {
   it.each([60, 120])("ne se casse jamais et reste où les coups le touchent, à %i images par seconde", (hz) => {
     const off: number[] = [];
     let stretch = 0;
+    let wanted = 0;
     let seen = 0;
     fights(hz, (f, b) => {
       seen++;
       for (const [i, j, l] of BONES) {
         const d = Math.hypot(b.x(i) - b.x(j), b.y(i) - b.y(j));
         expect(Number.isFinite(d)).toBe(true);
-        stretch = Math.max(stretch, d / l);
+        // L'étirement voulu au départ d'un vol se déduit : au-delà, c'est un os cassé.
+        stretch = Math.max(stretch, d / l / b.long);
       }
+      wanted = Math.max(wanted, b.long);
       // Intouchable, il se relève ou vient d'arriver : l'écart ne trompe personne.
       if (f.inv > 0) return;
       const r = hurtRect(f);
@@ -63,6 +66,7 @@ describe("le corps d'un stickman", () => {
     expect(at(0.99)).toBeLessThan(12);
     expect(off.at(-1)!).toBeLessThan(24);
     expect(stretch).toBeLessThan(1.1);
+    expect(wanted).toBeLessThan(1.7);
   }, 60_000);
 
   it("se tient debout, mollit quand on le touche, devient un pantin quand il s'envole, puis se relève", () => {

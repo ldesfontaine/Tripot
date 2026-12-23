@@ -14,7 +14,7 @@ import { mixed, type Brush } from "./brush.js";
 import { BrushMesh } from "./brush-mesh.js";
 import { Controls } from "./controls.js";
 import { bright, detach, drawStickman, drawTrails, marker } from "./figures.js";
-import { backdrop, darkness, foreground, frameFor, omens, stage, toneFor } from "./flat.js";
+import { backdrop, darkness, foreground, omens, stage, toneFor, viewOf } from "./flat.js";
 import { Effects, Shake } from "./fx.js";
 import { Guide } from "./guide.js";
 import { drawLoose } from "./things.js";
@@ -176,8 +176,7 @@ export class TheStickScreen implements GameScreen {
       }
       // Nouvelle manche : autre arène, corps neufs, et l'on repart tout de suite.
       this.round = v.round;
-      const { x, y } = frameFor(arenaOf(v));
-      Object.assign(this.cam, { x, y });
+      if (this.app) Object.assign(this.cam, viewOf(arenaOf(v), this.app.screen.width, this.app.screen.height));
       this.net = new BrClient(this.meSlot >= 0 ? this.meSlot : 99, v.arena, v.round);
       this.net.friends = (slot) => v.mode === "teams" && v.players.find((p) => p.slot === slot)?.team === v.players.find((p) => p.slot === this.meSlot)?.team;
       this.latest = null;
@@ -339,9 +338,9 @@ export class TheStickScreen implements GameScreen {
     const mx = n ? x / n : ARENA_W / 2;
     const my = n ? y / n : ARENA_H / 2;
     // Un petit terrain se voit de plus près : le cadre se cale sur lui, puis ne bouge plus.
-    const frame = frameFor(arenaOf(this.view!));
+    const frame = viewOf(arenaOf(this.view!), width, height);
     const [gx, gy] = slim ? [mx, my - 60] : [frame.x, frame.y];
-    const z = slim ? height / 760 : Math.min(width / 1660, height / 930) * frame.zoom;
+    const z = slim ? height / 760 : frame.z;
     const k = 1 - Math.pow(0.05, dt / 1000);
     this.cam.x += (gx - this.cam.x) * k;
     this.cam.y += (gy - this.cam.y) * k;
@@ -404,6 +403,7 @@ export class TheStickScreen implements GameScreen {
       if (f.local && fresh > 0) marker(b, f.x, f.y - 104 + (this.calm ? 0 : Math.sin(now / 160) * 3), fig.color, Math.min(1, fresh));
     }
     foreground(b, arena, tick);
+    this.beacons(b, rs);
     omens(b, arena, rs.hazard, tick);
     this.herald(rs.hazard, tick);
     if (env.pace < 1) this.linger(rs, dt);
@@ -416,6 +416,25 @@ export class TheStickScreen implements GameScreen {
     const [scale, at] = [this.world.scale.x, this.world.position];
     this.guide.quiet = !this.moment.gone;
     this.guide.update(rs, me?.local ? me : undefined, env, now, (me?.x ?? 0) * scale + at.x, ((me?.y ?? 0) - 118) * scale + at.y);
+  }
+
+  /** Qui sort du cadre se montre au bord : une pastille à sa couleur, et une pointe vers lui. */
+  private beacons(b: Brush, rs: RenderState): void {
+    const { width, height } = this.app!.screen;
+    const { x: z } = this.world.scale;
+    const at = this.world.position;
+    const pad = 30 / z;
+    const [l, r, t, d] = [-at.x / z + pad, (width - at.x) / z - pad, -at.y / z + pad, (height - at.y) / z - pad];
+    for (const f of rs.fighters) {
+      if (!this.seen(f)) continue;
+      const [fx, fy] = [f.x, f.y - 40];
+      if (fx > l - pad - 14 && fx < r + pad + 14 && fy > t - pad - 34 && fy < d + pad + 34) continue;
+      const x = Math.max(l, Math.min(r, fx));
+      const y = Math.max(t, Math.min(d, fy));
+      const color = this.figs.get(f.slot)!.color;
+      b.home().disc(x, y, 15 / z, 0x0c0b0d).disc(x, y, 11 / z, color);
+      b.at(x, y, Math.atan2(fy - y, fx - x), 1 / z).points([18, -9, 29, 0, 18, 9]).fill(color).home();
+    }
   }
 
   /** Éliminé, son pantin continue de tomber jusqu'à sortir de l'écran. */

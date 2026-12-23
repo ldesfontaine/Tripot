@@ -84,6 +84,8 @@ export class Body {
   phase = 0;
   /** Touché : éclair blanc sur tout le corps, le temps de deux ou trois images (0 à 1). */
   flash = 0;
+  /** Allongement voulu à cette image, au départ d'un vol ou au bout d'un coup (1 : aucun). */
+  long = 1;
   /** Objet tout juste ramassé : ce qu'il lui reste de chemin jusqu'à la main, et d'où il vient. */
   lift = 0;
   liftX = 0;
@@ -182,6 +184,7 @@ export class Body {
     const k = 1 - Math.exp(-this.shiver / 0.07);
     const far = (5 + 8 * this.held) * k;
     const up = f.actDir === 1;
+    this.long = 1 + (far * 0.25) / 14.5;
     for (let i = 0; i < N; i++) {
       const share = i === Pt.HandA || i === Pt.HandB ? 1 : i === Pt.ElbowA || i === Pt.ElbowB ? 0.8 : i === Pt.Head || i === Pt.Neck ? 0.6 : i === Pt.Hip ? 0.25 : 0;
       if (up) this.pts[i * 2 + 1] = this.pts[i * 2 + 1]! - far * share;
@@ -201,6 +204,7 @@ export class Body {
     }
     if (Math.abs(long - 1) > 0.01) {
       const thin = 1 / Math.sqrt(long);
+      this.long = Math.max(long, thin);
       const cx = (this.pts[Pt.Neck * 2]! + this.pts[Pt.Hip * 2]!) / 2;
       const cy = (this.pts[Pt.Neck * 2 + 1]! + this.pts[Pt.Hip * 2 + 1]!) / 2;
       for (let i = 0; i < N; i++) {
@@ -323,6 +327,7 @@ export class Body {
       this.pts[b * 2] = this.pts[a * 2]! + dx * k;
       this.pts[b * 2 + 1] = this.pts[a * 2 + 1]! + dy * k;
     }
+    this.long = 1;
     if (frozen && f.act === Act.Attack) this.drive(f);
     if (!calm) this.strain(f, folded);
     this.swing(f, dt);

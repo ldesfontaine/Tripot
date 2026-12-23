@@ -29,14 +29,57 @@ const HOURS: readonly (readonly [color: number, sky: number, haze: number])[] = 
   [0x4a2630, 0.3, 0.22],
 ];
 
+export interface Frame {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+
+/** De l'air autour du terrain : de quoi voir un saut, une chute, un rattrapage. Au-delà, une pastille au bord dit où l'on est. */
+const AIR = { side: 120, above: 165, below: 85 };
+
+/** Tout ce qui se foule, plates-formes mobiles comprises. */
+function frameOf(a: ArenaDef): Frame {
+  const walk: { x: number; y: number; w: number }[] = a.solids.filter((s) => s.y > 0 && s.y < 1000 && !s.drag);
+  for (const m of a.movers ?? []) {
+    if (m.kind === "tilt") walk.push({ x: m.x, y: m.y - Math.abs(m.lean), w: m.w }, { x: m.x, y: m.y + Math.abs(m.lean), w: m.w });
+    else if (m.kind === "lift") walk.push({ x: m.x, y: m.y - m.travel, w: m.w }, { x: m.x, y: m.y + m.travel, w: m.w });
+  }
+  if (a.wheel) walk.push({ x: a.wheel.x - a.wheel.r, y: a.wheel.y - a.wheel.r, w: a.wheel.r * 2 }, { x: a.wheel.x, y: a.wheel.y + a.wheel.r, w: 0 });
+  return {
+    left: Math.min(...walk.map((s) => s.x)) - AIR.side,
+    right: Math.max(...walk.map((s) => s.x + s.w)) + AIR.side,
+    top: Math.min(...walk.map((s) => s.y)) - AIR.above,
+    bottom: Math.max(...walk.map((s) => s.y)) + AIR.below,
+  };
+}
+
+/** Le plan le plus large, et de combien on peut s'en approcher. */
+const WIDE = { w: 1660, h: 930, x: ARENA_W / 2, y: ARENA_H / 2 - 30 };
+const CLOSEST = 1.45;
+
+/** Où se place la caméra dans une fenêtre de cette taille : milieu, et pixels par unité du monde. Elle ne bouge plus de la manche. */
+export function aimAt(f: Frame, width: number, height: number): { x: number; y: number; z: number } {
+  const far = Math.min(width / WIDE.w, height / WIDE.h);
+  const z = Math.max(far, Math.min(far * CLOSEST, width / (f.right - f.left), height / (f.bottom - f.top)));
+  /** Centré sur le terrain, sans montrer plus loin que le plan large. */
+  const within = (mid: number, half: number, wide: number, room: number) => (half >= room ? wide : Math.max(wide - room + half, Math.min(wide + room - half, mid)));
+  return {
+    x: within((f.left + f.right) / 2, width / z / 2, WIDE.x, width / far / 2),
+    y: within((f.top + f.bottom) / 2, height / z / 2, WIDE.y, height / far / 2),
+    z,
+  };
+}
+
 export interface Look {
   tone: Tone;
   /** Source de lumière derrière la scène. */
   sun: { x: number; y: number; r: number };
   /** Décalage du fond : on n'en voit pas toujours le même morceau. */
   slip: number;
-  /** Cadre : milieu et part du plan le plus large. */
-  frame: { x: number; y: number; zoom: number };
+  /** Cadre : ce qu'il faut garder à l'écran. */
+  frame: Frame;
   /** Rangs des solides où l'on ne marche pas : plafonds, murs, dents du plafond. */
   bare: ReadonlySet<number>;
   hills: { x0: number; y0: number; x1: number; y1: number }[];
@@ -53,23 +96,13 @@ export function lookOf(a: ArenaDef, base: Tone): Look {
   return l;
 }
 
-const plain = (a: ArenaDef, tone: Tone): Look => ({ tone, sun: { x: 860, y: 430, r: 900 }, slip: 0, frame: { x: ARENA_W / 2, y: ARENA_H / 2 - 30, zoom: 1 }, bare: new Set(), hills: [], mark: null, chance: seeded(a.id) });
+const plain = (a: ArenaDef, tone: Tone): Look => ({ tone, sun: { x: 860, y: 430, r: 900 }, slip: 0, frame: frameOf(a), bare: new Set(), hills: [], mark: null, chance: seeded(a.id) });
 
 function compose(a: ArenaDef, base: Tone): Look {
   const chance = seeded(a.id);
   const [tint, k, kh] = HOURS[Math.floor(chance(1) * HOURS.length)]!;
   const at = (c: number, q = k) => mixed(c, tint, q);
   const tone: Tone = { ...base, sky: at(base.sky), far: at(base.far), mid: at(base.mid), near: at(base.near), haze: at(base.haze, kh) };
-  // Le cadre : tout ce qui se foule, plus de l'air autour, sans jamais dépasser le plan large.
-  const walk: { x: number; y: number; w: number }[] = a.solids.filter((s) => s.y > 0 && s.y < 1000);
-  for (const m of a.movers ?? []) if (m.kind === "tilt") walk.push({ x: m.x, y: m.y - Math.abs(m.lean), w: m.w }, { x: m.x, y: m.y + Math.abs(m.lean), w: m.w });
-    else if (m.kind === "lift") walk.push({ x: m.x, y: m.y - m.travel, w: m.w }, { x: m.x, y: m.y + m.travel, w: m.w });
-  const [l, r] = [Math.min(...walk.map((s) => s.x)) - 210, Math.max(...walk.map((s) => s.x + s.w)) + 210];
-  const [t, b] = [Math.min(...walk.map((s) => s.y)) - 190, Math.max(...walk.map((s) => s.y)) + 110];
-  const zoom = Math.max(1, Math.min(1.28, 1660 / (r - l), 930 / (b - t)));
-  const [hw, hh] = [1660 / zoom / 2, 930 / zoom / 2];
-  const x = Math.max(ARENA_W / 2 - 830 + hw, Math.min(ARENA_W / 2 + 830 - hw, (l + r) / 2));
-  const y = Math.max(ARENA_H / 2 - 30 - 465 + hh, Math.min(ARENA_H / 2 - 30 + 465 - hh, (t + b) / 2));
   // Pentes : les marches qui se suivent dans le même sens font un seul trait.
   const hills: Look["hills"] = [];
   let from: Solid | null = null;
@@ -101,7 +134,7 @@ function compose(a: ArenaDef, base: Tone): Look {
     tone,
     sun: { x: 420 + chance(4) * 800, y: 260 + chance(5) * 330, r: 760 + chance(6) * 340 },
     slip: (chance(7) - 0.5) * 760,
-    frame: { x, y, zoom },
+    frame: frameOf(a),
     bare: new Set(a.solids.flatMap((s, k) => (!s.thin && !s.hill && (s.y < 0 || (s.w <= 60 && s.h > s.w && (s.h <= 170 || s.y < 320)) || a.solids.some((o) => o !== s && !o.thin && o.y < s.y - 2 && o.y + o.h >= s.y && o.x <= s.x && o.x + o.w >= s.x + s.w)) ? [k] : []))),
     hills,
     mark,
@@ -267,15 +300,16 @@ export function landmark(b: Brush, l: Look, place: string, tick: number): void {
 /** Premier plan : quelques ombres au bord du cadre, sous le combat. Elles donnent la profondeur, sans rien cacher. */
 export function front(b: Brush, a: ArenaDef, l: Look, place: string, tick: number): void {
   if (!a.family) return;
-  const { frame: f, chance } = l;
-  const [hw, hh] = [830 / f.zoom, 465 / f.zoom];
+  const { chance } = l;
+  const f = { x: (l.frame.left + l.frame.right) / 2, y: 0 };
+  const hw = (l.frame.right - l.frame.left) / 2 + 60;
   const ink = mixed(l.tone.body, 0x000000, 0.35);
-  const foot = f.y + hh + 60;
+  const foot = l.frame.bottom + 60;
   b.home();
   for (const q of [-1, 1]) {
     const x = f.x + q * hw * (0.86 + chance(20 + q) * 0.12);
     const s = 0.8 + chance(22 + q) * 0.5;
-    const free = !a.solids.some((o) => !o.hill && o.y < foot - 60 && o.y > f.y - hh && o.x < x + 150 && o.x + o.w > x - 150);
+    const free = !a.solids.some((o) => !o.hill && o.y < foot - 60 && o.y > 0 && o.x < x + 150 && o.x + o.w > x - 150);
     if (!free) continue;
     if (place === "pistes" || place === "volcan" || place === "roue") b.points([x - 150 * s, foot, x - 30 * s, foot - 150 * s, x + 40 * s, foot - 105 * s, x + 160 * s, foot]).fill(ink);
     else if (place === "nuages") for (let k = 0; k < 4; k++) b.disc(x + (k - 1.5) * 80, foot + 10 + Math.sin(tick / 70 + k) * 5, 76 * s, ink);
