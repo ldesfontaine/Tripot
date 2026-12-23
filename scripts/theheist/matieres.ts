@@ -126,7 +126,7 @@ try {
           const B = (window as any).__B;
           w.cut = coupe;
           w.glows.length = 0;
-          if (fusee) w.glows.push({ x: v.moi[0] + Math.cos(v.moi[3]) * 5, y: v.moi[1] + Math.sin(v.moi[3]) * 5, z: 0.7, r: B.FLARE.r, power: B.FLARE.power, until: w.tick + 1e5, kind: 1 });
+          if (fusee) w.glows.push({ x: v.moi[0] + Math.cos(v.moi[3]) * 5, y: v.moi[1] + Math.sin(v.moi[3]) * 5, z: v.moi[2] + 0.7, r: B.FLARE.r, power: B.FLARE.power, until: w.tick + 1e5, kind: 1 });
           const put = (i: number, x: number, y: number, z: number, yaw: number): void => { const a = w.actors[i]; if (a) Object.assign(a.body, { x, y, z, vx: 0, vy: 0, vz: 0, yaw, face: yaw, k: -1, lamp: coupe && i === 0 ? 1 : 0, t: 0, st: 0 }), (a.team = w.actors[0].team); };
           put(0, v.moi[0], v.moi[1], v.moi[2], v.moi[3]);
           [1, 2].forEach((i) => (v.gens?.[i - 1] ? put(i, ...v.gens[i - 1]!) : put(i, 2, 2, 0, 0)));

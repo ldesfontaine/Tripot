@@ -31,9 +31,9 @@ interface Setting {
 const SET: Record<Kind, Setting> = {
   peint: { sheet: "lisse", rough: 0.1, relief: 0.14 }, noyer: { sheet: "noyer" }, lambris: { sheet: "lambris" }, moquette: { sheet: "moquette", fuzz: 0.25 }, marbre: { sheet: "marbre" }, papier: { sheet: "papier", relief: 1.3 },
   feutre: { sheet: "feutre", fuzz: 0.45 }, velours: { sheet: "velours", fuzz: 0.9 }, cuir: { sheet: "cuir", tight: 1.5 }, tissu: { sheet: "tissu", fuzz: 0.35, tight: 1.25 },
-  laiton: { sheet: "laiton", metal: 1, rough: 0.05, relief: 0.4, even: 0.8 }, acier: { sheet: "laiton", metal: 0.4, rough: 0.2, relief: 0.5, even: 0.7 }, porcelaine: { sheet: "lisse", rough: -0.4, relief: 0.5 }, peau: { sheet: "lisse", rough: -0.02, relief: 2.2, skin: 1 },
+  laiton: { sheet: "laiton", metal: 1, rough: 0.05, relief: 0.4, even: 0.8 }, acier: { sheet: "laiton", metal: 0.4, rough: 0.2, relief: 0.12, even: 0.7 }, porcelaine: { sheet: "lisse", rough: -0.4, relief: 0.5 }, peau: { sheet: "lisse", rough: -0.02, relief: 2.2, skin: 1 },
   cheveux: { sheet: "noyer", rough: 0.18, tight: 3, even: 0.9 }, lueur: { sheet: "lisse" }, platre: { sheet: "lisse", rough: 0.42, relief: 0.15 },
-  pave: { sheet: "pave" }, brique: { sheet: "brique" }, enduit: { sheet: "enduit", relief: 0.7 }, beton: { sheet: "beton" }, faience: { sheet: "faience" }, inox: { sheet: "laiton", metal: 0.85, rough: 0.04, relief: 0.6, even: 0.85 },
+  pave: { sheet: "pave" }, brique: { sheet: "brique" }, enduit: { sheet: "enduit", relief: 0.7 }, beton: { sheet: "beton" }, faience: { sheet: "faience" }, inox: { sheet: "laiton", metal: 0.85, rough: 0.04, relief: 0.2, even: 0.85 },
 };
 
 /** Réglages rangés pour la carte graphique : (couche, répétitions en u, en v, relief), (métal, rugosité, duvet, peau), teinte basse et milieu de la feuille, teinte haute. */
