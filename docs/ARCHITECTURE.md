@@ -135,28 +135,36 @@ ignore un état plus ancien que celui affiché. Pas de delta côté plateau : pl
 
 ## 7. MonoFlop
 
-**Plateau** (`board.ts`) : 38 cases qui suivent la géographie calédonienne, sept régions au caractère
-propre (la Brousse rapporte tôt, les Baies une fois bâties), quatre tribus, quatre taxes,
-Gendarmerie, Camp Est, Place des Cocotiers. Prix, loyers et coûts sont calculés par formule.
+**Plateau** (`board.ts`) : 38 cases qui suivent la géographie calédonienne, sept régions, quatre tribus, quatre taxes,
+Gendarmerie, Camp Est, Place des Cocotiers. Les prix sont les nôtres. Les loyers sont les 22 titres du vrai jeu, du moins
+cher au plus cher, et une maison coûte le même prix dans toute une région.
 
-**Construction, règles classiques** (`buildRefusal`, `sellRefusal`) : on achète nu ; il faut toute la région, sans
-gage ; on bâtit pendant son tour, un niveau d'écart au plus, et on revend dans l'ordre inverse. Région complète :
-loyer doublé sur un terrain nu. Une région bâtie ne se gage ni ne s'échange. L'écran dit en une phrase ce qui
-manque, avec un bouton pour demander le terrain à son propriétaire. Une partie sauvegardée sous l'ancienne règle
-reprend sous celle-ci (`upgradeState`) : ce qui est bâti reste et se revend.
+**Règles : celles du Monopoly**, écrites une par une dans `officiel/regles.test.ts`, avec la phrase de la notice, son
+édition et sa page. `officiel/table.ts` pose les pions et impose les dés ; les tests ne parlent que de règles. Ce qui reste
+à nous : les tribus (une part de l'argent du visiteur), les taxes, les effets des cartes, le plateau. La comparaison
+complète : [`etudes/regles-monoflop.md`](etudes/regles-monoflop.md).
 
-**Règles propres** : le bâtiment se transforme (case, maison, villa, hôtel) ; un double
-rapporte une bonne pêche au lieu de rejouer ; la coutume est une part de l'argent du visiteur ; la
-gendarmerie contrôle au dé ; la caution du Camp Est baisse chaque nuit ; les Cocotiers donnent la
-cagnotte (taxes et amendes, rien d'autre) puis un bus vers un de ses biens. Mise en gage à 60 % du
-prix, rachat à 75 %. Enchères : 20 s, 8 s de plus par offre, départ à 10 % et paliers de 5 % du prix.
-Fin à 40 tours par défaut, au patrimoine ; à la limite de temps, la dette ou l'enchère en cours se règle
-d'abord. Le créancier d'un failli est remboursé, sans plus ; ses autres biens redeviennent libres.
-Équilibrage : `pnpm balance`, chiffres dans `playtests/2026-12-22-monoflop-regles-classiques.md`.
+- **Étages** : quatre maisons puis un hôtel, `level` de 0 à 5. La banque a 32 maisons et 12 hôtels (`stock`, déduit du
+  plateau, jamais enregistré). Le dernier bâtiment, si un autre joueur peut le poser, part aux enchères au prix du titre.
+- **Hors de son tour** (`manageRefusal`) : bâtir, vendre, gager, lever un gage et échanger, sauf pendant un achat, une dette
+  ou une enchère. Le serveur traite les coups dans l'ordre d'arrivée.
+- **Étapes** : une dette nomme son débiteur (`p`), qui n'est pas forcément le joueur du tour ; une enchère dit ce qui se
+  vend (`lot`). Les deux gardent ce qui reprend ensuite (`back`).
+- **Double** : la case jouée, `finish` rend les dés au même joueur ; au troisième, Camp Est.
+- **Faillite** : refusée tant que `coverPlan` trouve de quoi payer. Le créancier prend tout ; la banque vend les biens un par
+  un (`estate`), en 12 s chacun, avec « Passer toute la vente ».
+- **Gage reçu** : 10 % tout de suite, et `paid` évite de les payer deux fois si on le lève pendant le même tour.
+- **Enchères** : première mise libre, pas de 10 F, 20 s puis 8 s au moins après chaque offre.
+- **Fin** : 40 tours par défaut, au patrimoine (un bien en gage pour la moitié de son prix), ou le dernier debout. À la limite de
+  temps, la dette ou l'enchère en cours se règle d'abord.
+- **Ancienne partie** (`upgradeState`) : elle reprend au même tour avec les nouvelles règles ; argent, biens, gages et réglages
+  restent, un hôtel reste un hôtel, les offres d'échange tombent et le journal repart de zéro.
+
+Équilibre : `pnpm balance`, chiffres dans `playtests/2026-12-23-monoflop-vraies-regles.md`.
 
 **Offres d'échange** : après chaque coup, une offre dont un bien a changé de mains ou d'état est retirée,
-avec une ligne au journal ; l'acceptation revérifie tout. **Dettes** : `coverPlan` choisit le moins cher
-(gages hors région, puis bâtiments), le bouton « Couvrir ma dette » l'applique et paie en un coup.
+avec une ligne au journal ; l'acceptation revérifie tout. Chacun apporte quelque chose (`offerRefusal`). **Dettes** : `coverPlan`
+choisit le moins cher (gages hors région, puis bâtiments), le bouton « Couvrir ma dette » l'applique et paie en un coup.
 
 **Écran** (`board3d.ts`, `scene/`) :
 

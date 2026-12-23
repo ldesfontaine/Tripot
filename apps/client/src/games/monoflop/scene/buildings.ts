@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { assemble, ball, box, paint, rod, slab, superellipse, turned } from "../../common/three/shapes.js";
 
-/* Les quatre niveaux d'un terrain : la case, la maison, la villa, l'hôtel. Un volume par niveau. */
+/* Ce qui se pose sur un terrain : la case, la maison, la villa, puis l'hôtel. Un volume par étage du vrai jeu. */
 
 const WALL = 0xfaf0df;
 const WOOD = 0x6e3f2c;
@@ -77,7 +77,12 @@ export function gardenGeometry(): THREE.BufferGeometry {
   return assemble(parts);
 }
 
-/** Les quatre niveaux, de la case à l'hôtel. */
+/** Les quatre modèles de base, de la case à l'hôtel. */
 export function buildingGeometries(): THREE.BufferGeometry[] {
   return [hut(), house(), villa(), hotel()];
+}
+
+/** Quatre maisons : la villa et une case à côté, plus chargées que trois, sans rien d'un hôtel. */
+export function estateGeometry(models: THREE.BufferGeometry[]): THREE.BufferGeometry {
+  return assemble([models[2]!.clone().scale(0.84, 0.92, 0.84).translate(-0.05, 0, -0.05), models[0]!.clone().scale(0.62, 0.62, 0.62).translate(0.19, 0, 0.17)]);
 }

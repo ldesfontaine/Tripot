@@ -11,10 +11,10 @@ const Schema = z.strictObject({
   maxPlayers: int(2, 6, 6),
   startingCash: int(2000, 50_000, 15_000),
   /** Prime à chaque retour à Tontouta. */
-  lapBonus: int(0, 5000, 1500),
+  lapBonus: int(0, 5000, 2000),
   auctions: z.boolean().default(true),
-  /** Taxes et amendes (et rien d'autre) remplissent la cagnotte de la Place des Cocotiers. */
-  jackpot: z.boolean().default(true),
+  /** Variante maison : taxes et amendes (et rien d'autre) remplissent la cagnotte de la Place des Cocotiers. */
+  jackpot: z.boolean().default(false),
   /** Joueur qui quitte une partie en cours : tour automatique (défaut) ou faillite immédiate. */
   leaveMode: z.enum(["auto", "bankrupt"]).default("auto"),
   /** 0 = illimité : la partie peut alors durer toute la nuit. */
@@ -33,8 +33,8 @@ export const MONOFLOP_FIELDS: SettingField[] = [
   { key: "maxPlayers", label: "Joueurs max", type: "int", min: 2, max: 6, step: 1 },
   { key: "startingCash", label: "Argent de départ", type: "int", min: 2000, max: 50_000, step: 1000, unit: "F" },
   { key: "lapBonus", label: "Prime de retour à Tontouta", type: "int", min: 0, max: 5000, step: 250, unit: "F" },
-  { key: "auctions", label: "Enchères si personne n'achète", type: "bool", hint: "Sans enchères, un terrain refusé reste libre et peut bloquer une région." },
-  { key: "jackpot", label: "Cagnotte de la Place des Cocotiers", type: "bool", hint: "Taxes et amendes s'y accumulent ; qui s'y arrête rafle tout." },
+  { key: "auctions", label: "Enchères si personne n'achète", type: "bool", hint: "La vraie règle. Sans enchères, un terrain refusé reste libre et peut bloquer une région." },
+  { key: "jackpot", label: "Cagnotte de la Place des Cocotiers", type: "bool", hint: "Variante maison : taxes et amendes s'y accumulent ; qui s'y arrête rafle tout." },
   {
     key: "leaveMode",
     label: "Si un joueur quitte la partie",
@@ -43,7 +43,7 @@ export const MONOFLOP_FIELDS: SettingField[] = [
       { value: "auto", label: "Tour auto" },
       { value: "bankrupt", label: "Faillite" },
     ],
-    hint: "Tour auto : la partie joue prudemment pour lui. Faillite : ses biens retournent à la banque.",
+    hint: "Tour auto : la partie joue prudemment pour lui. Faillite : ses biens sont vendus aux enchères.",
   },
   { key: "maxRounds", label: "Limite de tours", type: "int", min: 0, max: 500, step: 5, zeroLabel: "aucune", hint: "Les premières maisons sortent vers le tour 11 à six, 18 à deux." },
   { key: "timeLimitMin", label: "Limite de temps", type: "int", min: 0, max: 600, step: 15, unit: "min", zeroLabel: "aucune" },

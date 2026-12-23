@@ -413,7 +413,7 @@ export class Board3D extends Stage3D {
       if (this.tiles.levelOf(i) > 0) await this.raze(i);
       this.tiles.setLevel(i, level);
       if (level > 0) {
-        const heavy = level > 2;
+        const heavy = level > 3;
         let hit = false;
         await this.tween(heavy ? 1200 : 1000, (k) => {
           // La chute, puis l'écrasement et deux rebonds de matière.

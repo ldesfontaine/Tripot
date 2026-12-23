@@ -4,8 +4,8 @@
  * puis la bâtissent. Dit aussi quand sortent les premières maisons : une partie qui finit avant est ratée.
  * Usage : pnpm balance [parties] [joueurs, 2 à 6 par défaut] [tours]
  */
-import { MonoFlop, MonoFlopSettingsSchema, TILES, buildRefusal, levelCost, netWorth, nextBid, ownedBy, redeemOf, type MonoFlopMove, type MState } from "../packages/shared/src/index.ts";
-import { monoflopDeal } from "./lib/robots.ts";
+import { MonoFlop, MonoFlopSettingsSchema, TILES, buildRefusal, levelCost, netWorth, ownedBy, redeemOf, type MonoFlopMove, type MState } from "../packages/shared/src/index.ts";
+import { monoflopBid, monoflopDeal } from "./lib/robots.ts";
 import { seeded } from "../packages/shared/src/games/test-utils.ts";
 
 const { applyMove, createGame, player, tick } = MonoFlop;
@@ -28,10 +28,6 @@ function decide(s: MState, pid: string, reserve: number): MonoFlopMove {
     case "buy": {
       return { k: p.cash - TILES[st.tile]!.price! > reserve ? "buy" : "decline" };
     }
-    case "bus": {
-      const best = st.options.filter((i) => i !== p.pos && TILES[i]!.kind === "land" && s.tiles[i]!.level < 4 && !s.tiles[i]!.pledged).sort((a, b) => TILES[b]!.price! - TILES[a]!.price!)[0];
-      return best === undefined ? { k: "stay" } : { k: "bus", tile: best };
-    }
     case "debt":
       return MonoFlop.coverPlan(s)!.missing ? { k: "bankrupt" } : { k: "cover" };
     case "done": {
@@ -53,16 +49,25 @@ function playGame(seed: number, seats: number) {
   let s = createGame(ids.map((id, color) => ({ id, name: id, color })), settings, { rng, now });
   const reserve = new Map(ids.map((id, k) => [id, RESERVES[(k + seed) % RESERVES.length]! * settings.startingCash]));
   const rents: Rent[] = [];
-  const out = { bankrupt: 0, builds: 0, trades: 0, first: 0, turns: 0 };
+  const out = { bankrupt: 0, builds: 0, trades: 0, first: 0, turns: 0, lots: 0, camps: 0, ruin: 0 };
+  /** Plus longue suite de pas sans changer de joueur : une partie qui piétine se voit là. */
+  let steps = 0;
   const take = (r: { state: MState; events: MState["log"] }) => {
     for (const e of r.events) {
       if (e.e === "pay" && e.from && e.to && e.why.startsWith("loyer,")) rents.push({ from: e.from, to: e.to, amount: e.amount, share: e.amount / Math.max(1, netWorth(s, player(s, e.from)!)) });
-      if (e.e === "bankrupt") out.bankrupt++;
+      if (e.e === "bankrupt") {
+        out.bankrupt++;
+        out.ruin ||= s.round;
+      }
       if (e.e === "build") {
         out.builds++;
         out.first ||= s.round;
       }
-      if (e.e === "turn") out.turns++;
+      if (e.e === "turn") {
+        out.turns++;
+        steps = 0;
+      }
+      if (e.e === "camp") out.camps++;
       if (e.e === "trade" && e.how === "accepted") out.trades++;
     }
     s = { ...r.state, log: [] }; // le journal ne sert pas ici, et le cloner coûte cher
@@ -73,8 +78,11 @@ function playGame(seed: number, seats: number) {
     take(r);
   };
   let asked = "";
+  let half: string | null = null;
   while (!s.ended) {
+    if (++steps > 2000) throw new Error(`partie ${seed} à ${seats} : bloquée, ${s.stage.k} au tour ${s.round}`);
     now += 1000;
+    if (half === null && s.round * 2 > ROUNDS) half = [...s.players].filter((p) => !p.bankrupt).sort((a, b) => netWorth(s, b) - netWorth(s, a))[0]!.id;
     const st = s.stage;
     if (st.k === "auction") {
       const rivals = st.active.filter((id) => id !== st.bidder);
@@ -84,22 +92,25 @@ function playGame(seed: number, seats: number) {
         take(tick(s, { rng, now })!);
         continue;
       }
-      const bid = nextBid(st);
-      act(pid, bid <= TILES[st.tile]!.price! * 0.85 && player(s, pid)!.cash - bid > reserve.get(pid)! ? { k: "bid", amount: bid } : { k: "pass" });
+      const amount = monoflopBid(s, st, pid, 0.85, reserve.get(pid)!);
+      if (st.lot !== "land") out.lots++;
+      act(pid, amount === null ? { k: "pass" } : { k: "bid", amount });
       continue;
     }
-    const pid = s.players[s.turn]!.id;
+    const pid = MonoFlop.waitingFor(s)[0]!;
     const key = `${s.round}.${s.turn}`;
     if (st.k === "roll" && asked !== key) {
       asked = key;
       const offer = rng(100) < 40 ? monoflopDeal(s, pid, reserve.get(pid)!) : null;
       if (offer) {
         act(pid, offer);
-        act(offer.to, { k: "accept", trade: s.trades.at(-1)!.id });
+        const t = s.trades.at(-1)!;
+        act(offer.to, { k: MonoFlop.tradeRefusal(s, t) ? "reject" : "accept", trade: t.id });
       }
     }
     act(pid, decide(s, pid, reserve.get(pid)!));
   }
+  // Celui qui mène à mi-partie gagne-t-il toujours ?
   const worth = (undo?: Rent) =>
     s.players
       .map((p) => ({ id: p.id, w: (p.bankrupt ? 0 : netWorth(s, p)) + (undo?.from === p.id ? undo.amount : 0) - (undo?.to === p.id ? undo.amount : 0) }))
@@ -115,6 +126,8 @@ function playGame(seed: number, seats: number) {
     // Le vainqueur serait-il un autre si ce loyer n'avait pas été payé ?
     decisive: worth(top)[0]!.id !== final[0]!.id,
     gap: final[0]!.w / Math.max(1, final[1]!.w),
+    held: half === null || half === final[0]!.id,
+    last: s.ended!.reason === "last",
   };
 }
 
@@ -128,8 +141,8 @@ for (const seats of TABLES) {
   console.log(
     `${seats} joueurs, ${ROUNDS} tours (${GAMES} parties)\n` +
       `  plus gros loyer : ${Math.round(q((g) => g.max, 0.5))} F en médiane, ${Math.round(q((g) => g.max, 0.9))} au 9e décile, soit ${pc(q((g) => g.share, 0.5))} et ${pc(q((g) => g.share, 0.9))} du patrimoine de qui paie\n` +
-      `  gros loyers (un quart du départ ou plus) ${mean((g) => g.big)} · faillites ${mean((g) => g.bankrupt)} · un seul loyer change le vainqueur : ${pc(all.filter((g) => g.decisive).length / GAMES)}\n` +
-      `  premier sur deuxième ×${q((g) => g.gap, 0.5).toFixed(2).replace(".", ",")} · niveaux bâtis ${mean((g) => g.builds)} · échanges ${mean((g) => g.trades)}\n` +
+      `  gros loyers (un quart du départ ou plus) ${mean((g) => g.big)} · faillites ${mean((g) => g.bankrupt)} (la première au tour ${q((g) => g.ruin || 99, 0.5)} en médiane, 99 : aucune) · parties finies au dernier debout ${pc(all.filter((g) => g.last).length / GAMES)} · Camp Est ${mean((g) => g.camps)} · un seul loyer change le vainqueur : ${pc(all.filter((g) => g.decisive).length / GAMES)}\n` +
+      `  premier sur deuxième ×${q((g) => g.gap, 0.5).toFixed(2).replace(".", ",")} · le premier à mi-partie gagne ${pc(all.filter((g) => g.held).length / GAMES)} · niveaux bâtis ${mean((g) => g.builds)} · échanges ${mean((g) => g.trades)}\n` +
       `  première maison : tour ${q((g) => g.first || 99, 0.5)} en médiane, ${q((g) => g.first || 99, 0.9)} au 9e décile (99 : jamais) · parties sans maison ${pc(none / GAMES)} · tours joués après elle ${q((g) => (g.first ? g.rounds - g.first : 0), 0.5)}\n` +
       `  durée : ${q((g) => g.rounds, 0.5)} tours de table, ${q((g) => g.turns, 0.5)} tours de joueur, soit environ ${Math.round((q((g) => g.turns, 0.5) * SECONDS) / 60)} min à ${SECONDS} s le tour`,
   );

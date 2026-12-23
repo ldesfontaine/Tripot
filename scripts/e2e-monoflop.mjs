@@ -52,11 +52,17 @@ const code = await withTripot("e2e", async ({ join, hostLink, log, restartServer
   log("après la coupure, l'observateur suit toujours la partie");
   // Hors enchère (l'argent y est engagé), Ana peut négocier.
   while (await host.evaluate(() => /Enchère/.test(document.querySelector(".turn-hint").textContent))) n += await playMany(pages, MONOFLOP, 1);
-  // Un échange : Ana propose 100 F à Bob, qui accepte.
+  // Un échange : 100 F contre un terrain, dans un sens ou dans l'autre. Bob accepte. Sans terrain ni chez l'un ni chez l'autre, rien à échanger.
   const trade = host.locator('.seat:has(.pname:text-is("Bob")) .propose');
   if (await trade.count()) {
     await click(host, '.seat:has(.pname:text-is("Bob")) .propose');
-    await host.locator(".trade-side input[type=number]").first().fill("100");
+    const chip = (side) => host.locator(".trade-side").nth(side).locator(".chip-btn:not(:disabled)").first();
+    const mine = (await chip(0).count()) > 0;
+    if (!mine && !(await chip(1).count())) throw new Error("aucun terrain à échanger");
+    // Une contrepartie est obligatoire : tant qu'il en manque une, « Proposer » reste éteint.
+    await host.locator(".trade-side").nth(mine ? 1 : 0).locator("input[type=number]").first().fill("100");
+    if (!(await host.locator(".modal-card button:has-text('Proposer')").isDisabled())) throw new Error("un don d'argent a pu être proposé");
+    await chip(mine ? 0 : 1).dispatchEvent("click");
     await click(host, ".modal-card button:has-text('Proposer')");
     await guests[0].waitForSelector(".offer button:has-text('Accepter')");
     await click(guests[0], ".offer button:has-text('Accepter')");

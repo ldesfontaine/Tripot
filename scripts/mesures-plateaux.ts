@@ -89,7 +89,7 @@ const code = await withTripot("mesures", async ({ browser, base }) => {
   if (game === "monoflop") {
     rows.push(await run("trajet", (v: MView) => { const p = v.players[0]!; const from = p.pos; p.pos = (from + 9) % 38; return [{ e: "move", p: p.id, from, to: p.pos, steps: 9 }]; }));
     rows.push(await run("dés", (v: MView) => [{ e: "dice", p: v.players[1]!.id, d: [3, 5], why: "move" }]));
-    rows.push(await run("chantier", (v: MView) => { const i = v.tiles.findIndex((t) => t.owner && t.level > 0 && t.level < 4); const t = v.tiles[i]!; t.level++; return [{ e: "build", p: t.owner, tile: i, level: t.level }]; }));
+    rows.push(await run("chantier", (v: MView) => { const i = v.tiles.findIndex((t) => t.owner && t.level > 0 && t.level < 5); const t = v.tiles[i]!; t.level++; return [{ e: "build", p: t.owner, tile: i, level: t.level }]; }));
   } else {
     rows.push(await run("trajet", (v: JView) => { const p = v.players[0]!; const from = p.pos; p.pos = from > 18 ? from - 9 : from + 9; return [{ e: "move", p: p.id, from, to: p.pos }]; }));
     rows.push(await run("dé", (v: JView) => [{ e: "dice", p: v.players[1]!.id, d: [5], why: "déplacement" }]));

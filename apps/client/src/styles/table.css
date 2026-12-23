@@ -33,7 +33,9 @@
 .chip .emblem { grid-area: 1 / 1 / span 3; place-self: end; margin: 0 -5px -2px 0; }
 .seat.current .chip { background: rgb(47 37 57 / 0.92); }
 .seat:is(:hover, .pinned) .chip { background: var(--ink-high); }
-.seat.out .chip { opacity: 0.45; }
+/* Éliminé : le portrait s'efface, les mots restent lisibles. */
+.seat.out .face { opacity: 0.45; filter: grayscale(0.8); }
+.seat.out .chip :is(.pname, .cash) { color: var(--muted); }
 .face { grid-area: 1 / 1 / span 3; width: 40px; height: 40px; display: grid; place-items: center; }
 .face canvas { width: 50px; height: 50px; margin: -6px 0 0 -5px; }
 .pname { font-weight: 600; font-size: var(--t-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -89,6 +91,11 @@
 .row-label { margin-top: var(--s1); font-size: var(--t-xs); color: var(--text-soft); }
 .bids { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--s2); }
 .bids .btn, .bids .btn.primary { justify-content: center; padding: var(--s3) var(--s1); font-size: var(--t-s); }
+.own-bid { display: grid; grid-template-columns: 1fr auto; gap: var(--s2); }
+.own-bid .btn { justify-content: center; align-items: center; }
+.play select { min-width: 0; padding: var(--s2); border: 1px solid var(--line-strong); border-radius: var(--r-ctl); background: var(--ink); color: var(--text); font: inherit; }
+/* Dans une fiche, le prix passe sous l'action au lieu de la coller. */
+.sheet .btn .btn-note { display: block; }
 .debt { color: var(--crit); font-weight: 600; }
 
 .offers { width: 312px; display: flex; flex-direction: column; gap: var(--s2); }

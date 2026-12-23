@@ -118,6 +118,10 @@ const CASES: Record<string, [(dir: string) => unknown, (page: Page) => Promise<v
       if (bad.length) throw new Error(`fiche ouverte, ${bad.join(" ; ")}`);
       await page.locator(".sheet button", { hasText: /^Demander/ }).first().click();
       await must((await page.locator(".trade-side:nth-child(2) .chip-btn.on").count()) === 1, "le terrain demandé n'est pas déjà coché");
+      // Ni don, ni prêt : sans contrepartie, l'offre ne part pas et dit pourquoi ; une somme suffit.
+      await must(page.locator(".modal-card .btn.primary").isDisabled(), "une offre sans contrepartie peut partir");
+      await must(/Donne quelque chose en échange/.test((await page.locator(".modal-card").textContent()) ?? ""), "la fenêtre ne dit pas ce qui manque à l'offre");
+      await page.locator(".trade-side:nth-child(1) input[type=number]").first().fill("50");
       await must(page.locator(".modal-card .btn.primary").isEnabled(), "l'offre ne peut pas partir");
       await page.keyboard.press("Escape");
     },

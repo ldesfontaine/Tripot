@@ -1,4 +1,4 @@
-import { MonoFlop, REGIONS, TILES, regionBuilt, regionTiles, tradeRefusal, type MPlayer, type MView, type Offer, type Trade } from "@tripot/shared";
+import { MonoFlop, REGIONS, TILES, offerRefusal, regionBuilt, regionTiles, tradeFee, tradeRefusal, type MPlayer, type MView, type Offer, type Trade } from "@tripot/shared";
 import { dot, h } from "../../ui/dom.js";
 
 /*
@@ -79,12 +79,16 @@ export function tradeForm(v: MView, me: MPlayer, other: MPlayer, wanted: number 
   const go = h("button", { class: "btn primary", on: { click: () => send(give.read(), get.read()) } }, "Proposer");
   const worth = (o: Offer) => o.cash + o.tiles.reduce((a, i) => a + TILES[i]!.price!, 0);
   let ready = false;
+  let now = v;
   const update = () => {
     if (!ready) return;
     const [a, b] = [give.read(), get.read()];
-    const empty = (o: Offer) => !o.cash && !o.tiles.length && !o.exits;
-    sum.textContent = `Au prix du plateau, tu donnes ${money(worth(a))} et tu reçois ${money(worth(b))}.`;
-    go.disabled = empty(a) && empty(b);
+    // Rien de coché : ce qu'il faut faire. Un seul côté : pourquoi ça ne part pas.
+    const blank = (o: Offer) => !o.cash && !o.tiles.length && !o.exits;
+    const no = blank(a) && blank(b) ? "Choisis ce que chacun apporte : un échange a toujours une contrepartie." : offerRefusal(a, b);
+    const fee = tradeFee(now, b.tiles);
+    sum.textContent = no ?? `Au prix du plateau, tu donnes ${money(worth(a))} et tu reçois ${money(worth(b))}.${fee ? ` En plus, ${money(fee)} à la banque pour les biens reçus en gage.` : ""}`;
+    go.disabled = !!no;
   };
   const give = side(v, me, other, "Tu donnes", me, undefined, update);
   const get = side(v, other, me, "Tu reçois", me, wanted, update);
@@ -98,9 +102,10 @@ export function tradeForm(v: MView, me: MPlayer, other: MPlayer, wanted: number 
   ];
   return {
     content,
-    refresh(now) {
-      give.refresh(now);
-      get.refresh(now);
+    refresh(next) {
+      now = next;
+      give.refresh(next);
+      get.refresh(next);
       update();
     },
   };
@@ -111,6 +116,7 @@ export function tradeCard(v: MView, t: Trade, me: string, act: (k: "accept" | "r
   const who = MonoFlop.nameOf(v, incoming ? t.from : t.to);
   const btn = (label: string, k: "accept" | "reject" | "cancel", cls = "", off = false) => h("button", { class: `btn small ${cls}`, attrs: { disabled: off }, on: { click: () => act(k) } }, label);
   const blocked = tradeRefusal(v, t);
+  const fee = tradeFee(v, (incoming ? t.give : t.get).tiles);
   return h(
     "div",
     { class: "offer" },
@@ -118,7 +124,7 @@ export function tradeCard(v: MView, t: Trade, me: string, act: (k: "accept" | "r
     h("p", {}, h("span", { class: "muted" }, "Tu donnes "), offerText(incoming ? t.get : t.give, t.pledged)),
     h("p", {}, h("span", { class: "muted" }, "Tu reçois "), offerText(incoming ? t.give : t.get, t.pledged)),
     blocked ? h("p", { class: "muted small" }, blocked) : null,
-    t.pledged?.length ? h("p", { class: "muted small" }, "Un bien en gage ne rapporte rien tant que son nouveau propriétaire ne l'a pas récupéré à la banque (75 % du prix).") : null,
+    t.pledged?.length ? h("p", { class: "muted small" }, `Un bien en gage ne rapporte rien tant qu'on ne l'a pas récupéré.${fee ? ` Le recevoir te coûte ${money(fee)} à la banque.` : ""}`) : null,
     h("div", { class: "row" }, ...(incoming ? [btn("Accepter", "accept", "accept", !!blocked), btn("Refuser", "reject")] : [btn("Annuler l'offre", "cancel")])),
   );
 }

@@ -1,6 +1,6 @@
 import {
-  BAIL, LEVEL_NAMES, MAX_LEVEL, MonoFlop, PAROLE, REGIONS, TILES,
-  buildRefusal, coverPlan, levelCost, manageRefusal, netWorth, nextBid, ownedBy, pledgeOf, redeemOf, regionBuilt, regionTiles, resaleOf, sellRefusal,
+  BID_STEP, FINE, LEVEL_NAMES, MAX_LEVEL, MonoFlop, NIGHTS, REGIONS, TILES,
+  buildRefusal, coverPlan, levelCost, liftCost, manageRefusal, netWorth, nextBid, ownedBy, pledgeOf, razeGain, regionBuilt, regionTiles, resaleOf, sellRefusal, sitesFor, stock,
   type Deck, type MEvent, type MonoFlopMove, type MPlayer, type MView,
 } from "@tripot/shared";
 import { sfx } from "../../sound.js";
@@ -26,6 +26,9 @@ export class MonoFlopScreen extends BoardScreen<MView, MEvent, MonoFlopMove, Boa
   /** Tient la fenêtre d'échange à jour pendant que les autres jouent. */
   private refreshTrade: ((v: MView) => void) | null = null;
   private moment = "";
+  /** Mise tapée à la main, et terrain choisi pour la dernière maison : gardés quand un autre surenchérit. */
+  private typed = "";
+  private site: number | null = null;
 
   constructor(deps: GameScreenDeps) {
     super(deps);
@@ -82,7 +85,7 @@ export class MonoFlopScreen extends BoardScreen<MView, MEvent, MonoFlopMove, Boa
       case "buy":
         return b.claim(ev.tile, ev.p);
       case "sold":
-        if (!ev.p) return;
+        if (!ev.p || ev.lot === "build") return;
         return b.claim(ev.tile, ev.p);
       case "card": {
         sfx.card();
@@ -134,27 +137,37 @@ export class MonoFlopScreen extends BoardScreen<MView, MEvent, MonoFlopMove, Boa
 
   protected title(v: MView): { over: string; title: string; mine: boolean; hint: string } {
     const cur = v.players[v.turn]!;
-    const mine = cur.id === this.me;
     if (v.ended) return { over: "Partie terminée", title: `${nameOf(v, v.ended.winner)} gagne`, mine: false, hint: "" };
     const over = `Tour ${v.round}${v.settings.maxRounds ? ` sur ${v.settings.maxRounds}` : ""}${v.settings.jackpot ? `, cagnotte ${money(v.pot)}` : ""}`;
     const alive = v.players.filter((p) => !p.bankrupt).sort((a, b) => netWorth(v, b) - netWorth(v, a));
     const rank = alive.findIndex((p) => p.id === this.me) + 1;
-    return { over: rank ? `${over}\nTu es ${rank === 1 ? "en tête" : `${rank}e`}` : over, title: mine ? "À toi de jouer" : `Au tour de ${cur.name}`, mine, hint: this.hint(v, cur, mine) };
+    // Une dette peut tomber sur un autre que celui dont c'est le tour.
+    const who = v.stage.k === "debt" ? this.player(v, v.stage.p)! : cur;
+    const mine = who.id === this.me;
+    const again = v.stage.k === "roll" && v.doubles > 0;
+    // Une enchère concerne toute la table, pas seulement celui dont c'est le tour.
+    const title = v.stage.k === "auction" ? "Aux enchères" : who !== cur ? (mine ? "À toi de payer" : `${who.name} doit payer`) : mine ? (again ? "Double ! Relance" : "À toi de jouer") : `Au tour de ${cur.name}`;
+    return { over: rank ? `${over}\nTu es ${rank === 1 ? "en tête" : `${rank}e`}` : over, title, mine, hint: this.hint(v, who, mine) };
   }
 
   private hint(v: MView, cur: MPlayer, mine: boolean): string {
     const st = v.stage;
-    if (st.k === "auction") return `Enchère sur ${TILES[st.tile]!.name}.`;
-    if (!mine) return { roll: "", buy: `Hésite à acheter ${st.k === "buy" ? TILES[st.tile]!.name : ""}.`, debt: "Cherche de quoi payer.", bus: "Attend le bus.", done: "", ended: "" }[st.k];
+    if (st.k === "auction") {
+      const hotel = v.tiles[st.tile]!.level + 1 === MAX_LEVEL;
+      if (st.lot === "build") return hotel ? "Le dernier hôtel de la banque." : "La dernière maison de la banque.";
+      return st.lot === "estate" ? `La banque vend ${TILES[st.tile]!.name}${v.estate.length ? `, puis ${v.estate.length} autre${v.estate.length > 1 ? "s" : ""}` : ""}.` : `Enchère sur ${TILES[st.tile]!.name}.`;
+    }
+    const again = st.k === "roll" && v.doubles > 0;
+    if (!mine) return { roll: again ? `Un double : ${cur.name} relance.` : cur.held ? "Au Camp Est." : "", buy: `Hésite à acheter ${st.k === "buy" ? TILES[st.tile]!.name : ""}.`, debt: "Cherche de quoi payer.", done: "", ended: "" }[st.k];
     switch (st.k) {
       case "roll":
-        return !cur.held ? "" : PAROLE[cur.nights]! <= 2 ? "Camp Est, dernière nuit : tu sors au prochain lancer." : `Camp Est, nuit ${cur.nights + 1} : il faut ${PAROLE[cur.nights]} ou plus aux dés.`;
+        if (again) return v.doubles === 1 ? "" : "Attention : un troisième double de suite mène au Camp Est.";
+        if (!cur.held) return "";
+        return cur.nights + 1 >= NIGHTS ? `Camp Est, dernier essai. Sans double, tu paies ${money(FINE)} et tu avances.` : `Camp Est, essai ${cur.nights + 1} sur ${NIGHTS} : un double te libère.`;
       case "buy":
         return `${TILES[st.tile]!.name} est libre.`;
       case "debt":
-        return "Trouve l'argent, ou déclare faillite.";
-      case "bus":
-        return "Le bus passe : choisis un de tes biens, ou reste.";
+        return "Trouve l'argent en vendant ou en gageant.";
       default:
         return this.nearly(v, cur);
     }
@@ -171,7 +184,7 @@ export class MonoFlopScreen extends BoardScreen<MView, MEvent, MonoFlopMove, Boa
     return "";
   }
 
-  /** Un bouton par région réunie : le prochain chantier permis, le moins cher d'abord. */
+  /** Un bouton par région réunie : le prochain chantier permis, le moins cher d'abord. Même pendant le tour d'un autre. */
   private sites(v: MView, me: MPlayer): HTMLElement[] {
     return REGIONS.flatMap((_, r) => {
       const next = regionTiles(r).filter((i) => !buildRefusal(v, me.id, i)).sort((a, b) => TILES[a]!.price! - TILES[b]!.price!)[0];
@@ -207,17 +220,16 @@ export class MonoFlopScreen extends BoardScreen<MView, MEvent, MonoFlopMove, Boa
     if (!me || me.bankrupt) return void box.append(h("p", { class: "muted" }, "Tu regardes la partie."));
     const st = v.stage;
     if (st.k === "auction") return this.renderAuction(v, me);
-    if (v.players[v.turn]!.id !== me.id) return;
+    if (st.k === "debt" ? st.p !== me.id : v.players[v.turn]!.id !== me.id) return void box.append(...this.sites(v, me));
     switch (st.k) {
       case "roll": {
-        box.append(this.button(me.held ? (PAROLE[me.nights]! <= 2 ? "Lancer et sortir" : "Tenter la bonne conduite") : "Lancer les dés", { k: "roll" }, { primary: true }));
-        if (!me.held) return void box.append(...this.sites(v, me));
-        // La dernière nuit, on sort de toute façon : rien à payer.
-        if (PAROLE[me.nights]! <= 2) return;
-        const bail = BAIL[me.nights]!;
-        box.append(this.button(`Payer la caution, ${money(bail)}`, { k: "bail" }, { disabled: me.cash < bail }));
-        if (me.vouchers.exit) box.append(this.button("Utiliser un bon de sortie", { k: "exit" }));
-        return;
+        const last = me.nights + 1 >= NIGHTS;
+        box.append(this.button(me.held ? (last ? "Dernier essai" : "Tenter un double") : v.doubles ? "Relancer les dés" : "Lancer les dés", { k: "roll" }, { primary: true }));
+        if (me.held) {
+          box.append(this.button("Payer et sortir", { k: "bail" }, { disabled: me.cash < FINE, note: money(FINE) }));
+          if (me.vouchers.exit) box.append(this.button("Utiliser un bon de sortie", { k: "exit" }));
+        }
+        return void box.append(...this.sites(v, me));
       }
       case "buy": {
         this.roomy = true;
@@ -228,26 +240,25 @@ export class MonoFlopScreen extends BoardScreen<MView, MEvent, MonoFlopMove, Boa
         box.append(this.button(v.settings.auctions ? "Laisser aux enchères" : "Laisser passer", { k: "decline" }));
         return;
       }
-      case "bus":
-        this.roomy = true;
-        for (const i of st.options) if (i !== me.pos) box.append(this.button(TILES[i]!.name, { k: "bus", tile: i }));
-        box.append(this.button("Rester aux Cocotiers", { k: "stay" }, { primary: true }));
-        return;
       case "debt": {
         this.roomy = true;
         const total = st.debts.reduce((a, d) => a + d.amount, 0);
         const short = Math.max(0, total - me.cash);
         const plan = coverPlan(v)!;
+        const mine = ownedBy(v, me.id);
         box.append(
           h("p", { class: "debt" }, `Tu dois ${money(total)} (${st.reason}).${short ? ` Il manque ${money(short)}.` : ""}`),
           !short
             ? this.button(`Payer ${money(total)}`, { k: "pay" }, { primary: true })
             : plan.missing
-              ? h("p", {}, `Même en gageant et en vendant tout, il manquera ${money(plan.missing)}. Reste à négocier un échange.`)
+              ? h("p", {}, `Même en gageant et en vendant tout, il manquera ${money(plan.missing)}. ${mine.length ? "Reste à vendre un bien à un joueur, ou la faillite." : "C'est la faillite."}`)
               : this.button("Couvrir ma dette", { k: "cover" }, { primary: true, note: capital(coverText(plan.steps)) }),
         );
-        if (short) box.append(h("p", { class: "muted small" }, "Pour choisir toi-même : clique un de tes biens, ou propose un échange. Un bien en gage reste à toi mais ne rapporte plus rien."));
-        if (this.confirmBankrupt) box.append(this.button("Confirmer la faillite", { k: "bankrupt" }, { danger: true }));
+        if (short && mine.length) box.append(h("p", { class: "muted small" }, "Pour choisir toi-même : clique un de tes biens, ou propose un échange. Un bien en gage reste à toi mais ne rapporte plus rien."));
+        // On ne fait pas faillite tant qu'on peut payer.
+        if (!plan.missing) return;
+        const heir = st.debts.length === 1 ? st.debts[0]!.to : null;
+        if (this.confirmBankrupt) box.append(this.button("Confirmer la faillite", { k: "bankrupt" }, { danger: true, note: heir ? `${nameOf(v, heir)} prend tout` : "tes biens sont vendus aux enchères" }));
         else box.append(h("button", { class: "btn danger", on: { click: () => ((this.confirmBankrupt = true), this.renderTurn()) } }, "Déclarer faillite"));
         return;
       }
@@ -260,31 +271,71 @@ export class MonoFlopScreen extends BoardScreen<MView, MEvent, MonoFlopMove, Boa
   private buildButton(v: MView, me: MPlayer, i: number): HTMLElement {
     const level = v.tiles[i]!.level + 1;
     const free = me.vouchers.build > 0;
-    return this.button(`Construire à ${TILES[i]!.name}`, { k: "build", tile: i }, { note: `${LEVEL_NAMES[level]}, ${free ? "offert par ton bon" : money(levelCost(TILES[i]!, level))}` });
+    const no = manageRefusal(v, me.id);
+    return this.button(`Construire à ${TILES[i]!.name}`, { k: "build", tile: i }, {
+      note: `${level === MAX_LEVEL ? "hôtel" : level === 1 ? "1re maison" : `${level}e maison`}, ${free ? "offert par ton bon" : money(levelCost(TILES[i]!, level))}`,
+      aside: v.players[v.turn]!.id !== me.id,
+      ...(no ? { disabled: true, title: no } : {}),
+    });
   }
 
+  /** Terrain refusé, biens d'un joueur ruiné, ou dernière maison de la banque : le même panneau. */
   private renderAuction(v: MView, me: MPlayer): void {
     const st = v.stage;
     if (st.k !== "auction") return;
+    const build = st.lot === "build";
+    const box = this.actions;
+    const mine = build ? sitesFor(v, me.id, v.tiles[st.tile]!.level + 1 === MAX_LEVEL) : [];
+    // La dernière maison ne regarde que ceux qui peuvent la poser.
+    if (build && !st.active.includes(me.id)) return void box.append(h("p", { class: "muted small" }, `${nameOf(v, st.bidder)} et d'autres se la disputent.`));
     this.roomy = true;
-    const t = TILES[st.tile]!;
-    const min = nextBid(st);
-    this.actions.append(
-      h("p", {}, st.bidder ? h("strong", {}, `${nameOf(v, st.bidder)} tient à ${money(st.bid)}.`) : "Aucune offre.", ` Prix catalogue ${money(t.price!)}.`),
-      ...propertyDetails(v, st.tile, me.id),
+    if (this.site === null || !mine.includes(this.site)) this.site = build ? (st.sites?.[me.id] ?? mine[0] ?? null) : null;
+    const tile = build && this.site !== null ? this.site : st.tile;
+    const t = TILES[tile]!;
+    box.append(
+      h("p", {}, st.bidder ? h("strong", {}, `${st.bidder === me.id ? "Tu tiens" : `${nameOf(v, st.bidder)} tient`} à ${money(st.bid)}.`) : h("strong", {}, "La première mise est libre."), build ? ` Elle vaut ${money(levelCost(t, v.tiles[tile]!.level + 1))} sur ton titre.` : ` Prix catalogue ${money(t.price!)}.`),
     );
-    if (!st.active.includes(me.id)) return void this.actions.append(h("p", { class: "muted" }, "Tu t'es retiré."));
-    if (st.bidder === me.id) return void this.actions.append(h("p", { class: "accent" }, "Tu as la meilleure offre."));
+    if (build && mine.length > 1) {
+      const pick = h("select", { attrs: { "aria-label": "Où la poser" }, on: { change: () => ((this.site = Number(pick.value)), this.renderTurn()) } }, ...mine.map((i) => h("option", { attrs: { value: i, selected: i === tile } }, TILES[i]!.name)));
+      box.append(h("label", { class: "field" }, h("span", { class: "field-label" }, "Où la poser"), pick));
+    } else if (build) box.append(h("p", { class: "small" }, `Elle irait à ${t.name}.`));
+    box.append(...propertyDetails(v, tile, me.id));
+    if (!st.active.includes(me.id)) return void box.append(h("p", { class: "muted" }, "Tu t'es retiré."));
+    if (st.bidder === me.id) return void box.append(h("p", { class: "accent" }, build ? "Elle est à toi si personne ne surenchérit." : "Tu as la meilleure offre."));
+    const min = nextBid(st);
+    const move = (amount: number): MonoFlopMove => ({ k: "bid", amount, ...(build ? { tile } : {}) });
+    // De petits pas au début, puis de quoi monter vite : selon le prix du bien.
+    const step = Math.max(BID_STEP, Math.round((build ? st.bid : t.price!) / 20 / 50) * 50);
     const row = h("div", { class: "bids" });
-    [0, 200, 600].forEach((inc, k) => row.append(this.button(money(min + inc), { k: "bid", amount: min + inc }, { primary: k === 0, disabled: min + inc > me.cash })));
-    this.actions.append(row, this.button("Je me retire", { k: "pass" }));
+    [min, st.bid + step, st.bid + step * 4].forEach((amount, k) => row.append(this.button(money(amount), move(amount), { primary: k === 0, disabled: amount > me.cash })));
+    box.append(row, this.ownBid(min, me.cash, move), this.button(build ? "Je la laisse" : "Je me retire", { k: "pass" }));
+    if (st.lot === "estate" && v.estate.length) box.append(this.button("Passer toute la vente", { k: "pass", all: true }, { note: `encore ${v.estate.length + 1} biens` }));
+  }
+
+  /** Une mise au choix. Ce qui est tapé reste, même si quelqu'un surenchérit entre-temps. */
+  private ownBid(min: number, cash: number, move: (amount: number) => MonoFlopMove): HTMLElement {
+    const send = () => {
+      const amount = Math.floor(Number(field.value));
+      if (amount < min || amount > cash) return this.deps.toast(amount > cash ? "Tu n'as pas cette somme." : `Mise minimale : ${money(min)}.`);
+      this.typed = "";
+      this.move(move(amount));
+    };
+    const field = h("input", { attrs: { type: "number", min, max: cash, step: BID_STEP, placeholder: "Ta mise", "aria-label": "Ta mise", "data-min": min }, on: { input: () => (this.typed = field.value) } });
+    field.value = this.typed;
+    field.addEventListener("keydown", (e) => e.key === "Enter" && send());
+    if (document.activeElement?.matches(".own-bid input")) queueMicrotask(() => field.isConnected && field.focus());
+    return h("div", { class: "own-bid" }, field, h("button", { class: "btn", on: { click: send } }, "Miser"));
   }
 
   protected override onView(v: MView): void {
     this.refreshTrade?.(v);
     // Une décision arrive : la fiche ouverte avant elle se range.
-    const now = `${v.round}.${v.turn}.${v.stage.k}`;
-    if (now !== this.moment && this.roomy) this.selected = null;
+    const now = `${v.round}.${v.turn}.${v.stage.k}${v.stage.k === "auction" ? v.stage.lot + v.estate.length : ""}`;
+    if (now !== this.moment) {
+      this.typed = "";
+      this.site = null;
+      if (this.roomy) this.selected = null;
+    }
     this.moment = now;
     // Une offre reçue se montre d'elle-même ; celle que j'ai faite attend dans le dossier du joueur.
     const { me } = this;
@@ -419,11 +470,17 @@ export class MonoFlopScreen extends BoardScreen<MView, MEvent, MonoFlopMove, Boa
       // Ce qui manque appartient à quelqu'un : l'échange est à un clic.
       for (const r of regionTiles(t.region!)) if (v.tiles[r]!.owner && v.tiles[r]!.owner !== me.id) row.append(this.wish(v, r));
     }
+    // Le stock ne se montre que là où il compte : une région prête à bâtir.
+    const bank = stock(v);
+    if (t.kind === "land" && regionTiles(t.region!).every((r) => v.tiles[r]!.owner === me.id)) row.append(h("p", { class: "muted small" }, `La banque a encore ${bank.houses} maison${bank.houses > 1 ? "s" : ""} et ${bank.hotels} hôtel${bank.hotels > 1 ? "s" : ""}.`));
     const kept = sellRefusal(v, i);
     if (o.level > 0 && kept) row.append(h("p", { class: "muted small" }, kept));
-    if (o.level > 0 && !kept) row.append(this.button(`Vendre : ${capital(LEVEL_NAMES[o.level]!)}, +${money(resaleOf(t, o.level))}`, { k: "sell", tile: i }));
-    if (!o.pledged && !regionBuilt(v, i)) row.append(this.button(`Mettre en gage, +${money(pledgeOf(i))}`, { k: "pledge", tile: i }, { title: pledgeText(i) }));
-    if (o.pledged) row.append(h("p", { class: "muted small" }, pledgeText(i)), this.button(`Récupérer, ${money(redeemOf(i))}`, { k: "redeem", tile: i }, { disabled: me.cash < redeemOf(i) || !!manageRefusal(v, me.id) }));
+    if (o.level > 0 && !kept) row.append(this.button(`Vendre ${o.level === MAX_LEVEL ? "l'hôtel" : "une maison"}, +${money(resaleOf(t, o.level))}`, { k: "sell", tile: i }));
+    if (o.level === MAX_LEVEL && kept && bank.houses < MAX_LEVEL - 1) row.append(this.button("Vendre toute la région", { k: "raze", tile: i }, { note: `+${money(razeGain(v, i))}` }));    if (!o.pledged && !regionBuilt(v, i)) row.append(this.button(`Mettre en gage, +${money(pledgeOf(i))}`, { k: "pledge", tile: i }, { title: pledgeText(i) }));
+    if (o.pledged) {
+      const cost = liftCost(v, i);
+      row.append(h("p", { class: "muted small" }, o.paid ? "Reçu en gage : les 10 % sont déjà payés. Le récupérer pendant ce tour ne coûte que le prêt." : pledgeText(i)), this.button(`Récupérer, ${money(cost)}`, { k: "redeem", tile: i }, { disabled: me.cash < cost || !!manageRefusal(v, me.id) }));
+    }
     return row;
   }
 
@@ -431,7 +488,7 @@ export class MonoFlopScreen extends BoardScreen<MView, MEvent, MonoFlopMove, Boa
 
   protected quitEffect(v: MView | null): string {
     if (!v || v.ended) return "Tu retournes à l'accueil.";
-    return v.settings.leaveMode === "auto" ? "La partie continue : tes tours seront joués automatiquement et prudemment." : "Tu fais faillite : tes biens retournent à la banque et la partie continue.";
+    return v.settings.leaveMode === "auto" ? "La partie continue : tes tours seront joués automatiquement et prudemment." : "Tu fais faillite : tes biens sont vendus aux enchères et la partie continue.";
   }
 
   protected podium(v: MView): { over: string; title: string; how: string; rows: [string, string][] } {
@@ -439,7 +496,7 @@ export class MonoFlopScreen extends BoardScreen<MView, MEvent, MonoFlopMove, Boa
     return {
       over: { last: "Dernier debout", rounds: "Limite de tours atteinte", time: "Temps écoulé" }[end.reason],
       title: `${nameOf(v, end.winner)} rafle le Caillou`,
-      how: "Classement au patrimoine : argent, prix des biens (moins les gages) et bâtiments.",
+      how: "Classement au patrimoine : argent, prix des biens (la moitié s'ils sont en gage) et bâtiments.",
       rows: end.ranking.map((id) => {
         const p = this.player(v, id)!;
         return [`${p.name}${id === this.me ? " (toi)" : ""}`, p.bankrupt ? "faillite" : money(netWorth(v, p))];

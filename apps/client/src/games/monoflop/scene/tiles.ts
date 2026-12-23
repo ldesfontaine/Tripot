@@ -1,10 +1,10 @@
 import * as THREE from "three";
-import { TILES } from "@tripot/shared";
+import { MAX_LEVEL, TILES } from "@tripot/shared";
 import { ease, lerp, span } from "../../common/three/ease.js";
 import { assemble, paint, rod } from "../../common/three/shapes.js";
 import { dressMaterial } from "../../common/models/material.js";
 import { canvasTexture, makeCanvas } from "../../common/three/textures.js";
-import { buildingGeometries, gardenGeometry } from "./buildings.js";
+import { buildingGeometries, estateGeometry, gardenGeometry } from "./buildings.js";
 import { EMBLEMS } from "./emblems.js";
 import { GROUND, PEBBLE, SPOTS, lotOffset } from "./layout.js";
 import { collarGeometry, pebbleAtlas, pebbleGeometry } from "./pebbles.js";
@@ -60,6 +60,9 @@ function plainPaint(g: THREE.BufferGeometry): THREE.BufferGeometry {
   return g;
 }
 
+/** Un modèle par étage : l'atelier en fournit quatre, le quatrième étage se compose avec les siens. */
+const withEstate = (m: THREE.BufferGeometry[]): THREE.BufferGeometry[] => [m[0]!, m[1]!, m[2]!, estateGeometry(m), m[3]!];
+
 const OWNER = new THREE.Color();
 const RIMMED = new THREE.Matrix4();
 const RIM_SCALE = new THREE.Vector3(1.32, 1, 1.32);
@@ -113,7 +116,7 @@ export class TileSet {
     // Bâtiments et petits lieux partagent la même peinture : un seul lot.
     const painted = dressMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 }));
     // Légèrement de trois quarts : la façade reste lisible depuis la vue d'ensemble.
-    const levels = (models?.length === 4 ? models.map((g) => g.toNonIndexed()) : buildingGeometries()).map((g) => g.rotateY(0.35));
+    const levels = withEstate(models?.length === 4 ? models.map((g) => g.toNonIndexed()) : buildingGeometries()).map((g) => g.rotateY(0.35));
     const spots = SPOTS.map((_, i) => makePlace(i));
     const geos = [...levels, ...spots.flatMap((p) => (p ? [p.body, p.part] : []))].map(plainPaint);
     const [works, ids] = batch(geos, n * 2, painted);
@@ -255,7 +258,9 @@ export class TileSet {
     show(RIM, medal && t.owner?.mine ? RIMMED : null, 0xfff3dc);
     if (t.owner) marks.setGeometryIdAt(i * MARKS + SIGN, this.signs[t.owner.sign % this.signs.length]!);
     show(SIGN, medal);
-    for (let k = 0; k < 4; k++) show(PIP + k, k < t.level ? at(s.x - 0.17 + k * 0.115, y + PEBBLE.top + 0.012, s.y - 0.37) : null);
+    // Un point par maison ; pour l'hôtel, les quatre se touchent et font une barre.
+    const gap = t.level === MAX_LEVEL ? 0.052 : 0.115;
+    for (let k = 0; k < 4; k++) show(PIP + k, k < t.level ? at(s.x + 0.1 + (k - 1.5) * gap, y + PEBBLE.top + 0.012, s.y - 0.37) : null);
     const lot = this.lots[i]!;
     // Le drapeau sort de terre et dépasse un peu avant de se caler.
     const f = ease.outBack(span(c, 0.5, 1));

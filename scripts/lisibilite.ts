@@ -30,7 +30,7 @@ const SCENES = {
         const { region, price } = TILES[i]!;
         if (price === undefined) return;
         t.owner = s.players[region === undefined ? i % 6 : region % 2 ? region % 6 : (i * 7) % 6]!.id;
-        t.level = region !== undefined && region % 2 ? 1 + (region % 4) : 0;
+        t.level = region !== undefined && region % 2 ? 1 + (region % 5) : 0;
         t.pledged = !t.level && i % 9 === 0;
       }),
     }),
