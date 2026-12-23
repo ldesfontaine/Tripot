@@ -19,6 +19,10 @@ import { Light, bakeSome, buildPlace, placeMaterial } from "../games/theheist/pl
  * régler ambiance.ts et à photographier l'éclairage. Tout passe par window.__lumiere, que pilotent les scripts.
  */
 
+const GUNS = { tireur: ["fusil", "long_tenu"], costaud: ["canon", "court_tenu"], technicien: ["pistolet", "pistolet_tenu"], ombre: ["matraque", ""] } as const;
+export type Who = keyof typeof GUNS;
+const CREW = Object.keys(GUNS) as Who[];
+
 export interface Body {
   x: number;
   y: number;
@@ -33,7 +37,8 @@ export interface Body {
   /** Le personnage réaliste, à cette finesse. `hold` : ce que font ses bras. */
   real?: PersoQuality;
   hold?: string;
-  /** Le Tireur actuel, pour comparer. */
+  /** Une classe du jeu : le corps jouet avec `toy`, sinon le réaliste. */
+  who?: Who;
   toy?: boolean;
 }
 export interface Shot {
@@ -127,14 +132,17 @@ export async function lightStudio(el: HTMLElement): Promise<void> {
       scene.add(back.group, back.roofs);
       figs = new Figures(rig, 8);
       const mat = dressMaterial(placeMaterial(light, { body: true }), { skin: figs });
-      for (const n of ["voleur", "vigile", "tireur"]) for (const [name, geo] of (await loadModel(`theheist/${n}`)).parts) figs.add(name, geo, mat);
+      for (const n of ["voleur", "vigile", ...CREW]) for (const [name, geo] of (await loadModel(`theheist/${n}`)).parts) figs.add(name, geo, mat);
       light.bodies(figs);
       scene.add(figs.group);
       people = null;
       if (trueRig) {
         people = new Figures(trueRig, 8);
-        const { parts } = await loadModel("theheist/tireur_vrai");
-        for (const who of ["tireur", "fusil"]) for (const q of ["haut", "moyen", "bas"] as const) people.add(persoNode(who, q), parts.get(persoNode(who, q))!, dressMaterial(placeMaterial(light, { body: true, images: await persoImages(`theheist/${who}`, q) }), { skin: people }));
+        for (const id of CREW) {
+          const { parts } = await loadModel(`theheist/${id}_vrai`);
+          for (const who of [id, GUNS[id][0]]) for (const q of ["haut", "moyen", "bas"] as const) people.add(persoNode(who, q), parts.get(persoNode(who, q))!, dressMaterial(placeMaterial(light, { body: true, images: await persoImages(`theheist/${who}`, q) }), { skin: people }));
+        }
+        light.bodies(people);
         scene.add(people.group);
       }
       low = quality === "basse";
@@ -182,19 +190,21 @@ export async function lightStudio(el: HTMLElement): Promise<void> {
       people?.begin();
       s.bodies?.forEach((b, i) => {
         const a = new Animator(b.real && trueRig ? trueRig : rig);
+        const id = b.who ?? "tireur";
+        const [gun, hold] = GUNS[id];
         if (b.toy) {
-          a.upper(b.hold ?? "long_tenu", { fade: 0.01 });
+          a.upper((b.hold ?? hold) || null, { fade: 0.01 });
           for (let k = 0; k < 3; k++) a.update(0.05);
           figs.put(i, a);
-          for (const who of [low ? "tireur_bas" : "tireur", "fusil"]) figs.show(who, i, pose(m, b.x, b.y, b.z, b.dir), color.setHex(b.color ?? 0xb8442e), 1, b.vis ?? 1);
+          for (const who of [low ? `${id}_bas` : id, gun]) figs.show(who, i, pose(m, b.x, b.y, b.z, b.dir), color.setHex(b.color ?? 0xb8442e), 1, b.vis ?? 1);
           return;
         }
         if (b.real && people) {
           if (b.pose) a.play(b.pose, { fade: 0, at: 0.2 });
-          a.upper(b.hold ?? "long_tenu", { fade: 0.01 });
+          a.upper((b.hold ?? hold) || null, { fade: 0.01 });
           for (let k = 0; k < 3; k++) a.update(0.05);
           people.put(i, a);
-          for (const who of ["tireur", "fusil"]) people.show(persoNode(who, b.real), i, pose(m, b.x, b.y, b.z, b.dir), color.setHex(b.color ?? 0xb8442e), 1, b.vis ?? 1);
+          for (const who of [id, gun]) people.show(persoNode(who, b.real), i, pose(m, b.x, b.y, b.z, b.dir), color.setHex(b.color ?? 0xb8442e), 1, b.vis ?? 1);
           return;
         }
         if (b.pose) a.play(b.pose, { fade: 0, at: 0.2 });
