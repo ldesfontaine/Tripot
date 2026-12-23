@@ -7,7 +7,8 @@ import { persoMaterial, persoNode, type PersoQuality } from "../games/common/mod
 
 /*
  * Personnages réalistes (art.html?scene=perso). `v` : actuelle, bas, moyen, haut ; `vue` : une ou plusieurs lignes ; `clip` : le
- * geste, et `haut` ce que font les bras. `film=tour|marche|course|saut|visee` : une seule vue, animée par `window.__film(t)`.
+ * geste, et `haut` ce que font les bras. `qui=tireur,costaud,technicien,ombre` : une colonne par classe, à la finesse de `v`.
+ * `film=suite&gestes=rampe:2,tombe_avant:0.9` enchaîne des clips. `film=tour|marche|course|saut|visee` : une seule vue, animée par `window.__film(t)`.
  * `foule=6` : autant de personnages, pour compter ce que coûte une image.
  */
 
@@ -21,7 +22,9 @@ const VUES: Record<string, { dist: number; yaw: number; pitch: number; mid: numb
   contre: { dist: 5.6, yaw: 0.6, pitch: 0.06, mid: 0.92, fov: 26, light: "contre" },
   torche: { dist: 4.6, yaw: 0.35, pitch: 0.1, mid: 0.95, fov: 30, light: "torche" },
 };
-const GUN = { tireur: ["fusil", "long"] } as const;
+const GUN = { tireur: ["fusil", "long"], costaud: ["canon", "court"], technicien: ["pistolet", "pistolet"], ombre: ["matraque", ""] } as const;
+type Who = keyof typeof GUN;
+const TINTS: Record<Who, number> = { tireur: 0xb8442e, costaud: 0x3f7fd8, technicien: 0x4fa35b, ombre: 0xf2b632 };
 const NAMES: Record<string, string> = { actuelle: "Actuelle", bas: "Bas", moyen: "Moyen", haut: "Haut" };
 
 interface One {
@@ -31,7 +34,7 @@ interface One {
   triangles: number;
 }
 
-async function make(v: string, id: "tireur", tint: THREE.Color, count = 1): Promise<One & { rig: Rig }> {
+async function make(v: string, id: Who, tint: THREE.Color, count = 1): Promise<One & { rig: Rig }> {
   const real = v === "actuelle" ? null : (v as PersoQuality);
   const rig = await loadRig(`theheist/animations${real ? "_vrai" : ""}`);
   const { parts } = await loadModel(`theheist/${id}${real ? "_vrai" : ""}`);
@@ -60,10 +63,10 @@ async function make(v: string, id: "tireur", tint: THREE.Color, count = 1): Prom
 
 export async function persoScene(el: HTMLElement, q: URLSearchParams): Promise<void> {
   const [W, H] = [el.clientWidth, el.clientHeight];
-  const versions = (q.get("v") ?? "actuelle,haut").split(",");
+  const who = (q.get("qui") ?? "tireur").split(",") as Who[];
+  const versions = who.length > 1 ? who.map(() => q.get("v") ?? "haut") : (q.get("v") ?? "actuelle,haut").split(",");
   const film = q.get("film");
   const vues = (q.get("vue") ?? "plain").split(",");
-  const id = "tireur" as const;
   const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
   renderer.setSize(W, H, false);
   renderer.toneMapping = THREE.NeutralToneMapping;
@@ -136,20 +139,20 @@ export async function persoScene(el: HTMLElement, q: URLSearchParams): Promise<v
     document.body.append(d);
   };
 
-  const tint = new THREE.Color(Number(q.get("teinte") ?? 0xb8442e));
   const crowd = Number(q.get("foule") ?? 1);
   const cw = W / versions.length;
   const report: unknown[] = [];
   const all: Awaited<ReturnType<typeof make>>[] = [];
-  for (const v of versions) all.push(await make(v, id, tint, crowd));
-  const hold = q.get("haut") ?? `${GUN[id][1]}_tenu`;
-  if (q.get("nom") !== "0") versions.forEach((v, i) => label(i * cw, NAMES[v] ?? v));
+  const ids = versions.map((_, i) => who[i] ?? who[0]!);
+  for (const [i, v] of versions.entries()) all.push(await make(v, ids[i]!, new THREE.Color(Number(q.get("teinte") ?? TINTS[ids[i]!])), crowd));
+  const holds = ids.map((id) => q.get("haut") ?? (GUN[id][1] ? `${GUN[id][1]}_tenu` : "0"));
+  if (q.get("nom") !== "0") versions.forEach((v, i) => label(i * cw, who.length > 1 ? who[i]![0]!.toUpperCase() + who[i]!.slice(1) : NAMES[v] ?? v));
 
   if (!film) {
     const ch = H / vues.length;
     for (const [i, one] of all.entries()) {
       scene.add(one.figs.group);
-      if (hold !== "0") one.a.upper(hold, { fade: 0.01 });
+      if (holds[i] !== "0") one.a.upper(holds[i]!, { fade: 0.01 });
       const pace = Number(q.get("allure") ?? 0);
       for (let k = 0; k < Number(q.get("pas") ?? 40); k++) one.a.update(1 / 60, pace);
       if (q.get("clip")) one.a.play(q.get("clip")!, { fade: 0, restart: true, at: Number(q.get("at") ?? 0) }), one.a.update(0);
@@ -183,14 +186,26 @@ export async function persoScene(el: HTMLElement, q: URLSearchParams): Promise<v
       solid.clear();
       const a = one.a;
       if (film === "tour") {
-        a.upper(hold);
+        a.upper(holds[i] === "0" ? null : holds[i]!);
         a.update(dt, 0);
         yaw = view.yaw + (t / Number(q.get("duree") ?? 6)) * Math.PI * 2;
       } else if (film === "marche" || film === "course") {
         const v = film === "marche" ? 2.2 : 5.6;
-        a.upper(`${GUN[id][1]}_${film}`);
+        a.upper(GUN[ids[i]!][1] ? `${GUN[ids[i]!][1]}_${film}` : null);
         a.update(dt, v);
         yaw = view.yaw + Math.sin(t * 0.9) * 0.5;
+      } else if (film === "suite") {
+        // Des clips l'un après l'autre, chacun le temps donné ; ce qui avance défile sur place.
+        const list = (q.get("gestes") ?? "idle:2").split(",").map((x) => x.split(":") as [string, string]);
+        let k = 0;
+        let u = t % list.reduce((s, x) => s + Number(x[1]), 0);
+        while (u >= Number(list[k]![1])) u -= Number(list[k++]![1]);
+        const [clip] = list[k]!;
+        const info = one.rig.clips.get(clip)!.info;
+        if (info.aplomb) a.release(0.1), a.upper(clip);
+        else if (clip === "idle") a.release(0.2), a.upper(holds[i] === "0" ? null : holds[i]!);
+        else a.upper(null), a.play(clip, { fade: 0.08 });
+        a.update(dt, 0);
       } else if (film === "saut") {
         // Trois passages : enjamber une caisse, se hisser, revenir.
         const [s, u] = [Math.floor(t / 1.5) % 2, Math.max(0, Math.min(1, ((t % 1.5) - 0.25) / (Math.floor(t / 1.5) % 2 ? 0.95 : 0.8)))];
