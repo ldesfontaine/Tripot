@@ -224,7 +224,55 @@ def rassemble(classe, source, passe, L):
     return deborde(a, vu, 16)
 
 
-def images(classe, source, dest, dit, L, peinture=None, tailles=TAILLES, peau=None, clarte=1.0):
+def lieux(p, cote):
+    """Pour chaque point de l'image d'une pièce, sa place sur le corps au repos, et la part des bras."""
+    b, a = p["bas"], np.zeros((cote, cote, 4), np.float32)
+    bras = [i for i, n in enumerate(NOMS) if n.startswith(("bras_", "avantbras_", "main_"))]
+    val = np.c_[b["pos"], b["w"][:, bras].sum(1)] if "w" in b else np.c_[b["pos"], np.zeros(len(b["pos"]))]
+    for x, q in zip(b["uv"][b["tri"]] * cote, val[b["tri"]]):
+        e = int(np.linalg.norm(np.roll(x, -1, 0) - x, axis=1).max() * 1.5) + 2
+        u, v = np.meshgrid(np.linspace(0, 1, e), np.linspace(0, 1, e))
+        k = u + v <= 1 + 1e-6
+        u, v = u[k][:, None], v[k][:, None]
+        i = np.clip((x[0] + u * (x[1] - x[0]) + v * (x[2] - x[0])).astype(int), 0, cote - 1)
+        a[i[:, 1], i[:, 0]] = q[0] + u * (q[1] - q[0]) + v * (q[2] - q[0])
+    vu = p["_couvre"] & (a[..., 2] > 0)
+    # Un peu de débord : le bord d'un îlot ne garde pas un filet de l'ancienne teinte.
+    from usine import deborde
+
+    return deborde(a, vu, 6), _gonfle(vu, 6)
+
+
+# Gris argent d'une bande réfléchissante usée, et le liseré sombre qui la borde.
+ARGENT, LISERE = (0.50, 0.52, 0.53), (0.030, 0.034, 0.040)
+
+
+def bandes_claires(P, L, bandes):
+    """Les bandes réfléchissantes d'un uniforme, peintes dans l'image : aucun triangle de plus. Elles rendent la lumière reçue, sans
+    lueur propre. `bandes` : (début du nom de la pièce, milieu z, demi-hauteur, où : f(x, y, z, bras))."""
+    for nom, z0, demi, ou in bandes:
+        for p in L:
+            if not p["nom"].startswith(nom):
+                continue
+            q, vu = lieux(p, len(P["couleur"]))
+            for autre in L:
+                if autre is not p:
+                    vu &= ~autre["_couvre"]
+            ecart = np.abs(q[..., 2] - z0) - demi
+            m = vu & ou(*np.moveaxis(q, -1, 0))
+            dedans, bord = m & (ecart < 0), m & (ecart >= 0) & (ecart < 0.0045)
+            if not dedans.any():
+                raise SystemExit(f"Bande claire hors de la pièce {p['nom']}")
+            # Les plis et la saleté d'origine restent, adoucis.
+            gris = P["couleur"] @ np.array([0.3, 0.55, 0.15], np.float32)
+            usure = np.clip(gris / max(1e-3, float(np.median(gris[dedans]))), 0.55, 1.25) ** 0.35
+            fil = np.abs(ecart + 0.0065) < 0.0018
+            P["couleur"][dedans] = (np.array(ARGENT, np.float32) * (usure * np.where(fil, 0.55, 1.0))[..., None])[dedans]
+            P["couleur"][bord] = LISERE
+            P["rm"][dedans, 1], P["rm"][dedans, 2] = 0.42, 0.0
+
+
+def images(classe, source, dest, dit, L, peinture=None, tailles=TAILLES, peau=None, clarte=1.0, bandes=()):
     """Trois images par taille : couleur, relief, et (occlusion, rugosité, métal)."""
     marques = {f.name: int(np.load(f)["marque"]) for p in ("couleur", "rm", "relief", "ombre") for f in source.glob(f"{classe}-{p}*.npz")}
     if set(marques.values()) != {empreinte(L)}:
@@ -247,6 +295,7 @@ def images(classe, source, dest, dit, L, peinture=None, tailles=TAILLES, peau=No
                 P["couleur"][p["_couvre"]] *= np.array(peau, np.float32)
     if peinture:
         P["couleur"] = peinture(P["couleur"], np.load(source / f"{classe}-masques.npz"))
+    bandes_claires(P, L, bandes)
     # Des cheveux cuits point par point ressembleraient à une corde : leur relief s'adoucit.
     cote = P["relief"].shape[0]
     # Là où deux épaisseurs se touchent, la cuisson a pu lire l'envers de l'autre : une pente impossible, qu'on remet à plat.

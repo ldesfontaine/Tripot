@@ -2,11 +2,11 @@
 /*
  * Se voit-on autant qu'avant ? Même lieu, même lumière, chaque classe en corps jouet puis réaliste : contraste moyen du corps sur
  * ce qu'il cache, en niveaux sur 255. À l'ombre il doit rester faible ; sous une torche, vigile et voleur doivent se distinguer.
- *   tsx scripts/theheist/visibilite.ts [--out=/tmp/visi] [--lieu=rue,casino,metro]
+ *   tsx scripts/theheist/visibilite.ts [--out=/tmp/visi] [--lieu=rue,casino,metro] [--images=dossier d'autres images de personnages]
  */
-import { mkdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
-import { resolve } from "node:path";
+import { basename, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { Rng, dress, loadMap, type MapId } from "../../packages/shared/src/games/theheist/index.ts";
 import type { Body, Shot, Who } from "../../apps/client/src/art/lumiere.ts";
@@ -44,6 +44,8 @@ try {
     const page = await (await browser.newContext({ viewport: { width: 640, height: 360 } })).newPage();
     page.on("pageerror", (e) => console.error("page :", e.message));
     await page.addInitScript(() => void ((globalThis as any).__name ??= (f: unknown) => f));
+    const other = arg("images", "");
+    if (other) await page.route("**/theheist/*.webp*", (r) => { const f = resolve(other, basename(new URL(r.request().url()).pathname)); return existsSync(f) ? r.fulfill({ path: f, contentType: "image/webp" }) : r.continue(); });
     await page.goto(`${vite.resolvedUrls!.local[0]!}lumiere.html`);
     await page.waitForFunction(() => (window as any).__ready, null, { timeout: 90_000 });
     await page.evaluate((i) => (window as any).__lumiere.open(i, true, "moyenne"), id);
@@ -54,7 +56,7 @@ try {
       torches: lit ? [{ slot: 0, x: x - c * (d - 0.4), y: y - s * (d - 0.4), z: z + 1.35, yaw, pitch: -0.02, range: 20, cos: Math.cos(0.26), power: 1.1 }] : [],
     });
     /** Écart entre l'image avec et sans le corps, là où il est. */
-    const seen = (shot: Shot): Promise<{ gap: number; area: number; tone: number[] }> => page.evaluate((sh) => {
+    const seen = (shot: Shot): Promise<{ gap: number; peak: number; area: number; tone: number[] }> => page.evaluate((sh) => {
       const L = (window as any).__lumiere;
       const read = (q: unknown): Uint8ClampedArray => {
         L.shoot(q);
@@ -66,14 +68,26 @@ try {
       const [bare, full] = [read({ ...sh, bodies: [] }), read(sh)];
       let [n, sum] = [0, 0];
       const tone = [0, 0, 0];
+      const all: number[] = [];
       for (let i = 0; i < full.length; i += 4) {
         const d = Math.abs(full[i]! - bare[i]!) * 0.3 + Math.abs(full[i + 1]! - bare[i + 1]!) * 0.55 + Math.abs(full[i + 2]! - bare[i + 2]!) * 0.15;
         if (d < 1) continue;
-        n++, (sum += d);
+        n++, (sum += d), all.push(d);
         for (let k = 0; k < 3; k++) tone[k]! += full[i + k]!;
       }
-      return { gap: n ? sum / n : 0, area: n, tone: tone.map((v) => Math.round(v / Math.max(1, n))) };
+      // Le vingtième le plus contrasté : ce qui accroche l'œil.
+      return { gap: n ? sum / n : 0, peak: all.sort((a, b) => a - b)[Math.floor(n * 0.95)] ?? 0, area: n, tone: tone.map((v) => Math.round(v / Math.max(1, n))) };
     }, shot);
+    // Le cas le plus dur : de dos, lampe éteinte, à l'ombre. Vigile et voleur doivent se distinguer sans se détacher davantage.
+    const back = (): Body[] => WHO.map((who, i) => ({ x: x - s * (i - 1.5) * 1.1, y: y + c * (i - 1.5) * 1.1, z, dir: yaw, who, color: COLOR, lit: 0, real: "moyen" as const }));
+    for (const d of [5, 8]) {
+      for (const [i, who] of WHO.entries()) {
+        const b = await seen(at(d, false, [{ ...back()[i]!, x, y }]));
+        console.log(`${id}, ombre de dos à ${d} m, ${who} : contraste ${b.gap.toFixed(1)}, au plus fort ${b.peak.toFixed(0)} ; teinte ${b.tone.join("/")}`);
+      }
+      await page.evaluate(([sh, fov]) => (window as any).__lumiere.shoot({ ...(sh as object), fov }), [at(d, false, back()), d === 5 ? 50 : 32] as const);
+      await page.locator("canvas").first().screenshot({ path: `${out}/${id}-dos${d}.png` });
+    }
     for (const [name, d, lit] of [["ombre", 5, false], ["torche", 15, true]] as const) {
       for (const who of WHO) {
         const both = [];

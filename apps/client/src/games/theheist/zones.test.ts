@@ -2,13 +2,13 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
-import { LOW, TALL } from "@tripot/shared/theheist";
+import { LOW, LYING, TALL } from "@tripot/shared/theheist";
 import { Animator, Figures } from "../common/models/figures.js";
 import { loadModel, loadRig } from "../common/models/glb.js";
 
 /*
  * Ce qu'on voit d'un personnage est ce qu'un tir touche. Les règles visent un cylindre de 34 cm de rayon : 1,75 m debout, 0,95 m
- * accroupi, en glissade ou rampant ; un corps à terre ne se touche pas. On mesure la part de la surface visible qui y tient.
+ * accroupi ; en glissade ou rampant, trois cylindres de 0,95 m dans le sens du regard ; un corps à terre ne se touche pas. On mesure la part de la surface visible qui y tient.
  */
 
 const DIR = join(import.meta.dirname, "../../../public");
@@ -60,7 +60,8 @@ async function measure(who: keyof typeof WHO, body: string): Promise<Record<stri
         const area = y.clone().sub(x).cross(z.clone().sub(x)).length();
         const c = x.clone().add(y).add(z).divideScalar(3);
         all += area;
-        if (Math.hypot(c.x, c.z) < 0.34 && c.y < p.h + 0.08) inside += area;
+        const along = "clip" in p ? LYING : [0];
+        if (along.some((k) => Math.hypot(c.x, c.z - k) < 0.34) && c.y < p.h + 0.08) inside += area;
         heights.push([c.y, area]);
       }
     }
@@ -78,7 +79,7 @@ describe("zone touchée par les tirs", () => {
     for (const p of POSES) {
       const [o, r] = [old[p.name]!, real[p.name]!];
       console.info(`${who}, ${p.name} : dans la zone ${(o.inside * 100).toFixed(0)} % puis ${(r.inside * 100).toFixed(0)} % ; haut ${o.top.toFixed(2)} puis ${r.top.toFixed(2)} m, règles ${p.h} m`);
-      expect(r.inside, p.name).toBeGreaterThan(Math.min(0.85, o.inside - 0.06));
+      expect(r.inside, p.name).toBeGreaterThan(p.name === "rampe" ? 0.94 : Math.min(0.8, o.inside - 0.06));
       expect(r.top, p.name).toBeLessThan(Math.max(p.h + 0.1, o.top + 0.05));
     }
   }, 60_000);

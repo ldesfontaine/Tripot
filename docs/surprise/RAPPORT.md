@@ -23,17 +23,17 @@ Joueur loin, pour essayer : `TRIPOT_LAG_MS=75 TRIPOT_JITTER_MS=15 TRIPOT_LOSS=0.
 
 ## Équilibre, mesuré par des robots
 
-Des robots vifs à toutes les places : réaction de 180 ms, visée sûre. Soixante-quatre manches par case au moins, vingt-huit pour le casino à six, part gagnée par les voleurs.
+Des robots vifs à toutes les places : réaction de 180 ms, visée sûre. Soixante-quatre ou quatre-vingts manches par case, trente-deux pour le casino à six, part gagnée par les voleurs.
 
 | Joueurs | Casino | Rue | Métro |
 |---|---:|---:|---:|
-| 2 (un contre un) | 52 % | 39 % | 41 % |
-| 3 (deux contre un) | 45 % | 59 % | 41 % |
-| 4 (deux contre deux) | 48 % | 57 % | 50 % |
-| 5 (trois contre deux) | 52 % | 45 % | 56 % |
-| 6 (quatre contre deux) | 54 % | 43 % | 52 % |
+| 2 (un contre un) | 51 % | 41 % | 48 % |
+| 3 (deux contre un) | 46 % | 57 % | 44 % |
+| 4 (deux contre deux) | 46 % | 55 % | 49 % |
+| 5 (trois contre deux) | 53 % | 49 % | 56 % |
+| 6 (quatre contre deux) | 50 % | 44 % | 48 % |
 
-L'objectif était de 40 à 60 % : quatorze cases y sont, et la rue à deux est à 39 % : une vie de plus aux voleurs la ferait passer à 68 %. À cinq, on joue dans la petite zone ; les lieux entiers sont réservés à six. À cet effectif de manches, une case se lit à six points près. Trois contre trois donne 13 à 16 % aux voleurs :
+L'objectif était de 40 à 60 % : les quinze cases y sont. La rue à deux est au bord : une vie de plus aux voleurs la ferait passer à 68 %. À cinq, on joue dans la petite zone ; les lieux entiers sont réservés à six. À cet effectif de manches, une case se lit à six points près. Trois contre trois donne 13 à 16 % aux voleurs :
 à six, le jeu reste à quatre contre deux.
 
 ## Peut-on se cacher ?
@@ -62,19 +62,24 @@ Plans vus de dessus : [`plans/`](plans/).
 
 ## Coût par image (6 joueurs, 1920 × 1080, build de production)
 
-| Lieu, cran | Calcul par image | Appels de dessin | Triangles |
-|---|---:|---:|---:|
-| Rue, haute | 2,8 ms | 88 | 213 175 |
-| Rue, moyenne | 1,6 ms | 69 | 165 501 |
-| Rue, basse | 2,6 ms | 62 | 146 336 |
-| Casino, haute | 1,6 ms | 84 | 180 355 |
-| Casino, moyenne | 1,5 ms | 81 | 180 341 |
-| Casino, basse | 1,6 ms | 60 | 141 090 |
-| Métro, haute | 1,7 ms | 80 | 151 853 |
-| Métro, moyenne | 1,6 ms | 72 | 117 687 |
-| Métro, basse | 1,5 ms | 52 | 69 626 |
+| Lieu, cran | Calcul par image, médiane | Au mieux | Appels de dessin | Triangles |
+|---|---:|---:|---:|---:|
+| Rue, haute | 5,4 ms | | 85 | 103 664 |
+| Rue, moyenne | 4,0 ms | | 105 | 159 819 |
+| Rue, basse | 3,5 ms | | 81 | 113 712 |
+| Casino, haute | 7,1 ms | 3,0 ms | 79 | 108 733 |
+| Casino, moyenne | 3,6 ms | 2,8 ms | 89 | 117 580 |
+| Casino, basse | 5,9 ms | 5,0 ms | 64 | 87 008 |
+| Métro, haute | 7,1 ms | 3,6 ms | 73 | 103 105 |
+| Métro, moyenne | 3,5 ms | 2,9 ms | 75 | 100 221 |
+| Métro, basse | 3,6 ms | 2,4 ms | 84 | 137 486 |
 
-Entrer en partie télécharge 775 à 845 Ko, d'avance si l'on attend en salle.
+Budgets : 6 ms, 130 appels et 280 000 triangles ; 100 appels et 200 000 triangles au cran bas. Dessins et triangles tiennent partout. **Le calcul
+dépasse 6 ms en médiane au cran haut, au casino et au métro** : la machine d'essai portait 25 tâches pour 10 cœurs, et le temps mesuré les
+compte aussi. Au mieux des six relevés, celui que le reste dérange le moins, tout tient. Mesurés dans la même place, les anciens personnages
+donnent 9,2 ms au même endroit : les nouveaux ne sont pas en cause. À confirmer sur une machine calme.
+
+Entrer en partie télécharge 1,2 à 1,4 Mo, d'avance si l'on attend en salle.
 
 Pas de carte graphique ici : le temps est celui du code, pas de l'image. Au cran bas s'ajoute ce que ce tableau ne montre pas :
 1,3 million de pixels au plus, pas de post-traitement, pas de carte d'ombres. Les images par seconde se lisent avec **F2**.
@@ -123,4 +128,12 @@ Le banc a ses limites : la machine donnait 0,5 à 4 secondes de latence, et les 
 
 ## Ce qui reste faible
 
-FAIBLE
+- **Fluidité non mesurée.** Pas de carte graphique ici : temps de calcul, dessins et triangles tiennent dans les budgets, mais les images par
+  seconde ne se verront que sur les vraies machines (**F2**).
+- **Peu de joueurs neufs.** Des agents, sur un banc lent qui affichait 0,3 à 6 secondes de latence. Le métro n'a été joué par aucun d'eux.
+- **Les robots ne sont pas des gens.** L'équilibre et la discrétion viennent de robots ; de vrais amis joueront autrement, surtout à deux.
+- **Manches courtes.** Entre robots vifs, 35 à 100 secondes selon le lieu et l'effectif ; un joueur éliminé pour de bon regarde la fin.
+- **Se faire voir face à deux vigiles** reste la règle : 0 à 17 % des vols passent inaperçus.
+- **De dos et sans lampe, un vigile ressemble à un voleur** : un agent neuf a répondu juste, sûr à 55 % seulement.
+- **Repères demandés, refusés exprès.** Presque tous les joueurs neufs réclament des flèches ou des marqueurs vers la cible et les sorties. Le lieu
+  répond par des enseignes allumées, une lueur et des bruits.

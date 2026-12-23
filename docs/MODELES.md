@@ -198,14 +198,17 @@ sh art/blender/perso.sh tireur emballe
 Le relief est cuit vert vers le haut, avec des UV de glTF et sans tangentes : three.js veut alors `RELIEF_CUIT` (common/models/glb.ts)
 comme `normalScale`, sinon les pentes s'éclairent à l'envers.
 
+Les deux vigiles portent des bandes réfléchissantes, dans le dos et sur les bottes : elles sont peintes dans l'image à l'emballage
+(`bandes=` de `Classe`, `bandes_claires` dans cuisson.py), sans triangle ni lueur propre. Aucun voleur n'en porte.
+
 Au cran bas, un corps et son arme font un seul dessin : `persoPair` réunit leurs images au chargement.
 
 En jeu, ils sont allumés d'office. `?persos=anciens` dans l'adresse ramène les précédents sur cet appareil, `?persos=vrais` les
 réalistes. Les quatre changent ensemble. Au cran haut, un corps à plus de cinq mètres prend le maillage moyen, avec les mêmes images.
 `<classe>_ombre` (760 triangles, arme comprise) sert à toutes les ombres.
 
-Trois contrôles : `zones.test.ts` (le corps visible tient dans la zone touchée par les tirs), `scripts/theheist/visibilite.ts` (contraste à
-l'ombre et sous une torche, avant et après) et `scripts/theheist/foule.ts` (huit personnages à l'écran, par lieu et par cran).
+Trois contrôles : `zones.test.ts` (le corps visible tient dans la zone touchée par les tirs ; allongé, trois cylindres en couvrent 97 %), `scripts/theheist/visibilite.ts` (contraste à
+l'ombre, de dos lampe éteinte et sous une torche) et `scripts/theheist/foule.ts` (huit personnages à l'écran, par lieu et par cran).
 
 Le détail (`atours.py`, `mannequin.py`) et la version légère naissent de la même fonction : ils tombent toujours au même endroit. Les
 images d'un rangement ne servent pas à un autre : `emballe` le vérifie et demande de recuire.

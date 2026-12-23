@@ -32,6 +32,8 @@ export interface Body {
   guard?: boolean;
   /** Fondu d'apparition, de 0 à 1. */
   vis?: number;
+  /** Sa lampe, de 0 à 1. */
+  lit?: number;
   pose?: string;
   color?: number;
   /** Le personnage réaliste, à cette finesse. `hold` : ce que font ses bras. */
@@ -205,7 +207,7 @@ export async function lightStudio(el: HTMLElement): Promise<void> {
           a.upper((b.hold ?? hold) || null, { fade: 0.01 });
           for (let k = 0; k < 3; k++) a.update(0.05);
           people.put(i, a);
-          for (const who of [id, gun]) people.show(persoNode(who, b.real), i, pose(m, b.x, b.y, b.z, b.dir), color.setHex(b.color ?? 0xb8442e), 1, b.vis ?? 1);
+          for (const who of [id, gun]) people.show(persoNode(who, b.real), i, pose(m, b.x, b.y, b.z, b.dir), color.setHex(b.color ?? 0xb8442e), b.lit ?? 1, b.vis ?? 1);
           return;
         }
         if (b.pose) a.play(b.pose, { fade: 0, at: 0.2 });
