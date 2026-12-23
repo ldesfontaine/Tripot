@@ -206,17 +206,18 @@ async function accounts(): Promise<number> {
     await moves(b, "KeyA");
     log("« Jouer ici » : la partie revient");
 
-    // 3. Le lien de la salle en pleine partie : un autre compte n'y prend pas de place, un administrateur regarde.
+    // 3. Le lien de la salle en pleine partie : un autre compte attend la suivante sans prendre de place, un administrateur regarde.
     const d = await join("Cleo", link, { query: QUERY, before: installBlinds });
-    await d.locator(".den .counter").waitFor();
-    await d.locator(".toast", { hasText: "commencé" }).waitFor();
+    await d.locator(".room-side.wait", { hasText: "Une partie est en cours" }).waitFor();
+    if (await d.evaluate(() => !!window.__heist)) throw new Error("Cleo est entrée dans la partie en cours");
+    if ((await a.evaluate(() => window.__heist.view().players.filter((p: any) => !p.bot).length)) !== 2) throw new Error("Cleo a pris une place dans la partie en cours");
     const e = await join("Dan", hostLink, { query: QUERY, before: installBlinds });
     await click(e, ".bar-btn:has-text('Administration')");
     await e.locator(".admin button", { hasText: "Observer" }).first().dispatchEvent("click");
     await e.waitForFunction(() => !!window.__heist?.scene(), null, { timeout: 40_000 });
     if ((await slot(e)) !== -1) throw new Error("un observateur a pris une place");
     if (await e.locator(".heist-acts:not([hidden]) .heist-act").count()) throw new Error("un observateur voit des commandes");
-    log("lien de salle en pleine partie : refusé avec une explication ; un administrateur observe");
+    log("lien de salle en pleine partie : on attend la suivante ; un administrateur observe");
 
     // 4. L'hôte expulse Bob : il sort tout de suite, la partie continue, et le lien ne le ramène pas.
     await click(a, ".bar-btn:has-text('Administration')");
@@ -224,13 +225,13 @@ async function accounts(): Promise<number> {
     const out = a.locator(".admin li li", { hasText: "Bob" }).locator("button", { hasText: "Expulser" });
     await out.first().dispatchEvent("click");
     await a.locator(".modal-card button.danger").first().dispatchEvent("click");
-    await b.locator(".den .counter").waitFor({ timeout: 15_000 });
+    await b.locator(".note", { hasText: "Demande un lien à un admin" }).waitFor({ timeout: 15_000 });
     const from = await a.evaluate(() => window.__heist.scene().tick as number);
     await a.waitForFunction((t) => window.__heist.scene().tick > t + 120, from, { timeout: 10_000 });
     if (!(await a.evaluate(() => window.__heist.view().players[1].away))) throw new Error("Bob, expulsé, compte encore dans la partie");
     await b.goto("about:blank");
     await b.goto(link.replace("/#", `/?${QUERY}#`));
-    await b.locator(".den .counter").waitFor({ timeout: 15_000 });
+    await b.locator(".note", { hasText: "Demande un lien à un admin" }).waitFor({ timeout: 15_000 });
     await b.waitForTimeout(1500);
     if (await b.evaluate(() => !!window.__heist)) throw new Error("Bob est revenu malgré l'expulsion");
     log("expulsion : immédiate, la partie continue, pas de retour par le lien");
