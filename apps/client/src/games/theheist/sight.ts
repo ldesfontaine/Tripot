@@ -95,6 +95,7 @@ export class Sight {
   private readonly speed = new THREE.Vector3();
   private time = 0;
   private rays = 0;
+  private low = false;
   /** Tout montrer : vue d'en haut, prise de vue, sonde de reflets. */
   off = false;
 
@@ -118,9 +119,24 @@ export class Sight {
     this.all.push(...items);
     this.list = null;
     this.fixed.push({ mesh, at: Float32Array.from(mesh.instanceMatrix.array), color: mesh.instanceColor ? Float32Array.from(mesh.instanceColor.array) : null, items, drawn: "" });
+    this.swap(mesh);
     // Le tri se fait ici, instance par instance.
     mesh.frustumCulled = false;
   }
+  /** Cran bas : les modèles qui ont une version allégée la prennent. */
+  setLow(low: boolean): void {
+    this.low = low;
+    for (const f of this.fixed) this.swap(f.mesh);
+  }
+  private swap(mesh: THREE.InstancedMesh): void {
+    const u = mesh.userData as { light?: THREE.BufferGeometry; full?: THREE.BufferGeometry };
+    if (u.light) (u.full ??= mesh.geometry), (mesh.geometry = this.low ? u.light : u.full);
+  }
+  /** Rend les versions que rien n'affiche ; les autres partent avec le lieu. */
+  dispose(): void {
+    for (const { mesh } of this.fixed) for (const g of [mesh.userData.light, mesh.userData.full] as (THREE.BufferGeometry | undefined)[]) if (g && g !== mesh.geometry) g.dispose();
+  }
+
   /** Un pan d'habillage d'un seul tenant : un de ses sommets par mètre sert d'essai. */
   part(mesh: THREE.Mesh): void {
     const at = mesh.geometry.getAttribute("position")!;

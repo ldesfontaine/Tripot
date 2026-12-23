@@ -209,7 +209,9 @@ export class Stage {
       this.probeAt = 3;
     }
     this.objects = new Objects(light);
+    this.sight?.dispose();
     const sight = (this.sight = new Sight(def));
+    sight.setLow(this.quality === LOWEST);
     this.place = buildPlace(def, space, light, this.objects.material, (o) => sight.adopt(o));
     this.gear = new Gear(def, space, this.objects.material);
     this.lamps = new Lamps(def, space, this.objects.material);
@@ -392,6 +394,7 @@ export class Stage {
     this.people?.setLow(level === LOWEST);
     this.details?.setLow(level === LOWEST);
     this.dressing?.setLow(level === LOWEST);
+    this.sight?.setLow(level === LOWEST);
     this.backdrop?.setLow?.(level === LOWEST);
     this.resize();
   }
@@ -867,6 +870,7 @@ export class Stage {
     this.grounds?.dispose();
     this.nightfall?.dispose();
     this.beams?.dispose();
+    this.sight?.dispose();
     this.surface?.dispose();
     this.backdrop?.dispose?.();
     this.doors.dispose();
