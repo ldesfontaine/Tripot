@@ -223,19 +223,24 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, o
     for (const c of conns) if (c.session && c.adminOpen && isAdmin(c.session)) send(c, { t: "admin", data });
   }
 
-  /** Retraits de rôle demandés en console. Chaque étape peut être refaite : une panne laisse la demande en place. */
+  /**
+   * Retraits de rôle demandés en console. Chaque étape peut être refaite : une panne laisse la demande en place,
+   * sans retenir les suivantes.
+   */
   function applyDemotions(): void {
-    for (const id of pendingDemotions(config.dataDir)) {
-      const who = accounts.get(id);
-      // L'hôte garde son rôle, quoi que dise le fichier.
-      if (who && who.id !== accounts.owner()?.id) {
-        if (who.admin) demote(who);
-        invites.revokeLinksOf(who.id);
-      }
-      accounts.flush();
-      clearDemotion(config.dataDir, id);
-      pushAdmin();
+    for (const id of pendingDemotions(config.dataDir)) safely("retrait d'un rôle d'administrateur", () => applyDemotion(id));
+  }
+
+  function applyDemotion(id: string): void {
+    const who = accounts.get(id);
+    // L'hôte garde son rôle, quoi que dise le fichier.
+    if (who && who.id !== accounts.owner()?.id) {
+      if (who.admin) demote(who);
+      invites.revokeLinksOf(who.id);
     }
+    accounts.flush();
+    clearDemotion(config.dataDir, id);
+    pushAdmin();
   }
 
   function demote(who: Account): void {

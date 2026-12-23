@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -110,5 +110,20 @@ describe("invite demote", () => {
     const { token } = b.invites.create("Ami", "reset", account("Ami").id);
     expect(b.invites.revokeLinksOf(account("Adjoint").id)).toBe(1);
     expect(b.invites.verify(token)).toBeNull();
+  });
+
+  it("un retrait que le disque refuse n'empêche pas le suivant", async () => {
+    member(b, "Un", true);
+    member(b, "Deux", true);
+    const blocked = join(b.dir, "accounts.json.tmp");
+    mkdirSync(blocked);
+    orderDemotion(b.dir, account("Un").id);
+    orderDemotion(b.dir, account("Deux").id);
+    await vi.waitFor(() => expect([account("Un").admin, account("Deux").admin]).toEqual([false, false]));
+    // Rien n'est écrit : les demandes restent, puis passent dès que le disque le permet.
+    expect(pendingDemotions(b.dir)).toHaveLength(2);
+    rmSync(blocked, { recursive: true });
+    await vi.waitFor(() => expect(pendingDemotions(b.dir)).toEqual([]));
+    expect(readFileSync(join(b.dir, "accounts.json"), "utf8").match(/"admin": true/g)).toHaveLength(1);
   });
 });
