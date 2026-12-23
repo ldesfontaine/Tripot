@@ -117,6 +117,8 @@ async function pair(): Promise<number> {
     const guard = roles[0] === 0 ? b : a;
 
     // Mon geste se voit chez moi sans attendre l'aller-retour, même à 300 ms.
+    // Personne ne bouge pendant la préparation : on attend le jeu.
+    await thief.waitForFunction(() => window.__heist.scene().phase === 1, null, { timeout: 40_000, polling: 50 });
     const reaction = await thief.evaluate(async () => {
       const h = window.__heist;
       const x0 = h.local().x;
