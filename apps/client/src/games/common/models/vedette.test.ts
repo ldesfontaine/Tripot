@@ -26,5 +26,7 @@ it.each(["haut", "bas"] as const)("la table vedette a sa taille : %s", async (cr
   expect(Math.abs(box.min.y)).toBeLessThan(0.02);
   const n = new THREE.Vector3().fromBufferAttribute(h.fixe.geometry.attributes.normal as THREE.BufferAttribute, 5);
   expect(n.length()).toBeCloseTo(1, 1);
+  // Relief cuit dans Blender, UV de glTF : le vert se lit à l'envers, sinon le bord du drap part dans le noir.
+  for (const m of [h.fixe.material].flat() as THREE.MeshStandardMaterial[]) expect(m.normalScale.y).toBe(-1);
   expect(h.rotor!.geometry.index!.count).toBeGreaterThan(1000);
 });

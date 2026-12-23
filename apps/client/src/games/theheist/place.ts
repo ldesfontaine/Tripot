@@ -5,6 +5,7 @@ import type { Light } from "./light/lighting.js";
 import { AMBIANCES, METRO, Pat, type Ambiance, type Skin } from "./ambiance.js";
 import { FRONTS, LUSTRES, WAGONS, furnish, lots, place as stand } from "./furnish.js";
 import { kindOf, kindOfPaint, type Kind } from "../common/matter/kinds.js";
+import { RELIEF_CUIT } from "../common/models/glb.js";
 import { nightLamps } from "./light/night.js";
 import { GRADE } from "../common/three/postfx.js";
 import { surfaceOf } from "./light/surface.js";
@@ -59,7 +60,7 @@ vec2 pattern(float id, vec3 p, vec3 n) {
  */
 export function placeMaterial(light: Light, o: { still?: boolean; bulbs?: boolean; body?: boolean; images?: BodyImages } = {}): THREE.MeshLambertMaterial {
   const img = o.images;
-  const m = new THREE.MeshLambertMaterial({ vertexColors: true, ...(img && { map: img.map, normalMap: img.normalMap, side: THREE.DoubleSide }) });
+  const m = new THREE.MeshLambertMaterial({ vertexColors: true, ...(img && { map: img.map, normalMap: img.normalMap, normalScale: RELIEF_CUIT, side: THREE.DoubleSide }) });
   const still = !!o.still;
   /** Matières travaillées : relief, rugosité, reflets. Sinon, celles d'avant : teinte et motif. */
   const fine = !!light.surface && !img;

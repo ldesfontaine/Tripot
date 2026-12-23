@@ -116,6 +116,9 @@ class File {
   }
 }
 
+/** Relief cuit dans Blender, images à l'endroit de glTF (origine en haut) : three.js lit alors le vert à l'envers. */
+export const RELIEF_CUIT = new THREE.Vector2(1, -1);
+
 export const modelUrl = (path: string, ext = "glb"): string => `/models/${path}.${ext}${typeof __MODELES__ === "string" ? `?v=${__MODELES__}` : ""}`;
 
 /** Une coupure réseau ne doit pas laisser un modèle manquant : on réessaie, de plus en plus tard. */

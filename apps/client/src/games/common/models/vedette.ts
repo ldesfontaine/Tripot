@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { modelUrl } from "./glb.js";
+import { modelUrl, RELIEF_CUIT } from "./glb.js";
 
 /*
  * Objets vedettes (docs/VEDETTES.md) : un GLB sans image, avec ses UV, et ses images WebP à côté. Une matière physique par
@@ -92,7 +92,7 @@ export async function loadHero(name: string, cran: "haut" | "bas", quality: Hero
     let m = mats.get(part);
     if (!m)
       mats.set(part, (m = Promise.all([image(`${name}-${part}-couleur-${quality}`, true), image(`${name}-${part}-relief-${quality}`, false), image(`${name}-${part}-orm-${quality}`, false)]).then(([map, normalMap, orm]) => {
-        const x = new THREE.MeshStandardMaterial({ map, normalMap, aoMap: orm, roughnessMap: orm, metalnessMap: orm, metalness: 1, roughness: 1 });
+        const x = new THREE.MeshStandardMaterial({ map, normalMap, normalScale: RELIEF_CUIT, aoMap: orm, roughnessMap: orm, metalnessMap: orm, metalness: 1, roughness: 1 });
         return fibre && cuir && part === "plateau" ? grain(x, fibre, cuir) : x;
       })));
     return m;
