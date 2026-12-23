@@ -2,7 +2,9 @@ import { z } from "zod";
 import { defineGame, type RealtimeEngine } from "../types.js";
 import { GAME_TITLES } from "../titles.js";
 import { BrHost } from "./net.js";
-import { ARENAS, ARENA_IDS } from "./arenas.js";
+import { ARENAS, ARENA_IDS, arenaOf, sealOf, type ArenaDef } from "./arenas.js";
+import { HANDMADE } from "./drawing.js";
+import { FAMILIES, FAMILY_IDS } from "./terrain.js";
 import { TICK_RATE } from "./sim.js";
 
 const int = (min: number, max: number, def: number) => z.number().int().min(min).max(max).default(def);
@@ -16,14 +18,17 @@ export const TheStickSettingsSchema = z.strictObject({
   lives: int(1, 9, 1),
   roundSec: int(30, 600, 60),
   items: z.boolean().default(true),
-  /** Événements propres à chaque arène (vent, engrenage, éléphant…). */
-  events: z.boolean().default(true),
-  arena: z.enum(["hasard", ...(ARENA_IDS as [string, ...string[]])]).default("hasard"),
+  /** Événements au hasard (vent, panne de lumière, pluie d'objets…). Un ancien réglage oui ou non reste compris. */
+  events: z.preprocess((v) => (v === true ? "normal" : v === false ? "aucun" : v), z.enum(["aucun", "normal", "beaucoup"])).default("normal"),
+  arena: z.enum(["hasard", ...FAMILY_IDS, ...ARENA_IDS] as [string, ...string[]]).default("hasard"),
 });
 export type TheStickSettings = z.infer<typeof TheStickSettingsSchema>;
 
 export interface StickView {
   arena: string;
+  /** Empreinte du terrain, et son plan : la page construit le sien, et prend celui-ci si les deux diffèrent. */
+  seal: string;
+  ground: ArenaDef;
   mode: TheStickSettings["mode"];
   roundSec: number;
   players: { id: string; slot: number; name: string; color: number; team: number }[];
@@ -42,8 +47,8 @@ const realtime: RealtimeEngine<BrHost> = {
   tickRate: TICK_RATE,
   create: (players, settings, ctx) => {
     const s = settings as TheStickSettings;
-    const any = s.arena === "hasard";
-    return new BrHost(players, { mode: s.mode, lives: s.lives, roundSec: s.roundSec, items: s.items, events: s.events, rounds: s.rounds, arena: any ? ARENA_IDS[0]! : s.arena, ...(any ? { pool: ARENA_IDS } : {}) }, ctx.rng(2 ** 31));
+    const terrains = s.arena === "hasard" ? "" : FAMILIES[s.arena] ? s.arena : undefined;
+    return new BrHost(players, { mode: s.mode, lives: s.lives, roundSec: s.roundSec, items: s.items, events: s.events, rounds: s.rounds, arena: s.arena, ...(terrains === undefined ? {} : { terrains }) }, ctx.rng(2 ** 31));
   },
   input: (h, pid, data) => h.input(pid, data),
   step: (h) => (h.step(), { viewChanged: h.turned }),
@@ -52,6 +57,8 @@ const realtime: RealtimeEngine<BrHost> = {
     const w = h.world;
     return {
       arena: w.arena,
+      seal: sealOf(arenaOf(w)),
+      ground: arenaOf(w),
       mode: w.settings.mode,
       roundSec: w.settings.roundSec,
       players: w.fighters.map((f) => ({ id: f.id, slot: f.slot, name: f.name, color: f.color, team: f.team })),
@@ -93,13 +100,23 @@ export const theStickGame = defineGame({
     { key: "rounds", label: "Manches à gagner", type: "int", min: 1, max: 15, step: 1 },
     { key: "lives", label: "Vies par manche", type: "int", min: 1, max: 9, step: 1 },
     { key: "roundSec", label: "Durée d'une manche, au plus", type: "int", min: 30, max: 600, step: 30, unit: "s" },
-    { key: "items", label: "Objets à ramasser", type: "bool", hint: "Épée, banane, parapluie, enclume… treize en tout, chacun avec son défaut." },
-    { key: "events", label: "Événements de l'arène", type: "bool", hint: "Annoncés une seconde et demie avant, courts, et toujours évitables." },
+    { key: "items", label: "Objets à ramasser", type: "bool", hint: "Épée, grappin, canon, poisson, enclume… quatorze en tout, chacun avec son défaut." },
+    {
+      key: "events",
+      label: "Événements",
+      type: "enum",
+      options: [
+        { value: "aucun", label: "Aucun" },
+        { value: "normal", label: "Quelques-uns" },
+        { value: "beaucoup", label: "Beaucoup" },
+      ],
+      hint: "Coup de vent, panne de lumière, pluie d'objets, tout au ralenti… Le décor prévient une seconde avant.",
+    },
     {
       key: "arena",
-      label: "Arène",
+      label: "Terrain",
       type: "enum",
-      options: [{ value: "hasard", label: "Au hasard" }, ...Object.values(ARENAS).map((a) => ({ value: a.id, label: a.name, hint: a.hint }))],
+      options: [{ value: "hasard", label: "Au hasard" }, ...[...Object.values(FAMILIES), ...HANDMADE.map((id) => ARENAS[id]!)].map((a) => ({ value: a.id, label: a.name, hint: a.hint }))],
     },
   ],
   realtime,

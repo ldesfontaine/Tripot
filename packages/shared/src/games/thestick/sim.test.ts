@@ -1,15 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { Btn } from "../../binary.js";
+import "./flat-ground.js";
 import { theStickGame } from "./definition.js";
 import { ARENAS, ARENA_IDS } from "./arenas.js";
-import { HAZARDS, Hz, WARN, dangersAt, envAt, hazardPhase, hazardsOf, rollerAt } from "./hazards.js";
+import { HAZARDS, HAZARD_KINDS, Hz, WARN, beamAt, dangersAt, envAt, falling, hazardPhase } from "./hazards.js";
 import { Item, PUNCH, Proj, WEAPONS } from "./items.js";
 import { Act, BOW_MAX, HARD, HUGE, MAX_REWIND_TICKS, RUN, TICK_RATE, createWorld, loosen, stepWorld, type BrSettings, type World } from "./sim.js";
 
 const P = (n: number) => Array.from({ length: n }, (_, k) => ({ id: `p${k}`, name: `P${k}`, color: k }));
 
 function world(opts: Partial<BrSettings> = {}, n = 2): World {
-  return createWorld(P(n), { mode: "ffa", lives: 3, roundSec: 180, items: false, arena: "toits", ...opts }, 42);
+  return createWorld(P(n), { mode: "ffa", lives: 3, roundSec: 180, items: false, arena: "banc", ...opts }, 42);
 }
 
 function run(w: World, n: number, buttons: (number | undefined)[] = []) {
@@ -191,14 +192,6 @@ describe("TheStick : objets à la con", () => {
     expect(b!.act).toBe(Act.Stun);
   });
 
-  it("le pétard explose et éjecte tout le monde autour", () => {
-    const w = duel(350);
-    Object.assign(w.fighters[0]!, { item: Item.Petard, uses: 1 });
-    const ev = run(w, 100, [Btn.Attack]);
-    expect(ev.some((e) => e.e === "boom")).toBe(true);
-    expect(w.fighters[1]!.dmg).toBeGreaterThan(0);
-  });
-
   it("fait apparaître des objets au sol quand l'option est active", () => {
     const w = world({ items: true });
     run(w, 5 * TICK_RATE + 20);
@@ -232,9 +225,9 @@ describe("TheStick : compensation de latence (rewind)", () => {
     expect(b.dmg).toBe(0);
   });
 
-  it("plafonne le rewind à 400 ms", () => {
-    expect(MAX_REWIND_TICKS).toBeLessThanOrEqual(Math.round(0.4 * TICK_RATE));
-    // Le client prétend voir 55 ticks en arrière : on ne remonte que de 24, où B était déjà loin.
+  it("plafonne le rewind à 530 ms", () => {
+    expect(MAX_REWIND_TICKS).toBeLessThanOrEqual(Math.round(0.54 * TICK_RATE));
+    // Le client prétend voir 55 ticks en arrière : on ne remonte que de 32, où B était déjà loin.
     const w = duel(44);
     const [a, b] = w.fighters;
     for (let k = 0; k < 55; k++) {
@@ -422,7 +415,9 @@ describe("TheStick : contrôles", () => {
   it("marque un court arrêt à l'impact, puis éjecte", () => {
     const w = duel();
     const v = w.fighters[0]!;
-    while (!v.stop) stepWorld(w, [0, Btn.Attack]);
+    // Bornées : un coup qui ne vient pas doit faire échouer le test, pas le faire tourner sans fin.
+    for (let k = 0; k < 120 && !v.stop; k++) stepWorld(w, [0, Btn.Attack]);
+    expect(v.stop).toBeGreaterThan(0);
     const x = v.x;
     expect(v.stop).toBeGreaterThanOrEqual(3);
     run(w, v.stop);
@@ -439,7 +434,12 @@ describe("TheStick : contrôles", () => {
       Object.assign(v, { x: w.fighters[1]!.x - 40, y: 690, dmg: 0 });
       Object.assign(w.fighters[1]!, { act: Act.Free, cd: 0, stop: 0 });
       stepWorld(w, [0, 0]);
-      while (!stepWorld(w, [0, Btn.Attack]).some((e) => e.e === "hit")) Object.assign(v, { x: w.fighters[1]!.x - 40, y: 690 });
+      let struck = false;
+      for (let q = 0; q < 240 && !struck; q++) {
+        struck = stepWorld(w, [0, Btn.Attack]).some((e) => e.e === "hit");
+        if (!struck) Object.assign(v, { x: w.fighters[1]!.x - 40, y: 690 });
+      }
+      expect(struck).toBe(true);
       stuns.push(v.actT);
     }
     expect(stuns[1]).toBeGreaterThanOrEqual(stuns[0]! - 1);
@@ -470,30 +470,79 @@ describe("TheStick : nouveaux objets", () => {
     };
     expect(drop(Item.Parapluie)).toBeLessThan(drop(Item.None) - 150);
     const { w, a, b } = armed(Item.Parapluie, 300);
-    w.projectiles.push({ id: 99, kind: Proj.Fleche, item: Item.Arc, owner: 1, x: 760, y: 640, vx: -900, vy: 0, life: 100, power: 1 });
+    w.projectiles.push({ id: 99, kind: Proj.Fleche, item: Item.Arc, owner: 1, x: 760, y: 640, vx: -900, vy: 0, life: 100, power: 1, hits: 0, on: -1 });
     const ev = run(w, 40);
     expect(ev.some((e) => e.e === "clang")).toBe(true);
     expect(a.dmg).toBe(0);
     expect(b.dmg).toBeGreaterThan(0);
   });
 
-  it("la ventouse attire l'autre jusqu'à soi", () => {
-    const { w, a, b } = armed(Item.Ventouse, 380, 3);
+  it("le grappin ramène l'autre, ou tire le lanceur vers le décor", () => {
+    const { w, a, b } = armed(Item.Grappin, 380, 3);
     const gap = b.x - a.x;
     run(w, 1, [Btn.Attack]);
-    run(w, 45);
+    run(w, 45, [0]);
     expect(b.x - a.x).toBeLessThan(gap - 120);
     expect(a.uses).toBe(2);
+    const up = solo({ item: Item.Grappin, uses: 3, x: 1000, y: 690 });
+    up.w.fighters[0]!.face = 1;
+    stepWorld(up.w, [Btn.Attack]);
+    const x = up.a.x;
+    run(up.w, 14, [0]);
+    expect(up.a.x).toBeGreaterThan(x + 40); // la cheminée est à 1080
+    expect(up.a.uses).toBe(2);
   });
 
-  it("le poulet fait lâcher son objet sans faire mal", () => {
-    const { w, b } = armed(Item.Poulet, 44, 12);
+  it("le poisson gifle vite et fait lâcher ce qu'on tient, sans que l'objet revienne blesser", () => {
+    const { w, b } = armed(Item.Poisson, 44, 9);
     Object.assign(b, { item: Item.Epee, uses: 8 });
     const ev = run(w, 12, [Btn.Attack]);
     expect(b.item).toBe(Item.None);
-    expect(b.dmg).toBe(2);
-    expect(w.items.some((i) => i.kind === Item.Epee)).toBe(true);
+    expect(b.dmg).toBe(WEAPONS[Item.Poisson]!.dmg);
+    expect(w.items.some((i) => i.kind === Item.Epee && i.uses === 8)).toBe(true);
     expect(ev.some((e) => e.e === "disarm")).toBe(true);
+  });
+
+  it("la bombe colle à qui elle touche, le suit, puis explose ; au sol, elle reste où elle est", () => {
+    const { w, b } = armed(Item.Bombe, 200, 1);
+    run(w, 1, [Btn.Attack]);
+    run(w, 25, [0]);
+    const p = w.projectiles[0]!;
+    expect(p).toMatchObject({ kind: Proj.Collee, on: 1 });
+    Object.assign(b, { x: 1000 });
+    run(w, 2, [0]);
+    expect(Math.abs(p.x - 1000)).toBeLessThan(8);
+    expect(run(w, 80, [0]).some((e) => e.e === "boom")).toBe(true);
+    expect(b.dmg).toBeGreaterThan(5);
+    const floor = armed(Item.Bombe, 600, 1);
+    run(floor.w, 60, [Btn.Attack]);
+    expect(floor.w.projectiles[0]).toMatchObject({ kind: Proj.Collee, on: -1 });
+  });
+
+  it("le canon frappe fort et renvoie son tireur ; vers le bas, il fait sauter", () => {
+    const { w, a, b } = armed(Item.Canon, 260, 3);
+    const x = a.x;
+    const ev = run(w, 16, [Btn.Attack]);
+    expect(ev.some((e) => e.e === "hit" && e.v === 1 && e.kb > 500)).toBe(true);
+    expect(a.x).toBeLessThan(x - 60);
+    expect(a.uses).toBe(2);
+    expect(b.dmg).toBeGreaterThan(10);
+    const up = solo({ item: Item.Canon, uses: 3, y: 500, ground: false, vy: 200, jumps: 0, coyote: 0 });
+    run(up.w, 2, [Btn.Down | Btn.Attack]);
+    expect(up.a.vy).toBeLessThan(-900);
+  });
+
+  it("le boomerang touche à l'aller, revient, et se rattrape", () => {
+    const { w, a, b } = armed(Item.Boomerang, 220, 6);
+    Object.assign(a, { x: 600 });
+    Object.assign(b, { x: 820 });
+    stepWorld(w, [Btn.Attack]);
+    expect(a.item).toBe(Item.None);
+    const ev = run(w, 24, [0]);
+    expect(ev.some((e) => e.e === "hit" && e.v === 1)).toBe(true);
+    Object.assign(b, { x: 1250 });
+    for (let k = 0; k < 120 && !a.item; k++) stepWorld(w, [0]);
+    expect(a.item).toBe(Item.Boomerang);
   });
 
   it("l'échasse rebondit sans fin et écrase les têtes", () => {
@@ -502,15 +551,6 @@ describe("TheStick : nouveaux objets", () => {
     expect(ev.filter((e) => e.e === "bounce").length).toBeGreaterThan(1);
     Object.assign(a, { x: b.x, y: b.y - 150, vy: 0, item: Item.Pogo, uses: 10 });
     expect(run(w, 40).some((e) => e.e === "hit" && e.v === 1)).toBe(true);
-  });
-
-  it("l'extincteur pousse l'autre, et soi en arrière", () => {
-    const { w, a, b } = armed(Item.Extincteur, 160, 110);
-    const [xa, xb] = [a.x, b.x];
-    run(w, 25, [Btn.Attack]);
-    expect(b.x).toBeGreaterThan(xb + 40);
-    expect(a.x).toBeLessThan(xa - 15);
-    expect(b.dmg).toBe(0);
   });
 
   it("le chapeau échange les places", () => {
@@ -535,105 +575,150 @@ describe("TheStick : nouveaux objets", () => {
   });
 });
 
-describe("TheStick : événements des arènes", () => {
-  const during = (arena: string, kind: number, roll = 1) => {
-    const w = world({ arena, events: true });
-    run(w, 60);
+describe("TheStick : événements", () => {
+  const during = (kind: number, roll = 1, arena = "banc") => {
+    const w = world({ arena, lives: 9 });
+    run(w, 60, [0, 0]);
+    for (const f of w.fighters) f.inv = 0;
     w.hazard = { kind, from: w.tick, roll };
     return w;
   };
 
-  it("chaque arène a les siens, annoncés avant d'agir, et finis à temps", () => {
-    for (const id of ARENA_IDS) {
-      const kinds = hazardsOf(id);
-      expect(kinds.length).toBeGreaterThanOrEqual(2);
-      for (const kind of kinds) {
+  it("neuf événements, tous annoncés une seconde avant, courts, et sans danger pendant l'annonce", () => {
+    expect(HAZARD_KINDS.length).toBeGreaterThanOrEqual(8);
+    for (const kind of HAZARD_KINDS)
+      for (const id of ARENA_IDS) {
         const hz = { kind, from: 100, roll: 12345 };
+        const calm = envAt(ARENAS[id]!, null, 130, 130);
         for (let t = 0; t < WARN; t++) expect(dangersAt(ARENAS[id]!, hz, 100 + t)).toEqual([]);
+        expect(envAt(ARENAS[id]!, hz, 130, 130), `${id} ${kind}`).toEqual(calm);
         expect(hazardPhase(hz, 100 + WARN).on).toBe(true);
-        expect(HAZARDS[kind]!.active).toBeLessThanOrEqual(8 * TICK_RATE);
+        expect(HAZARDS[kind]!.active).toBeLessThanOrEqual(5 * TICK_RATE);
       }
-    }
   });
 
-  it("le serveur en tire un à la fois ; coupés, il n'y en a aucun", () => {
-    const w = world({ arena: "toits", events: true, lives: 9 });
-    const seen = new Set<string>();
-    for (let k = 0; k < 90 * TICK_RATE; k++) {
-      stepWorld(w, [0, 0]);
-      if (w.hazard) seen.add(`${w.hazard.kind}@${w.hazard.from}`);
-    }
-    expect(seen.size).toBeGreaterThanOrEqual(3);
-    const off = world({ arena: "toits", events: false });
-    run(off, 60 * TICK_RATE);
-    expect(off.hazard).toBeNull();
-  });
-
-  it("le vent pousse, la plateforme au fil lâche tombe, le tapis avance tout seul", () => {
-    const wind = during("toits", Hz.Vent);
-    const f = wind.fighters[0]!;
-    Object.assign(f, { x: 800, y: 100, vx: 0, ground: false });
-    run(wind, WARN - 1);
-    Object.assign(f, { x: 800, y: 100, vx: 0, vy: 0, ground: false });
-    run(wind, 20);
-    expect(f.x).toBeGreaterThan(830);
-    const wire = during("toits", Hz.Fil, 0);
-    const g = wire.fighters[0]!;
-    Object.assign(g, { x: 640, y: 500, vy: 0, ground: true });
-    run(wire, WARN - 2);
-    expect(g.y).toBe(500);
-    run(wire, 40);
-    expect(g.y).toBe(690);
-    const belt = during("usine", Hz.Tapis);
-    const h = belt.fighters[0]!;
-    run(belt, WARN);
-    const x = h.x;
-    run(belt, 30);
-    expect(h.x).toBeGreaterThan(x + 80);
-  });
-
-  it("ce qui traverse touche une seule fois, et s'évite en sautant", () => {
-    const hit = (b: number) => {
-      const w = during("usine", Hz.Engrenage);
-      Object.assign(w.fighters[0]!, { x: 500, y: 720, inv: 0 });
-      Object.assign(w.fighters[1]!, { x: 1250, y: 100, inv: 9999 });
-      let hits = 0;
-      for (let k = 0; k < WARN + 200; k++) {
-        const r = rollerAt(ARENAS.usine!, w.hazard ?? { kind: Hz.Engrenage, from: 0, roll: 1 }, w.tick);
-        const near = r && Math.abs(r.x - 500) < 190;
-        hits += stepWorld(w, [near ? b : 0, 0]).filter((e) => e.e === "hit" && e.v === 0).length;
+  it("un à la fois, jamais deux fois le même de suite ; « beaucoup » en donne plus, « aucun » n'en donne pas", () => {
+    const count = (events: BrSettings["events"]) => {
+      const w = world({ events, lives: 9, roundSec: 600 });
+      const seen: number[] = [];
+      let from = -1;
+      for (let k = 0; k < 90 * TICK_RATE; k++) {
+        stepWorld(w, [0, 0]);
+        if (w.hazard && w.hazard.from !== from) {
+          from = w.hazard.from;
+          seen.push(w.hazard.kind);
+        }
       }
-      return hits;
+      for (let k = 1; k < seen.length; k++) expect(seen[k]).not.toBe(seen[k - 1]);
+      return seen.length;
     };
-    expect(hit(0)).toBe(1);
-    expect(hit(Btn.Jump)).toBe(0);
+    const [none, some, many] = [count("aucun"), count("normal"), count("beaucoup")];
+    expect(none).toBe(0);
+    expect(some).toBeGreaterThanOrEqual(5);
+    expect(many).toBeGreaterThan(some * 1.3);
   });
 
-  it("la grande roue emporte ceux qui sont dessus, même quand elle s'emballe ou s'inverse", () => {
-    for (const kind of [0, Hz.Emballe, Hz.Envers]) {
-      const w = world({ arena: "roue", events: false });
+  it("coup de vent : il pousse surtout en l'air", () => {
+    const w = during(Hz.Vent);
+    run(w, WARN + 30, [0, 0]);
+    const [f, g] = w.fighters as [World["fighters"][0], World["fighters"][0]];
+    Object.assign(f, { x: 800, y: 100, vx: 0, vy: 0, ground: false });
+    Object.assign(g, { x: 800, y: 690, vx: 0, vy: 0, ground: true });
+    run(w, 20, [0, 0]);
+    expect(f.x).toBeGreaterThan(860);
+    expect(Math.abs(g.x - 800)).toBeLessThan(40);
+  });
+
+  it("plateforme qui s'écroule : jamais la plus grande, elle tombe puis reprend sa place", () => {
+    for (const id of ARENA_IDS)
+      for (let roll = 0; roll < 40; roll++) {
+        const a = ARENAS[id]!;
+        const i = falling(a, { kind: Hz.Eboulement, from: 0, roll });
+        if (i < 0) continue;
+        const rest = a.solids.filter((s, k) => k !== i && !s.drag && !s.bounce && !a.fragile?.includes(k));
+        expect(rest.length, id).toBeGreaterThan(0);
+      }
+    const hz = { kind: Hz.Eboulement, from: 0, roll: 4 };
+    const i = falling(ARENAS.banc!, hz);
+    const y = (t: number) => envAt(ARENAS.banc!, hz, t, 0).solids[i]!.y;
+    const home = ARENAS.banc!.solids[i]!.y;
+    expect(y(WARN + 60)).toBeGreaterThan(home + 1000);
+    expect(y(WARN + HAZARDS[hz.kind]!.active - 1)).toBeLessThan(home + 5);
+    for (let t = 1; t < WARN + 400; t++) expect(Math.abs(y(t) - y(t - 1))).toBeLessThan(60 + 1400 * (t > WARN + 200 && t < WARN + 232 ? 1 : 0));
+  });
+
+  it("pluie d'objets : elle arme tout le monde et ne dure pas", () => {
+    const w = during(Hz.Averse);
+    run(w, WARN + 131, [0, 0]);
+    expect(w.items.length).toBeGreaterThanOrEqual(6);
+    run(w, 700, [0, 0]);
+    expect(w.items).toHaveLength(0);
+  });
+
+  it("plus rien ne pèse : on saute bien plus haut", () => {
+    const top = (kind: number) => {
+      const w = during(kind);
+      run(w, WARN, [0, 0]);
       const f = w.fighters[0]!;
-      run(w, 60);
-      const top = envAt(ARENAS.roue!, null, w.tick, w.wheel).solids.slice(3).reduce((a, b) => (b.y < a.y ? b : a));
-      Object.assign(f, { x: top.x + top.w / 2, y: top.y - 1, vx: 0, vy: 0, ground: false });
-      run(w, 5);
-      expect(f.ground).toBe(true);
-      if (kind) w.hazard = { kind, from: w.tick - WARN, roll: 1 };
-      const x = f.x;
-      run(w, 60);
-      expect(f.ground).toBe(true);
-      expect(Math.abs(f.x - x)).toBeGreaterThan(30);
-    }
+      Object.assign(f, { x: 800, y: 690, vx: 0, vy: 0, ground: true });
+      let y = 690;
+      for (let k = 0; k < 90; k++) (stepWorld(w, [Btn.Jump, 0]), (y = Math.min(y, f.y)));
+      return 690 - y;
+    };
+    expect(top(Hz.Plume)).toBeGreaterThan(top(Hz.Noir) * 1.7);
   });
 
-  it("le trampoline renvoie en l'air au lieu de laisser tomber", () => {
-    const w = world({ arena: "cirque", events: false });
+  it("verglas et sol qui rebondit : on ne s'arrête plus, on ne se pose plus", () => {
+    const ice = during(Hz.Verglas);
+    run(ice, WARN, [0, 0]);
+    const f = ice.fighters[0]!;
+    Object.assign(f, { x: 700, y: 690, vx: 400, vy: 0, ground: true });
+    run(ice, 20, [0, 0]);
+    expect(f.vx).toBeGreaterThan(150);
+    const hop = during(Hz.Rebond);
+    run(hop, WARN + 2, [0, 0]);
+    expect(run(hop, 120, [0, 0]).filter((e) => e.e === "bounce" && e.p === 0).length).toBeGreaterThan(1);
+  });
+
+  it("la poutre géante touche une fois qui reste là, et passe sous qui saute", () => {
+    const hits = (keys: number) => {
+      const w = during(Hz.Traverse);
+      const f = w.fighters[0]!;
+      let n = 0;
+      for (let k = 0; k < WARN + 230; k++) {
+        const b = beamAt(ARENAS.banc!, w.hazard ?? { kind: Hz.Traverse, from: 0, roll: 1 }, w.tick);
+        if (f.act !== Act.Stun && !n) Object.assign(f, { x: 800, vx: 0 });
+        const near = b.x + 260 > 715 && b.x < 830;
+        n += stepWorld(w, [near ? keys : 0, 0]).filter((e) => e.e === "hit" && e.v === 0).length;
+      }
+      return n;
+    };
+    expect(hits(0)).toBe(1);
+    expect(hits(Btn.Jump)).toBe(0);
+  });
+
+  it("au ralenti : deux fois et demie plus lent, pour les corps, les objets et les gestes, sans perdre un appui", () => {
+    const fall = (kind: number) => {
+      const w = during(kind);
+      run(w, WARN, [0, 0]);
+      const f = w.fighters[0]!;
+      Object.assign(f, { x: 800, y: -200, vx: 0, vy: 0, ground: false });
+      w.items = [loosen(Item.Epee, 700, -200, { id: 9 })];
+      run(w, 40, [0, 0]);
+      return [f.y + 200, w.items[0]!.y + 200];
+    };
+    const [fast, slow] = [fall(Hz.Noir), fall(Hz.Ralenti)];
+    for (const k of [0, 1]) expect(fast[k]! / slow[k]!).toBeGreaterThan(4); // la distance va comme le carré du temps
+    for (const k of [0, 1]) expect(fast[k]! / slow[k]!).toBeLessThan(9);
+    const w = during(Hz.Ralenti);
+    run(w, WARN, [0, 0]);
     const f = w.fighters[0]!;
-    Object.assign(f, { x: 250, y: 600, vy: 400, vx: 0, ground: false, jumps: 0 });
-    const ev = run(w, 40);
-    expect(ev.some((e) => e.e === "bounce" && e.p === 0)).toBe(true);
-    expect(f.y).toBeLessThan(780);
-    expect(f.jumps).toBe(1);
+    for (let wait = 0; wait < 5; wait++) {
+      Object.assign(f, { act: Act.Free, actT: 0, cd: 0, hitBuf: 0, item: Item.Poele, uses: 3, prevButtons: 0 });
+      run(w, wait, [0, 0]);
+      run(w, 6, [Btn.Use, 0]);
+      expect(f.item, `décalage ${wait}`).toBe(Item.None);
+    }
   });
 });
 
@@ -670,6 +755,17 @@ describe("TheStick : la force se lit", () => {
       const ev = run(w, 160, [0, Btn.Jump | Btn.Left]);
       expect(ev.some((e) => e.e === "ko" && e.v === v.slot)).toBe(true);
     }
+  });
+
+  it("frappe celui qui est au contact, même passé dans son dos, sauf si l'on pousse ailleurs", () => {
+    const back = (keys: number) => {
+      const w = duel(44);
+      Object.assign(w.fighters[0]!, { x: 760, face: 1 });
+      Object.assign(w.fighters[1]!, { x: 716 });
+      return run(w, 10, [keys]).some((e) => e.e === "hit" && e.a === 0);
+    };
+    expect(back(Btn.Attack)).toBe(true);
+    expect(back(Btn.Attack | Btn.Right)).toBe(false);
   });
 
   it("Frapper ramasse l'objet à ses pieds, puis frappe avec", () => {

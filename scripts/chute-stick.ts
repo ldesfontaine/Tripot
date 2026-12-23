@@ -4,7 +4,7 @@
  * Usage : pnpm objets:stick, ou tsx scripts/chute-stick.ts [courbe.json]
  */
 import { writeFileSync } from "node:fs";
-import { BrClient, BrHost, Btn, Item, TICK_MS } from "../packages/shared/src/index.ts";
+import { BrClient, BrHost, Btn, Item, TICK_MS, loosen } from "../packages/shared/src/index.ts";
 
 interface Fall {
   /** Hauteur affichée à chaque image, et instant (ms depuis l'apparition). */
@@ -22,7 +22,7 @@ function judge(f: Fall, hz: number): { frozen: number; back: number; jolt: numbe
     const a = f.y[k - 1]! - f.y[k - 2]!;
     const b = f.y[k]! - f.y[k - 1]!;
     seen++;
-    if (b < 0.02) frozen++;
+    if (Math.abs(b) < 0.02) frozen++;
     back = Math.max(back, -b);
     gap = Math.max(gap, b);
     jolt = Math.max(jolt, Math.abs(b - a) * hz);
@@ -33,7 +33,7 @@ function judge(f: Fall, hz: number): { frozen: number; back: number; jolt: numbe
 function run(rtt: number, jitter: number, hz: number): { falls: Fall[]; run: number } {
   let rnd = 91;
   const random = () => ((rnd = (rnd * 16807) % 2147483647) / 2147483647);
-  const host = new BrHost([{ id: "a", name: "a", color: 0 }, { id: "b", name: "b", color: 1 }], { mode: "ffa", lives: 9, roundSec: 600, items: true, events: false, arena: "usine" }, 3);
+  const host = new BrHost([{ id: "a", name: "a", color: 0 }, { id: "b", name: "b", color: 1 }], { mode: "ffa", lives: 9, roundSec: 600, items: true, events: "aucun", arena: "usine" }, 3);
   const c = new BrClient(0, "usine");
   const wires = [0, 1].map(() => ({ list: [] as { at: number; run: () => void }[], last: 0 }));
   let now = 0;
@@ -43,7 +43,7 @@ function run(rtt: number, jitter: number, hz: number): { falls: Fall[]; run: num
     q.list.push({ at: q.last, run: fn });
   };
   const falls: Fall[] = [];
-  let open: { id: number; from: number; fall: Fall } | null = null;
+  let open = null as { id: number; from: number; fall: Fall } | null;
   let frame = 0;
   let lastX = NaN;
   let [still, moving] = [0, 0];
@@ -53,9 +53,10 @@ function run(rtt: number, jitter: number, hz: number): { falls: Fall[]; run: num
     for (const q of wires) while (q.list[0] && q.list[0].at <= now) q.list.shift()!.run();
     Object.assign(B!, { x: 1500, y: 300, vy: 0, inv: 50 });
     host.world.nextItemTick = 1e9;
-    if (k > 150 && k % 150 === 0) host.world.items = [{ id: host.world.nextId++, kind: 1 + ((k / 150) % 13), x: 620, y: 720 - 220, vy: 0, life: 800 }];
+    if (k > 150 && k % 150 === 0) host.world.items = [loosen(1 + ((k / 150) % 14), 620, 480, { id: host.world.nextId++, life: 800 })];
+    else if (k <= 150) host.world.items = [];
     // Je cours dans les deux sens, loin des objets.
-    if (k === 140) Object.assign(A!, { x: 900, y: 720, vx: 0, item: Item.None });
+    if (k === 140) Object.assign(A!, { x: 900, y: 700, vx: 0, item: Item.None });
     const keys = k < 150 ? 0 : k % 80 < 40 ? Btn.Right : Btn.Left;
     const bytes = c.tickInput(keys, now);
     post(0, () => host.input("a", bytes));

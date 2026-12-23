@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Btn } from "../../binary.js";
+import "./flat-ground.js";
 import { BrClient, BrHost, SNAPSHOT_EVERY, TICK_MS, decodeInputPacket, decodeSnapshot, encodeInputPacket, encodeSnapshot, quantize, type QF } from "./net.js";
 import { measure } from "./bench.js";
 import { MAX_REWIND_TICKS, createWorld } from "./sim.js";
@@ -8,7 +9,7 @@ const PLAYERS = [
   { id: "a", name: "Ana", color: 1 },
   { id: "b", name: "Bob", color: 2 },
 ];
-const SETTINGS = { mode: "ffa" as const, lives: 3, roundSec: 180, items: false, arena: "toits" };
+const SETTINGS = { mode: "ffa" as const, lives: 3, roundSec: 180, items: false, arena: "banc" };
 
 describe("codec : inputs", () => {
   it("fait l'aller-retour d'un paquet d'inputs redondant", () => {
@@ -68,13 +69,17 @@ function bench(oneWayMs: number, jitterMs: number, seed = 1) {
   let rnd = seed;
   const random = () => ((rnd = (rnd * 16807) % 2147483647) / 2147483647);
   const host = new BrHost(PLAYERS, SETTINGS, 7);
-  const clients = [new BrClient(0, "toits"), new BrClient(1, "toits")];
+  const clients = [new BrClient(0, "banc"), new BrClient(1, "banc")];
   type Msg = { at: number; run: () => void };
   const links: { q: Msg[]; last: number }[] = Array.from({ length: 4 }, () => ({ q: [], last: 0 }));
   let now = 0;
+  /** Panne en cours, jusqu'à cet instant : « gel » retient tout puis le livre d'un coup, « coupure » le perd, « page » arrête l'onglet. */
+  const fault = { kind: "" as "" | "gel" | "coupure" | "page", until: 0 };
   const sendOn = (link: number, run: () => void) => {
     const l = links[link]!;
-    const at = Math.max(l.last, now + oneWayMs + (random() * 2 - 1) * jitterMs);
+    const down = link % 2 === 0 && now < fault.until;
+    if (down && fault.kind === "coupure") return;
+    const at = Math.max(l.last, (down && fault.kind === "gel" ? fault.until : now) + oneWayMs + (random() * 2 - 1) * jitterMs);
     l.last = at;
     l.q.push({ at, run });
   };
@@ -84,6 +89,7 @@ function bench(oneWayMs: number, jitterMs: number, seed = 1) {
     now += TICK_MS;
     for (const l of links) while (l.q[0] && l.q[0].at <= now) l.q.shift()!.run();
     clients.forEach((c, k) => {
+      if (k === 0 && fault.kind === "page" && now < fault.until) return;
       const pkt = c.tickInput(buttons[k]!, now);
       sendOn(k, () => host.input(PLAYERS[k]!.id, pkt));
     });
@@ -105,7 +111,7 @@ function bench(oneWayMs: number, jitterMs: number, seed = 1) {
     host.world.fighters[0]!.x = 620;
     host.world.fighters[1]!.x = 1000;
   };
-  return { host, clients, buttons, step, openGround, run: (n: number) => Array.from({ length: n }, step), now: () => now };
+  return { host, clients, buttons, fault, step, openGround, run: (n: number) => Array.from({ length: n }, step), now: () => now };
 }
 
 describe("netcode : prédiction, réconciliation, interpolation (150 ms de RTT, gigue 20 ms)", () => {
@@ -211,7 +217,7 @@ describe("revenir en pleine manche", () => {
     const b = bench(40, 5);
     b.openGround();
     b.run(400);
-    b.clients[0] = new BrClient(0, "toits");
+    b.clients[0] = new BrClient(0, "banc");
     b.run(40);
     const x0 = b.host.world.fighters[0]!.x;
     b.buttons[0] = Btn.Right;
@@ -226,7 +232,7 @@ describe("revenir en pleine manche", () => {
     ["même page, connexion rétablie", false, false],
   ])("%s après une longue absence : il bouge aussitôt", (_, fresh, hears) => {
     const host = new BrHost(PLAYERS, { ...SETTINGS, roundSec: 600 }, 7);
-    let me = new BrClient(0, "toits");
+    let me = new BrClient(0, "banc");
     let now = 0;
     const step = (buttons: number, here = true) => {
       now += TICK_MS;
@@ -239,7 +245,7 @@ describe("revenir en pleine manche", () => {
     host.world.fighters[0]!.x = 620;
     for (let round = 0; round < 2; round++) {
       for (let k = 0; k < 400; k++) step(0, false);
-      if (fresh) me = new BrClient(0, "toits");
+      if (fresh) me = new BrClient(0, "banc");
       if (hears) {
         do host.step();
         while (!host.hasFreshSnapshot);
@@ -254,9 +260,42 @@ describe("revenir en pleine manche", () => {
   });
 });
 
+describe("revenir après une panne de réseau", () => {
+  // Le lien du premier joueur se fige, se coupe, ou son onglet s'arrête ; il doit retrouver son bonhomme.
+  // 300 ms : trop court pour qu'on joue sans lui, mais le retard ne doit pas rester pour autant.
+  const cases = (["gel", "coupure", "page"] as const).flatMap((kind) => [300, 500, 1000, 2000].flatMap((ms) => [0, 200, 300].map((rtt) => [kind, ms, rtt] as const)));
+  it.each(cases)("%s de %i ms, à %i ms d'aller-retour : le contrôle revient en moins d'une demi-seconde", (kind, ms, rtt) => {
+    const b = bench(rtt / 2, rtt ? 8 : 0);
+    b.openGround();
+    b.run(120);
+    const me = b.host.world.fighters[0]!;
+    b.buttons[0] = Btn.Left;
+    b.run(20);
+    b.buttons[0] = 0;
+    Object.assign(b.fault, { kind, until: b.now() + ms });
+    b.run(Math.round(ms / TICK_MS));
+    // Un geste neuf, au moment où le réseau revient.
+    b.buttons[0] = Btn.Right;
+    let back = 0;
+    while (back < 240 && !(me.vx > 200 && me.prevButtons === Btn.Right)) b.run(1), back++;
+    expect(back * TICK_MS).toBeLessThan(500);
+    // Et il le garde : chaque changement de sens est suivi, sans retard qui s'installe.
+    b.run(60);
+    b.buttons[0] = Btn.Left;
+    let turn = 0;
+    while (turn < 240 && me.prevButtons !== Btn.Left) b.run(1), turn++;
+    expect(turn * TICK_MS).toBeLessThan(rtt / 2 + 110);
+    // Ce qu'il voit de lui et ce qu'en sait le serveur se rejoignent.
+    b.buttons[0] = 0;
+    b.run(60);
+    expect(Math.abs(b.clients[0]!.local!.x - me.x)).toBeLessThan(2);
+  });
+});
+
 describe("ce que ressent le joueur, pertes comprises (combats de robots)", () => {
   // Mesures complètes : pnpm netcode:stick.
   it.each([[0, 0, 0], [80, 8, 0.01], [150, 15, 0.02], [250, 25, 0.02], [300, 20, 0.02]])("aller-retour %i ms, gigue %i, pertes %f : ni recul chez soi, ni saut chez l'autre", (rtt, jitter, loss) => {
+    let [seen, counted, leaps] = [0, 0, 0];
     for (const arena of ["toits", "roue", "cirque", "chantier", "hotel"]) {
       const q = measure({ rtt, jitter, loss }, arena, 25, 3);
       expect(q.hits).toBeGreaterThan(3);
@@ -265,6 +304,12 @@ describe("ce que ressent le joueur, pertes comprises (combats de robots)", () =>
       expect(q.snaps).toBeLessThanOrEqual(6);
       // Un paquet perdu à 300 ms laisse un trou de plus d'un tiers de seconde : l'autre finit par glisser.
       expect(q.jumps).toBeLessThanOrEqual(rtt >= 300 ? 18 : rtt > 200 ? 13 : 5);
+      seen += q.seen;
+      counted += q.counted;
+      leaps += q.leaps / 5;
     }
+    // Un coup que mon écran montre doit compter, sauf si l'autre m'avait touché avant ou si un paquet s'est perdu.
+    expect(counted / seen).toBeGreaterThan(rtt >= 300 ? 0.45 : rtt > 200 ? 0.5 : rtt > 100 ? 0.6 : 0.7);
+    expect(leaps).toBeLessThan(rtt > 200 ? 4 : 2);
   }, 120_000);
 });

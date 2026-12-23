@@ -1,6 +1,6 @@
 import "pixi.js/unsafe-eval";
 import { Application, Container } from "pixi.js";
-import { ARENAS, Act, ARENA_H, ARENA_W, BrClient, HARD, HUGE, HAZARD_SRC, Item, RISING, Proj, TICK_MS, attackDef, type BrEvent, type Env, type RenderFighter, type RenderState, type ShownItem, type StickView } from "@tripot/shared";
+import { Act, arenaOf, trust, ARENA_H, ARENA_W, BrClient, HARD, HUGE, HAZARD_SRC, ITEMS, Item, RISING, Proj, TICK_MS, attackDef, hazardPhase, type BrEvent, type Env, type Hazard, type RenderFighter, type RenderState, type ShownItem, type StickView } from "@tripot/shared";
 import type { ClientState } from "../../net/client.js";
 import { sfx } from "../../sound.js";
 import { reportFrame, stopReporting } from "../../perf.js";
@@ -10,14 +10,13 @@ import { FAST, SHAKES, calmMotion, qualityPref, shakePref } from "../common/pref
 import { Pace, firstLevel, pixelRatio } from "../common/three/pace.js";
 import type { GameScreen, GameScreenDeps } from "../registry.js";
 import { Body, Pt, type Around } from "./body.js";
-import type { Brush } from "./brush.js";
+import { mixed, type Brush } from "./brush.js";
 import { BrushMesh } from "./brush-mesh.js";
 import { Controls } from "./controls.js";
-import { bright, drawStickman, drawTrails, marker } from "./figures.js";
-import { TONES, backdrop, stage } from "./flat.js";
+import { bright, detach, drawStickman, drawTrails, marker } from "./figures.js";
+import { backdrop, darkness, foreground, frameFor, omens, stage, toneFor } from "./flat.js";
 import { Effects, Shake } from "./fx.js";
 import { Guide } from "./guide.js";
-import { darkness, drawHazard, drawHazardFront } from "./hazard-art.js";
 import { drawLoose } from "./things.js";
 
 /*
@@ -48,6 +47,8 @@ const LEVELS = [
   { name: "basse", ratio: 1, pixels: 1_300_000, density: 0.5 },
 ] as const;
 const LOWEST = LEVELS.length - 1;
+/** Couleur d'une silhouette, pendant une panne de lumière. */
+const SHADE = 0x050609;
 /** Cran trouvé en automatique pour ce jeu, gardé d'une partie à l'autre. */
 const AUTO_KEY = "tripot.2d.cran";
 /** Laisse voir la danse du vainqueur avant le classement (ms). */
@@ -166,8 +167,15 @@ export class TheStickScreen implements GameScreen {
   private onView(v: StickView): void {
     this.view = v;
     if (!this.net || this.round !== v.round) {
+      // Le même terrain que le serveur, ou rien : au moindre écart, on prend le sien.
+      if (trust(v.ground, v.seal)) {
+        this.swapped++;
+        console.error(`TheStick : terrain différent de celui du serveur, le sien est repris (${v.arena})`);
+      }
       // Nouvelle manche : autre arène, corps neufs, et l'on repart tout de suite.
       this.round = v.round;
+      const { x, y } = frameFor(arenaOf(v));
+      Object.assign(this.cam, { x, y });
       this.net = new BrClient(this.meSlot >= 0 ? this.meSlot : 99, v.arena, v.round);
       this.net.friends = (slot) => v.mode === "teams" && v.players.find((p) => p.slot === slot)?.team === v.players.find((p) => p.slot === this.meSlot)?.team;
       this.latest = null;
@@ -177,10 +185,16 @@ export class TheStickScreen implements GameScreen {
       this.flown = this.lain = 0;
       this.began = performance.now();
       this.word.hidden = true;
+      this.told = -1;
+      this.whole.clear();
       Object.assign(this.moment, { length: 0, gone: true });
     }
-    this.renderScore(v);
-    if (v.last >= 0) this.lastWord(v);
+    // Le résultat arrive avant l'image du KO, montrée un peu en retard : c'est elle qui l'annonce.
+    if (v.last < 0 || !this.hud.childElementCount) this.renderScore(v);
+    if (v.last >= 0 && this.told !== v.round) {
+      clearTimeout(this.tellTimer);
+      this.tellTimer = window.setTimeout(() => this.conclude(), 700);
+    }
     this.renderEnd();
     // L'entraînement, sans salle, ne se fait pas passer pour le match auprès des robots.
     if (DEBUG && this.deps.client.state.room) {
@@ -204,6 +218,10 @@ export class TheStickScreen implements GameScreen {
         feed: (bytes: number[]) => this.net?.onSnapshot(new Uint8Array(bytes), performance.now()),
         /** Nouvelle manche, dans un film où le serveur ne parle plus. */
         show: (view: StickView) => this.onView(view),
+        /** Le terrain tel que cette page l'a construit, à comparer à celui du serveur. */
+        terrain: () => JSON.stringify(arenaOf(this.view!)),
+        /** Combien de fois il a fallu prendre le terrain du serveur : toujours zéro, sinon il y a un défaut. */
+        swapped: () => this.swapped,
         /** Où regarde la caméra : pour suivre l'action de près dans un film. */
         camera: () => ({ ...this.cam, w: this.app?.screen.width ?? 0, h: this.app?.screen.height ?? 0 }),
         pending: () => this.net?.pendingCount ?? 0,
@@ -318,8 +336,10 @@ export class TheStickScreen implements GameScreen {
     const slim = width < 640;
     const mx = n ? x / n : ARENA_W / 2;
     const my = n ? y / n : ARENA_H / 2;
-    const [gx, gy] = slim ? [mx, my - 60] : [ARENA_W / 2 + (mx - ARENA_W / 2) * 0.12, ARENA_H / 2 - 30 + (my - ARENA_H / 2) * 0.08];
-    const z = slim ? height / 760 : Math.min(width / 1660, height / 930);
+    // Un petit terrain se voit de plus près : le cadre se cale sur lui, puis ne bouge plus.
+    const frame = frameFor(arenaOf(this.view!));
+    const [gx, gy] = slim ? [mx, my - 60] : [frame.x, frame.y];
+    const z = slim ? height / 760 : Math.min(width / 1660, height / 930) * frame.zoom;
     const k = 1 - Math.pow(0.05, dt / 1000);
     this.cam.x += (gx - this.cam.x) * k;
     this.cam.y += (gy - this.cam.y) * k;
@@ -343,16 +363,18 @@ export class TheStickScreen implements GameScreen {
     // Décor mobile et événement, au tick où je joue.
     const tick = this.net!.stageTick(now);
     const env = this.net!.scene(tick);
-    const arena = ARENAS[this.view!.arena] ?? ARENAS.toits!;
+    const arena = arenaOf(this.view!);
 
     const b = paint.begin();
+    const dark = darkness(rs.hazard, tick);
     backdrop(b, arena, this.cam, tick);
-    stage(b, arena, env, tick);
-    drawHazard(b, arena.id, rs.hazard, tick, env);
+    // Plus de lumière : une lueur au fond, et tout ce qui est devant n'est qu'une ombre.
+    if (dark) b.home().rect(-900, -900, ARENA_W + 1800, ARENA_H + 1800, 0x07090d, dark * 0.9);
+    if (dark === 1) b.halo(ARENA_W / 2, 470, 860, 0x8d8a92, 0.62);
+    stage(b, arena, env, tick, rs.hazard, this.net!.cracks);
+    this.shatter(env, arena.fragile);
     this.landings(rs);
     this.drawMoment(b, dt);
-    const dark = darkness(rs.hazard, tick);
-    if (dark) b.home().rect(-900, -900, ARENA_W + 1800, ARENA_H + 1800, 0x05080c, dark * 0.86);
     for (const f of rs.fighters) this.pose(f, env, dt);
     for (const it of rs.items) this.object(b, it, now);
     this.lain = 0;
@@ -370,13 +392,22 @@ export class TheStickScreen implements GameScreen {
       const f = k < rs.fighters.length ? rs.fighters[k]! : rs.fighters.find((x) => x.local);
       if (!f || (f.local && k < rs.fighters.length) || !this.seen(f)) continue;
       const fig = this.figs.get(f.slot)!;
-      // Protégé après son apparition : il clignote.
-      if (f.inv <= RISING || this.calm || Math.floor(now / 70) % 3) drawStickman(b, f, fig.body, fig.color, now);
-      const fresh = 1 - (now - this.began - 1500) / 600;
+      if (dark !== 1 && rs.fighters.some((o, i) => (f.local ? !o.local : i < k && !o.local) && this.seen(o) && Math.abs(o.x - f.x) < 46 && Math.abs(o.y - f.y) < 80)) detach(b, fig.body, mixed(toneFor(arena).sky, toneFor(arena).haze, 0.6));
+      // Protégé après son apparition : il pâlit et revient. Jamais effacé, on se perdrait de vue.
+      const safe = f.inv > RISING ? (this.calm ? 0.5 : 0.35 + 0.35 * Math.sin(now / 45)) : 0;
+      drawStickman(b, f, fig.body, dark === 1 ? SHADE : safe ? mixed(fig.color, 0xffffff, safe) : fig.color, now);
+      // Dans le noir, seule cette flèche dit encore qui l'on est.
+      const fresh = dark === 1 ? 0.8 : 1 - (now - this.began - 1500) / 600;
       if (f.local && fresh > 0) marker(b, f.x, f.y - 104 + (this.calm ? 0 : Math.sin(now / 160) * 3), fig.color, Math.min(1, fresh));
     }
-    drawHazardFront(b, arena.id, rs.hazard, tick);
+    foreground(b, arena, tick);
+    omens(b, arena, rs.hazard, tick);
+    this.herald(rs.hazard, tick);
+    if (env.pace < 1) this.linger(rs, dt);
     this.fx.draw(b, this.moment.gone ? dt : dt * 0.3);
+    // Le lieu suivant s'ouvre en fondu, sans retenir les commandes.
+    const veil = 1 - (now - this.began) / 280;
+    if (veil > 0) b.home().rect(-900, -900, ARENA_W + 1800, ARENA_H + 1800, 0x07090d, Math.min(1, veil));
     paint.end();
     const me = rs.fighters[this.meSlot];
     const [scale, at] = [this.world.scale.x, this.world.position];
@@ -402,6 +433,10 @@ export class TheStickScreen implements GameScreen {
       x += (p.x(Pt.HandA) - x) * k;
       y += (p.y(Pt.HandA) - y) * k;
     }
+    if (it.kind === 100 + Proj.Grappin) {
+      const hand = this.figs.get(it.by - 1)?.body;
+      if (hand) b.home().move(hand.x(Pt.HandA), hand.y(Pt.HandA)).line(x, y).stroke(2.4, 0x0c1119);
+    }
     drawLoose(b, it, x, y, now);
   }
 
@@ -420,7 +455,12 @@ export class TheStickScreen implements GameScreen {
         this.fx.dust(x, y, 0, 12, dust, 17);
         this.shaker.add(0.55, 0, 1);
         sfx.thud(1);
-      } else if (kind === 100 + Proj.Fleche || kind === 100 + Proj.Ventouse) this.fx.dust(x, y, 0, 3, dust, 7);
+      } else if (kind === 100 + Proj.Fleche || kind === 100 + Proj.Grappin) this.fx.dust(x, y, 0, 3, 0xe8edf2, 4);
+      else if (kind === 100 + Proj.Boulet) {
+        this.fx.chips(x, y, 0, 12, dust);
+        this.shaker.add(0.5, 0, 1);
+        sfx.thud(1);
+      }
     }
     this.flown = 0;
     for (const it of rs.items) {
@@ -449,8 +489,45 @@ export class TheStickScreen implements GameScreen {
     }
   }
 
+  /** Dalles fragiles debout à l'image d'avant : celle qui vient de céder vole en éclats. */
+  private readonly whole = new Map<number, { x: number; y: number; w: number }>();
+  private shatter(env: Env, fragile: readonly number[] | undefined): void {
+    for (const i of fragile ?? []) {
+      const s = env.solids[i];
+      const was = this.whole.get(i);
+      if (s && s.y < 3000) {
+        this.whole.set(i, { x: s.x, y: s.y, w: s.w });
+        continue;
+      }
+      if (!was) continue;
+      this.whole.delete(i);
+      for (let k = 0; k < was.w / 60; k++) this.fx.chips(was.x + 30 + k * 60, was.y + 6, 0, 4, k % 2 ? this.dust : 0xffffff);
+      sfx.shatter();
+    }
+  }
+
+  /** Le bruit d'un événement qui s'annonce, puis celui de son arrivée. Le décor montre, l'oreille prévient. */
+  private heard = "";
+  private herald(hz: Hazard | null, tick: number): void {
+    const { t, on, over } = hazardPhase(hz, tick);
+    const stage = !hz || over || t < 0 ? "" : `${hz.from} ${on}`;
+    if (stage === this.heard) return;
+    this.heard = stage;
+    if (stage) sfx.omen(hz!.kind, on);
+  }
+
+  /** Au ralenti, chaque corps laisse des images de lui derrière. */
+  private linger(rs: RenderState, dt: number): void {
+    this.ghost += dt;
+    if (this.ghost > 90) {
+      this.ghost = 0;
+      for (const f of rs.fighters) if (this.seen(f)) this.fx.dust(f.x, f.y - 40, 0, 1, this.figs.get(f.slot)!.color, 5);
+    }
+  }
+  private ghost = 0;
+
   private get dust(): number {
-    return TONES[this.view!.arena]?.edge ?? 0xcfd6dd;
+    return toneFor(arenaOf(this.view!)).edge;
   }
 
   /** Met à jour un corps et ce qu'il soulève : poussière, bruits. */
@@ -594,6 +671,11 @@ export class TheStickScreen implements GameScreen {
           const side = v.act === Act.Stun ? v.vx / speed : v.x >= e.x ? 0.8 : -0.8;
           this.impact(e.v, e.x, e.y, side, v.act === Act.Stun ? v.vy / speed : -0.5, e.kb, v.local || e.a === this.meSlot);
         }
+        // Touché, moi : ça doit se sentir autant que quand je touche.
+        if (v.local && e.a !== e.v) {
+          this.fx.burst(v.x, v.y - 44, 9, 620, this.figs.get(e.v)?.color ?? 0xffffff, 30);
+          this.shaker.add(0.55, Math.sign(v.x - e.x) || 1, 0);
+        }
         if (e.fatal) this.suspend(v, e.fatal === 2);
         break;
       }
@@ -610,9 +692,18 @@ export class TheStickScreen implements GameScreen {
         if (f) sfx.pick();
         break;
       }
-      case "fire":
-        sfx.bow(e.power);
+      case "fire": {
+        if (e.power <= 100) {
+          sfx.bow(e.power);
+          break;
+        }
+        // Coup de canon : une gerbe à la gueule, et la secousse du recul.
+        const f = who(e.p);
+        if (f) this.fx.hit(f.x + (f.actDir ? 0 : f.face * 40), f.y - (f.actDir === 1 ? 92 : f.actDir === 2 ? 0 : 46), f.actDir ? 0 : f.face, f.actDir === 1 ? -1 : f.actDir === 2 ? 1 : 0, 1, 0xffb84a);
+        this.shaker.add(f?.local ? 0.6 : 0.3, f ? -f.face : 0, 0);
+        sfx.boom();
         break;
+      }
       case "boom":
         this.fx.burst(e.x, e.y, 30, 900, 0xffb040, 120);
         this.shaker.add(0.85);
@@ -644,6 +735,7 @@ export class TheStickScreen implements GameScreen {
         break;
       }
       case "end":
+        this.conclude();
         sfx.win();
         break;
       case "jump":
@@ -673,6 +765,19 @@ export class TheStickScreen implements GameScreen {
     );
   }
 
+  private swapped = 0;
+  /** Manche dont le résultat est déjà affiché. */
+  private told = -1;
+  private tellTimer = 0;
+
+  private conclude(): void {
+    const v = this.view;
+    if (!v || v.last < 0 || this.told === v.round || this.destroyed) return;
+    this.told = v.round;
+    this.renderScore(v);
+    this.lastWord(v);
+  }
+
   /** Un grand mot, à la couleur du gagnant ; la manche suivante arrive toute seule. */
   private lastWord(v: StickView): void {
     const { by, src } = v.how;
@@ -692,8 +797,12 @@ export class TheStickScreen implements GameScreen {
       h("h2", {}, "Commandes"),
       h("p", { class: "muted" }, "Clique une case, puis presse la touche voulue. La souris marche aussi : clic gauche frappe, clic droit lance. Une manette, dès qu'elle est branchée."),
       this.controls.editor(() => this.guide.refresh()),
+      h("h3", {}, "Les objets"),
+      h("ul", { class: "stick-objets" }, ...Object.values(ITEMS).map((d) => h("li", {}, h("strong", {}, d.name), ` ${d.tip}`))),
       h("div", { class: "row end" }, h("button", { class: "btn primary", on: { click: () => close() } }, "C'est bon")),
     ]);
+    // Plus haute que l'écran, elle s'ouvrirait sur son bouton : on commence par le titre.
+    this.el.querySelector(".veil .modal-card")?.scrollTo(0, 0);
   }
 
   private showDisplay(): void {
@@ -762,6 +871,7 @@ export class TheStickScreen implements GameScreen {
     cancelAnimationFrame(this.raf);
     clearInterval(this.inputTimer);
     clearTimeout(this.endTimer);
+    clearTimeout(this.tellTimer);
     this.controls.destroy();
     for (const u of this.unsub) u();
     this.paint?.destroy();

@@ -187,7 +187,7 @@ async function main(): Promise<void> {
       const team = (k: number) => teams.find((p) => p.slot === k)?.team;
       const tick = Math.round(net.stageTick(now));
       // « aleatoire » : une touche au hasard de temps en temps, pour stresser le réseau et le serveur.
-      held = style === "aleatoire" ? (Math.random() < 0.08 ? Math.floor(Math.random() * 128) : held) : robotKeys({ arena: view.arena, tick, solids: net.env(tick).solids, hazard: rs.hazard, fighters: rs.fighters, items: rs.items.filter((i) => i.kind < 100), friends: (a, b) => team(a) === team(b) }, self.slot, held, mind);
+      held = style === "aleatoire" ? (Math.random() < 0.08 ? Math.floor(Math.random() * 128) : held) : robotKeys({ arena: view.arena, tick, solids: net.env(tick).solids, cracks: net.cracks, hazard: rs.hazard, fighters: rs.fighters, items: rs.items.filter((i) => i.kind < 100), friends: (a, b) => team(a) === team(b) }, self.slot, held, mind);
       ws.send(net.tickInput(held, now));
     }
   }, 4);

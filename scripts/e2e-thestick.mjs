@@ -16,12 +16,22 @@ const code = await withTripot(
     const link = await createRoom(a, "thestick");
     await setToLimit(a, "Manches à gagner");
     await setToLimit(a, "Durée d'une manche, au plus");
-    await click(a, ".seg", { hasText: "L'Usine" }); // sol dégagé autour des départs
+    // Plusieurs vies : un robot qui tombe tout seul ne finit pas le match avant le premier coup.
+    await setToLimit(a, "Vies par manche", "plus");
+    await click(a, ".seg", { hasText: "La Grande Roue" }); // un lieu fixe, au sol dégagé autour des départs
     const b = await join("Bob", link, { query: "debug&fast", before: installBlinds });
     await ready(b);
     await start(a);
     for (const p of [a, b]) await p.waitForFunction(() => window.__thestick?.local?.(), null, { timeout: 20_000 });
     await a.waitForTimeout(2000); // atterrissage
+
+    // Le côté de départ est tiré au sort. À droite, il manque de place pour courir à droite : on recule d'abord.
+    if ((await a.evaluate(() => window.__thestick.local().x)) > 800) {
+      await a.evaluate(() => window.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyA" })));
+      await a.waitForTimeout(380);
+      await a.evaluate(() => window.dispatchEvent(new KeyboardEvent("keyup", { code: "KeyA" })));
+      await a.waitForTimeout(400);
+    }
 
     // 1. Réactivité : mesurée dans chaque page, à l'horloge commune de la machine.
     const slot = await a.evaluate(() => window.__thestick.slot());
@@ -84,6 +94,7 @@ const code = await withTripot(
     await a.waitForFunction(() => window.__thestick.fighters().some((f) => f.dmg > 0), null, { timeout: 40_000 });
     await a.screenshot({ path: `${OUT}/stick-combat.png` });
     log("les coups portent");
+    for (const p of [a, b]) if (await p.evaluate(() => window.__thestick.swapped())) throw new Error("la page n'a pas construit le terrain du serveur");
     for (const p of [a, b]) await p.waitForSelector(".podium:not([hidden])", { timeout: 80_000 });
     const c = (await a.evaluate(() => window.__thestick.corrections())).sort((x, y) => x - y);
     log(`fin : ${await a.locator(".podium h1").textContent()}, correction médiane ${(c[Math.floor(c.length / 2)] ?? 0).toFixed(1)} px`);

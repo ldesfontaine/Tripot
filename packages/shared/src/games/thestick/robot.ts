@@ -1,7 +1,7 @@
 import { Btn } from "../../binary.js";
 import type { Solid } from "./arenas.js";
-import { BRIDGE, Hz, LUSTRE, WARN, bridges, geysers, hazardPhase, rocksAt, rollerAt, strikes, type Hazard } from "./hazards.js";
-import { Item, THROWN, WEAPONS } from "./items.js";
+import { BEAM, Hz, WARN, beamAt, falling, hazardPhase, type Hazard } from "./hazards.js";
+import { HEAVY, Item, THROWN, WEAPONS } from "./items.js";
 import { arenaOf } from "./arenas.js";
 import { Act, BOW_MAX, type Fighter } from "./sim.js";
 
@@ -17,6 +17,8 @@ export interface RobotView {
   tick: number;
   solids: readonly Solid[];
   hazard: Hazard | null;
+  /** Dalles fragiles : tick où chacune s'est fissurée. */
+  cracks?: readonly number[];
   fighters: readonly Seen[];
   /** Objets au sol. */
   items: readonly { kind: number; x: number; y: number }[];
@@ -48,7 +50,17 @@ export function robotKeys(v: RobotView, slot: number, prev: number, mind: RobotM
   const climb = () => (me.vy < -120 && prev & Btn.Jump ? Btn.Jump : tap(Btn.Jump));
 
   // 1. Au-dessus du vide : revenir, en gardant le saut en l'air pour la fin.
-  const solids = v.solids.filter(firm);
+  // Une dalle déjà bien fissurée ne compte plus comme un sol : on la quitte.
+  const arena = arenaOf(v);
+  const doomed = (k: number): boolean => {
+    const c = v.cracks?.[arena.fragile?.indexOf(k) ?? -1];
+    return !!c && v.tick - c > 18;
+  };
+  const solids = v.solids.filter((s, k) => firm(s) && !doomed(k));
+  if (me.ground && v.solids.some((s, k) => doomed(k) && top(s, me.x) && Math.abs(s.y - me.y) < 4)) {
+    const near = solids.filter((s) => s.y < 3000).sort((a, b) => gap(a, me) - gap(b, me))[0];
+    if (near) return toward(Math.max(near.x + 40, Math.min(near.x + near.w - 40, me.x)), 2) | climb();
+  }
   const below = solids.filter((s) => top(s, me.x) && s.y >= me.y - 4);
   if (!me.ground && !below.length) {
     // Ce qu'on peut encore atteindre : l'élan actuel, plus un saut en l'air s'il en reste un.
@@ -71,7 +83,7 @@ export function robotKeys(v: RobotView, slot: number, prev: number, mind: RobotM
 
   // 3. Un objet à portée, les mains vides.
   if (!me.item) {
-    const it = v.items.filter((i) => Math.abs(i.x - me.x) < 160 + mind.greed * 420 && Math.abs(i.y - me.y) < 260).sort((a, b) => Math.abs(a.x - me.x) - Math.abs(b.x - me.x))[0];
+    const it = v.items.filter((i) => i.kind < HEAVY && Math.abs(i.x - me.x) < 160 + mind.greed * 420 && Math.abs(i.y - me.y) < 260).sort((a, b) => Math.abs(a.x - me.x) - Math.abs(b.x - me.x))[0];
     if (it) {
       if (Math.abs(it.x - me.x) < 26 && Math.abs(it.y - me.y) < 34) return tap(Btn.Use);
       return toward(it.x) | (it.y < me.y - 50 && Math.abs(it.x - me.x) < 170 ? climb() : 0) | (it.y > me.y + 50 && Math.abs(it.x - me.x) < 60 && me.ground ? tap(Btn.Down) : 0);
@@ -88,10 +100,10 @@ export function robotKeys(v: RobotView, slot: number, prev: number, mind: RobotM
 
   // 4. Le bon usage de chaque objet.
   if (me.item === Item.Arc) {
-    if (me.act === Act.Charge) return me.charge >= BOW_MAX * 0.8 && level ? face : Btn.Attack | (dist < 90 ? 0 : face);
+    if (me.act === Act.Charge) return me.charge >= BOW_MAX * 0.8 && (level || mind.random() < 0.02) ? face : Btn.Attack | (dist < 90 ? 0 : face);
     if (dist > 230 && level) return face | tap(Btn.Attack);
-  } else if (me.item === Item.Extincteur) {
-    if (dist < 220 && level && foe.inv === 0) return (Math.sign(dx) === me.face ? 0 : face) | Btn.Attack;
+  } else if (me.item === Item.Canon || me.item === Item.Grappin || me.item === Item.Boomerang) {
+    if (dist > 70 && dist < (me.item === Item.Canon ? 460 : 380) && level && foe.inv === 0 && mind.random() < 0.16) return face | tap(Btn.Attack);
   } else if (me.item === Item.Enclume) {
     if (dy > 90 && dist < 40 && floor) return Btn.Down;
     if (mind.random() < 0.004) return tap(Btn.Use);
@@ -100,11 +112,16 @@ export function robotKeys(v: RobotView, slot: number, prev: number, mind: RobotM
   }
 
   // 5. Aller au contact et frapper.
+  // Une caisse ou un tonneau entre eux deux : il l'envoie dans les jambes de l'autre.
+  const crate = v.items.find((i) => i.kind >= HEAVY && Math.abs(i.y - me.y + 20) < 40 && (i.x - me.x) * Math.sign(dx) > 0 && Math.abs(i.x - me.x) < 60);
+  if (crate && dist < 520 && Math.abs(dy) < 120 && !me.item && mind.random() < 0.4) return face | tap(Btn.Attack);
   const reach = me.item === Item.Gant ? 125 : (WEAPONS[me.item]?.box.w ?? 52) + 14;
   const ledge = me.ground && Math.abs(me.vx) > 200 && !solids.some((s) => top(s, me.x + Math.sign(me.vx) * 130) && s.y >= me.y - 90);
   if (dist < reach && level && foe.inv === 0 && !ledge && mind.random() < 0.55) return face | tap(Btn.Attack);
   if (dist < 46 && dy < -50 && dy > -150 && foe.inv === 0 && mind.random() < 0.5) return Btn.Up | tap(Btn.Attack);
   let keys = dist > reach * 0.7 ? face : 0;
+  // L'un au-dessus de l'autre : un pas de côté, sinon chacun attend l'autre.
+  if (dist < 30 && Math.abs(dy) > 70 && me.ground) keys |= ((v.tick >> 6) + slot) & 1 ? Btn.Left : Btn.Right;
   // Le saut reste tenu tant qu'il monte : relâché, il serait écourté.
   if (dy < -70 && (me.ground || me.vy > 0 || prev & Btn.Jump) && dist < 320) keys |= climb();
   else if (me.ground && mind.random() < 0.012) keys |= tap(Btn.Jump);
@@ -112,7 +129,7 @@ export function robotKeys(v: RobotView, slot: number, prev: number, mind: RobotM
   // Ne pas courir dans le vide en poursuivant quelqu'un.
   const ahead = me.x + Math.sign(dx) * 70;
   if (me.ground && keys & (Btn.Left | Btn.Right) && !solids.some((s) => top(s, ahead) && s.y >= me.y - 90)) {
-    const there = solids.some((s) => top(s, me.x + Math.sign(dx) * 260) && s.y > me.y - 190);
+    const there = solids.some((s) => [180, 260, 340].some((d) => top(s, me.x + Math.sign(dx) * d)) && s.y > me.y - 190);
     keys = there ? keys | climb() : 0;
   }
   return keys;
@@ -129,29 +146,15 @@ function avoid(v: RobotView, me: Seen, mind: RobotMind, climb: () => number, tow
   const { t, on } = hazardPhase(hz, v.tick);
   if (!on && t < WARN * 0.4) return null;
   const arena = arenaOf(v);
-  const roller = rollerAt(arena, hz, v.tick);
-  if (roller && on) {
-    const ahead = (me.x - roller.x) * roller.dir;
-    if (Math.abs(me.y - 40 - roller.y) < roller.r + 60 && ahead > -40 && ahead < roller.r + 170) return climb() | (hz.kind === Hz.Elephant ? 0 : roller.dir > 0 ? Btn.Left : Btn.Right);
+  if (hz.kind === Hz.Traverse) {
+    const b = beamAt(arena, hz, v.tick);
+    const near = b.dir > 0 ? me.x - b.x - BEAM.w : b.x - me.x;
+    if (Math.abs(me.y - b.y - 58) < 70 && near > -BEAM.w - 40 && near < 190) return climb();
   }
-  if (hz.kind === Hz.Geyser) {
-    const x = geysers(hz).find((g) => Math.abs(g - me.x) < 85);
-    if (x !== undefined) return me.x > x ? Btn.Right : Btn.Left;
+  if (hz.kind === Hz.Eboulement && t < WARN + 30) {
+    const s = arena.solids[falling(arena, hz)];
+    if (s && me.ground && Math.abs(me.y - s.y) < 4 && me.x > s.x - 20 && me.x < s.x + s.w + 20) return toward(800, 30) | (mind.random() < 0.1 ? climb() : 0);
   }
-  if (hz.kind === Hz.Cailloux) {
-    const r = rocksAt(arena, hz, v.tick).find((q) => q.left > 0 && q.left < 50 && Math.abs(q.x - me.x) < 62);
-    if (r) return me.x > r.x ? Btn.Right : Btn.Left;
-  }
-  if (hz.kind === Hz.Pont && me.y > BRIDGE.y && me.y - 78 < BRIDGE.y + BRIDGE.h) {
-    const x = bridges(hz, v.tick).find((b) => b > me.x + 40 && b < me.x + 290);
-    if (x !== undefined) return climb();
-  }
-  if (hz.kind === Hz.Lustre && t < WARN + 45 && Math.abs(me.x - 800) < LUSTRE.w / 2 + 40) return me.x > 800 ? Btn.Right : Btn.Left;
-  if (hz.kind === Hz.Orage)
-    for (const { cloud, at } of strikes(arena, hz)) {
-      const c = arena.clouds![cloud]!;
-      if (t > at - 60 && t < at + 10 && me.x > c.x - 10 && me.x < c.x + c.w + 10 && Math.abs(me.y - c.y) < 60) return toward(800, 20) | (me.ground ? 0 : climb());
-    }
   if (hz.kind === Hz.Vent && on && !me.ground) return toward(800, 200);
   return null;
 }

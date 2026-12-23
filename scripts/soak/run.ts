@@ -84,7 +84,7 @@ const code = await withTripot(
       if (game === "monoflop") await setToLimit(page, "Limite de tours");
       if (game === "monoflop") for (let i = 0; i < 2; i++) await click(page.locator(".field", { hasText: "Limite de tours" }), "button[aria-label=plus]");
       if (game === "jour-de-paie") await setToLimit(page, "Nombre de mois");
-      if (game === "thestick") await setToLimit(page, "Durée de manche");
+      if (game === "thestick") for (const label of ["Durée d'une manche, au plus", "Manches à gagner"]) await setToLimit(page, label);
       if (game === "theheist") for (const label of ["Manches", "Durée d'une manche"]) await setToLimit(page, label);
       if (game === "thestick" || game === "theheist") await page.evaluate((f: number) => (window as any).__turbo.setFactor(f), STICK_FACTOR);
       await start(page);

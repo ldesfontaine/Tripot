@@ -28,17 +28,14 @@ et les autres jouent avec un simple pseudo. Quatre jeux :
 
 ### TheStick
 
-Onze arènes, chacune avec sa façon de circuler et ses deux événements.
+Des stickmen en trait, mous comme des pantins. Une vie par manche, un terrain neuf à chaque fois, et on repart
+tout de suite.
 
-| Le Train | Les Pistes |
+| Les terrains | La balance |
 |---|---|
-| ![Le Train](docs/showcase/thestick-train.gif) | ![Les Pistes](docs/showcase/thestick-pistes.gif) |
-| **Le Chantier** | **L'Hôtel** |
-| ![Le Chantier](docs/showcase/thestick-chantier.gif) | ![L'Hôtel](docs/showcase/thestick-hotel.gif) |
-| **Les Nuages** | **La Grande Roue** |
-| ![Les Nuages](docs/showcase/thestick-nuages.gif) | ![La Grande Roue](docs/showcase/thestick-roue.gif) |
-| **La mêlée de près** | **Les objets** |
-| ![La mêlée](docs/showcase/thestick-melee.gif) | ![Les objets](docs/showcase/thestick-objets.gif) |
+| ![Des terrains tirés à la suite](docs/showcase/thestick-terrains.gif) | ![La balance](docs/showcase/thestick-balance.gif) |
+| **Les objets** | **Les événements** |
+| ![Les objets](docs/showcase/thestick-objets.gif) | ![Les événements](docs/showcase/thestick-evenements.gif) |
 
 ### TheHeist (bêta)
 

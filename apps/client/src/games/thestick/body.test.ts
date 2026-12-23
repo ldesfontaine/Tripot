@@ -17,7 +17,7 @@ function random(seed: number): () => number {
 /** Combats de robots dans tous les lieux ; `see` reçoit chaque corps à chaque image. */
 function fights(hz: number, see: (f: World["fighters"][0], b: Body, w: World) => void): void {
   for (const [n, arena] of ["chantier", "toits", "hotel", "usine", "nuages"].entries()) {
-    const w = createWorld([0, 1, 2].map((k) => ({ id: `p${k}`, name: "", color: k })), { mode: "ffa", lives: 9, roundSec: 600, items: true, events: false, arena }, 11 + n);
+    const w = createWorld([0, 1, 2].map((k) => ({ id: `p${k}`, name: "", color: k })), { mode: "ffa", lives: 9, roundSec: 600, items: true, events: "aucun", arena }, 11 + n);
     const bodies = w.fighters.map(() => new Body());
     const rnd = random(5 + n);
     const minds = w.fighters.map((_, k) => ({ random: rnd, greed: k / 3, caution: 0.7 }));
@@ -66,7 +66,7 @@ describe("le corps d'un stickman", () => {
   }, 60_000);
 
   it("se tient debout, mollit quand on le touche, devient un pantin quand il s'envole, puis se relève", () => {
-    const w = createWorld([0, 1].map((k) => ({ id: `p${k}`, name: "", color: k })), { mode: "ffa", lives: 9, roundSec: 600, items: false, events: false, arena: "chantier" }, 4);
+    const w = createWorld([0, 1].map((k) => ({ id: `p${k}`, name: "", color: k })), { mode: "ffa", lives: 9, roundSec: 600, items: false, events: "aucun", arena: "chantier" }, 4);
     for (let k = 0; k < 90; k++) stepWorld(w, [0, 0]);
     const [a, v] = w.fighters as [World["fighters"][0], World["fighters"][0]];
     Object.assign(a, { x: 560, y: 710, face: 1, inv: 0 });

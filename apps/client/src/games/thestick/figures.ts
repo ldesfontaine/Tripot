@@ -14,14 +14,23 @@ const LEG = [Pt.Hip, Pt.KneeB, Pt.FootB];
 const ARM_A = [Pt.Neck, Pt.ElbowA, Pt.HandA];
 const ARM_B = [Pt.Neck, Pt.ElbowB, Pt.HandB];
 
-function trace(b: Brush, p: Body, list: readonly number[], color: number): void {
+function trace(b: Brush, p: Body, list: readonly number[], color: number, wide = LINE): void {
   b.start();
   for (let k = 0; k < list.length; k++) b.line(p.x(list[k]!), p.y(list[k]!));
-  b.stroke(LINE, color);
+  b.stroke(wide, color);
+}
+
+/** Corps à corps : un liseré couleur du fond détache celui de devant. Seul, on ne le verrait pas. */
+export function detach(b: Brush, p: Body, ground: number): void {
+  b.home();
+  for (const list of [LEG, ARM_B, SPINE, ARM_A]) trace(b, p, list, ground, LINE + 3.6);
+  b.disc(p.x(Pt.Head), p.y(Pt.Head), HEAD + 1.8, ground);
 }
 
 /** Les couleurs du salon, éclaircies : sur un décor sourd, les joueurs sont ce qu'il y a de plus clair. */
 export function bright(color: number): number {
+  // Le rose de la salle, si près de l'orange en petit, tire ici vers le magenta.
+  if (color === 0xe0607e) return 0xff74c0;
   let [r, g, b] = [(color >> 16) & 255, (color >> 8) & 255, color & 255];
   // On pousse la teinte avant de monter la lumière : un mauve reste mauve, il ne tourne pas au blanc.
   const mid = (r + g + b) / 3;

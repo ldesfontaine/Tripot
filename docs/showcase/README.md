@@ -1,5 +1,23 @@
 # Tripot en images
 
+## 0.8.0 : TheStick, redessiné
+
+De vrais stickmen : une tête ronde et des traits, sur un corps physique qui bascule, s'enroule et retombe.
+Un terrain neuf à chaque manche, tiré d'une graine et contrôlé avant d'être joué. La vraie simulation, jouée par
+des robots.
+
+![Douze terrains tirés à la suite](thestick-terrains.gif)
+
+| La tour | Le couloir | Le pont |
+|---|---|---|
+| ![La tour](thestick-tour.gif) | ![Le couloir](thestick-couloir.gif) | ![Le pont](thestick-pont.gif) |
+| **La colline** | **La balance** | **Moitié-moitié** |
+| ![La colline](thestick-colline.gif) | ![La balance](thestick-balance.gif) | ![Moitié-moitié](thestick-moitie.gif) |
+
+| Les objets | Les événements : poutre géante, panne de lumière, sol qui rebondit, pluie d'objets |
+|---|---|
+| ![Les objets](thestick-objets.gif) | ![Les événements](thestick-evenements.gif) |
+
 ## 0.8.0-beta.3 : MonoFlop et Jour de paie bougent mieux
 
 Toutes les animations refaites, les pièces modelées à l'atelier, une lumière propre à chaque lieu : fin d'après-midi au
@@ -74,23 +92,6 @@ Le même plateau au cran de qualité bas, pour un laptop : 317 000 triangles et 
 image, contre 670 000 et 293 en 0.7.1. Il se règle seul, ou à la main dans Affichage.
 
 ![Cran bas](monoflop-cran-bas.png)
-
-## 0.7.1 : TheStick
-
-Contrôles refaits, trois arènes de plus, deux événements par arène, sept objets de plus. Filmé à horloge
-virtuelle : la vraie simulation, jouée par des robots.
-
-| La Grande Roue s'emballe | La Cave : un tonneau, puis plus de lumière |
-|---|---|
-| ![La Grande Roue](thestick-roue.gif) | ![La Cave](thestick-cave.gif) |
-
-| Le Cirque : l'éléphant est en retard | Les objets : parapluie, échasse, extincteur, enclume, poulet, ventouse, chapeau |
-|---|---|
-| ![Le Cirque](thestick-cirque.gif) | ![Les objets](thestick-objets.gif) |
-
-| Les Toits | L'Usine | Le Volcan |
-|---|---|---|
-| ![Toits](thestick-toits.png) | ![Usine](thestick-usine.png) | ![Volcan](thestick-volcan.png) |
 
 ## 0.7.0 : le plateau d'abord
 

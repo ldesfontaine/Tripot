@@ -17,7 +17,7 @@
     "invite": "pnpm --filter @tripot/server invite",
     "e2e": "node scripts/e2e-monoflop.mjs",
     "playtest": "tsx scripts/playtest/cli.ts",
-    "e2e:thestick": "node scripts/e2e-thestick.mjs",
+    "e2e:thestick": "node scripts/e2e-thestick.mjs && tsx scripts/e2e-terrains.ts",
     "playtest:stick": "tsx scripts/playtest/stick.ts",
     "balance": "tsx scripts/balance-monoflop.ts",
     "netcode:stick": "tsx scripts/netcode-thestick.ts",

@@ -10,7 +10,7 @@ import type { Browser, Page } from "playwright-core";
 import { loadConfig } from "../../apps/server/src/config.ts";
 import { InviteStore, inviteLink } from "../../apps/server/src/invites.ts";
 import { createTripotServer } from "../../apps/server/src/server.ts";
-import { ARENAS, Act, BrHost, encodeInputPacket, envAt, theStickGame, type BrEvent, type World } from "../../packages/shared/src/index.ts";
+import { Act, BrHost, arenaOf, createWorld, encodeInputPacket, envAt, theStickGame, type BrEvent, type World } from "../../packages/shared/src/index.ts";
 import { robotKeys, type RobotView } from "../../packages/shared/src/games/thestick/robot.ts";
 import { BotClient } from "./bot-client.ts";
 import { PASSWORD } from "./harness.mjs";
@@ -34,12 +34,14 @@ export interface StickStage {
   slot: number;
   /** Annonce un événement tout de suite. */
   hazard(kind: number, roll?: number): void;
+  /** Passe tout de suite sur un autre terrain. */
+  move(arena: string): Promise<void>;
   /** Fait avancer le match et la page de `ticks` soixantièmes de seconde. */
   play(ticks: number): Promise<void>;
   close(): Promise<void>;
 }
 
-export async function stickStage(browser: Browser, arena: string, names: string[], o: { width?: number; height?: number; settings?: object; quality?: string; player?: Link; robots?: boolean; rounds?: number; pool?: string[]; seed?: number } = {}): Promise<StickStage> {
+export async function stickStage(browser: Browser, arena: string, names: string[], o: { width?: number; height?: number; settings?: object; quality?: string; player?: Link; robots?: boolean; rounds?: number; terrains?: string; seed?: number } = {}): Promise<StickStage> {
   const dir = mkdtempSync(join(tmpdir(), "tripot-stick-"));
   const invites = new InviteStore(dir);
   const srv = createTripotServer(loadConfig({ TRIPOT_PORT: "0", TRIPOT_DATA_DIR: dir, TRIPOT_STATIC_DIR: "apps/client/dist" }, process.cwd()), invites);
@@ -49,17 +51,19 @@ export async function stickStage(browser: Browser, arena: string, names: string[
   await host.act({ t: "room.settings", settings: { arena, lives: 9, ...o.settings } as never });
   const bots = await Promise.all(names.slice(1, o.player ? -1 : undefined).map((n) => BotClient.join(inviteLink(base, invites.create(n).token), n, 0, `${base}/#salon=${host.room!.salon}`)));
   const code = host.room!.code;
-  const page = await (await browser.newContext({ viewport: { width: o.width ?? 1280, height: o.height ?? 720 } })).newPage();
+  const page = await (await browser.newContext({ viewport: { width: o.width ?? 1280, height: o.height ?? 720 }, locale: "fr-FR" })).newPage();
   await page.addInitScript("globalThis.__name ??= (f) => f");
   await page.addInitScript((q) => localStorage.setItem("tripot.qualite", q), o.quality ?? "haute");
   await installClock(page);
+  page.setDefaultTimeout(120_000);
   page.on("pageerror", (e) => console.error("page :", e.stack ?? e.message));
   const enter = async (link: string, name: string) => {
     await page.goto(link.replace("/#", "/?debug#"));
     await page.fill("#pseudo", name);
     await page.fill("#mot-de-passe", PASSWORD);
     await page.keyboard.press("Enter");
-    await page.locator("button:has-text(\"C'est parti\")").dispatchEvent("click");
+    // Le mot de bienvenue n'attend qu'à l'accueil, pas quand on arrive par le lien d'une salle.
+    if (!link.includes("salon=")) await page.locator("button:has-text(\"C'est parti\")").dispatchEvent("click");
   };
   if (o.player) {
     await enter(`${inviteLink(base, invites.create(names.at(-1)!).token)}&salon=${host.room!.salon}`, names.at(-1)!);
@@ -78,7 +82,7 @@ export async function stickStage(browser: Browser, arena: string, names: string[
   const room = srv.lobby.rooms.get(code)!;
   // Un match tout neuf : celui du salon a déjà commencé sans la caméra.
   const old = room.state as BrHost;
-  const match = new BrHost(old.world.fighters.map(({ id, name, color }) => ({ id, name, color })), { ...old.world.settings, arena, rounds: o.rounds ?? 9, ...(o.pool ? { pool: o.pool } : {}) }, o.seed ?? 5);
+  const match = new BrHost(old.world.fighters.map(({ id, name, color }) => ({ id, name, color })), { ...old.world.settings, arena, rounds: o.rounds ?? 9, terrains: o.terrains }, o.seed ?? 5);
   match.round = old.round + 1;
   room.state = match;
   let { world } = match;
@@ -107,7 +111,7 @@ export async function stickStage(browser: Browser, arena: string, names: string[
   const events: BrEvent[] = [];
   let turned = false;
   const tick = (): Uint8Array | null => {
-    const view: RobotView = { arena: world.arena, tick: world.tick, solids: envAt(ARENAS[world.arena]!, world.hazard, world.tick, world.wheel).solids, hazard: world.hazard, fighters: world.fighters.map((f) => ({ ...f })), items: world.items.map((i) => ({ ...i })), friends: () => false };
+    const view: RobotView = { arena: world.arena, tick: world.tick, solids: envAt(arenaOf(world), world.hazard, world.tick, world.wheel, world.cracks).solids, cracks: [...world.cracks], hazard: world.hazard, fighters: world.fighters.map((f) => ({ ...f })), items: world.items.map((i) => ({ ...i })), friends: () => false };
     past.push(view);
     if (past.length > 12) past.shift();
     seq++;
@@ -155,6 +159,18 @@ export async function stickStage(browser: Browser, arena: string, names: string[
     },
     events,
     slot,
+    async move(to) {
+      world = match.world = createWorld(match.world.fighters.map(({ id, name, color }) => ({ id, name, color })), { ...match.world.settings, arena: to }, match.round * 97 + 13);
+      match.round++;
+      // Ce que le serveur fait entre deux manches.
+      const inner = match as unknown as { remotes: Map<string, object>; history: Map<number, unknown>; current: unknown; since: number };
+      for (const r of inner.remotes.values()) Object.assign(r, { queue: [], views: [], late: 0, away: false, fresh: 0, owed: 0, silent: 0, lastQueued: 0, ackSnap: 0xffff, started: false });
+      inner.history.clear();
+      inner.current = null;
+      inner.since = 0;
+      past.length = 0;
+      await show();
+    },
     async play(ticks) {
       if (slot >= 0) {
         for (let k = 0; k < ticks; k++) {

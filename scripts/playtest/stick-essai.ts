@@ -32,7 +32,7 @@ const e = JSON.parse(readFileSync(file!, "utf8")) as Essai;
 mkdirSync(out, { recursive: true });
 const names = ["Robot 1", "Robot 2", "Robot 3"].slice(0, (e.joueurs ?? 2) - 1).concat("Moi");
 const browser = await launchBrowser();
-const s = await stickStage(browser, e.arene, names, { width: 1280, height: 720, quality: e.qualite ?? "haute", robots: e.robots ?? true, player: { rtt: e.aller_retour ?? 25, jitter: e.gigue ?? 3, loss: e.pertes ?? 0 }, settings: { events: false, items: e.objets ?? false } });
+const s = await stickStage(browser, e.arene, names, { width: 1280, height: 720, quality: e.qualite ?? "haute", robots: e.robots ?? true, player: { rtt: e.aller_retour ?? 25, jitter: e.gigue ?? 3, loss: e.pertes ?? 0 }, settings: { events: "aucun", items: e.objets ?? false } });
 s.page.setDefaultTimeout(120_000);
 const log: string[] = [];
 s.page.on("pageerror", (x) => log.push(`ERREUR dans la page : ${x.message}`));

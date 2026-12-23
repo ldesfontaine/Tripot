@@ -1,6 +1,6 @@
 import type { Env } from "./hazards.js";
-import { Item, Proj } from "./items.js";
-import { FUSE, PLUNGE, fly, hurtRect, rest, settle, tumble, type Loose, type Projectile } from "./sim.js";
+import { HEAVY, Proj } from "./items.js";
+import { PLUNGE, fly, hurtRect, rest, settle, settles, tumble, type Loose, type Projectile } from "./sim.js";
 
 /*
  * Objets et projectiles côté client. Le serveur n'envoie que des états, trente fois par seconde ; les
@@ -48,6 +48,9 @@ export interface ShownItem {
 const RING = 96;
 const FLESH = 100 + Proj.Pelure;
 const ARROW = 100 + Proj.Fleche;
+const HOOK = 100 + Proj.Grappin;
+const STUCK = 100 + Proj.Collee;
+const RETURNING = 100 + Proj.Boomerang;
 
 /** Part du chemin gardée pour le lissage d'une correction, par tick. */
 const EASE = 0.84;
@@ -71,7 +74,9 @@ class Track {
   /** Premier tick connu ; tick où il s'est écrasé. */
   first = 0;
   end = Infinity;
-  /** Mèche du pétard, portée de la ventouse : tick où il s'arrête quoi qu'il arrive. */
+  /** Le grappin a mordu quelque chose, au bout de sa course (`end`). */
+  bit = false;
+  /** Portée du grappin : tick où il s'arrête quoi qu'il arrive. */
   private limit = Infinity;
   private readonly xs = new Float32Array(RING);
   private readonly ys = new Float32Array(RING);
@@ -95,7 +100,8 @@ class Track {
     this.passed = 0;
     this.sub = sub;
     this.by = by;
-    this.limit = kind === 100 + Proj.Petard ? tick + FUSE : kind === 100 + Proj.Ventouse ? tick + PLUNGE : Infinity;
+    this.limit = kind === HOOK ? tick + PLUNGE : Infinity;
+    this.bit = false;
     this.set(kind, x, y, vx, vy, tick, a, va);
   }
 
@@ -112,7 +118,7 @@ class Track {
     n.y = y;
     n.vx = vx;
     n.vy = vy;
-    n.power = kind === ARROW ? this.sub / 100 : 0;
+    n.power = kind === ARROW ? this.sub / 100 : kind === RETURNING ? this.sub : 0;
     this.tick = this.first = tick;
     this.end = Infinity;
     this.down = -1;
@@ -139,13 +145,15 @@ class Track {
           tumble(n, e);
           if (n.rest > 12) this.down = this.down < 0 ? this.tick : this.down;
           else this.down = -1;
-        } else if (this.kind === FLESH) rest(n, e);
+        } else if (this.kind === FLESH || this.kind === STUCK) rest(n, e);
         else {
           const s = fly(n, e);
-          if (s && this.kind === 100 + Proj.Banane) {
+          if (s && settles(n.kind)) {
             settle(n, s);
-            this.kind = FLESH;
-          } else if (s || this.tick + 1 >= this.limit) this.end = this.tick + 1;
+            this.kind = 100 + n.kind;
+            this.sub = 0;
+            this.down = this.tick;
+          } else if (s || this.tick + 1 >= this.limit) (this.end = this.tick + 1), (this.bit = !!s);
         }
       }
       this.tick++;
@@ -189,6 +197,9 @@ interface Body {
   ground: boolean;
   inv: number;
 }
+
+/** Ce que l'écran doit savoir d'un projectile, en un octet. */
+export const subOf = (p: Projectile): number => (p.kind === Proj.Fleche ? Math.round(p.power * 100) : p.kind === Proj.Boomerang ? p.power : p.kind === Proj.Collee ? p.on + 1 : p.item);
 
 export class Objects {
   private readonly tracks: Track[] = [];
@@ -247,7 +258,7 @@ export class Objects {
     if (alive && t.kind === it.kind && tick >= t.first && Math.abs(t.x(tick) - it.x) < 2.5 && Math.abs(t.y(tick) - it.y) < 2.5) return;
     t.at(t.shown, this.p);
     // Lancer joué un peu plus tard par le serveur : même trajectoire, décalée dans le temps.
-    if (t.kind === it.kind && (it.kind >= 100 || it.by) && it.kind !== FLESH) {
+    if (t.kind === it.kind && (it.kind >= 100 || it.by) && it.kind !== FLESH && it.kind !== STUCK) {
       let [best, near] = [tick, 10];
       for (let k = t.first; k <= t.tick; k++) {
         const d = Math.abs(t.x(k) - it.x) + Math.abs(t.y(k) - it.y);
@@ -281,7 +292,7 @@ export class Objects {
   /** L'objet au sol que cette commande ramasse, s'il y en a un. */
   take(f: { x: number; y: number }, tick: number, seq: number, reaches: (f: { x: number; y: number }, i: { x: number; y: number }) => boolean): number {
     for (const t of this.tracks) {
-      if (t.kind >= 100 || t.kind === Item.Poutre || t.taken >= 0 || tick < t.first) continue;
+      if (t.kind >= HEAVY || t.taken >= 0 || tick < t.first) continue;
       t.reach(tick, this.env);
       this.p.x = t.x(tick);
       this.p.y = t.y(tick);
@@ -296,7 +307,7 @@ export class Objects {
   launch(p: Projectile | Loose, tick: number, seq: number): void {
     const free = "va" in p;
     const kind = free ? p.kind : 100 + p.kind;
-    const sub = free ? 0 : p.kind === Proj.Fleche ? Math.round(p.power * 100) : p.item;
+    const sub = free ? 0 : subOf(p);
     const [a, va] = free ? [p.a, p.va] : [0, 0];
     let t = this.tracks.find((x) => x.seq === seq);
     if (!t) {
@@ -312,6 +323,19 @@ export class Objects {
       t.oy += this.p.y - this.q.y;
     }
     t.replay = this.replay;
+  }
+
+  /** Mon grappin a mordu juste avant ce tick : où ? */
+  hooked(tick: number): { x: number; y: number } | null {
+    for (const t of this.tracks) {
+      if (t.kind !== HOOK || t.by !== this.me + 1) continue;
+      t.reach(tick, this.env);
+      if (!t.bit || t.end !== tick) continue;
+      this.q.x = t.x(tick);
+      this.q.y = t.y(tick);
+      return this.q;
+    }
+    return null;
   }
 
   // --- À l'image ------------------------------------------------------------------------------------
@@ -338,11 +362,14 @@ export class Objects {
       t.ox *= fade;
       t.oy *= fade;
       if (t.taken >= 0) continue;
-      const flying = t.kind >= 100 ? t.kind !== FLESH : t.by > 0 && t.down < 0;
-      // Écrasé contre le décor. Un pétard, lui, reste là jusqu'à son explosion.
-      if (t.shown >= t.end && t.kind !== 100 + Proj.Petard) continue;
+      const flying = t.kind >= 100 ? t.kind !== FLESH && t.kind !== STUCK && t.kind !== RETURNING : t.by > 0 && t.down < 0;
+      // Écrasé contre le décor.
+      if (t.shown >= t.end) continue;
       t.at(Math.min(t.shown, t.end), this.p);
       if (flying) this.touch(t, known, bodies);
+      // Collée à quelqu'un : elle le suit, là où il est dessiné.
+      const host = t.kind === STUCK && t.sub ? bodies[t.sub - 1] : undefined;
+      if (host) (this.p.x = host.x), (this.p.y = host.y - 46), (t.ox = t.oy = 0);
       const o = (this.out[this.out.length] = this.pool[this.out.length] ??= { id: 0, kind: 0, sub: 0, by: 0, x: 0, y: 0, vx: 0, vy: 0, a: 0, age: 0, rest: 0 });
       const a = Math.min(Math.floor(t.shown), t.end - 1);
       o.id = t.uid;

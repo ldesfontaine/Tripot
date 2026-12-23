@@ -10,7 +10,6 @@ import { autopilot } from "../theheist/pilote.ts";
 import { Visitor, signup } from "./account.ts";
 import { jourDePaieMove, monoflopMove } from "./robots.ts";
 
-const rng = (n: number) => Math.floor(Math.random() * n);
 
 export class BotClient {
   room: RoomView | null = null;
@@ -160,7 +159,7 @@ export class BotClient {
       net.events.length = 0;
       if (rs) {
         const tick = Math.round(net.stageTick(now));
-        keys = robotKeys({ arena: v.arena, tick, solids: net.env(tick).solids, hazard: rs.hazard, fighters: rs.fighters, items: rs.items.filter((i) => i.kind < 100), friends: (a, b) => team(a) === team(b) }, slot, keys, mind);
+        keys = robotKeys({ arena: v.arena, tick, solids: net.env(tick).solids, cracks: net.cracks, hazard: rs.hazard, fighters: rs.fighters, items: rs.items.filter((i) => i.kind < 100), friends: (a, b) => team(a) === team(b) }, slot, keys, mind);
       }
       if (this.ws.readyState === WebSocket.OPEN) this.ws.send(net.tickInput(keys, now));
     }, TICK_MS);

@@ -10,7 +10,7 @@ côtes, des photos de matières et un corps humain de base.
 | Tracé des côtes de Nouvelle-Calédonie et de la barrière de corail | [Natural Earth](https://www.naturalearthdata.com/) 1:10m, domaine public. Simplifié et mis en place par `scripts/art/geography.ts` ; relief et couleurs inventés pour le jeu. |
 | Textures (bois, natte, eau, toile cirée, papier, enduit) | Calculées en code (`common/three/textures.ts` et scènes). |
 | Pictogrammes, logo, icône | Dessinés à la main en tracés vectoriels. |
-| Décors, événements et objets de TheStick | Inventés pour Tripot, dessinés en code (`lieux.ts`, `scenes.ts`, `arena-art.ts`, `hazard-art.ts`, `figures.ts`). |
+| Décors, événements et objets de TheStick | Inventés pour Tripot, dessinés en code (`flat.ts`, `figures.ts`, `body.ts`, `things.ts`). |
 | Personnages, animations, objets et décors de TheHeist (`apps/client/public/models/theheist/*.glb`) | Modelés pour Tripot par nos scripts Blender (`art/blender/`), voir [`MODELES.md`](MODELES.md). Lieux, enseignes et motifs dessinés en code (`apps/client/src/games/theheist/`). |
 | Corps, visages et peau des personnages réalistes de TheHeist | Morphologies inventées à partir des données [MakeHuman / MPFB2](https://github.com/makehumancommunity/mpfb2), CC0 1.0. Vêtements, cuirs et cheveux par nos scripts. Détail : [`perso/SOURCES.md`](../art/blender/perso/SOURCES.md). |
 | Matières des objets vedettes (table de roulette) | Cuites à partir de photos [Poly Haven](https://polyhaven.com/license), CC0 : Rosewood Veneer 1 et Smoked Walnut Veneer (Jenelle van Heerden), Leather Red 02 (Rob Tuytel), Caban (colormass, Rico Cilliers) ; chiffres peints d'après Abril Fatface (TypeTogether, OFL 1.1). Détail : [`vedette/SOURCES.md`](../art/blender/vedette/SOURCES.md). |

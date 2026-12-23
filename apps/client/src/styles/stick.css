@@ -24,7 +24,8 @@
 .stick-keys.gone { opacity: 0; translate: -50% 24px; }
 .stick-keys > div { display: flex; align-items: center; gap: var(--s1); transition: opacity 0.3s var(--ease); }
 .stick-keys > div span { margin-left: var(--s1); }
-.stick-keys > div.done { opacity: 0.35; }
+.stick-keys > div.done { opacity: 0.7; }
+.stick-keys > div.done span::after { content: " ✓"; }
 .stick-keys > p { flex-basis: 100%; text-align: center; font-size: var(--t-xs); color: var(--text-soft); }
 .stick kbd { display: inline-block; min-width: 1.9em; padding: 0.16em 0.45em 0.24em; border-radius: 5px; background: #fff6e6; box-shadow: 0 3px 0 #b9a8a0; color: #22142a; font: 800 1em/1.2 var(--font-display); text-align: center; text-shadow: none; }
 /* Rappel d'une touche, au-dessus de mon bonhomme, au moment où elle sert. */
@@ -34,11 +35,16 @@
 .stick.practice { height: 100%; min-height: 0; border-radius: 4px; }
 .stick.practice :is(.stick-hud, .stick-timer, .stick-word, .podium) { display: none; }
 .room-art.training { padding: var(--s4); }
+/* L'entraînement prend de la place : on y joue vraiment. */
+.room:has(.room-art.training) { grid-template-columns: clamp(420px, calc(100vw - 870px), 46vw) 1fr; }
 .room-practice { width: 100%; flex: 1; min-height: 0; max-height: 780px; }
 .room-art-text.row { width: 100%; padding-left: 84px; flex-direction: row; align-items: center; justify-content: space-between; }
 .room-art-text .btn { align-self: flex-start; margin-top: var(--s2); }
 .room-art-text.row .btn { align-self: center; margin-top: 0; }
 .stick.practice .stick-keys { max-width: calc(100% - 24px); padding: var(--s2) var(--s3); gap: var(--s2) var(--s4); font-size: var(--t-s); }
+.stick-objets { margin: var(--s2) 0 0; padding: 0; list-style: none; columns: 2; column-gap: var(--s6); font-size: var(--t-s); color: var(--text-soft); }
+.stick-objets li { break-inside: avoid; margin-bottom: var(--s2); }
+.stick-objets strong { color: var(--text); }
 .keymap { width: 100%; border-collapse: collapse; font-size: var(--t-s); }
 .keymap th { text-align: left; font-weight: 500; color: var(--muted); font-size: var(--t-xs); padding: var(--s1) var(--s2); }
 .keymap td { padding: 3px var(--s2); }
