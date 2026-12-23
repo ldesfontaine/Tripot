@@ -1,7 +1,7 @@
 #!/usr/bin/env tsx
 /*
  * Huit personnages à l'écran dans une vraie partie : appels de dessin, triangles et textures, par lieu et par cran.
- *   [PERSOS=vrais] tsx scripts/theheist/foule.ts [--out=/tmp/foule] [--lieu=rue,casino,metro] [--cran=haute,moyenne,basse]
+ *   [PERSOS=anciens] tsx scripts/theheist/foule.ts [--out=/tmp/foule] [--lieu=rue,casino,metro] [--cran=haute,moyenne,basse]
  */
 import { mkdirSync } from "node:fs";
 import { studio } from "./plateau.ts";
@@ -33,13 +33,13 @@ try {
       }, SPOT[map]);
       await s.look(SPOT[map][3], -0.1);
       await s.run(900);
-      await s.photo(`${out}/${map}-${q}-${process.env.PERSOS || "anciens"}.png`);
+      await s.photo(`${out}/${map}-${q}-${process.env.PERSOS || "vrais"}.png`);
       const r = await s.page.evaluate(() => {
         const h = (window as any).__heist;
         const p = (window as any).tripotPerf?.() ?? {};
         return { appels: p.calls, triangles: p.triangles, textures: p.textures, dessines: h.scene().actors.filter((a: any) => a.seen).length };
       });
-      console.log(`${map}, ${q}, ${process.env.PERSOS || "anciens"} : ${n} personnages, ${JSON.stringify(r)}`);
+      console.log(`${map}, ${q}, ${process.env.PERSOS || "vrais"} : ${n} personnages, ${JSON.stringify(r)}`);
       await s.page.context().close();
     }));
 } finally {

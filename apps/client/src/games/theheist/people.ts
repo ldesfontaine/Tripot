@@ -4,7 +4,7 @@ import { Animator, Figures } from "../common/models/figures.js";
 import { loadModel, loadRig, type Anchor } from "../common/models/glb.js";
 import { dressMaterial } from "../common/models/material.js";
 import { climb, letGo, vault } from "../common/models/passages.js";
-import { persoImages, persoNode, type PersoQuality } from "../common/models/perso.js";
+import { fetchPerso, persoImages, persoNode, type PersoQuality } from "../common/models/perso.js";
 import { pose } from "./objects.js";
 import { placeMaterial, type Light } from "./place.js";
 
@@ -35,16 +35,25 @@ const LOOKS: Record<number, Look> = {
 const RELOAD = 1.4;
 
 /**
- * Personnages réalistes : les quatre ensemble, ou aucun. Le choix vaut pour cet appareil ; `?persos=vrais` ou `?persos=avant`
- * dans l'adresse l'emporte, pour les essais.
+ * Personnages réalistes : les quatre ensemble, ou aucun. `?persos=anciens` dans l'adresse ramène les précédents, `?persos=vrais`
+ * les réalistes ; le choix reste ensuite sur cet appareil.
  */
 const KEY = "tripot.theheist.persos";
 export const realPeople = {
-  get: (): boolean => (new URLSearchParams(location.search).get("persos") ?? localStorage.getItem(KEY)) === "vrais",
-  set: (on: boolean): void => (on ? localStorage.setItem(KEY, "vrais") : localStorage.removeItem(KEY)),
+  get(): boolean {
+    const asked = new URLSearchParams(location.search).get("persos");
+    if (asked) this.set(asked !== "anciens");
+    return localStorage.getItem(KEY) !== "anciens";
+  },
+  set: (on: boolean): void => (on ? localStorage.removeItem(KEY) : localStorage.setItem(KEY, "anciens")),
 };
 /** Du plus fin au plus léger, comme les crans du lieu. */
 const FINE: readonly PersoQuality[] = ["haut", "moyen", "bas"];
+/** Les images des personnages, à la finesse probable de cette machine : le reste n'arrive que s'il sert. */
+export async function preloadPeople(level: number): Promise<void> {
+  if (!realPeople.get()) return;
+  for (const l of Object.values(LOOKS)) for (const id of [l.id, l.gun]) await fetchPerso(`theheist/${id}`, FINE[level] ?? "bas").catch(() => {});
+}
 /** Fichiers à précharger. */
 export const peopleModels = (): string[] => (realPeople.get() ? ["animations_vrai", ...Object.values(LOOKS).map((l) => `${l.id}_vrai`)] : ["animations", ...Object.values(LOOKS).map((l) => l.id)]);
 

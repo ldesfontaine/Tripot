@@ -1,7 +1,7 @@
 /*
  * Plateau de tournage de TheHeist : le vrai écran du jeu branché sur le vrai moteur, dans la page, à horloge
  * virtuelle. Le rendu logiciel de cette machine est lent, l'image garde sa vraie cadence. Sert aux photos,
- * aux GIF et à l'affiche. PERSOS=vrais : avec les personnages réalistes.
+ * aux GIF et à l'affiche. PERSOS=anciens : avec les personnages d'avant.
  */
 import { rmSync } from "node:fs";
 import { createRequire } from "node:module";

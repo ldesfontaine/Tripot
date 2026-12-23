@@ -18,7 +18,7 @@ declare global {
     __moved: Promise<number>;
   }
 }
-/** PERSOS=vrais : le même parcours avec les personnages réalistes. */
+/** PERSOS=anciens : le même parcours avec les personnages d'avant. */
 const QUERY = `debug&fast${process.env.PERSOS ? `&persos=${process.env.PERSOS}` : ""}`;
 const inGame = (p: Page) => p.waitForFunction(() => !!window.__heist?.scene() && !!window.__heist.local(), null, { timeout: 40_000 });
 const key = (p: Page, type: "keydown" | "keyup", code: string) => p.evaluate(([t, c]) => void window.dispatchEvent(new KeyboardEvent(t as string, { code: c as string })), [type, code]);

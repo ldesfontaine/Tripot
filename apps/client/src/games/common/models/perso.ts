@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { modelUrl } from "./glb.js";
 import { dressMaterial, type SkinSource } from "./material.js";
 
 /*
@@ -10,17 +11,36 @@ import { dressMaterial, type SkinSource } from "./material.js";
 export type PersoQuality = "haut" | "moyen" | "bas";
 const cache = new Map<string, Promise<THREE.Texture>>();
 
+/** Une coupure réseau ne laisse pas un personnage sans habits : on réessaie, de plus en plus tard. */
+async function fetchImage(path: string): Promise<THREE.Texture> {
+  for (let wait = 400; ; wait *= 2) {
+    try {
+      return await new THREE.TextureLoader().loadAsync(modelUrl(path, "webp"));
+    } catch (e) {
+      if (wait > 30_000) throw e;
+    }
+    await new Promise((ok) => setTimeout(ok, wait));
+  }
+}
 function image(path: string, color: boolean): Promise<THREE.Texture> {
   let t = cache.get(path);
-  if (!t)
-    cache.set(path, (t = new THREE.TextureLoader().loadAsync(`/models/${path}.webp`).then((x) => {
+  if (!t) {
+    t = fetchImage(path).then((x) => {
       x.flipY = false;
       x.colorSpace = color ? THREE.SRGBColorSpace : THREE.NoColorSpace;
       x.anisotropy = 4;
       return x;
-    })));
+    });
+    // Un échec ne reste pas : la partie suivante redemande l'image.
+    t.catch(() => cache.delete(path));
+    cache.set(path, t);
+  }
   return t;
 }
+/** Range les images d'un personnage dans le cache du navigateur, sans les déplier. */
+export const fetchPerso = async (path: string, q: PersoQuality): Promise<void> => {
+  for (const k of q === "bas" ? ["couleur", "relief"] : ["couleur", "relief", "orm"]) await (await fetch(modelUrl(`${path}-${q}-${k}`, "webp"), { priority: "low" } as RequestInit)).arrayBuffer();
+};
 
 /** Le nœud du modèle à dessiner pour cette qualité. */
 export const persoNode = (id: string, q: PersoQuality): string => (q === "haut" ? `${id}_haut` : q === "moyen" ? id : `${id}_bas`);

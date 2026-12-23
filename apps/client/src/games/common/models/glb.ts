@@ -116,13 +116,13 @@ class File {
   }
 }
 
-const url = (path: string): string => `/models/${path}.glb${typeof __MODELES__ === "string" ? `?v=${__MODELES__}` : ""}`;
+export const modelUrl = (path: string, ext = "glb"): string => `/models/${path}.${ext}${typeof __MODELES__ === "string" ? `?v=${__MODELES__}` : ""}`;
 
 /** Une coupure réseau ne doit pas laisser un modèle manquant : on réessaie, de plus en plus tard. */
 async function open(path: string): Promise<File> {
   for (let wait = 400; ; wait *= 2) {
     try {
-      const r = await fetch(url(path));
+      const r = await fetch(modelUrl(path));
       if (r.ok) return new File(await r.arrayBuffer());
       if (r.status < 500) throw new Gone(`Modèle ${path} : ${r.status}`);
     } catch (e) {
@@ -132,7 +132,7 @@ async function open(path: string): Promise<File> {
   }
 }
 /** Range un modèle dans le cache du navigateur, sans le lire. */
-export const fetchModel = async (path: string): Promise<void> => void (await (await fetch(url(path), { priority: "low" } as RequestInit)).arrayBuffer());
+export const fetchModel = async (path: string): Promise<void> => void (await (await fetch(modelUrl(path), { priority: "low" } as RequestInit)).arrayBuffer());
 /** Le serveur répond que ce modèle n'existe pas : inutile d'insister. */
 class Gone extends Error {}
 
