@@ -277,10 +277,10 @@ export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove,
     if (no) out.push(h("p", { class: "muted small" }, no));
     else {
       if (late) out.push(h("p", { class: "muted small" }, "Versé le 23, l'argent ne rapporte rien ce mois-ci."));
-      out.push(h("p", { class: "row-label" }, "Verser"), h("div", { class: "bids" }, ...round(me.cash, [500, 1000]).map((amount) => this.button(amount === me.cash ? `Tout, ${money(amount)}` : money(amount), { k: "save", amount }))));
+      out.push(h("p", { class: "row-label" }, "Verser"), h("div", { class: "bids" }, ...round(me.cash, [500, 1000]).map((amount) => this.button(amount === me.cash ? "Tout" : money(amount), { k: "save", amount }))));
     }
     if (me.savings + me.cash >= WITHDRAW_FEE && me.savings > 0) {
-      out.push(h("p", { class: "row-label" }, "Retirer"), h("div", { class: "bids" }, ...round(me.savings, [1000, 2000]).map((amount) => this.button(amount === me.savings ? `Tout, ${money(amount)}` : money(amount), { k: "withdraw", amount }, { disabled: me.cash + amount < WITHDRAW_FEE }))));
+      out.push(h("p", { class: "row-label" }, "Retirer"), h("div", { class: "bids" }, ...round(me.savings, [1000, 2000]).map((amount) => this.button(amount === me.savings ? "Tout" : money(amount), { k: "withdraw", amount }, { disabled: me.cash + amount < WITHDRAW_FEE }))));
     }
     return out;
   }
@@ -377,7 +377,7 @@ export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove,
   protected seat(p: JPlayer, v: JView): SeatInfo {
     const tags: Tag[] = p.finished ? [{ text: "a fini" }] : [];
     const where = p.finished ? "A fini" : p.pos ? `Le ${p.pos}${v.settings.months > 1 ? `, mois ${p.month}` : ""}` : `${NAMES.start} du mois ${p.month}`;
-    if (loansDue(p) && !p.finished) tags.push({ text: "prêt à rendre", warn: true, title: `${money(loansDue(p) * LOAN)} à rendre le 31` });
+    if (loansDue(p) && !p.finished) tags.push({ text: "prêt dû", warn: true, title: `${money(loansDue(p) * LOAN)} à rendre le 31` });
     const bills = billsOf(p);
     const tickets = held(p, "loterie");
     const interest = interestOf(p, v.settings);
