@@ -43,6 +43,8 @@
 .cash { position: relative; font-family: var(--font-display); font-weight: 700; font-size: var(--t-m); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .tags { display: flex; flex-wrap: wrap; gap: 0 var(--s2); min-width: 0; overflow: hidden; }
 .tag { font-size: var(--t-xs); color: var(--mauve-light); white-space: nowrap; }
+/* Posée sur le plateau, sans fond : un ton plus clair pour rester lisible sur le calendrier. */
+.chip .tag:not(.warn) { color: #c9add6; }
 .tag.warn { color: var(--amber); }
 .floater { position: absolute; left: 0; top: -2px; pointer-events: none; animation: float-up 1.9s linear forwards; }
 .floater.plus { color: var(--amber); }
