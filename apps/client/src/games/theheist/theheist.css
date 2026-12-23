@@ -31,7 +31,7 @@
 .heist-crew li { display: grid; grid-template-columns: 14px 1fr 24px; gap: var(--s2); align-items: center; }
 .heist-crew li.guard { color: #a9cdf5; }
 .heist-crew b { text-align: right; font-variant-numeric: tabular-nums; }
-.heist-crew em { grid-column: 2; color: #d9cfdc; font-style: normal; }
+.heist-crew li.away { opacity: 0.55; }
 
 .heist-cross { position: absolute; left: 50%; top: 50%; translate: -50% -50%; }
 .heist-cross i { display: block; width: 7px; height: 7px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1.5px rgb(20 12 24 / 0.65); transition: scale 0.12s var(--ease), background 0.12s; }

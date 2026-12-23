@@ -646,7 +646,7 @@ export class TheHeistScreen implements GameScreen {
   private renderCrew(): void {
     const v = this.view;
     if (!v) return;
-    const row = (p: HeistView["players"][number]): HTMLElement => h("li", { class: p.team === Team.Guard ? "guard" : "" }, dot(p.color), h("span", {}, p.name), h("b", {}, String(p.points)), p.away ? h("em", {}, "absent") : null);
+    const row = (p: HeistView["players"][number]): HTMLElement => h("li", { class: `${p.team === Team.Guard ? "guard" : ""}${p.away ? " away" : ""}` }, dot(p.color), h("span", {}, p.away ? `${p.name}, absent` : p.name), h("b", {}, String(p.points)));
     this.crew.replaceChildren(...v.players.filter((p) => !p.patrol).sort((a, b) => a.team - b.team || b.points - a.points).map(row));
   }
 
