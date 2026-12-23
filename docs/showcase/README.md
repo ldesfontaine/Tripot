@@ -32,6 +32,13 @@ bord du lagon, matin dans la cuisine. Chaque animation notée, avant et après :
 |---|---|---|
 | ![Nouveau mois](jour-de-paie-mois.gif) | ![Courrier](jour-de-paie-courrier.gif) | ![Victoire](jour-de-paie-victoire.gif) |
 
+Jour de paie suit désormais les vraies règles de La Bonne Paye de 1996, et rien d'autre
+([`JOUR-DE-PAIE.md`](../JOUR-DE-PAIE.md)) : toute la table lance le dé, et un changement d'heure fait reculer tout le monde.
+
+| Partie de dé | Changement d'heure |
+|---|---|
+| ![Partie de dé](jour-de-paie-table.gif) | ![Changement d'heure](jour-de-paie-heure.gif) |
+
 La mer vit : l'écume respire sur les côtes, des reflets glissent au large, trois voiliers naviguent, et de temps en temps
 deux dauphins sautent. D'abord la vue normale, puis de plus près. Tout s'arrête en pause et quand personne ne joue.
 
@@ -127,6 +134,8 @@ Film en meilleure qualité : [`monoflop.webm`](monoflop.webm).
 ![Le pion avance, la caméra suit](monoflop-pion.png)
 
 ## Jour de paie
+
+Film en meilleure qualité : [`jour-de-paie.webm`](jour-de-paie.webm).
 
 ![Un tour de jeu](jour-de-paie.gif)
 
