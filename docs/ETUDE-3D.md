@@ -31,7 +31,7 @@ jouet est voulu, et il se lit bien : on n'y touche que par petites touches.
 
 | Élément | Ce que c'est | Coût mesuré ici |
 |---|---|---|
-| **Feuilles partagées** | Une couche par matière, commune à tous les lieux. Quatre valeurs : relief en x et y, rugosité, mélange de deux teintes. | 1,5 Mo à télécharger en 512, 6,3 Mo en 1024 |
+| **Feuilles partagées** | Une couche par matière, commune aux lieux qui s'en servent. Quatre valeurs : relief en x et y, rugosité, mélange de deux teintes. | 1,5 Mo à télécharger en 512, 6,3 Mo en 1024 |
 | **Couleurs gardées** | La couleur reste dans les sommets ; la feuille la fait varier autour de 1. La direction artistique et la couleur des joueurs ne bougent pas. | rien |
 | **Pas de dépliage** | La feuille se lit sur le plan qui regarde la face, en mètres. Aucun modèle à déplier. | deux lectures de texture par pixel |
 | **Numéro de matière** | Un octet par sommet, déjà libre dans nos fichiers. 42 modèles réécrits en moins d'une minute. | un octet au téléchargement, quatre en mémoire |
@@ -119,6 +119,16 @@ Un agent neuf a comparé trois vues sans savoir laquelle était la nouvelle : il
 | Casino, cran bas | 60 (100) | 141 200 (200 000) | 1,9 ms (6) |
 
 L'écran dit toujours la même chose que les règles : 0,06 % de décisions différentes sur 16 384 points, murs seuls.
+
+### La rue et le métro
+
+![La rue et le métro, avant et après, aux mêmes places](etude-3d/rue-metro.jpg)
+
+Même recette, autres matières : pavé, brique, enduit et trottoir de pierre dehors ; béton, faïence et ballast sous terre ; de l'eau par endroits. Chaque lieu garde ses teintes et son contraste.
+Un agent neuf a préféré le nouveau rendu quatre fois sur quatre (net, net, net, hésitant), noté 5,5 à 6,5 sur 10. Sa critique la plus utile : au métro, les flaques passaient pour des endroits
+éclairés. Elles ont été assombries ensuite ; il n'a pas rejugé.
+
+L'écran suit toujours les règles : 0,12 % de décisions différentes dans la rue, 0,10 % au métro.
 
 ### Feuilles partagées, ou textures propres à un objet ?
 

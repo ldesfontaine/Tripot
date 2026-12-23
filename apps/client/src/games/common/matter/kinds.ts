@@ -20,6 +20,8 @@ interface Setting {
   metal?: number;
   /** Ajouté à la rugosité de la feuille. */
   rough?: number;
+  /** Part gardée des variations de rugosité, pour les feuilles de moyenne 0,5 : une peinture unie ne fait pas de plaques brillantes. */
+  calm?: number;
   /** Duvet d'une étoffe : elle s'éclaircit de profil. */
   fuzz?: number;
   skin?: number;
@@ -29,14 +31,14 @@ interface Setting {
   even?: number;
 }
 const SET: Record<Kind, Setting> = {
-  peint: { sheet: "lisse", rough: 0.1, relief: 0.14 }, noyer: { sheet: "noyer" }, lambris: { sheet: "lambris" }, moquette: { sheet: "moquette", fuzz: 0.25 }, marbre: { sheet: "marbre" }, papier: { sheet: "papier", relief: 1.3 },
+  peint: { sheet: "lisse", rough: 0.1, relief: 0.6, calm: 0.2 }, noyer: { sheet: "noyer" }, lambris: { sheet: "lambris" }, moquette: { sheet: "moquette", fuzz: 0.25 }, marbre: { sheet: "marbre" }, papier: { sheet: "papier", relief: 1.3 },
   feutre: { sheet: "feutre", fuzz: 0.45 }, velours: { sheet: "velours", fuzz: 0.9 }, cuir: { sheet: "cuir", tight: 1.5 }, tissu: { sheet: "tissu", fuzz: 0.35, tight: 1.25 },
   laiton: { sheet: "laiton", metal: 1, rough: 0.05, relief: 0.4, even: 0.8 }, acier: { sheet: "laiton", metal: 0.4, rough: 0.2, relief: 0.12, even: 0.7 }, porcelaine: { sheet: "lisse", rough: -0.4, relief: 0.5 }, peau: { sheet: "lisse", rough: -0.02, relief: 2.2, skin: 1 },
-  cheveux: { sheet: "noyer", rough: 0.18, tight: 3, even: 0.9 }, lueur: { sheet: "lisse" }, platre: { sheet: "lisse", rough: 0.42, relief: 0.15 },
-  pave: { sheet: "pave" }, brique: { sheet: "brique" }, enduit: { sheet: "enduit", relief: 0.7 }, beton: { sheet: "beton" }, faience: { sheet: "faience" }, inox: { sheet: "laiton", metal: 0.85, rough: 0.04, relief: 0.2, even: 0.85 },
+  cheveux: { sheet: "noyer", rough: 0.18, tight: 3, even: 0.9 }, lueur: { sheet: "lisse" }, platre: { sheet: "lisse", rough: 0.42, relief: 0.15, calm: 0.3 },
+  pave: { sheet: "pave" }, brique: { sheet: "brique" }, enduit: { sheet: "enduit", relief: 0.4 }, beton: { sheet: "beton", relief: 0.55 }, faience: { sheet: "faience" }, inox: { sheet: "laiton", metal: 0.85, rough: 0.04, relief: 0.2, even: 0.85 },
 };
 
-/** Réglages rangés pour la carte graphique : (couche, répétitions en u, en v, relief), (métal, rugosité, duvet, peau), teinte basse et milieu de la feuille, teinte haute. */
+/** Réglages rangés pour la carte graphique : (couche, répétitions en u, en v, relief), (métal, rugosité, duvet, peau), teinte basse et milieu de la feuille, teinte haute et part de rugosité. */
 export interface Tables {
   a: Float32Array;
   b: Float32Array;
@@ -46,18 +48,19 @@ export interface Tables {
 /** `sheets` : les feuilles chargées, dans l'ordre de leurs couches. Une matière dont la feuille manque prend la plus neutre. */
 export function tables(sheets: readonly Sheet[] = SHEETS): Tables {
   const n = KINDS.length;
-  const t: Tables = { a: new Float32Array(n * 4), b: new Float32Array(n * 4), low: new Float32Array(n * 4), high: new Float32Array(n * 3) };
+  const t: Tables = { a: new Float32Array(n * 4), b: new Float32Array(n * 4), low: new Float32Array(n * 4), high: new Float32Array(n * 4) };
   KINDS.forEach((id, i) => {
     const own = SET[id];
     const s = sheets.includes(own.sheet) ? own : { ...own, sheet: "lisse" as const };
     const f = infos[s.sheet];
     const k = s.tight ?? 1;
     t.a.set([sheets.indexOf(s.sheet), k / f.cote[0]!, k / f.cote[1]!, s.relief ?? 1], i * 4);
-    t.b.set([s.metal ?? 0, s.rough ?? 0, s.fuzz ?? 0, s.skin ?? 0], i * 4);
+    const calm = s.calm ?? 1;
+    t.b.set([s.metal ?? 0, (s.rough ?? 0) + 0.5 * (1 - calm), s.fuzz ?? 0, s.skin ?? 0], i * 4);
     const ease = (v: number): number => 1 + (v - 1) * (1 - (s.even ?? 0));
     // Le milieu : la valeur de la feuille qui laisse la couleur du sommet telle quelle.
     t.low.set([...f.bas.map(ease), (1 - f.bas[1]!) / Math.max(1e-3, f.haut[1]! - f.bas[1]!)], i * 4);
-    t.high.set(f.haut.map(ease), i * 3);
+    t.high.set([...f.haut.map(ease), calm], i * 4);
   });
   return t;
 }

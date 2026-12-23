@@ -25,13 +25,15 @@ les palettes et les repères ; pour la lumière, c'est le bloc `night` de chaque
 Aucune de ces valeurs ne change qui se voit. Cela, ce sont les lampes de `maps.ts` (place, portée `r`, force `power`) et les torches de
 `classes.ts` : y toucher change les règles.
 
-**Au casino**, avec les nouvelles matières, la pénombre a une direction. Elle se règle dans `light/night.ts` (`HUSH`) :
+**Avec les nouvelles matières**, la pénombre a une direction. Elle se règle lieu par lieu dans `light/night.ts` (`HUSH`) :
 
 | Réglage | Effet |
 |---|---|
 | `moon`, `pane` | Clair de lune par la verrière : ses montants et ses éventails se dessinent au sol, les murs et cloisons l'arrêtent. |
 | `spots`, `lamp` | Veilleuses basses, sur pile. Courant coupé, elles baissent et rougissent. Une veilleuse sans mur derrière elle, ou devant un passage, ne se pose pas. |
 | `sky`, `ground`, `fill` | Le reste de la pénombre, plus sombre dans les alcôves. |
+| `wet` | Flaques, à ciel ouvert dans la rue, par plaques au métro ; l'averse mouille tout. L'eau fonce à peine le sol et rend peu les lampes : elle ne doit passer ni pour une ombre, ni pour un endroit éclairé. |
+| `grade` | Contraste et teintes de l'image finale. |
 
 Ces lueurs n'éclairent personne pour les règles. `night.test.ts` les tient sous 60 % de la clarté d'une surface juste au seuil où l'on se fait voir. La couronne d'une
 torche et son rebond suivent la même idée : le cône des règles reste la seule zone franche.

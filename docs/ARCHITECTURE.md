@@ -379,8 +379,9 @@ mémoire vidéo ; les cartes d'ombres des torches, 15,7, 8,8 ou 3,9 Mo selon le 
 Un joueur caché n'est pas dessiné, et son fondu vient du réseau : ni la luminosité ni la qualité ne le montrent. Le sol affiche la lumière
 que recevrait un corps debout, et la lumière affichée tombe vite sous le seuil `LIT` : on voit où passer caché.
 
-**Matières** (`apps/client/src/games/common/matter/`, casino pour l'instant) : la couleur reste dans les sommets, et un numéro par sommet (`kind`) dit
-ce que c'est : noyer, papier peint, laiton, peau. Onze feuilles grises, communes à tous les lieux, font varier cette couleur et donnent relief et rugosité.
+**Matières** (`apps/client/src/games/common/matter/`) : la couleur reste dans les sommets, et un numéro par sommet (`kind`) dit
+ce que c'est : noyer, papier peint, laiton, peau. Seize feuilles grises font varier cette couleur et donnent relief et
+rugosité ; chaque lieu ne charge que les siennes (`matters.ts`, `SHEETS_OF`).
 
 | Fichier | Rôle |
 |---|---|
@@ -389,9 +390,13 @@ ce que c'est : noyer, papier peint, laiton, peau. Onze feuilles grises, communes
 | `matter/matter.glsl.ts` | Teinte, relief, rugosité, éclat, reflet. Rien d'un jeu. |
 | `matter/surface.ts` | La sonde : un cube du lieu, pris une fois, qui sert aux reflets. |
 | `theheist/light/surface.ts` | La matière sous la lumière des règles : un reflet se rapporte à la lumière reçue, il s'éteint avec elle. |
+| `theheist/light/night.ts`, `beams.ts` | La pénombre d'un lieu : lune, veilleuses, sol mouillé, étalonnage, rais de lune. L'image seulement. |
 | `theheist/light/grounds.ts` | Ce qui pose un objet au sol : contact et ombre de ses deux lampes, un seul appel de dessin. |
 
-Un lieu s'y met quand sa boîte figure dans `ROOMS` (`stage.ts`). Le menu « Matières du casino » remet celles d'avant. `scripts/theheist/matieres.ts`
+Un lieu s'y met quand sa boîte figure dans `ROOMS` (`stage.ts`) et sa pénombre dans `HUSH` (`night.ts`). Le menu « Matières » remet celles d'avant.
+
+En qualité automatique, une machine à la peine perd d'abord le relief, puis le reflet du lieu, puis les nuances lentes, en fondu d'une seconde ; ensuite seulement le cran
+change. Teintes, motifs et lumière des règles ne bougent pas. `scripts/theheist/matieres.ts`
 photographie les deux ; `scripts/theheist/pannes.ts` vérifie les cas où quelque chose manque. L'étude : [ETUDE-3D.md](ETUDE-3D.md).
 
 **Écran** (`apps/client/src/games/theheist/`) : le lieu est fondu en quelques maillages par carrés de 13 m, avec des motifs
