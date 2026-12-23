@@ -82,7 +82,45 @@ export function lots(def: MapDef): Lot[] {
       { model: "trappe", node: "ouverte", pieces: [{ x: 27, y: 38.4, z: 3.6, rot: 0 }] },
       { model: "lustre", pieces: LUSTRES.map(([x, y, z, k]) => ({ x, y, z, rot: x, scale: [k, k, k] })) },
     ];
-  return [...(shutters.pieces.length ? [shutters] : []), { model: "portique", look: "portique", pieces: GATES.flatMap((x) => [0, 1, 2].map((k) => ({ x: x + k * 1.6, y: 6.15, z: PLATFORM, rot: 0, scale: [1.46, 1, 1] as [number, number, number] }))) }];
+  const bacs = of("bac");
+  const bacKind = (s: Solid): "banc_plein" | "armoire_quai" | "caisse_chantier" =>
+    s.y > 28 || (s.y > 21 && s.x > 34) ? "caisse_chantier" : (s.y < 6 && s.x > 20 && s.x < 36) || (s.y > 6 && s.y < 14 && s.x < 25) ? "armoire_quai" : "banc_plein";
+  const bacRot = (s: Solid): number => (!long(s) ? (s.x < 28 ? E : W) : s.y < 6 ? 0 : s.y < 14 ? N : s.y < 25 ? 0 : N);
+  const bacBase: Record<"banc_plein" | "armoire_quai" | "caisse_chantier", number> = { banc_plein: 1.6, armoire_quai: 1.4, caisse_chantier: 1.5 };
+  const panneaux = of("panneau");
+  const caissons = of("caisson");
+  return [
+    ...(shutters.pieces.length ? [shutters] : []),
+    { model: "portique", look: "portique", pieces: GATES.flatMap((x) => [0, 1, 2].map((k) => ({ x: x + k * 1.6, y: 6.15, z: PLATFORM, rot: 0, scale: [1.46, 1, 1] as [number, number, number] }))) },
+    ...(["banc_plein", "armoire_quai", "caisse_chantier"] as const).map((node) => ({
+      model: "mobilier_metro", node, look: "bac",
+      pieces: bacs.filter((s) => bacKind(s) === node).map((s): Piece => ({ x: s.x, y: s.y, z: s.z0, rot: bacRot(s), scale: [(Math.max(s.hw, s.hd) * 2) / bacBase[node], s.z1 - s.z0, (Math.min(s.hw, s.hd) * 2) / 0.6] })),
+    })),
+    {
+      model: "mobilier_metro", node: "etabli_tech", look: "caisson",
+      pieces: caissons.filter((s) => s.z1 - s.z0 < 1.4).map((s): Piece => ({ x: s.x, y: s.y, z: s.z0, rot: 0, scale: [(s.hw * 2) / 3, (s.z1 - s.z0) / 1.2, (s.hd * 2) / 1.2] })),
+    },
+    {
+      model: "mobilier_metro", node: "armoire_tech", look: "caisson",
+      pieces: caissons.filter((s) => s.z1 - s.z0 >= 1.4).flatMap((s) => run(s, 1.8, 1.7, s.z1 - s.z0).map((p): Piece => ({ ...p, scale: [p.scale![0], p.scale![1], (Math.min(s.hw, s.hd) * 2) / 0.8] }))),
+    },
+    {
+      model: "mobilier_metro", node: "panneau_cible", look: "panneau",
+      pieces: panneaux.filter((s) => s.z0 > PLATFORM + 0.5).map((s): Piece => ({ x: s.x, y: s.y, z: s.z0, rot: long(s) ? 0 : E, scale: [(Math.max(s.hw, s.hd) * 2) / 1.32, (s.z1 - s.z0) / 0.98, 1] })),
+    },
+    {
+      model: "mobilier_metro", node: "panneau_couloir", look: "panneau",
+      pieces: panneaux.filter((s) => s.z0 <= PLATFORM + 0.5 && s.y > 25).map((s): Piece => ({ x: s.x, y: s.y, z: s.z0, rot: long(s) ? 0 : E, scale: [(Math.max(s.hw, s.hd) * 2) / 1.5, (s.z1 - s.z0) / 2.1, 1] })),
+    },
+    {
+      model: "mobilier_metro", node: "panneau_quai_s", look: "panneau",
+      pieces: panneaux.filter((s) => s.z0 <= PLATFORM + 0.5 && s.y <= 25 && Math.max(s.hw, s.hd) * 2 < 2.2).map((s): Piece => ({ x: s.x, y: s.y, z: s.z0, rot: long(s) ? 0 : E, scale: [(Math.max(s.hw, s.hd) * 2) / 1.78, (s.z1 - s.z0) / 2.1, 1] })),
+    },
+    {
+      model: "mobilier_metro", node: "panneau_quai", look: "panneau",
+      pieces: panneaux.filter((s) => s.z0 <= PLATFORM + 0.5 && s.y <= 25 && Math.max(s.hw, s.hd) * 2 >= 2.2).map((s): Piece => ({ x: s.x, y: s.y, z: s.z0, rot: long(s) ? 0 : E, scale: [(Math.max(s.hw, s.hd) * 2) / 2.8, (s.z1 - s.z0) / 2.1, 1] })),
+    },
+  ];
 }
 /** Lustres du casino : x, y, bas, taille. */
 export const LUSTRES: readonly [number, number, number, number][] = [[23, 14.4, 4.6, 1.5], [23, 21.6, 4.6, 1.5], [17.2, 14.2, 4.4, 1], [29.2, 20.8, 4.4, 1], [17.2, 21, 4.4, 1], [29.2, 14.8, 4.4, 1]];

@@ -471,7 +471,7 @@ export function buildPlace(def: MapDef, space: Space, light: Light, furniture: T
   let gone = false;
   void furnish(def, furniture, (o) => (gone ? (o as THREE.InstancedMesh).geometry.dispose() : void group.add(o)), (look) => {
     const m = spares.get(look);
-    if (m) group.remove(m), m.geometry.dispose();
+    if (m) group.remove(m), m.geometry.dispose(), spares.delete(look);
   });
   let rame: THREE.Group | null = null;
   if (def.event === "rame") {
