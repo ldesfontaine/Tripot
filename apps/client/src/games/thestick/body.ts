@@ -169,8 +169,8 @@ export class Body {
     const by = deep * (near * 1.25 - 0.3);
     // Cueilli par-dessous, il ne peut pas se plier vers le haut : il décolle, le ventre en avant, la tête rejetée.
     const rise = this.aimY < -0.7 ? 1 : 0;
-    const x = this.aimX * by - rise * this.turn * by * 0.85;
-    const y = this.aimY * by * (rise ? 0.25 : 0.8) - rise * deep * 0.4;
+    const x = this.aimX * by - rise * this.turn * by * 1.25;
+    const y = this.aimY * by * (rise ? 0.25 : 0.8) - rise * deep * 0.75;
     if (keep) {
       this.px[i] = this.px[i]! + x;
       this.ox[i] = this.ox[i]! + x;
