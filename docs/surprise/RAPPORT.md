@@ -134,6 +134,7 @@ Le banc a ses limites : la machine donnait 0,5 à 4 secondes de latence, et les 
 - **Les robots ne sont pas des gens.** L'équilibre et la discrétion viennent de robots ; de vrais amis joueront autrement, surtout à deux.
 - **Manches courtes.** Entre robots vifs, 35 à 100 secondes selon le lieu et l'effectif ; un joueur éliminé pour de bon regarde la fin.
 - **Se faire voir face à deux vigiles** reste la règle : 0 à 17 % des vols passent inaperçus.
-- **De dos et sans lampe, un vigile ressemble à un voleur** : un agent neuf a répondu juste, sûr à 55 % seulement.
+- **De dos et sans lampe, un vigile ressemble à un voleur** : un agent neuf répond juste, sûr à 65 % depuis
+  qu'il porte des bandes claires, contre 55 % avant.
 - **Repères demandés, refusés exprès.** Presque tous les joueurs neufs réclament des flèches ou des marqueurs vers la cible et les sorties. Le lieu
   répond par des enseignes allumées, une lueur et des bruits.
