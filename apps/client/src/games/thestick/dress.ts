@@ -37,6 +37,8 @@ export interface Look {
   slip: number;
   /** Cadre : milieu et part du plan le plus large. */
   frame: { x: number; y: number; zoom: number };
+  /** Rangs des solides où l'on ne marche pas : plafonds, murs, dents du plafond. */
+  bare: ReadonlySet<number>;
   hills: { x0: number; y0: number; x1: number; y1: number }[];
   /** Où planter le repère : le pied, et de quel côté il penche. */
   mark: { x: number; y: number; dir: number } | null;
@@ -51,7 +53,7 @@ export function lookOf(a: ArenaDef, base: Tone): Look {
   return l;
 }
 
-const plain = (a: ArenaDef, tone: Tone): Look => ({ tone, sun: { x: 860, y: 430, r: 900 }, slip: 0, frame: { x: ARENA_W / 2, y: ARENA_H / 2 - 30, zoom: 1 }, hills: [], mark: null, chance: seeded(a.id) });
+const plain = (a: ArenaDef, tone: Tone): Look => ({ tone, sun: { x: 860, y: 430, r: 900 }, slip: 0, frame: { x: ARENA_W / 2, y: ARENA_H / 2 - 30, zoom: 1 }, bare: new Set(), hills: [], mark: null, chance: seeded(a.id) });
 
 function compose(a: ArenaDef, base: Tone): Look {
   const chance = seeded(a.id);
@@ -98,6 +100,7 @@ function compose(a: ArenaDef, base: Tone): Look {
     sun: { x: 420 + chance(4) * 800, y: 260 + chance(5) * 330, r: 760 + chance(6) * 340 },
     slip: (chance(7) - 0.5) * 760,
     frame: { x, y, zoom },
+    bare: new Set(a.solids.flatMap((s, k) => (!s.thin && !s.hill && (s.y < 0 || (s.w <= 60 && s.h > s.w) || a.solids.some((o) => o !== s && !o.thin && o.y < s.y - 2 && o.y + o.h >= s.y && o.x <= s.x && o.x + o.w >= s.x + s.w)) ? [k] : []))),
     hills,
     mark: host ? { x: Math.round(dir < 0 ? host.x + 58 : host.x + host.w - 58), y: host.y, dir } : null,
     chance,
@@ -220,12 +223,8 @@ export function landmark(b: Brush, l: Look, place: string, tick: number): void {
       }
       return;
     case "volcan":
-      b.points([x - 52, y + 2, x - 30, y - 90, x + 4, y - 124, x + 30, y - 84, x + 50, y + 2]).fill(dull);
-      b.halo(x, y - 124, 90 + Math.sin(tick / 22) * 12, t.edge, 0.5);
-      for (let k = 0; k < 4; k++) {
-        const q = (tick / 90 + k / 4) % 1;
-        b.disc(x + Math.sin(k * 7 + q * 5) * 26, y - 130 - q * 130, 5 * (1 - q) + 1.5, t.edge, 1 - q);
-      }
+      // Des orgues de basalte dressées : de la roche, rien qui brûle.
+      for (const [q, h] of [[-46, 96], [-18, 168], [12, 214], [40, 130]] as const) b.points([x + q - 14, y + 2, x + q - 14, y - h, x + q, y - h - 14, x + q + 13, y - h + 4, x + q + 13, y + 2]).fill(mixed(t.edge, t.near, 0.74));
       return;
     case "cave":
       b.points([x - 38, y + 2, x - 38, y - 118, x - 14, y - 158, x - 14, y - 214, x + 14, y - 214, x + 14, y - 158, x + 38, y - 118, x + 38, y + 2]).fill(dull).rect(x - 38, y - 92, 76, 50, t.body);
@@ -240,8 +239,11 @@ export function landmark(b: Brush, l: Look, place: string, tick: number): void {
       b.start().line(x, y - 188).line(x + d * 60, y - 182 + wave(1)).line(x + d * 126, y - 190 + wave(2)).line(x + d * 108, y - 160 + wave(2)).line(x + d * 128, y - 128 + wave(2)).line(x + d * 60, y - 122 + wave(1)).line(x, y - 128).close().fill(t.edge);
       return;
     case "pistes":
-      b.disc(x, y - 40, 44, t.edge).disc(x, y - 104, 31, t.edge).disc(x, y - 150, 22, t.edge).points([x + d * 2, y - 154, x + d * 34, y - 146, x + d * 2, y - 142]).fill(t.body).disc(x + d * 8, y - 156, 3, t.body);
+      {
+      const snow = mixed(t.edge, t.sky, 0.42);
+      b.disc(x, y - 34, 37, snow).disc(x, y - 88, 26, snow).disc(x, y - 127, 18, snow).points([x + d * 2, y - 130, x + d * 28, y - 124, x + d * 2, y - 120]).fill(t.body).disc(x + d * 6, y - 132, 2.6, t.body);
       return;
+    }
     case "hotel":
       b.rect(x - 5, y - 190, 10, 192, dull).rect(x - 30, y - 6, 60, 8, dull).points([x - 26, y - 262, x + 26, y - 262, x + 52, y - 190, x - 52, y - 190]).fill(t.edge).halo(x, y - 180, 120, t.edge, 0.45);
       return;

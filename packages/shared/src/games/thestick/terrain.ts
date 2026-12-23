@@ -147,7 +147,7 @@ export const FAMILIES: Record<string, Family> = {
       const wide = seats > 4 ? 100 : 0;
       const [left, right] = [120 - wide, WIDTH - 120 + wide];
       const tall = d.from(250, 300);
-      const kind = d.under(3);
+      const kind = d.pick([0, 1, 2, 2]);
       if (kind === 2) {
         // En dents de scie : le sol et le plafond montent et descendent ensemble.
         const n = 5;
@@ -269,10 +269,10 @@ export const FAMILIES: Record<string, Family> = {
       }
       // Le fond a toujours un trou : au milieu, d'un côté, ou de part et d'autre d'un rocher.
       const inside = d.under(3);
-      const hole = d.from(140, 180);
+      const hole = d.from(110, 130);
       if (inside === 0) {
         p.mass(mid - flat, bottom, flat - hole / 2).mass(mid + hole / 2, bottom, flat - hole / 2);
-        if (d.chance(50)) p.thin(mid - 90, bottom - 160, 180);
+        p.thin(mid - 90, bottom - 160, 180);
       } else if (inside === 1) p.mass(mid - flat + hole, bottom, flat * 2 - hole);
       else {
         const rock = Math.max(90, flat * 2 - hole * 2);
@@ -294,18 +294,70 @@ export const FAMILIES: Record<string, Family> = {
     places: ["roue", "pistes", "train", "nuages"],
     build(d, seats) {
       const p = new Plan();
-      const [left, right] = [d.from(130, 200), WIDTH - d.from(130, 200)];
+      const [left, right] = [d.from(110, 180), WIDTH - d.from(110, 180)];
       const foot = d.from(740, 780);
-      const top = d.from(450, 520);
-      const summit = d.from(130, 200) + (seats > 4 ? 60 : 0);
-      const peak = mid + d.from(-120, 120);
-      p.mass(left, foot, 120).slope(left + 120, foot, peak - summit / 2 - left - 120, top).mass(peak - summit / 2, top, summit);
-      p.slope(peak + summit / 2, top, right - 120 - peak - summit / 2, foot).mass(right - 120, foot, 120);
-      if (d.chance(60)) p.thin(left + 60, foot - d.from(200, 240), d.from(150, 190)).thin(right - 230, foot - d.from(200, 240), d.from(150, 190));
-      if (d.chance(50)) p.loose.push({ kind: 22, x: peak, y: top - 60 });
-      p.start([left + 60, foot], [right - 60, foot], [left + 260, foot - 60], [right - 260, foot - 60], [peak - 50, top], [peak + 50, top]);
-      p.gifts([peak, top - 80], [left + 140, foot - 260], [right - 140, foot - 260]);
+      const wide = seats > 4 ? 50 : 0;
+      const kind = d.under(4);
       p.without = [2, 8];
+      if (kind === 0) {
+        // Une butte, le sommet rarement au milieu.
+        const top = d.from(440, 520);
+        const summit = d.from(120, 190) + wide;
+        const peak = mid + d.pick([-1, 1]) * d.from(60, 220);
+        p.mass(left, foot, 110).slope(left + 110, foot, peak - summit / 2 - left - 110, top).mass(peak - summit / 2, top, summit);
+        p.slope(peak + summit / 2, top, right - 110 - peak - summit / 2, foot).mass(right - 110, foot, 110);
+        const over = peak > mid ? left + 90 : right - 260;
+        p.thin(over, foot - d.from(210, 240), 170);
+        p.start([left + 50, foot], [right - 50, foot], [over + 85, foot - 220], [peak, top], [left + 250, foot], [right - 250, foot]);
+        p.gifts([peak, top - 80], [over + 85, foot - 290], [mid, foot - 330]);
+      } else if (kind === 1) {
+        // Deux bosses, un trou entre elles.
+        const top = d.from(520, 580);
+        const hole = d.from(120, 150);
+        const cap = d.from(100, 150) + wide;
+        for (const q of [-1, 1]) {
+          const at = (x: number, w: number) => (q < 0 ? mid - x - w : mid + x);
+          const run = 300;
+          const down = 170;
+          p.mass(at(hole / 2, 70), foot, 70);
+          if (q < 0) p.slope(at(hole / 2 + 70, down), top, down, foot).slope(at(hole / 2 + 70 + down + cap, run), foot, run, top);
+          else p.slope(at(hole / 2 + 70, down), foot, down, top).slope(at(hole / 2 + 70 + down + cap, run), top, run, foot);
+          p.mass(at(hole / 2 + 70 + down, cap), top, cap);
+        }
+        p.thin(mid - 90, top - d.from(20, 60), 180);
+        const c = hole / 2 + 70 + 170 + cap / 2;
+        p.start([mid - c, top], [mid + c, top], [mid - c - 280, foot], [mid + c + 280, foot], [mid - 110, foot], [mid + 110, foot]);
+        p.gifts([mid, top - 120], [mid - c, top - 60], [mid + c, top - 60]);
+      } else if (kind === 2) {
+        // Une longue rampe, puis la falaise.
+        const top = d.from(400, 460);
+        const cap = d.from(170, 230) + wide;
+        const edge = right - d.from(170, 230);
+        p.mass(left, foot, 130).slope(left + 130, foot, edge - cap - left - 130, top).mass(edge - cap, top, cap);
+        // Au pied de la falaise, un îlot d'où remonter.
+        p.mass(edge + 90, foot - d.from(80, 140), 130).thin(edge + 60, top + 150, 120);
+        p.thin(left + 210, foot - 260, 190);
+        p.start([left + 60, foot], [edge - 60, top], [left + 300, foot - 260], [edge + 155, foot - 110], [left + 420, foot], [edge - cap + 40, top]);
+        p.gifts([edge - cap / 2, top - 70], [left + 300, foot - 330], [mid, foot - 300]);
+      } else {
+        // Un cratère : deux crêtes, et le vide au milieu.
+        const top = d.from(500, 550);
+        const mouth = d.from(200, 260);
+        const lip = d.from(90, 120) + wide;
+        for (const q of [-1, 1]) {
+          const at = (x: number, w: number) => (q < 0 ? mid - x - w : mid + x);
+          const run = d.from(330, 400);
+          p.mass(at(mouth / 2, lip), top, lip);
+          if (q < 0) p.slope(at(mouth / 2 + lip, run), foot, run, top);
+          else p.slope(at(mouth / 2 + lip, run), top, run, foot);
+          p.mass(at(mouth / 2 + lip + run, 90), foot, 90);
+        }
+        p.block(mid - 55, top + d.from(110, 140), 110, 40);
+        p.thin(mid - 80, top - d.from(170, 200), 160);
+        const c = mouth / 2 + lip / 2;
+        p.start([mid - c, top], [mid + c, top], [mid - c - 350, foot], [mid + c + 350, foot], [mid - c - 180, foot], [mid + c + 180, foot]);
+        p.gifts([mid, top - 260], [mid - c, top - 60], [mid + c, top - 60]);
+      }
       return p;
     },
   },
@@ -317,8 +369,8 @@ export const FAMILIES: Record<string, Family> = {
     build(d, seats) {
       const p = new Plan();
       const kind = d.under(3);
-      const w = 122;
-      const n = seats > 4 ? 12 : d.pick([9, 10, 11]);
+      const w = 150;
+      const n = seats > 4 ? 10 : d.pick([8, 9]);
       const y = d.from(630, 670);
       const x0 = Math.round(mid - (n * w) / 2);
       const at = (k: number): [number, number] => [x0 + k * w + w / 2, y];
@@ -332,11 +384,11 @@ export const FAMILIES: Record<string, Family> = {
         else p.tile(x0 + k * w + 3, y + level, w - 6);
       }
       const y2 = (k: number) => y + (kind === 1 ? (k % 2 ? 0 : -70) : kind === 2 ? (k < n / 2 ? 0 : -60) : 0);
-      // Le filet de sécurité : deux pierres, dessous.
-      const under = d.from(180, 330);
-      for (const q of [-1, 1]) p.block(mid + q * under - 85, y + d.from(150, 180), 170, 36);
-      const upper = d.pick([3, 4]);
-      for (let k = 0; k < upper; k++) if (upper === 3 || k !== 1) p.tile(mid - (upper * w) / 2 + k * w + 3, y - d.from(200, 220), w - 6);
+      // Le filet de sécurité : des pierres, dessous.
+      if (d.chance(50)) p.block(mid - 190, y + d.from(150, 180), 380, 40);
+      else for (const q of [-1, 1]) p.block(mid + q * d.from(280, 340) - 100, y + d.from(150, 180), 200, 40);
+      // Au-dessus, un seul perchoir, solide lui aussi.
+      p.thin(mid - 110, y - d.from(200, 220), 220);
       const spot = (k: number): [number, number] => [at(k)[0], y2(k)];
       p.start(spot(sure), spot(n - 1 - sure), spot(sure + 2), spot(n - 3 - sure), spot(0), spot(n - 1));
       p.gifts([mid, y - 280], [at(1)[0], y - 120], [at(n - 2)[0], y - 120]);
@@ -413,19 +465,18 @@ export const FAMILIES: Record<string, Family> = {
       const w = d.from(430, 540) + (seats - 2) * 50;
       const y = d.from(590, 640);
       const [a, b] = [mid - w / 2, mid + w / 2];
-      const shape = d.under(4);
+      const shape = 1 + d.under(3);
       let lift = 0;
-      if (shape === 0) p.block(a, y, w, d.pick([50, 90, 130]));
       // Une bosse, une entaille, ou une marche : assez pour changer de place à prendre.
-      else if (shape === 1) p.block(a, y, w * 0.2, 90).slope(a + w * 0.2, y, w * 0.2, y - 50).mass(mid - w * 0.1, y - 50, w * 0.2).slope(mid + w * 0.1, y - 50, w * 0.2, y).block(b - w * 0.2, y, w * 0.2, 90);
+      if (shape === 1) p.block(a, y, w * 0.2, 90).slope(a + w * 0.2, y, w * 0.2, y - 50).mass(mid - w * 0.1, y - 50, w * 0.2).slope(mid + w * 0.1, y - 50, w * 0.2, y).block(b - w * 0.2, y, w * 0.2, 90);
       else if (shape === 2) p.block(a - 45, y, w / 2 - 10, 110).block(mid + 55, y, w / 2 - 10, 110);
       else {
         lift = 80;
         p.block(a, y, w * 0.55, 90).block(a + w * 0.55, y - lift, w * 0.45, 90 + lift);
       }
-      const extra = d.under(4);
-      if (extra === 0) p.thin(mid - 80, y - d.from(200, 230), 160);
-      else if (extra === 1) p.movers.push({ kind: "swing", x: mid, y: -300, length: y + 90, swing: 0.36, w: 150, period: 260, offset: d.from(0, 250) });
+      // Quelque chose y bouge toujours, ou rattrape.
+      const extra = 1 + d.under(3);
+      if (extra === 1) p.movers.push({ kind: "swing", x: mid, y: -300, length: y + 90, swing: 0.36, w: 150, period: 260, offset: d.from(0, 250) });
       else if (extra === 2) for (const q of [-1, 1]) p.net(mid + q * (w / 2 + 160) - 70, y + 150, 140);
       else p.movers.push({ kind: "lift", x: a - 230, y: y - 40, travel: 110, w: 130, period: 320, offset: 0 }, { kind: "lift", x: b + 100, y: y - 40, travel: 110, w: 130, period: 320, offset: 160 });
       p.start([mid - w * 0.38, y], [mid + w * 0.38, y - lift], [mid - w * 0.2, y], [mid + w * 0.2, y - lift], [mid - w * 0.3, y], [mid + w * 0.3, y - lift]);

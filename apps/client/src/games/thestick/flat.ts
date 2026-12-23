@@ -35,7 +35,7 @@ export const TONES: Record<string, Tone> = {
   train: { sky: 0x84683f, far: 0x907347, mid: 0x6f5735, near: 0x59462c, haze: 0xb0905a, body: 0x18110a, edge: 0xc92a1b, mark: 0x35281a },
   pistes: { sky: 0x546b82, far: 0x60788f, mid: 0x485d72, near: 0x3b4e61, haze: 0x7f9ab0, body: 0x111a24, edge: 0xffffff, mark: 0x263443 },
   hotel: { sky: 0x655240, far: 0x705c48, mid: 0x554534, near: 0x433629, haze: 0x9a7a50, body: 0x15100b, edge: 0x8436b5, mark: 0x30261c },
-  nuages: { sky: 0x94685c, far: 0xa07466, mid: 0x82594f, near: 0x6d4a42, haze: 0xc79480, body: 0x1f1416, edge: 0x2746c8, mark: 0x3a2829 },
+  nuages: { sky: 0x7a564d, far: 0x866056, mid: 0x6b4a42, near: 0x593d37, haze: 0xa47a6a, body: 0x1f1416, edge: 0x2746c8, mark: 0x3a2829 },
 };
 export const toneOf = (id: string): Tone => TONES[id] ?? TONES.chantier!;
 /** Les couleurs d'un terrain, à l'heure où on le joue. */
@@ -89,7 +89,7 @@ const BACKS: Record<string, Paint> = {
   },
   toits(b, t, cam) {
     // Une mer de toits pointus et de cheminées, une grosse lune.
-    drift(b, cam, 0.12).disc(1180, 210, 118, mixed(t.haze, 0xffffff, 0.16));
+    drift(b, cam, 0.12).disc(1180, 210, 118, mixed(t.haze, t.sky, 0.38));
     drift(b, cam, 0.25);
     for (let k = 0; k < 11; k++) {
       const x = -520 + k * 250;
@@ -139,7 +139,7 @@ const BACKS: Record<string, Paint> = {
   },
   roue(b, t, cam) {
     // Fin d'après-midi : collines molles et chapiteaux au loin.
-    drift(b, cam, 0.12).disc(430, 330, 96, mixed(t.haze, 0xffffff, 0.2));
+    drift(b, cam, 0.12).disc(430, 330, 96, mixed(t.haze, t.sky, 0.38));
     drift(b, cam, 0.22);
     ground(b, t.far, (x) => 610 - Math.sin(x * 0.0035 + 1) * 90);
     drift(b, cam, 0.45);
@@ -181,7 +181,7 @@ const BACKS: Record<string, Paint> = {
   },
   train(b, t, cam, tick) {
     // Le désert file : buttes lentes, poteaux rapides.
-    drift(b, cam, 0.1).disc(1230, 170, 84, mixed(t.haze, 0xffffff, 0.22));
+    drift(b, cam, 0.1).disc(1230, 170, 84, mixed(t.haze, t.sky, 0.38));
     drift(b, cam, 0.25);
     for (let k = 0; k < 6; k++) {
       const x = 2350 - wrap(k * 520 + tick * 0.7, 3120);
@@ -227,7 +227,7 @@ const BACKS: Record<string, Paint> = {
   },
   nuages(b, t, cam, tick) {
     // Lever de soleil sur une mer de coton.
-    drift(b, cam, 0.1).disc(430, 520, 130, mixed(t.haze, 0xffffff, 0.25));
+    drift(b, cam, 0.1).disc(430, 520, 130, mixed(t.haze, t.sky, 0.38));
     const bank = (y: number, r: number, color: number, v: number, seed: number) => {
       for (let k = 0; k < 17; k++) b.disc(-700 + wrap(k * 186 + hash(k + seed) * 60 + tick * v, 3100), y + hash(k + seed + 5) * 40, r * (0.75 + hash(k + seed + 9) * 0.5), color);
       b.rect(L, y + r * 0.35, R - L, 1200, color);
@@ -378,7 +378,7 @@ const PROPS: Record<string, (b: Brush, t: Tone, tick: number, env: Env) => void>
 };
 
 /** Une plateforme : un corps sombre, une tranche vive qui bave un peu, deux ou trois marques. */
-export function slab(b: Brush, s: Solid, t: Tone, seed: number, wave = 0, tick = 0): void {
+export function slab(b: Brush, s: Solid, t: Tone, seed: number, wave = 0, tick = 0, bare = false): void {
   if (s.y > 3000) return;
   const deep = s.thin ? 19 : s.h > 300 ? s.h : s.h + 6;
   b.rect(s.x, s.y + 2, s.w, deep, t.body);
@@ -387,8 +387,11 @@ export function slab(b: Brush, s: Solid, t: Tone, seed: number, wave = 0, tick =
       const h = hash(seed * 17 + k);
       if (h > 0.5 && k * 74 + 60 < s.w) b.rect(s.x + 14 + k * 74 + h * 14, s.y + 30 + (k % 2) * 9, 14 + h * 10, 5, t.mark);
     }
-  // Un plafond : on s'y cogne, on n'y marche pas.
-  if (s.y < 0 && s.h > 300) return;
+  // Plafond, mur : on s'y cogne, on n'y marche pas. Pas de tranche vive, un simple filet là où l'on se cogne.
+  if (bare) {
+    if (s.y < 0) b.rect(s.x, s.y + s.h - 5, s.w, 5, mixed(t.edge, t.body, 0.62));
+    return;
+  }
   // La couleur : peinte sur le dessus, coupée en biseaux inégaux dessous. Quand le sol rebondit, elle ondule.
   const lift = (x: number) => (wave ? Math.sin(x * 0.05 + tick * 0.33) * wave : 0);
   const n = Math.max(2, Math.round(s.w / 34));
@@ -478,7 +481,7 @@ export function stage(b: Brush, a: ArenaDef, env: Env, tick = 0, hz: Hazard | nu
       }
       return;
     }
-    slab(b, s, t, k + 1, wave, tick);
+    slab(b, s, t, k + 1, wave, tick, look.bare.has(k));
     if (a.family && k < first) grain(b, s, t, place, look.chance, k);
     if (s.slide) treads(b, s, t, tick);
     if (warned && hz!.kind === Hz.Verglas) frost(b, s, on ? 1 : ht / WARN, tick);
@@ -492,15 +495,16 @@ function glass(b: Brush, s: Solid, t: Tone, crack: number, tick: number): void {
   const age = crack ? Math.min(1, (tick - crack) / CRACK) : 0;
   const j = age ? Math.sin(tick * 1.9) * 2 * age : 0;
   b.shift(0, j);
-  // Ça casse, et ça se voit avant d'y poser le pied : des bouts disjoints, minces, fendus en travers.
-  const n = Math.max(2, Math.round(s.w / 30));
-  const w = s.w / n;
-  const pale = mixed(t.edge, t.sky, 0.3);
-  for (let k = 0; k < n; k++) {
-    const x = s.x + k * w;
-    const y = s.y + (hash(k * 3 + s.x) - 0.5) * 3;
-    b.points([x + 2, y, x + w - 3, y, x + w - 6, y + 9, x + 5, y + 9]).fill(pale);
-    if (k % 2 === 0) b.move(x + w * 0.35, y - 1).line(x + w * 0.55, y + 4).line(x + w * 0.42, y + 10).stroke(2, t.body);
+  // Ça casse, et ça se voit avant d'y poser le pied : une plaque pâle, ébréchée, fendue de part en part.
+  const pale = mixed(t.edge, t.haze, 0.45);
+  const dark = mixed(t.edge, t.body, 0.55);
+  const [x, y, w] = [s.x, s.y, s.w];
+  const q = (k: number) => hash(k + x * 0.37);
+  b.points([x + 2, y, x + w - 2, y, x + w - 6 - q(1) * 8, y + 17, x + w * 0.62, y + 21, x + w * 0.3, y + 16, x + 5 + q(2) * 8, y + 18]).fill(dark);
+  b.points([x + 2, y, x + w - 2, y, x + w - 5, y + 8, x + 5, y + 8]).fill(pale);
+  for (const c of w > 100 ? [0.3 + q(3) * 0.1, 0.62 + q(4) * 0.1] : [0.5]) {
+    const cx = x + w * c;
+    b.move(cx, y - 1).line(cx + 7, y + 6).line(cx - 3, y + 11).line(cx + 4, y + 22).stroke(3.4, t.body);
   }
   for (let k = 0; k < 9 * age; k++) {
     const x = s.x + 14 + hash(k + s.x) * (s.w - 28);
