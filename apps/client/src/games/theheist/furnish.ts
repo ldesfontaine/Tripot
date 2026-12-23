@@ -187,7 +187,9 @@ export async function furnish(def: MapDef, mat: THREE.Material, add: (o: THREE.O
       const parts = l.model === "voiture" ? null : await model(l.model);
       const geo = l.model === "voiture" ? car() : l.node ? parts?.get(l.node) : parts?.values().next().value;
       if (!geo) return;
-      add(place(geo, mat, l.pieces));
+      const mesh = place(geo, mat, l.pieces);
+      if (l.look?.startsWith("front")) mesh.userData.flush = 0.45;
+      add(mesh);
       if (l.look) ready(l.look);
     }),
   );

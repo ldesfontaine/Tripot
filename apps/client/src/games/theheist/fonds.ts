@@ -128,6 +128,8 @@ export async function loadBackdrop(id: MapId, inside?: THREE.Material, low = fal
       mesh.computeBoundingSphere();
       mesh.matrixAutoUpdate = false;
       mesh.name = name;
+      mesh.userData.fixed = true;
+      mesh.userData.flush = 0.4;
       glbMeshes.push(mesh);
       (ROOF.has(name) ? out.roofs : out.group).add(mesh);
     }),

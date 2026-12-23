@@ -92,7 +92,7 @@ export function sliceOf(s: Slices, z: number): number {
 }
 
 /** Ce qui arrête la lumière, à plat dans des tableaux : un rayon n'alloue rien. */
-class Walls {
+export class Walls {
   /** Six bornes, puis la pente : z ≤ a + b·x + c·y. */
   private readonly box: Float64Array;
   private readonly ramp: Uint8Array;

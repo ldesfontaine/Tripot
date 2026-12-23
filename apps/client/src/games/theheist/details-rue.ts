@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { kindsOf } from "../common/matter/kinds.js";
 import { gentle } from "../common/prefs.js";
 import type { MapDetails } from "./details-casino.js";
+import { split } from "./sight.js";
 
 /*
  * Habillage détaillé de la rue marchande (passe 2) : bijouterie soignée (cible 7,4 ; 20,8), étagères
@@ -1246,13 +1247,10 @@ export function buildRueDetails(material: THREE.Material): MapDetails {
   const birdMesh = new THREE.InstancedMesh(birdGeo, material, birdSpots.length);
   live.add(birdMesh);
 
-  const coreGeo = core.build();
-  const coreMesh = new THREE.Mesh(coreGeo, material);
-  coreMesh.receiveShadow = true;
-
-  const richGeo = rich.build();
-  const richMesh = new THREE.Mesh(richGeo, material);
-  richMesh.receiveShadow = true;
+  // Un pan par quartier : grande rue, boutiques, ruelle et cours, moitié ouest et moitié est.
+  const quarter = (x: number, y: number): number => (y < 13 ? 0 : y < 23 ? 1 : 2) * 2 + (x < 24 ? 0 : 1);
+  const coreMesh = new THREE.Group().add(...split(core.build(), quarter).map((g) => new THREE.Mesh(g, material)));
+  const richMesh = new THREE.Group().add(...split(rich.build(), quarter).map((g) => new THREE.Mesh(g, material)));
 
   const glowGeo = glow.build();
   const glowMesh = new THREE.Mesh(glowGeo, material);
@@ -1341,6 +1339,7 @@ export function buildRueDetails(material: THREE.Material): MapDetails {
 
   return {
     group,
+    parts: [...coreMesh.children, ...richMesh.children] as THREE.Mesh[],
     setLow(low: boolean): void {
       isLow = low;
       richMesh.visible = !low;
@@ -1362,8 +1361,7 @@ export function buildRueDetails(material: THREE.Material): MapDetails {
       poseLive(elapsed);
     },
     dispose(): void {
-      coreGeo.dispose();
-      richGeo.dispose();
+      for (const m of [...coreMesh.children, ...richMesh.children] as THREE.Mesh[]) m.geometry.dispose();
       glowGeo.dispose();
       decalGeo.dispose();
       decalMat.dispose();

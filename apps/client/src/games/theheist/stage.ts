@@ -14,6 +14,7 @@ import { buildDetails, type DetailSet } from "./details.js";
 import { disposeBackdrop, loadBackdrop, type Backdrop } from "./fonds.js";
 import { Effects, Spots } from "./fx.js";
 import { Objects, model, pose } from "./objects.js";
+import { Sight } from "./sight.js";
 import { People } from "./people.js";
 import { buildCasinoDetails, type MapDetails } from "./details-casino.js";
 import { buildRueDetails } from "./details-rue.js";
@@ -44,6 +45,7 @@ const TRIMS = 4;
 const LEVEL_OF = { auto: 0, haute: 0, moyenne: 1, basse: 2 } as const;
 const AUTO_KEY = "tripot.theheist.cran";
 
+const EVERYWHERE = new THREE.Frustum(...[1, -1].flatMap((s) => [0, 1, 2].map((a) => new THREE.Plane(new THREE.Vector3().setComponent(a, s), 1e4))) as [THREE.Plane, THREE.Plane, THREE.Plane, THREE.Plane, THREE.Plane, THREE.Plane]);
 const CALM_AFTER = 1500;
 const CALM_FRAME = 1000 / 24;
 const HOLD_MS = 4000;
@@ -96,6 +98,7 @@ export class Stage {
   private grounds: Grounds | null = null;
   private nightfall: Nightfall | null = null;
   private beams: Moonbeams | null = null;
+  private sight: Sight | null = null;
   /** La sonde attend que le lieu soit meublé. */
   private probeAt = 0;
   private probeWarm = false;
@@ -206,7 +209,8 @@ export class Stage {
       this.probeAt = 3;
     }
     this.objects = new Objects(light);
-    this.place = buildPlace(def, space, light, this.objects.material);
+    const sight = (this.sight = new Sight(def));
+    this.place = buildPlace(def, space, light, this.objects.material, (o) => sight.adopt(o));
     this.gear = new Gear(def, space, this.objects.material);
     this.lamps = new Lamps(def, space, this.objects.material);
     this.scene.add(this.place.group, this.objects.group, this.gear.group, this.lamps.group);
@@ -217,7 +221,7 @@ export class Stage {
     this.place.group.add(this.details.group);
     this.dressing = def.id === "casino" ? buildCasinoDetails(this.objects.material) : def.id === "rue" ? buildRueDetails(this.objects.material) : null;
     this.lampsShown = new Int8Array(def.lamps.length).fill(-1);
-    if (this.dressing) this.dressing.setLow(this.quality === LOWEST), this.scene.add(this.dressing.group);
+    if (this.dressing) this.dressing.setLow(this.quality === LOWEST), this.scene.add(this.dressing.group), this.dressing.parts.forEach((p) => sight.part(p));
     this.scene.background = new THREE.Color(amb.back);
     Object.assign(this.scene.fog as THREE.Fog, { near: amb.fog[1], far: amb.fog[2] });
     (this.scene.fog as THREE.Fog).color.setHex(amb.fog[0]);
@@ -242,6 +246,7 @@ export class Stage {
       this.backdrop = f;
       place.group.add(f.group);
       place.roofs.add(f.roofs);
+      for (const o of [...f.group.children, ...f.roofs.children]) if (o.userData.fixed) sight.adopt(o as THREE.InstancedMesh);
     });
     void People.load(this.place.light).then((p) => {
       if (id !== this.building) return p.dispose();
@@ -282,6 +287,8 @@ export class Stage {
     const { box: b, at } = room;
     const hidden = [this.objects?.group, this.people?.group, this.grounds?.mesh, this.beams?.mesh, this.spots.mesh, this.mark, this.fx.group, light.air.group].filter((o): o is THREE.Mesh => !!o && o.visible);
     for (const o of hidden) o.visible = false;
+    // La sonde voit tout : ce qu'un mur cachait à la caméra compte dans ses reflets.
+    if (this.sight) (this.sight.off = true), this.sight.frame(this.camera, EVERYWHERE, 0);
     const roofs = this.place.roofs.visible;
     this.place.roofs.visible = true;
     light.settle({ ...s.light, lamps: new Uint8Array(s.map.lamps.length).fill(1), torches: [], flashes: [] });
@@ -477,6 +484,8 @@ export class Stage {
     /** Un personnage hors champ peut encore jeter son ombre devant une torche. */
     const nearby = (x: number, y: number, z: number): boolean => near(x, y, z) || place.light.touches(x, y, z + 0.8);
 
+    const { sight } = this;
+    if (sight) (sight.off = !place.roofs.visible || !!this.shot), sight.frame(this.camera, this.frustum, sec);
     objects.begin();
     const { spots, grounds } = this;
     spots.begin();
@@ -497,7 +506,7 @@ export class Stage {
       const j = buzz ? Math.sin(now * 0.09 + x * 7 + y * 3) * buzz : 0;
       place.light.cast(k, pose(m, x + j, y, z, dir, sx, sy));
       if (!shown) return;
-      objects.add(k, m);
+      if (this.sight!.thing(key, k, x, y, z)) objects.add(k, m);
       const p = PROPS[k]!;
       if (grounds) grounds.add(x, y, z, dir - Math.PI / 2, p.hw * (p.round ? 0.8 : 0.94), p.hd * (p.round ? 0.8 : 0.94), Math.min(1.1, p.h * (LEGGED.has(p.id) ? 0.55 : 0.8)), !LEGGED.has(p.id));
       else spots.add(x, z, -y, p.hw * 3, p.hd * 3, dir + Math.PI / 2);

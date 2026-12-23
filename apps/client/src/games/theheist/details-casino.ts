@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { kindsOf } from "../common/matter/kinds.js";
 import { fineMatter } from "./matters.js";
+import { split } from "./sight.js";
 import { gentle } from "../common/prefs.js";
 
 /*
@@ -14,6 +15,8 @@ import { gentle } from "../common/prefs.js";
 export interface MapDetails {
   /** Détails posés dans la scène (sans collision). */
   group: THREE.Group;
+  /** Pans fixes, qu'on ne dessine que s'ils se voient (sight.ts). */
+  parts: readonly THREE.Mesh[];
   /** Bascule entre cran haut/moyen et cran bas (coupe micro-détails et animations). */
   setLow(low: boolean): void;
   /** Allume ou éteint les éléments lumineux d'une zone (0..5). */
@@ -24,24 +27,6 @@ export interface MapDetails {
   update(sec: number): void;
   /** Libère géométries, matériaux et textures propres (ne touche pas au matériau partagé). */
   dispose(): void;
-}
-
-/** Coupe une géométrie sans index en deux, de part et d'autre du milieu du casino. */
-function halves(g: THREE.BufferGeometry): THREE.BufferGeometry[] {
-  const at = g.getAttribute("position")!;
-  const sides: number[][] = [[], []];
-  for (let i = 0; i < at.count; i += 3) sides[at.getX(i) + at.getX(i + 1) + at.getX(i + 2) < 69 ? 0 : 1]!.push(i, i + 1, i + 2);
-  return sides.map((list) => {
-    const out = new THREE.BufferGeometry();
-    for (const [name, a] of Object.entries(g.attributes)) {
-      const n = a.itemSize;
-      const to = new Float32Array(list.length * n);
-      list.forEach((from, k) => { for (let c = 0; c < n; c++) to[k * n + c] = a.getComponent(from, c); });
-      out.setAttribute(name, new THREE.BufferAttribute(to, n));
-    }
-    out.computeBoundingSphere();
-    return out;
-  });
 }
 
 const tx = (x: number, y: number, z: number): [number, number, number] => [x, z, -y];
@@ -1781,9 +1766,10 @@ export function buildCasinoDetails(material: THREE.Material): MapDetails {
   const steamMesh = new THREE.InstancedMesh(steamGeo, steamMat, 4);
   live.add(steamMesh);
 
-  // Deux moitiés, ouest et est : on ne dessine pas ce qu'on a dans le dos.
-  const coreMesh = new THREE.Group().add(...halves(core.build()).map((g) => new THREE.Mesh(g, material)));
-  const richMesh = new THREE.Group().add(...halves(rich.build()).map((g) => new THREE.Mesh(g, material)));
+  // Un pan par salle : on ne dessine que celles qu'on voit.
+  const room = (x: number, y: number, z: number): number => (z > 3.5 ? 5 : y < 8 || y > 28 ? 0 : x < 12 ? 2 : x > 34 ? 3 : 4);
+  const coreMesh = new THREE.Group().add(...split(core.build(), room).map((g) => new THREE.Mesh(g, material)));
+  const richMesh = new THREE.Group().add(...split(rich.build(), room).map((g) => new THREE.Mesh(g, material)));
 
   const glowGeo = glow.build();
   const glowMesh = new THREE.Mesh(glowGeo, material);
@@ -1854,6 +1840,7 @@ export function buildCasinoDetails(material: THREE.Material): MapDetails {
 
   return {
     group,
+    parts: [...coreMesh.children, ...richMesh.children] as THREE.Mesh[],
     setLow(low: boolean): void {
       isLow = low;
       richMesh.visible = !low;
