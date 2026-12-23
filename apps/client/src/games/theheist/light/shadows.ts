@@ -2,7 +2,7 @@ import * as THREE from "three";
 import type { LightField, MapDef, Space } from "@tripot/shared/theheist";
 import { dressMaterial, type SkinSource } from "../../common/models/material.js";
 import { LIGHT_PARS } from "./shader.js";
-import { copy, slim } from "./torches.js";
+import { copy, outline, slim, type Outline } from "./torches.js";
 
 /*
  * L'ombre d'un personnage sous les lampes : sa vraie silhouette, animée, projetée depuis la lampe sur le sol, et sur le mur
@@ -68,6 +68,7 @@ interface Copy {
   src: THREE.InstancedMesh;
   mesh: THREE.InstancedMesh;
   row: THREE.InstancedBufferAttribute;
+  shape: Outline;
   own: Record<"aLamp" | "aPlane" | "aMask" | "aFoot" | "aSpan", THREE.InstancedBufferAttribute>;
 }
 /** Emprise d'une lampe : première case, place dans la texture, taille. */
@@ -93,6 +94,13 @@ export class Shadows {
 
   constructor(private readonly def: MapDef, private readonly space: Space, private readonly field: LightField, private readonly patches: Patch[], private readonly shared: Record<string, { value: unknown }>, private readonly masks: THREE.Texture) {}
 
+  private low = false;
+  /** Cran bas : des silhouettes de moins de triangles. */
+  detail(low: boolean): void {
+    this.low = low;
+    for (const c of this.copies) c.mesh.geometry.setIndex(low ? c.shape.thin : c.shape.full);
+  }
+
   bodies(figures: SkinSource & { group: THREE.Group }): void {
     this.clear();
     this.mat = dressMaterial(new THREE.ShaderMaterial({
@@ -115,8 +123,9 @@ export class Shadows {
       const { mesh, row, own } = copy(light, this.mat, MOST, ["aLamp", "aPlane", "aMask", "aFoot", "aSpan"]);
       mesh.renderOrder = 2;
       this.group.add(mesh);
-      this.copies.push({ src, mesh, row, own: own as Copy["own"] });
+      this.copies.push({ src, mesh, row, own: own as Copy["own"], shape: outline(light) });
     }
+    this.detail(this.low);
   }
 
   frame(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera, level: Float32Array): void {

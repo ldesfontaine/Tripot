@@ -403,7 +403,10 @@ photographie les deux ; `scripts/theheist/pannes.ts` vérifie les cas où quelqu
 calculés dans le shader. Objets et mobilier sont des instances, un appel de dessin par modèle ; un voleur déguisé passe par le même
 chemin que le décor. Un modèle qui n'est pas arrivé est remplacé par une forme simple de la même taille, et redemandé.
 
-**Ce qu'un mur cache** (`sight.ts`) n'est pas dessiné : mobilier, objets et habillage ont des points d'essai, revus toutes les huit images environ depuis la caméra. Seuls
+**Ce qu'un mur cache** (`sight.ts`) n'est pas dessiné : mobilier, objets et habillage ont des points d'essai, revus depuis la caméra. Rien ne
+doit sortir en retard : les personnages, les torches, les tirs et les fusées n'y passent jamais ; un objet caché est revu à chaque image, le décor une sur deux, et ce qui entre dans
+le champ aussitôt. On regarde aussi d'où l'œil sera dans un quart de seconde, et les bords libres des murs reculent de 20 cm pour ce calcul. `scripts/theheist/retard.ts` mesure ce
+retard image par image, à 60 images par seconde (rotation vive, course, adversaire qui sort) : zéro pour les joueurs et les objets, deux au plus pour le décor. Seuls
 comptent les volumes pleins ; une vitre ou une grille ne cachent rien. Un vrai objet et un joueur déguisé passent par le même essai. `scripts/theheist/charge.ts` cherche la vue la
 plus lourde d'un lieu, place par place et dans huit directions, à six joueurs et trois torches ; il échoue si elle dépasse le budget.
 

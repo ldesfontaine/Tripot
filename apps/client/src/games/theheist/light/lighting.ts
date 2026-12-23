@@ -233,6 +233,7 @@ export class Light {
   detail(level: "haute" | "moyenne" | "basse"): void {
     const side = level === "haute" ? 1024 : level === "moyenne" ? 768 : 512;
     this.maps.detail(side, level === "basse");
+    this.shadows.detail(level === "basse");
     this.uniforms.uSoft.value = level === "basse" ? 0 : 1.1 / side;
     this.air.detail(level === "haute" ? 14 : level === "moyenne" ? 9 : 5, level === "basse");
   }
