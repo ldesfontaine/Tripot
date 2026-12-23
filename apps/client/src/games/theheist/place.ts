@@ -5,6 +5,7 @@ import type { Light } from "./light/lighting.js";
 import { AMBIANCES, METRO, Pat, type Ambiance, type Skin } from "./ambiance.js";
 import { FRONTS, LUSTRES, WAGONS, furnish, lots, place as stand } from "./furnish.js";
 import { kindOf, kindOfPaint, type Kind } from "../common/matter/kinds.js";
+import { RELIEF_CUIT } from "../common/models/glb.js";
 import { nightLamps } from "./light/night.js";
 import { GRADE } from "../common/three/postfx.js";
 import { surfaceOf } from "./light/surface.js";
@@ -17,6 +18,14 @@ import { model } from "./objects.js";
 
 export { Light, bakeSome } from "./light/lighting.js";
 
+
+/** Les images d'un personnage réaliste (common/models/perso.ts). */
+export interface BodyImages {
+  map: THREE.Texture;
+  normalMap: THREE.Texture;
+  /** Occlusion, rugosité, métal. */
+  orm?: THREE.Texture;
+}
 
 const col = new THREE.Color();
 const three = (x: number, y: number, z: number): THREE.Vector3 => new THREE.Vector3(x, z, -y);
@@ -46,15 +55,18 @@ vec2 pattern(float id, vec3 p, vec3 n) {
 
 /**
  * Matériau du lieu. `still` : géométrie du décor, avec motif ; sinon personnages et objets. `bulbs` : les lueurs d'un modèle
- * (un lustre) suivent la lampe qui l'entoure. `body` : apparaît en fondu, par la partie décimale de `row`.
+ * (un lustre) suivent la lampe qui l'entoure. `body` : apparaît en fondu, par la partie décimale de `row`. `images` : un
+ * personnage réaliste, avec son relief et, sauf au cran bas, son occlusion et ses reflets.
  */
-export function placeMaterial(light: Light, o: { still?: boolean; bulbs?: boolean; body?: boolean } = {}): THREE.MeshLambertMaterial {
-  const m = new THREE.MeshLambertMaterial({ vertexColors: true });
+export function placeMaterial(light: Light, o: { still?: boolean; bulbs?: boolean; body?: boolean; images?: BodyImages } = {}): THREE.MeshLambertMaterial {
+  const img = o.images;
+  const m = new THREE.MeshLambertMaterial({ vertexColors: true, ...(img && { map: img.map, normalMap: img.normalMap, normalScale: RELIEF_CUIT, side: THREE.DoubleSide }) });
   const still = !!o.still;
   /** Matières travaillées : relief, rugosité, reflets. Sinon, celles d'avant : teinte et motif. */
-  const fine = !!light.surface;
+  const fine = !!light.surface && !img;
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, light.uniforms, light.surface);
+    if (img?.orm) s.uniforms.uOrm = { value: img.orm };
     s.vertexShader = s.vertexShader
       .replace("#include <common>", `#include <common>\nvarying vec3 vPlace; varying vec3 vFacing;${still ? "\nuniform float uLevel[48]; attribute vec4 alt; attribute float pat; varying vec3 vAlt; varying float vPat; varying float vLit;" : ""}${o.body ? "\nvarying float vFade;" : ""}${fine ? "\nattribute float kind; varying vec3 vLocal; varying vec3 vBare; flat varying float vKind;" : ""}`)
       .replace(
@@ -74,7 +86,7 @@ export function placeMaterial(light: Light, o: { still?: boolean; bulbs?: boolea
     s.fragmentShader = s.fragmentShader
       .replace(
         "#include <common>",
-        `${o.bulbs ? "#define LUEUR lampNear\n" : ""}#include <common>
+        `${o.bulbs ? "#define LUEUR lampNear\n" : ""}${img ? `#define FACING facingHere\n#define FAINT 0.155\nvec3 facingHere;\n${img.orm ? "#define SHINE\nuniform sampler2D uOrm;\n" : ""}` : ""}#include <common>
         uniform vec3 uRim;
         ${still && light.matter.relief ? `vec3 relief(vec3 n, vec3 p) { ${light.matter.relief} }\n#define RELIEF(n, p) relief(n, p)` : ""}
         ${still && light.matter.gloss ? `#define GLOSS ${light.matter.gloss}` : ""}
@@ -87,14 +99,15 @@ export function placeMaterial(light: Light, o: { still?: boolean; bulbs?: boolea
 #include <color_fragment>\n${still ? `${fine ? "if (abs(vPat - 10.0) < 1.5 && abs(vPat - 10.0) > 0.5) {" : "{"} vec2 pt = pattern(floor(vPat + 0.5), vPlace, normalize(vFacing)); diffuseColor.rgb = mix(diffuseColor.rgb, vAlt, pt.x) * (1.0 - pt.y); }` : ""}`)
       .replace(
         "#include <opaque_fragment>",
-        `outgoingLight = ${fine ? "surfaceHere(diffuseColor.rgb)" : `shadeHere(diffuseColor.rgb, ${still ? "vColor.rgb" : "diffuseColor.rgb"})`};
+        `${img ? "facingHere = inverseTransformDirection(normal, viewMatrix);\n" : ""}${img?.orm ? "vec3 orm = texture2D(uOrm, vMapUv).rgb; roughHere = orm.g;\n" : ""}outgoingLight = ${fine ? "surfaceHere(diffuseColor.rgb)" : `shadeHere(diffuseColor.rgb${img?.orm ? " * (1.0 - 0.75 * orm.b)" : ""}, ${still ? "vColor.rgb" : "diffuseColor.rgb"})`};
+        ${img?.orm ? "outgoingLight = outgoingLight * mix(1.0, orm.r, 0.5) + shine * mix(vec3(0.05), diffuseColor.rgb, orm.b) * orm.r;" : ""}
         ${still ? "if (abs(vPat - 12.0) < 0.5) outgoingLight = diffuseColor.rgb * mix(0.05, 1.5, vLit);" : `float edge = pow(1.0 - saturate(dot(normalize(vNormal), normalize(vViewPosition))), 3.0);
         outgoingLight += uRim * edge * 0.25;`}
         #include <opaque_fragment>`,
       )
       .replace("#include <dithering_fragment>", fine ? "if (uGrade.x > 0.0) gl_FragColor.rgb = graded(gl_FragColor.rgb, uGrade, uCool, uWarm);" : "");
   };
-  m.customProgramCacheKey = () => `heist:${fine}:${still ? `${light.matter.relief}:${light.matter.gloss}` : ""}:${!!o.bulbs}:${!!o.body}`;
+  m.customProgramCacheKey = () => `heist:${fine}:${still ? `${light.matter.relief}:${light.matter.gloss}` : ""}:${!!o.bulbs}:${!!o.body}:${img ? (img.orm ? 2 : 1) : 0}`;
   return m;
 }
 

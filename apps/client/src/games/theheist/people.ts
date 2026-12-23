@@ -5,6 +5,7 @@ import { Animator, Figures } from "../common/models/figures.js";
 import { loadModel, loadRig, type Anchor } from "../common/models/glb.js";
 import { dressMaterial } from "../common/models/material.js";
 import { climb, letGo, vault } from "../common/models/passages.js";
+import { fetchPerso, pairUv, persoImages, persoNode, persoPair, type PersoQuality } from "../common/models/perso.js";
 import { pose } from "./objects.js";
 import { placeMaterial, type Light } from "./place.js";
 
@@ -33,6 +34,31 @@ const LOOKS: Record<number, Look> = {
   [Cls.Technicien]: { id: "technicien", low: "technicien_bas", gun: "pistolet", hold: hold("pistolet"), fire: "pistolet_tir", reload: "pistolet_recharge" },
 };
 const RELOAD = 1.4;
+
+/**
+ * Personnages réalistes : les quatre ensemble, ou aucun. `?persos=anciens` dans l'adresse ramène les précédents, `?persos=vrais`
+ * les réalistes ; le choix reste ensuite sur cet appareil.
+ */
+const KEY = "tripot.theheist.persos";
+export const realPeople = {
+  get(): boolean {
+    const asked = new URLSearchParams(location.search).get("persos");
+    if (asked) this.set(asked !== "anciens");
+    return localStorage.getItem(KEY) !== "anciens";
+  },
+  set: (on: boolean): void => (on ? localStorage.removeItem(KEY) : localStorage.setItem(KEY, "anciens")),
+};
+/** Du plus fin au plus léger, comme les crans du lieu. */
+const FINE: readonly PersoQuality[] = ["haut", "moyen", "bas"];
+/** Les images des personnages, à la finesse probable de cette machine : le reste n'arrive que s'il sert. */
+export async function preloadPeople(level: number): Promise<void> {
+  if (!realPeople.get()) return;
+  for (const l of Object.values(LOOKS)) for (const id of [l.id, l.gun]) await fetchPerso(`theheist/${id}`, FINE[level] ?? "bas").catch(() => {});
+}
+/** Au-delà (m), le maillage moyen suffit : à cette distance, un corps tient dans un sixième de la hauteur de l'écran. */
+const FAR = 5;
+/** Fichiers à précharger. */
+export const peopleModels = (): string[] => (realPeople.get() ? ["animations_vrai", ...Object.values(LOOKS).map((l) => `${l.id}_vrai`)] : ["animations", ...Object.values(LOOKS).map((l) => l.id)]);
 
 interface Memory {
   st: number;
@@ -84,36 +110,94 @@ export class People {
   private readonly cls = new Uint8Array(MAX);
   private readonly m = new THREE.Matrix4();
   private low = false;
+  /** Finesse montrée des personnages réalistes, et celles dont les images sont là. */
+  private fine: PersoQuality | null = null;
+  private wanted: PersoQuality = "haut";
+  private readonly dressed = new Set<PersoQuality>();
 
   private constructor(
     private readonly figures: Figures,
     /** Points d'attache, par classe. */
     private readonly points: Map<string, Anchor>[],
     private readonly material: THREE.Material,
+    private readonly light: Light,
+    /** Corps et armes réalistes, par nœud. */
+    private readonly parts: Map<string, THREE.BufferGeometry> | null,
   ) {
     this.group.add(figures.group);
   }
 
-  static async load(light: Light): Promise<People> {
-    const [rig, ...bodies] = await Promise.all([loadRig("theheist/animations"), ...CLASSES.map((c) => loadModel(`theheist/${LOOKS[c.id]!.id}`))]);
+  /** `level` : cran du lieu, 0 le plus fin. */
+  static async load(light: Light, level = 0): Promise<People> {
+    const real = realPeople.get();
+    const more = real ? "_vrai" : "";
+    const [rig, ...bodies] = await Promise.all([loadRig(`theheist/animations${more}`), ...CLASSES.map((c) => loadModel(`theheist/${LOOKS[c.id]!.id}${more}`))]);
     const figures = new Figures(rig, MAX);
     const mat = dressMaterial(placeMaterial(light, { body: true }), { skin: figures, allume: true });
-    for (const b of bodies) for (const [name, geo] of b.parts) figures.add(name, geo, mat);
-    // Au cran bas, un corps et son arme font un seul dessin.
-    for (const l of Object.values(LOOKS)) {
-      const parts = bodies.map((b) => b.parts).find((p) => p.has(l.low) && p.has(l.gun));
-      const both = parts && mergeGeometries([bare(parts.get(l.low)!), bare(parts.get(l.gun)!)]);
-      if (both) figures.add(`arme:${l.low}`, both, mat), figures.armed.add(l.low);
+    if (!real) {
+      for (const b of bodies) for (const [name, geo] of b.parts) figures.add(name, geo, mat);
+      // Au cran bas, un corps et son arme font un seul dessin.
+      for (const l of Object.values(LOOKS)) {
+        const parts = bodies.map((b) => b.parts).find((p) => p.has(l.low) && p.has(l.gun));
+        const both = parts && mergeGeometries([bare(parts.get(l.low)!), bare(parts.get(l.gun)!)]);
+        if (both) figures.add(`arme:${l.low}`, both, mat), figures.armed.add(l.low);
+      }
     }
-    light.bodies(figures);
-    const p = new People(figures, bodies.map((b) => b.points), mat);
+    // Une silhouette par corps, pour toutes les ombres : elle ne se dessine jamais elle-même.
+    else for (const b of bodies) for (const [name, geo] of b.parts) if (name.endsWith("_ombre")) figures.add(name, geo, mat);
+    const p = new People(figures, bodies.map((b) => b.points), mat, light, real ? new Map(bodies.flatMap((b) => [...b.parts])) : null);
     for (let i = 0; i < MAX; i++) p.animators.push(new Animator(rig));
+    p.wanted = FINE[level] ?? "bas";
+    p.low = p.wanted === "bas";
+    if (real) await p.dress(p.wanted);
+    light.bodies(figures);
     return p;
   }
 
-  setLow(low: boolean): void {
-    this.low = low;
+  setLevel(level: number): void {
+    this.wanted = FINE[level] ?? "bas";
+    this.low = this.wanted === "bas";
+    if (this.parts) void this.dress(this.wanted).then((news) => news && this.light.bodies(this.figures));
   }
+  /** Habille les personnages réalistes à cette finesse ; d'ici là, on garde celle d'avant. Rend vrai s'il y a de nouveaux maillages. */
+  private async dress(q: PersoQuality): Promise<boolean> {
+    let news = false;
+    if (!this.dressed.has(q)) {
+      if (q === "bas") return this.dressLow();
+      const ids = Object.values(LOOKS).flatMap((l) => [l.id, l.gun]);
+      const images = await Promise.all(ids.map((id) => persoImages(`theheist/${id}`, q)));
+      if (this.gone || this.dressed.has(q)) return false;
+      this.dressed.add(q);
+      ids.forEach((id, i) => {
+        const mat = dressMaterial(placeMaterial(this.light, { body: true, images: images[i]! }), { skin: this.figures, allume: true });
+        // Au plus fin, les corps éloignés prennent le maillage moyen avec les mêmes images : rien de plus en mémoire.
+        for (const node of q === "haut" ? [persoNode(id, q), persoNode(id, "moyen")] : [persoNode(id, q)]) {
+          const there = this.figures.group.children.find((o) => o.name === node) as THREE.InstancedMesh | undefined;
+          if (there) there.material = mat;
+          else this.figures.add(node, this.parts!.get(node)!, mat), (news = true);
+        }
+      });
+    }
+    if (this.wanted === q) this.fine = q;
+    return news;
+  }
+  /** Au cran bas, un corps et son arme font un seul dessin, avec des images communes. */
+  private async dressLow(): Promise<boolean> {
+    const looks = Object.values(LOOKS);
+    const images = await Promise.all(looks.map((l) => persoPair(`theheist/${l.id}`, `theheist/${l.gun}`)));
+    if (this.gone || this.dressed.has("bas")) return false;
+    this.dressed.add("bas");
+    looks.forEach((l, i) => {
+      const mat = dressMaterial(placeMaterial(this.light, { body: true, images: images[i]! }), { skin: this.figures, allume: true });
+      const body = pairUv(bare(this.parts!.get(persoNode(l.id, "bas"))!), false);
+      this.figures.add(l.low, body, mat);
+      this.figures.add(`arme:${l.low}`, mergeGeometries([bare(body), pairUv(bare(this.parts!.get(persoNode(l.gun, "bas"))!), true)]), mat);
+      this.figures.armed.add(l.low);
+    });
+    if (this.wanted === "bas") this.fine = "bas";
+    return true;
+  }
+  private gone = false;
   tint(slot: number, color: number): void {
     this.tints[slot]!.setHex(color);
   }
@@ -166,6 +250,7 @@ export class People {
   /** `hide` : à ne pas dessiner (ma tête quand la caméra entre dedans). */
   draw(actors: readonly ActorPose[], dt: number, over: { won: number } | null, hide: number, look: { yaw: number; pitch: number } | null, near: (x: number, y: number, z: number) => boolean, blur: Uint8Array): void {
     this.figures.begin();
+    const eye = actors.find((p) => p.local);
     for (const p of actors) {
       const mem = this.memory[p.slot]!;
       this.cls[p.slot] = p.cls;
@@ -212,9 +297,10 @@ export class People {
       // La lampe d'un vigile éteinte, ou à terre, ne luit plus.
       const lit = !guard || (p.lamp && p.st !== St.Down) ? 1 : 0;
       const gun = (p.st !== St.Search || p.cls !== Cls.Tireur) && !mem.over && a.playing !== "rampe";
-      const both = gun && this.low && this.figures.armed.has(mine.low);
-      this.figures.show(both ? `arme:${mine.low}` : this.low ? mine.low : mine.id, p.slot, this.m, c, lit, p.vis);
-      if (gun && !both) this.figures.show(mine.gun, p.slot, this.m, c, lit, p.vis);
+      const fine = this.fine === "haut" && eye && Math.hypot(p.x - eye.x, p.y - eye.y) > FAR ? "moyen" : this.fine;
+      const both = gun && (fine ? fine === "bas" : this.low) && this.figures.armed.has(mine.low);
+      this.figures.show(both ? `arme:${mine.low}` : fine ? persoNode(mine.id, fine) : this.low ? mine.low : mine.id, p.slot, this.m, c, lit, p.vis);
+      if (gun && !both) this.figures.show(fine ? persoNode(mine.gun, fine) : mine.gun, p.slot, this.m, c, lit, p.vis);
     }
     this.figures.end();
   }
@@ -236,6 +322,8 @@ export class People {
   }
 
   dispose(): void {
+    this.gone = true;
+    if (this.parts) for (const o of this.figures.group.children) ((o as THREE.InstancedMesh).material as THREE.Material).dispose();
     this.figures.dispose();
     this.material.dispose();
   }

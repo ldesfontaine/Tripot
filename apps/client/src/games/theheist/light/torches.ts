@@ -281,13 +281,18 @@ export function within(t: Torch, x: number, y: number, z: number, r: number): bo
   return c > t.cos - r / d;
 }
 
-/** Les corps d'une troupe, chacun avec sa silhouette légère ; ni armes ni accessoires. */
+/** Les corps d'une troupe, chacun avec sa silhouette légère ; ni armes ni accessoires. Celle des corps réalistes (`_ombre`) porte déjà l'arme. */
 export function slim(figures: Figs): [src: THREE.InstancedMesh, geo: THREE.BufferGeometry][] {
   const all = figures.group.children as THREE.InstancedMesh[];
   const named = new Map(all.map((o) => [o.name, o]));
+  const own = all.some((o) => o.name.endsWith("_ombre"));
   return all.flatMap((o): [THREE.InstancedMesh, THREE.BufferGeometry][] => {
+    if (own) {
+      const shade = o.name.endsWith("_ombre") ? undefined : named.get(`${o.name.replace(/^arme:|_(haut|bas)$/g, "")}_ombre`);
+      return shade ? [[o, shade.geometry]] : [];
+    }
     // Un corps et son arme d'un seul tenant (people.ts) : l'ombre reste celle du corps.
-    const id = o.name.replace(/^arme:/, "");
+    const id = o.name.replace(/^arme:|_haut$/g, "");
     const low = named.get(id.endsWith("_bas") ? id : `${id}_bas`);
     return low ? [[o, low.geometry]] : [];
   });

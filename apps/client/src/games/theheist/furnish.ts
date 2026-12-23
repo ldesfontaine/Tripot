@@ -190,6 +190,7 @@ export async function furnish(def: MapDef, mat: THREE.Material, add: (o: THREE.O
       const geo = l.model === "voiture" ? car() : l.node ? parts?.get(l.node) : parts?.values().next().value;
       if (!geo) return;
       const mesh = place(geo, mat, l.pieces);
+      mesh.name = l.model;
       if (l.look?.startsWith("front")) mesh.userData.flush = 0.45;
       const light = l.light && parts?.get(l.light);
       if (light) mesh.userData.light = light;

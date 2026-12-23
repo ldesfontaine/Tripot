@@ -32,5 +32,6 @@ if (scene === "thestick") await posterTheStick(host);
 if (scene === "modeles") await (await import("./modeles.js")).reviewModels(host, new URLSearchParams(location.search));
 if (scene === "passages") await (await import("./passages.js")).reviewPassages(host, new URLSearchParams(location.search));
 if (scene === "vedette") await (await import("./vedette.js")).heroScene(host, new URLSearchParams(location.search));
+if (scene === "perso") await (await import("./perso.js")).persoScene(host, new URLSearchParams(location.search));
 if (scene === "classes") await (await import("./classes.js")).reviewClasses(host, new URLSearchParams(location.search));
 window.__ready = true;

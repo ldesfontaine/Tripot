@@ -18,7 +18,8 @@ declare global {
     __moved: Promise<number>;
   }
 }
-const QUERY = "debug&fast";
+/** PERSOS=anciens : le même parcours avec les personnages d'avant. */
+const QUERY = `debug&fast${process.env.PERSOS ? `&persos=${process.env.PERSOS}` : ""}`;
 const inGame = (p: Page) => p.waitForFunction(() => !!window.__heist?.scene() && !!window.__heist.local(), null, { timeout: 40_000 });
 const key = (p: Page, type: "keydown" | "keyup", code: string) => p.evaluate(([t, c]) => void window.dispatchEvent(new KeyboardEvent(t as string, { code: c as string })), [type, code]);
 const pilot = (p: Page, on: boolean) => (on ? p.evaluate(autopilot) : p.evaluate(() => void window.__heist.auto(null)));
@@ -331,7 +332,7 @@ async function rounds(): Promise<number> {
 async function quality(): Promise<number> {
   return withTripot("theheist:qualité", async ({ join, hostLink, log }) => {
     const p = await join("Ana", hostLink, {
-      query: "debug",
+      query: QUERY.replace("&fast", ""),
       viewport: { width: 1366, height: 768 },
       // Un écran de portable : à densité 1, les deux crans dessinent autant de pixels.
       density: 1.5,

@@ -73,7 +73,7 @@ export async function heroScene(el: HTMLElement, q: URLSearchParams): Promise<vo
   scene.add(wall);
 
   if (lamp) {
-    const l = new THREE.SpotLight(0xffc98c, 46, 7, 0.86, 0.55, 2);
+    const l = new THREE.SpotLight(0xffd6a8, 21, 7, 0.86, 0.55, 2);
     l.position.set(0, 2.08, 0);
     l.target.position.set(0, 0, 0);
     // Le disque de la lampe est large : on l'imite par une ombre floue.
@@ -113,6 +113,7 @@ export async function heroScene(el: HTMLElement, q: URLSearchParams): Promise<vo
   el.append(page);
   const g = page.getContext("2d")!;
   const report: unknown[] = [];
+  const groups: THREE.Group[] = [];
   for (const [i, v] of versions.entries()) {
     const group = new THREE.Group();
     let triangles = 0;
@@ -146,6 +147,7 @@ export async function heroScene(el: HTMLElement, q: URLSearchParams): Promise<vo
       if (!j) report.push({ v, triangles, appels: renderer.info.render.calls, textures: renderer.info.memory.textures });
     }
     scene.remove(group);
+    groups.push(group);
     if (q.get("nom") !== "0") {
       g.font = "600 15px 'DM Sans Variable'";
       g.fillStyle = "rgba(255,240,215,.85)";
@@ -153,4 +155,22 @@ export async function heroScene(el: HTMLElement, q: URLSearchParams): Promise<vo
     }
   }
   console.info("vedette", JSON.stringify(report));
+  if (!q.get("film")) return;
+  // Un tour de caméra, la roue qui file : `window.__film(t)`.
+  const c = VUES[vues[0]!]!;
+  const [far, high] = [Math.hypot(c.from[0] - c.to[0], c.from[2] - c.to[2]), c.from[1]];
+  (window as unknown as { __film(t: number): void }).__film = (t) => {
+    for (const [i, group] of groups.entries()) {
+      scene.add(group);
+      if (group.children[1]) group.children[1].rotation.y = -t * 1.6;
+      const a = Math.atan2(c.from[0] - c.to[0], c.from[2] - c.to[2]) + (t / Number(q.get("duree") ?? 6)) * Math.PI * 2;
+      cam.fov = c.fov;
+      cam.position.set(c.to[0] + Math.sin(a) * far, high, c.to[2] + Math.cos(a) * far);
+      cam.lookAt(new THREE.Vector3(...c.to));
+      cam.updateProjectionMatrix();
+      post.render(scene, cam);
+      g.drawImage(renderer.domElement, i * cw, 0);
+      scene.remove(group);
+    }
+  };
 }

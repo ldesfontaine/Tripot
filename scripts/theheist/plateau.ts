@@ -1,7 +1,7 @@
 /*
  * Plateau de tournage de TheHeist : le vrai écran du jeu branché sur le vrai moteur, dans la page, à horloge
  * virtuelle. Le rendu logiciel de cette machine est lent, l'image garde sa vraie cadence. Sert aux photos,
- * aux GIF et à l'affiche.
+ * aux GIF et à l'affiche. PERSOS=anciens : avec les personnages d'avant.
  */
 import { rmSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -59,13 +59,14 @@ export async function studio(): Promise<Studio> {
       page.on("console", (m) => m.type() === "error" && console.error("page :", m.text()));
       await installBlinds(page);
       await installClock(page);
-      await page.addInitScript(([learned, quality]) => {
+      await page.addInitScript(([learned, quality, persos]) => {
         (globalThis as any).__name ??= (f: unknown) => f;
         localStorage.setItem("tripot.qualite", quality as string);
+        if (persos) localStorage.setItem("tripot.theheist.persos", persos as string);
         localStorage.setItem("tripot.theheist.appris", JSON.stringify(learned));
         Object.defineProperty(navigator, "language", { get: () => "fr-FR" });
         Object.defineProperty(navigator, "keyboard", { get: () => undefined });
-      }, [s.learned ?? [], s.quality ?? "moyenne"] as const);
+      }, [s.learned ?? [], s.quality ?? "moyenne", process.env.PERSOS ?? ""] as const);
       await page.goto(`${base}art.html?debug`);
       await page.waitForFunction(() => (window as any).__ready, null, { timeout: 60_000 });
       await page.evaluate(async ([names, map, seed, round, root, calm]) => {

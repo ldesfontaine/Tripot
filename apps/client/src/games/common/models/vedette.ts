@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { modelUrl, RELIEF_CUIT } from "./glb.js";
 
 /*
  * Objets vedettes (docs/VEDETTES.md) : un GLB sans image, avec ses UV, et ses images WebP à côté. Une matière physique par
@@ -8,13 +9,12 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
  */
 
 export type HeroQuality = "pc" | "laptop";
-const DIR = "/models/vedette/";
 const cache = new Map<string, Promise<THREE.Texture>>();
 /** Une image n'est chargée et envoyée à la carte qu'une fois par page. */
 function image(name: string, color: boolean, repeat = false): Promise<THREE.Texture> {
   let t = cache.get(name);
   if (!t)
-    cache.set(name, (t = new THREE.TextureLoader().loadAsync(`${DIR}${name}.webp`).then((x) => {
+    cache.set(name, (t = new THREE.TextureLoader().loadAsync(modelUrl(`vedette/${name}`, "webp")).then((x) => {
       x.flipY = false;
       x.colorSpace = color ? THREE.SRGBColorSpace : THREE.NoColorSpace;
       x.anisotropy = 8;
@@ -57,16 +57,42 @@ export interface Hero {
   triangles: number;
 }
 
+/** Les images d'une matière, versionnées avec les modèles. */
+const pictures = (name: string, part: string, quality: HeroQuality): Promise<[THREE.Texture, THREE.Texture, THREE.Texture]> =>
+  Promise.all([image(`${name}-${part}-couleur-${quality}`, true), image(`${name}-${part}-relief-${quality}`, false), image(`${name}-${part}-orm-${quality}`, false)]);
+
+/** Un morceau de l'objet par matière, avec ses images : à éclairer comme on veut. `rotor` : ce qui tourne sur l'axe vertical. */
+export interface HeroPart {
+  geo: THREE.BufferGeometry;
+  images: { map: THREE.Texture; normalMap: THREE.Texture; orm: THREE.Texture };
+  rotor: boolean;
+}
+export async function heroParts(name: string, cran: "haut" | "bas", quality: HeroQuality): Promise<HeroPart[]> {
+  const gltf = await new GLTFLoader().loadAsync(modelUrl(`vedette/${name}`));
+  const out: Promise<HeroPart>[] = [];
+  gltf.scene.updateMatrixWorld(true);
+  for (const node of [cran, `${cran}_rotor`])
+    gltf.scene.getObjectByName(node)?.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh) return;
+      const geo = loose(m.geometry).applyMatrix4(m.matrixWorld);
+      geo.getAttribute("color").array.fill(1);
+      geo.computeBoundingSphere();
+      out.push(pictures(name, (m.material as THREE.Material).name, quality).then(([map, normalMap, orm]) => ({ geo, images: { map, normalMap, orm }, rotor: node !== cran })));
+    });
+  return Promise.all(out);
+}
+
 /** `cran` : modèle « haut » ou « bas » ; `quality` : taille des images. Les géométries sont prêtes pour InstancedMesh. */
 export async function loadHero(name: string, cran: "haut" | "bas", quality: HeroQuality): Promise<Hero> {
-  const gltf = await new GLTFLoader().loadAsync(`${DIR}${name}.glb`);
+  const gltf = await new GLTFLoader().loadAsync(modelUrl(`vedette/${name}`));
   const [fibre, cuir] = quality === "pc" ? await Promise.all([image("grain-drap", false, true), image("grain-cuir", false, true)]) : [null, null];
   const mats = new Map<string, Promise<THREE.MeshStandardMaterial>>();
   const matter = (part: string): Promise<THREE.MeshStandardMaterial> => {
     let m = mats.get(part);
     if (!m)
       mats.set(part, (m = Promise.all([image(`${name}-${part}-couleur-${quality}`, true), image(`${name}-${part}-relief-${quality}`, false), image(`${name}-${part}-orm-${quality}`, false)]).then(([map, normalMap, orm]) => {
-        const x = new THREE.MeshStandardMaterial({ map, normalMap, aoMap: orm, roughnessMap: orm, metalnessMap: orm, metalness: 1, roughness: 1 });
+        const x = new THREE.MeshStandardMaterial({ map, normalMap, normalScale: RELIEF_CUIT, aoMap: orm, roughnessMap: orm, metalnessMap: orm, metalness: 1, roughness: 1 });
         return fibre && cuir && part === "plateau" ? grain(x, fibre, cuir) : x;
       })));
     return m;
@@ -79,13 +105,24 @@ export async function loadHero(name: string, cran: "haut" | "bas", quality: Hero
     // glTF range chaque matière dans son maillage : on les réunit en groupes d'une seule géométrie.
     const parts = (o as THREE.Mesh).isMesh ? [o as THREE.Mesh] : (o.children.filter((c) => (c as THREE.Mesh).isMesh) as THREE.Mesh[]);
     const materials = await Promise.all(parts.map((p) => matter((p.material as THREE.Material).name)));
-    const geo = merge(parts.map((p) => p.geometry.clone().applyMatrix4(p.matrixWorld)));
+    const geo = merge(parts.map((p) => loose(p.geometry).applyMatrix4(p.matrixWorld)));
     triangles += geo.index!.count / 3;
     return new THREE.Mesh(geo, materials.length === 1 ? materials[0]! : materials);
   };
   const fixe = (await build(cran))!;
   const rotor = await build(`${cran}_rotor`);
   return { fixe, rotor, triangles };
+}
+
+/** Les sommets sont rangés en entiers : on les déplie avant de les mettre à l'échelle, sinon ils s'arrondiraient tous au même point. */
+function loose(geo: THREE.BufferGeometry): THREE.BufferGeometry {
+  const out = new THREE.BufferGeometry();
+  for (const [k, q] of Object.entries(geo.attributes)) {
+    const a = new Float32Array(q.count * q.itemSize);
+    for (let i = 0; i < q.count; i++) for (let c = 0; c < q.itemSize; c++) a[i * q.itemSize + c] = q.getComponent(i, c);
+    out.setAttribute(k, new THREE.BufferAttribute(a, q.itemSize));
+  }
+  return out.setIndex(geo.index);
 }
 
 /** Plusieurs géométries en une, un groupe par matière. */

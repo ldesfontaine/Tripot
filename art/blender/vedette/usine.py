@@ -342,8 +342,10 @@ class Matiere:
             else:
                 p.inputs[k].default_value = v
         rm = self.n("CombineColor", {0: 1.0, 1: rugosite, 2: metal})
-        self.sorties = {"apercu": p.outputs[0], "relief": p.outputs[0], "ombre": p.outputs[0], "couleur": self.n("Emission", {0: couleur}), "rm": self.n("Emission", {0: rm})}
+        self.sorties = {"apercu": p.outputs[0], "relief": p.outputs[0], "ombre": self.n("BsdfDiffuse"), "couleur": self.n("Emission", {0: couleur}), "rm": self.n("Emission", {0: rm})}
         self.passe("apercu")
+        # Une passe se lit par émission : sans cela, Cycles traite chaque triangle comme une lampe et n'en finit pas.
+        self.mat.cycles.emission_sampling = "NONE"
         TOUTES.append(self)
         return self.mat
 
@@ -387,6 +389,7 @@ def regle(essais, coeurs=0):
     s.cycles.use_adaptive_sampling = False
     s.cycles.use_denoising = False
     s.cycles.max_bounces = 2
+    s.cycles.use_light_tree = False
     if coeurs:
         s.render.threads_mode, s.render.threads = "FIXED", coeurs
 
@@ -425,6 +428,10 @@ def cuire(passe, paires, cote, essais, gonfle=0.012, vide=True):
         for o in bpy.data.objects:
             if o.get("leger"):
                 o.hide_render = o is not bas
+        # Le relief ne regarde que ses propres pièces : une scène plus petite va bien plus vite.
+        for o in bpy.data.objects:
+            if passe == "relief" and not o.get("leger") and o.type == "MESH":
+                o.hide_render = o not in hauts
         img.pixels.foreach_set(np.zeros(cote * cote * 4, np.float32))
         bpy.ops.object.select_all(action="DESELECT")
         for h in hauts:

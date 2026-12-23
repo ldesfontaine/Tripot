@@ -14,6 +14,7 @@ import { buildDetails, type DetailSet } from "./details.js";
 import { disposeBackdrop, loadBackdrop, type Backdrop } from "./fonds.js";
 import { Effects, Spots } from "./fx.js";
 import { Objects, model, pose } from "./objects.js";
+import { Heroes } from "./heroes.js";
 import { Sight } from "./sight.js";
 import { People } from "./people.js";
 import { buildCasinoDetails, type MapDetails } from "./details-casino.js";
@@ -90,6 +91,7 @@ export class Stage {
   private passages: Passages | null = null;
   /** Habillage du lieu, et l'état des lampes qu'il montre. */
   private dressing: MapDetails | null = null;
+  private heroes: Heroes | null = null;
   private backdrop: Backdrop | null = null;
   private lampsShown = new Int8Array(0);
   private readonly doors = new Doors();
@@ -173,6 +175,7 @@ export class Stage {
     if (this.lamps) this.scene.remove(this.lamps.group), this.lamps.dispose();
     if (this.passages) this.scene.remove(this.passages.group), this.passages.dispose();
     if (this.dressing) this.scene.remove(this.dressing.group), this.dressing.dispose();
+    if (this.heroes) this.scene.remove(this.heroes.group), this.heroes.dispose();
     if (this.backdrop) this.backdrop.dispose?.(), (this.backdrop = null);
     for (const o of [this.place?.group, this.objects?.group, this.people?.group, ...this.loots.flatMap((l) => [l.full, l.empty])]) if (o) this.scene.remove(o);
     this.people = null;
@@ -226,6 +229,10 @@ export class Stage {
     this.dressing = def.id === "casino" ? buildCasinoDetails(this.objects.material) : def.id === "rue" ? buildRueDetails(this.objects.material) : null;
     this.lampsShown = new Int8Array(def.lamps.length).fill(-1);
     if (this.dressing) this.dressing.setLow(this.quality === LOWEST), this.scene.add(this.dressing.group), this.dressing.parts.forEach((p) => sight.part(p));
+    const furniture = this.place.group;
+    this.heroes = new Heroes(def, this.place.light, () => furniture.getObjectByName("table_roulette"), (o) => sight.adopt(o));
+    this.heroes.setLow(this.quality === LOWEST);
+    this.scene.add(this.heroes.group);
     this.scene.background = new THREE.Color(amb.back);
     Object.assign(this.scene.fog as THREE.Fog, { near: amb.fog[1], far: amb.fog[2] });
     (this.scene.fog as THREE.Fog).color.setHex(amb.fog[0]);
@@ -252,11 +259,11 @@ export class Stage {
       place.roofs.add(f.roofs);
       for (const o of [...f.group.children, ...f.roofs.children]) if (o.userData.fixed) sight.adopt(o as THREE.InstancedMesh);
     });
-    void People.load(this.place.light).then((p) => {
+    void People.load(this.place.light, this.quality).then((p) => {
       if (id !== this.building) return p.dispose();
       this.people = p;
       p.at(def, space);
-      p.setLow(this.quality === LOWEST);
+      p.setLevel(this.quality);
       this.scene.add(p.group);
     });
     this.wake();
@@ -393,9 +400,10 @@ export class Stage {
     this.beams?.detail(l.name);
     if (this.place?.light.surface) this.loadSheets();
     this.fx.sparse = level === LOWEST;
-    this.people?.setLow(level === LOWEST);
+    this.people?.setLevel(level);
     this.details?.setLow(level === LOWEST);
     this.dressing?.setLow(level === LOWEST);
+    this.heroes?.setLow(level === LOWEST);
     this.sight?.setLow(level === LOWEST);
     this.backdrop?.setLow?.(level === LOWEST);
     this.resize();
@@ -582,6 +590,7 @@ export class Stage {
   /** Les luminaires du décor suivent les lampes des règles, seulement quand l'une change. */
   private furnish(s: Scene, sec: number): void {
     const { dressing, lampsShown } = this;
+    this.heroes?.update(sec);
     if (!dressing) return;
     const { lamps } = s.light;
     let changed = false;
@@ -872,6 +881,7 @@ export class Stage {
     this.lamps?.dispose();
     this.passages?.dispose();
     this.dressing?.dispose();
+    this.heroes?.dispose();
     this.grounds?.dispose();
     this.nightfall?.dispose();
     this.beams?.dispose();
