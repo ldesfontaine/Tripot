@@ -91,6 +91,19 @@ Agents Sonnet 5.6 neufs, sans explication, dans un vrai navigateur au ralenti.
 
 La version précédente avait eu un premier cycle de quatre personnes ; ses règles ont disparu, il ne compte plus ici.
 
+**Casino à deux, un joueur à 300 ms.** Le voleur a traversé 19 secondes dans l'ombre, assommé le vigile trois fois, pris la caisse et gagné la manche.
+Son meilleur moment : voir le coffret dans son dos et lire « La cible te trahit ». Ce que les deux ont signalé, et ce qui a changé :
+
+| Gêne | Correction |
+|---|---|
+| Caisse cherchée 15 à 40 s : « sous l'horloge » trompait | Texte « sous l'enseigne CAISSE », enseigne allumée |
+| Assommé sans savoir d'où | Arc rouge du côté du coup |
+| Caméra dans l'horloge ou l'enseigne | Elle passe devant |
+| Grille ouverte, mais comment passer ? | « Maintiens C pour te baisser, et passe » |
+| « garder : », « Retours » incompris | « Maintiens E », « Vies » |
+| 40 s de garde sans rien | Lampes qui lâchent dès 35 s, passages ouverts signalés |
+| Fusée sans lumière visible | Corrigée avec la nouvelle image du casino |
+
 SECOND
 
 ## Ce qui reste faible
