@@ -42,13 +42,13 @@ Un voleur simulé qui ne cherche qu'à ne pas être vu, contre des vigiles vifs.
 
 | Joueurs | Casino | Rue | Métro |
 |---|---|---|---|
-| 2 | 28 s ; 35 % | 24 s ; 15 % | 26 s ; 20 % |
-| 3 | 30 s ; 8 % | 34 s ; 8 % | 33 s ; 12 % |
-| 4 | 26 s ; 5 % | 29 s ; 0 % | 33 s ; 0 % |
-| 5 | 24 s ; 4 % | 31 s ; 4 % | 36 s ; 17 % |
-| 6 | 44 s ; 4 % | 58 s ; 0 % | 61 s ; 0 % |
+| 2 | 25 s ; 30 % | 22 s ; 5 % | 24 s ; 15 % |
+| 3 | 34 s ; 8 % | 41 s ; 23 % | 37 s ; 19 % |
+| 4 | 28 s ; 5 % | 31 s ; 0 % | 45 s ; 5 % |
+| 5 | 34 s ; 12 % | 32 s ; 4 % | 36 s ; 4 % |
+| 6 | 46 s ; 0 % | 56 s ; 12 % | 50 s ; 0 % |
 
-Vingt à vingt-six voleurs par case à deux, trois et cinq : ordre de grandeur, pas plus. Temps médian sans être vu depuis le départ, puis part des voleurs qui prennent la cible sans l'avoir jamais été. Avant les nouveaux lieux, un
+Vingt à vingt-six voleurs par case : ordre de grandeur, pas plus. Un voleur sur dix se fait voir avant huit secondes au casino à deux, quatre et cinq, et dans la rue à deux. Temps médian sans être vu depuis le départ, puis part des voleurs qui prennent la cible sans l'avoir jamais été. Avant les nouveaux lieux, un
 seul voleur sur plus de trois cents y arrivait, tous lieux confondus. Face à deux vigiles, cela reste rare : il faut s'y mettre à plusieurs,
 ou accepter d'être vu et courir.
 
@@ -133,7 +133,7 @@ Le banc a ses limites : la machine donnait 0,5 à 4 secondes de latence, et les 
 - **Peu de joueurs neufs.** Des agents, sur un banc lent qui affichait 0,3 à 6 secondes de latence. Le métro n'a été joué par aucun d'eux.
 - **Les robots ne sont pas des gens.** L'équilibre et la discrétion viennent de robots ; de vrais amis joueront autrement, surtout à deux.
 - **Manches courtes.** Entre robots vifs, 35 à 100 secondes selon le lieu et l'effectif ; un joueur éliminé pour de bon regarde la fin.
-- **Se faire voir face à deux vigiles** reste la règle : 0 à 17 % des vols passent inaperçus.
+- **Se faire voir face à deux vigiles** reste la règle : 0 à 12 % des vols passent inaperçus.
 - **De dos et sans lampe, un vigile ressemble à un voleur** : un agent neuf répond juste, sûr à 65 % depuis
   qu'il porte des bandes claires, contre 55 % avant.
 - **Repères demandés, refusés exprès.** Presque tous les joueurs neufs réclament des flèches ou des marqueurs vers la cible et les sorties. Le lieu
