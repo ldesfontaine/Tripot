@@ -153,7 +153,8 @@ const CASES: Record<string, [(dir: string) => unknown, (page: Page) => Promise<v
       await page.locator(".seat.me .ledger", { hasText: "1 prêt" }).waitFor({ state: "attached", timeout: 5000 });
       await act("Livret");
       await act("1 000");
-      await page.locator(".actions .btn", { hasText: /Livret, 1.000/ }).waitFor({ timeout: 5000 });
+      // Il reste ouvert, à jour, pour verser encore.
+      await page.locator(".actions", { hasText: /Livret : 1.000/ }).waitFor({ timeout: 5000 });
       await must(faultless(page), "le livret déborde");
     },
   ],
