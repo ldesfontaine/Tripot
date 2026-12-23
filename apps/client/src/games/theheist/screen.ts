@@ -462,7 +462,7 @@ export class TheHeistScreen implements GameScreen {
     this.hitmark.style.opacity = String(Math.max(0, 1 - (now - this.hitAt) / 420));
     this.grab.hidden = this.locked || this.slot < 0 || !!this.closeMenu || !!this.auto || s.phase > Phase.Play || this.keys.device === "manette" || !!this.deps.client.state.room?.paused;
     this.renderPrompt(s, me, target);
-    this.renderBig(s, me, left);
+    this.renderBig(s, me);
     if (play && !thief) this.clues(s, me, now);
     this.renderMarks(s, me, now);
     this.renderActs(s, me);
@@ -547,15 +547,15 @@ export class TheHeistScreen implements GameScreen {
   }
 
   /** Grand message : choix de classe, tâche en cours, retour. */
-  private renderBig(s: Scene, me: ActorPose, left: number): void {
+  private renderBig(s: Scene, me: ActorPose): void {
     const m = this.net!.self;
     let key = "";
     let nodes: (Node | string)[] = [];
     const pickOf = m.pick[me.team as 0 | 1];
     const cards = (): Node => h("div", { class: "heist-classes" }, ...classesOf(me.team).map((c, i) => h("div", { class: c.id === pickOf ? "on" : "" }, h("strong", {}, h("kbd", {}, String(i + 1)), c.name), h("span", {}, c.line), h("span", { class: "muted" }, c.power))));
     if (me.local && s.phase === Phase.Brief) {
-      key = `brief${left}|${pickOf}`;
-      nodes = [h("h2", {}, me.team === Team.Thief ? `Volez ${PRIZE[s.map.id]}` : `Protégez ${PRIZE[s.map.id]}`), h("p", {}, `${cap(s.map.where)}. ${me.team === Team.Thief ? "Prends-la, puis sors. Dans le noir, on ne te voit pas." : "Tu ne vois un voleur que dans la lumière."}`.replace("Prends-la", s.map.id === "rue" ? "Prends-le" : "Prends-la")), cards(), h("p", { class: "muted" }, `${left} s`)];
+      key = `brief${pickOf}`;
+      nodes = [h("h2", {}, me.team === Team.Thief ? `Volez ${PRIZE[s.map.id]}` : `Protégez ${PRIZE[s.map.id]}`), h("p", {}, `${cap(s.map.where)}. ${me.team === Team.Thief ? "Prends-la, puis sors. Dans le noir, on ne te voit pas." : "Tu ne vois un voleur que dans la lumière."}`.replace("Prends-la", s.map.id === "rue" ? "Prends-le" : "Prends-la")), cards()];
     } else if (me.local && me.st === St.Down && s.phase === Phase.Play) {
       const t = Math.max(1, Math.ceil(m.back / 60));
       const last = me.team === Team.Thief && s.lives <= 0;
