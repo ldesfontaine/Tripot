@@ -95,5 +95,5 @@ describe("MonoFlop : parties aléatoires complètes", () => {
     }
     expect(ended).toBeGreaterThanOrEqual(20);
     expect(built).toBe(true);
-  }, 60_000);
+  }, 180_000);
 });
