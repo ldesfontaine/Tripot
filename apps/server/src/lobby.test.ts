@@ -348,7 +348,8 @@ describe("Lobby : absents et lien de salon", () => {
     lobby.tickGames();
     expect(st().dice).not.toBeNull();
     // Tant qu'il est absent, la partie continue pour lui, sans rien acheter.
-    for (let k = 0; k < 40 && st().players[st().turn]!.id === cur.id; k++) {
+    // Trois doubles de suite et autant d'enchères : le plus long des tours tient en deux minutes.
+    for (let k = 0; k < 120 && st().players[st().turn]!.id === cur.id; k++) {
       t += 1000;
       lobby.tickGames();
     }
@@ -368,7 +369,7 @@ describe("Lobby : absents et lien de salon", () => {
     t = 100_000;
     lobby.tickGames();
     if (st().players[st().turn]!.id === cur.id && st().stage.k !== "auction") expect(lobby.view(room).afk[cur.id]).toBe(110_000);
-    for (let k = 0; k < 60 && (st().players[st().turn]!.id === cur.id || st().stage.k === "auction"); k++) {
+    for (let k = 0; k < 120 && (st().players[st().turn]!.id === cur.id || st().stage.k === "auction"); k++) {
       t += 1000;
       lobby.tickGames();
     }
@@ -434,7 +435,7 @@ describe("Lobby : quitter une partie", () => {
     expect(room.departed.has(cur.id)).toBe(true);
     expect(lobby.view(room).departed).toContain(cur.id);
     expect(st().players.find((p) => p.id === cur.id)!.bankrupt).toBe(false);
-    for (let k = 0; k < 30 && st().players[st().turn]!.id === cur.id; k++) tick(1000);
+    for (let k = 0; k < 120 && st().players[st().turn]!.id === cur.id; k++) tick(1000);
     expect(st().players[st().turn]!.id).not.toBe(cur.id);
   });
 

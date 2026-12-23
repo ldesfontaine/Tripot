@@ -84,7 +84,8 @@ export function tradeForm(v: MView, me: MPlayer, other: MPlayer, wanted: number 
     if (!ready) return;
     const [a, b] = [give.read(), get.read()];
     // Rien de coché : ce qu'il faut faire. Un seul côté : pourquoi ça ne part pas.
-    const no = offerRefusal(a, b);
+    const blank = (o: Offer) => !o.cash && !o.tiles.length && !o.exits;
+    const no = blank(a) && blank(b) ? "Choisis ce que chacun apporte : un échange a toujours une contrepartie." : offerRefusal(a, b);
     const fee = tradeFee(now, b.tiles);
     sum.textContent = no ?? `Au prix du plateau, tu donnes ${money(worth(a))} et tu reçois ${money(worth(b))}.${fee ? ` En plus, ${money(fee)} à la banque pour les biens reçus en gage.` : ""}`;
     go.disabled = !!no;

@@ -1,7 +1,11 @@
 # MonoFlop et le vrai Monopoly : ce qui diverge
 
-Étude du 23 décembre 2026. Aucun code n'a été changé. À toi de dire, numéro par numéro, ce qu'on garde et ce qu'on
-remet.
+Étude du 23 décembre 2026, écrite avant tout changement. « Chez nous » décrit donc l'ancien jeu, et les lignes de code
+citées sont celles du commit `1e232a9`.
+
+**Réponse de Lucas, le même jour : « on garde tout du vrai jeu, sauf le 7, on garde la tribu ».** C'est fait : les
+règles sont testées une par une dans `packages/shared/src/games/monoflop/officiel/regles.test.ts`. Mesures et ce qui
+diffère encore : [`2026-12-23-monoflop-vraies-regles.md`](../playtests/2026-12-23-monoflop-vraies-regles.md).
 
 **Comment lire.** Les écarts vont du plus sensible en jeu au moins sensible. Pour comparer les sommes, tout est ramené à
 notre échelle : au Monopoly on part avec 1 500 € (150 000 F dans l'ancienne édition), chez nous avec 15 000 F. Un

@@ -145,7 +145,8 @@ export class MonoFlopScreen extends BoardScreen<MView, MEvent, MonoFlopMove, Boa
     const who = v.stage.k === "debt" ? this.player(v, v.stage.p)! : cur;
     const mine = who.id === this.me;
     const again = v.stage.k === "roll" && v.doubles > 0;
-    const title = who !== cur ? (mine ? "À toi de payer" : `${who.name} doit payer`) : mine ? (again ? "Double ! Relance" : "À toi de jouer") : `Au tour de ${cur.name}`;
+    // Une enchère concerne toute la table, pas seulement celui dont c'est le tour.
+    const title = v.stage.k === "auction" ? "Aux enchères" : who !== cur ? (mine ? "À toi de payer" : `${who.name} doit payer`) : mine ? (again ? "Double ! Relance" : "À toi de jouer") : `Au tour de ${cur.name}`;
     return { over: rank ? `${over}\nTu es ${rank === 1 ? "en tête" : `${rank}e`}` : over, title, mine, hint: this.hint(v, who, mine) };
   }
 
@@ -244,15 +245,16 @@ export class MonoFlopScreen extends BoardScreen<MView, MEvent, MonoFlopMove, Boa
         const total = st.debts.reduce((a, d) => a + d.amount, 0);
         const short = Math.max(0, total - me.cash);
         const plan = coverPlan(v)!;
+        const mine = ownedBy(v, me.id);
         box.append(
           h("p", { class: "debt" }, `Tu dois ${money(total)} (${st.reason}).${short ? ` Il manque ${money(short)}.` : ""}`),
           !short
             ? this.button(`Payer ${money(total)}`, { k: "pay" }, { primary: true })
             : plan.missing
-              ? h("p", {}, `Même en gageant et en vendant tout, il manquera ${money(plan.missing)}. Reste à céder un bien à ton créancier, ou la faillite.`)
+              ? h("p", {}, `Même en gageant et en vendant tout, il manquera ${money(plan.missing)}. ${mine.length ? "Reste à vendre un bien à un joueur, ou la faillite." : "C'est la faillite."}`)
               : this.button("Couvrir ma dette", { k: "cover" }, { primary: true, note: capital(coverText(plan.steps)) }),
         );
-        if (short) box.append(h("p", { class: "muted small" }, "Pour choisir toi-même : clique un de tes biens, ou propose un échange. Un bien en gage reste à toi mais ne rapporte plus rien."));
+        if (short && mine.length) box.append(h("p", { class: "muted small" }, "Pour choisir toi-même : clique un de tes biens, ou propose un échange. Un bien en gage reste à toi mais ne rapporte plus rien."));
         // On ne fait pas faillite tant qu'on peut payer.
         if (!plan.missing) return;
         const heir = st.debts.length === 1 ? st.debts[0]!.to : null;
@@ -271,7 +273,7 @@ export class MonoFlopScreen extends BoardScreen<MView, MEvent, MonoFlopMove, Boa
     const free = me.vouchers.build > 0;
     const no = manageRefusal(v, me.id);
     return this.button(`Construire à ${TILES[i]!.name}`, { k: "build", tile: i }, {
-      note: `${LEVEL_NAMES[level]}, ${free ? "offert par ton bon" : money(levelCost(TILES[i]!, level))}`,
+      note: `${level === MAX_LEVEL ? "hôtel" : level === 1 ? "1re maison" : `${level}e maison`}, ${free ? "offert par ton bon" : money(levelCost(TILES[i]!, level))}`,
       aside: v.players[v.turn]!.id !== me.id,
       ...(no ? { disabled: true, title: no } : {}),
     });

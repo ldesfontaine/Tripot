@@ -847,6 +847,7 @@ class Engine {
     else if (s.stage.k === "debt" && s.stage.p === p.id) s.stage = s.stage.back;
     if (s.ended) return;
     if (!heir) {
+      if (!s.settings.auctions) return;
       s.estate.push(...mine);
       s.sitOut = [];
       return this.nextLot();
@@ -944,7 +945,7 @@ class Engine {
     const left = stock(s);
     const free = p.vouchers.build > 0;
     const cost = levelCost(TILES[i]!, level);
-    const others = (hotel ? left.hotels : left.houses) === 1 ? rivals(s, p.id, hotel, cost) : [];
+    const others = s.settings.auctions && (hotel ? left.hotels : left.houses) === 1 ? rivals(s, p.id, hotel, cost) : [];
     if (!others.length) {
       this.raise(p, i, free ? null : cost);
       return null;
@@ -1262,20 +1263,28 @@ export function forfeit(state: MState, pid: string, ctx: Ctx): { state: MState; 
   const st = g.s.stage;
   if (st.k === "auction") {
     st.active = st.active.filter((x) => x !== pid);
-    if (st.bidder === pid) Object.assign(st, { bidder: null, bid: 0 });
+    // Il voulait la dernière maison : la vente n'a plus lieu d'être. Un bien, lui, reste à vendre.
+    if (st.bidder === pid && st.lot === "build") g.s.stage = st.back;
+    else if (st.bidder === pid) Object.assign(st, { bidder: null, bid: 0 });
   }
   g.bankrupt(player(g.s, pid)!);
   g.checkAuction();
   return g.finish();
 }
 
-/** Joueurs dont on attend une décision (l'enchère, elle, se termine seule à l'échéance). */
+/**
+ * Joueurs dont on attend une décision. Pendant une enchère, tous ceux qui peuvent encore surenchérir : un absent se retire
+ * alors de lui-même, et ne fait pas attendre la table jusqu'au bout du chronomètre.
+ */
 export function waitingFor(s: MState): string[] {
-  return s.ended || s.stage.k === "auction" ? [] : [s.stage.k === "debt" ? s.stage.p : current(s).id];
+  const st = s.stage;
+  if (s.ended) return [];
+  if (st.k === "auction") return st.active.filter((id) => id !== st.bidder);
+  return [st.k === "debt" ? st.p : current(s).id];
 }
 
 /**
- * Tour automatique prudent d'un joueur absent : lancer, ne rien acheter, ne pas enchérir, payer ce
+ * Tour automatique prudent d'un joueur absent : lancer, ne rien acheter, se retirer des enchères, payer ce
  * qui est dû (en mettant en gage puis en vendant si besoin), sinon faillite, puis finir le tour.
  */
 export function autoPlay(s: MState, pid: string, ctx: Ctx): { state: MState; events: MEvent[] } | null {
@@ -1286,11 +1295,13 @@ export function autoPlay(s: MState, pid: string, ctx: Ctx): { state: MState; eve
     buy: [{ k: "decline" }],
     done: [{ k: "end" }],
     debt: [{ k: "cover" }, { k: "bankrupt" }],
-    auction: [],
+    auction: [{ k: "pass", all: true }],
     ended: [],
   };
   for (const m of candidates[s.stage.k]) {
     const r = applyMove(s, pid, m, ctx);
+    // Se retirer d'une vente n'est pas jouer son tour : pas d'annonce.
+    if (r.ok && m.k === "pass") return r;
     if (r.ok) return announceAuto(s, r, pid, LOG_SIZE) as { state: MState; events: MEvent[] };
   }
   return null;

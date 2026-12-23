@@ -464,6 +464,16 @@ describe("enchères", () => {
     expect(s.players[s.turn]!.id).toBe("b");
   });
 
+  it("sans enchères, les biens d'un joueur ruiné redeviennent libres et la dernière maison est au premier", () => {
+    const s = game({ auctions: false });
+    own(s, "a", T("Koné"));
+    P(s, "a").cash = 0;
+    s.stage = debt("a", null, 90_000);
+    const out = play(s, "a", { k: "bankrupt" });
+    expect(out).toMatchObject({ stage: { k: "roll" }, estate: [] });
+    expect(out.tiles[T("Koné")]!.owner).toBeNull();
+  });
+
   it("un bon de chantier règle la dernière maison, tant que personne ne surenchérit", () => {
     const last = () => {
       const s = game();
@@ -482,6 +492,10 @@ describe("enchères", () => {
     const paid = play(play(play(last(), "b", { k: "bid", amount: 2100 }), "a", { k: "bid", amount: 2200 }), "b", { k: "pass" });
     expect(P(paid, "a")).toMatchObject({ cash: CASH - 2200, vouchers: { build: 1 } });
     expect(fail(last(), "b", { k: "bid", amount: 2100, tile: T("Tomo") })).toMatch(/pas à toi/);
+    // Celui qui la voulait s'en va : personne ne l'emporte pour dix francs.
+    const gone = forfeit(play(last(), "b", { k: "bid", amount: 2100 }), "b", dice())!.state;
+    expect(gone.stage).toMatchObject({ k: "auction", lot: "estate" });
+    expect(stock(gone).houses).toBe(1);
   });
 
   it("se clôt sans preneur, et sans enchère si l'option est coupée", () => {
@@ -786,6 +800,14 @@ describe("tour automatique et secrets", () => {
     expect(s.tiles.every((o) => !o.owner)).toBe(true);
     s = autoPlay(s, "a", dice())!.state;
     expect(s.players[s.turn]!.id).toBe("b");
+  });
+
+  it("se retire d'une enchère au lieu de faire attendre la table", () => {
+    const s = play(play(landOn(game(), T("Koné")), "a", { k: "decline" }), "b", { k: "bid", amount: 500 });
+    expect(waitingFor(s)).toEqual(["a", "c"]);
+    const out = autoPlay(autoPlay(s, "a", dice())!.state, "c", dice())!;
+    expect(out.state.tiles[T("Koné")]!.owner).toBe("b");
+    expect(out.events.some((e) => e.e === "auto")).toBe(false);
   });
 
   it("paie ses dettes en gageant puis en vendant, et ne fait faillite qu'en dernier", () => {

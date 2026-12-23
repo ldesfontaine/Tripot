@@ -14,7 +14,7 @@ libre de droits.
 | Personnages, animations, objets et décors de TheHeist (`apps/client/public/models/theheist/*.glb`) | Modelés pour Tripot par nos scripts Blender (`art/blender/`), voir [`MODELES.md`](MODELES.md). Lieux, enseignes et motifs dessinés en code (`apps/client/src/games/theheist/`). |
 | Porte, affiches et mur du lobby (`apps/client/public/art/*.webp`) | Rendus de nos propres scènes, par `pnpm art`. |
 | Sons et musique | Synthétisés à la volée (`sound.ts`, `theheist/sounds.ts`), aucun fichier. |
-| Règles, cases et histoires de MonoFlop | Lucas et ses amis (projet d'origine), puis règles propres à Tripot. Les noms de lieux sont de vrais lieux de Nouvelle-Calédonie. |
+| Règles, cases et histoires de MonoFlop | Cases et histoires : Lucas et ses amis (projet d'origine). Règles et loyers : ceux du Monopoly, reformulés, sources dans [`etudes/regles-monoflop.md`](etudes/regles-monoflop.md). Les noms de lieux sont de vrais lieux de Nouvelle-Calédonie. |
 | Pack de cartes de Jour de paie | Fourni par Lucas, effets et prix ajustés pour les 0.6.0 et 0.6.1. Noms des cases et des types de cartes : ceux du jeu d'époque, sources dans [`JOUR-DE-PAIE.md`](JOUR-DE-PAIE.md). |
 
 Aucune image générée par un modèle d'images, aucun asset téléchargé hors le tracé des côtes.
