@@ -22,6 +22,8 @@ import type { Look, Stage } from "./stage.js";
 const SPEED = "tripot.theheist.souris";
 /** En dessous du seuil où l'on se fait voir, mais assez de lumière pour que le lieu paraisse clair : l'écran le dit autrement que « l'ombre ». */
 const DIM = 0.09;
+/** Juste avant d'être vu (0,25) : on prévient tant qu'il est temps de reculer. */
+const EDGE = 0.17;
 const MAP_NAMES = { rue: "Rue marchande", casino: "Casino", metro: "Station de métro" } as const;
 const EVENT_ON = { averse: "Averse : les pas ne s'entendent plus.", jackpot: "Jackpot : le vacarme couvre les pas.", rame: "" } as const;
 /** Ce qu'on vole, par lieu. */
@@ -493,7 +495,7 @@ export class TheHeistScreen implements GameScreen {
     // L'éclair d'un tir ou un coup de lampe ne dure qu'un instant : l'alerte, elle, reste le temps d'être lue.
     if (now - this.hurtAt < 1600 || (this.watched(s, me) && (me.bag || m.lit >= 0.25))) this.seenAt = now;
     if (m.lit >= 0.25) this.litAt = now;
-    const lit = me.team === Team.Thief && me.k < 0 ? (now - this.seenAt < 900 ? "On te voit" : me.bag ? (now - this.litAt < 700 ? "En pleine lumière, et la cible luit" : "Dans l'ombre, mais la cible luit") : now - this.litAt < 700 ? "Dans la lumière" : m.lit >= DIM ? "Dans la pénombre" : "Dans l'ombre") : me.k >= 0 ? `Déguisé : ${PROPS[me.k]!.name.toLowerCase()}${me.speed > 0.6 ? ", tu bouges" : ""}` : "";
+    const lit = me.team === Team.Thief && me.k < 0 ? (now - this.seenAt < 900 ? "On te voit" : me.bag ? (now - this.litAt < 700 ? "En pleine lumière, et la cible luit" : "Dans l'ombre, mais la cible luit") : now - this.litAt < 700 ? "Dans la lumière" : m.lit >= EDGE ? "Presque visible" : m.lit >= DIM ? "Pénombre, encore caché" : "Dans l'ombre") : me.k >= 0 ? `Déguisé : ${PROPS[me.k]!.name.toLowerCase()}${me.speed > 0.6 ? ", tu bouges" : ""}` : "";
     const key = `${m.hp}|${max}|${lit}`;
     if (key === this.bodyKey) return;
     this.bodyKey = key;
@@ -501,7 +503,7 @@ export class TheHeistScreen implements GameScreen {
     bar.style.transform = `scaleX(${Math.max(0, m.hp / max).toFixed(3)})`;
     this.body.classList.toggle("low", m.hp < max * 0.35);
     text.textContent = lit;
-    text.className = lit === "Dans l'ombre" || lit === "Dans la pénombre" || (me.k >= 0 && me.speed <= 0.6) ? "dark" : lit === "On te voit" ? "hot" : "lit";
+    text.className = lit === "Dans l'ombre" || lit === "Pénombre, encore caché" || (me.k >= 0 && me.speed <= 0.6) ? "dark" : lit === "On te voit" ? "hot" : "lit";
   }
 
   /** Un vigile que je vois est tourné vers moi, sans rien entre nous. */

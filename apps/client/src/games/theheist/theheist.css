@@ -83,7 +83,7 @@
 .heist-body span.dark { color: #a9c0e8; }
 /* D'où vient le coup : un arc rouge autour du viseur. */
 .heist-from { position: absolute; left: 50%; top: 50%; width: 0; height: 0; opacity: 0; }
-.heist-from i { position: absolute; left: -110px; top: -110px; width: 220px; height: 220px; border-radius: 50%; border: 12px solid transparent; border-top-color: #ff5a45; filter: drop-shadow(0 0 3px rgb(20 8 12 / 0.9)); mask: conic-gradient(from -32deg, transparent, #000 32deg, transparent 64deg); }
+.heist-from i { position: absolute; left: -30vh; top: -30vh; width: 60vh; height: 60vh; border-radius: 50%; border: max(12px, 1.7vh) solid transparent; border-top-color: #ff5a45; filter: drop-shadow(0 0 3px rgb(20 8 12 / 0.9)); mask: conic-gradient(from -32deg, transparent, #000 32deg, transparent 64deg); }
 .heist-hit { position: absolute; left: 50%; top: 50%; width: 26px; height: 26px; translate: -50% -50%; rotate: 45deg; opacity: 0; background: linear-gradient(#fff 0 0) 50% 0 / 2.5px 8px, linear-gradient(#fff 0 0) 50% 100% / 2.5px 8px, linear-gradient(#fff 0 0) 0 50% / 8px 2.5px, linear-gradient(#fff 0 0) 100% 50% / 8px 2.5px; background-repeat: no-repeat; }
 .heist-hit.ko { filter: sepia(1) saturate(9) hue-rotate(-18deg); scale: 1.35; }
 .heist-classes { display: flex; gap: var(--s4); justify-content: center; margin: var(--s4) 0; }
