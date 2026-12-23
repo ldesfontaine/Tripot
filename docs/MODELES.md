@@ -60,7 +60,7 @@ def construire(m):
 | Fichiers | Un `.glb` par modèle, au nom de l'objet, en ASCII. Ni texture, ni Draco, ni Meshopt. |
 | Couleurs | Par sommet (`COLOR_0`, linéaire), ombre de contact comprise. |
 | Matériaux | `mat`, `neon` pour les vraies sources de lumière seulement (écran, lampe, voyant), `joueur` et `joueur_ombre` sur les pièces de plateau. |
-| `_EFFET` | Attribut maison, quatre octets : part teintée par le joueur, lueur / 4, brillance, libre. |
+| `_EFFET` | Attribut maison, quatre octets : part teintée par le joueur, lueur / 4, brillance, matière (numéro × 4 + sens du fil, `tripot/matieres.py`). |
 | Nœuds | Le nom du modèle ; `<nom>_bas` pour le cran bas ; `plein` et `vide` pour un point à voler. |
 | Couleurs du lieu | Les modèles restent neutres : c'est la lumière de chaque map qui donne l'ambiance. |
 
@@ -104,9 +104,9 @@ def construire(m):
 | Clip | Durée | Boucle | Repère utile |
 |---|---:|:---:|---|
 | `idle` | 4,0 s | oui | |
-| `walk` | 0,64 s | oui | pieds calés à 2,2 m/s ; `steps` : phases où un pied se pose |
-| `jog` | 0,56 s | oui | 3,8 m/s ; entre marche et course |
-| `run` | 0,50 s | oui | 5,6 m/s |
+| `walk` | 0,70 s | oui | pieds calés à 2,2 m/s ; `steps` : phases où un pied se pose |
+| `jog` | 0,64 s | oui | 3,8 m/s ; entre marche et course |
+| `run` | 0,58 s | oui | 5,6 m/s, 3,4 pas par seconde |
 | `crouch`, `crouch_walk` | 3,0 s, 0,72 s | oui | marche accroupie à 1,5 m/s |
 | `start`, `stop` | 0,24 s, 0,42 s | non | départ et arrêt |
 | `jump` | 0,32 s | tient la fin | la hauteur vient du jeu |
@@ -170,6 +170,73 @@ a.flinch();                                                 // touché : 0,2 s, 
 
 Une arme tenue garde le buste d'aplomb : elle vise à 6° près de `lookPitch` quoi que fassent les jambes.
 
+### Personnages réalistes
+
+Les mêmes classes, aux proportions d'un vrai corps (tête 1/7,5), avec un visage, des vêtements simulés et des images cuites.
+Rien ne change pour les règles : mêmes os, mêmes noms, mêmes points d'attache, même taille, mêmes clips.
+
+| Fichier, dans `models/theheist/` | Contenu |
+|---|---|
+| `animations_vrai.glb` | Le squelette aux proportions réelles et tous les clips, recalés dessus. `rig.palms` dit où sont paumes et semelles. |
+| `<classe>_vrai.glb` | `<classe>_haut`, `<classe>` (moyen), `<classe>_bas`, et l'arme en trois tailles de même : `fusil_haut`… |
+| `<classe>-haut-couleur.webp`, `-relief`, `-orm` | 1024 px ; `-moyen-…` : les mêmes en 512 px. `orm` : occlusion, rugosité, métal. |
+| `<classe>-bas-couleur.webp`, `-relief` | 512 px, l'ombre des plis déjà dans la couleur. |
+| `<arme>-…` | Les mêmes, en 512 et 256 px. |
+
+`common/models/perso.ts` donne le nœud (`persoNode`), les images (`persoImages`) et une matière pour des lampes ordinaires
+(`persoMaterial`). Sous la lumière du jeu : `placeMaterial(light, { body: true, images })`. Les deux squelettes ne se mélangent pas :
+une foule réaliste a son propre `Figures`.
+
+```sh
+sh art/blender/perso/sources.sh                      # données CC0, hors du dépôt
+sh art/blender/perso.sh tireur tissus                # simule les vêtements, deux minutes par pièce
+sh art/blender/perso.sh tireur forme --vue=face,dos  # aperçu du modèle détaillé
+sh art/blender/perso.sh tireur cuire couleur         # puis masques, relief, rm, ombre ; --arme pour l'arme
+sh art/blender/perso.sh tireur emballe
+```
+
+Le relief est cuit vert vers le haut, avec des UV de glTF et sans tangentes : three.js veut alors `RELIEF_CUIT` (common/models/glb.ts)
+comme `normalScale`, sinon les pentes s'éclairent à l'envers.
+
+Les deux vigiles portent des bandes réfléchissantes, dans le dos et sur les bottes : elles sont peintes dans l'image à l'emballage
+(`bandes=` de `Classe`, `bandes_claires` dans cuisson.py), sans triangle ni lueur propre. Aucun voleur n'en porte.
+
+Au cran bas, un corps et son arme font un seul dessin : `persoPair` réunit leurs images au chargement.
+
+En jeu, ils sont allumés d'office. `?persos=anciens` dans l'adresse ramène les précédents sur cet appareil, `?persos=vrais` les
+réalistes. Les quatre changent ensemble. Au cran haut, un corps à plus de cinq mètres prend le maillage moyen, avec les mêmes images.
+`<classe>_ombre` (760 triangles, arme comprise) sert à toutes les ombres.
+
+Trois contrôles : `zones.test.ts` (le corps visible tient dans la zone touchée par les tirs ; allongé, trois cylindres en couvrent 97 %), `scripts/theheist/visibilite.ts` (contraste à
+l'ombre, de dos lampe éteinte et sous une torche) et `scripts/theheist/foule.ts` (huit personnages à l'écran, par lieu et par cran).
+
+Le détail (`atours.py`, `mannequin.py`) et la version légère naissent de la même fonction : ils tombent toujours au même endroit. Les
+images d'un rangement ne servent pas à un autre : `emballe` le vérifie et demande de recuire.
+
+### Franchissements
+
+`games/common/models/passages.ts` montre un personnage qui franchit, à partir de deux distances que calculent les règles :
+`rise`, le dessus de l'obstacle moins les pieds, et `ahead`, du corps au bord. L'image jouée dépend de la hauteur, pas de l'horloge : le
+même geste sert à toutes les hauteurs, et suit un déplacement plus lent ou corrigé par le réseau. Les paumes et la semelle sont ensuite
+posées exactement sur le bord (`Animator.touch`).
+
+| Clip | Durée | Appel | Repère utile |
+|---|---:|---|---|
+| `enjambe` | 0,45 s | `vault(a, rise, ahead, past)` | 0,45 à 1,15 m, main gauche ; `past` : 0 en montant, puis 0 à 1 du sommet à la réception |
+| `agrippe`, `hisse` | 0,50 s en tout | `climb(a, rise, ahead)` | 1,15 à 2,15 m ; les bras tendus atteignent 1,60 m |
+| `echelle` | 0,55 s, boucle | `ladder(a, z)` | barreaux tous les 30 cm, à 24 cm de l'axe du corps ; un cycle fait 1,20 m |
+| `rampe` | 0,5 s, boucle | `play` | 1,8 m/s, 0,94 m au plus haut |
+| `degage_grille` | 0,65 s | `play` | `loose` à 0,28 s, `down` à 0,52 s : la grille est posée à gauche |
+| `ouvre_porte` | 0,2 s | `upper` | main gauche, `push` à 0,06 s ; l'autre garde l'arme |
+| `epaule_porte` | 0,35 s | `upper` | épaule droite, `hit` à 0,18 s |
+| `lance_jeton` | 0,25 s | `upper` | main gauche, `release` à 0,14 s |
+| `tete_balaie` | 1,2 s | `add` | la tête part, le buste suit ; s'ajoute à tout le reste |
+
+`info.range` : les deux mains sont prises, l'arme ne se montre pas. `letGo(a)` rend mains et pieds en sortant d'un franchissement.
+Déplacements conseillés, u de 0 à 1 : `vaultPath(h, u)` et `climbPath(h, u)`. Écarts mesurés par `passages.test.ts` : main qui enjambe
+0,4 cm à 0,45 comme à 1,15 m ; mains et pied qui se hissent moins de 0,1 cm à 1,15 comme à 2,15 m ; échelle 0,1 cm aux mains, 1,2 cm aux pieds ;
+main qui rampe à 0,4 cm du sol, glisse 0,17 m/s.
+
 ### Cibles, sorties, lumières
 
 | Fichier | Nœuds | Origine et taille |
@@ -183,6 +250,35 @@ Une arme tenue garde le buste d'aplomb : elle vise à 6° près de `lookPitch` q
 
 **Éteindre une lueur.** `dressMaterial(mat, { allume: true })` lit un attribut d'instance `allume` (0 à 1) qui multiplie les
 lueurs : un seul maillage pour des lampes allumées et éteintes. Éteint, il reste la couleur du verre, éclairée comme le reste.
+
+### Passages des voleurs
+
+Avant = +Z. Les pièces murales sont centrées dans l'épaisseur d'un mur de 0,30 m (sauf la grille, épaisse de 6 cm).
+
+| Fichier | Nœuds | Origine et taille |
+|---|---|---|
+| `grille_aeration` | `fermee`, `ouverte` | au sol, au milieu ; 1,00 × 1,02 ; ouverte, le volet est posé de biais à +X |
+| `conduit` | `droit`, `coude`, `bouche`, et leurs `_bas` | au sol, au milieu du module ; passage 1,00 × 1,02, sol intérieur au sol du jeu, enveloppe 1,12 × 1,08. `droit` : 2,00 m selon Z ; `coude` : entrée à -Z, sortie à +X ; `bouche` : 0,40 m, collerette à +Z |
+| `porte` | `fermee`, `ouverte`, `verrouillee`, `enfoncee` | au sol ; 1,60 × 2,40 ; les vantaux s'ouvrent vers -Z |
+| `fenetre` | `fermee`, `ouverte`, `cassee` | au sol sous l'ouverture ; 1,20 × 1,20, appui à 0,90 ; battants vers +Z |
+| `passe_plat` | `ferme`, `ouvert`, `casse` | au bas du passage (1,00 m du sol) ; 1,40 × 1,00 ; débris au sol à -Z |
+| `vitrine_bijouterie` | `fermee`, `ouverte`, `cassee` | au bas du passage (0,50 m du sol) ; 5,50 × 2,10, soubassement jusqu'au sol, rue à +Z ; sans verre, la vitre est celle du jeu ; ouverte ou cassée, rien au-dessus de l'appui dans le passage (vantaux repliés hors des 5,50 m) |
+| `trappe` | `fermee`, `ouverte` | au sol, au milieu ; 1,20 × 1,20 ; charnière à -Z |
+| `echelle` | `h240`, `h360` | au pied, contre le mur ; 0,50 de large ; barreaux tous les 30 cm à partir de 30 cm, à 11,5 cm du mur |
+| `echafaudage` | `simple`, `double`, `rue` | au sol, au milieu ; 3,00 × 1,20, plateaux à 2,00 et 4,00, bâche à -Z. `rue` : 3,95 × 1,30, paliers à 1,84, 2,76 et 3,12 qui montent vers +X, bâche à +Z |
+| `paravent` | un seul | au sol ; 2,40 × 2,10 × 0,12 |
+| `rideau_velours` | un seul | au sol ; 3,00 × 2,80 × 0,20 |
+| `jeton` | un seul | posé à plat ; 6 cm |
+| `planche` | un seul | au milieu, au bas de la boîte du plan (z = 3,36) ; 3,30 selon X × 0,90 × 0,08, flèche de 5 cm ; consoles contre les murs à X = ±1,25 |
+| `palissade` | `l16`, `l20`, `l28` | au sol ; 1,60, 2,00, 2,80 selon X × 2,10 × 0,16 ; affiches côté +Z, pieds à ±0,23 |
+| `panneau` | `l16`, `l28` | comme la palissade ; affiches des deux côtés |
+
+**Couleur du lieu.** `porte` (vantaux), `fenetre` (menuiserie), `passe_plat` (lames et coffre) et `paravent` (étoffe) sont
+teintés : posés en `InstancedMesh`, ils prennent la couleur d'instance, sans géométrie de plus. Sans couleur, ils restent
+blanc cassé, et la fenêtre en bois sombre. Les planches sont rendues avec `0x9A3441` (casino) et `0x41729A` (métro).
+
+Les battants ouverts, le vantail enfoncé et les débris dépassent du mur : à l'image seulement, les collisions sont celles
+du plan. Le verre de la fenêtre est opaque.
 
 ### Arrière-plans
 

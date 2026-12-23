@@ -7,8 +7,8 @@
 .heist-veil { position: absolute; inset: 0; pointer-events: none; opacity: 0; box-shadow: inset 0 0 150px 20px #e5473c; transition: opacity 0.2s var(--ease); }
 
 /* Un voile sombre sous chaque texte : un mur clair peut passer derrière. */
-.heist-top::before, .heist-role::before, .heist-crew::before, .heist-tip::before { content: ""; position: absolute; z-index: -1; inset: -26px -54px; background: radial-gradient(closest-side, rgb(24 16 30 / 0.82), rgb(24 16 30 / 0.62) 58%, rgb(24 16 30 / 0)); }
-.heist-top, .heist-role, .heist-crew, .heist-tip { isolation: isolate; }
+.heist-top::before, .heist-role::before, .heist-crew::before, .heist-tip::before, .heist-body::before, .heist-acts::before { content: ""; position: absolute; z-index: -1; inset: -26px -54px; background: radial-gradient(closest-side, rgb(24 16 30 / 0.82), rgb(24 16 30 / 0.62) 58%, rgb(24 16 30 / 0)); }
+.heist-top, .heist-role, .heist-crew, .heist-tip, .heist-body, .heist-acts { isolation: isolate; }
 
 .heist-top { position: absolute; left: 50%; top: var(--s3); translate: -50% 0; display: flex; flex-direction: column; align-items: center; gap: var(--s2); }
 .heist-top strong { font-family: var(--font-display); font-weight: 800; font-size: 2.4rem; line-height: 1; font-variant-numeric: tabular-nums; }
@@ -21,7 +21,7 @@
 .heist-pips b { width: 140px; height: 7px; border-radius: 4px; background: rgb(253 247 238 / 0.24); overflow: hidden; }
 .heist-pips b i { display: block; height: 100%; background: var(--amber); transform-origin: left; transition: transform 0.4s var(--ease); }
 
-.heist-role { position: absolute; left: var(--s5); top: var(--s4); display: flex; flex-direction: column; font-size: var(--t-s); }
+.heist-role { position: absolute; left: var(--s5); top: var(--s4); max-width: calc(50% - 130px); text-wrap: balance; display: flex; flex-direction: column; font-size: var(--t-s); }
 .heist-role strong { font-family: var(--font-display); font-weight: 800; font-size: 1.7rem; line-height: 1.1; }
 .heist-role strong.thief { color: #ffb58f; }
 .heist-role strong.guard { color: #a9cdf5; }
@@ -31,7 +31,7 @@
 .heist-crew li { display: grid; grid-template-columns: 14px 1fr 24px; gap: var(--s2); align-items: center; }
 .heist-crew li.guard { color: #a9cdf5; }
 .heist-crew b { text-align: right; font-variant-numeric: tabular-nums; }
-.heist-crew em { grid-column: 2; color: #d9cfdc; font-style: normal; }
+.heist-crew li.away { opacity: 0.55; }
 
 .heist-cross { position: absolute; left: 50%; top: 50%; translate: -50% -50%; }
 .heist-cross i { display: block; width: 7px; height: 7px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1.5px rgb(20 12 24 / 0.65); transition: scale 0.12s var(--ease), background 0.12s; }
@@ -74,11 +74,16 @@
 
 /* Santé et lumière, au-dessus des commandes. */
 .heist-body { position: absolute; left: 50%; bottom: 66px; translate: -50% 0; display: grid; justify-items: center; gap: 5px; font-size: var(--t-xs); font-weight: 700; }
+.heist-body small { font-size: 0.68rem; opacity: 0.85; }
 .heist-body b { width: 190px; height: 7px; border-radius: 4px; background: rgb(253 247 238 / 0.22); overflow: hidden; box-shadow: 0 0 6px rgb(20 12 24 / 0.6); }
 .heist-body b i { display: block; height: 100%; background: #fdf7ee; transform-origin: left; transition: transform 0.15s var(--ease); }
 .heist-body.low b i { background: #ff7a66; }
 .heist-body span.lit { color: #ffd071; }
+.heist-body span.hot { color: #ff9a86; }
 .heist-body span.dark { color: #a9c0e8; }
+/* D'où vient le coup : un arc rouge autour du viseur. */
+.heist-from { position: absolute; left: 50%; top: 50%; width: 0; height: 0; opacity: 0; }
+.heist-from i { position: absolute; left: -30vh; top: -30vh; width: 60vh; height: 60vh; border-radius: 50%; border: max(12px, 1.7vh) solid transparent; border-top-color: #ff5a45; filter: drop-shadow(0 0 3px rgb(20 8 12 / 0.9)); mask: conic-gradient(from -32deg, transparent, #000 32deg, transparent 64deg); }
 .heist-hit { position: absolute; left: 50%; top: 50%; width: 26px; height: 26px; translate: -50% -50%; rotate: 45deg; opacity: 0; background: linear-gradient(#fff 0 0) 50% 0 / 2.5px 8px, linear-gradient(#fff 0 0) 50% 100% / 2.5px 8px, linear-gradient(#fff 0 0) 0 50% / 8px 2.5px, linear-gradient(#fff 0 0) 100% 50% / 8px 2.5px; background-repeat: no-repeat; }
 .heist-hit.ko { filter: sepia(1) saturate(9) hue-rotate(-18deg); scale: 1.35; }
 .heist-classes { display: flex; gap: var(--s4); justify-content: center; margin: var(--s4) 0; }
@@ -95,6 +100,8 @@
 .heist-rank b { font-family: var(--font-display); font-size: var(--t-l); font-variant-numeric: tabular-nums; }
 .heist-rank span:last-child { grid-column: 2; color: var(--muted); font-size: var(--t-s); }
 .heist-rank .me strong { color: var(--orange-hover); }
+/* « Reprendre » reste en vue quand la fenêtre défile. */
+.heist .modal-card > .row.end:last-child { position: sticky; bottom: calc(-1 * var(--s5)); padding-block: var(--s3); background: inherit; }
 .heist-how { margin: 0; padding-left: 1.1em; display: flex; flex-direction: column; gap: var(--s1); font-size: var(--t-s); color: var(--text-soft); }
 .heist-speed { display: flex; align-items: center; gap: var(--s3); font-size: var(--t-s); }
 .heist-speed input { flex: 1; max-width: 260px; accent-color: var(--orange); }

@@ -1,8 +1,11 @@
 import * as THREE from "three";
-import { CLASSES, Cls, St, Team, type ActorPose } from "@tripot/shared/theheist";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { CLASSES, Cls, Job, St, Team, type ActorPose, type MapDef, type Space } from "@tripot/shared/theheist";
 import { Animator, Figures } from "../common/models/figures.js";
 import { loadModel, loadRig, type Anchor } from "../common/models/glb.js";
 import { dressMaterial } from "../common/models/material.js";
+import { climb, letGo, vault } from "../common/models/passages.js";
+import { fetchPerso, pairUv, persoImages, persoNode, persoPair, type PersoQuality } from "../common/models/perso.js";
 import { pose } from "./objects.js";
 import { placeMaterial, type Light } from "./place.js";
 
@@ -32,6 +35,31 @@ const LOOKS: Record<number, Look> = {
 };
 const RELOAD = 1.4;
 
+/**
+ * Personnages réalistes : les quatre ensemble, ou aucun. `?persos=anciens` dans l'adresse ramène les précédents, `?persos=vrais`
+ * les réalistes ; le choix reste ensuite sur cet appareil.
+ */
+const KEY = "tripot.theheist.persos";
+export const realPeople = {
+  get(): boolean {
+    const asked = new URLSearchParams(location.search).get("persos");
+    if (asked) this.set(asked !== "anciens");
+    return localStorage.getItem(KEY) !== "anciens";
+  },
+  set: (on: boolean): void => (on ? localStorage.removeItem(KEY) : localStorage.setItem(KEY, "anciens")),
+};
+/** Du plus fin au plus léger, comme les crans du lieu. */
+const FINE: readonly PersoQuality[] = ["haut", "moyen", "bas"];
+/** Les images des personnages, à la finesse probable de cette machine : le reste n'arrive que s'il sert. */
+export async function preloadPeople(level: number): Promise<void> {
+  if (!realPeople.get()) return;
+  for (const l of Object.values(LOOKS)) for (const id of [l.id, l.gun]) await fetchPerso(`theheist/${id}`, FINE[level] ?? "bas").catch(() => {});
+}
+/** Au-delà (m), le maillage moyen suffit : à cette distance, un corps tient dans un sixième de la hauteur de l'écran. */
+const FAR = 5;
+/** Fichiers à précharger. */
+export const peopleModels = (): string[] => (realPeople.get() ? ["animations_vrai", ...Object.values(LOOKS).map((l) => `${l.id}_vrai`)] : ["animations", ...Object.values(LOOKS).map((l) => l.id)]);
+
 interface Memory {
   st: number;
   air: boolean;
@@ -41,45 +69,135 @@ interface Memory {
   front: boolean;
   x: number;
   y: number;
+  /** Franchissement en cours : 1 enjamber, 2 grimper ; l'arête devant lui, sa hauteur, et depuis quand (s). */
+  over: number;
+  top: number;
+  ex: number;
+  ey: number;
+  dir: number;
+  t: number;
 }
-export type Gesture = "fire" | "reload" | "throw" | "pulse";
+export type Gesture = "fire" | "reload" | "throw" | "pulse" | "door" | "shoulder" | "coin";
+const OTHER: Partial<Record<Gesture, string>> = { pulse: "impulsion", door: "ouvre_porte", shoulder: "epaule_porte", coin: "lance_jeton" };
 
+/** Une géométrie sans ses attributs par personnage : chaque maillage a les siens. */
+function bare(g: THREE.BufferGeometry): THREE.BufferGeometry {
+  const out = g.clone();
+  out.deleteAttribute("row");
+  out.deleteAttribute("allume");
+  return out;
+}
 const at = new THREE.Vector3();
 const to = new THREE.Vector3();
 
 export class People {
   readonly group = new THREE.Group();
   private readonly animators: Animator[] = [];
-  private readonly memory: Memory[] = Array.from({ length: MAX }, () => ({ st: 0, air: false, seen: false, front: false, x: 0, y: 0 }));
+  private readonly memory: Memory[] = Array.from({ length: MAX }, () => ({ st: 0, air: false, seen: false, front: false, x: 0, y: 0, over: 0, top: 0, ex: 0, ey: 0, dir: 0, t: 0 }));
+  /** Le lieu, pour trouver l'arête qu'on franchit et les plafonds bas. */
+  private space: Space | null = null;
+  private def: MapDef | null = null;
+  at(def: MapDef, space: Space): void {
+    this.def = def;
+    this.space = space;
+  }
+  /** Occupé à dégager une grille ? */
+  private atGate(p: ActorPose): boolean {
+    return this.def?.gates[p.loot - Job.Switch - this.def.switches.length]?.kind === "grille";
+  }
   private readonly tints = Array.from({ length: MAX }, () => new THREE.Color(1, 1, 1));
   /** Classe de chacun, retenue pour les gestes qui arrivent entre deux images. */
   private readonly cls = new Uint8Array(MAX);
   private readonly m = new THREE.Matrix4();
   private low = false;
+  /** Finesse montrée des personnages réalistes, et celles dont les images sont là. */
+  private fine: PersoQuality | null = null;
+  private wanted: PersoQuality = "haut";
+  private readonly dressed = new Set<PersoQuality>();
 
   private constructor(
     private readonly figures: Figures,
     /** Points d'attache, par classe. */
     private readonly points: Map<string, Anchor>[],
     private readonly material: THREE.Material,
+    private readonly light: Light,
+    /** Corps et armes réalistes, par nœud. */
+    private readonly parts: Map<string, THREE.BufferGeometry> | null,
   ) {
     this.group.add(figures.group);
   }
 
-  static async load(light: Light): Promise<People> {
-    const [rig, ...bodies] = await Promise.all([loadRig("theheist/animations"), ...CLASSES.map((c) => loadModel(`theheist/${LOOKS[c.id]!.id}`))]);
+  /** `level` : cran du lieu, 0 le plus fin. */
+  static async load(light: Light, level = 0): Promise<People> {
+    const real = realPeople.get();
+    const more = real ? "_vrai" : "";
+    const [rig, ...bodies] = await Promise.all([loadRig(`theheist/animations${more}`), ...CLASSES.map((c) => loadModel(`theheist/${LOOKS[c.id]!.id}${more}`))]);
     const figures = new Figures(rig, MAX);
     const mat = dressMaterial(placeMaterial(light, { body: true }), { skin: figures, allume: true });
-    for (const b of bodies) for (const [name, geo] of b.parts) figures.add(name, geo, mat);
-    light.bodies(figures);
-    const p = new People(figures, bodies.map((b) => b.points), mat);
+    if (!real) {
+      for (const b of bodies) for (const [name, geo] of b.parts) figures.add(name, geo, mat);
+      // Au cran bas, un corps et son arme font un seul dessin.
+      for (const l of Object.values(LOOKS)) {
+        const parts = bodies.map((b) => b.parts).find((p) => p.has(l.low) && p.has(l.gun));
+        const both = parts && mergeGeometries([bare(parts.get(l.low)!), bare(parts.get(l.gun)!)]);
+        if (both) figures.add(`arme:${l.low}`, both, mat), figures.armed.add(l.low);
+      }
+    }
+    // Une silhouette par corps, pour toutes les ombres : elle ne se dessine jamais elle-même.
+    else for (const b of bodies) for (const [name, geo] of b.parts) if (name.endsWith("_ombre")) figures.add(name, geo, mat);
+    const p = new People(figures, bodies.map((b) => b.points), mat, light, real ? new Map(bodies.flatMap((b) => [...b.parts])) : null);
     for (let i = 0; i < MAX; i++) p.animators.push(new Animator(rig));
+    p.wanted = FINE[level] ?? "bas";
+    p.low = p.wanted === "bas";
+    if (real) await p.dress(p.wanted);
+    light.bodies(figures);
     return p;
   }
 
-  setLow(low: boolean): void {
-    this.low = low;
+  setLevel(level: number): void {
+    this.wanted = FINE[level] ?? "bas";
+    this.low = this.wanted === "bas";
+    if (this.parts) void this.dress(this.wanted).then((news) => news && this.light.bodies(this.figures));
   }
+  /** Habille les personnages réalistes à cette finesse ; d'ici là, on garde celle d'avant. Rend vrai s'il y a de nouveaux maillages. */
+  private async dress(q: PersoQuality): Promise<boolean> {
+    let news = false;
+    if (!this.dressed.has(q)) {
+      if (q === "bas") return this.dressLow();
+      const ids = Object.values(LOOKS).flatMap((l) => [l.id, l.gun]);
+      const images = await Promise.all(ids.map((id) => persoImages(`theheist/${id}`, q)));
+      if (this.gone || this.dressed.has(q)) return false;
+      this.dressed.add(q);
+      ids.forEach((id, i) => {
+        const mat = dressMaterial(placeMaterial(this.light, { body: true, images: images[i]! }), { skin: this.figures, allume: true });
+        // Au plus fin, les corps éloignés prennent le maillage moyen avec les mêmes images : rien de plus en mémoire.
+        for (const node of q === "haut" ? [persoNode(id, q), persoNode(id, "moyen")] : [persoNode(id, q)]) {
+          const there = this.figures.group.children.find((o) => o.name === node) as THREE.InstancedMesh | undefined;
+          if (there) there.material = mat;
+          else this.figures.add(node, this.parts!.get(node)!, mat), (news = true);
+        }
+      });
+    }
+    if (this.wanted === q) this.fine = q;
+    return news;
+  }
+  /** Au cran bas, un corps et son arme font un seul dessin, avec des images communes. */
+  private async dressLow(): Promise<boolean> {
+    const looks = Object.values(LOOKS);
+    const images = await Promise.all(looks.map((l) => persoPair(`theheist/${l.id}`, `theheist/${l.gun}`)));
+    if (this.gone || this.dressed.has("bas")) return false;
+    this.dressed.add("bas");
+    looks.forEach((l, i) => {
+      const mat = dressMaterial(placeMaterial(this.light, { body: true, images: images[i]! }), { skin: this.figures, allume: true });
+      const body = pairUv(bare(this.parts!.get(persoNode(l.id, "bas"))!), false);
+      this.figures.add(l.low, body, mat);
+      this.figures.add(`arme:${l.low}`, mergeGeometries([bare(body), pairUv(bare(this.parts!.get(persoNode(l.gun, "bas"))!), true)]), mat);
+      this.figures.armed.add(l.low);
+    });
+    if (this.wanted === "bas") this.fine = "bas";
+    return true;
+  }
+  private gone = false;
   tint(slot: number, color: number): void {
     this.tints[slot]!.setHex(color);
   }
@@ -89,7 +207,37 @@ export class People {
     const look = LOOKS[this.cls[slot]!];
     if (!a || !look) return;
     if (name === "reload") look.reload && a.upper(look.reload, { restart: true, fade: 0.08, speed: RELOAD / Math.max(0.3, CLASSES[this.cls[slot]!]!.weapon.reload / 60) });
-    else a.upper(name === "fire" ? look.fire : name === "pulse" ? "impulsion" : "throw", { restart: true, fade: 0.04 });
+    else a.upper(name === "fire" ? look.fire : OTHER[name] ?? "throw", { restart: true, fade: 0.04 });
+  }
+  /** Il franchit ce qu'il a devant lui : on retient l'arête, les mains s'y posent. */
+  cross(slot: number, p: { x: number; y: number; z: number; face: number }, kind: 1 | 2): void {
+    const mem = this.memory[slot];
+    if (!mem || !this.space) return;
+    const [c, q] = [Math.cos(p.face), Math.sin(p.face)];
+    for (let d = 0.1; d < 1.3; d += 0.08) {
+      let top = 0;
+      this.space.near(p.x + c * d, p.y + q * d, 0.03, (s) => {
+        if (!s.soft && !s.ramp && s.z0 < p.z + 1.4 && s.z1 > p.z + 0.4 && s.z1 < p.z + 2.3) top = Math.max(top, s.z1);
+      });
+      if (!top) continue;
+      Object.assign(mem, { over: kind, top, ex: p.x + c * d, ey: p.y + q * d, dir: p.face, t: 0 });
+      return;
+    }
+  }
+  /** Montre le franchissement en cours. Rend faux quand il est fini. */
+  private crossing(a: Animator, mem: Memory, p: ActorPose, dt: number): boolean {
+    mem.t += dt;
+    const ahead = (mem.ex - p.x) * Math.cos(mem.dir) + (mem.ey - p.y) * Math.sin(mem.dir);
+    const rise = mem.top - p.z;
+    let on = mem.t < 1.1 && Math.abs(ahead) < 1.6;
+    if (on && mem.over === 1) {
+      // Au-dessus, puis de l'autre côté : le geste suit la descente.
+      const past = ahead > -0.1 ? 0 : Math.min(1, Math.max((-ahead - 0.1) / 0.9, rise > 0.05 ? rise / Math.max(0.3, mem.top - p.z + 0.3) : 0));
+      if (past >= 1 || (!p.air && ahead < -0.25)) on = false;
+      else vault(a, rise, ahead, past);
+    } else if (on) on = climb(a, rise, ahead) && ahead > -0.4;
+    if (!on) (mem.over = 0), letGo(a), a.release(0.12);
+    return on;
   }
   flinch(slot: number): void {
     this.animators[slot]?.flinch();
@@ -100,12 +248,13 @@ export class People {
   }
 
   /** `hide` : à ne pas dessiner (ma tête quand la caméra entre dedans). */
-  draw(actors: readonly ActorPose[], dt: number, over: { won: number } | null, hide: number, look: { yaw: number; pitch: number } | null, near: (x: number, y: number, z: number) => boolean): void {
+  draw(actors: readonly ActorPose[], dt: number, over: { won: number } | null, hide: number, look: { yaw: number; pitch: number } | null, near: (x: number, y: number, z: number) => boolean, blur: Uint8Array): void {
     this.figures.begin();
+    const eye = actors.find((p) => p.local);
     for (const p of actors) {
       const mem = this.memory[p.slot]!;
       this.cls[p.slot] = p.cls;
-      const shown = p.seen && p.k < 0;
+      const shown = p.seen && p.k < 0 && !blur[p.slot];
       if (!shown) {
         mem.seen = false;
         continue;
@@ -120,15 +269,17 @@ export class People {
       else if (mem.st === St.Down && mem.seen && near0) a.play(mem.front ? "releve_avant" : "releve_arriere", { fade: 0.05, restart: true });
       else if (p.st === St.Stun) a.play("stun", fade);
       else if (over) a.play((guard ? 1 : 0) === over.won ? "win" : "lose", fade);
+      else if (mem.over && this.crossing(a, mem, p, dt)) void 0;
       else if (p.st === St.Charge) a.play("charge", { fade: 0.1, speed: Math.max(0.6, p.speed / 7) });
-      else if (p.st === St.Search) a.play("search", fade);
+      else if (p.st === St.Search) a.play(this.atGate(p) ? "degage_grille" : "search", fade);
+      else if (p.duck && !p.air && this.space && this.space.ceilingAt(p.x, p.y, p.z, 0.3) < p.z + 1.35) a.play("rampe", { fade: 0.1, speed: p.speed / 1.8 });
       else if (p.st === St.Slide) a.play("slide", { fade: 0.08 });
       else if (p.air) a.play(a.playing === "jump" && a.time > 0.3 ? "fall" : a.playing === "fall" ? "fall" : "jump", { fade: 0.08 });
       else if (mem.air && a.playing) a.play("land", { fade: 0.06, speed: 1.5 });
       else if (a.playing?.startsWith("releve") && p.speed < 1) void 0;
       else if (a.playing && a.playing !== "land") a.release();
       else if (a.playing === "land" && p.speed > 1) a.release(0.1);
-      const armed = !over && (p.st === St.Free || p.st === St.Slide) && !a.playing?.startsWith("releve");
+      const armed = !over && !mem.over && a.playing !== "rampe" && (p.st === St.Free || p.st === St.Slide) && !a.playing?.startsWith("releve");
       a.upper(armed && mine.hold ? mine.hold[p.speed < 0.5 ? 0 : p.speed < 4 ? 1 : 2] : null);
       const aim = p.local && look && (p.st === St.Free || p.st === St.Slide);
       a.lookYaw = aim ? Math.max(-1, Math.min(1, Math.atan2(Math.sin(look.yaw - p.face), Math.cos(look.yaw - p.face)))) : 0;
@@ -145,8 +296,11 @@ export class People {
       const c = this.tints[p.slot];
       // La lampe d'un vigile éteinte, ou à terre, ne luit plus.
       const lit = !guard || (p.lamp && p.st !== St.Down) ? 1 : 0;
-      this.figures.show(this.low ? mine.low : mine.id, p.slot, this.m, c, lit, p.vis);
-      if (p.st !== St.Search || p.cls !== Cls.Tireur) this.figures.show(mine.gun, p.slot, this.m, c, lit, p.vis);
+      const gun = (p.st !== St.Search || p.cls !== Cls.Tireur) && !mem.over && a.playing !== "rampe";
+      const fine = this.fine === "haut" && eye && Math.hypot(p.x - eye.x, p.y - eye.y) > FAR ? "moyen" : this.fine;
+      const both = gun && (fine ? fine === "bas" : this.low) && this.figures.armed.has(mine.low);
+      this.figures.show(both ? `arme:${mine.low}` : fine ? persoNode(mine.id, fine) : this.low ? mine.low : mine.id, p.slot, this.m, c, lit, p.vis);
+      if (gun && !both) this.figures.show(fine ? persoNode(mine.gun, fine) : mine.gun, p.slot, this.m, c, lit, p.vis);
     }
     this.figures.end();
   }
@@ -168,6 +322,8 @@ export class People {
   }
 
   dispose(): void {
+    this.gone = true;
+    if (this.parts) for (const o of this.figures.group.children) ((o as THREE.InstancedMesh).material as THREE.Material).dispose();
     this.figures.dispose();
     this.material.dispose();
   }

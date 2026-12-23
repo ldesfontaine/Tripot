@@ -45,8 +45,16 @@ export const installClock = (page) => page.clock.install({ time: Date.now() });
 /** Fige l'horloge : à partir d'ici, seul `step` fait avancer la page. */
 export async function freeze(page) {
   await blind(page, true);
-  const now = await page.evaluate(() => Date.now());
-  await page.clock.pauseAt(new Date(now + 2500));
+  // Machine chargée : l'horloge peut dépasser le rendez-vous avant qu'on l'arrête. On en reprend un, plus loin.
+  for (let wait = 2500; ; wait *= 2) {
+    const now = await page.evaluate(() => Date.now());
+    try {
+      await page.clock.pauseAt(new Date(now + wait));
+      break;
+    } catch (e) {
+      if (wait > 30_000) throw e;
+    }
+  }
   await blind(page, false);
   await page.evaluate(() => {
     window.__css = new Map();

@@ -1,7 +1,7 @@
 #!/usr/bin/env tsx
 /*
  * Photos de l'éclairage, sans partie : la même vue éteinte, aux lampes, à la torche.
- *   tsx scripts/theheist/lumiere.ts [--out=/tmp/lum] [--lieu=casino] [--cran=haute,basse] [--etat=lampes,coupe,torche] [--vue=0] [--w=1280 --h=720] [--nuit='{"lamps":1.4}']
+ *   tsx scripts/theheist/lumiere.ts [--out=/tmp/lum] [--lieu=casino] [--cran=haute,basse] [--anciennes : matières d'avant] [--etat=lampes,coupe,torche] [--vue=0] [--w=1280 --h=720] [--nuit='{"lamps":1.4}']
  */
 import { mkdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -27,7 +27,7 @@ try {
     await page.addInitScript(() => void ((globalThis as any).__name ??= (f: unknown) => f));
     page.on("pageerror", (e) => console.error("page :", e.message));
     page.on("console", (m) => m.type() === "error" && console.error("page :", m.text().slice(0, 1500)));
-    await page.goto(`${vite.resolvedUrls!.local[0]!}lumiere.html`);
+    await page.goto(`${vite.resolvedUrls!.local[0]!}lumiere.html${process.argv.includes("--anciennes") ? "?anciennes" : ""}`);
     await page.waitForFunction(() => (window as any).__ready, null, { timeout: 90_000 });
     const ready = await page.evaluate(([i, s, c, n, m]) => (window as any).__lumiere.open(i, s, c, n, m), [id, arg("zone", "petite") === "petite", q, JSON.parse(arg("nuit", "{}")), { ...(arg("relief", "") ? { relief: arg("relief", "") } : {}), ...(arg("brillance", "") ? { gloss: arg("brillance", "") } : {}) }] as const);
     console.log(`${id} ${q} : prêt en ${ready.toFixed(0)} ms`);
@@ -55,6 +55,38 @@ try {
         const g = await page.evaluate(([o]) => (window as any).__lumiere.gap(4, 11, o), [objects] as const);
         console.log(`${id} ${q}, ${objects ? "avec les objets" : "murs seuls"} : ${g.n} points, dont ${g.lit} éclairés ; écart moyen ${g.mean.toFixed(4)}, 99 % sous ${g.p99.toFixed(3)} ; décisions différentes ${((100 * g.flips) / g.n).toFixed(2)} % ; dans un faisceau mais à l'ombre : ${g.dark} points pour les règles, ${g.seen} à l'image`);
       }
+    if (process.argv.includes("--sols")) {
+      // Un sol non éclairé doit paraître plus sombre qu'un sol éclairé, quelle que soit sa matière.
+      const pts = await page.evaluate(([s, n]) => (window as any).__lumiere.floors(s, n) as { x: number; y: number; z: number; rule: number; seen: number }[], [Number(arg("pas", "1.5")), Number(arg("vision", "13"))] as const);
+      const by = (l: typeof pts) => l.map((p) => p.seen).sort((a, b) => a - b);
+      const [lit, dark] = [pts.filter((p) => p.rule >= 0.25), pts.filter((p) => p.rule < 0.25)];
+      const at = (l: number[], k: number) => l[Math.min(l.length - 1, Math.floor(l.length * k))] ?? 0;
+      const [a, b] = [by(lit), by(dark)];
+      // Seuil qui se trompe le moins : ce qu'un œil habitué au lieu finit par lire.
+      const cut = [...a, ...b].sort((p, q) => p - q).map((t) => ({ t, bad: a.filter((v) => v < t).length / Math.max(1, a.length) + b.filter((v) => v >= t).length / Math.max(1, b.length) })).sort((p, q) => p.bad - q.bad)[0]!;
+      const wrong = dark.filter((p) => p.seen >= cut.t).sort((p, q) => q.seen - p.seen);
+      console.log(`${id} ${q}, sols : ${lit.length} places éclairées (clarté médiane ${at(a, 0.5).toFixed(3)}, 10 % sous ${at(a, 0.1).toFixed(3)}), ${dark.length} dans l'ombre (médiane ${at(b, 0.5).toFixed(3)}, 10 % au-dessus de ${at(b, 0.9).toFixed(3)})`);
+      console.log(`  dans l'ombre pour les règles, clair à l'œil : ${wrong.length} (${((100 * wrong.length) / Math.max(1, dark.length)).toFixed(0)} %) ; éclairé, sombre à l'œil : ${a.filter((v) => v < cut.t).length}`);
+      console.log(`  les pires : ${wrong.slice(0, 14).map((p) => `${p.x};${p.y};${p.z.toFixed(1)}=${p.seen.toFixed(2)}/${p.rule.toFixed(2)}`).join("  ")}`);
+      await page.context().close();
+      return;
+    }
+    if (process.argv.includes("--alentours")) {
+      // Ce que le joueur a autour de lui paraît-il aussi clair que l'écran le lui dit ? Par tranche de lumière reçue, selon les règles.
+      const pts = await page.evaluate(([s, n]) => (window as any).__lumiere.around(s, n) as { x: number; y: number; z: number; rule: number; seen: number }[], [Number(arg("pas", "3")), Number(arg("vision", "13"))] as const);
+      const mid = (l: number[]) => [...l].sort((a, b) => a - b)[l.length >> 1] ?? 0;
+      const lit = mid(pts.filter((p) => p.rule >= 0.25).map((p) => p.seen));
+      console.log(`${id} ${q}, alentours : ${pts.length} places, clarté médiane quand on est éclairé : ${lit.toFixed(3)}`);
+      const steps = [0, 0.02, 0.05, 0.09, 0.13, 0.18, 0.25, 0.4, 9];
+      for (let i = 0; i + 1 < steps.length; i++) {
+        const l = pts.filter((p) => p.rule >= steps[i]! && p.rule < steps[i + 1]!);
+        console.log(`  lumière ${steps[i]} à ${steps[i + 1]} : ${l.length} places, clarté ${mid(l.map((p) => p.seen)).toFixed(3)}, dont ${l.filter((p) => p.seen >= lit).length} aussi claires qu'une place éclairée`);
+      }
+      const bad = pts.filter((p) => p.rule < 0.09 && p.seen >= lit).sort((a, b) => b.seen - a.seen);
+      console.log(`  « Dans l'ombre » en un lieu clair : ${bad.length} sur ${pts.filter((p) => p.rule < 0.09).length} ; ${bad.slice(0, 12).map((p) => `${p.x.toFixed(1)};${p.y.toFixed(1)}=${p.seen.toFixed(2)}/${p.rule.toFixed(2)}`).join("  ")}`);
+      await page.context().close();
+      return;
+    }
     for (const v of arg("vue", "0").split(",").map(Number))
       for (const e of arg("etat", ETATS).split(",")) {
         const shot = VIEWS[id as "casino"][v]!(e);
@@ -92,13 +124,18 @@ try {
       }
     await page.context().close();
   })));
+  if (process.argv.includes("--sols") || process.argv.includes("--alentours")) process.exitCode = 0;
+  else await sheet();
+} finally {
+  await browser.close();
+  await vite.close();
+}
+
+async function sheet(): Promise<void> {
   // La planche : une ligne par lieu, cran et vue ; une colonne par état.
   const page = await (await browser.newContext({ viewport: { width: 1920, height: 200 } })).newPage();
   const states = arg("etat", ETATS).split(",");
   const rows = arg("lieu", "casino").split(",").flatMap((id) => arg("vue", "0").split(",").flatMap((v) => arg("cran", "haute").split(",").map((q) => states.map((e) => [`${id}${v}-${q}-${e}`, readFileSync(`${out}/${id}${v}-${q}-${e}.png`).toString("base64")] as const))));
   await page.setContent(`<style>body{margin:0;background:#222;font:600 15px sans-serif;color:#fff}div{display:grid;grid-template-columns:repeat(${states.length},1fr);gap:4px}figure{margin:0;position:relative}img{width:100%;display:block}figcaption{position:absolute;left:6px;top:4px;text-shadow:0 0 4px #000}</style><div>${rows.flat().map(([n, d]) => `<figure><img src="data:image/png;base64,${d}"><figcaption>${n}</figcaption></figure>`).join("")}</div>`);
   await page.screenshot({ path: `${out}/planche.jpg`, type: "jpeg", quality: 88, fullPage: true });
-} finally {
-  await browser.close();
-  await vite.close();
 }

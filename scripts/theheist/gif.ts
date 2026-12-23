@@ -2,16 +2,17 @@
 /*
  * GIF de TheHeist : le vrai écran du jeu branché sur le vrai moteur, dans la page, à horloge virtuelle. Chaque
  * scène est mise en place, puis jouée par des gestes de joueur ; vigiles et voleurs suivent les vraies règles.
- * Usage : tsx scripts/theheist/gif.ts [dos|torche|valise] [--essai=dossier]
+ * Usage : tsx scripts/theheist/gif.ts [aeration|dos|torche|valise|franchir] [--essai=dossier] [--part=1/3 --images=dossier] [--assemble --images=dossier]
  */
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import type { Browser } from "playwright-core";
+import { launchBrowser } from "../lib/harness.mjs";
 import { studio, type Setup } from "./plateau.ts";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const VIEW = { width: 960, height: 540 };
-const FPS = 10;
+const FPS = 8;
 const MAX = 5_000_000;
 
 interface Film extends Setup {
@@ -27,10 +28,72 @@ const TOOLS = `({
   cls(a, id) { Object.assign(a.body, B.newBody(id), { x: a.body.x, y: a.body.y, z: a.body.z, prev: a.body.prev, lamp: 1 }); a.hp = B.CLASSES[id].hp; },
   prop(i, id, x, y, dir, z = 0) { w.things[i] = { k: B.propIndex(id), x, y, z, dir }; },
   clear(x, y, r) { for (const t of w.things) if (t.k >= 0 && Math.hypot(t.x - x, t.y - y) < r) t.k = -1; },
+  /** Suit les chemins du lieu jusqu'à un point ; accroupi là où il le faut. Rend un geste, ou null une fois arrivé. */
+  go(a, to, keys = 0) {
+    const b = a.body; const nav = w.nav;
+    if (Math.hypot(to.x - b.x, to.y - b.y) < 0.35) return null;
+    const p = nav.path(nav.at(b.x, b.y, b.z), nav.at(to.x, to.y, to.z ?? b.z)) ?? [];
+    const l = p.map((i) => nav.nodes[i]);
+    const far = (q) => Math.hypot(q.x - b.x, q.y - b.y);
+    const k = l.reduce((m, q, i) => (far(q) < far(l[m]) ? i : m), 0);
+    const n = l.slice(k).find((q) => far(q) > 0.4) ?? to;
+    const here = nav.nodes[nav.at(b.x, b.y, b.z)];
+    return this.act(B.Key.Move | keys | (n.low || here?.low ? B.Key.Duck : 0), Math.atan2(n.y - b.y, n.x - b.x));
+  },
   act: (b, dir, yaw = dir, pitch = -0.06) => ({ b, dir: Math.round((dir / 6.283185) * 256) & 255, yaw: B.toTurn(yaw), pitch: B.toTurn(pitch) }),
 })`;
 
 const FILMS: Record<string, Film> = {
+  /** Voleur : par l'aération, sous la scène, et la cible par derrière pendant que le vigile garde l'autre face. */
+  aeration: {
+    map: "casino", round: 0, seconds: 13.5, calm: true, act: (w, B, T) => {
+      const K = B.Key;
+      const h = (window as any).__heist;
+      const me = w.actors[0];
+      const g = w.actors.find((a: any) => a.team === B.Team.Guard);
+      T.clear(18, 16, 10);
+      T.cls(me, B.Cls.Ombre);
+      T.cls(g, B.Cls.Tireur);
+      T.put(me, 10.9, 17.75, 0);
+      T.put(g, 25.2, 12.5, 3.14);
+      w.prize.work = 0.35;
+      const gate = w.def.gates.findIndex((q: any) => q.kind === "grille" && q.x === 12 && q.along === "y");
+      g.bot = { listen() {}, think: () => {
+        const t = T.t();
+        // Il va et vient devant la cible, de l'autre côté de la cloison.
+        const east = Math.floor(t / 3.4) % 2 === 1;
+        const x = east ? 25.4 : 20.9;
+        const there = Math.abs(g.body.x - x) < 0.3;
+        return T.act(there ? 0 : K.Move | K.Walk, east ? 0 : Math.PI, there ? (east ? 0.5 : 2.7) + Math.sin(t * 2) * 0.5 : east ? 0 : Math.PI, -0.12);
+      } };
+      const way = [{ x: 13.1, y: 17.75 }, { x: 13.1, y: 20.4 }, { x: 18, y: 19.6 }, { x: 20.2, y: 18 }, { x: 22.2, y: 17 }, { x: 22.6, y: 15.3 }, { x: 23, y: 14.5 }];
+      let leg = 0;
+      let out: any = null;
+      h.hold(true);
+      h.look.yaw = 0;
+      h.auto(() => {
+        const b = me.body;
+        const look = (yaw: number, k = 0.06) => void (h.look.yaw += Math.atan2(Math.sin(yaw - h.look.yaw), Math.cos(yaw - h.look.yaw)) * k);
+        if (w.gates[gate] === 0) return T.act(T.t() > 0.4 ? K.Use : 0, 0);
+        if (me.bag) {
+          // Repartir par où l'on est venu, sans se retourner.
+          out ??= [{ x: 22.2, y: 17 }, { x: 20.2, y: 18 }, { x: 17, y: 19.8 }];
+          const i = T.go(me, out[0]);
+          if (!i && out.length > 1) out.shift();
+          if (i) look(b.face, 0.05);
+          return i ?? T.act(0, b.face);
+        }
+        if (leg < way.length) {
+          // Accroupi avant la scène : en courant, on monterait dessus.
+          const i = T.go(me, way[leg], leg === 3 ? K.Duck : 0);
+          if (!i) leg++;
+          else return look(b.face, 0.05), i;
+        }
+        look(-1.45, 0.06);
+        return T.act(K.Use, -1.57);
+      });
+    },
+  },
   /** Voleur : arriver dans le dos du vigile, l'assommer, prendre la cible. */
   dos: {
     map: "casino", round: 0, seconds: 8.2, calm: true, act: (w, B, T) => {
@@ -70,9 +133,34 @@ const FILMS: Record<string, Film> = {
       });
     },
   },
+  /** Pour la revue des personnages : un vigile enjambe un bac devant moi, puis je me hisse sur un caisson. */
+  franchir: {
+    map: "metro", round: 0, seconds: 6.5, calm: true, act: (w, B, T) => {
+      const K = B.Key;
+      const h = (window as any).__heist;
+      const me = w.actors[0];
+      const g = w.actors.find((a: any) => a.team === B.Team.Guard);
+      T.clear(7.3, 5, 6);
+      T.clear(32.8, 31.7, 5);
+      T.cls(g, B.Cls.Costaud);
+      T.cls(me, B.Cls.Technicien);
+      T.put(g, 3.9, 4, 0);
+      T.put(me, 7.6, 7.4, -1.57);
+      h.look.yaw = -1.57;
+      g.bot = { listen() {}, think: () => T.act(T.t() < 0.5 || g.body.x > 11.5 ? 0 : K.Move, 0) };
+      h.hold(true);
+      let there = false;
+      h.auto(() => {
+        if (T.t() < 3.2) return T.act(0, -1.57);
+        if (!there) (there = true), T.put(me, 30.1, 31.7, 0), (h.look.yaw = 0.35);
+        const x = me.body.x;
+        return T.act(x > 33 ? 0 : K.Move | (x > 31.2 && w.tick % 20 < 6 ? K.Jump : 0), 0, 0.35);
+      });
+    },
+  },
   /** Vigile : la torche balaie la ruelle, trouve le porteur, trois tirs. */
   torche: {
-    map: "rue", round: 1, seconds: 7.6, calm: true, act: (w, B, T) => {
+    map: "rue", round: 1, seconds: 5.4, calm: true, act: (w, B, T) => {
       const K = B.Key;
       const h = (window as any).__heist;
       const me = w.actors[0];
@@ -203,14 +291,34 @@ async function gif(browser: Browser, frames: Buffer[], file: string, width: numb
 }
 
 
-const trial = process.argv.find((a) => a.startsWith("--essai="))?.slice(8);
+const opt = (k: string): string | undefined => process.argv.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3);
+const trial = opt("essai");
+/** `--part=2/3 --images=dossier` : ne dessine qu'un morceau, et saute les images déjà là. La scène se rejoue à l'identique, les morceaux se raccordent. */
+const [part, parts] = (opt("part") ?? "1/1").split("/").map(Number) as [number, number];
+const store = opt("images");
+/** `--sortie=dossier` : range le GIF ailleurs que dans docs/showcase. */
+const dest = opt("sortie") ?? "docs/showcase";
 const wanted = process.argv.slice(2).filter((a) => !a.startsWith("--"));
-if (trial) mkdirSync(trial, { recursive: true });
+const names = wanted.length ? wanted : Object.keys(FILMS).filter((n) => n !== "franchir");
+const file = (name: string, i: number): string => `${trial ?? store}/${name}-${String(i).padStart(3, "0")}.jpg`;
+if (trial ?? store) mkdirSync((trial ?? store)!, { recursive: true });
+if (process.argv.includes("--assemble")) {
+  // Les images sont là : il ne reste qu'à en faire un GIF.
+  const browser = await launchBrowser();
+  for (const name of names) {
+    const list = readdirSync(store!).filter((f) => f.startsWith(`${name}-`)).sort();
+    const want = Math.round(FILMS[name]!.seconds * FPS);
+    if (list.length < want) throw new Error(`${name} : ${list.length} images sur ${want}`);
+    await gif(browser, list.map((f) => readFileSync(`${store}/${f}`)), `${dest}/theheist-${name}.gif`, 720);
+  }
+  await browser.close();
+  process.exit(0);
+}
 const st = await studio();
 try {
-  await Promise.all((wanted.length ? wanted : Object.keys(FILMS)).map(async (name) => {
+  await Promise.all(names.map(async (name) => {
     const { seconds, act, ...setup } = FILMS[name]!;
-    const s = await st.open({ quality: "haute", names: ["Ana"], ...VIEW, ...setup, play: true });
+    const s = await st.open({ quality: "moyenne", names: ["Ana"], ...VIEW, ...setup, play: true });
     await s.page.evaluate(([tools, src]) => {
       const w = (window as any).__world;
       const B = (window as any).__B;
@@ -219,16 +327,31 @@ try {
       new Function("w", "B", "T", `return (${src})(w, B, T)`)(w, B, T);
     }, [TOOLS, act.toString()] as const);
     await s.run(400, 20);
+    const all = Math.round(seconds * FPS);
+    let from = Math.floor(((part - 1) * all) / parts);
+    const to = Math.floor((part * all) / parts);
+    // Une prise interrompue reprend à la première image qui manque.
+    while (store && from < to && existsSync(file(name, from))) from++;
+    if (from === to) return;
     const frames: Buffer[] = [];
-    for (let i = 0; i < seconds * FPS; i++) {
-      await s.run(1000 / FPS, 20);
-      if (trial && i % 6) continue;
-      const jpg = await s.page.screenshot({ type: "jpeg", quality: 93 });
-      if (trial) writeFileSync(`${trial}/${name}-${String(i).padStart(3, "0")}.jpg`, jpg);
-      frames.push(jpg);
+    // Pendant le rejeu, l'écran ne prépare rien : seuls comptent les gestes. Il reprend une seconde avant la première prise.
+    const asleep = (on: boolean): Promise<void> => s.page.evaluate((v) => {
+      const st = (window as any).__heist.stage();
+      st.__frame ??= st.frame.bind(st);
+      st.frame = v ? () => {} : st.__frame;
+    }, on);
+    if (from > 9) await asleep(true);
+    for (let i = 0; i < to; i++) {
+      if (from > 9 && i === from - 8) await asleep(false);
+      // Hors du morceau, on ne fait qu'avancer : à plus grands pas, sans rien dessiner.
+      await s.run(1000 / FPS, i < from - 2 ? 62.5 : 25);
+      if (i < from || (trial && i % 6)) continue;
+      const jpg = await s.page.screenshot({ type: "jpeg", quality: 93, timeout: 150_000 });
+      if (trial ?? store) writeFileSync(file(name, i), jpg);
+      else frames.push(jpg);
     }
-    if (!trial) await gif(st.browser, frames, `docs/showcase/theheist-${name}.gif`, 720);
-    console.log(name, "tourné");
+    if (frames.length) await gif(st.browser, frames, `${dest}/theheist-${name}.gif`, 720);
+    console.log(name, "tourné", parts > 1 ? `${part}/${parts}` : "");
   }));
 } finally {
   await st.close();

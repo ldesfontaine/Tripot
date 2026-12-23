@@ -4,8 +4,9 @@
  * sont à chaque cran de qualité, le plus bas visant un laptop à puce graphique intégrée.
  * Les pixels ne sont pas calculés (pas de carte graphique ici) : on mesure ce que le code coûte au
  * processeur et ce qu'il envoie à la carte. Le script échoue si un budget est dépassé.
- * Usage : pnpm build && pnpm budget [jeu]
+ * Usage : pnpm build && pnpm budget [jeu] [lieu] [--avant : anciennes matières de TheHeist]
  */
+import { cpus, loadavg } from "node:os";
 import type { Page } from "playwright-core";
 import { GAME_TITLES, type JourDePaie, type MonoFlop } from "../packages/shared/src/index.ts";
 import { BotClient } from "./lib/bot-client.ts";
@@ -16,7 +17,7 @@ import { beJoueur, writeScene } from "./lib/stage.ts";
 import { blind, installBlinds } from "./lib/tape.mjs";
 import { autopilot } from "./theheist/pilote.ts";
 
-interface Perf { fps: number; cpu: number; cpuMax: number; calls: number; triangles: number; geometries: number; textures: number }
+interface Perf { fps: number; cpu: number; /** Le meilleur des relevés : celui que le reste de la machine a le moins gêné. */ best?: number; cpuMax: number; calls: number; triangles: number; geometries: number; textures: number }
 type Quality = "haute" | "moyenne" | "basse";
 interface Budget { cpu: number; calls: number; triangles: number }
 const BUDGET: Record<"monoflop" | "jour-de-paie" | "theheist", { full: Budget; low: Budget }> & { thestick: Budget } = {
@@ -39,7 +40,7 @@ async function sample(page: Page, act: () => Promise<unknown>): Promise<Perf> {
   }
   const med = (f: (p: Perf) => number) => all.map(f).sort((a, b) => a - b)[3]!;
   const max = (f: (p: Perf) => number) => Math.max(...all.map(f));
-  return { fps: med((p) => p.fps), cpu: med((p) => p.cpu), cpuMax: med((p) => p.cpuMax), calls: max((p) => p.calls), triangles: max((p) => p.triangles), geometries: max((p) => p.geometries), textures: max((p) => p.textures) };
+  return { fps: med((p) => p.fps), cpu: med((p) => p.cpu), best: Math.min(...all.map((p) => p.cpu)), cpuMax: med((p) => p.cpuMax), calls: max((p) => p.calls), triangles: max((p) => p.triangles), geometries: max((p) => p.geometries), textures: max((p) => p.textures) };
 }
 
 async function board(game: "monoflop" | "jour-de-paie", quality: Quality, seed: (dir: string) => unknown): Promise<Perf> {
@@ -76,13 +77,15 @@ async function stick(): Promise<Perf> {
   return out;
 }
 
+/** `--persos=anciens` : les mêmes parties avec les personnages d'avant, pour comparer. */
+const BODIES = process.argv.find((a) => a.startsWith("--persos="))?.slice(9) ?? "";
 const LEVELS = ["haute", "moyenne", "basse"] as const;
 const WHERE = { rue: "Rue", casino: "Casino", metro: "Métro" } as const;
 /** Un lieu de TheHeist aux trois crans, à six joueurs, pendant que le personnage parcourt la map. */
 async function theheist(map: keyof typeof WHERE): Promise<Perf[]> {
   const out: Perf[] = [];
   const code = await withTripot("budget", async ({ join, invite, hostLink }) => {
-    const page = await join("Ana", hostLink, { query: "debug", viewport: VIEW, before: async (p) => { await installBlinds(p); await p.addInitScript(() => localStorage.setItem("tripot.qualite", "haute")); } });
+    const page = await join("Ana", hostLink, { query: `debug${BODIES ? `&persos=${BODIES}` : ""}`, viewport: VIEW, before: async (p) => { await installBlinds(p); await p.addInitScript((old) => (localStorage.setItem("tripot.qualite", "haute"), old && localStorage.setItem("tripot.theheist.matieres", "avant")), process.argv.includes("--avant")); } });
     const link = await createRoom(page, "theheist");
     await page.locator(`.seg:text-is("${WHERE[map]}")`).first().dispatchEvent("click");
     const bots = await Promise.all(["Bob", "Cleo", "Dan", "Eve", "Fred"].map(async (n) => BotClient.join(await invite(n), n, 0, link)));
@@ -108,20 +111,22 @@ const SCENES = {
   monoflop: (d: string) => writeScene<MonoFlop.MState>(d, { game: "monoflop", names, seed: 7, settings: { idleSec: 0 }, step: monoflopStep, until: (s) => s.round >= 22 && s.players[s.turn]!.name === "Ana" && s.stage.k === "roll" }),
   "jour-de-paie": (d: string) => writeScene<JourDePaie.JState>(d, { game: "jour-de-paie", names, seed: 7, settings: { idleSec: 0 }, step: jourDePaieStep, until: (s) => s.month >= 2 && s.players[s.turn]!.name === "Ana" && s.stage.k === "roll" }),
 } as const;
-const only = process.argv[2];
+const [only, place] = process.argv.slice(2).filter((a) => !a.startsWith("--"));
 const wanted = (g: string) => !only || only === g;
 const rows: [string, Budget, Perf][] = [];
 for (const game of ["monoflop", "jour-de-paie"] as const)
   if (wanted(game)) for (const q of ["haute", "moyenne", "basse"] as const) rows.push([`${GAME_TITLES[game]}, ${q}`, q === "basse" ? BUDGET[game].low : BUDGET[game].full, await board(game, q, SCENES[game])]);
 if (wanted("thestick")) rows.push([GAME_TITLES.thestick, BUDGET.thestick, await stick()]);
 if (wanted("theheist"))
-  for (const map of Object.keys(WHERE) as (keyof typeof WHERE)[]) (await theheist(map)).forEach((p, i) => rows.push([`${GAME_TITLES.theheist}, ${WHERE[map].toLowerCase()}, ${LEVELS[i]}`, i === 2 ? BUDGET.theheist.low : BUDGET.theheist.full, p]));
+  for (const map of Object.keys(WHERE) as (keyof typeof WHERE)[]) if (!place || place === map) (await theheist(map)).forEach((p, i) => rows.push([`${GAME_TITLES.theheist}, ${WHERE[map].toLowerCase()}, ${LEVELS[i]}`, i === 2 ? BUDGET.theheist.low : BUDGET.theheist.full, p]));
+// Le temps de calcul ne vaut que sur une machine calme : la charge se lit avec lui.
+console.log(`Charge de la machine : ${loadavg().map((v) => v.toFixed(1)).join(", ")} pour ${cpus().length} cœurs.`);
 let ok = true;
 const n = (v: number, d = 0) => v.toLocaleString("fr-FR", { minimumFractionDigits: d, maximumFractionDigits: d });
 console.log("| Jeu, qualité | CPU par image (budget) | Appels de dessin (budget) | Triangles (budget) | Géométries | Textures |\n|---|---:|---:|---:|---:|---:|");
 for (const [name, b, p] of rows) {
   ok &&= p.cpu <= b.cpu && p.calls <= b.calls && p.triangles <= b.triangles;
-  console.log(`| ${name} | ${n(p.cpu, 1)} ms (${b.cpu}) | ${n(p.calls)} (${b.calls}) | ${n(p.triangles)} (${n(b.triangles)}) | ${n(p.geometries)} | ${n(p.textures)} |`);
+  console.log(`| ${name} | ${n(p.cpu, 1)} ms (${b.cpu})${p.best === undefined ? "" : `, au mieux ${n(p.best, 1)}`} | ${n(p.calls)} (${b.calls}) | ${n(p.triangles)} (${n(b.triangles)}) | ${n(p.geometries)} | ${n(p.textures)} |`);
 }
 for (const [map, b] of Object.entries(weight)) console.log(`${GAME_TITLES.theheist}, ${map} : ${n(b / 1024)} Ko à télécharger en entrant en partie.`);
 process.exit(ok ? 0 : 1);

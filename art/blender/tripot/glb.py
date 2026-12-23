@@ -49,7 +49,7 @@ class Glb:
         self.bin += a.tobytes()
         self.vues.append(v)
         c = a.shape[1]
-        x = {"bufferView": len(self.vues) - 1, "componentType": comp, "count": len(a), "type": TYPES[{8: 3}.get(c, c)]}
+        x = {"bufferView": len(self.vues) - 1, "componentType": comp, "count": len(a), "type": TYPES.get({8: 3}.get(c, c), "VEC2")}
         if norm:
             x["normalized"] = True
         del n
@@ -63,10 +63,11 @@ class Glb:
         nor = jeu(np.concatenate([q.n for q in modele.pieces]))
         col = np.clip(np.concatenate([q.c for q in modele.pieces]), 0, 1)
         fx = np.concatenate([q.fx for q in modele.pieces])
+        nat = np.concatenate([np.full(len(q.v), getattr(q, "nature", 0)) for q in modele.pieces])
         lo, hi = pos.min(0), pos.max(0)
         ech = float((hi - lo).max() / 2 / 32767) or 1e-6
         mil = (hi + lo) / 2
-        cols = [np.round((pos - mil) / ech), np.round(nor * 127), np.round(np.round(col * 511) / 511 * 65535), np.round(np.stack([fx[:, 1], fx[:, 0] / 4, fx[:, 2], fx[:, 1] * 0], 1) * 255)]
+        cols = [np.round((pos - mil) / ech), np.round(nor * 127), np.round(np.round(col * 511) / 511 * 65535), np.round(np.stack([fx[:, 1], fx[:, 0] / 4, fx[:, 2], nat / 255], 1) * 255)]
         if os:
             j, w = poids([x for q in modele.pieces for x in q.w])
             cols += [j, w]
@@ -107,6 +108,47 @@ class Glb:
         self.noeuds.append(n)
         self.racines.append(len(self.noeuds) - 1)
         self.stats[nom] = {"triangles": len(tri), "taille": [round(float(x), 3) for x in hi - lo], "bas": round(float(lo[1]), 3), "rayon": round(float(np.hypot(pos[:, 0], pos[:, 2]).max()), 3)}
+
+    def maillage_image(self, nom, m):
+        """Un nœud à squelette, coloré par une image : `m` a pos, nor, uv, w (poids sur nos os), teinte et tri."""
+        pos, nor, tri = jeu(m["pos"]), jeu(m["nor"]), m["tri"]
+        lo, hi = pos.min(0), pos.max(0)
+        ech, mil = float((hi - lo).max() / 2 / 32767), (hi + lo) / 2
+        w = np.where(m["w"] > 0.01, m["w"], 0)
+        j = np.argsort(-w, 1)[:, :4]
+        q = np.take_along_axis(w, j, 1)
+        q = np.round(q / q.sum(1, keepdims=True) * 255).astype(int)
+        q[:, 0] += 255 - q.sum(1)
+        j = np.where(q > 0, j, 0)
+        # L'image commence en haut dans glTF.
+        uv = np.clip(np.stack([m["uv"][:, 0], 1 - m["uv"][:, 1]], -1), 0, 1)
+        fx = np.zeros((len(pos), 4))
+        fx[:, 0], fx[:, 1] = m["teinte"], m["lueur"] / 4
+        cols = [((pos - mil) / ech, 3, np.int16, SHORT, "POSITION", False, 4), (nor * 127, 3, np.int8, BYTE, "NORMAL", True, 4), (uv * 65535, 2, np.uint16, USHORT, "TEXCOORD_0", True, 2),
+                (fx * 255, 4, np.uint8, UBYTE, "_EFFET", True, 4), (j, 4, np.uint8, UBYTE, "JOINTS_0", False, 4), (q, 4, np.uint8, UBYTE, "WEIGHTS_0", True, 4)]
+        tout = np.concatenate([np.round(c[0]) for c in cols], 1).astype(np.int32)
+        uniq, inv = np.unique(tout, axis=0, return_inverse=True)
+        idx = inv.reshape(-1)[tri]
+        idx = idx[(idx[:, 0] != idx[:, 1]) & (idx[:, 1] != idx[:, 2]) & (idx[:, 0] != idx[:, 2])]
+        vus, prem = np.unique(idx, return_index=True)
+        ordre = vus[np.argsort(prem)]
+        rang = np.zeros(len(uniq), int)
+        rang[ordre] = np.arange(len(ordre))
+        uniq, idx = uniq[ordre], rang[idx].astype(np.uint16)
+        k, attr = 0, {}
+        for _, n, dt, comp, a_, norm, larg in cols:
+            a = np.zeros((len(uniq), larg), dt)
+            a[:, :n] = uniq[:, k : k + n]
+            k += n
+            r = self.donnees(a, comp, norm, 34962, pas=a.nbytes // len(a))
+            self.acces[r]["type"] = {2: "VEC2", 3: "VEC3", 4: "VEC4"}[n]
+            if a_ == "POSITION":
+                self.acces[r]["min"], self.acces[r]["max"] = a[:, :3].min(0).tolist(), a[:, :3].max(0).tolist()
+            attr[a_] = r
+        self.meshes.append({"name": nom, "primitives": [{"attributes": attr, "indices": self.donnees(idx.reshape(-1), USHORT, cible=34963), "material": self.matiere("image")}]})
+        self.noeuds.append({"name": nom, "mesh": len(self.meshes) - 1, "skin": self.squelette(ech, mil)})
+        self.racines.append(len(self.noeuds) - 1)
+        self.stats[nom] = {"triangles": len(idx), "taille": [round(float(x), 3) for x in hi - lo], "bas": round(float(lo[1]), 3), "rayon": 0}
 
     def point(self, nom, os, at, vers):
         """Point d'attache nommé, dans le repère de son os : le jeu en fait partir un tir ou un faisceau."""

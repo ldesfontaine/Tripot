@@ -12,6 +12,7 @@ mkdir -p "$sortie" apps/client/public/models
 coeurs=$(sed -n 's/^Cpus_allowed_list:[[:space:]]*//p' /proc/self/status)
 exec nice docker run --rm --init --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
   --user "$(id -u):$(id -g)" --cpuset-cpus "$coeurs" --cpus "${ATELIER_COEURS:-3}" --memory 4g --pids-limit 256 \
+  -e ATELIER_CORPS="${ATELIER_CORPS:-}" \
   --tmpfs /tmp:rw,noexec,nosuid,size=512m \
   -v "$PWD/art/blender:/atelier/sources:ro" \
   -v "$PWD/apps/client/public/models:/atelier/models:rw" \

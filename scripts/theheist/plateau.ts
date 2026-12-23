@@ -1,8 +1,9 @@
 /*
  * Plateau de tournage de TheHeist : le vrai écran du jeu branché sur le vrai moteur, dans la page, à horloge
  * virtuelle. Le rendu logiciel de cette machine est lent, l'image garde sa vraie cadence. Sert aux photos,
- * aux GIF et à l'affiche.
+ * aux GIF et à l'affiche. PERSOS=anciens : avec les personnages d'avant.
  */
+import { rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -45,7 +46,8 @@ export interface Set_ {
 
 export async function studio(): Promise<Studio> {
   const { createServer } = await import(pathToFileURL(createRequire(resolve("apps/client/package.json")).resolve("vite")).href);
-  const vite = await createServer({ root: "apps/client", configFile: false, server: { port: 0, host: "127.0.0.1", hmr: false, watch: null, fs: { allow: ["../.."] } }, cacheDir: `/tmp/vite-heist-${process.pid}`, logLevel: "error" });
+  const cache = `/tmp/vite-heist-${process.pid}`;
+  const vite = await createServer({ root: "apps/client", configFile: false, server: { port: 0, host: "127.0.0.1", hmr: false, watch: null, fs: { allow: ["../.."] } }, cacheDir: cache, logLevel: "error" });
   await vite.listen();
   const base = vite.resolvedUrls!.local[0]!;
   const browser = await launchBrowser();
@@ -57,13 +59,14 @@ export async function studio(): Promise<Studio> {
       page.on("console", (m) => m.type() === "error" && console.error("page :", m.text()));
       await installBlinds(page);
       await installClock(page);
-      await page.addInitScript(([learned, quality]) => {
+      await page.addInitScript(([learned, quality, persos]) => {
         (globalThis as any).__name ??= (f: unknown) => f;
         localStorage.setItem("tripot.qualite", quality as string);
+        if (persos) localStorage.setItem("tripot.theheist.persos", persos as string);
         localStorage.setItem("tripot.theheist.appris", JSON.stringify(learned));
         Object.defineProperty(navigator, "language", { get: () => "fr-FR" });
         Object.defineProperty(navigator, "keyboard", { get: () => undefined });
-      }, [s.learned ?? [], s.quality ?? "moyenne"] as const);
+      }, [s.learned ?? [], s.quality ?? "moyenne", process.env.PERSOS ?? ""] as const);
       await page.goto(`${base}art.html?debug`);
       await page.waitForFunction(() => (window as any).__ready, null, { timeout: 60_000 });
       await page.evaluate(async ([names, map, seed, round, root, calm]) => {
@@ -120,19 +123,21 @@ export async function studio(): Promise<Studio> {
         }
       };
       const world = <T,>(f: (w: any, B: any) => T): Promise<T> => page.evaluate((src) => new Function("w", "B", `return (${src})(w, B)`)((window as any).__world, (window as any).__B) as T, f.toString());
-      if (s.play) await world((w, B) => ((w.phase = B.Phase.Play), (w.phaseEnd = w.tick + 180 * 60)));
+      if (s.play) await world((w, B) => ((w.phase = B.Phase.Play), (w.phaseEnd = w.tick + 180 * 60), (w.met = w.tick), (w.fade = 0), (w.eventAt = Math.max(w.eventAt, w.tick + 30 * 60))));
       if (s.set) await world(s.set);
       await run(400);
       return {
         page, run, world,
         press: (a, d) => page.evaluate(([x, y]) => (window as any).__heist.press(x, y), [a, d] as const),
         look: (yaw, pitch) => page.evaluate(([y, p]) => Object.assign((window as any).__heist.look, { yaw: y, pitch: p }), [yaw, pitch] as const),
-        photo: async (file) => void (await page.screenshot({ path: file, ...(file.endsWith(".jpg") ? { type: "jpeg", quality: 92 } : {}) })),
+        photo: async (file) => void (await page.screenshot({ path: file, timeout: 150_000, ...(file.endsWith(".jpg") ? { type: "jpeg", quality: 92 } : {}) })),
       };
     },
     async close() {
       await browser.close();
       await vite.close();
+      // /tmp est en mémoire vive ici : rien ne reste après un essai.
+      rmSync(cache, { recursive: true, force: true });
     },
   };
 }

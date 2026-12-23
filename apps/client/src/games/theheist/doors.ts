@@ -11,11 +11,14 @@ export class Doors {
     transparent: true, depthWrite: false, side: THREE.DoubleSide,
     uniforms: { time: { value: 0 } },
     vertexShader: "attribute float up; varying float vUp; varying vec2 vP; void main() { vUp = up; vP = position.xz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
-    fragmentShader: "uniform float time; varying float vUp; varying vec2 vP; void main() { float d = length(vP); float a = vUp < 0.0 ? smoothstep(0.55, 0.98, d) * 0.6 + 0.1 : (1.0 - vUp) * (1.0 - vUp) * (0.32 + 0.06 * sin(time * 2.4)); gl_FragColor = vec4(0.62, 1.0, 0.72, a); }",
+    fragmentShader: "uniform float time; varying float vUp; varying vec2 vP; void main() { float d = length(vP); float a = vUp < 0.0 ? smoothstep(0.55, 0.98, d) * 0.6 + 0.1 : (1.0 - vUp) * (1.0 - vUp) * (0.32 + 0.06 * sin(time * 2.4)); gl_FragColor = vec4(1.0, 0.86, 0.6, a); }",
   });
   private readonly geo: THREE.BufferGeometry;
+  /** L'enseigne allumée au-dessus de la sortie ouverte. */
+  private readonly sign: THREE.SpriteMaterial;
 
   constructor() {
+    this.sign = this.plate();
     // Disque unité (up = -1), puis un cylindre ouvert dont la lueur s'éteint vers le haut.
     const pos: number[] = [];
     const up: number[] = [];
@@ -31,22 +34,48 @@ export class Doors {
     this.geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(pos), 3));
     this.geo.setAttribute("up", new THREE.BufferAttribute(new Float32Array(up), 1));
   }
+  private plate(): THREE.SpriteMaterial {
+    const c = document.createElement("canvas");
+    (c.width = 256), (c.height = 80);
+    const g = c.getContext("2d")!;
+    g.fillStyle = "#231814";
+    g.fillRect(0, 0, 256, 80);
+    g.strokeStyle = g.fillStyle = "#ffe2a8";
+    g.lineWidth = 5;
+    g.strokeRect(6, 6, 244, 68);
+    g.font = "800 46px 'Bricolage Grotesque Variable'";
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    g.fillText("SORTIE", 128, 43);
+    const map = new THREE.CanvasTexture(c);
+    map.colorSpace = THREE.SRGBColorSpace;
+    return new THREE.SpriteMaterial({ map, fog: false });
+  }
   open(exits: readonly Exit[]): void {
     this.group.clear();
     for (const e of exits) {
       const m = new THREE.Mesh(this.geo, this.mat);
       m.position.set(e.x, e.z + 0.02, -e.y);
-      m.scale.set(e.r, 1.8, e.r);
+      m.scale.set(e.r, 2.8, e.r);
       m.renderOrder = 4;
-      this.group.add(m);
+      const sign = new THREE.Sprite(this.sign);
+      sign.scale.set(1.9, 0.6, 1);
+      // Un peu en avant du seuil : un pilier ou un linteau ne la coupe pas.
+      sign.position.set(e.x + Math.cos(e.dir) * 0.7, e.z + 2.45, -(e.y + Math.sin(e.dir) * 0.7));
+      const both = new THREE.Group();
+      both.add(m, sign);
+      this.group.add(both);
     }
   }
-  frame(exit: number, time: number): void {
-    this.group.children.forEach((c, i) => (c.visible = i === exit));
+  /** `wide` : les deux sont ouvertes. */
+  frame(exit: number, wide: boolean, time: number): void {
+    this.group.children.forEach((c, i) => (c.visible = exit >= 0 && (wide || i === exit)));
     this.mat.uniforms.time!.value = time;
   }
   dispose(): void {
     this.geo.dispose();
     this.mat.dispose();
+    this.sign.map?.dispose();
+    this.sign.dispose();
   }
 }

@@ -1,9 +1,10 @@
-import { Job, KEYS_MAX, Key, St, TICK_RATE, Team, aimOf, aimedThing, eyeOf, heightOf, jobTicks, newBody, reveal, stepBody, type Body, type BodyEvent, type Env, type Input } from "./body.js";
+import { Job, KEYS_MAX, Key, St, TICK_RATE, TOSS, Team, aimOf, aimedThing, eyeOf, heightOf, jobTicks, newBody, reveal, stepBody, type Body, type BodyEvent, type Env, type Input, type Task } from "./body.js";
 import { Brain } from "./bots.js";
-import { BACK, CHARGE, CLASSES, FLARE, PULSE, classesOf, damageAt } from "./classes.js";
+import { BACK, CHARGE, CLASSES, Cls, FLARE, PULSE, classesOf, damageAt } from "./classes.js";
 import { LIT, type Flash, type LightState, type Torch } from "./light.js";
 import { DECOR, MAP_IDS, PLATFORM, TRACK, dress, fieldOf, loadMap, train, type MapDef } from "./maps.js";
 import { PROPS, type MapId } from "./props.js";
+import { Gate, handle, leafOf, shutOf } from "./gates.js";
 import { Rng } from "./rng.js";
 import { rayThing, type Nav, type Space, type Thing } from "./space.js";
 
@@ -32,7 +33,7 @@ export interface HeistSettings {
 }
 
 export type GameEvent = {
-  e: BodyEvent | "shot" | "swing" | "hit" | "down" | "back" | "stolen" | "taken" | "dropped" | "home" | "out" | "noise" | "switch" | "cut" | "smash" | "event" | "train" | "slip" | "pick";
+  e: BodyEvent | "shot" | "swing" | "hit" | "down" | "back" | "stolen" | "taken" | "dropped" | "home" | "out" | "noise" | "switch" | "cut" | "smash" | "event" | "train" | "slip" | "pick" | "gate" | "alert" | "wide" | "fade";
   /** Joueur concerné, -1 si cela n'a pas à se savoir. */
   h: number;
   n: number;
@@ -132,6 +133,9 @@ export interface World {
   prize: { st: number; x: number; y: number; z: number; by: number; t: number; work: number };
   /** Sortie ouverte, -1 tant que rien n'est volé. */
   exit: number;
+  /** Tick où l'autre sortie s'ouvre aussi : camper devant la première ne suffit pas. */
+  wideAt: number;
+  wide: boolean;
   lives: number;
   livesMax: number;
   /** Courant coupé, et tick avant lequel on ne peut plus le recouper. */
@@ -139,6 +143,8 @@ export interface World {
   cutAt: number;
   zoneOn: Uint8Array;
   broken: Uint8Array;
+  /** État de chaque porte, grille et volet du lieu. */
+  gates: Uint8Array;
   dead: Int32Array;
   light: { lamps: Uint8Array; torches: Torch[]; flashes: Flash[] };
   glows: Glow[];
@@ -149,6 +155,9 @@ export interface World {
   eventOn: number;
   eventEnd: number;
   eventAt: number;
+  /** Dernière fois que les deux camps se sont croisés, et début de la baisse de lumière (0 : aucune). */
+  met: number;
+  fade: number;
   /** Positions passées, pour juger avec ce que chacun voyait. */
   hist: Float32Array;
   events: GameEvent[];
@@ -159,7 +168,7 @@ export interface World {
 export const HIST = 64;
 const HW = 10;
 /** Un tir ne remonte pas plus loin : on ne tombe pas longtemps après s'être mis à l'abri. */
-export const REWIND = 24;
+export const REWIND = 40;
 export const BRIEF_TICKS = 9 * TICK_RATE;
 export const SCORE_TICKS = 7 * TICK_RATE;
 const SAFE_TICKS = 2.5 * TICK_RATE;
@@ -167,6 +176,8 @@ const HOME_TICKS = 2 * TICK_RATE;
 const LOST_TICKS = 25 * TICK_RATE;
 /** Après le vol, il reste toujours au moins ce temps. */
 const GETAWAY = 50 * TICK_RATE;
+/** La seconde sortie s'ouvre à son tour, à l'autre bout du lieu. */
+const WIDE = 20 * TICK_RATE;
 const CUT_AGAIN = 30 * TICK_RATE;
 const HIT_SLOW = 26;
 const HIT_REST = 100;
@@ -174,25 +185,35 @@ const HIT_REST = 100;
 const HEAL_AFTER = 6 * TICK_RATE;
 /** Un vigile distingue une silhouette d'aussi près même dans le noir. */
 export const FEEL = 2.6;
+/** La cible brille : son porteur se voit d'aussi loin, même dans le noir. */
+export const GLINT = 8;
+interface Odds {
+  lives: number;
+  thief: number;
+  guard: number;
+  /** Durée du vol, en proportion : à deux contre un, l'un occupe le vigile, la vitrine résiste plus longtemps. */
+  work?: number;
+}
 /**
  * L'équilibre selon les effectifs, voleurs contre vigiles : retours des voleurs, et attente (s) de chaque camp
  * après un coup. À un contre un, un vigile assommé laisse le temps d'agir ; seul contre deux, il revient vite.
  */
-const ODDS: Record<string, { lives: number; thief: number; guard: number }> = {
-  "1:1": { lives: 5, thief: 4, guard: 10 },
-  "2:1": { lives: 5, thief: 7, guard: 5 },
-  "2:2": { lives: 11, thief: 4, guard: 12 },
+const ODDS: Record<string, Odds> = {
+  "1:1": { lives: 5, thief: 5, guard: 8 },
+  "2:1": { lives: 4, thief: 9, guard: 3, work: 1.5 },
+  "2:2": { lives: 10, thief: 4, guard: 10 },
   "3:2": { lives: 11, thief: 5, guard: 11 },
   "4:2": { lives: 11, thief: 6, guard: 8 },
+  "3:3": { lives: 12, thief: 4, guard: 12 },
 };
-/** Ce que le lieu coûte aux voleurs, en petite et en grande zone : distances, recoins, lampes. */
-const HARD: Record<MapId, [petite: number, grande: number]> = { rue: [0, -0.5], casino: [0, 1], metro: [1, 1] };
-const odds = (w: World): { lives: number; thief: number; guard: number } => {
+/** Ce que le lieu coûte aux voleurs, de deux à six joueurs : distances, recoins, lampes. */
+const HARD: Record<MapId, readonly number[]> = { rue: [-1.02, -1.25, -0.7, -1.4, -0.8], casino: [-0.3, -0.2, 0, -1.2, 0.8], metro: [1.4, 1, 0.6, -0.8, -0.4] };
+const odds = (w: World): Required<Odds> => {
   const n = [0, 0];
   for (const a of w.actors) if (!a.patrol && !a.gone) n[a.team]!++;
   const o = ODDS[`${n[0]}:${n[1]}`] ?? ODDS[n[0]! > n[1]! ? "4:2" : "2:2"]!;
-  const hard = HARD[w.def.id][w.small ? 0 : 1];
-  return { lives: Math.round(o.lives * (1 + 0.3 * hard)), thief: Math.max(3, o.thief - hard), guard: Math.max(4, Math.min(15, o.guard + 3 * hard)) };
+  const hard = HARD[w.def.id][Math.max(2, Math.min(6, w.humans)) - 2]!;
+  return { work: o.work ?? 1, lives: Math.round(o.lives * (1 + 0.3 * hard)), thief: Math.max(3, o.thief - hard), guard: Math.max(3, Math.min(15, o.guard + 3 * hard)) };
 };
 const BOT_NAMES = ["Nox", "Ruz", "Kit", "Vic"];
 
@@ -213,13 +234,14 @@ export function createWorld(players: { id: string; name: string; color: number }
   const rng = new Rng(seed);
   const order = settings.map === "hasard" ? rng.shuffle([...MAP_IDS]) : [settings.map];
   const maps = Array.from({ length: settings.rounds }, (_, i) => order[i % order.length]!);
-  const small = players.length <= 4;
+  // À six seulement, les lieux entiers : à cinq, on s'y perdait de vue.
+  const small = players.length <= 5;
   const first = loadMap(maps[0]!, small);
   const w: World = {
     seed, rng, settings, tick: 0, phase: Phase.Brief, phaseEnd: 0, round: 0, maps, small, def: first.def, space: first.space, nav: first.nav, things: [], heavy: new Float32Array(0),
-    actors: players.map((p, i) => actor(i, p.id, p.name, p.color)), humans: players.length, prize: { st: 0, x: 0, y: 0, z: 0, by: -1, t: 0, work: 0 }, exit: -1, lives: 0, livesMax: 0,
-    cut: false, cutAt: 0, zoneOn: new Uint8Array(0), broken: new Uint8Array(0), dead: new Int32Array(0), light: { lamps: new Uint8Array(0), torches: [], flashes: [] }, glows: [], lampRev: 0, jobs: [[], []],
-    eventOn: 0, eventEnd: 0, eventAt: 0, hist: new Float32Array(HIST * MAX_ACTORS * HW), events: [], results: [], dirty: true,
+    actors: players.map((p, i) => actor(i, p.id, p.name, p.color)), humans: players.length, prize: { st: 0, x: 0, y: 0, z: 0, by: -1, t: 0, work: 0 }, exit: -1, wideAt: 0, wide: false, lives: 0, livesMax: 0,
+    cut: false, cutAt: 0, zoneOn: new Uint8Array(0), broken: new Uint8Array(0), gates: new Uint8Array(0), dead: new Int32Array(0), light: { lamps: new Uint8Array(0), torches: [], flashes: [] }, glows: [], lampRev: 0, jobs: [[], []],
+    eventOn: 0, eventEnd: 0, eventAt: 0, met: 0, fade: 0, hist: new Float32Array(HIST * MAX_ACTORS * HW), events: [], results: [], dirty: true,
   };
   startRound(w, 0);
   return w;
@@ -229,7 +251,7 @@ export function startRound(w: World, round: number): void {
   w.round = round;
   const id = w.maps[round]!;
   const { def, space, nav } = loadMap(id, w.small);
-  Object.assign(w, { def, space, nav, phase: Phase.Brief, phaseEnd: w.tick + BRIEF_TICKS, exit: -1, eventOn: 0, eventAt: w.tick + BRIEF_TICKS + (22 + w.rng.int(10)) * TICK_RATE });
+  Object.assign(w, { def, space, nav, phase: Phase.Brief, phaseEnd: w.tick + BRIEF_TICKS, exit: -1, met: w.tick + BRIEF_TICKS, fade: 0, wide: false, wideAt: 0, eventOn: 0, eventAt: w.tick + BRIEF_TICKS + (22 + w.rng.int(10)) * TICK_RATE });
   w.things = dress(id, w.small, w.rng, DECOR);
   while (w.things.length < MAX_THINGS) w.things.push({ k: -1, x: 0, y: 0, z: 0, dir: 0 });
   Object.assign(w.prize, { st: Prize.Home, x: def.target.x, y: def.target.y, z: def.target.z, by: -1, t: 0, work: 0 });
@@ -238,6 +260,8 @@ export function startRound(w: World, round: number): void {
   w.glows.length = 0;
   w.zoneOn = Uint8Array.from(def.zones, (z) => (z.off ? 0 : 1));
   w.broken = new Uint8Array(def.lamps.length);
+  w.gates = new Uint8Array(def.gates.length);
+  regate(w);
   w.dead = new Int32Array(def.lamps.length);
   w.light.lamps = new Uint8Array(def.lamps.length);
 
@@ -307,22 +331,26 @@ export function emit(w: World, e: GameEvent["e"], h: number, n = 0, at: { x: num
   w.events.push({ e, h, n, x: at?.x ?? 0, y: at?.y ?? 0, z: at?.z ?? 0, to });
 }
 
+/** À plat ventre ou en glissade, le corps s'allonge dans le sens du regard : la zone touchée aussi, en trois cylindres. */
+export const LYING = [-0.4, 0, 0.4] as const;
+const lying = (w: World, b: Body): boolean => b.k < 0 && (b.st === St.Slide || (!!b.duck && w.space.ceilingAt(b.x, b.y, b.z, 0.3) < b.z + 1.35));
+
 export function record(w: World): void {
   const at = (w.tick % HIST) * MAX_ACTORS * HW;
   w.actors.forEach((a, i) => {
     const b = a.body;
     const k = at + i * HW;
     const h = w.hist;
-    (h[k] = b.x), (h[k + 1] = b.y), (h[k + 2] = b.z), (h[k + 3] = b.k), (h[k + 4] = b.pdir), (h[k + 5] = b.st), (h[k + 6] = heightOf(b)), (h[k + 7] = a.safe), (h[k + 8] = b.face);
+    (h[k] = b.x), (h[k + 1] = b.y), (h[k + 2] = b.z), (h[k + 3] = b.k), (h[k + 4] = b.pdir), (h[k + 5] = b.st), (h[k + 6] = heightOf(b)), (h[k + 7] = a.safe), (h[k + 8] = b.face), (h[k + 9] = lying(w, b) ? 1 : 0);
   });
 }
 
 /** Où était cet acteur, à ce tick. */
-export function past(w: World, slot: number, tick: number): { x: number; y: number; z: number; k: number; dir: number; st: number; h: number; safe: number; face: number } {
+export function past(w: World, slot: number, tick: number): { x: number; y: number; z: number; k: number; dir: number; st: number; h: number; safe: number; face: number; flat: boolean } {
   const t = Math.max(0, w.tick - REWIND, Math.min(w.tick, tick));
   const at = (t % HIST) * MAX_ACTORS * HW + slot * HW;
   const h = w.hist;
-  return { x: h[at]!, y: h[at + 1]!, z: h[at + 2]!, k: h[at + 3]!, dir: h[at + 4]!, st: h[at + 5]!, h: h[at + 6]!, safe: h[at + 7]!, face: h[at + 8]! };
+  return { x: h[at]!, y: h[at + 1]!, z: h[at + 2]!, k: h[at + 3]!, dir: h[at + 4]!, st: h[at + 5]!, h: h[at + 6]!, safe: h[at + 7]!, face: h[at + 8]!, flat: h[at + 9]! > 0 };
 }
 
 // --- Lumière et regards ----------------------------------------------------------------------------------
@@ -362,7 +390,9 @@ function shine(w: World): void {
   // La cible brille : son porteur se voit, où qu'il aille.
   if (w.prize.st !== Prize.Home) flashes.push(glint(w));
 }
-const spark: Flash = { x: 0, y: 0, z: 0, r: 2.6, power: 0.8 };
+/** Une lueur, pas une lampe : c'est `GLINT` qui dit d'où l'on voit son porteur. */
+export const SPARK = { r: 2.6, power: 0.2 } as const;
+const spark: Flash = { x: 0, y: 0, z: 0, ...SPARK };
 function glint(w: World): Flash {
   spark.x = w.prize.x;
   spark.y = w.prize.y;
@@ -373,6 +403,7 @@ function glint(w: World): Flash {
 /** Lumière reçue par un corps : le mieux éclairé du buste et des jambes. */
 export function litOf(w: World, x: number, y: number, z: number, h: number): number {
   const f = fieldOf(w.def);
+  f.moving = w.space.extra;
   return Math.max(f.at(x, y, z + h * 0.8, w.light as LightState), f.at(x, y, z + h * 0.35, w.light as LightState));
 }
 
@@ -445,7 +476,7 @@ export function canSee(w: World, a: Actor, o: Actor, eyes: Eye[] = pointsOfView(
     const d = Math.hypot(x - a.body.x, y - a.body.y, o.body.z - a.body.z);
     const clear = eyes.some((p) => eyed(w, p, x, y, o.body.z + h * 0.85) || eyed(w, p, x, y, o.body.z + h * 0.3));
     if (!clear) continue;
-    if (d < FEEL) return true;
+    if (d < (o.bag ? GLINT : FEEL)) return true;
     const night = CLASSES[a.body.cls]!.night;
     if (night && (d < night || (o.body.lamp && CLASSES[o.body.cls]!.torch && o.body.st !== St.Down))) return true;
     if ((k ? litOf(w, x, y, o.body.z, h) : o.lit) >= LIT) return true;
@@ -463,6 +494,7 @@ export function retask(w: World): void {
       { ...def.target, full: team === Team.Thief && prize.st === Prize.Home },
       { ...def.breaker, full: team === Team.Thief ? !cut && w.tick >= w.cutAt : cut },
       ...def.switches.map((s) => ({ ...s, full: !cut })),
+      ...gateTasks(def, w.gates, team === Team.Thief),
     ];
 }
 
@@ -473,7 +505,10 @@ export function envFor(w: World, a: Actor): Env {
     team: a.team,
     bag: a.bag,
     jobs: w.jobs[a.team as 0 | 1],
-    frozen: w.phase >= Phase.Score || (w.phase === Phase.Brief && a.team === Team.Guard) || a.gone,
+    gates: w.def.gates,
+    gateSt: w.gates,
+    // Personne ne bouge pendant la préparation : un voleur posté devant la vitrine volait en deux secondes.
+    frozen: w.phase !== Phase.Play || a.gone,
     peace: w.phase !== Phase.Play,
     pace: a.patrol ? 0.8 : 1,
     emit: (e, n) => onBody(w, a, e, n),
@@ -530,6 +565,15 @@ function onBody(w: World, a: Actor, e: BodyEvent, n: number): void {
       return emit(w, "pulse", a.slot, 0, b);
     case "drop":
       return release(w, a, true);
+    case "toss":
+      return toss(w, a);
+    case "push": {
+      const g = w.def.gates[n >> 1]!;
+      if (!shutOf(w.gates[n >> 1]!)) return;
+      const loud = (n & 1) === 1 || g.kind === "volet" || g.kind === "fenetre";
+      setGate(w, a, n >> 1, g.kind === "volet" || g.kind === "fenetre" ? Gate.Broken : Gate.Open, loud);
+      return;
+    }
   }
   emit(w, e, a.slot, n, b);
 }
@@ -561,12 +605,14 @@ function attack(w: World, a: Actor): void {
     if (o.team === a.team || o.gone) continue;
     const p = past(w, o.slot, a.view);
     if (p.st === St.Down || o.body.st === St.Down || o.safe > 0) continue;
-    const d = p.k >= 0 ? rayThing({ k: p.k, x: p.x, y: p.y, z: p.z, dir: p.dir }, b.x, b.y, ez, u.x, u.y, u.z, 0.04) : rayMan(p, b.x, b.y, ez, u, 0.34 + g.fat);
+    const d = p.k >= 0 ? rayThing({ k: p.k, x: p.x, y: p.y, z: p.z, dir: p.dir }, b.x, b.y, ez, u.x, u.y, u.z, 0.04) : !p.flat ? rayMan(p, b.x, b.y, ez, u, 0.34 + g.fat)
+      : Math.min(...LYING.map((k) => rayMan({ ...p, x: p.x + Math.cos(p.face) * k, y: p.y + Math.sin(p.face) * k }, b.x, b.y, ez, u, 0.34 + g.fat)));
     if (d < near && !sheltered(w, a, o)) (near = d), (prey = o.slot), (lamp = -1);
   }
   const at = { x: b.x + u.x * near, y: b.y + u.y * near, z: ez + u.z * near };
-  emit(w, "shot", a.slot, prey >= 0 ? 1 : 0, at);
-  if (prey >= 0) hurt(w, w.actors[prey]!, a, damageAt(g, near));
+  const hit = w.actors[prey];
+  emit(w, "shot", a.slot, hit ? 1 : 0, at);
+  if (hit) hurt(w, hit, a, damageAt(g, near));
   else if (lamp >= 0) {
     w.broken[lamp] = 1;
     a.tally.dark++;
@@ -593,7 +639,7 @@ function strike(w: World, a: Actor): void {
   const u = aimOf(a.aim);
   const yaw = Math.atan2(u.y, u.x);
   let best: Actor | null = null;
-  let near = g.range + (w.tick - Math.max(a.view, w.tick - REWIND)) * 0.012;
+  let near = g.range + Math.min(24, w.tick - a.view) * 0.012;
   let behind = false;
   for (const o of w.actors) {
     if (o.team === a.team || o.gone || o.safe > 0 || o.body.st === St.Down) continue;
@@ -650,7 +696,8 @@ function down(w: World, o: Actor, by: Actor | null): void {
   b.vx = b.vy = 0;
   b.loot = -1;
   release(w, o, false);
-  o.back = (o.team === Team.Thief ? odds(w).thief : odds(w).guard) * TICK_RATE;
+  // Un nombre entier de ticks : le compte à rebours doit tomber sur zéro.
+  o.back = Math.round((o.team === Team.Thief ? odds(w).thief : odds(w).guard) * TICK_RATE);
   o.tally.fell++;
   if (by && by !== o) (by.tally.downs++, (by.points += o.patrol ? 0 : 1));
   emit(w, "down", o.slot, by?.slot ?? -1, b);
@@ -724,22 +771,30 @@ function handwork(w: World): void {
       if (p.st !== Prize.Home) continue;
       // Le travail reste acquis si l'on est dérangé ; à deux, on va deux fois plus vite.
       if ((w.tick + a.slot) % 60 === 0) sound(w, w.def.target, 13, 2);
-      p.work += 1 / jobTicks(Job.Target, b.cls);
+      p.work += 1 / (jobTicks(Job.Target, b.cls) * odds(w).work);
       if (p.work < 1) continue;
       for (const o of w.actors) if (o.body.st === St.Search && o.body.loot === Job.Target) (o.body.st = St.Free), (o.body.loot = -1);
       a.tally.stolen++;
       a.points += 2;
       take(w, a);
-      if (w.exit < 0) w.exit = w.rng.int(2);
+      if (w.exit < 0) (w.exit = w.rng.int(2)), (w.wideAt = w.tick + WIDE);
       w.phaseEnd = Math.max(w.phaseEnd, w.tick + GETAWAY);
       emit(w, "stolen", a.slot, w.exit, w.def.target);
       continue;
     }
-    if (++a.hold < jobTicks(b.loot, b.cls)) continue;
+    const own = w.jobs[a.team as 0 | 1][b.loot]?.ticks;
+    if (own && own > 20 && a.hold % 40 === 10) sound(w, b, b.loot >= Job.Switch + w.def.switches.length && w.gates[b.loot - Job.Switch - w.def.switches.length] === Gate.Locked ? 10 : 5, 4, a.team);
+    if (++a.hold < jobTicks(b.loot, b.cls, techie(own, b.cls))) continue;
     const job = b.loot;
     a.hold = 0;
     b.st = St.Free;
     b.loot = -1;
+    const gate = job - Job.Switch - w.def.switches.length;
+    if (gate >= 0) {
+      const act = handle(w.def.gates[gate]!, w.gates[gate]!, a.team === Team.Thief);
+      if (act) setGate(w, a, gate, act.to, false);
+      continue;
+    }
     if (job === Job.Breaker) {
       w.cut = !w.cut;
       if (w.cut) a.tally.dark++;
@@ -756,18 +811,25 @@ function handwork(w: World): void {
   }
 }
 
+/** Les sorties ouvertes en ce moment. */
+export const exitsOf = (w: World): number[] => (w.exit < 0 ? [] : w.wide ? [w.exit, 1 - w.exit] : [w.exit]);
+
 /** La cible au sol : un voleur la ramasse en passant, un vigile qui la touche la fait revenir. */
+/** Le tintement de la cible portée. */
+const RING = { every: 5 * TICK_RATE, reach: 28 } as const;
 function carry(w: World): void {
   const p = w.prize;
   if (p.st === Prize.Carried) {
     const a = w.actors[p.by]!;
     (p.x = a.body.x), (p.y = a.body.y), (p.z = a.body.z);
-    const e = w.def.exits[w.exit]!;
-    if (Math.hypot(a.body.x - e.x, a.body.y - e.y) < e.r && Math.abs(a.body.z - e.z) < 1) {
+    // Elle tinte en route : de quoi suivre un porteur qu'on ne voit pas. Un jeton lancé fait le même bruit, ailleurs.
+    if (w.tick % RING.every === 0) sound(w, p, RING.reach, 5);
+    const at = exitsOf(w).find((i) => Math.hypot(a.body.x - w.def.exits[i]!.x, a.body.y - w.def.exits[i]!.y) < w.def.exits[i]!.r && Math.abs(a.body.z - w.def.exits[i]!.z) < 1);
+    if (at !== undefined) {
       a.points += 3;
       a.tally.out++;
       a.bag = false;
-      emit(w, "out", a.slot, w.exit, e);
+      emit(w, "out", a.slot, at, w.def.exits[at]!);
       endRound(w, 0, How.Out);
     }
     return;
@@ -795,7 +857,8 @@ function noises(w: World): void {
     const v = Math.hypot(b.vx, b.vy);
     if (!b.ground || v < 3 || b.st === St.Slide || b.st === St.Down) continue;
     a.noise += v;
-    if (a.noise < 150) continue;
+    // Un bruit toutes les deux foulées de course (1,62 m chacune) : l'autre les fait entendre toutes les deux.
+    if (a.noise < 2 * 1.62 * TICK_RATE) continue;
     a.noise = 0;
     sound(w, b, b.k >= 0 ? 6 : 9, 0, a.team);
   }
@@ -808,6 +871,46 @@ function sound(w: World, at: { x: number; y: number; z: number }, reach: number,
     if (g.bot) g.bot.listen(at.x, at.y, at.z, w.tick);
     else emit(w, "noise", -1, kind, at, To.One + g.slot);
   }
+}
+
+// --- Portes, grilles, volets, jetons ---------------------------------------------------------------------------
+
+/** Ce qui se fait à la main sur chaque passage, pour un camp. Même règle chez les joueurs. */
+export const gateTasks = (def: MapDef, st: ArrayLike<number>, thief: boolean): Task[] =>
+  def.gates.map((g, i) => {
+    const act = handle(g, st[i]!, thief);
+    return { x: g.x, y: g.y, z: Math.max(0, g.z0 - (g.kind === "volet" || g.kind === "fenetre" ? 1 : 0)), dir: g.along === "x" ? Math.PI / 2 : 0, two: true, full: !!act, ...(act ? { ticks: act.ticks } : {}) };
+  });
+/** Un Technicien force deux fois plus vite. */
+export const techie = (ticks: number | undefined, cls: number): number | undefined => (ticks && ticks >= 100 && cls === Cls.Technicien ? Math.round(ticks / 2) : ticks);
+
+/** Ce que les corps mobiles du lieu opposent au regard : la rame, les passages fermés. */
+export const movingOf = (def: MapDef, eventOn: number, gates: ArrayLike<number>) => [...solidsOfEvent(def, eventOn), ...def.gates.filter((_, i) => shutOf(gates[i]!)).map(leafOf)];
+function regate(w: World): void {
+  w.space.extra = movingOf(w.def, w.eventOn, w.gates);
+}
+function setGate(w: World, a: Actor, i: number, to: number, loud: boolean): void {
+  const g = w.def.gates[i]!;
+  // Un seul passage verrouillé à la fois : en fermer un autre libère le premier.
+  if (to === Gate.Locked) w.gates.forEach((s, k) => s === Gate.Locked && (w.gates[k] = Gate.Shut));
+  w.gates[i] = to;
+  regate(w);
+  retask(w);
+  const at = { x: g.x, y: g.y, z: g.z0 };
+  emit(w, "gate", a.slot, i * 8 + to * 2 + (loud ? 1 : 0), at);
+  if (loud) sound(w, at, to === Gate.Broken ? 18 : 14, 4, a.team);
+}
+
+/** Un jeton lancé : il tinte où il tombe, et les vigiles tendent l'oreille. */
+function toss(w: World, a: Actor): void {
+  const b = a.body;
+  const u = aimOf(a.aim);
+  const ez = eyeOf(b);
+  const d = Math.max(0.5, w.space.ray(b.x, b.y, ez, b.x + u.x * TOSS.reach, b.y + u.y * TOSS.reach, ez + u.z * TOSS.reach, false) - 0.3);
+  const at = { x: b.x + u.x * d, y: b.y + u.y * d, z: 0 };
+  at.z = w.space.groundAt(at.x, at.y, ez + u.z * d, 0.05);
+  emit(w, "toss", a.slot, 0, at);
+  sound(w, at, TOSS.noise, 5, a.team);
 }
 
 /** L'épaule du Costaud. */
@@ -840,7 +943,7 @@ export function stepWorld(w: World): void {
   if (!w.cut && w.tick === w.cutAt) retask(w);
   for (const a of w.actors) {
     if (a.bot) {
-      if (w.phase === Phase.Play || (w.phase === Phase.Brief && a.team === Team.Thief)) playInput(w, a.slot, a.bot.think(w, a), w.tick - 1);
+      if (w.phase === Phase.Play) playInput(w, a.slot, a.bot.think(w, a), w.tick - 1);
       continue;
     }
     a.silent++;
@@ -850,15 +953,17 @@ export function stepWorld(w: World): void {
   }
   for (const a of w.actors) {
     if (a.safe > 0) a.safe--;
-    if (a.back > 0 && --a.back === 0) comeBack(w, a);
+    if (a.back > 0 && (a.back = Math.max(0, a.back - 1)) === 0) comeBack(w, a);
     const max = CLASSES[a.body.cls]!.hp;
     if (a.hp > 0 && a.hp < max && w.tick - a.hurt > HEAL_AFTER) a.hp = Math.min(max, a.hp + 0.25);
   }
   if (w.phase === Phase.Play) {
     handwork(w);
     carry(w);
+    if (w.exit >= 0 && !w.wide && w.tick >= w.wideAt) (w.wide = true), emit(w, "wide", -1, 1 - w.exit, w.def.exits[1 - w.exit]!);
     charges(w);
     noises(w);
+    calm(w);
   }
   mapEvent(w);
   shine(w);
@@ -908,6 +1013,31 @@ export function leave(w: World, a: Actor): void {
   w.dirty = true;
 }
 
+// --- Trop calme ---------------------------------------------------------------------------------------------------
+
+/** Personne ne s'est croisé pendant `after` : les lampes autour de la cible clignotent, puis lâchent. */
+export const FADE = { after: 35 * TICK_RATE, warn: 150, dark: 12 * TICK_RATE, r: 9 } as const;
+function calm(w: World): void {
+  if (w.tick % 15 === 0 && w.actors.some((g) => g.team === Team.Guard && g.body.st !== St.Down && !g.gone && w.actors.some((o) => o.team === Team.Thief && o.body.k < 0 && canSee(w, g, o)))) w.met = w.tick;
+  if (w.prize.st !== Prize.Home) w.met = w.tick;
+  const since = w.tick - w.fade;
+  if (!w.fade) {
+    if (w.tick - w.met < FADE.after || w.cut) return;
+    w.fade = w.tick;
+    emit(w, "fade", -1, 0, w.def.target);
+  } else if (since === 40 || since === 85 || since === FADE.warn) {
+    if (since === FADE.warn) emit(w, "fade", -1, 1, w.def.target);
+  } else {
+    if (since > FADE.warn + FADE.dark) (w.fade = 0), (w.met = w.tick);
+    return;
+  }
+  const until = w.tick + (since === FADE.warn ? FADE.dark : 7);
+  w.def.lamps.forEach((l, i) => {
+    if (Math.hypot(l.x - w.def.target.x, l.y - w.def.target.y) < FADE.r) w.dead[i] = Math.max(w.dead[i]!, until);
+  });
+  relight(w);
+}
+
 // --- Événements de la map ----------------------------------------------------------------------------------------
 
 export const Train = { None: 0, Warn: 1, In: 2, Docked: 3, Closing: 4, Out: 5 } as const;
@@ -936,9 +1066,9 @@ function mapEvent(w: World): void {
   const next = (w.eventOn + 1) % 6;
   w.eventOn = next;
   w.eventEnd = w.tick + [0, 3, 1.4, 11, 1.6, 1.6][next]! * TICK_RATE;
-  if (next === Train.Docked) w.space.extra = train();
+  if (next === Train.Docked) regate(w);
   if (next === Train.Out) {
-    w.space.extra = [];
+    regate(w);
     // Portes fermées : qui est resté dedans redescend sur le quai le plus proche.
     for (const a of w.actors) if (onTrack(a.body) && a.body.z > 0.8) putOnPlatform(a);
   }
@@ -985,7 +1115,7 @@ export function titlesOf(actors: readonly Actor[]): string[] {
   award((t) => t.dark, (n) => `${n} coupure${s(n)} de lumière`, 2);
   award((t) => t.stolen, (n) => `${n} vol${s(n)}`);
   award((t) => t.fell, (n) => `Assommé ${n} fois`, 4);
-  actors.forEach((a) => (out[a.slot] ||= `${Math.round(a.tally.metres)} m parcourus`));
+  award((t) => t.metres, (n) => `${Math.round(n)} m parcourus`, 150);
   return out;
 }
 

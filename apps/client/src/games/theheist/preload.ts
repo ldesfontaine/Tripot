@@ -1,10 +1,15 @@
 import { MAP_IDS, PROPS, loadMap, mapDef } from "@tripot/shared/theheist";
+import { qualityPref } from "../common/prefs.js";
+import { fetchSheets } from "../common/matter/sheets.js";
 import { fetchModel } from "../common/models/glb.js";
 import { detailModels } from "./details.js";
 import { backdropModels } from "./fonds.js";
 import { lots } from "./furnish.js";
 import { gearModels } from "./gear.js";
 import { lampModels } from "./lamps.js";
+import { SHEETS_OF, fineMatter } from "./matters.js";
+import { passageModels } from "./passages.js";
+import { peopleModels, preloadPeople } from "./people.js";
 import { bakeSome } from "./place.js";
 
 /*
@@ -16,12 +21,17 @@ export async function preload(): Promise<void> {
   if (done) return;
   done = true;
   void import("./stage.js").catch(() => {});
-  const names = ["animations", "tireur", "costaud", "ombre", "technicien", ...gearModels(), ...lampModels(), ...PROPS.map((p) => p.id), "wagon", ...MAP_IDS.flatMap((id) => lots(mapDef(id)).map((l) => l.model)), ...backdropModels(), ...detailModels()];
+  const names = [...peopleModels(), ...gearModels(), ...lampModels(), ...passageModels(), ...PROPS.map((p) => p.id), "wagon", ...MAP_IDS.flatMap((id) => lots(mapDef(id)).map((l) => l.model)), ...backdropModels(), ...detailModels()];
   const list = [...new Set(names)].filter((n) => n !== "voiture");
   const next = async (): Promise<void> => {
     for (let n = list.shift(); n; n = list.shift()) await fetchModel(`theheist/${n}`).catch(() => {});
   };
   await Promise.all([next(), next(), next()]);
+  // Le cran retenu la dernière fois sur cette machine ; sans souvenir, le moyen.
+  const q = qualityPref.get();
+  await preloadPeople(q === "auto" ? Number(localStorage.getItem("tripot.theheist.cran") ?? 1) : q === "haute" ? 0 : q === "moyenne" ? 1 : 2);
+  // La petite taille d'abord : elle sert à trois crans sur quatre, et la grande arrive sans elle.
+  if (fineMatter.get()) await fetchSheets(512, [...new Set(Object.values(SHEETS_OF).flat())]);
   // Puis la lumière des lieux, dans les temps morts de la page.
   const idle = window.requestIdleCallback ?? ((f: () => void) => window.setTimeout(f, 60));
   const bake = (): void => {

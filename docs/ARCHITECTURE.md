@@ -345,29 +345,44 @@ Règles et choix : [`surprise/CONCEPT.md`](surprise/CONCEPT.md). Code commun : `
 | `maps.ts` | Les trois lieux en volumes simples ; `PLANS` (cible, sorties, départs, rondes, petite et grande zone), `ZONES` et lampes ; `dress` les meuble. |
 | `light.ts` | Quelle lumière reçoit un point : lampes, torches, éclairs, murs compris. Le même calcul décide qui se voit et éclaire l'image. |
 | `light.ts` | Quelle lumière reçoit un point : lampes, torches, éclairs, murs. La même réponse pour les règles et pour l'image. |
+| `gates.ts` | Portes, grilles, volets, vitrine : ce qui arrête un corps, un regard, et ce qu'on peut y faire à la main. |
 | `space.ts` | Collisions, rayons, regards ; chemins des robots (`Nav`), jamais calculés chez un joueur. |
 | `body.ts` | Un pas de temps d'un corps, fonction commune au serveur et à la prédiction : course, glissade, arme, pouvoir, tâches. |
 | `sim.ts` | Manches, équipes, cible, sorties, lampes, armes, retours, points ; `canSee`, la règle de visibilité. |
 | `bots.ts` | Adversaire quand on joue seul, ronde, et joueur vif pour les mesures. Ils voient par `canSee`, comme tout le monde. |
 | `net.ts` | Codec, hôte et client ; `bench.ts` : banc réseau à temps virtuel. |
 
-**Secret** : la table envoyée à un joueur est construite pour lui. Un adversaire qu'il ne voit pas n'y a ni place, ni classe, ni geste ; un
-voleur déguisé et éclairé y est une ligne d'objet ordinaire, à une place tirée au sort. L'éclair d'un tir ne part que vers qui l'a en vue,
-et la place de la cible portée n'est jamais dite. `net.test.ts` compare les octets reçus.
+**Secret** : la table envoyée à un joueur est construite pour lui, à chaque instantané, sans rien garder du précédent. Un adversaire qu'il ne
+voit pas n'y a ni place, ni classe, ni geste ; un voleur déguisé et éclairé y est une ligne d'objet ordinaire, à une place tirée au sort.
+`net.test.ts` compare les octets reçus.
+
+| Ce qui pourrait trahir | Ce qui part |
+|---|---|
+| Pas, tir, coup, impulsion d'un adversaire caché | Une direction au huitième de tour, une distance par palier, un étage |
+| Charge, coup dans le vide, impact hors de vue | Rien |
+| Faisceau dont le porteur est caché | Il commence à son premier point visible |
+| Éclair d'un tir, place de la cible portée | Seulement en vue directe |
+| Tourner sur soi pour additionner les points de vue | La caméra ne voit que devant elle, et rien ne se cumule |
+
+Reste une limite : deux directions d'un même faisceau, recoupées, situent son porteur.
 
 **Réseau** : gestes à 60 Hz rejoués à crédit après une perte, instantanés à 20 Hz en delta. Mon personnage est prédit, arme et rechargement
-compris. Un tir se juge au tick que montrait l'écran du tireur, 24 ticks en arrière au plus, et ne porte plus sur qui est à l'abri depuis
-14 ticks. Un adversaire est annoncé un peu avant de déboucher, et apparaît en fondu.
+compris. Un tir se juge au tick que montrait l'écran du tireur, 40 ticks en arrière au plus, et ne porte plus sur qui est à l'abri depuis
+14 ticks. Un adversaire est annoncé avec une avance égale au retard réel du joueur, 0,16 s au plus ; le fondu se fait à l'écran.
+
+**Pertes** : le jeu passe par TCP, une perte retient tous les paquets suivants ; répéter les touches ne servirait à rien. Garder le coup en
+suspens jusqu'à leur arrivée a été essayé et retiré : les coups mérités tombaient alors une fois à l'abri (8 sur 108, contre 2 sur 111 sans).
 
 | Aller-retour (gigue ± 20 ms, perte 2 %) | Réaction | Correction médiane | Écarts > 30 cm | Tirs droits qui touchent | Coups reçus à l'abri |
 |---|---:|---:|---:|---:|---:|
-| 0 ms | même tick | 0,2 cm | 0 % | 6 sur 6 | 0 sur 15 |
-| 150 ms | même tick | 0,1 cm | 0 % | 9 sur 10 | 0 sur 15 |
-| 300 ms | même tick | 0,1 cm | 0,5 % | 6 sur 9 | 0 sur 11 |
-| 400 ms | même tick | 0 cm | 0,5 % | 6 sur 28 | 2 sur 11 |
+| 0 ms | même tick | 0,2 cm | 0,3 % | 18 sur 18 | 0 sur 28 |
+| 150 ms | même tick | 0,2 cm | 0,8 % | 23 sur 25 | 0 sur 32 |
+| 300 ms | même tick | 0,1 cm | 0,5 % | 18 sur 21 | 0 sur 36 |
+| 400 ms | même tick | 0,1 cm | 0 % | 16 sur 19 | 0 sur 24 |
 
-Relevé par `scripts/theheist/latence.ts`. Au-delà de 300 ms, viser devient difficile : c'est le prix de la borne qui protège les autres. Un
-joueur reçoit au plus 1,2 ko/s et en envoie 0,9.
+Relevé par `scripts/theheist/latence.ts`. `scripts/theheist/visee.ts` refait la mesure avec une main humaine (retard, tremblement) : à 60 ms
+comme à 300 ms, un tir parti viseur sur le corps touche dans 87 à 100 % des cas, et dans 80 à 100 % avec 2 % de pertes. Un joueur reçoit au plus
+1,1 ko/s et en envoie 0,9.
 
 **Lumière** (`light.ts`, puis `apps/client/src/games/theheist/light/`) : on ne voit un adversaire que s'il est éclairé, donc
 l'écran et les règles lisent la même chose. Chaque lampe a sa grille d'octets, tous les 25 cm et sur une douzaine de hauteurs,
@@ -394,19 +409,44 @@ mémoire vidéo ; les cartes d'ombres des torches, 15,7, 8,8 ou 3,9 Mo selon le 
 | Écran contre règles, 16 384 points au hasard | Écart moyen | Décisions différentes |
 |---|---:|---:|
 | Casino | 0,001 | 0,04 % |
-| Rue | 0,006 | 0,65 à 0,74 % |
+| Rue | 0,001 à 0,002 | 0,08 à 0,16 % |
 | Métro | 0,001 | 0,04 à 0,07 % |
-
-Dans la rue, l'excédent vient des barreaux des balustrades : une ombre fine à l'image, que les règles ignorent.
 
 `pnpm exec tsx scripts/theheist/lumiere.ts --ecart` refait cette mesure ; `--cout`, `--options` et `--lisible` les autres.
 
 Un joueur caché n'est pas dessiné, et son fondu vient du réseau : ni la luminosité ni la qualité ne le montrent. Le sol affiche la lumière
 que recevrait un corps debout, et la lumière affichée tombe vite sous le seuil `LIT` : on voit où passer caché.
 
+**Matières** (`apps/client/src/games/common/matter/`) : la couleur reste dans les sommets, et un numéro par sommet (`kind`) dit
+ce que c'est : noyer, papier peint, laiton, peau. Seize feuilles grises font varier cette couleur et donnent relief et
+rugosité ; chaque lieu ne charge que les siennes (`matters.ts`, `SHEETS_OF`).
+
+| Fichier | Rôle |
+|---|---|
+| `matter/kinds.ts` | Les matières et leurs réglages. Même liste que `art/blender/tripot/matieres.py`. |
+| `matter/sheets.ts`, `bc5.ts`, `decode*.ts` | Télécharge les feuilles (1,5 Mo ; 6,3 Mo au cran haut) et les compresse pour la carte graphique, dans un ouvrier, sans WebAssembly. |
+| `matter/matter.glsl.ts` | Teinte, relief, rugosité, éclat, reflet. Rien d'un jeu. |
+| `matter/surface.ts` | La sonde : un cube du lieu, pris une fois, qui sert aux reflets. |
+| `theheist/light/surface.ts` | La matière sous la lumière des règles : un reflet se rapporte à la lumière reçue, il s'éteint avec elle. |
+| `theheist/light/night.ts`, `beams.ts` | La pénombre d'un lieu : lune, veilleuses, sol mouillé, étalonnage, rais de lune. L'image seulement. |
+| `theheist/light/grounds.ts` | Ce qui pose un objet au sol : contact et ombre de ses deux lampes, un seul appel de dessin. |
+
+Un lieu s'y met quand sa boîte figure dans `ROOMS` (`stage.ts`) et sa pénombre dans `HUSH` (`night.ts`). Le menu « Matières » remet celles d'avant.
+
+En qualité automatique, une machine à la peine perd d'abord le relief, puis le reflet du lieu, puis les nuances lentes, en fondu d'une seconde ; ensuite seulement le cran
+change. Teintes, motifs et lumière des règles ne bougent pas. `scripts/theheist/matieres.ts`
+photographie les deux ; `scripts/theheist/pannes.ts` vérifie les cas où quelque chose manque. L'étude : [ETUDE-3D.md](ETUDE-3D.md).
+
 **Écran** (`apps/client/src/games/theheist/`) : le lieu est fondu en quelques maillages par carrés de 13 m, avec des motifs
 calculés dans le shader. Objets et mobilier sont des instances, un appel de dessin par modèle ; un voleur déguisé passe par le même
 chemin que le décor. Un modèle qui n'est pas arrivé est remplacé par une forme simple de la même taille, et redemandé.
+
+**Ce qu'un mur cache** (`sight.ts`) n'est pas dessiné : mobilier, objets et habillage ont des points d'essai, revus depuis la caméra. Rien ne
+doit sortir en retard : les personnages, les torches, les tirs et les fusées n'y passent jamais ; un objet caché est revu à chaque image, le décor une sur deux, et ce qui entre dans
+le champ aussitôt. On regarde aussi d'où l'œil sera dans un quart de seconde, et les bords libres des murs reculent de 20 cm pour ce calcul. `scripts/theheist/retard.ts` mesure ce
+retard image par image, à 60 images par seconde (rotation vive, course, adversaire qui sort) : zéro pour les joueurs et les objets, deux au plus pour le décor. Seuls
+comptent les volumes pleins ; une vitre ou une grille ne cachent rien. Un vrai objet et un joueur déguisé passent par le même essai. `scripts/theheist/charge.ts` cherche la vue la
+plus lourde d'un lieu, place par place et dans huit directions, à six joueurs et trois torches ; il échoue si elle dépasse le budget.
 
 **Qualité** : trois crans et le régulateur des plateaux (`pace.ts`), avec un cran gardé à part. Au cran bas : pixels plafonnés, pas de
 post-traitement, ombres de torche moins fines, faisceaux en moins de tranches, silhouettes allégées. Les informations de jeu restent les

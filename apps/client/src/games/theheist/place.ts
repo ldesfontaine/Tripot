@@ -1,9 +1,14 @@
 import * as THREE from "three";
-import { PLATFORM, POSTS, train, type MapDef, type Solid, type Space } from "@tripot/shared/theheist";
+import { PLATFORM, POSTS, train, type MapDef, type MapId, type Solid, type Space } from "@tripot/shared/theheist";
 import { LIGHT_PARS, shadeOf } from "./light/shader.js";
 import type { Light } from "./light/lighting.js";
 import { AMBIANCES, METRO, Pat, type Ambiance, type Skin } from "./ambiance.js";
 import { FRONTS, LUSTRES, WAGONS, furnish, lots, place as stand } from "./furnish.js";
+import { kindOf, kindOfPaint, type Kind } from "../common/matter/kinds.js";
+import { RELIEF_CUIT } from "../common/models/glb.js";
+import { nightLamps } from "./light/night.js";
+import { GRADE } from "../common/three/postfx.js";
+import { surfaceOf } from "./light/surface.js";
 import { model } from "./objects.js";
 
 /*
@@ -13,6 +18,14 @@ import { model } from "./objects.js";
 
 export { Light, bakeSome } from "./light/lighting.js";
 
+
+/** Les images d'un personnage réaliste (common/models/perso.ts). */
+export interface BodyImages {
+  map: THREE.Texture;
+  normalMap: THREE.Texture;
+  /** Occlusion, rugosité, métal. */
+  orm?: THREE.Texture;
+}
 
 const col = new THREE.Color();
 const three = (x: number, y: number, z: number): THREE.Vector3 => new THREE.Vector3(x, z, -y);
@@ -42,15 +55,20 @@ vec2 pattern(float id, vec3 p, vec3 n) {
 
 /**
  * Matériau du lieu. `still` : géométrie du décor, avec motif ; sinon personnages et objets. `bulbs` : les lueurs d'un modèle
- * (un lustre) suivent la lampe qui l'entoure. `body` : apparaît en fondu, par la partie décimale de `row`.
+ * (un lustre) suivent la lampe qui l'entoure. `body` : apparaît en fondu, par la partie décimale de `row`. `images` : un
+ * personnage réaliste, avec son relief et, sauf au cran bas, son occlusion et ses reflets.
  */
-export function placeMaterial(light: Light, o: { still?: boolean; bulbs?: boolean; body?: boolean } = {}): THREE.MeshLambertMaterial {
-  const m = new THREE.MeshLambertMaterial({ vertexColors: true });
+export function placeMaterial(light: Light, o: { still?: boolean; bulbs?: boolean; body?: boolean; images?: BodyImages } = {}): THREE.MeshLambertMaterial {
+  const img = o.images;
+  const m = new THREE.MeshLambertMaterial({ vertexColors: true, ...(img && { map: img.map, normalMap: img.normalMap, normalScale: RELIEF_CUIT, side: THREE.DoubleSide }) });
   const still = !!o.still;
+  /** Matières travaillées : relief, rugosité, reflets. Sinon, celles d'avant : teinte et motif. */
+  const fine = !!light.surface && !img;
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, light.uniforms);
+    Object.assign(s.uniforms, light.uniforms, light.surface);
+    if (img?.orm) s.uniforms.uOrm = { value: img.orm };
     s.vertexShader = s.vertexShader
-      .replace("#include <common>", `#include <common>\nvarying vec3 vPlace; varying vec3 vFacing;${still ? "\nuniform float uLevel[48]; attribute vec4 alt; attribute float pat; varying vec3 vAlt; varying float vPat; varying float vLit;" : ""}${o.body ? "\nvarying float vFade;" : ""}`)
+      .replace("#include <common>", `#include <common>\nvarying vec3 vPlace; varying vec3 vFacing;${still ? "\nuniform float uLevel[48]; attribute vec4 alt; attribute float pat; varying vec3 vAlt; varying float vPat; varying float vLit;" : ""}${o.body ? "\nvarying float vFade;" : ""}${fine ? "\nattribute float kind; varying vec3 vLocal; varying vec3 vBare; flat varying float vKind;" : ""}`)
       .replace(
         "#include <project_vertex>",
         `#include <project_vertex>
@@ -62,31 +80,55 @@ export function placeMaterial(light: Light, o: { still?: boolean; bulbs?: boolea
         #endif
         vPlace = (modelMatrix * placePos).xyz;
         vFacing = mat3(modelMatrix) * placeN;
-        ${still ? "vAlt = alt.rgb; vPat = pat; vLit = alt.a > 1.5 ? uLevel[int(alt.a + 0.5) - 2] : 1.0;" : ""}${o.body ? "vFade = fract(row) * 1.0101;" : ""}`,
+        ${still ? "vAlt = alt.rgb; vPat = pat; vLit = alt.a > 1.5 ? uLevel[int(alt.a + 0.5) - 2] : 1.0;" : ""}${o.body ? "vFade = fract(row) * 1.0101;" : ""}
+        ${fine ? "vLocal = position; vBare = normal; vKind = kind;" : ""}`,
       );
     s.fragmentShader = s.fragmentShader
       .replace(
         "#include <common>",
-        `${o.bulbs ? "#define LUEUR lampNear\n" : ""}#include <common>
+        `${o.bulbs ? "#define LUEUR lampNear\n" : ""}${img ? `#define FACING facingHere\n#define FAINT 0.155\nvec3 facingHere;\n${img.orm ? "#define SHINE\nuniform sampler2D uOrm;\n" : ""}` : ""}#include <common>
         uniform vec3 uRim;
         ${still && light.matter.relief ? `vec3 relief(vec3 n, vec3 p) { ${light.matter.relief} }\n#define RELIEF(n, p) relief(n, p)` : ""}
         ${still && light.matter.gloss ? `#define GLOSS ${light.matter.gloss}` : ""}
         ${LIGHT_PARS}
         ${still ? `varying vec3 vAlt; varying float vPat; varying float vLit;\n${PATTERN}` : ""}${o.body ? "varying float vFade;" : ""}
-        ${shadeOf(still ? "0.3" : "0.12")}`,
+        ${fine ? `${GRADE}\nuniform vec2 uGrade; uniform vec3 uCool; uniform vec3 uWarm;` : ""}
+        ${fine ? surfaceOf(still ? "0.3" : "0.12", still) : shadeOf(still ? "0.3" : "0.12")}`,
       )
       .replace("#include <color_fragment>", `${o.body ? "if (vFade < 0.99 && vFade <= fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715))))) discard;" : ""}
-#include <color_fragment>\n${still ? "vec2 pt = pattern(floor(vPat + 0.5), vPlace, normalize(vFacing)); diffuseColor.rgb = mix(diffuseColor.rgb, vAlt, pt.x) * (1.0 - pt.y);" : ""}`)
+#include <color_fragment>\n${still ? `${fine ? "if (abs(vPat - 10.0) < 1.5 && abs(vPat - 10.0) > 0.5) {" : "{"} vec2 pt = pattern(floor(vPat + 0.5), vPlace, normalize(vFacing)); diffuseColor.rgb = mix(diffuseColor.rgb, vAlt, pt.x) * (1.0 - pt.y); }` : ""}`)
       .replace(
         "#include <opaque_fragment>",
-        `outgoingLight = shadeHere(diffuseColor.rgb, ${still ? "vColor.rgb" : "diffuseColor.rgb"});
+        `${img ? "facingHere = inverseTransformDirection(normal, viewMatrix);\n" : ""}${img?.orm ? "vec3 orm = texture2D(uOrm, vMapUv).rgb; roughHere = orm.g;\n" : ""}outgoingLight = ${fine ? "surfaceHere(diffuseColor.rgb)" : `shadeHere(diffuseColor.rgb${img?.orm ? " * (1.0 - 0.75 * orm.b)" : ""}, ${still ? "vColor.rgb" : "diffuseColor.rgb"})`};
+        ${img?.orm ? "outgoingLight = outgoingLight * mix(1.0, orm.r, 0.5) + shine * mix(vec3(0.05), diffuseColor.rgb, orm.b) * orm.r;" : ""}
         ${still ? "if (abs(vPat - 12.0) < 0.5) outgoingLight = diffuseColor.rgb * mix(0.05, 1.5, vLit);" : `float edge = pow(1.0 - saturate(dot(normalize(vNormal), normalize(vViewPosition))), 3.0);
-        outgoingLight += uRim * edge * 0.35;`}
+        outgoingLight += uRim * edge * 0.25;`}
         #include <opaque_fragment>`,
-      );
+      )
+      .replace("#include <dithering_fragment>", fine ? "if (uGrade.x > 0.0) gl_FragColor.rgb = graded(gl_FragColor.rgb, uGrade, uCool, uWarm);" : "");
   };
-  m.customProgramCacheKey = () => `heist:${still ? `${light.matter.relief}:${light.matter.gloss}` : ""}:${!!o.bulbs}:${!!o.body}`;
+  m.customProgramCacheKey = () => `heist:${fine}:${still ? `${light.matter.relief}:${light.matter.gloss}` : ""}:${!!o.bulbs}:${!!o.body}:${img ? (img.orm ? 2 : 1) : 0}`;
   return m;
+}
+
+/** Le lieu qu'on bâtit a-t-il ses matières travaillées ? */
+let fineNow = false;
+/** Ce qu'est un mur « enduit », selon le lieu. */
+let plasterNow: Kind = "platre";
+/** Au casino le jaune est du laiton ; ailleurs, c'est une peinture ou une couverture de journal. */
+let goldNow = true;
+const PLASTER: Record<MapId, Kind> = { casino: "platre", rue: "enduit", metro: "beton" };
+
+/** De quoi est faite une face : son motif le dit, sinon sa peinture. */
+const COURSES = new Set<Kind>(["pave", "brique", "enduit", "beton", "faience"]);
+function skinKind(color: number, skin: Skin, along: 0 | 1 | 2, n?: THREE.Vector3): number {
+  const of: Record<number, Kind> = { [Pat.Cobble]: "pave", [Pat.Tile]: "faience", [Pat.Terrazzo]: "beton", [Pat.Brick]: "brique", [Pat.Stripe]: "tissu", [Pat.Ballast]: "pave", [Pat.Carpet]: "moquette", [Pat.Marble]: "marbre", [Pat.Wood]: "noyer", [Pat.Stripes]: "noyer", [Pat.Metal]: "acier", [Pat.Glow]: "lueur" };
+  const known = skin.kind ?? of[skin.pat];
+  // Une maçonnerie a ses rangs couchés, quelle que soit la forme du mur.
+  const flat = n && Math.abs(n.x) > Math.abs(n.z) ? 2 : 0;
+  if (known) return kindOf(known, known === "moquette" || known === "marbre" ? 0 : COURSES.has(known) ? flat : along);
+  col.setHex(color);
+  return skin.pat === Pat.Plaster ? kindOf(plasterNow, flat) : kindOf(kindOfPaint(col.r, col.g, col.b, goldNow), along);
 }
 
 /** Rassemble des volumes en une géométrie, par sommets non partagés. */
@@ -96,9 +138,14 @@ class Bag {
   col: number[] = [];
   alt: number[] = [];
   pat: number[] = [];
+  kind: number[] = [];
 
   quad(a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, d: THREE.Vector3, color: number, skin: Skin, shade = 1): void {
     const n = new THREE.Vector3().subVectors(b, a).cross(new THREE.Vector3().subVectors(d, a)).normalize();
+    // Le fil du bois suit le grand côté.
+    const long = a.distanceToSquared(b) >= a.distanceToSquared(d) ? b : d;
+    const [lx, ly, lz] = [Math.abs(long.x - a.x), Math.abs(long.y - a.y), Math.abs(long.z - a.z)];
+    const kind = skinKind(color, skin, lx >= ly && lx >= lz ? 0 : ly >= lz ? 1 : 2, n);
     for (const p of [a, b, c, a, c, d]) {
       this.pos.push(p.x, p.y, p.z);
       this.nor.push(n.x, n.y, n.z);
@@ -107,6 +154,7 @@ class Bag {
       col.setHex(skin.alt ?? color).multiplyScalar(shade);
       this.alt.push(col.r, col.g, col.b, skin.lamp === undefined ? 1 : skin.lamp + 2);
       this.pat.push(skin.pat);
+      this.kind.push(kind);
     }
   }
 
@@ -114,9 +162,11 @@ class Bag {
   box(x0: number, y0: number, x1: number, y1: number, z0: number, z1: number, skin: Skin, o: { under?: boolean; top?: Skin; bare?: boolean } = {}): void {
     const side = (a: [number, number], b: [number, number], lo: number, hi: number, c: number, sk: Skin): void => this.quad(three(a[0], a[1], lo), three(b[0], b[1], lo), three(b[0], b[1], hi), three(a[0], a[1], hi), c, sk);
     const around: [[number, number], [number, number]][] = [[[x0, y0], [x1, y0]], [[x1, y0], [x1, y1]], [[x1, y1], [x0, y1]], [[x0, y1], [x0, y0]]];
-    const cut = skin.base !== undefined && z1 - z0 > 1.6 && !o.bare ? z0 + 0.95 : z0;
+    const base = skin.base ?? (fineNow ? skin.wood : undefined);
+    // Le lambris a sa hauteur : 90 cm.
+    const cut = base !== undefined && z1 - z0 > 1.6 && !o.bare ? z0 + (fineNow && skin.panel ? 0.9 : 0.95) : z0;
     for (const [a, b] of around) {
-      if (cut > z0) side(a, b, z0, cut, skin.base!, { color: skin.base!, pat: Pat.Plain });
+      if (cut > z0) side(a, b, z0, cut, base!, { color: base!, pat: Pat.Plain, ...(skin.panel ? { kind: skin.panel } : {}) });
       side(a, b, cut, z1, skin.color, skin);
     }
     const top = o.top ?? skin;
@@ -136,13 +186,14 @@ class Bag {
       this.col.push(col.r, col.g, col.b);
       this.alt.push(col.r, col.g, col.b, 1);
       this.pat.push(Pat.Plain);
+      this.kind.push(0);
     }
     g.dispose();
   }
 
   build(): THREE.BufferGeometry {
     const g = new THREE.BufferGeometry();
-    for (const [k, v, n] of [["position", this.pos, 3], ["normal", this.nor, 3], ["color", this.col, 3], ["alt", this.alt, 4], ["pat", this.pat, 1]] as const) g.setAttribute(k, new THREE.BufferAttribute(new Float32Array(v), n));
+    for (const [k, v, n] of [["position", this.pos, 3], ["normal", this.nor, 3], ["color", this.col, 3], ["alt", this.alt, 4], ["pat", this.pat, 1], ["kind", this.kind, 1]] as const) g.setAttribute(k, new THREE.BufferAttribute(new Float32Array(v), n));
     g.computeBoundingSphere();
     return g;
   }
@@ -172,6 +223,8 @@ function facades(def: MapDef): Solid[] {
 }
 
 /** Un étage de façade ou un linteau n'a pas de soubassement. */
+/** Niveaux où l'on marche : un mur qui en part a son soubassement, un linteau n'en a pas. */
+const FLOORS = [PLATFORM, 3.6];
 const def3 = (s: Solid): boolean => s.look === "facade" || s.look === "boutique";
 
 /** `lamp` : la lampe la plus proche, pour les volumes qui luisent avec elle. */
@@ -324,7 +377,7 @@ function dress(bag: Bag, s: Solid, amb: Ambiance, lamp?: number): void {
     return;
   }
   const under = s.z0 > 0.4;
-  bag.box(x0, y0, x1, y1, s.z0, s.z1, skin, { under, bare: s.z0 > 0.2 && def3(s) });
+  bag.box(x0, y0, x1, y1, s.z0, s.z1, skin, { under, bare: s.z0 > 0.2 && (def3(s) || !FLOORS.some((z) => Math.abs(s.z0 - z) < 0.03)) });
 }
 
 export interface Place {
@@ -345,8 +398,11 @@ const TILE = 13;
 const ROOF = new Set(["dalle"]);
 
 /** `furniture` : matière des modèles, partagée avec les objets. */
-export function buildPlace(def: MapDef, space: Space, light: Light, furniture: THREE.Material): Place {
+export function buildPlace(def: MapDef, space: Space, light: Light, furniture: THREE.Material, adopt?: (o: THREE.InstancedMesh) => void): Place {
   const amb = AMBIANCES[def.id];
+  fineNow = !!light.surface;
+  plasterNow = PLASTER[def.id];
+  goldNow = def.id === "casino";
   const still = placeMaterial(light, { still: true });
   const glass = new THREE.MeshBasicMaterial({ color: 0x6f8ba3, transparent: true, opacity: 0.12, depthWrite: false, side: THREE.DoubleSide });
   const group = new THREE.Group();
@@ -354,7 +410,8 @@ export function buildPlace(def: MapDef, space: Space, light: Light, furniture: T
   group.add(roofs);
   const bags = new Map<string, Bag>();
   const into = (x: number, y: number, roof: boolean): Bag => {
-    const key = `${roof ? "t" : "m"}${Math.floor(x / TILE)}:${Math.floor(y / TILE)}`;
+    // Les dalles tiennent en quelques centaines de triangles : d'un seul tenant, elles ne coûtent qu'un dessin.
+    const key = roof ? "t" : `m${Math.floor(x / TILE)}:${Math.floor(y / TILE)}`;
     let b = bags.get(key);
     if (!b) bags.set(key, (b = new Bag()));
     return b;
@@ -365,6 +422,16 @@ export function buildPlace(def: MapDef, space: Space, light: Light, furniture: T
       const [x1, y1] = [Math.min(def.w, x + TILE), Math.min(def.d, y + TILE)];
       into(x, y, false).quad(three(x, y, 0), three(x1, y, 0), three(x1, y1, 0), three(x, y1, 0), amb.floor.color, amb.floor);
     }
+  // Veilleuses : une petite applique de laiton, une fente qui luit à peine.
+  if (fineNow) for (const l of nightLamps(def)) {
+    const box = (half: number, out: number, tall: number, skin: Skin): void => {
+      const [x, y] = [l.x + (l.nx * out) / 2, l.y + (l.ny * out) / 2];
+      const [hx, hy] = l.nx ? [out / 2, half] : [half, out / 2];
+      into(l.x, l.y, false).box(x - hx, y - hy, x + hx, y + hy, l.z - tall, l.z + tall, skin, { under: true });
+    };
+    box(0.13, 0.025, 0.05, { color: 0xc89b3c, pat: Pat.Plain, kind: "laiton" });
+    box(0.1, 0.032, 0.018, { color: 0xb8743a, pat: Pat.Glow });
+  }
   const panes = new Bag();
   // Ce que remplace un modèle attend à part : on l'efface quand le modèle est posé.
   const waiting = new Map<string, Bag>(lots(def).flatMap((l) => (l.look ? [[l.look, new Bag()] as const] : [])));
@@ -416,9 +483,9 @@ export function buildPlace(def: MapDef, space: Space, light: Light, furniture: T
   if (panes.pos.length) group.add(new THREE.Mesh(panes.build(), glass));
 
   let gone = false;
-  void furnish(def, furniture, (o) => (gone ? (o as THREE.InstancedMesh).geometry.dispose() : void group.add(o)), (look) => {
+  void furnish(def, furniture, (o) => (gone ? (o as THREE.InstancedMesh).geometry.dispose() : (group.add(o), adopt?.(o as THREE.InstancedMesh))), (look) => {
     const m = spares.get(look);
-    if (m) group.remove(m), m.geometry.dispose();
+    if (m) group.remove(m), m.geometry.dispose(), spares.delete(look);
   });
   let rame: THREE.Group | null = null;
   if (def.event === "rame") {
@@ -531,7 +598,7 @@ function pane(b: Bag, x: number, y: number, z: number, dir: number, shutter: num
 /** Marquages et finitions qui n'arrêtent personne. */
 function details(def: MapDef, space: Space, into: (x: number, y: number) => Bag): void {
   fixtures(def, space, into);
-  const flat = (x0: number, y0: number, x1: number, y1: number, z: number, c: number): void => into((x0 + x1) / 2, (y0 + y1) / 2).quad(three(x0, y0, z), three(x1, y0, z), three(x1, y1, z), three(x0, y1, z), c, { color: c, pat: 0 });
+  const flat = (x0: number, y0: number, x1: number, y1: number, z: number, c: number, kind?: Kind): void => into((x0 + x1) / 2, (y0 + y1) / 2).quad(three(x0, y0, z), three(x1, y0, z), three(x1, y1, z), three(x0, y1, z), c, { color: c, pat: 0, ...(kind ? { kind } : {}) });
   if (def.id === "metro") {
     for (let x = 0.6; x < def.w - 1; x += 8) {
       const x1 = Math.min(def.w - 0.6, x + 8);
@@ -542,7 +609,11 @@ function details(def: MapDef, space: Space, into: (x: number, y: number) => Bag)
     for (let x = 1.4; x < def.w - 1; x += 1.1) into(x, 15.5).box(x, 14.5, x + 0.26, 16.5, 0, 0.05, { color: 0x4d453e, pat: Pat.Plain });
   } else if (def.id === "rue") {
     // Trottoirs, passage piéton, bandes au sol du parking.
-    for (let x = 0.6; x < 47; x += 11.7) flat(x, 11.4, x + 11.7, 13, 0.012, 0xc4b9a8), flat(x, 4, x + 11.7, 5.2, 0.012, 0xc4b9a8);
+    // Assez sombre pour qu'au clair de lune il ne passe pas pour éclairé : `lumiere.ts --sols` le mesure.
+    const [slab, stone] = fineNow ? [0x776f64, 0x625c53] : [0x857c70, 0];
+    for (let x = 0.6; x < 47; x += 11.7) flat(x, 11.4, x + 11.7, 13, 0.012, slab, "beton"), flat(x, 4, x + 11.7, 5.2, 0.012, slab, "beton");
+    // Une bordure de pierre, trois centimètres : on la voit, on ne la sent pas.
+    if (stone) for (const y of [5.12, 11.48]) for (let x = 0.6; x < 47; x += 1.17) into(x, y).box(x + 0.004, y - 0.09, x + 1.166, y + 0.09, 0, 0.032, { color: stone, pat: Pat.Plain, kind: "beton" });
     for (let k = 0; k < 8; k++) flat(23.4, 5.5 + k * 0.76, 25.1, 5.9 + k * 0.76, 0.014, 0xe9e2d4);
     for (const [x0, x1, y, dir, z] of [[1.6, 13, 4, 1, 4.75], [15.4, 33, 4, 1, 4.75], [35.4, 47, 4, 1, 4.75], [2, 46, 33.4, 3, 3.1]] as const) for (let x = x0, k = 0; x < x1; x += 2.75, k++) pane(into(x, y), x, y, z, dir, [0x4d7a5e, 0x35627a, 0x8a5f3c][Math.floor(x / 9) % 3]!);
     // Une porte au fond de chaque façade : bois plein en bas, vitre en haut.
@@ -559,7 +630,7 @@ function details(def: MapDef, space: Space, into: (x: number, y: number) => Bag)
   } else {
     // L'allée de marbre, de l'entrée au coffre.
     for (let y = 8; y < 28; y += 5) flat(20.7, y, 20.8, y + 5, 0.008, 0xb68b40), flat(25.2, y, 25.3, y + 5, 0.008, 0xb68b40);
-    for (let y = 0.6; y < 16; y += 5) into(23, y).quad(three(21, y, 0.01), three(25, y, 0.01), three(25, Math.min(16, y + 5), 0.01), three(21, Math.min(16, y + 5), 0.01), 0xddd3c0, { color: 0xddd3c0, alt: 0xb9ab92, pat: Pat.Marble });
+    for (let y = 0.6; y < 16; y += 5) into(23, y).quad(three(21, y, 0.01), three(25, y, 0.01), three(25, Math.min(16, y + 5), 0.01), three(21, Math.min(16, y + 5), 0.01), 0x85796a, { color: 0x85796a, alt: 0x6b6053, pat: Pat.Marble });
   }
 }
 
@@ -579,7 +650,10 @@ function signs(def: MapDef): THREE.Object3D[] {
   const style = { rue: ["#2f3a44", "#fbe9c8"], casino: ["#231814", "#ffd98a"], metro: ["#1c2a3a", "#f2f8fc"] }[def.id] as [string, string];
   const pos: number[] = [];
   const uv: number[] = [];
+  const lit: number[] = [];
   def.signs.forEach((s, i) => {
+    // L'enseigne de la cible est allumée : on la repère de loin, dans le noir. Les autres restent éteintes.
+    const glow = Math.hypot(s.x - def.target.x, s.y - def.target.y) < 0.3 ? 1 : 0.25;
     const x = (i % cols) * W;
     const y = Math.floor(i / cols) * H;
     g.fillStyle = style[0];
@@ -604,15 +678,16 @@ function signs(def: MapDef): THREE.Object3D[] {
     const at = (a: number, b: number): THREE.Vector3 => three(s.x + Math.cos(s.dir) * 0.05 - lx * a * hw, s.y + Math.sin(s.dir) * 0.05 - ly * a * hw, s.z + b * hh);
     const [p0, p1, p2, p3] = [at(-1, -1), at(1, -1), at(1, 1), at(-1, 1)];
     const [u0, u1, v0, v1] = [x / c.width, (x + W) / c.width, 1 - (y + H) / c.height, 1 - y / c.height];
-    for (const [p, u, v] of [[p0, u0, v0], [p1, u1, v0], [p2, u1, v1], [p0, u0, v0], [p2, u1, v1], [p3, u0, v1]] as const) pos.push(p.x, p.y, p.z), uv.push(u, v);
+    for (const [p, u, v] of [[p0, u0, v0], [p1, u1, v0], [p2, u1, v1], [p0, u0, v0], [p2, u1, v1], [p3, u0, v1]] as const) pos.push(p.x, p.y, p.z), uv.push(u, v), lit.push(glow, glow, glow);
   });
   const geo = new THREE.BufferGeometry();
   geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(pos), 3));
   geo.setAttribute("uv", new THREE.BufferAttribute(new Float32Array(uv), 2));
+  geo.setAttribute("color", new THREE.BufferAttribute(new Float32Array(lit), 3));
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 4;
-  return [new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: t, color: 0x8a8a8a }))];
+  return [new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: t, vertexColors: true }))];
 }
 
 function sky(k: { top: number; mid: number; low: number }, def: MapDef, moon: Ambiance["night"]["moon"]): THREE.Mesh {

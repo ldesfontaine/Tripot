@@ -1,7 +1,7 @@
 /* La plateforme : un seul lieu, l'arrière-salle. Le mur est une image ; tout le reste est posé dessus. */
 .bar { flex: none; height: var(--bar); display: flex; align-items: center; gap: var(--s2); padding: 0 var(--s5); background: var(--ink); position: relative; z-index: 6; }
 .brand { font-family: var(--font-display); font-weight: 800; font-size: var(--t-l); letter-spacing: -0.02em; }
-.bar nav { margin-left: auto; display: flex; align-items: center; gap: var(--s5); }
+.bar nav { flex: none; margin-left: auto; display: flex; align-items: center; gap: var(--s5); }
 .bar-tools { display: flex; gap: var(--s5); }
 .bar-tools:empty { display: none; }
 .bar-tools:not(:empty) { margin-right: var(--s5); }
@@ -10,8 +10,8 @@
 .ping { font-family: var(--font-mono); font-size: var(--t-xs); color: var(--muted); min-width: 6ch; text-align: right; }
 .ping[data-level="mid"] { color: var(--amber); }
 .ping[data-level="bad"] { color: var(--crit); }
-/* Posé sur la barre : une coupure ne pousse plus l'écran, ni ses boutons, vers le bas. */
-.banner { position: fixed; top: calc(var(--bar) + 4px); left: 50%; translate: -50% 0; z-index: 48; border-radius: var(--r-ctl); background: var(--mauve); text-align: center; padding: var(--s1) var(--s4); font-size: var(--t-s); }
+/* L'état du réseau tient dans la barre : il ne pousse ni ne recouvre jamais le jeu. */
+.banner { min-width: 0; margin-left: var(--s4); padding: 3px var(--s3); border-radius: 99px; background: var(--mauve); font-size: var(--t-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .screen { flex: 1; min-height: calc(100vh - var(--bar)); position: relative; overflow: hidden; }
 .screen:not([data-screen="game"]) { background: #1a0f1d url("/art/den.webp") center / cover no-repeat; }

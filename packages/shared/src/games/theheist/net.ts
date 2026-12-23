@@ -1,12 +1,12 @@
 import { ByteReader, ByteWriter } from "../../binary.js";
-import { KEYS_MAX, St, TICK_RATE, Team, aimOf, disguiseFrom, eyeOf, fromTurn, jobTicks, nearJob, newBody, stepBody, Job, type Body, type BodyEvent, type Env, type Input } from "./body.js";
+import { KEYS_MAX, St, TICK_RATE, Team, aimOf, aimedThing, disguiseFrom, eyeOf, fromTurn, jobTicks, nearJob, newBody, stepBody, Job, type Body, type BodyEvent, type Env, type Input } from "./body.js";
 import { CLASSES, FLARE } from "./classes.js";
 import { LIT, type Flash, type Torch } from "./light.js";
-import { MAP_IDS, loadMap, train, type MapDef } from "./maps.js";
+import { MAP_IDS, loadMap, type MapDef } from "./maps.js";
 import { PROPS } from "./props.js";
 import { Rng } from "./rng.js";
 import type { Space, Thing } from "./space.js";
-import { FEEL, MAX_ACTORS, MAX_THINGS, Phase, Prize, To, Train, canSee, createWorld, eyed, leave, litOf, playInput, pointsOfView, stepWorld, type Actor, type GameEvent, type HeistSettings, type World } from "./sim.js";
+import { FEEL, MAX_ACTORS, MAX_THINGS, Phase, Prize, SPARK, To, canSee, createWorld, eyed, leave, gateTasks, litOf, movingOf, playInput, pointsOfView, stepWorld, techie, type Actor, type GameEvent, type HeistSettings, type World } from "./sim.js";
 
 /*
  * Netcode de TheHeist, pour 300 ms d'aller-retour, de la gigue et des pertes (TCP : une perte retarde tout
@@ -28,7 +28,7 @@ const OP_SNAPSHOT = 2;
 
 export const EVENT_NAMES: readonly GameEvent["e"][] = [
   "jump", "land", "slide", "swap", "reveal", "nope", "fire", "empty", "reload", "work", "flare", "charge", "pulse", "torch", "drop",
-  "shot", "swing", "hit", "down", "back", "stolen", "taken", "dropped", "home", "out", "noise", "switch", "cut", "smash", "event", "train", "slip", "pick",
+  "vault", "climb", "push", "toss", "gate", "alert", "wide", "shot", "swing", "hit", "down", "back", "stolen", "taken", "dropped", "home", "out", "noise", "switch", "cut", "smash", "event", "train", "slip", "pick", "fade",
 ];
 
 export const seqNewer = (a: number, b: number): boolean => {
@@ -74,20 +74,24 @@ const AT_SELF = 1;
 /** Ce que je suis seul à savoir de moi : protection, retour, tâche, classes choisies, lumière reçue. */
 const AT_MORE = 2;
 const AT_LAMPS = 3;
-const AT_ACTORS = 4;
+/** Portes, grilles et volets, tels que je les ai vus la dernière fois : deux bits chacun. */
+const AT_GATES = 4;
+export const AT_ACTORS = 5;
 export const AT_THINGS = AT_ACTORS + MAX_ACTORS;
 const AT_GLOWS = AT_THINGS + SLOTS;
 export const AT_TORCHES = AT_GLOWS + MAX_GLOWS;
 export const ROWS = AT_TORCHES + MAX_TORCHES;
 const GLOBAL_W = 20;
 const SELF_W = 31;
-const MORE_W = 6;
+const MORE_W = 9;
+const GATES_W = 3;
+const PER = 12;
 const LAMPS_W = 4;
 const ACTOR_W = 13;
 const THING_W = 5;
 const TORCH_W = 7;
 const widthOf = (row: number): number =>
-  row === 0 ? GLOBAL_W : row === AT_SELF ? SELF_W : row === AT_MORE ? MORE_W : row === AT_LAMPS ? LAMPS_W : row < AT_THINGS ? ACTOR_W : row < AT_GLOWS ? THING_W : row < AT_TORCHES ? 5 : TORCH_W;
+  row === 0 ? GLOBAL_W : row === AT_SELF ? SELF_W : row === AT_MORE ? MORE_W : row === AT_LAMPS ? LAMPS_W : row === AT_GATES ? GATES_W : row < AT_THINGS ? ACTOR_W : row < AT_GLOWS ? THING_W : row < AT_TORCHES ? 5 : TORCH_W;
 const POS = 256;
 const LOW = 64;
 const ANG = 128 / Math.PI;
@@ -102,17 +106,17 @@ const selfRow = (a: Actor): number[] => {
     b.slow, b.cdSlide, b.cdMain, b.cdAlt, b.ammo, b.reload, Math.min(255, b.rest), b.dis, b.lamp, b.cls, b.tapUse, b.tapMain, b.prev, b.loot + 1, a.bag ? 1 : 0, Math.ceil(a.hp),
   ];
 };
-function readSelf(r: Row): Body {
+function readSelf(r: Row, m: Row): Body {
   return {
     x: r[0]! / POS, y: r[1]! / POS, z: r[2]! / POS, vx: r[3]! / POS, vy: r[4]! / POS, vz: r[5]! / POS, face: r[6]! / 1000, st: r[7]!, t: r[8]!, k: r[9]! - 1, pdir: r[10]! / 1000, duck: r[11]!, ground: r[12]!, late: r[13]!, early: r[14]!,
-    slow: r[15]!, cdSlide: r[16]!, cdMain: r[17]!, cdAlt: r[18]!, ammo: r[19]!, reload: r[20]!, rest: r[21]!, dis: r[22]!, lamp: r[23]!, cls: r[24]!, tapUse: r[25]!, tapMain: r[26]!, prev: r[27]!, loot: r[28]! - 1,
+    slow: r[15]!, cdSlide: r[16]!, cdMain: r[17]!, cdAlt: r[18]!, ammo: r[19]!, reload: r[20]!, rest: r[21]!, dis: r[22]!, lamp: r[23]!, cls: r[24]!, tapUse: r[25]!, tapMain: r[26]!, prev: r[27]!, loot: r[28]! - 1, lift: m[6]! / POS, from: m[7]! / POS, cdToss: m[8]!,
   };
 }
 const moreRow = (a: Actor, w: World): number[] => {
   const b = a.body;
   const busy = b.st === St.Search && b.loot >= 0;
-  const done = !busy ? 0 : b.loot === Job.Target ? w.prize.work : a.hold / jobTicks(b.loot, b.cls);
-  return [a.safe, a.back, Math.round(Math.min(1, done) * 100), a.pick[0], a.pick[1], Math.min(100, Math.round(a.lit * 100))];
+  const done = !busy ? 0 : b.loot === Job.Target ? w.prize.work : a.hold / jobTicks(b.loot, b.cls, techie(w.jobs[a.team as 0 | 1][b.loot]?.ticks, b.cls));
+  return [a.safe, a.back, Math.round(Math.min(1, done) * 100), a.pick[0], a.pick[1], Math.min(100, Math.round(a.lit * 100)), q(b.lift, POS), q(b.from, POS), b.cdToss];
 };
 
 const Flag = { Guard: 1, Away: 2, Seen: 4, Bot: 8, Duck: 16, Air: 32, Safe: 64, Gone: 128, Lamp: 256 } as const;
@@ -213,6 +217,8 @@ export class Viewer {
   /** Souvenirs : objets vus là, et partis depuis sans qu'on le sache. */
   private ghosts: number[] = [];
   /** Les mêmes objets, pour les collisions d'un vigile : il bute sur ce qu'il voit. */
+  /** Dernier état vu de chaque passage : une grille ouverte dans mon dos, je ne le sais pas. */
+  gates = new Uint8Array(0);
   readonly known: Thing[] = Array.from({ length: SLOTS }, () => ({ k: -1, x: 0, y: 0, z: 0, dir: 0 }));
 
   constructor(private readonly rng: Rng) {}
@@ -239,6 +245,7 @@ export class Viewer {
     this.round = w.round;
     this.slots.fill(-1);
     this.ghosts = [];
+    this.gates = new Uint8Array(w.def.gates.length);
     this.free = Array.from({ length: SLOTS }, (_, i) => i);
     for (let i = 0; i < SLOTS; i++) this.write(i, NOTHING);
     // Le décor ne bouge pas : tout le monde le connaît d'entrée.
@@ -248,6 +255,7 @@ export class Viewer {
   update(w: World, a: Actor): void {
     const guard = a.team === Team.Guard;
     if (this.round !== w.round) this.open(w, guard);
+    if (w.def.gates.length) this.passages(w, a);
     if (!guard) {
       w.things.forEach((t, i) => {
         const slot = this.slots[i]!;
@@ -295,6 +303,22 @@ export class Viewer {
     // L'ordre d'arrivée ne doit rien dire non plus : on range par position avant de tirer les places.
     fresh.sort((p, r) => p.row[1]! - r.row[1]! || p.row[2]! - r.row[2]! || p.row[0]! - r.row[0]!);
     for (const f of fresh) this.write((this.slots[f.i] = this.take()), f.row);
+  }
+
+  private passages(w: World, a: Actor): void {
+    const eyes = pointsOfView(w, a);
+    w.def.gates.forEach((g, i) => {
+      if (this.gates[i] === w.gates[i]) return;
+      const d = Math.hypot(g.x - a.body.x, g.y - a.body.y);
+      if (d > 18 || a.body.st === St.Down) return;
+      // Juste devant le passage, de chaque côté : le battant lui-même arrête le regard.
+      const z = Math.min(g.z1 - 0.15, g.z0 + 1);
+      const seen = [-0.4, 0.4].some((k) => {
+        const [x, y] = g.along === "x" ? [g.x, g.y + k] : [g.x + k, g.y];
+        return (d < 4 || CLASSES[a.body.cls]!.night > d || litOf(w, x, y, g.z0, 1) >= LIT * 0.6) && eyes.some((p) => eyed(w, p, x, y, z));
+      });
+      if (seen) this.gates[i] = w.gates[i]!;
+    });
   }
 
   private drop(i: number): void {
@@ -370,7 +394,7 @@ const MAX_CREDIT = 75;
 /** Événements dont la place ne trahit personne ; ceux qui s'entendent ; ceux qu'il faut voir. */
 const PUBLIC = new Set<GameEvent["e"]>(["stolen", "taken", "dropped", "home", "out", "cut", "switch", "smash", "flare"]);
 const LOUD = new Set<GameEvent["e"]>(["fire", "shot", "swing", "charge", "pulse", "hit", "down", "slip"]);
-const SIGHT = new Set<GameEvent["e"]>(["jump", "land", "slide", "reload"]);
+const SIGHT = new Set<GameEvent["e"]>(["jump", "land", "slide", "reload", "vault", "climb", "toss"]);
 
 export class HeistHost {
   readonly world: World;
@@ -437,8 +461,18 @@ export class HeistHost {
     if (!a) return void r.events.push(e);
     if (e.to === To.Thieves && a.team !== Team.Thief) return;
     if (e.to === To.Guards && a.team !== Team.Guard) return;
+    // Un passage qui change : je le sais si je l'ai sous les yeux, ou si c'est un des miens.
+    if (e.e === "gate") {
+      const own = e.h >= 0 && w.actors[e.h]!.team === a.team;
+      r.viewer.update(w, a);
+      if (own || r.viewer.gates[e.n >> 3] === w.gates[e.n >> 3]) r.events.push(own || r.viewer.sees(w, a, w.actors[e.h]!) ? e : { ...e, h: -1 });
+      return;
+    }
+    if (e.e === "alert") return void r.events.push(a.team === Team.Thief ? { ...e, ...heardAt(a.body, e) } : e);
     if (e.e === "noise") return void r.events.push({ ...e, ...heardAt(a.body, e) });
     const o = e.h >= 0 ? w.actors[e.h] : undefined;
+    // Touché : je sais d'où vient le coup, à peu près, même d'un tireur que je ne vois pas.
+    if (e.e === "hit" && o === a && e.n >= 0) return void r.events.push({ ...e, ...heardAt(a.body, w.actors[e.n]!.body) });
     if (o && o.team !== a.team) {
       // Un coup donné se sait toujours.
       if ((e.e === "hit" || e.e === "down") && e.n === a.slot) return void r.events.push(e);
@@ -513,7 +547,7 @@ function rowsFor(w: World, slot: number, viewer: Viewer): Row[] {
   // Où est la cible portée ne se dit pas : on le voit, ou pas.
   const known = p.st === Prize.Ground;
   out[0] = [
-    w.phase, w.phaseEnd, w.round, MAP_IDS.indexOf(w.def.id) * 2 + (w.small ? 1 : 0), w.exit + 1, w.lives, w.eventOn, w.eventEnd, p.st, w.actors.length, w.cut ? 1 : 0, w.settings.rounds, w.humans,
+    w.phase, w.phaseEnd, w.round, MAP_IDS.indexOf(w.def.id) * 2 + (w.small ? 1 : 0), w.exit + 1 + (w.wide ? 4 : 0), w.lives, w.eventOn, w.eventEnd, p.st, w.actors.length, w.cut ? 1 : 0, w.settings.rounds, w.humans,
     known ? q(p.x, LOW) : 0, known ? q(p.y, LOW) : 0, known ? q(p.z, LOW) : 0, by && (slot < 0 || me.team === Team.Thief) ? by.slot + 1 : 0, p.st === Prize.Ground && p.t ? 1 : 0, w.livesMax, w.tick >= w.cutAt ? 1 : 0,
   ];
   out[AT_SELF] = slot >= 0 ? selfRow(me) : zeros(SELF_W);
@@ -523,6 +557,9 @@ function rowsFor(w: World, slot: number, viewer: Viewer): Row[] {
   w.light.lamps.forEach((on, i) => on && (lamps[Math.floor(i / 24)]! |= 1 << i % 24));
   w.broken.forEach((yes, i) => yes && (lamps[2 + Math.floor(i / 24)]! |= 1 << i % 24));
   out[AT_LAMPS] = lamps;
+  const gates = zeros(GATES_W);
+  (slot < 0 ? w.gates : viewer.gates).forEach((st, i) => (gates[Math.floor(i / PER)]! |= st << ((i % PER) * 2)));
+  out[AT_GATES] = gates;
   for (let i = 0; i < MAX_ACTORS; i++) {
     const o = w.actors[i];
     out[AT_ACTORS + i] = o ? actorRow(o, slot < 0 || o === me || viewer.sees(w, me, o)) : zeros(ACTOR_W);
@@ -599,6 +636,8 @@ export interface Scene {
   map: MapDef;
   /** Sortie ouverte, -1 sinon. */
   exit: number;
+  /** L'autre sortie est ouverte aussi. */
+  wide: boolean;
   lives: number;
   livesMax: number;
   cut: boolean;
@@ -616,6 +655,8 @@ export interface Scene {
   light: { lamps: Uint8Array; torches: Torch[]; flashes: Flash[] };
   /** Lampes cassées pour la manche. */
   broken: Uint8Array;
+  /** État connu de chaque porte, grille et volet. */
+  gates: Uint8Array;
 }
 /** Ce que je suis seul à savoir de moi. */
 export interface Mine {
@@ -635,7 +676,7 @@ const wrapped = (a: number, b: number, t: number): number => a + norm(b - a) * t
 /** Mes propres gestes : déjà montrés par la prédiction. */
 const MINE = new Set<GameEvent["e"]>(["jump", "land", "slide", "swap", "reveal", "nope", "fire", "empty", "reload", "work", "charge", "torch", "swing"]);
 /** Montrés dès leur arrivée. */
-const NOW = new Set<GameEvent["e"]>(["hit", "down", "shot", "smash", "noise", "stolen", "taken", "dropped", "home", "out", "switch", "cut", "event", "train", "pick", "back"]);
+const NOW = new Set<GameEvent["e"]>(["hit", "down", "shot", "smash", "noise", "stolen", "taken", "dropped", "home", "out", "switch", "cut", "event", "train", "pick", "back", "fade"]);
 
 /** Client réseau d'une partie : pur, sans DOM, testable sous Node. */
 export class HeistClient {
@@ -673,6 +714,8 @@ export class HeistClient {
     this.page = page;
   }
 
+  /** Passages, tels que je les connais. */
+  gates = new Uint8Array(0);
   private get latest(): Snapshot | undefined {
     return this.buffer[this.buffer.length - 1];
   }
@@ -716,16 +759,22 @@ export class HeistClient {
       this.vis.fill(0);
       this.extraFor = -1;
     }
-    if (this.extraFor !== g[6]) {
-      this.extraFor = g[6]!;
-      this.map!.space.extra = this.map!.def.event === "rame" && (g[6] === Train.Docked || g[6] === Train.Closing) ? train() : [];
+    const row = s.rows[AT_GATES]!;
+    const key = row.reduce((k, v) => k * 7919 + v, g[6]!);
+    if (this.extraFor !== key) {
+      this.extraFor = key;
+      const { def, space } = this.map!;
+      this.gates = Uint8Array.from(def.gates, (_, i) => (row[Math.floor(i / PER)]! >> ((i % PER) * 2)) & 3);
+      space.extra = movingOf(def, g[6]!, this.gates);
     }
     this.buffer.push(s);
     if (this.buffer.length > 40) this.buffer.shift();
     this.clock(s.tick, now);
     for (const ev of s.events) {
       if (ev.h === this.slot && MINE.has(ev.e)) continue;
-      this.queue.push({ at: NOW.has(ev.e) ? 0 : s.tick, ev });
+      // Le coup que je reçois se montre tout de suite : attendre l'heure du décor ferait croire qu'on tombe une fois caché.
+      const mine = ev.h === this.slot && (ev.e === "hit" || ev.e === "down");
+      this.queue.push({ at: NOW.has(ev.e) || mine ? 0 : s.tick, ev });
     }
     if (this.queue.length > 80) this.queue.splice(0, this.queue.length - 80);
     this.reconcile(s);
@@ -776,8 +825,10 @@ export class HeistClient {
       things: this.things,
       team,
       bag: this.bag,
-      jobs: [{ ...def.target, full: thief && g[8] === Prize.Home }, { ...def.breaker, full: thief ? !cut && g[19] === 1 : cut }, ...def.switches.map((s) => ({ ...s, full: !cut }))],
-      frozen: g[0]! >= Phase.Score || (g[0] === Phase.Brief && !thief),
+      jobs: [{ ...def.target, full: thief && g[8] === Prize.Home }, { ...def.breaker, full: thief ? !cut && g[19] === 1 : cut }, ...def.switches.map((s) => ({ ...s, full: !cut })), ...gateTasks(def, this.gates, thief)],
+      gates: def.gates,
+      gateSt: this.gates,
+      frozen: g[0] !== Phase.Play,
       peace: g[0] !== Phase.Play,
       emit,
     };
@@ -803,7 +854,7 @@ export class HeistClient {
     (this.self.pick[0] = m[3]!), (this.self.pick[1] = m[4]!);
     if (this.slot < 0 || this.slot >= s.rows[0]![9]!) return;
     const old = this.local;
-    const b = readSelf(s.rows[AT_SELF]!);
+    const b = readSelf(s.rows[AT_SELF]!, m);
     this.pending = this.pending.filter((p) => seqNewer(p.seq, s.ackSeq));
     if (s.rows[0]![0] !== Phase.Over) {
       const env = this.env(() => {});
@@ -847,12 +898,12 @@ export class HeistClient {
 
   private aim: Input = { b: 0, dir: 0, yaw: 0, pitch: 0 };
   /** Ce que feraient mes touches maintenant : la tâche à portée de main, l'objet dont je prendrais l'apparence. */
-  target(input: Input): { job: number; thing: Thing | null } {
+  target(input: Input): { job: number; thing: Thing | null; aimed: boolean } {
     const b = this.local;
-    if (!b || !this.latest || b.st === St.Down || b.st === St.Stun) return { job: -1, thing: null };
+    if (!b || !this.latest || b.st === St.Down || b.st === St.Stun) return { job: -1, thing: null, aimed: false };
     const env = this.env(() => {});
     const n = this.team === Team.Thief && b.k < 0 && b.cdAlt === 0 && CLASSES[b.cls]!.id === 2 && !env.bag ? disguiseFrom(b, input, env) : -1;
-    return { job: b.st === St.Free && b.ground ? nearJob(b, env) : -1, thing: n >= 0 ? this.things[n]! : null };
+    return { job: b.st === St.Free && b.ground ? nearJob(b, env) : -1, thing: n >= 0 ? this.things[n]! : null, aimed: n >= 0 && aimedThing(b, input, env) === n };
   }
 
   /** Événements arrivés à l'heure de l'écran. */
@@ -868,7 +919,7 @@ export class HeistClient {
   private readonly thingPoses: ThingPose[] = [];
   private readonly glowPoses: GlowPose[] = [];
   private readonly beams: Torch[] = [];
-  private readonly spark: Flash = { x: 0, y: 0, z: 0, r: 2.6, power: 0.8 };
+  private readonly spark: Flash = { x: 0, y: 0, z: 0, ...SPARK };
   private readonly vis = new Float32Array(MAX_ACTORS);
   /** Dernière vitesse vue de chacun (m/s) : il s'efface en continuant sur sa lancée, sans rien savoir de sa vraie place. */
   private readonly drift = new Float32Array(MAX_ACTORS * 2);
@@ -901,8 +952,8 @@ export class HeistClient {
     const t = b.tick > a.tick ? Math.max(0, Math.min(1, (rt - a.tick) / (b.tick - a.tick))) : 0;
     const g = latest.rows[0]!;
     const image = (this.image ??= {
-      tick: 0, phase: 0, phaseEnd: 0, round: 0, rounds: 0, map: this.map.def, exit: -1, lives: 0, livesMax: 0, cut: false, cuttable: true, prize: { st: 0, x: 0, y: 0, z: 0, by: -1, back: false }, eventOn: 0, eventEnd: 0, humans: 0,
-      actors: [], things: [], glows: [], light: { lamps: new Uint8Array(0), torches: [], flashes: [] }, broken: new Uint8Array(0),
+      tick: 0, phase: 0, phaseEnd: 0, round: 0, rounds: 0, map: this.map.def, exit: -1, wide: false, lives: 0, livesMax: 0, cut: false, cuttable: true, prize: { st: 0, x: 0, y: 0, z: 0, by: -1, back: false }, eventOn: 0, eventEnd: 0, humans: 0,
+      actors: [], things: [], glows: [], light: { lamps: new Uint8Array(0), torches: [], flashes: [] }, broken: new Uint8Array(0), gates: this.gates,
     });
     const { actors, things, glows, light, prize } = image;
     actors.length = things.length = glows.length = light.torches.length = light.flashes.length = 0;
@@ -1027,6 +1078,7 @@ export class HeistClient {
       glows.push(o);
       light.flashes.push(o);
     }
+    image.gates = this.gates;
     prize.st = g[8]!;
     prize.by = g[16]! - 1;
     prize.back = g[17] === 1;
@@ -1049,7 +1101,8 @@ export class HeistClient {
     image.phaseEnd = g[1]!;
     image.round = g[2]!;
     image.rounds = g[11]!;
-    image.exit = g[4]! - 1;
+    image.exit = (g[4]! & 3) - 1;
+    image.wide = g[4]! >= 4;
     image.lives = g[5]!;
     image.livesMax = g[18]!;
     image.cut = g[10] === 1;

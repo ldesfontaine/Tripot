@@ -1,15 +1,15 @@
-import { describe, expect, it } from "vitest";
-import { runBench } from "./bench.js";
+import { beforeAll, describe, expect, it } from "vitest";
+import { bareStreet, behind, peeker, postedAt, runBench, sniper } from "./bench.js";
 import { Key, Team, newBody, toTurn, type Input } from "./body.js";
 import { Brain } from "./bots.js";
 import { Cls } from "./classes.js";
-import { AT_THINGS, AT_TORCHES, HeistClient, HeistHost, SLOTS, decodeInput, decodeSnapshot, encodeInput } from "./net.js";
+import { AT_ACTORS, AT_THINGS, AT_TORCHES, HeistClient, HeistHost, SLOTS, decodeInput, decodeSnapshot, encodeInput } from "./net.js";
 import { propIndex } from "./props.js";
 import { Rng } from "./rng.js";
-import { Phase, To, canSee, leadOf, type GameEvent, type HeistSettings, type World } from "./sim.js";
+import { Phase, To, canSee, hurt, leadOf, type GameEvent, type HeistSettings, type World } from "./sim.js";
 
 const SET: HeistSettings = { maxPlayers: 6, map: "casino", rounds: 4, roundSec: 180, robots: "aucun" };
-const AT_ACTORS = 4;
+
 /** Deux joueurs : le premier est vigile, le second voleur. */
 function duel(seed = 9, thief: number = Cls.Ombre): { host: HeistHost; w: World } {
   const host = new HeistHost([{ id: "g", name: "G", color: 0 }, { id: "v", name: "V", color: 0 }], SET, seed);
@@ -38,6 +38,22 @@ const rowsOf = (host: HeistHost, id: string) => {
 };
 
 describe("ce qu'apprend le client d'un vigile", () => {
+  it("touché par un tireur caché, on sait de quel côté vient le coup, jamais d'où au juste", () => {
+    const from = (x: number, y: number): GameEvent => {
+      const { host, w } = duel();
+      lamps(w, false);
+      place(w, 0, 20, 10);
+      place(w, 1, x, y);
+      for (let t = 0; t < 3; t++) host.step();
+      host.snapshotFor("g");
+      hurt(w, w.actors[0]!, w.actors[1]!, 10);
+      for (let t = 0; t < 3; t++) host.step();
+      return rowsOf(host, "g").events.find((e) => e.e === "hit")!;
+    };
+    const a = from(27, 10.4);
+    expect(Math.abs(Math.atan2(a.y - 10, a.x - 20))).toBeLessThan(0.4);
+    expect(from(27.8, 9.5)).toEqual(a);
+  });
   it("reçoit au bit près les mêmes messages, que l'objet éclairé devant lui soit vrai ou soit un voleur", () => {
     const run = (thief: boolean): string[] => {
       const { host, w } = duel();
@@ -201,8 +217,8 @@ describe("ce qui ne se voit pas ne se devine pas dans les messages", () => {
     const { host, w } = apart();
     lamps(w, true);
     const row = (): readonly number[] => (host.snapshotFor("g"), [0, 1, 2].forEach(() => host.step()), rowsOf(host, "g").rows[AT_ACTORS + 1]!);
-    place(w, 1, 17.2, 11.8);
-    place(w, 0, 14.5, 11.8);
+    place(w, 1, 18, 8.8);
+    place(w, 0, 14.5, 8.8);
     expect(row()[1]).not.toBe(0);
     place(w, 1, 8, 17.6);
     expect(row().slice(1).every((v) => v === 0)).toBe(true);
@@ -267,6 +283,7 @@ describe("codec", () => {
 });
 
 describe("à 0, 150, 300 et 400 ms, gigue 20 ms et 2 % de perte", () => {
+  beforeAll(bareStreet);
   for (const rtt of [0, 150, 300, 400])
     it(`${rtt} ms : réaction immédiate, prédiction fidèle, tirs justes des deux côtés`, () => {
       const link = { rtt, jitter: rtt ? 20 : 0, loss: rtt ? 0.02 : 0 };
@@ -285,6 +302,31 @@ describe("à 0, 150, 300 et 400 ms, gigue 20 ms et 2 % de perte", () => {
       expect(sum((r) => r.taken)).toBeGreaterThan(5);
       expect(sum((r) => r.unfair)).toBeLessThanOrEqual(rtt > 300 ? 3 : 1);
     }, 30_000);
+});
+describe("se recacher au dernier moment", () => {
+  beforeAll(bareStreet);
+  for (const cover of ["muret", "pilier"] as const)
+    for (const [rtt, loss] of [[0, 0], [150, 0], [300, 0], [300, 0.02]] as const)
+      it(`${cover}, ${rtt} ms${loss ? ", 2 % de perte" : ""} : on est touché quand on se montre, jamais une fois recaché`, () => {
+        const link = { rtt, jitter: rtt ? 20 : 0, loss };
+        const all = [1, 2, 3].map((seed) =>
+          behind(cover, () => runBench([link, link], {
+            seconds: 30, seed: rtt + seed, players: [sniper(), peeker(cover)],
+            setup: ({ world: w }) => {
+              open(w);
+              const [g, v] = [w.actors[0]!, w.actors[1]!];
+              Object.assign(g.body, postedAt.guard);
+              Object.assign(v.body, postedAt.thief);
+              // Il encaisse sans tomber : on compte les coups, pas les chutes.
+              v.hp = 1e9;
+            },
+          }).reports[1]!),
+        );
+        const sum = (f: (r: (typeof all)[0]) => number): number => all.reduce((n, r) => n + f(r), 0);
+        expect(sum((r) => r.taken), "coups reçus").toBeGreaterThan(8);
+        // Avec des pertes, « je me baisse » peut arriver en retard au serveur : rare, et aucune règle n'y peut rien.
+        expect(sum((r) => r.unfair), "coups reçus une fois recaché").toBeLessThanOrEqual(loss ? sum((r) => r.taken) * 0.1 : 0);
+      }, 30_000);
 });
 /** La grande rue, sans objets dans les jambes. */
 function open(w: World): void {

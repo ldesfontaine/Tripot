@@ -92,7 +92,7 @@ export function sliceOf(s: Slices, z: number): number {
 }
 
 /** Ce qui arrête la lumière, à plat dans des tableaux : un rayon n'alloue rien. */
-class Walls {
+export class Walls {
   /** Six bornes, puis la pente : z ≤ a + b·x + c·y. */
   private readonly box: Float64Array;
   private readonly ramp: Uint8Array;
@@ -103,6 +103,8 @@ class Walls {
   private readonly cols: number;
   private readonly rows: number;
   readonly n: number;
+  /** Volume qui a arrêté le dernier rayon, ou -1. */
+  by = -1;
 
   constructor(w: number, d: number, solids: readonly Solid[]) {
     const own = solids.filter((s) => !s.clear);
@@ -131,6 +133,11 @@ class Walls {
     return -1;
   }
 
+  /** Ce volume-là se dresse-t-il entre ces deux points ? */
+  stops(i: number, ax: number, ay: number, az: number, bx: number, by: number, bz: number): boolean {
+    return crosses(this.box, i * 9, this.ramp[i]!, ax, ay, az, bx - ax, by - ay, bz - az);
+  }
+
   /** Quelque chose se dresse-t-il entre ces deux points ? `skip` : volume à ignorer (le mât d'un lampadaire). */
   blocks(ax: number, ay: number, az: number, bx: number, by: number, bz: number, skip = -1): boolean {
     const dx = bx - ax;
@@ -155,7 +162,7 @@ class Walls {
           const i = list[e]!;
           if (stamp[i] === run || i === skip) continue;
           stamp[i] = run;
-          if (crosses(box, i * 9, ramp[i]!, ax, ay, az, dx, dy, dz)) return true;
+          if (crosses(box, i * 9, ramp[i]!, ax, ay, az, dx, dy, dz)) return (this.by = i), true;
         }
       }
       if (tx < ty) (cx += sx), (tx += ux);
@@ -495,10 +502,12 @@ export class LightField {
     return q * q * f.power;
   }
 
+  /** Portes fermées et rame de la partie qu'on éclaire : le calcul est partagé, pas elles. */
+  moving: readonly Solid[] | null = null;
   /** Un mur, ou la rame à quai, entre une source mobile et ce point ? */
   shadowed(ax: number, ay: number, az: number, bx: number, by: number, bz: number): boolean {
     if (this.b.walls.blocks(ax, ay, az, bx, by, bz)) return true;
-    const more = this.space.extra;
+    const more = this.moving ?? this.space.extra;
     for (let i = 0; i < more.length; i++) {
       const s = more[i]!;
       if (s.clear) continue;

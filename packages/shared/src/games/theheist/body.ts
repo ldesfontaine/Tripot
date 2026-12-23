@@ -1,6 +1,7 @@
 import { CHARGE, CLASSES, Cls, DISGUISE_TICKS, type ClassDef } from "./classes.js";
+import { blocks, boxOf, shutOf, type GateDef } from "./gates.js";
 import { PROPS, propRadius } from "./props.js";
-import { STEP, pushFromThing, rayThing, topAt, type Space, type Thing } from "./space.js";
+import { STEP, pushFromThing, rayThing, thingGap, topAt, type Space, type Thing } from "./space.js";
 
 /*
  * Un corps, à pas fixe : course, saut, glissade, déguisement. La même fonction sert au serveur et à la
@@ -78,9 +79,15 @@ export interface Body {
   prev: number;
   /** Tâche en cours (indice dans `jobs`), -1 sinon. */
   loot: number;
+  /** Hauteur de l'appui qu'on est en train de franchir, 0 sinon. */
+  lift: number;
+  /** Hauteur d'où l'on est parti. */
+  from: number;
+  /** Recharge du jeton lancé. */
+  cdToss: number;
 }
 
-export const newBody = (cls = 0): Body => ({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, face: 0, st: St.Free, t: 0, k: -1, pdir: 0, duck: 0, ground: 1, late: 0, early: 0, slow: 0, cdSlide: 0, cdMain: 0, cdAlt: 0, ammo: CLASSES[cls]!.weapon.mag, reload: 0, rest: 0, dis: 0, lamp: 1, cls, tapUse: 0, tapMain: 0, prev: 0, loot: -1 });
+export const newBody = (cls = 0): Body => ({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, face: 0, st: St.Free, t: 0, k: -1, pdir: 0, duck: 0, ground: 1, late: 0, early: 0, slow: 0, cdSlide: 0, cdMain: 0, cdAlt: 0, ammo: CLASSES[cls]!.weapon.mag, reload: 0, rest: 0, dis: 0, lamp: 1, cls, tapUse: 0, tapMain: 0, prev: 0, loot: -1, lift: 0, from: 0, cdToss: 0 });
 
 export const RADIUS = 0.32;
 export const TALL = 1.75;
@@ -94,6 +101,13 @@ const PROP_RUN = [0, 4.5, 3.9, 3.2] as const;
 /** La cible pèse : son porteur se fait rattraper, il doit la passer ou ruser. */
 export const CARRY = 0.8;
 const SLIDE_TICKS = 42;
+/** Un jeton lancé : portée, bruit à l'arrivée, recharge. */
+export const TOSS = { reach: 13, noise: 12, cd: 480 } as const;
+/** Ce qu'on enjambe dans l'élan, ce qu'on grimpe à la force des bras (m), et à quelle vitesse (m/s). */
+const VAULT = 1.16;
+const LEDGE = 2.16;
+const VAULT_UP = 6.5;
+const CLIMB_UP = 4.6;
 /** Assez long pour que glisser sans arrêt ne batte jamais un vigile à la course. */
 const SLIDE_CD = 132;
 /** Sans rien viser, on devient l'objet le plus proche. */
@@ -102,14 +116,24 @@ export const REACH = 3.6;
 export const LOOT_REACH = 1.6;
 /** Ce qui se fait en gardant E : ouvrir la vitrine, toucher au disjoncteur, puis aux interrupteurs (indices suivants). */
 export const Job = { Target: 0, Breaker: 1, Switch: 2 } as const;
-export const jobTicks = (job: number, cls: number): number => (job === Job.Target ? (cls === Cls.Technicien ? 120 : 180) : job === Job.Breaker ? 80 : 10);
+export const jobTicks = (job: number, cls: number, own?: number): number => own ?? (job === Job.Target ? (cls === Cls.Technicien ? 120 : 180) : job === Job.Breaker ? 80 : 10);
 /** Une touche pressée un peu tôt compte encore : rien ne se perd entre deux gestes. */
 const GRACE = 8;
 /** Sans tirer pendant ce temps, l'arme se recharge toute seule. */
 const TIDY = 130;
 
-export type BodyEvent = "jump" | "land" | "slide" | "swap" | "reveal" | "nope" | "fire" | "empty" | "reload" | "work" | "flare" | "charge" | "pulse" | "torch" | "drop";
+export type BodyEvent = "jump" | "land" | "slide" | "swap" | "reveal" | "nope" | "fire" | "empty" | "reload" | "work" | "flare" | "charge" | "pulse" | "torch" | "drop" | "vault" | "climb" | "push" | "toss";
 
+export interface Task {
+  x: number;
+  y: number;
+  z: number;
+  dir: number;
+  full: boolean;
+  two?: boolean;
+  /** Durée propre à cette tâche. */
+  ticks?: number;
+}
 export interface Env {
   space: Space;
   /** Objets posés (k < 0 : plus là). */
@@ -118,7 +142,10 @@ export interface Env {
   /** Porte la cible : plus lent, pas de métamorphose. */
   bag: boolean;
   /** Vitrine, disjoncteur, interrupteurs. `full` : j'ai quelque chose à y faire. */
-  jobs: readonly { x: number; y: number; z: number; dir: number; full: boolean }[];
+  jobs: readonly Task[];
+  /** Portes, grilles et volets du lieu, et leur état. */
+  gates: readonly GateDef[];
+  gateSt: ArrayLike<number>;
   /** Personne ne bouge (préparation d'un vigile, fin de manche). */
   frozen: boolean;
   /** Pas d'arme (préparation). */
@@ -167,7 +194,7 @@ export function nearJob(b: Body, env: Pick<Env, "jobs">): number {
   env.jobs.forEach((l, i) => {
     const d = Math.hypot(l.x - b.x, l.y - b.y);
     const front = (b.x - l.x) * Math.cos(l.dir) + (b.y - l.y) * Math.sin(l.dir);
-    if (l.full && front > 0 && Math.abs(l.z - b.z) < 1 && d < near) (near = d), (best = i);
+    if (l.full && (front > 0 || l.two) && Math.abs(l.z - b.z) < 1 && d < near) (near = d), (best = i);
   });
   return best;
 }
@@ -177,7 +204,7 @@ const clamp = (v: number, a: number, b: number): number => (v < a ? a : v > b ? 
 /** Peut-on se redresser ici ? */
 const standRoom = (b: Body, env: Env): boolean => env.space.ceilingAt(b.x, b.y, b.z, RADIUS) >= b.z + TALL - 0.02;
 
-const COUNTS = ["slow", "cdSlide", "cdMain", "cdAlt", "tapUse", "tapMain"] as const;
+const COUNTS = ["slow", "cdSlide", "cdMain", "cdAlt", "tapUse", "tapMain", "cdToss"] as const;
 
 export function stepBody(b: Body, i: Input, env: Env): void {
   const pressed = i.b & ~b.prev;
@@ -199,7 +226,7 @@ export function stepBody(b: Body, i: Input, env: Env): void {
   const move = !busy && b.st !== St.Search && ((i.b & Key.Move) !== 0 || b.st === St.Charge);
   const a = b.st === St.Charge ? fromTurn(i.yaw) : (i.dir / 256) * 2 * Math.PI;
   const wantDuck = !busy && b.k < 0 && (i.b & Key.Duck) !== 0;
-  if (b.st !== St.Slide) b.duck = b.k < 0 && (wantDuck || (b.duck && !standRoom(b, env))) ? 1 : 0;
+  if (b.st !== St.Slide) b.duck = b.k < 0 && (wantDuck || (b.duck && (b.lift > 0 || !standRoom(b, env)))) ? 1 : 0;
   if (b.st === St.Slide) {
     // La glissade garde son élan : on ne la dirige qu'un peu.
     const s = Math.hypot(b.vx, b.vy);
@@ -260,7 +287,13 @@ export function stepBody(b: Body, i: Input, env: Env): void {
   const look = !thief && !busy ? fromTurn(i.yaw) : b.st === St.Search && b.loot >= 0 && env.jobs[b.loot] ? Math.atan2(env.jobs[b.loot]!.y - b.y, env.jobs[b.loot]!.x - b.x) : Math.hypot(b.vx, b.vy) > 0.5 ? Math.atan2(b.vy, b.vx) : b.k < 0 && !busy ? fromTurn(i.yaw) : b.face;
   b.face += clamp(Math.atan2(Math.sin(look - b.face), Math.cos(look - b.face)), -16 * DT, 16 * DT);
 
+  if (!busy && b.k < 0 && b.lift === 0 && b.st !== St.Search && b.st !== St.Slide && (move || pressed & Key.Jump)) reachUp(b, i, a, env);
+  if (b.lift > 0 && (busy || b.st === St.Search || b.t === 0)) b.lift = 0;
   const r = radiusOf(b);
+  // En train de se hisser : on n'avance pas dans l'obstacle tant qu'on n'est pas à sa hauteur.
+  const hung = b.lift > 0 && b.z < b.lift - 0.25;
+  if (hung) (b.vx *= 0.9), (b.vy *= 0.9);
+  if (b.lift > 0 && !standRoom({ ...b, z: b.lift }, env)) b.duck = 1;
   const h = heightOf(b);
   const p = { x: b.x + b.vx * DT, y: b.y + b.vy * DT };
   collide(b, p, r, h, env);
@@ -276,7 +309,17 @@ export function stepBody(b: Body, i: Input, env: Env): void {
   // --- Hauteur ---
   const was = b.ground;
   const g = env.space.groundAt(b.x, b.y, b.z, r, env.things);
-  if (b.vz > 0 || b.z > g + (was ? STEP : 0.001)) {
+  if (b.lift > 0) {
+    b.z = Math.min(b.lift + 0.02, b.z + (b.lift - b.from > VAULT ? CLIMB_UP : VAULT_UP) * DT);
+    b.vz = 0;
+    b.ground = 0;
+    // Arrivé à hauteur : un peu d'élan vers l'avant, puis le sol reprend la main.
+    if (b.z >= b.lift) {
+      const s = Math.hypot(b.vx, b.vy);
+      if (s < 2.6) (b.vx = Math.cos(b.face) * 2.6), (b.vy = Math.sin(b.face) * 2.6);
+      if (g >= b.lift - 0.03) (b.lift = 0), (b.t = 0);
+    }
+  } else if (b.vz > 0 || b.z > g + (was ? STEP : 0.001)) {
     b.ground = 0;
     b.vz -= GRAVITY * DT;
     let z = b.z + b.vz * DT;
@@ -300,12 +343,57 @@ export function stepBody(b: Body, i: Input, env: Env): void {
   b.late = b.ground ? 7 : Math.max(0, b.late - 1);
 }
 
+/** Un obstacle devant soi : on l'enjambe en courant dessus, ou avec Espace ; un rebord plus haut, avec Espace seulement. */
+function reachUp(b: Body, i: Input, dir: number, env: Env): void {
+  const run = Math.hypot(b.vx, b.vy);
+  const wish = b.early > 0 || (i.b & Key.Jump) !== 0;
+  if (!wish && (run < 3.6 || !b.ground || i.b & Key.Walk)) return;
+  const a = i.b & Key.Move ? dir : b.face;
+  const [ux, uy] = [Math.cos(a), Math.sin(a)];
+  // La vitesse porte plus loin : on commence à lever la jambe avant de toucher.
+  const ahead = RADIUS + 0.12 + Math.min(0.55, run * 0.09);
+  const [x, y] = [b.x + ux * ahead, b.y + uy * ahead];
+  let top = 0;
+  const foot = env.space.groundAt(b.x, b.y, b.z, RADIUS, env.things);
+  env.space.near(x, y, 0.06, (s) => {
+    // Un linteau n'est pas un appui : on passera dessous.
+    if (s.soft || s.ramp || s.z0 > foot + 1.4) return;
+    // La vitrine de la cible ne s'escalade pas : on vient s'y servir.
+    top = Math.max(top, s.look === "vitrine" ? 99 : s.z1);
+  });
+  for (const t of env.things) if (t.k >= 0 && Math.abs(t.x - x) < 1.4 && Math.abs(t.y - y) < 1.4 && thingGap(t, x, y) < 0.04 && t.z < b.z + TALL) top = Math.max(top, t.z + PROPS[t.k]!.h);
+  // Compté depuis le sol : sauter d'abord ne fait pas grimper plus haut.
+  const up = top - foot;
+  const roof = env.space.ceilingAt(x, y, top - 0.2, 0.2);
+  // Une ouverture basse se passe plié en deux, même quand on arrive déjà à sa hauteur.
+  const tight = roof < top + TALL;
+  if (up <= STEP + 0.02 || (top - b.z <= STEP + 0.02 && !(tight && !b.ground)) || up > (wish ? LEDGE : VAULT)) return;
+  // Il faut tenir là-haut, au moins accroupi, et pouvoir s'élever ici.
+  if (roof < top + LOW || env.space.ceilingAt(b.x, b.y, b.z, RADIUS) < top + LOW) return;
+  // Sans Espace, seulement ce qu'on prend de face : longer une table n'y fait pas monter.
+  if (!wish) {
+    const side = (k: number): number => env.space.ray(b.x - uy * k, b.y + ux * k, b.z + STEP + 0.05, b.x - uy * k + ux * 1.3, b.y + ux * k + uy * 1.3, b.z + STEP + 0.05, false);
+    const [l, m] = [side(0.2), side(-0.2)];
+    if (Math.abs(l - m) > 0.3 && l < 1.3 && m < 1.3) return;
+  }
+  b.lift = top;
+  b.t = 45;
+  if (tight) b.duck = 1;
+  b.from = b.z;
+  b.early = 0;
+  b.vz = 0;
+  b.ground = b.late = 0;
+  b.face = a;
+  env.emit(up > VAULT ? "climb" : "vault", 0);
+}
+
 function collide(b: Body, p: { x: number; y: number }, r: number, h: number, env: Env): void {
-  const step = b.ground ? STEP : 0.12;
+  // En franchissant, ce qui ne dépasse pas l'appui visé n'arrête plus, une fois à sa hauteur.
+  const step = b.lift > 0 ? Math.max(0.12, b.lift - b.z <= 0.3 ? b.lift - b.z + 0.01 : 0.12) : b.ground ? STEP : 0.12;
   for (let pass = 0; pass < 2; pass++) {
     let hit = false;
     env.space.near(p.x, p.y, r, (s) => {
-      if (s.z0 >= b.z + h - 0.02) return;
+      if (s.soft || s.z0 >= b.z + h - 0.02) return;
       const qx = clamp(p.x, s.x - s.hw, s.x + s.hw);
       const qy = clamp(p.y, s.y - s.hd, s.y + s.hd);
       if (topAt(s, qx, qy) <= b.z + step) return;
@@ -327,13 +415,40 @@ function collide(b: Body, p: { x: number; y: number }, r: number, h: number, env
     });
     for (const t of env.things) {
       if (t.k < 0 || Math.abs(t.x - p.x) > 1.6 || Math.abs(t.y - p.y) > 1.6) continue;
-      if (t.z >= b.z + h - 0.02 || t.z + PROPS[t.k]!.h <= b.z + 0.12) continue;
+      if (t.z >= b.z + h - 0.02 || t.z + PROPS[t.k]!.h <= b.z + Math.max(0.12, b.lift > 0 ? step : 0)) continue;
       hit = pushFromThing(t, p, r) || hit;
     }
+    hit = passGates(b, p, r, env) || hit;
     if (!hit) break;
   }
   p.x = clamp(p.x, r, env.space.w - r);
   p.y = clamp(p.y, r, env.space.d - r);
+}
+
+/** Portes, grilles, volets : pousse hors de ce qui arrête, et signale ce qu'on ouvre en passant. */
+function passGates(b: Body, p: { x: number; y: number }, r: number, env: Env): boolean {
+  let hit = false;
+  for (let n = 0; n < env.gates.length; n++) {
+    const g = env.gates[n]!;
+    if (Math.abs(g.x - p.x) > 2 || Math.abs(g.y - p.y) > 2 || g.z0 > b.z + 1.6 || g.z1 < b.z + 0.1) continue;
+    const st = env.gateSt[n]!;
+    const { hw, hd } = boxOf(g);
+    const dx = p.x - clamp(p.x, g.x - hw, g.x + hw);
+    const dy = p.y - clamp(p.y, g.y - hd, g.y + hd);
+    const d = Math.hypot(dx, dy);
+    if (d >= r) continue;
+    const run = Math.hypot(b.vx, b.vy);
+    const dash = run > 1.2 && (!b.ground || b.lift > 0);
+    if (!blocks(g, st, env.team === Team.Thief, dash)) {
+      if (shutOf(st)) env.emit("push", n * 2 + (run > 3.2 ? 1 : 0));
+      continue;
+    }
+    hit = true;
+    // On ressort du côté d'où l'on vient, perpendiculairement au mur.
+    if (g.along === "x") p.y = g.y + (b.y >= g.y ? 1 : -1) * (hd + r);
+    else p.x = g.x + (b.x >= g.x ? 1 : -1) * (hw + r);
+  }
+  return hit;
 }
 
 /** L'objet dont on prend l'apparence : celui qu'on vise, sinon le plus proche. */
@@ -381,6 +496,7 @@ function act(b: Body, i: Input, pressed: number, env: Env, def: ClassDef): void 
   if (pressed & Key.Drop) {
     if (def.torch) (b.lamp = b.lamp ? 0 : 1), env.emit("torch", b.lamp);
     else if (env.bag) env.emit("drop", 0);
+    else if (b.cdToss === 0 && !env.peace && b.k < 0) (b.cdToss = TOSS.cd), env.emit("toss", 0);
   }
   if (b.k >= 0) {
     if (i.b & Key.TurnL) b.pdir += 0.13;

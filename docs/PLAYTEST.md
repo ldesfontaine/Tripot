@@ -147,5 +147,6 @@ tsx scripts/theheist/playtest.ts stop lea
 Chaque réponse donne le texte de l'interface et le chemin d'une capture. À deux, l'un des joueurs peut être loin :
 `--avec=tom --rtt=300`. Consigne : ne rien expliquer à l'agent, et lui demander à quel moment il a compris chaque règle.
 
-Sans agent : `scripts/theheist/equilibre.ts` (équilibre des camps, robots), `scripts/theheist/photos.ts` (photo d'un moment
-choisi, vrai écran et vrai moteur), `scripts/theheist/gif.ts` (GIF du README).
+Sans agent : `scripts/theheist/equilibre.ts` (équilibre des camps, robots), `scripts/theheist/discretion.ts` (peut-on se cacher, par combien
+de routes), `scripts/theheist/plan.ts` (plan d'un lieu vu de dessus), `scripts/theheist/photos.ts` (photo d'un moment
+choisi, vrai écran et vrai moteur), `scripts/theheist/poids.ts` (triangles par élément du décor), `scripts/theheist/gif.ts` (GIF du README).

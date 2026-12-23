@@ -14,6 +14,7 @@ import numpy as np
 from mathutils import Euler, Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
+from .matieres import fil, nature
 from .squelette import VERS_REPOS, ZERO
 
 TAU = math.tau
@@ -145,7 +146,7 @@ def courbe_libre(p, n):
 
 
 class Piece:
-    __slots__ = ("v", "f", "n", "c", "fx", "w", "creux", "tri", "vi", "mat")
+    __slots__ = ("v", "f", "n", "c", "fx", "w", "creux", "tri", "vi", "mat", "nature")
 
 
 class Modele:
@@ -484,6 +485,7 @@ class Modele:
         q = Piece()
         q.v, q.n, q.c, q.fx, q.tri, q.vi = np.array(pos), np.array(nor), np.array(col), np.array(fx, float), np.array(tris), np.array(vi)
         q.mat = np.array(mats)
+        q.nature = nature(q.c, q.fx[:, 0].max()) * 4 + fil(q.v)
         q.w = [poids[i] for i in vi]
         q.creux = self.creux
         self.pieces.append(q)

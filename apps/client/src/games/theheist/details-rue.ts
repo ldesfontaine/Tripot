@@ -1,6 +1,8 @@
 import * as THREE from "three";
+import { kindsOf } from "../common/matter/kinds.js";
 import { gentle } from "../common/prefs.js";
 import type { MapDetails } from "./details-casino.js";
+import { split } from "./sight.js";
 
 /*
  * Habillage détaillé de la rue marchande (passe 2) : bijouterie soignée (cible 7,4 ; 20,8), étagères
@@ -104,6 +106,7 @@ class MeshBag {
     g.setAttribute("color", new THREE.BufferAttribute(new Float32Array(this.col), 3));
     g.setAttribute("glow", new THREE.BufferAttribute(new Float32Array(this.glow), 1));
     g.setAttribute("tint", new THREE.BufferAttribute(new Float32Array(this.tint), 1));
+    g.setAttribute("kind", new THREE.BufferAttribute(kindsOf(this.col, 1, false), 1));
     g.computeBoundingSphere();
     return g;
   }
@@ -868,13 +871,28 @@ export function buildRueDetails(material: THREE.Material): MapDetails {
   shopDoorFrame(core, 9.4, 11.2, 13.15, C.woodDark, C.brass, 0xe4d8c4);
   shopDoorFrame(core, 4.0, 5.8, 22.85, C.woodDark, C.brass, 0xe4d8c4);
 
-  // Lambris, cimaises dorées, plinthes & corniche de plafond sur tous les murs intérieurs de BIJOUX
+  // Lambris, cimaises dorées, plinthes & corniche (découpés autour de la grille d'aération x=11.85, y=18.75..19.75)
   core.box(3.32, 18.0, 1.02, 0.05, 9.4, 0.06, C.brass);
   core.box(3.32, 18.0, 3.12, 0.08, 9.4, 0.1, C.woodDark);
   core.box(3.32, 18.0, 0.1, 0.04, 9.4, 0.2, C.woodDark);
-  core.box(11.68, 18.0, 1.02, 0.05, 9.4, 0.06, C.brass);
+  core.box(11.68, 15.95, 1.02, 0.05, 5.1, 0.06, C.brass);
+  core.box(11.68, 21.3, 1.02, 0.05, 2.6, 0.06, C.brass);
   core.box(11.68, 18.0, 3.12, 0.08, 9.4, 0.1, C.woodDark);
-  core.box(11.68, 18.0, 0.1, 0.04, 9.4, 0.2, C.woodDark);
+  core.box(11.68, 15.95, 0.1, 0.04, 5.1, 0.2, C.woodDark);
+  core.box(11.68, 21.3, 0.1, 0.04, 2.6, 0.2, C.woodDark);
+  // Habillage des paravents encadrant la nouvelle cible double-face (7,4 ; 20,2) et du panneau au-dessus (bbf85f4)
+  for (const [x0, x1] of [[4.8, 6.78], [8.02, 9.3]] as const) {
+    const cx = (x0 + x1) * 0.5, len = x1 - x0;
+    core.box(cx, 20.2, 0.06, len + 0.02, 0.20, 0.12, C.woodDark);
+    core.box(cx, 20.2, 2.115, len + 0.04, 0.22, 0.045, C.brass);
+  }
+  core.box(7.4, 20.2, 2.115, 1.38, 0.22, 0.045, C.brass);
+  core.box(7.4, 20.2, 1.13, 1.34, 0.20, 0.035, C.brass);
+  // Rebord métallique de la trémie ouverte sur le toit de la bijouterie (9,4-10,6 ; 21-22,2)
+  core.box(10.0, 20.96, 3.42, 1.36, 0.08, 0.04, C.iron);
+  core.box(10.0, 22.24, 3.42, 1.36, 0.08, 0.04, C.iron);
+  core.box(9.36, 21.6, 3.42, 0.08, 1.2, 0.04, C.iron);
+  core.box(10.64, 21.6, 3.42, 0.08, 1.2, 0.04, C.iron);
   // Mur nord (y = 22.68) : section est de la porte (5.8..11.7)
   core.box(8.8, 22.68, 1.02, 5.8, 0.05, 0.06, C.brass);
   core.box(8.8, 22.68, 3.12, 5.8, 0.08, 0.1, C.woodDark);
@@ -1007,9 +1025,11 @@ export function buildRueDetails(material: THREE.Material): MapDetails {
   shopDoorFrame(core, 31.4, 33.2, 13.15, C.woodDark, C.brass, 0x8ba0a8);
   shopDoorFrame(core, 26.1, 27.9, 22.85, C.woodDark, C.wood, 0x8ba0a8);
 
-  // Cimaises bois, poutres de plafond & miroir sur les murs du Bar
-  core.box(25.82, 18.0, 1.02, 0.05, 9.4, 0.06, C.wood);
-  core.box(33.68, 18.0, 1.02, 0.05, 9.4, 0.06, C.wood);
+  // Cimaises bois découpées autour des bouches d'aération (y=18.75..19.75), poutres de plafond & miroir
+  core.box(25.82, 15.95, 1.02, 0.05, 5.1, 0.06, C.wood);
+  core.box(25.82, 21.3, 1.02, 0.05, 2.6, 0.06, C.wood);
+  core.box(33.68, 15.95, 1.02, 0.05, 5.1, 0.06, C.wood);
+  core.box(33.68, 21.3, 1.02, 0.05, 2.6, 0.06, C.wood);
   for (const by of [15.5, 18.0, 20.5]) core.box(29.75, by, 3.14, 8.2, 0.18, 0.14, C.woodDark); // Poutres plafond
 
   // ÉTAGÈRE BAR TRANSFORMÉE (x = 31.8..32.4, y = 15.4..19.8, face W) : bar à bouteilles et verres !
@@ -1095,10 +1115,10 @@ export function buildRueDetails(material: THREE.Material): MapDetails {
   // 8. RUELLE ARRIÈRE (y = 23..27.65) — Conduits, gouttières d'angle, flaques, briques écaillées
   // =================================================================================================
 
-  // Conduits électriques guidant l'œil vers le disjoncteur (9.6, 23.02, z=1..1.9)
+  // Conduits électriques guidant l'œil vers le disjoncteur (9.6, 23.02), dégagés de l'échafaudage (15-20,15 ; 23,05-24,35)
   for (const dx of [-0.14, 0, 0.14]) core.cyl(9.6 + dx, 23.05, 2.58, 0.02, 0.02, 1.24, 6, C.zincDark);
   core.box(9.6, 23.06, 2.02, 0.58, 0.1, 0.08, C.zincDark);
-  core.cyl(12.2, 23.06, 3.06, 0.032, 0.032, 16.0, 6, C.zincDark, 0, 0, Math.PI / 2);
+  core.cyl(10.2, 23.06, 3.06, 0.032, 0.032, 8.4, 6, C.zincDark, 0, 0, Math.PI / 2);
   frame(core, decals, 8.85, 23.02, 2.15, 0.42, 0.42, "N", 0, 2, C.iron);
   // Gouttières verticales aux angles arrière des boutiques (habillent aussi les raccords verticaux)
   for (const bx of [3.04, 11.96, 14.54, 22.96, 25.54, 33.96, 36.04, 44.96]) {
@@ -1115,7 +1135,7 @@ export function buildRueDetails(material: THREE.Material): MapDetails {
   for (const [wx, wy, ww, wh] of [[10.8, 25.3, 2.4, 1.4], [19.2, 25.6, 2.8, 1.5], [35.2, 25.4, 2.4, 1.3]] as const) {
     wear.quad(wx, wy, 0.015, ww, wh, "U", 1, 0, 0.15);
   }
-  for (const cx of [6.5, 18.0, 36.5]) {
+  for (const cx of [6.5, 21.8, 36.5]) {
     core.cable(cx, 23.02, 3.1, cx, 27.48, 2.55, 0.22, 5, 0.012, C.iron);
     decals.quad(cx, 25.4, 0.015, 0.45, 0.45, "U", 3, 2);
     wear.quad(cx + 2.2, 24.4, 0.017, 0.72, 0.72, "U", 0, 1, 0.4);
@@ -1125,7 +1145,26 @@ export function buildRueDetails(material: THREE.Material): MapDetails {
   core.cyl(11.15, 23.04, 2.38, 0.022, 0.022, 1.35, 6, C.zincDark);
   wear.quad(10.55, 23.03, 1.85, 0.95, 0.72, "N", 3, 0);
   wear.quad(10.8, 23.03, 0.52, 1.2, 0.95, "N", 2, 0);
-  wallSwitch(core, glow, spans, 15.2, 23.02, 1.35, "N", 4);
+  wallSwitch(core, glow, spans, 22.4, 23.02, 1.35, "N", 4);
+
+  // Habillage des nouveaux bacs bas de la rue et des cours (bbf85f4) : bordure bois + feuillage à facettes
+  const rueBacs: readonly [number, number, number, number][] = [
+    [3.0, 6.6, 5.0, 7.2], [12.6, 10.0, 14.6, 10.6], [20.6, 5.2, 22.0, 5.8], [26.8, 9.6, 27.4, 11.4], [41.8, 10.0, 43.8, 10.6],
+    [12.4, 26.6, 14.0, 27.2], [37.4, 28.6, 38.0, 30.0], [19.4, 28.6, 20.0, 30.0], [24.6, 31.4, 26.2, 32.0],
+  ];
+  const leafPal = [0x2c5c3a, 0x386e44, 0x244d31];
+  for (const [x0, y0, x1, y1] of rueBacs) {
+    const cx = (x0 + x1) * 0.5, cy = (y0 + y1) * 0.5, dx = x1 - x0, dy = y1 - y0;
+    core.box(cx, cy, 1.01, dx + 0.05, dy + 0.05, 0.04, C.woodDark);
+    const alongX = dx > dy;
+    const len = alongX ? dx : dy;
+    const n = Math.max(3, Math.round(len * 2.2));
+    for (let k = 0; k < n; k++) {
+      const u = -len * 0.36 + (len * 0.72 * k) / (n - 1);
+      const off = ((k % 2) * 2 - 1) * 0.05;
+      core.ball(alongX ? cx + u : cx + off, alongX ? cy + off : cy + u, 1.08 + (k % 2) * 0.04, 0.14 + (k % 3) * 0.025, 7, leafPal[k % 3]!);
+    }
+  }
 
   // =================================================================================================
   // 9. COURS & PARKING (y = 27.8..33.4)
@@ -1178,7 +1217,7 @@ export function buildRueDetails(material: THREE.Material): MapDetails {
     fanBag.box(Math.cos(a) * 0.11, 0, Math.sin(a) * 0.11, 0.16, 0.02, 0.055, C.zincDark, 0);
   }
   const fanGeo = fanBag.build();
-  const fanSpots: [number, number, number][] = [[29.2, 18.12, 4.05], [17.4, 23.06, 2.4]];
+  const fanSpots: [number, number, number][] = [[29.2, 18.12, 4.05], [28.6, 23.06, 2.4]];
   const fanMesh = new THREE.InstancedMesh(fanGeo, material, fanSpots.length);
   live.add(fanMesh);
 
@@ -1208,13 +1247,10 @@ export function buildRueDetails(material: THREE.Material): MapDetails {
   const birdMesh = new THREE.InstancedMesh(birdGeo, material, birdSpots.length);
   live.add(birdMesh);
 
-  const coreGeo = core.build();
-  const coreMesh = new THREE.Mesh(coreGeo, material);
-  coreMesh.receiveShadow = true;
-
-  const richGeo = rich.build();
-  const richMesh = new THREE.Mesh(richGeo, material);
-  richMesh.receiveShadow = true;
+  // Un pan par quartier : grande rue, boutiques, ruelle et cours, moitié ouest et moitié est.
+  const quarter = (x: number, y: number): number => (y < 13 ? 0 : y < 23 ? 1 : 2) * 2 + (x < 24 ? 0 : 1);
+  const coreMesh = new THREE.Group().add(...split(core.build(), quarter).map((g) => new THREE.Mesh(g, material)));
+  const richMesh = new THREE.Group().add(...split(rich.build(), quarter).map((g) => new THREE.Mesh(g, material)));
 
   const glowGeo = glow.build();
   const glowMesh = new THREE.Mesh(glowGeo, material);
@@ -1303,6 +1339,7 @@ export function buildRueDetails(material: THREE.Material): MapDetails {
 
   return {
     group,
+    parts: [...coreMesh.children, ...richMesh.children] as THREE.Mesh[],
     setLow(low: boolean): void {
       isLow = low;
       richMesh.visible = !low;
@@ -1324,8 +1361,7 @@ export function buildRueDetails(material: THREE.Material): MapDetails {
       poseLive(elapsed);
     },
     dispose(): void {
-      coreGeo.dispose();
-      richGeo.dispose();
+      for (const m of [...coreMesh.children, ...richMesh.children] as THREE.Mesh[]) m.geometry.dispose();
       glowGeo.dispose();
       decalGeo.dispose();
       decalMat.dispose();

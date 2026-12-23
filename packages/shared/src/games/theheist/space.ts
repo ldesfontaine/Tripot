@@ -17,6 +17,8 @@ export interface Solid {
   ramp?: 1 | 2 | 3 | 4;
   /** On voit au travers (vitre, garde-corps), sans passer. */
   clear?: boolean;
+  /** N'arrête que le regard et la lumière, pas les corps. */
+  soft?: boolean;
   /** Ce que c'est, pour l'habiller. */
   look: string;
 }
@@ -95,7 +97,7 @@ export class Space {
     let g = 0;
     const reach = r * 0.7;
     this.near(x, y, reach, (s) => {
-      const t = topAt(s, clamp(x, s.x - s.hw, s.x + s.hw), clamp(y, s.y - s.hd, s.y + s.hd));
+      const t = s.soft ? 0 : topAt(s, clamp(x, s.x - s.hw, s.x + s.hw), clamp(y, s.y - s.hd, s.y + s.hd));
       if (t <= z + STEP && t > g) g = t;
     });
     if (things)
@@ -112,7 +114,7 @@ export class Space {
   ceilingAt(x: number, y: number, z: number, r: number): number {
     let c = 99;
     this.near(x, y, r * 0.8, (s) => {
-      if (s.z0 > z + 0.3 && s.z0 < c) c = s.z0;
+      if (!s.soft && s.z0 > z + 0.3 && s.z0 < c) c = s.z0;
     });
     return c;
   }
@@ -273,8 +275,11 @@ export function rayThing(t: Thing, ax: number, ay: number, az: number, ux: numbe
 const NAV = 0.5;
 const TALL = 1.72;
 const WIDE = 0.34;
-/** Hauteur qu'on monte en sautant, et chute sans hésiter. */
-const HOP = 0.98;
+/** À plat ventre. */
+const FLAT = 0.98;
+/** Hauteur qu'on enjambe, qu'on grimpe à la force des bras, et chute sans hésiter. */
+const HOP = 1.12;
+const CLIMB = 2.1;
 const DROP = 3.8;
 
 export interface NavNode {
@@ -283,6 +288,8 @@ export interface NavNode {
   z: number;
   /** Distance au mur le plus proche (m), plafonnée. */
   room: number;
+  /** On n'y tient qu'à plat ventre : conduit, dessous de scène. Les vigiles n'y vont pas. */
+  low: boolean;
 }
 
 /** Graphe de marche : cases de 50 cm, sur tous les étages. Tableaux plats : une recherche n'alloue presque rien. */
@@ -316,12 +323,15 @@ export class Nav {
         const y = (cy + 0.5) * NAV;
         const tops = [0];
         space.near(x, y, 0.05, (s) => {
+          // On ne marche pas sur la tranche d'une cloison.
+          if (Math.min(s.hw, s.hd) < 0.2) return;
           const t = Math.round(topAt(s, x, y) * 100) / 100;
           if (!tops.includes(t)) tops.push(t);
         });
         for (const z of tops.sort((a, b) => a - b)) {
-          if (!this.free(x, y, z, WIDE)) continue;
-          const n = this.nodes.push({ x, y, z, room: 0 }) - 1;
+          const low = !this.free(x, y, z, WIDE);
+          if (low && !this.free(x, y, z, WIDE, FLAT)) continue;
+          const n = this.nodes.push({ x, y, z, room: 0, low }) - 1;
           this.next.push(this.byCell[cy * this.cols + cx]!);
           this.byCell[cy * this.cols + cx] = n;
         }
@@ -343,13 +353,25 @@ export class Nav {
             if (c > 0) to.push(j), toll.push(c);
           }
         }
+      // Un rebord mange la case qui le touche : on franchit d'une case à la suivante, tout droit.
+      if (!n.low) for (const [dx, dy] of [[2, 0], [-2, 0], [0, 2], [0, -2]] as const) {
+        if (cx + dx < 0 || cx + dx >= this.cols || cy + dy < 0 || cy + dy >= this.rows) continue;
+        for (let j = this.byCell[(cy + dy) * this.cols + cx + dx]!; j >= 0; j = this.next[j]!) {
+          const m = this.nodes[j]!;
+          const up = m.z - n.z;
+          if (m.low || Math.abs(up) <= STEP || up > CLIMB || up < -DROP) continue;
+          const z = Math.max(n.z, m.z) + STEP + 0.05;
+          if (space.ray(n.x, n.y, z, m.x, m.y, z, false) < 0.99 || space.ray(n.x, n.y, z + 1, m.x, m.y, z + 1, false) < 0.99) continue;
+          to.push(j), toll.push(1 + (up > HOP ? 4 : up > 0 ? 1.5 : 0.6));
+        }
+      }
     }
     this.first[count] = to.length;
     this.to = Int32Array.from(to);
     this.toll = Float32Array.from(toll);
     for (const n of this.nodes)
       for (let r = 0.5; r <= 1.75; r += 0.25)
-        if (this.free(n.x, n.y, n.z, r)) n.room = r;
+        if (this.free(n.x, n.y, n.z, r, n.low ? FLAT : TALL)) n.room = r;
         else break;
     this.cost = new Float32Array(count);
     this.from = new Int32Array(count);
@@ -358,15 +380,15 @@ export class Nav {
     this.heapN = new Int32Array(count * 9);
     this.heapP = new Float32Array(count * 9);
     const reached = this.reach(this.at(start.x, start.y, start.z));
-    for (let i = 0; i < count; i++) if (reached[i]) this.open.push(i);
+    for (let i = 0; i < count; i++) if (reached[i] && !this.nodes[i]!.low) this.open.push(i);
   }
 
-  /** Un corps debout tient-il là ? */
-  private free(x: number, y: number, z: number, r: number): boolean {
+  /** Un corps de cette taille tient-il là ? */
+  private free(x: number, y: number, z: number, r: number, h = TALL): boolean {
     if (x < r || y < r || x > this.space.w - r || y > this.space.d - r) return false;
     let ok = true;
     this.space.near(x, y, r, (s) => {
-      if (!ok || s.z0 >= z + TALL || s.z1 <= z + STEP) return;
+      if (!ok || s.z0 >= z + h || s.z1 <= z + STEP) return;
       const px = clamp(x, s.x - s.hw, s.x + s.hw);
       const py = clamp(y, s.y - s.hd, s.y + s.hd);
       if (Math.hypot(px - x, py - y) < r && topAt(s, px, py) > z + STEP) ok = false;
@@ -378,8 +400,9 @@ export class Nav {
     const up = b.z - a.z;
     if (up > HOP || up < -DROP || (diagonal && Math.abs(up) > STEP)) return 0;
     // Un pas de côté à mi-chemin ne doit pas couper un angle.
-    if (diagonal && !this.free((a.x + b.x) / 2, (a.y + b.y) / 2, Math.max(a.z, b.z), WIDE - 0.04)) return 0;
-    return Math.hypot(b.x - a.x, b.y - a.y) + (up > STEP ? 1.5 : up < -STEP ? 0.6 : 0);
+    if (diagonal && !this.free((a.x + b.x) / 2, (a.y + b.y) / 2, Math.max(a.z, b.z), WIDE - 0.04, a.low || b.low ? FLAT : TALL)) return 0;
+    if ((a.low || b.low) && Math.abs(up) > STEP) return 0;
+    return Math.hypot(b.x - a.x, b.y - a.y) + (up > STEP ? 1.5 : up < -STEP ? 0.6 : 0) + (b.low ? 0.6 : 0);
   }
 
   /** Nœud le plus proche d'un point. */

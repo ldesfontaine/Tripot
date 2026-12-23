@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import type { LightField, LightState, Torch } from "@tripot/shared/theheist";
-import type { Viewpoint } from "./lighting.js";
+import type { Light, Viewpoint } from "./lighting.js";
 
 /*
  * L'œil : il s'habitue à la pénombre, plisse devant une torche. Il ne change que l'image du lieu. Un joueur caché n'est
@@ -43,7 +43,7 @@ export class Eye {
     this.seen = -1;
   }
 
-  frame(s: LightState, me: Viewpoint, camera: THREE.Camera, torches: readonly (Torch | null)[], glare: THREE.Vector4[], sec: number): void {
+  frame(s: LightState, me: Viewpoint, camera: THREE.Camera, torches: readonly (Torch | null)[], glare: THREE.Vector4[], sec: number, lens: readonly THREE.Vector3[], crowd: Light["crowd"]): void {
     let e = 0;
     for (const [x, y] of AROUND) e += Math.min(1, this.field.at(me.x + x, me.y + y, me.z + 1.2, s)) / AROUND.length;
     this.seen = this.seen < 0 ? e : this.seen + (e - this.seen) * (1 - Math.exp(-sec / (e > this.seen ? BRIGHTER : DARKER)));
@@ -65,6 +65,7 @@ export class Eye {
         const inside = Math.max(0, Math.min(1, (facing - t.cos + 0.06) / (1.06 - t.cos)));
         k = facing > 0 ? 0.12 * facing + 0.88 * inside * inside * Math.max(0, 1 - d / (t.range * 1.5)) : 0;
         if (k > 0 && this.field.shadowed(t.x, t.y, t.z, c.x, -c.z, c.y)) k = 0;
+        if (k > 0 && crowd.some((b) => hides(b, c, lens[i]!))) k = 0;
       }
       g.x += (k - g.x) * (1 - Math.exp(-sec / 0.06));
       g.y = 0.5 + d * (0.05 + 0.42 * g.x);
@@ -77,4 +78,16 @@ export class Eye {
     this.exposure = (1.22 - 0.3 * Math.min(1, this.seen * 1.4)) * (1 - 0.35 * worst) * now ** 0.45;
     this.dusk = now * (1 - 0.3 * worst);
   }
+}
+
+/** Ce corps est-il entre l'œil et la lentille ? Un cylindre, sauf tout près de la lentille : elle dépasse de celui qui la porte. */
+export function hides(b: Light["crowd"][number], eye: THREE.Vector3, lens: THREE.Vector3): boolean {
+  const [dx, dy, dz] = [eye.x - lens.x, -eye.z + lens.z, eye.y - lens.y];
+  const [px, py] = [b.x - lens.x, b.y + lens.z];
+  const l = dx * dx + dy * dy;
+  if (l < 0.01) return false;
+  const t = (px * dx + py * dy) / l;
+  if (t <= 0 || t >= 1 || t * Math.sqrt(l) < 0.05) return false;
+  const z = lens.y + dz * t;
+  return z > b.z && z < b.z + b.h && Math.hypot(px - dx * t, py - dy * t) < b.r;
 }

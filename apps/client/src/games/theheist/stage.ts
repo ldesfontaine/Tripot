@@ -1,20 +1,28 @@
 import * as THREE from "three";
-import { CLASSES, MAP_IDS, MAX_ACTORS, Cls, PLATFORM, PROPS, Phase, Prize, St, TALL, TRACK, Team, Train, eyeOf, loadMap, propRadius, type ActorPose, type GameEvent, type MapDef, type Scene, type Space } from "@tripot/shared/theheist";
+import { CLASSES, MAP_IDS, MAX_ACTORS, Cls, Gate, PLATFORM, PROPS, Phase, Prize, St, TALL, TRACK, Team, Train, eyeOf, fieldOf, loadMap, movingOf, propRadius, type ActorPose, type GameEvent, type MapDef, type Scene, type Solid, type Space } from "@tripot/shared/theheist";
 import { reportFrame, stopReporting } from "../../perf.js";
 import { FAST, qualityPref } from "../common/prefs.js";
 import { Pace, firstLevel, pixelRatio } from "../common/three/pace.js";
+import { Surface, type Room } from "../common/matter/surface.js";
 import { PostFx } from "../common/three/postfx.js";
+import { Moonbeams } from "./light/beams.js";
+import { Grounds } from "./light/grounds.js";
+import { HUSH, Nightfall } from "./light/night.js";
+import { ROOMS, SHEETS_OF, fineMatter } from "./matters.js";
 import { AMBIANCES } from "./ambiance.js";
 import { buildDetails, type DetailSet } from "./details.js";
-import { disposeBackdrop, loadBackdrop } from "./fonds.js";
+import { disposeBackdrop, loadBackdrop, type Backdrop } from "./fonds.js";
 import { Effects, Spots } from "./fx.js";
 import { Objects, model, pose } from "./objects.js";
+import { Heroes } from "./heroes.js";
+import { Sight } from "./sight.js";
 import { People } from "./people.js";
 import { buildCasinoDetails, type MapDetails } from "./details-casino.js";
 import { buildRueDetails } from "./details-rue.js";
 import { Doors } from "./doors.js";
 import { Gear, PRIZE } from "./gear.js";
 import { Lamps } from "./lamps.js";
+import { Passages } from "./passages.js";
 import { Light, bakeSome, buildPlace, type Place } from "./place.js";
 
 /*
@@ -33,13 +41,20 @@ const LEVELS = [
   { name: "basse", post: false, ratio: 1, pixels: 1_300_000, rest: 6_000 },
 ] as const;
 const LOWEST = LEVELS.length - 1;
+/** La qualité automatique allège la matière avant de changer de cran : quatre pas par cran. */
+const TRIMS = 4;
 const LEVEL_OF = { auto: 0, haute: 0, moyenne: 1, basse: 2 } as const;
 const AUTO_KEY = "tripot.theheist.cran";
+
+const EVERYWHERE = new THREE.Frustum(...[1, -1].flatMap((s) => [0, 1, 2].map((a) => new THREE.Plane(new THREE.Vector3().setComponent(a, s), 1e4))) as [THREE.Plane, THREE.Plane, THREE.Plane, THREE.Plane, THREE.Plane, THREE.Plane]);
 const CALM_AFTER = 1500;
 const CALM_FRAME = 1000 / 24;
 const HOLD_MS = 4000;
 const COMPILE_MS = 800;
 const FADE_MS = 450;
+
+/** Objets sur pieds : la lumière passe dessous. */
+const LEGGED = new Set(["chaise", "tabouret", "banc", "chariot", "chevalet"]);
 
 /** « Réduire les animations » : ni secousse, ni survol tournant, ni lumière qui bat. */
 const CALM = matchMedia("(prefers-reduced-motion: reduce)");
@@ -73,15 +88,29 @@ export class Stage {
   private readonly spots = new Spots();
   private gear: Gear | null = null;
   private lamps: Lamps | null = null;
+  private passages: Passages | null = null;
   /** Habillage du lieu, et l'état des lampes qu'il montre. */
   private dressing: MapDetails | null = null;
+  private heroes: Heroes | null = null;
+  private backdrop: Backdrop | null = null;
   private lampsShown = new Int8Array(0);
   private readonly doors = new Doors();
+  /** Feuilles et sonde des matières travaillées ; absentes, celles d'avant. */
+  private surface: Surface | null = null;
+  private grounds: Grounds | null = null;
+  private nightfall: Nightfall | null = null;
+  private beams: Moonbeams | null = null;
+  private sight: Sight | null = null;
+  /** La sonde attend que le lieu soit meublé. */
+  private probeAt = 0;
+  private probeWarm = false;
+  /** Tables du décor, qui font de l'ombre comme les objets. */
+  private tables: readonly Solid[] = [];
   private building = 0;
   private post: PostFx | null = null;
   private quality = 0;
   private pace: Pace | null = null;
-  private pending: { level: number; urgent: boolean; since: number } | null = null;
+  private pending: { level: number; step: number; urgent: boolean; since: number } | null = null;
   private activeAt = performance.now();
   private drawnAt = 0;
   private readonly ro: ResizeObserver;
@@ -114,6 +143,12 @@ export class Stage {
     this.renderer.info.autoReset = false;
     this.renderer.toneMapping = THREE.NeutralToneMapping;
     host.append(this.renderer.domElement);
+    // Carte graphique perdue puis rendue : Three renvoie tout, sauf les feuilles et la sonde, dont la mémoire ne garde rien.
+    this.renderer.domElement.addEventListener("webglcontextrestored", () => {
+      this.surface?.dispose();
+      this.surface = null;
+      this.applyMatter();
+    });
     const ring = new THREE.RingGeometry(0.9, 1, 40).rotateX(-Math.PI / 2);
     this.mark = new THREE.Mesh(ring, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, depthWrite: false }));
     this.mark.visible = false;
@@ -128,6 +163,9 @@ export class Stage {
 
   // --- Lieu ----------------------------------------------------------------------------------------------
 
+  private hung: Hung[] = [];
+  /** Équipiers trop près de la caméra, par place. */
+  private readonly blur = new Uint8Array(16);
   private open(def: MapDef): void {
     this.building++;
     this.place?.dispose();
@@ -135,27 +173,66 @@ export class Stage {
     this.people?.dispose();
     if (this.gear) this.scene.remove(this.gear.group), this.gear.dispose();
     if (this.lamps) this.scene.remove(this.lamps.group), this.lamps.dispose();
+    if (this.passages) this.scene.remove(this.passages.group), this.passages.dispose();
     if (this.dressing) this.scene.remove(this.dressing.group), this.dressing.dispose();
+    if (this.heroes) this.scene.remove(this.heroes.group), this.heroes.dispose();
+    if (this.backdrop) this.backdrop.dispose?.(), (this.backdrop = null);
     for (const o of [this.place?.group, this.objects?.group, this.people?.group, ...this.loots.flatMap((l) => [l.full, l.empty])]) if (o) this.scene.remove(o);
     this.people = null;
     this.map = def;
     const { space } = loadMap(def.id, def.small);
     this.space = space;
+    this.hung = [
+      ...def.signs.map((g): Hung => [g.x, g.y, g.z, Math.abs(Math.sin(g.dir)) > 0.5 ? g.w / 2 : 0.06, Math.abs(Math.sin(g.dir)) > 0.5 ? 0.06 : g.w / 2, g.w / 8]),
+      ...(def.id === "casino" ? [CLOCK] : []),
+    ];
     const amb = AMBIANCES[def.id];
     const light = new Light(def);
     this.lit = false;
+    this.stopped = "";
     light.detail(LEVELS[this.quality]!.name);
+    if (this.grounds) this.scene.remove(this.grounds.mesh), this.grounds.dispose();
+    this.grounds = null;
+    this.nightfall?.dispose();
+    this.nightfall = null;
+    if (this.beams) this.scene.remove(this.beams.mesh), this.beams.dispose();
+    this.beams = null;
+    if (ROOMS[def.id] && fineMatter.get() && !FAST) {
+      // Chaque lieu a ses feuilles ; ce que la qualité a déjà allégé le reste.
+      if (this.surface && this.surface.names !== SHEETS_OF[def.id]) this.surface.dispose(), (this.surface = null);
+      if (!this.surface) (this.surface = new Surface(this.renderer, SHEETS_OF[def.id])), this.surface.trim((this.pace?.level ?? 0) % TRIMS);
+      this.loadSheets();
+      this.nightfall = new Nightfall(def, HUSH[def.id]!);
+      light.surface = { ...this.surface.uniforms, ...this.nightfall.uniforms };
+      this.grounds = new Grounds(def, fieldOf(def), { ...light.uniforms, ...this.nightfall.uniforms }, light.level);
+      this.scene.add(this.grounds.mesh);
+      if (this.nightfall.h.pane) {
+        this.beams = new Moonbeams({ ...light.uniforms, ...this.nightfall.uniforms }, 0.011);
+        this.beams.detail(LEVELS[this.quality]!.name);
+        this.scene.add(this.beams.mesh);
+      }
+      this.probeAt = 3;
+    }
     this.objects = new Objects(light);
-    this.place = buildPlace(def, space, light, this.objects.material);
+    this.sight?.dispose();
+    const sight = (this.sight = new Sight(def));
+    sight.setLow(this.quality === LOWEST);
+    this.place = buildPlace(def, space, light, this.objects.material, (o) => sight.adopt(o));
     this.gear = new Gear(def, space, this.objects.material);
     this.lamps = new Lamps(def, space, this.objects.material);
     this.scene.add(this.place.group, this.objects.group, this.gear.group, this.lamps.group);
+    this.passages = new Passages(def.id, def.gates, this.objects.material, this.place.glass);
+    this.scene.add(this.passages.group);
     this.details = buildDetails(def.id, light);
     this.details.setLow(this.quality === LOWEST);
     this.place.group.add(this.details.group);
     this.dressing = def.id === "casino" ? buildCasinoDetails(this.objects.material) : def.id === "rue" ? buildRueDetails(this.objects.material) : null;
     this.lampsShown = new Int8Array(def.lamps.length).fill(-1);
-    if (this.dressing) this.dressing.setLow(this.quality === LOWEST), this.scene.add(this.dressing.group);
+    if (this.dressing) this.dressing.setLow(this.quality === LOWEST), this.scene.add(this.dressing.group), this.dressing.parts.forEach((p) => sight.part(p));
+    const furniture = this.place.group;
+    this.heroes = new Heroes(def, this.place.light, () => furniture.getObjectByName("table_roulette"), (o) => sight.adopt(o));
+    this.heroes.setLow(this.quality === LOWEST);
+    this.scene.add(this.heroes.group);
     this.scene.background = new THREE.Color(amb.back);
     Object.assign(this.scene.fog as THREE.Fog, { near: amb.fog[1], far: amb.fog[2] });
     (this.scene.fog as THREE.Fog).color.setHex(amb.fog[0]);
@@ -169,24 +246,72 @@ export class Stage {
     if (moon) this.sun.position.set(moon.from[0], moon.from[2], -moon.from[1]);
     this.setShade();
     this.buildLoots(def);
+    this.tables = def.solids.filter((q) => q.look === "tapis" || q.look === "roulette");
     this.doors.open(def.exits);
     const id = this.building;
     void this.objects.load();
     const { place } = this;
     const inside = this.objects.material;
-    void loadBackdrop(def.id, inside).then((f) => {
+    void loadBackdrop(def.id, inside, this.quality === LOWEST).then((f) => {
       if (id !== this.building) return disposeBackdrop(f, inside);
-      // Posé dans le lieu : il se libère avec lui.
+      this.backdrop = f;
       place.group.add(f.group);
       place.roofs.add(f.roofs);
+      for (const o of [...f.group.children, ...f.roofs.children]) if (o.userData.fixed) sight.adopt(o as THREE.InstancedMesh);
     });
-    void People.load(this.place.light).then((p) => {
+    void People.load(this.place.light, this.quality).then((p) => {
       if (id !== this.building) return p.dispose();
       this.people = p;
-      p.setLow(this.quality === LOWEST);
+      p.at(def, space);
+      p.setLevel(this.quality);
       this.scene.add(p.group);
     });
     this.wake();
+  }
+
+  /** Rouvre le lieu avec l'autre jeu de matières. */
+  applyMatter(): void {
+    if (this.map) this.map = null;
+    this.wake();
+  }
+  private sheetSide(): 512 | 1024 {
+    return this.quality === 0 ? 1024 : 512;
+  }
+  /** Les matières arrivent quand elles peuvent ; en cas d'échec, on redemande un peu plus tard. */
+  private loadSheets(tries = 4): void {
+    const s = this.surface;
+    void s?.load(this.sheetSide()).catch(() => tries > 0 && setTimeout(() => s === this.surface && this.loadSheets(tries - 1), 4000));
+  }
+  private warmProbe(): void {
+    const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
+    this.probeWarm = true;
+    this.renderer.setRenderTarget(target);
+    const ready = this.renderer.compileAsync(this.scene, this.camera);
+    this.renderer.setRenderTarget(null);
+    void ready.finally(() => ((this.probeWarm = false), target.dispose()));
+  }
+  /** Prend la sonde une fois le lieu meublé : lampes allumées, personnages et objets absents. */
+  private probe(s: Scene): void {
+    const room = ROOMS[s.map.id];
+    if (!room || !this.surface || !this.place) return;
+    const { light } = this.place;
+    const { box: b, at } = room;
+    const hidden = [this.objects?.group, this.people?.group, this.grounds?.mesh, this.beams?.mesh, this.spots.mesh, this.mark, this.fx.group, light.air.group].filter((o): o is THREE.Mesh => !!o && o.visible);
+    for (const o of hidden) o.visible = false;
+    // La sonde voit tout : ce qu'un mur cachait à la caméra compte dans ses reflets.
+    if (this.sight) (this.sight.off = true), this.sight.frame(this.camera, EVERYWHERE, 0);
+    const roofs = this.place.roofs.visible;
+    this.place.roofs.visible = true;
+    light.settle({ ...s.light, lamps: new Uint8Array(s.map.lamps.length).fill(1), torches: [], flashes: [] });
+    light.refresh();
+    light.frame(this.renderer, this.camera, { lamps: new Uint8Array(s.map.lamps.length).fill(1), torches: [], flashes: [] }, { x: at[0], y: at[1], z: 0, night: 0 }, 0);
+    const box: Room = { low: new THREE.Vector3(b[0], b[2], -b[4]), high: new THREE.Vector3(b[3], b[5], -b[1]), at: new THREE.Vector3(at[0], at[2], -at[1]) };
+    // La sonde garde la lumière telle quelle.
+    this.nightfall?.grade.set(0, 0);
+    this.surface.look(this.scene, box);
+    this.place.roofs.visible = roofs;
+    for (const o of hidden) o.visible = true;
+    light.settle(s.light);
   }
 
   private setShade(): void {
@@ -250,7 +375,8 @@ export class Stage {
       level = known !== null && Number(known) in LEVELS ? Number(known) : firstLevel(this.gpuName(), LOWEST);
     }
     if (FAST) level = LOWEST;
-    this.pace = q === "auto" && !FAST ? new Pace(level, LOWEST) : null;
+    this.pace = q === "auto" && !FAST ? new Pace(level * TRIMS, LEVELS.length * TRIMS - 1) : null;
+    this.surface?.trim(0);
     this.setLevel(level);
     this.wake();
   }
@@ -271,18 +397,29 @@ export class Stage {
       this.post = null;
     }
     this.place?.light.detail(l.name);
+    this.beams?.detail(l.name);
+    if (this.place?.light.surface) this.loadSheets();
     this.fx.sparse = level === LOWEST;
-    this.people?.setLow(level === LOWEST);
+    this.people?.setLevel(level);
     this.details?.setLow(level === LOWEST);
     this.dressing?.setLow(level === LOWEST);
+    this.heroes?.setLow(level === LOWEST);
+    this.sight?.setLow(level === LOWEST);
+    this.backdrop?.setLow?.(level === LOWEST);
     this.resize();
   }
   private watch(dt: number, now: number): void {
     if (!this.pace || this.pending || dt > 400) return;
     const next = this.pace.frame(dt);
     if (!next) return;
-    this.pending = { ...next, since: now };
-    this.warmUp(next.level);
+    // Une machine à la peine, ou un lieu sans matière à alléger : on saute droit au cran suivant.
+    const down = next.level > this.pace.level;
+    const whole = next.urgent || !this.place?.light.surface;
+    const step = !whole ? next.level : down ? Math.min(LEVELS.length * TRIMS - 1, (this.quality + 1) * TRIMS) : Math.max(0, this.quality - 1) * TRIMS;
+    const level = Math.floor(step / TRIMS);
+    if (level === this.quality) return this.surface?.trim(step % TRIMS), this.pace.moved(step);
+    this.pending = { level, step, urgent: next.urgent, since: now };
+    this.warmUp(level);
   }
   /** Compile les programmes du cran voulu sans rien afficher : la carte s'en charge entre les images. */
   private warmUp(level: number): void {
@@ -310,7 +447,8 @@ export class Stage {
     live.after(still);
     void still.animate([{ opacity: 1 }, { opacity: 0 }], { duration: FADE_MS, easing: "ease-out" }).finished.finally(() => still.remove());
     this.setLevel(p.level);
-    this.pace.moved(p.level);
+    this.surface?.trim(p.step % TRIMS);
+    this.pace.moved(p.step);
     localStorage.setItem(AUTO_KEY, String(p.level));
   }
   wake(): void {
@@ -359,9 +497,13 @@ export class Stage {
     /** Un personnage hors champ peut encore jeter son ombre devant une torche. */
     const nearby = (x: number, y: number, z: number): boolean => near(x, y, z) || place.light.touches(x, y, z + 0.8);
 
+    const { sight } = this;
+    if (sight) (sight.off = !place.roofs.visible || !!this.shot), sight.frame(this.camera, this.frustum, sec);
     objects.begin();
-    const { spots } = this;
+    const { spots, grounds } = this;
     spots.begin();
+    grounds?.begin();
+    if (grounds) for (const t of this.tables) grounds.add(t.x, t.y, t.z0, 0, t.hw, t.hd, t.z1 - t.z0 - 0.05, false);
     // Vibration du jackpot : tout tremble pareil, vrai ou faux.
     const buzz = s.map.event === "jackpot" && s.eventOn ? (CALM.matches ? 0.006 : 0.018) : 0;
     const put = (key: string, k: number, x: number, y: number, z: number, dir: number): void => {
@@ -377,25 +519,37 @@ export class Stage {
       const j = buzz ? Math.sin(now * 0.09 + x * 7 + y * 3) * buzz : 0;
       place.light.cast(k, pose(m, x + j, y, z, dir, sx, sy));
       if (!shown) return;
-      objects.add(k, m);
-      spots.add(x, z, -y, PROPS[k]!.hw * 3, PROPS[k]!.hd * 3, dir + Math.PI / 2);
+      if (this.sight!.thing(key, k, x, y, z)) objects.add(k, m);
+      const p = PROPS[k]!;
+      if (grounds) grounds.add(x, y, z, dir - Math.PI / 2, p.hw * (p.round ? 0.8 : 0.94), p.hd * (p.round ? 0.8 : 0.94), Math.min(1.1, p.h * (LEGGED.has(p.id) ? 0.55 : 0.8)), !LEGGED.has(p.id));
+      else spots.add(x, z, -y, p.hw * 3, p.hd * 3, dir + Math.PI / 2);
     };
     for (const t of s.things) put(`t${t.slot}`, t.k, t.x, t.y, t.z, t.dir);
     for (const a of s.actors) if (a.seen && a.k >= 0 && !(a.slot === watch && this.dist < 0.7 && !this.above)) put(`a${a.slot}`, a.k, a.x, a.y, a.z, a.pdir);
     objects.end();
-    for (const a of s.actors) if (a.seen && a.k < 0 && near(a.x, a.y, a.z)) spots.add(a.x, a.air ? this.space!.groundAt(a.x, a.y, a.z, 0.2) : a.z, -a.y, 1.05, 1.05, 0);
+    for (const a of s.actors) if (a.seen && a.k < 0 && near(a.x, a.y, a.z)) {
+        const floor = a.air ? this.space!.groundAt(a.x, a.y, a.z, 0.2) : a.z;
+        // Sous un personnage, le contact seul : sa silhouette projetée vient de light/shadows.ts.
+        if (grounds) grounds.add(a.x, a.y, floor, a.face, 0.15, 0.17, 0.02, true);
+        else spots.add(a.x, floor, -a.y, 1.05, 1.05, 0);
+      }
     spots.end();
+    grounds?.end();
 
     const colors = this.colors();
     for (const a of s.actors) this.people?.tint(a.slot, colors[a.slot] ?? 0xffffff);
-    this.people?.draw(s.actors, sec, over, this.dist < 0.6 && !this.above ? me.slot : -1, look, nearby);
+    // Un équipier collé à la caméra remplirait l'écran de sa nuque : on ne le dessine pas. Un adversaire, si.
+    const eye = this.camera.position;
+    for (const a of s.actors) this.blur[a.slot] = !a.local && a.team === me.team && Math.hypot(a.x - eye.x, a.y + eye.z, a.z + 1.2 - eye.y) < 1.1 ? 1 : 0;
+    this.people?.draw(s.actors, sec, over, this.dist < 0.6 && !this.above ? me.slot : -1, look, nearby, this.blur);
     const kept = s.prize.st === Prize.Home;
     for (const l of this.loots) (l.full.visible = kept), (l.empty.visible = !kept);
-    this.gear?.frame(s, this.dist < 0.6 && !this.above ? me.slot : -1, CALM.matches ? 0 : this.time);
+    this.gear?.frame(s, this.dist < (this.lift < 0.9 ? 1.7 : 0.6) && !this.above ? me.slot : -1, CALM.matches ? 0 : this.time, this.blur);
     this.lamps?.frame(s);
+    this.passages?.frame(s.gates);
     this.details?.setLamps(s.light.lamps, !s.cut);
     this.trail(s, sec);
-    this.doors.frame(s.phase <= Phase.Play ? s.exit : -1, CALM.matches ? 0 : this.time);
+    this.doors.frame(s.phase <= Phase.Play ? s.exit : -1, s.wide, CALM.matches ? 0 : this.time);
     if (target) {
       const r = Math.max(PROPS[target.k]!.hw, PROPS[target.k]!.hd) + 0.16;
       this.mark.visible = true;
@@ -403,6 +557,7 @@ export class Stage {
       this.mark.position.set(target.x, target.z + 0.03, -target.y);
     } else this.mark.visible = false;
     this.furnish(s, CALM.matches ? 0 : sec);
+    this.backdrop?.update?.(CALM.matches ? 0 : sec);
     this.fx.frame(sec, s.glows, this.time);
 
     if (now - this.activeAt < CALM_AFTER) this.watch(dt, now);
@@ -411,8 +566,20 @@ export class Stage {
       const a = s.actors[t.slot];
       if (a?.seen && this.people?.tip(a, "bout_lampe", v)) place.light.lens(t.slot, v);
     }
+    const { crowd } = place.light;
+    crowd.length = 0;
+    for (const a of s.actors) if (a.seen && a.k < 0) crowd.push({ x: a.x, y: a.y, z: a.z, h: 1.62, r: a.cls === Cls.Costaud ? 0.3 : 0.2 });
     if (!this.lit) (this.lit = true), place.light.settle(s.light);
+    // Les feuilles arrivées, une image de plus pour les modèles, puis la sonde.
+    if (this.probeAt > 0 && !this.probeWarm && this.surface?.sheets.ready && this.people) {
+      if (--this.probeAt === 0) this.probe(s);
+      // Sans traitement d'image, le jeu dessine droit à l'écran : la sonde veut d'autres programmes, compilés entre les images.
+      else if (this.probeAt === 1 && !this.post) this.warmProbe();
+    }
     place.light.frame(this.renderer, this.camera, s.light, { x: me.x, y: me.y, z: me.z, night: CLASSES[me.cls]?.night ?? 0 }, sec);
+    this.nightfall?.frame(s.cut, s.map.event === "averse" && !!s.eventOn, sec);
+    this.surface?.frame(sec);
+    this.beams?.frame(this.camera);
     this.render();
     // Les lieux des manches suivantes, un peu à chaque image : changer de map ne fige rien.
     if (!FAST && s.phase < Phase.Over) MAP_IDS.every((id) => bakeSome(id, 1.5, s.map.small));
@@ -423,6 +590,7 @@ export class Stage {
   /** Les luminaires du décor suivent les lampes des règles, seulement quand l'une change. */
   private furnish(s: Scene, sec: number): void {
     const { dressing, lampsShown } = this;
+    this.heroes?.update(sec);
     if (!dressing) return;
     const { lamps } = s.light;
     let changed = false;
@@ -432,9 +600,13 @@ export class Stage {
   }
 
   private render(): void {
+    const { nightfall } = this;
+    if (nightfall) nightfall.grade.set(this.post ? 0 : nightfall.h.grade[0], this.post ? 0 : nightfall.h.grade[1]);
     if (this.post) {
       this.post.focus = 6;
       this.post.aperture = 0;
+      if (nightfall) this.post.grade.set(nightfall.h.grade[0], nightfall.h.grade[1], CALM.matches ? 1 : 1 + ((this.time * 24) | 0) % 61);
+      else this.post.grade.set(0, 0, 0);
       this.post.render(this.scene, this.camera);
     } else this.renderer.render(this.scene, this.camera);
   }
@@ -478,12 +650,12 @@ export class Stage {
     const roofs = !(brief || this.above);
     this.place!.roofs.visible = roofs;
     if (brief) {
-      // Survol : le vigile apprend le décor avant qu'on n'y touche.
+      // Survol : le vigile voit ce qu'il garde, et ce qui l'entoure.
       const t = CALM.matches ? 0 : this.time * 0.22;
-      const { w, d } = s.map;
-      v.set(w / 2 + Math.cos(t) * w * 0.2, 25, -d / 2 + Math.sin(t) * d * 0.24 + 11);
+      const o = s.map.target;
+      v.set(o.x + Math.cos(t) * 13, o.z + 15, -o.y + Math.sin(t) * 13);
       this.camera.position.lerp(v, Math.min(1, sec * 6));
-      this.camera.lookAt(w / 2 + Math.cos(t) * w * 0.2, 0, -d / 2 + Math.sin(t) * d * 0.24);
+      this.camera.lookAt(o.x, o.z, -o.y);
     } else if (this.shot) {
       const { from, to, fov } = this.shot;
       this.camera.fov = fov;
@@ -498,24 +670,28 @@ export class Stage {
       const h = disguised ? PROPS[me.k]!.h : me.duck || me.st === St.Slide ? 0.95 : TALL;
       // Dos au mur, la caméra monte au lieu de coller à la nuque.
       this.crowd += (Math.max(0, Math.min(1, 1.7 - this.dist)) * 0.75 - this.crowd) * Math.min(1, sec * 6);
-      const wantLift = disguised ? Math.min(1.75, h + 0.35) : me.duck || me.st === St.Slide ? 1.05 : 1.62;
-      const wantDist = disguised ? 2.5 + propRadius(me.k) * 1.6 : me.team === Team.Guard ? 2.7 : 3.1;
+      // Dans un conduit ou sous la scène : la caméra descend avec le corps, juste derrière lui.
+      const roof = this.space!.ray(me.x, me.y, me.z + 0.4, me.x, me.y, me.z + 4.4, false) + 0.4;
+      const crawl = !disguised && roof < 1.35;
+      const wantLift = disguised ? Math.min(1.75, h + 0.35) : crawl ? 0.72 : me.duck || me.st === St.Slide ? 1.05 : 1.62;
+      const wantDist = disguised ? 2.5 + propRadius(me.k) * 1.6 : crawl ? 1.5 : me.team === Team.Guard ? 2.7 : 3.1;
       this.lift += (wantLift - this.lift) * Math.min(1, sec * 10);
-      this.side += ((disguised ? 0.25 : 0.52) - this.side) * Math.min(1, sec * 8);
+      this.side += ((disguised ? 0.25 : crawl ? 0.16 : 0.52) - this.side) * Math.min(1, sec * 8);
       const cy = Math.cos(look.yaw);
       const sy = Math.sin(look.yaw);
       const cp = Math.cos(look.pitch);
       const sp = Math.sin(look.pitch);
       const space = this.space!;
-      space.extra = this.extra(s);
+      this.obstacles(s);
       // Épaule d'abord, puis recul : la caméra ne traverse ni mur ni plafond.
       const ax = me.x;
       const ay = me.y;
-      const az = me.z + Math.min(this.lift + this.crowd, Math.max(this.lift, space.ray(ax, ay, me.z + 1, ax, ay, me.z + 4, false) + 1 - 0.3));
+      const az = me.z + Math.min(this.lift + (crawl ? 0 : this.crowd), Math.max(0.5, roof - 0.2));
       const side = Math.min(this.side + Math.max(0, 1.5 - this.dist) * 0.4, Math.max(0, space.ray(ax, ay, az, ax + sy * 1, ay - cy * 1, az, false) - 0.22));
       const bx = ax + sy * side;
       const by = ay - cy * side;
-      const free = space.ray(bx, by, az, bx - cy * cp * (wantDist + 0.3), by - sy * cp * (wantDist + 0.3), az - sp * (wantDist + 0.3), false) - 0.28;
+      let free = space.ray(bx, by, az, bx - cy * cp * (wantDist + 0.3), by - sy * cp * (wantDist + 0.3), az - sp * (wantDist + 0.3), false) - 0.28;
+      for (const o of this.hung) free = Math.min(free, reach(o, bx, by, az, [-cy * cp, -sy * cp, -sp], 0.16) - 0.06);
       // Un montant de porte ou un pilier tout près du regard mangerait la moitié de l'image : on passe devant, en glissant.
       let open = free;
       for (const k of WHISKERS) {
@@ -538,10 +714,16 @@ export class Stage {
     this.camera.updateMatrixWorld();
     this.frustum.setFromProjectionMatrix(this.proj.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse));
   }
-  private extra(s: Scene) {
-    return this.map!.event === "rame" && (s.eventOn === Train.Docked || s.eventOn === Train.Closing) ? (this.docked ??= loadMapTrain()) : [];
+  /** Rame et passages fermés : la caméra ne les traverse pas. Refait seulement quand l'un change. */
+  private stopped = "";
+  private obstacles(s: Scene): void {
+    let key = `${s.map.id}${s.map.small}${s.eventOn}`;
+    for (const g of s.gates) key += g;
+    if (key === this.stopped) return;
+    this.stopped = key;
+    this.space!.extra = movingOf(s.map, s.eventOn, s.gates);
+    this.place?.light.maps.shut(this.space!.extra.filter((o) => o.soft));
   }
-  private docked: ReturnType<typeof loadMapTrain> | null = null;
 
   /** Point visé au centre de l'écran, ramené à une visée depuis les yeux du personnage. */
   aim(me: ActorPose, look: Look, hit: (ox: number, oy: number, oz: number, ux: number, uy: number, uz: number, far: number) => number): Look {
@@ -625,6 +807,20 @@ export class Stage {
         this.fx.ring(at.x, at.y + 0.15, at.z, 7.5, 0x8fe0ff, 0.7);
         this.fx.ring(at.x, at.y + 1.2, at.z, 5, 0x8fe0ff, 0.5);
         break;
+      case "vault":
+      case "climb":
+        if (a?.seen) this.people?.cross(e.h, a, e.e === "vault" ? 1 : 2);
+        break;
+      case "gate":
+        if (e.h >= 0 && s.map.gates[e.n >> 3]?.kind === "porte") this.people?.gesture(e.h, e.n & 1 ? "shoulder" : "door");
+        // Un volet qui casse, une porte enfoncée : des éclats, un peu de poussière.
+        if (((e.n >> 1) & 3) === Gate.Broken) this.fx.burst(e.x, e.z + 0.5, -e.y, 18, { speed: 2.4, up: 1.2, life: 0.6, size: 0.09, colors: [0x8a5a34, 0xb98d5c, 0x5e3b22], fall: 9 });
+        else if (e.n & 1) this.fx.burst(e.x, e.z + 1, -e.y, 8, { speed: 1.4, up: 0.6, life: 0.4, size: 0.34, colors: [0xefe9e0, 0xd8cfc4], grow: 0.8, a: 0.4, soft: true });
+        break;
+      case "toss":
+        if (e.h >= 0) this.people?.gesture(e.h, "coin");
+        this.fx.burst(e.x, e.z + 0.05, -e.y, 5, { speed: 1.2, up: 1.6, life: 0.35, size: 0.05, colors: [0xffd23f, 0xfff3c8], fall: 9 });
+        break;
       case "flare":
         if (e.h >= 0) this.people?.gesture(e.h, "throw");
         this.fx.burst(e.x, e.z - 0.4, -e.y, 12, { speed: 1.6, up: 2.4, life: 0.6, size: 0.08, colors: [0xffb060, 0xffe0a0], fall: 6 });
@@ -683,7 +879,15 @@ export class Stage {
     this.spots.dispose();
     this.gear?.dispose();
     this.lamps?.dispose();
+    this.passages?.dispose();
     this.dressing?.dispose();
+    this.heroes?.dispose();
+    this.grounds?.dispose();
+    this.nightfall?.dispose();
+    this.beams?.dispose();
+    this.sight?.dispose();
+    this.surface?.dispose();
+    this.backdrop?.dispose?.();
     this.doors.dispose();
     this.scene.traverse((o) => o instanceof THREE.Mesh && o.geometry.dispose());
     this.mark.material.dispose();
@@ -696,5 +900,26 @@ export class Stage {
 const HEARD = new Set<GameEvent["e"]>(["fire", "swing", "pulse", "hit", "down", "slip"]);
 /** Écarts de part et d'autre du regard où rien ne doit s'interposer (m). */
 const WHISKERS = [0.34, -0.34];
+/** Ce qui pend au-dessus des têtes, hors des collisions : enseignes, horloge du casino. Centre, puis demi-tailles. */
+type Hung = readonly [x: number, y: number, z: number, hw: number, hd: number, hh: number];
+const CLOCK: Hung = [23, 18, 3.2, 0.74, 0.74, 0.56];
+/** Distance, le long d'un rayon de direction unitaire, jusqu'à ce volume grossi de `pad`. */
+function reach(b: Hung, x: number, y: number, z: number, u: readonly [number, number, number], pad: number): number {
+  let near = 0;
+  let far = Infinity;
+  const from = [x, y, z];
+  for (let k = 0; k < 3; k++) {
+    const h = b[k + 3]! + pad;
+    const d = b[k]! - from[k]!;
+    if (Math.abs(u[k]!) < 1e-6) {
+      if (Math.abs(d) > h) return Infinity;
+      continue;
+    }
+    const [p, q] = [(d - h) / u[k]!, (d + h) / u[k]!];
+    near = Math.max(near, Math.min(p, q));
+    far = Math.min(far, Math.max(p, q));
+  }
+  // Déjà dedans : c'est au recul de choisir, pas à ce rayon.
+  return near > far || near === 0 ? Infinity : near;
+}
 const RAIN = new THREE.Color(0x1f2936);
-import { train as loadMapTrain } from "@tripot/shared/theheist";

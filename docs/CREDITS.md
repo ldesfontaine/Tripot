@@ -1,7 +1,7 @@
 # Origine des contenus
 
-Tout ce qu'on voit et entend dans Tripot est fait pour Tripot, sauf le tracé des côtes, qui vient d'une carte
-libre de droits.
+Tout ce qu'on voit et entend dans Tripot est fait pour Tripot, à partir de quelques données libres de droits : le tracé des
+côtes, des photos de matières et un corps humain de base.
 
 | Élément | Origine |
 |---|---|
@@ -12,12 +12,15 @@ libre de droits.
 | Pictogrammes, logo, icône | Dessinés à la main en tracés vectoriels. |
 | Décors, événements et objets de TheStick | Inventés pour Tripot, dessinés en code (`lieux.ts`, `scenes.ts`, `arena-art.ts`, `hazard-art.ts`, `figures.ts`). |
 | Personnages, animations, objets et décors de TheHeist (`apps/client/public/models/theheist/*.glb`) | Modelés pour Tripot par nos scripts Blender (`art/blender/`), voir [`MODELES.md`](MODELES.md). Lieux, enseignes et motifs dessinés en code (`apps/client/src/games/theheist/`). |
+| Corps, visages et peau des personnages réalistes de TheHeist | Morphologies inventées à partir des données [MakeHuman / MPFB2](https://github.com/makehumancommunity/mpfb2), CC0 1.0. Vêtements, cuirs et cheveux par nos scripts. Détail : [`perso/SOURCES.md`](../art/blender/perso/SOURCES.md). |
+| Matières des objets vedettes (table de roulette) | Cuites à partir de photos [Poly Haven](https://polyhaven.com/license), CC0 : Rosewood Veneer 1 et Smoked Walnut Veneer (Jenelle van Heerden), Leather Red 02 (Rob Tuytel), Caban (colormass, Rico Cilliers) ; chiffres peints d'après Abril Fatface (TypeTogether, OFL 1.1). Détail : [`vedette/SOURCES.md`](../art/blender/vedette/SOURCES.md). |
 | Porte, affiches et mur du lobby (`apps/client/public/art/*.webp`) | Rendus de nos propres scènes, par `pnpm art`. |
 | Sons et musique | Synthétisés à la volée (`sound.ts`, `theheist/sounds.ts`), aucun fichier. |
 | Règles, cases et histoires de MonoFlop | Cases et histoires : l'auteur et ses amis (projet d'origine). Règles et loyers : ceux du Monopoly, reformulés, sources dans [`etudes/regles-monoflop.md`](etudes/regles-monoflop.md). Les noms de lieux sont de vrais lieux de Nouvelle-Calédonie. |
 | Pack de cartes de Jour de paie | Fourni par l'auteur, effets et prix ajustés pour les 0.6.0 et 0.6.1. Noms des cases et des types de cartes : ceux du jeu d'époque, sources dans [`JOUR-DE-PAIE.md`](JOUR-DE-PAIE.md). |
+| Matières de TheHeist : noyer, cuir, velours, étoffe, fil du tapis, pavé, brique, enduit, béton | Tirées de photos de [Poly Haven](https://polyhaven.com), [CC0](https://polyhaven.com/license) : [Black Walnut Veneer 01](https://polyhaven.com/a/black_walnut_veneer_01) et [02](https://polyhaven.com/a/black_walnut_veneer_02) (Jenelle van Heerden), [Leather White](https://polyhaven.com/a/leather_white) (Rob Tuytel), [Denim Fabric 04](https://polyhaven.com/a/denim_fabric_04), [Velour Velvet](https://polyhaven.com/a/velour_velvet) (colormass, Rico Cilliers), [Dirty Carpet](https://polyhaven.com/a/dirty_carpet) (Rohit Seervi) ; pavé, brique, enduit et béton : [Cobblestone Floor 08](https://polyhaven.com/a/cobblestone_floor_08), [Red Brick 03](https://polyhaven.com/a/red_brick_03) (Rob Tuytel), [Beige Wall 001](https://polyhaven.com/a/beige_wall_001) (Dimitrios Savva, Rico Cilliers), [Concrete Wall 008](https://polyhaven.com/a/concrete_wall_008) (Charlotte Baglioni, Dario Barresi). Le jeu n'en garde que le relief, la rugosité et les variations de clarté. |
 
-Aucune image générée par un modèle d'images, aucun asset téléchargé hors le tracé des côtes.
+Aucune image générée par un modèle d'images. Rien d'autre n'est téléchargé, et rien n'est sous licence non commerciale.
 
 ## Logiciels et polices
 

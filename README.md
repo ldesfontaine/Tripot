@@ -44,17 +44,13 @@ Onze arènes, chacune avec sa façon de circuler et ses deux événements.
 
 Des voleurs dans le noir, des vigiles avec une lampe, une seule cible. On ne voit que ce qui est éclairé.
 
-Voleur : passer dans le dos du vigile, puis prendre la caisse de jetons.
+Voleur : une grille d'aération, un passage sous la scène, et la caisse de jetons.
 
-![Un voleur assomme un vigile par derrière et prend la caisse du casino](docs/showcase/theheist-dos.gif)
+![Un voleur ouvre une grille d'aération, rampe sous la scène du casino, prend la caisse de jetons et repart](docs/showcase/theheist-aeration.gif)
 
-Vigile : la torche trouve le porteur dans la ruelle.
+Vigile : la lampe trouve quelqu'un dans la ruelle.
 
-![La lampe d'un vigile balaie une ruelle sombre et révèle un voleur, qui s'enfuit](docs/showcase/theheist-torche.gif)
-
-Une valise de plus parmi les valises, le temps que le faisceau passe.
-
-![Un voleur se change en valise sur le quai, un vigile l'éclaire et s'éloigne](docs/showcase/theheist-valise.gif)
+![Un vigile balaie une ruelle sombre à la lampe, y surprend un voleur et l'assomme](docs/showcase/theheist-torche.gif)
 
 Toutes les captures : [`docs/showcase/`](docs/showcase/README.md).
 

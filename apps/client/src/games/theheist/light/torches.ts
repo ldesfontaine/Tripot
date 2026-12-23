@@ -38,20 +38,11 @@ function volumes(solids: readonly Solid[]): THREE.BufferGeometry {
     if (s.ramp) {
       const [a, b] = [s.z0 + 0.01, s.z1];
       box(x0, y0, x1, y1, s.z0, s.ramp === 1 ? [a, b, b, a] : s.ramp === 2 ? [a, a, b, b] : s.ramp === 3 ? [b, a, a, b] : [b, b, a, a]);
-    } else if (s.look === "rail") {
-      // Pour les règles, une balustrade laisse passer la lumière ; à l'image, ses barreaux font une ombre fine.
-      const along = s.hw > s.hd;
-      const n = Math.max(1, Math.round((along ? s.hw : s.hd) * 2 / 0.6));
-      plain(x0, y0, x1, y1, s.z1 - 0.07, s.z1);
-      for (let k = 0; k <= n; k++) {
-        const [px, py] = along ? [x0 + ((x1 - x0) * k) / n, s.y] : [s.x, y0 + ((y1 - y0) * k) / n];
-        plain(px - 0.03, py - 0.03, px + 0.03, py + 0.03, s.z0, s.z1);
-      }
     } else if (s.look === "roulette" || s.look === "tapis") {
       // Une table : un plateau, un pied. La lumière passe dessous.
       plain(x0, y0, x1, y1, s.z1 - 0.16, s.z1);
       plain(s.x - s.hw * 0.3, s.y - s.hd * 0.3, s.x + s.hw * 0.3, s.y + s.hd * 0.3, s.z0, s.z1 - 0.1);
-    } else if (!s.clear) plain(x0, y0, x1, y1, s.z0, s.z1);
+    } else if (!s.clear) plain(x0, y0, x1, y1, s.z0, s.z1); // vitres et balustrades laissent passer, comme pour les règles
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.BufferAttribute(Float32Array.from(pos), 3));
@@ -63,12 +54,15 @@ interface Bodies {
   src: THREE.InstancedMesh;
   mesh: THREE.InstancedMesh;
   row: THREE.InstancedBufferAttribute;
+  shape: Outline;
 }
 /** Ce qu'une torche voit : sa scène à elle, pour que rien ne se réécrive d'une torche à l'autre. */
 interface View {
   scene: THREE.Scene;
   eye: THREE.PerspectiveCamera;
   train: THREE.Mesh;
+  /** Portes, grilles et volets fermés. */
+  leaves: THREE.InstancedMesh;
   things: THREE.InstancedMesh[];
   bodies: Bodies[];
 }
@@ -88,6 +82,10 @@ export class TorchMaps {
   private skin: THREE.Material | null = null;
   private side = 512;
   private light = false;
+  /** Passages fermés, comme des caisses. Au cran bas, ils partent dans le même dessin qu'elles. */
+  private closed: THREE.Matrix4[] = [];
+  /** Largeur de la carte, pour un cône de 1. */
+  wide = 1.06;
   private readonly to = new THREE.Vector3();
   /** Objets de cette image, avant tri : modèle, place. */
   private readonly kinds = new Int16Array(160);
@@ -110,9 +108,22 @@ export class TorchMaps {
       const scene = new THREE.Scene();
       const train = new THREE.Mesh(this.cars, this.walls);
       train.visible = false;
-      scene.add(new THREE.Mesh(this.place, this.walls), train);
-      return { scene, eye: new THREE.PerspectiveCamera(30, 1, NEAR, 20), train, things: [], bodies: [] };
+      const leaves = new THREE.InstancedMesh(this.crate, this.walls, Math.max(1, def.gates.length));
+      leaves.count = 0;
+      leaves.frustumCulled = false;
+      scene.add(new THREE.Mesh(this.place, this.walls), train, leaves);
+      return { scene, eye: new THREE.PerspectiveCamera(30, 1, NEAR, 20), train, leaves, things: [], bodies: [] };
     });
+  }
+
+  /** Ce qui est fermé en ce moment. À appeler quand un passage change. */
+  shut(leaves: readonly Solid[]): void {
+    this.closed = leaves.map((s) => new THREE.Matrix4().makeScale(s.hw * 2, s.z1 - s.z0, s.hd * 2).setPosition(s.x, s.z0, -s.y));
+    for (const { leaves: mesh } of this.views) {
+      leaves.forEach((s, i) => mesh.setMatrixAt(i, this.m.makeScale(s.hw * 2, s.z1 - s.z0, s.hd * 2).setPosition(s.x, s.z0, -s.y)));
+      mesh.count = leaves.length;
+      mesh.instanceMatrix.needsUpdate = true;
+    }
   }
 
   get texture(): THREE.DepthTexture {
@@ -121,7 +132,7 @@ export class TorchMaps {
   /** Côté d'une carte, et objets simplifiés, selon le cran. */
   detail(side: number, light: boolean): void {
     if (side !== this.side) (this.side = side), this.map.setSize(side * TORCHES, side);
-    if (light !== this.light) (this.light = light), this.shape();
+    if (light !== this.light) (this.light = light), this.shape(), this.outlines();
   }
 
   /** Les modèles d'objets, dans l'ordre de PROPS. */
@@ -143,6 +154,11 @@ export class TorchMaps {
     }
   }
 
+  /** Au cran bas, une silhouette de carte d'ombres se contente du quart des triangles. */
+  private outlines(): void {
+    for (const v of this.views) for (const b of v.bodies) b.mesh.geometry.setIndex(this.light ? b.shape.thin : b.shape.full);
+  }
+
   bodies(figures: Figs): void {
     this.skin?.dispose();
     const mat = new THREE.MeshBasicMaterial({ colorWrite: false, polygonOffset: true, polygonOffsetFactor: 1.5, polygonOffsetUnits: 4 });
@@ -152,14 +168,18 @@ export class TorchMaps {
     };
     mat.customProgramCacheKey = () => "torche";
     this.skin = dressMaterial(mat, { skin: figures, paint: false });
+    const shapes = new Map<THREE.BufferGeometry, Outline>();
     for (const v of this.views) {
       for (const b of v.bodies) v.scene.remove(b.mesh), b.mesh.dispose();
       v.bodies = slim(figures).map(([src, geo]) => {
         const { mesh, row } = copy(geo, this.skin!, PEOPLE);
         v.scene.add(mesh);
-        return { src, mesh, row };
+        let shape = shapes.get(geo);
+        if (!shape) shapes.set(geo, (shape = outline(geo)));
+        return { src, mesh, row, shape };
       });
     }
+    this.outlines();
   }
 
   /** Un objet de cette image, hors champ compris. */
@@ -180,7 +200,7 @@ export class TorchMaps {
     c.up.set(0, Math.abs(dy) > 0.95 ? 0 : 1, Math.abs(dy) > 0.95 ? 1 : 0);
     c.lookAt(this.to.set(x + dx, y + dy, z + dz));
     // Un rien plus large que le cône : le bord doux ne touche jamais le bord de la carte.
-    c.fov = Math.min(150, ((2 * Math.acos(cos) * 180) / Math.PI) * 1.06 + 1);
+    c.fov = Math.min(150, ((2 * Math.acos(cos) * 180) / Math.PI) * this.wide + 1);
     c.far = range;
     c.updateProjectionMatrix();
     c.updateMatrixWorld();
@@ -219,6 +239,8 @@ export class TorchMaps {
       else if (to.geometry !== this.shapes[k]!.mesh.geometry) to.geometry = this.shapes[k]!.mesh.geometry;
       to.setMatrixAt(to.count++, this.m);
     }
+    v.leaves.visible = !this.light && v.leaves.count > 0;
+    if (this.light) for (const c of this.closed) if (v.things[0]!.count < MOST) v.things[0]!.setMatrixAt(v.things[0]!.count++, c);
     for (const o of v.things) {
       o.visible = o.count > 0;
       if (o.visible) o.instanceMatrix.needsUpdate = true;
@@ -243,7 +265,7 @@ export class TorchMaps {
   dispose(): void {
     this.map.dispose();
     this.texture.dispose();
-    for (const v of this.views) for (const o of [...v.things, ...v.bodies.map((b) => b.mesh)]) o.dispose();
+    for (const v of this.views) for (const o of [v.leaves, ...v.things, ...v.bodies.map((b) => b.mesh)]) o.dispose();
     for (const o of [this.place, this.cars, this.crate, this.drum, this.walls, this.plain, this.skin]) o?.dispose();
   }
 }
@@ -259,15 +281,53 @@ export function within(t: Torch, x: number, y: number, z: number, r: number): bo
   return c > t.cos - r / d;
 }
 
-/** Les corps d'une troupe, chacun avec sa silhouette légère ; ni armes ni accessoires. */
+/** Les corps d'une troupe, chacun avec sa silhouette légère ; ni armes ni accessoires. Celle des corps réalistes (`_ombre`) porte déjà l'arme. */
 export function slim(figures: Figs): [src: THREE.InstancedMesh, geo: THREE.BufferGeometry][] {
   const all = figures.group.children as THREE.InstancedMesh[];
   const named = new Map(all.map((o) => [o.name, o]));
+  const own = all.some((o) => o.name.endsWith("_ombre"));
   return all.flatMap((o): [THREE.InstancedMesh, THREE.BufferGeometry][] => {
-    const low = named.get(o.name.endsWith("_bas") ? o.name : `${o.name}_bas`);
+    if (own) {
+      const shade = o.name.endsWith("_ombre") ? undefined : named.get(`${o.name.replace(/^arme:|_(haut|bas)$/g, "")}_ombre`);
+      return shade ? [[o, shade.geometry]] : [];
+    }
+    // Un corps et son arme d'un seul tenant (people.ts) : l'ombre reste celle du corps.
+    const id = o.name.replace(/^arme:|_haut$/g, "");
+    const low = named.get(id.endsWith("_bas") ? id : `${id}_bas`);
     return low ? [[o, low.geometry]] : [];
   });
 }
+/**
+ * Les triangles d'une silhouette, bien moins nombreux : les sommets d'une même case, tenus par le même os, n'en font plus qu'un. Pour une ombre seulement :
+ * les sommets restent les mêmes, seule la liste change.
+ */
+export function thinned(geo: THREE.BufferGeometry, cell = 0.045): THREE.BufferAttribute {
+  const p = geo.getAttribute("position")!;
+  const bone = geo.getAttribute("skinIndex");
+  const first = new Map<string, number>();
+  const to = Uint32Array.from({ length: p.count }, (_, i) => {
+    const key = `${Math.round(p.getX(i) / cell)};${Math.round(p.getY(i) / cell)};${Math.round(p.getZ(i) / cell)};${bone ? bone.getX(i) : 0}`;
+    const f = first.get(key);
+    return f ?? (first.set(key, i), i);
+  });
+  const n = geo.index ? geo.index.count : p.count;
+  const out: number[] = [];
+  const done = new Set<string>();
+  for (let i = 0; i + 2 < n; i += 3) {
+    const [a, b, c] = [0, 1, 2].map((k) => to[geo.index ? geo.index.getX(i + k) : i + k]!) as [number, number, number];
+    if (a === b || b === c || a === c) continue;
+    const key = [a, b, c].sort((x, y) => x - y).join();
+    if (!done.has(key)) done.add(key), out.push(a, b, c);
+  }
+  return new THREE.BufferAttribute(p.count < 65536 ? Uint16Array.from(out) : Uint32Array.from(out), 1);
+}
+/** Les deux listes d'une silhouette, selon le cran. */
+export interface Outline {
+  full: THREE.BufferAttribute | null;
+  thin: THREE.BufferAttribute;
+}
+export const outline = (geo: THREE.BufferGeometry): Outline => ({ full: geo.index, thin: thinned(geo) });
+
 /** Un autre tirage du même maillage à squelette, avec ses propres places. */
 export function copy(src: THREE.BufferGeometry, mat: THREE.Material, most: number, more: readonly string[] = []): { mesh: THREE.InstancedMesh; row: THREE.InstancedBufferAttribute; own: Record<string, THREE.InstancedBufferAttribute> } {
   const geo = new THREE.BufferGeometry();

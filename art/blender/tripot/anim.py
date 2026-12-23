@@ -6,10 +6,12 @@ mouvements (la tête suit le torse, la main finit après le bras).
 
 import math
 
-from .squelette import CHEVILLE, rotations
+from .squelette import CHEVILLE, ORTEILS, VRAI, au_sol, rotations
 
 TAU = math.tau
 CLIPS = {}
+# Gestes joués à terre, à vérifier contre le sol quand le corps change de proportions.
+A_TERRE = ("rampe", "releve_", "tombe_", "slide", "stun")
 
 
 def courbe(cles, duree, boucle):
@@ -78,7 +80,8 @@ def echantillonne(nom, duree, pose, boucle, ips, extras):
     vrai = n / duree
     rot, bassin = [], []
     for i in range(n + 1):
-        r, b = rotations(pose(duree * (i % n if boucle else i) / n))
+        p = pose(duree * (i % n if boucle else i) / n)
+        r, b = rotations(au_sol(p, nom != "rampe", nom.startswith(("tombe_", "releve_"))) if VRAI and nom.startswith(A_TERRE) else p)
         rot.append(r), bassin.append(b)
     CLIPS[nom] = {"rot": rot, "bassin": bassin, "ips": vrai, "extras": {"loop": boucle, "duration": round(duree, 4), **extras}}
 
@@ -116,10 +119,10 @@ def pas(phi, vitesse, duree, appui, avant, leve, talon=45.0, pointe=-18.0, repli
         pl += talon * k
         a = math.radians(pl)
         if pl > 0:
-            r = math.hypot(0.115, CHEVILLE - 0.035)
-            b = math.atan2(CHEVILLE - 0.035, 0.115)
-            x += 0.115 - r * math.cos(a + b) + 0  # pivot sur la boule du pied
-            z = r * math.sin(a + b) - (CHEVILLE - 0.035)
+            r = math.hypot(ORTEILS[0], CHEVILLE - ORTEILS[1])
+            b = math.atan2(CHEVILLE - ORTEILS[1], ORTEILS[0])
+            x += ORTEILS[0] - r * math.cos(a + b)  # pivot sur la boule du pied
+            z = r * math.sin(a + b) - (CHEVILLE - ORTEILS[1])
         else:
             z = 0.05 * math.sin(-a)
         return x, z, pl, -max(0.0, pl) * 0.85

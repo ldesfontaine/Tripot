@@ -21,6 +21,7 @@ uniform vec4 uNight; // centre et portée de la vision de nuit
 uniform vec4 uTorchAt[${TORCHES}]; // place, portée
 uniform vec4 uTorchTo[${TORCHES}]; // direction, cosinus
 uniform vec4 uTorchGlow[${TORCHES}]; // couleur × force
+uniform vec4 uTorchHit[${TORCHES}]; // devant ce que l'axe touche, force du rebond
 uniform highp sampler2DShadow uTorchMap; uniform mat4 uTorchMat[${TORCHES}]; uniform float uSoft;
 #ifndef AIR
 varying vec3 vPlace; varying vec3 vFacing;
@@ -65,11 +66,30 @@ float torchShade(int i, vec3 at, vec3 n, float far) {
  * de l'image ; GLOSS vaut de 0 (mat) à 1 (verni). Sans elles, rien ne s'ajoute.
  * `reach` : de combien on s'écarte de la surface avant de lire la lumière. */
 export const shadeOf = (reach: string): string => /* glsl */ `
+/** Part de la pénombre que rend une matière noire. */
+#ifndef FAINT
+#define FAINT 0.09
+#endif
+#ifndef FACING
+#define FACING vFacing
+#endif
+#ifdef SHINE
+/** Reflet des lampes et des torches sur le cuir et le métal : remis à zéro par la matière, qui donne aussi la rugosité. */
+vec3 shine = vec3(0.0); float roughHere = 1.0;
+void gleam(vec3 n, vec3 l, vec3 p, vec3 power) {
+  vec3 v = cameraPosition - vPlace;
+  vec3 h = normalize(l + normalize(vec3(v.x, -v.z, v.y)));
+  float a = max(0.06, roughHere * roughHere);
+  float q = max(0.0, dot(n, h));
+  float k = q * q * (a * a - 1.0) + 1.0;
+  shine += power * (a * a / (k * k)) * max(0.0, dot(n, l)) * 0.25;
+}
+#endif
 /** Lumière des lampes à cet endroit, de 0 à 1 : une ampoule de modèle brille avec elle. */
 float lampNear = 1.0;
 /** base : teinte de la matière avant son motif. */
 vec3 shadeHere(vec3 albedo, vec3 base) {
-  vec3 n3 = normalize(vFacing);
+  vec3 n3 = normalize(FACING);
   #ifdef RELIEF
     n3 = normalize(RELIEF(n3, vPlace));
   #endif
@@ -96,6 +116,9 @@ vec3 shadeHere(vec3 albedo, vec3 base) {
   // Lampes : douces de loin, franches de près ; une face tournée ailleurs ne garde que le rebond.
   vec3 to = d.xyz / max(lum, 1e-4);
   vec3 light = e.rgb * uGains.x * (0.34 + 0.86 * max(0.0, dot(n, to)) + 0.3 * (1.0 - min(1.0, length(to))));
+  #ifdef SHINE
+  gleam(n, to / max(length(to), 1e-3), p, e.rgb * uGains.x * min(1.0, length(to)));
+  #endif
   lampNear = clamp(lum * 2.5, 0.04, 1.0);
   float felt = lum;
   #ifdef GLOSS
@@ -113,6 +136,9 @@ vec3 shadeHere(vec3 albedo, vec3 base) {
     if (face > 0.0) c *= torchShade(i, vPlace, n3, far);
     // Même rasante, au sol, la tache reste franche : pour les règles, l'angle ne compte pas.
     beams += uTorchGlow[i].rgb * c * smoothstep(0.0, 0.1, face) * (0.42 + 0.58 * face) * (0.75 + 0.5 * c);
+    #ifdef SHINE
+    gleam(n, l, p, uTorchGlow[i].rgb * c);
+    #endif
     #ifdef GLOSS
       shine += 4.0 * c * pow(max(0.0, dot(n, normalize(l + eye))), tight);
     #endif
@@ -134,7 +160,7 @@ vec3 shadeHere(vec3 albedo, vec3 base) {
   dusk *= uGains.y * (1.0 + uGains.z * (1.0 - smoothstep(uNight.w * 0.35, uNight.w, distance(p, uNight.xyz))));
   // Sous le seuil où un corps se voit, l'œil perd les couleurs : l'ombre se reconnaît à sa teinte.
   // Une matière noire garde un corps : sans cela, un tapis sombre avale la pénombre.
-  vec3 faint = mix(vec3(grey), albedo, 0.5) * 0.6 + 0.09;
+  vec3 faint = mix(vec3(grey), albedo, 0.5) * 0.6 + FAINT;
   float wake = smoothstep(${(LIT * 0.4).toFixed(3)}, ${(LIT * 1.3).toFixed(3)}, felt);
   return mix(mix(vec3(grey), albedo, 0.55), albedo, wake) * light * 0.94 + light * 0.012 + faint * dusk
   #ifdef GLOSS
