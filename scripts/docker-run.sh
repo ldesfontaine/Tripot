@@ -7,6 +7,7 @@
 # Le journal du conteneur est borné (deux fichiers de 5 Mo).
 # Docker relance le serveur s'il tombe, et au démarrage de la machine. La commande reste au premier plan :
 #   Ctrl+C ou `docker stop tripot-8790`  → arrêt, sans relance ;
+#   terminal fermé                       → le serveur continue ;
 #   serveur tombé                        → relance en arrière-plan, la commande rend la main (`docker logs -f tripot-8790`).
 # Relancer ce script met à jour : il reconstruit l'image, puis remplace le conteneur. Le volume n'est pas touché.
 # Variables : TRIPOT_PORT (8790 par défaut), TRIPOT_MEMORY (384m par défaut), et les deux ci-dessus.
@@ -27,10 +28,15 @@ if docker container inspect "$NAME" >/dev/null 2>&1; then
     sleep 0.1
   done
 fi
-exec docker run --restart unless-stopped --name "$NAME" --init \
+# Détaché : au premier plan, docker relaie au conteneur les signaux du terminal. Fermer la fenêtre tuait le serveur,
+# la redimensionner suffisait à lui retirer sa relance.
+docker run -d --restart unless-stopped --name "$NAME" --init \
   --read-only --cap-drop ALL --security-opt no-new-privileges \
   --memory "${TRIPOT_MEMORY:-384m}" --pids-limit 64 \
   --log-opt max-size=5m --log-opt max-file=2 \
   -p "127.0.0.1:$PORT:8787" -v tripot-data:/data \
   -e "TRIPOT_PUBLIC_URL=${TRIPOT_PUBLIC_URL:-http://127.0.0.1:$PORT}" \
-  -e "TRIPOT_TRUSTED_PROXIES=${TRIPOT_TRUSTED_PROXIES:-}" tripot:local
+  -e "TRIPOT_TRUSTED_PROXIES=${TRIPOT_TRUSTED_PROXIES:-}" tripot:local >/dev/null
+trap 'docker stop "$NAME" >/dev/null; wait; exit 0' INT TERM
+docker logs -f "$NAME" &
+wait $!
