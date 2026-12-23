@@ -79,13 +79,24 @@ export async function loadHero(name: string, cran: "haut" | "bas", quality: Hero
     // glTF range chaque matière dans son maillage : on les réunit en groupes d'une seule géométrie.
     const parts = (o as THREE.Mesh).isMesh ? [o as THREE.Mesh] : (o.children.filter((c) => (c as THREE.Mesh).isMesh) as THREE.Mesh[]);
     const materials = await Promise.all(parts.map((p) => matter((p.material as THREE.Material).name)));
-    const geo = merge(parts.map((p) => p.geometry.clone().applyMatrix4(p.matrixWorld)));
+    const geo = merge(parts.map((p) => loose(p.geometry).applyMatrix4(p.matrixWorld)));
     triangles += geo.index!.count / 3;
     return new THREE.Mesh(geo, materials.length === 1 ? materials[0]! : materials);
   };
   const fixe = (await build(cran))!;
   const rotor = await build(`${cran}_rotor`);
   return { fixe, rotor, triangles };
+}
+
+/** Les sommets sont rangés en entiers : on les déplie avant de les mettre à l'échelle, sinon ils s'arrondiraient tous au même point. */
+function loose(geo: THREE.BufferGeometry): THREE.BufferGeometry {
+  const out = new THREE.BufferGeometry();
+  for (const [k, q] of Object.entries(geo.attributes)) {
+    const a = new Float32Array(q.count * q.itemSize);
+    for (let i = 0; i < q.count; i++) for (let c = 0; c < q.itemSize; c++) a[i * q.itemSize + c] = q.getComponent(i, c);
+    out.setAttribute(k, new THREE.BufferAttribute(a, q.itemSize));
+  }
+  return out.setIndex(geo.index);
 }
 
 /** Plusieurs géométries en une, un groupe par matière. */
