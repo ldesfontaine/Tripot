@@ -263,7 +263,7 @@ def bracelet(P, M):
     b = A.bas_nappe(B, np.repeat(np.repeat(d[None, None], 2, 0), 8, 1), ferme=True)
     b["tri"] = b["tri"][:8] if False else b["tri"]
     b["lueur"] = np.full(len(b["pos"]), 0.5)
-    P.met("hublot", [v], b, 0.003, poids=os_poids(avantbras_g=0.95, main_g=0.05), densite=0.7)
+    P.met("hublot", [v], b, 0.003, poids=os_poids(avantbras_g=0.95, main_g=0.05), densite=0.7, defaut=(0.88, 0.40, 0.10))
     P.points = {"bout_impulsion": ("avantbras_g", h + d * 0.004, d)}
 
 

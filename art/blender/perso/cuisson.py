@@ -131,14 +131,68 @@ def modele(L, parts, but, bandes=False):
     return {c: np.concatenate([p[c] for p in out]) for c in ("pos", "nor", "uv", "w", "teinte", "lueur")} | {"tri": np.concatenate([p["tri"] + x for p, x in zip(out, d)])}
 
 
-def images(classe, source, dest, dit, L, peinture=None, tailles=TAILLES):
+def _gonfle(m, n):
+    for _ in range(n):
+        m = m | np.roll(m, 1, 0) | np.roll(m, -1, 0) | np.roll(m, 1, 1) | np.roll(m, -1, 1)
+    return m
+
+
+def rassemble(classe, source, passe, L):
+    """Réunit les lots d'une passe et bouche ce que la cuisson n'a pas atteint, chaque pièce avec ses propres points : sous une
+    sangle, entre les cuisses. Sans cela, un pli qui s'ouvre montrerait du noir, ou la couleur de la pièce voisine dans l'image."""
+    from usine import deborde
+
+    a = vu = None
+    for f in sorted(source.glob(f"{classe}-{passe}*.npz")):
+        q = np.load(f)
+        if a is None:
+            a, vu = q["a"].astype(np.float32), q["vu"].copy()
+            continue
+        neuf = q["vu"] & ~vu
+        a[neuf] = q["a"][neuf]
+        vu |= neuf
+    cote = len(a)
+    vide = {"couleur": (0.05, 0.05, 0.05), "rm": (1, 0.8, 0), "relief": (0.5, 0.5, 1), "ombre": (1, 1, 1)}[passe]
+    for p in L:
+        if p.get("_couvre") is None or len(p["_couvre"]) != cote:
+            p["_couvre"] = A.couvre(p["bas"]["uv"], p["bas"]["tri"], cote, 1)
+        m = p["_couvre"]
+        i, j = np.nonzero(m)
+        i0, i1, j0, j1 = i.min(), i.max() + 1, j.min(), j.max() + 1
+        z, c = m[i0:i1, j0:j1], a[i0:i1, j0:j1]
+        v = vu[i0:i1, j0:j1] & z
+        manque = z & ~v
+        if not manque.any():
+            continue
+        if v.sum() < 20:
+            c[manque] = p.get("defaut") if passe == "couleur" and p.get("defaut") else vide
+        elif passe == "relief":
+            c[manque] = vide
+        else:
+            plein, fait = np.where(v[..., None], c, 0), v
+            while (z & ~fait).any():
+                avant = fait.sum()
+                plein, fait = deborde(plein, fait, 12), _gonfle(fait, 12)
+                if fait.sum() == avant:
+                    break
+            c[manque] = plein[manque]
+        vu[i0:i1, j0:j1] |= z
+    return deborde(a, vu, 16)
+
+
+def images(classe, source, dest, dit, L, peinture=None, tailles=TAILLES, peau=None):
     """Trois images par taille : couleur, relief, et (occlusion, rugosité, métal)."""
     marques = {f.name: int(np.load(f)["marque"]) for p in ("couleur", "rm", "relief", "ombre") for f in source.glob(f"{classe}-{p}*.npz")}
     if set(marques.values()) != {empreinte(L)}:
         raise SystemExit(f"Cuissons à refaire, le rangement a changé : {marques}, attendu {empreinte(L)}")
-    from emballage import passe, reduit, srgb, webp
+    from emballage import reduit, srgb, webp
 
-    P = {p: passe(source, classe, p) for p in ("couleur", "rm", "relief", "ombre")}
+    P = {p: rassemble(classe, source, p, L) for p in ("couleur", "rm", "relief", "ombre")}
+    if peau:
+        # Le teint se règle après coup, sur le visage et les mains seulement.
+        for p in L:
+            if p["nom"] == "tete" or p["nom"].startswith("main_"):
+                P["couleur"][p["_couvre"]] *= np.array(peau, np.float32)
     if peinture:
         P["couleur"] = peinture(P["couleur"], np.load(source / f"{classe}-masques.npz"))
     # Des cheveux cuits point par point ressembleraient à une corde : leur relief s'adoucit.

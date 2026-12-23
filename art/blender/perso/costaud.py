@@ -117,7 +117,7 @@ def gilet(P, M):
     ext = A.Surface(*_grille(peau, np.linspace(-0.069, 0.069, 24), 240), None)
     p = peau(-0.053)
     objs, b = A.ruban("bande", p, A.unit((p - c0) * (1, 1, 0)), 0.030, 0.0022, M["teinte"], ferme=True, bas=22, fil=M["fil"], marge=0.003)
-    P.met("bande", objs, b, 0.006, surface=P.buste, teinte=1.0)
+    P.met("bande", objs, b, 0.006, surface=P.buste, teinte=1.0, avance=0.006)
     # La plaque de devant épouse la poitrine, et dépasse la bande.
     creneaux = lambda u, v: 0.0022 * (np.abs(((v * 4.5) % 1) - 0.5) < 0.30) * (np.abs(u) < 0.90) * (v < 0.42) - 0.0010
     objs, b = plaque("plastron", P.fin, (0.16, 0, 1.272), (0, 1, 0), 0.285, 0.280, 0.026, M["gilet"], M["fil_sombre"], bombe=0.006, motif=creneaux, n=44, bas=(4, 5), dehors=0.004, marge=4)
@@ -256,7 +256,7 @@ def sac(P, M):
         objs += a
         q = L[20] + m[:3, 1] * 0.006
         objs.append(U.tube("boucle", np.array([q + m[:3, 0] * i + m[:3, 2] * j for i, j in arrondi(np.array([(-0.018, -0.013), (0.018, -0.013), (0.018, 0.013), (-0.018, 0.013)]), 0.005)]), 0.0024, 8, M["laiton"], 0.05, ferme=True))
-    P.met("sac", objs, A.boite_bas(_decale(m, 0, 0.004, 0.002), l + 0.010, e + 0.016, h + 0.004, faces="abcdef"), 0.016, poids=os_poids(sac=0.6, torse=0.4), densite=0.8)
+    P.met("sac", objs, A.boite_bas(_decale(m, 0, 0.004, 0.002), l + 0.010, e + 0.016, h + 0.004, faces="abcdef"), 0.016, poids=os_poids(sac=0.25, torse=0.75), densite=0.8)
     # Couverture : une spirale aux deux bouts, trois raies claires, deux courroies.
     at = np.array([dos - 0.085, 0, 1.435])
     R, L_ = 0.074, 0.420
@@ -286,7 +286,7 @@ def sac(P, M):
     rangs = [(-L_ / 2, 0.02), (-L_ / 2, 0.93), (-L_ / 2 + 0.012, 1.0), (L_ / 2 - 0.012, 1.0), (L_ / 2, 0.93), (L_ / 2, 0.02)]
     B = np.array([[at + (R * k * a, y0, R * k * b) for a, b in zip(c, s_)] for y0, k in rangs])
     NB = np.array([[(a * (0.15 if k < 0.5 else 1), np.sign(y0) * (1.5 if k < 0.95 else 0.4), b * (0.15 if k < 0.5 else 1)) for a, b in zip(c, s_)] for y0, k in rangs])
-    P.met("couverture", objs, A.bas_nappe(B, A.unit(NB)), 0.012, poids=os_poids(sac=0.6, torse=0.4), densite=0.7)
+    P.met("couverture", objs, A.bas_nappe(B, A.unit(NB)), 0.012, poids=os_poids(sac=0.25, torse=0.75), densite=0.7)
 
 
 def lampe(P, M):
@@ -310,7 +310,7 @@ def lampe(P, M):
     a = b["pos"][b["tri"]]
     b["tri"] = b["tri"][np.linalg.norm(np.cross(a[:, 1] - a[:, 0], a[:, 2] - a[:, 0]), axis=1) > 1e-9]
     b["lueur"] = np.full(len(b["pos"]), 0.9)
-    P.met("verre", [v], b, 0.003, poids=os_poids(torse=0.75, epaule_g=0.25), densite=0.5)
+    P.met("verre", [v], b, 0.003, poids=os_poids(torse=0.75, epaule_g=0.25), densite=0.5, avance=0.004, defaut=(1.0, 0.86, 0.62))
     b = A.boite_bas(U.repere(q + (0.012, 0, 0.016), (1, 0, 0), (0, 0, 1)), 0.053, 0.047, 0.037, faces="abcf")
     P.met("equerre", eq, b, 0.004, poids=os_poids(torse=0.75, epaule_g=0.25), densite=0.5, crans="hm")
     P.points = {"bout_lampe": ("torse", at + ax * 0.062, ax)}
@@ -431,4 +431,4 @@ def moustache(P, M):
     P.met("moustache", [o], A.bas_nappe(np.array(B), A.unit(np.array(NB))), 0.005, poids=os_poids(tete=1), densite=1.7)
 
 
-CLASSE = Classe("costaud", "canon", MORPHO, {"chemise": patron_chemise, "pantalon": patron_pantalon}, lambda: armes_vraies.matieres(matieres()), habille, armes_vraies.canon, 0x241813)
+CLASSE = Classe("costaud", "canon", MORPHO, {"chemise": patron_chemise, "pantalon": patron_pantalon}, lambda: armes_vraies.matieres(matieres()), habille, armes_vraies.canon, 0x241813, peau=(0.94, 1.05, 1.18))

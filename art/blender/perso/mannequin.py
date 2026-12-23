@@ -56,7 +56,7 @@ class Atelier:
     def __init__(self):
         self.pieces = []
 
-    def met(self, nom, hauts, bas, ecart=0.006, poids=None, surface=None, teinte=0.0, densite=1.0, crans="hmb", relief=1.0):
+    def met(self, nom, hauts, bas, ecart=0.006, poids=None, surface=None, teinte=0.0, densite=1.0, crans="hmb", relief=1.0, avance=0.0, defaut=None):
         hauts = [o for h in hauts for o in (h if isinstance(h, list) else [h])]
         if bas is not None:
             n = len(bas["pos"])
@@ -65,7 +65,7 @@ class Atelier:
             bas["densite"] = densite
             for o in hauts:
                 endroit(o, bas)
-        self.pieces.append(dict(nom=nom, hauts=hauts, bas=bas, ecart=ecart, crans=crans, relief=relief))
+        self.pieces.append(dict(nom=nom, hauts=hauts, bas=bas, ecart=ecart, crans=crans, relief=relief, avance=avance, defaut=defaut))
 
 
 def dans(m, p):
@@ -757,8 +757,9 @@ def coque(nom, surfaces, centre, z0, z1, ouvre, e, mat, bombe=0.0, motif=None, j
 class Classe:
     """Ce que chaque fichier de classe fournit, et les étapes qui en découlent (voir perso.py)."""
 
-    def __init__(self, nom, arme, morpho, patrons, matieres, habille, fait_arme, poils, vues=None):
+    def __init__(self, nom, arme, morpho, patrons, matieres, habille, fait_arme, poils, vues=None, peau=None):
         self.nom, self.nom_arme, self.morpho, self.patrons, self.matieres, self.habille, self.fait_arme, self.poils = nom, arme, morpho, patrons, matieres, habille, fait_arme, poils
+        self.peau = peau
         self.vues = VUES | (vues or {})
 
     def tissus(self, args, opt, sortie, dit):
@@ -841,9 +842,12 @@ class Classe:
         Lf, df = cuisson.legers(f.pieces, 1024, serre=False)
         dit("densité", round(d / 2), "points par mètre à 1024 ; arme", round(df / 2), "à 512")
         if "sans-images" not in opt:
-            cuisson.images(self.nom, sortie, dest, dit, L, self.maquille)
+            cuisson.images(self.nom, sortie, dest, dit, L, self.maquille, peau=self.peau)
             cuisson.images(self.nom_arme, sortie, dest, dit, Lf, tailles={"haut": 512, "moyen": 256, "bas": 256})
         g = Glb(f"{self.nom}_vrai")
+        for p in L:
+            # Une bande posée sur une autre s'en écarte un peu : à cette finesse, elles se traverseraient.
+            p["bas"]["pos"] = p["bas"]["pos"] + p["bas"]["nor"] * p["avance"]
         gros = {p["nom"] for p in L if len(p["bas"]["tri"]) > 1000}
         for suite, cran, but, but_arme, chair in (("_haut", "h", 11000, 1500, (2400, 680, 420, 1.0)), ("", "m", 4500, 500, (780, 190, 125, 0.35)), ("_bas", "b", 2100, 400, (330, 70, 50, 0.16))):
             # Le visage, les mains et les souliers ont leur part ; les grands vêtements, une fraction ; les petites pièces restent entières.
