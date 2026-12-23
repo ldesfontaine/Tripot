@@ -1,4 +1,4 @@
-import { DEALS, GAME_TITLES, JourDePaie, MAIL, type JEvent, type JourDePaieMove, type JPlayer, type JView } from "@tripot/shared";
+import { DAYS, DEALS, GAME_TITLES, JourDePaie, MAIL, type JEvent, type JourDePaieMove, type JPlayer, type JView } from "@tripot/shared";
 import { sfx } from "../../sound.js";
 import { h } from "../../ui/dom.js";
 import { BoardScreen, type SeatInfo, type Tag } from "../common/board-screen.js";
@@ -10,12 +10,12 @@ import type { Calendar3D } from "./calendar3d.js";
 
 /* Écran de Jour de paie : dé, choix, livret, prêts, jour de paye, enchères ; le calendrier fait le reste. */
 
-const { money, nameOf, describeEvent, itemTitle, DECK_NAMES, NAMES, DUES, LOAN, LOAN_MONTHS, WITHDRAW_FEE, SAVINGS_RATE, LAST_SAVING_DAY, BALLOT, DICE_PRIZE, MAX_STAKE, STAKE_WIN, LAST_TURNS } = JourDePaie;
-const { billsOf, covers, daysOf, fairValue, gambleRefusal, handsOn, held, interestOf, loanRefusal, loansDue, nextBid, nextSaleDay, rescues, saveRefusal, score } = JourDePaie;
-const TONE: Record<JourDePaie.Deck, string> = { courrier: "blue", affaires: "amber", malus: "rose", bonus: "blue" };
+const { money, nameOf, describeEvent, itemTitle, DECK_NAMES, NAMES, DUES, LOAN, LOAN_MONTHS, WITHDRAW_FEE, SAVINGS_RATE, LAST_SAVING_DAY, BALLOT, DICE_PRIZE, MAX_STAKE, STAKE_WIN } = JourDePaie;
+const { billsOf, covers, fairValue, gambleRefusal, handsOn, held, interestOf, loanRefusal, loansDue, nextBid, nextSaleDay, rescues, saveRefusal, score } = JourDePaie;
+const TONE: Record<JourDePaie.Deck, string> = { courrier: "blue", affaires: "amber" };
 /** Options qui reviennent à ne rien faire. */
-const PASS = new Set(["rien", "non", "refuser"]);
-const PRIMARY = new Set(["acheter", "recevoir", "prendre"]);
+const PASS = new Set(["rien", "refuser"]);
+const PRIMARY = new Set(["acheter", "prendre"]);
 const lcfirst = (s: string) => s[0]!.toLowerCase() + s.slice(1);
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n > 1 ? many : one}`;
 /** Temps de lecture d'une carte (ms) : la mienne, celle d'un autre, et une lettre sans effet. */
@@ -39,9 +39,9 @@ export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove,
   }
 
   protected notable(ev: JEvent): boolean {
-    // Les cartes, votes et fins de mois ont déjà leur grande carte au centre. Tout ce qui touche à mon argent s'explique.
+    // Les cartes et fins de mois ont déjà leur grande carte au centre. Tout ce qui touche à mon argent s'explique.
     if (ev.e === "pay") return (!!ev.from && !!ev.to) || ev.from === this.me || ev.to === this.me;
-    return ["pays", "deal", "loan", "repay", "save", "withdraw", "gamble", "bill", "covered", "cover", "need", "auction", "bid", "sold", "skip", "auto", "info"].includes(ev.e);
+    return ["pays", "deal", "loan", "repay", "save", "withdraw", "gamble", "bill", "covered", "cover", "need", "auction", "bid", "sold", "auto", "info"].includes(ev.e);
   }
 
   protected money = money;
@@ -71,8 +71,7 @@ export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove,
         if (ev.p === this.me) sfx.turn();
         return;
       case "dice":
-        if (ev.why === "déplacement") return b.showDie(ev.d[0]!);
-        return this.showCard({ over: `${n(ev.p)}, ${ev.why}`, title: ev.d.join(" et "), rule: ev.result, tone: "mauve", ms: 2400 });
+        return b.showDie(ev.d);
       case "move":
         return b.moveToken(ev.p, ev.from, ev.to);
       case "pay":
@@ -165,22 +164,9 @@ export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove,
         return ev.sold ? bank(ev.p, ev.price) : bank(ev.p, -ev.price);
       case "month":
         await b.turnPage(ev.month, next.settings.months);
-        return this.showCard({ over: "Tout le monde a tourné la page", title: `Mois ${ev.month}`, rule: ev.first ? `${n(ev.first)} a le plus de dettes et joue en premier.` : undefined, tone: "mauve", ms: 2600 });
-      case "lastcall":
-        return this.showCard({ over: `${n(ev.p)} a fini`, title: `Plus que ${ev.turns} tours`, text: "Ensuite, chacun touche sa dernière paye, factures et intérêts déduits.", ms: 4200 });
-      case "vote":
-        sfx.turn();
-        b.nudge(ev.winner, 4.5);
-        return this.showCard({ over: ev.title, title: `${n(ev.winner)} l'emporte`, text: Object.entries(ev.tally).map(([id, k]) => `${n(id)} ${k}`).join(", "), tone: "mauve", ms: 2600 });
-      case "rps":
-        if (ev.winner) b.nudge(ev.winner, 4.5);
-        return this.showCard({ over: "Pierre-feuille-facture", title: ev.winner ? `${n(ev.winner)} gagne` : "Égalité", text: `${n(ev.a)} joue ${ev.pa}, ${n(ev.b)} joue ${ev.pb}.`, tone: "mauve", ms: 2400 });
+        return;
       case "auto":
         this.deps.toast(describeEvent(ev, next));
-        return;
-      case "skip":
-        b.nudge(ev.p, -4.5);
-        this.deps.toast(`${n(ev.p)} passe son tour.`);
         return;
       case "bill":
         if (ev.p === this.me) return b.deliver(ev.p);
@@ -199,10 +185,10 @@ export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove,
     const mine = cur.id === this.me;
     const rank = v.players.filter((p) => !p.left).sort((a, b) => score(b) - score(a)).findIndex((p) => p.id === this.me) + 1;
     const over = `Mois ${cur.month} sur ${v.settings.months}${v.pot ? `, cagnotte ${money(v.pot)}` : ""}${rank ? `\nTu es ${rank === 1 ? "en tête" : `${rank}e`}` : ""}`;
-    return { over, title: mine ? "À toi de jouer" : `Au tour de ${cur.name}`, mine, hint: this.hint(v, cur, mine) };
+    return { over, title: mine ? "À toi de jouer" : `Au tour de ${cur.name}`, mine, hint: this.hint(v) };
   }
 
-  private hint(v: JView, cur: JPlayer, mine: boolean): string {
+  private hint(v: JView): string {
     const st = v.stage;
     const me = this.me ?? "";
     const who = "who" in st ? nameOf(v, st.who) : "";
@@ -210,9 +196,6 @@ export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove,
     if (st.k === "need") return st.who === me ? "Il te manque de quoi payer" : `${who} cherche de quoi payer ${DUES[st.due]}.`;
     if (st.k === "payday") return st.who === me ? `${NAMES.payday}, tout est réglé` : `${who} fait ses comptes de fin de mois.`;
     if (st.k === "auction") return `Enchère : ${itemTitle(st.item, st.card)}`;
-    if (st.k === "vote") return st.voters.includes(me) && !st.votes[me] ? "À toi de voter." : `On attend le vote de ${st.voters.filter((x) => !st.votes[x]).map((x) => nameOf(v, x)).join(", ")}.`;
-    if (st.k === "rps") return `Pierre-feuille-facture : ${nameOf(v, st.a)} contre ${nameOf(v, st.b)}.`;
-    if (mine && cur.lastTurns !== null) return `Il te reste ${plural(cur.lastTurns, "tour")}.`;
     return "";
   }
 
@@ -249,22 +232,6 @@ export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove,
         return;
       case "auction":
         return this.auction(v, me, st);
-      case "vote":
-        if (!st.voters.includes(me.id) || st.votes[me.id]) return;
-        this.roomy = true;
-        box.append(h("p", {}, st.text));
-        for (const c of st.candidates) if (c !== me.id || st.candidates.length === 1) box.append(this.button(nameOf(v, c), { k: "vote", for: c }));
-        return;
-      case "rps": {
-        if (st.a !== me.id && st.b !== me.id) return;
-        this.roomy = true;
-        if (st.picks[me.id]) return void box.append(h("p", { class: "muted" }, "C'est noté. On attend l'autre."));
-        box.append(h("p", {}, "Choix secret. Le perdant paie 25."));
-        const row = h("div", { class: "bids" });
-        for (const pick of ["pierre", "feuille", "ciseaux"] as const) row.append(this.button(pick[0]!.toUpperCase() + pick.slice(1), { k: "rps", pick }));
-        box.append(row);
-        return;
-      }
       case "roll": {
         if (!handsOn(v, me.id)) return void (this.counter = null);
         box.append(this.button("Lancer le dé", { k: "roll" }, { primary: true }));
@@ -342,7 +309,6 @@ export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove,
       const note = st.ctx.c === "sell" && o.id !== "rien" ? `commission ${money(JourDePaie.commission(me.deals[Number(o.id)]!))}` : blocked ? `il manque ${money(short)}` : undefined;
       box.append(this.button(o.label, { k: "choose", option: o.id }, { primary: PRIMARY.has(o.id), disabled: blocked, ...(note ? { note } : {}) }));
     }
-    if (st.ctx.c === "banque" && !loanRefusal(v, me)) box.append(this.button(`Emprunter ${money(LOAN)}`, { k: "borrow" }));
   }
 
   /** De quoi compléter : le livret s'il suffit, sinon un prêt, ou les deux. */
@@ -395,7 +361,7 @@ export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove,
     this.roomy = true;
     const box = this.actions;
     const min = nextBid(st);
-    const sale = nextSaleDay(me.pos, v.settings.houseRules);
+    const sale = nextSaleDay(me.pos);
     box.append(h("p", {}, st.bidder ? h("strong", {}, `${nameOf(v, st.bidder)} tient à ${money(st.bid)}.`) : "Aucune offre.", ` ${st.item === "deal" ? "Valeur réelle" : "Prime"} ${money(fairValue(st.item, st.card))}.`));
     if (st.seller === me.id) return void box.append(h("p", { class: "muted" }, "Ta carte part au plus offrant. Si personne n'en veut, la banque te paie sa valeur."));
     if (st.bidder === me.id) return void box.append(h("p", { class: "accent" }, "Tu as la meilleure offre."));
@@ -409,10 +375,8 @@ export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove,
   // --- Joueurs ------------------------------------------------------------------------------------------
 
   protected seat(p: JPlayer, v: JView): SeatInfo {
-    const house = v.settings.houseRules;
     const tags: Tag[] = p.finished ? [{ text: "a fini" }] : [];
     const where = p.finished ? "A fini" : p.pos ? `Le ${p.pos}${v.settings.months > 1 ? `, mois ${p.month}` : ""}` : `${NAMES.start} du mois ${p.month}`;
-    if (p.skip) tags.push({ text: "passe un tour", warn: true });
     if (loansDue(p) && !p.finished) tags.push({ text: "prêt à rendre", warn: true, title: `${money(loansDue(p) * LOAN)} à rendre le 31` });
     const bills = billsOf(p);
     const tickets = held(p, "loterie");
@@ -420,7 +384,6 @@ export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove,
     const rows: [string, string][] = [
       ["Livret d'épargne", p.savings ? money(p.savings) : ""],
       [plural(p.loans.length, "prêt"), p.loans.length ? money(p.loans.length * LOAN) : ""],
-      ["Prêt sans intérêt", p.freeLoan ? money(p.freeLoan) : ""],
       ["À payer le 31", !p.finished && bills + interest ? money(bills + interest) : ""],
       [plural(tickets.length, "billet de loterie", "billets de loterie"), tickets.length ? `${money(tickets.reduce((a, c) => a + MAIL[c]!.montant!, 0))} le 30` : ""],
     ];
@@ -429,9 +392,8 @@ export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove,
       ...(held(p, "assurance-medecin").length ? ["Assurance maladie"] : []),
       ...(held(p, "assurance-garage").length ? ["Assurance auto"] : []),
       ...(held(p, "besoin").length ? [`« ${NAMES.need} »${held(p, "besoin").length > 1 ? ` × ${held(p, "besoin").length}` : ""}`] : []),
-      ...(p.billCancels ? ["Prochaine facture annulée"] : []),
     ];
-    const sale = nextSaleDay(p.pos, house);
+    const sale = nextSaleDay(p.pos);
     const line = (a: string, b: string, title = "") => h("li", { attrs: { title } }, h("span", {}, a), h("span", { class: "muted" }, b));
     const full = rows.filter(([, b]) => b);
     const deals = p.deals.map((c) => line(DEALS[c]!.titre, money(DEALS[c]!.prix_revente), `Achetée ${money(DEALS[c]!.prix_achat)}`));
@@ -459,7 +421,7 @@ export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove,
   // --- Aide ------------------------------------------------------------------------------------------------
 
   protected tooltip(d: number, v: JView): (Node | null)[] {
-    const day = daysOf(v.settings.houseRules)[d]!;
+    const day = DAYS[d]!;
     const here = v.players.filter((p) => p.pos === d && !p.left).map((p) => p.name);
     return [h("strong", {}, d ? `Le ${d}, ${lcfirst(day.name)}` : day.name), h("span", {}, day.rule), d && d < (v.players.find((p) => p.id === this.me)?.pos ?? 0) ? h("span", { class: "muted" }, "Déjà passé pour toi.") : null, here.length ? h("span", { class: "muted" }, `Ici : ${here.join(", ")}`) : null];
   }
@@ -469,16 +431,15 @@ export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove,
 
   protected rules(v: JView): { title: string; items: [string, string][] } {
     const S = v.settings;
-    const days = daysOf(S.houseRules);
-    const list = (kind: JourDePaie.DayKind) => days.filter((d) => d.kind === kind).map((d) => d.d).join(", ").replace(/, (\d+)$/, " et $1");
+    const sales = DAYS.filter((d) => d.kind === "acheteur").map((d) => d.d).join(", ").replace(/, (\d+)$/, " et $1");
     return {
       title: GAME_TITLES["jour-de-paie"],
       items: [
         ["Gagner", `Être le plus riche après ${S.months > 1 ? `${S.months} mois` : "un mois"} : argent et livret, moins les prêts. Une ${NAMES.aDeal} gardée ne vaut rien.`],
         ["Ton tour", "Un dé, tu avances d'autant de jours, tu joues la case. Le tour passe ensuite tout seul. On s'arrête toujours au 31. Avant de lancer, tu peux verser sur ton livret, y retirer de l'argent ou emprunter."],
-        ["Cagnotte", `Le 8, tout le monde verse ${money(BALLOT)} au centre.${S.houseRules ? " Le plus drôle au vote la rafle." : ""} Le premier qui fait un 6 au dé, peu importe pourquoi il lance, ramasse tout.`],
+        ["Cagnotte", `Le 8, tout le monde verse ${money(BALLOT)} au centre. Le premier qui fait un 6 au dé, peu importe pourquoi il lance, ramasse tout.`],
         [NAMES.dice, `Le 10, toute la table lance. Le plus haut gagne ${money(DICE_PRIZE)}, payés par la banque. À égalité, on relance.`],
-        [NAMES.deal, `Achète, puis revends en t'arrêtant sur « ${NAMES.sell} » (le ${list("acheteur")}) : une seule carte à la fois. Après une vente, chacun lance le dé, et le plus haut touche la commission, 10 % du prix d'achat.`],
+        [NAMES.deal, `Achète, puis revends en t'arrêtant sur « ${NAMES.sell} » (le ${sales}) : une seule carte à la fois. Après une vente, chacun lance le dé, et le plus haut touche la commission, 10 % du prix d'achat.`],
         ["Courrier", "Les factures se paient le 31. Les cartes postales et les publicités sont là pour rire. Une assurance maladie annule tes factures de médecin, une assurance auto celles du garage : prime unique, le 31."],
         [NAMES.need, `Un jour de dettes, mise moins de ${money(MAX_STAKE)} : sur un 5 ou un 6, la banque te paie ${STAKE_WIN} fois ta mise. Sinon, elle va à la cagnotte.`],
         ["Loterie", "Garde tes billets : ils sont payés si tu t'arrêtes sur le 30. Le 31, ils sont perdus."],
@@ -487,12 +448,7 @@ export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove,
         ["Prêts", `Toujours ${money(LOAN)}, avec ${S.loanRate} % d'intérêts chaque 31. À rendre au plus tard le 31 du deuxième mois suivant, sans nouveau prêt ce jour-là. La banque refuse si ton livret suffit.`],
         [NAMES.payday, `Dans l'ordre : ta paye de ${money(S.payday)}, les intérêts du livret, ceux des prêts, tes factures, puis tes prêts et ton livret comme tu veux.`],
         ["Plus d'argent", `Le 31, si tu ne peux pas payer, tes ${NAMES.deals} et assurances partent aux enchères, sinon à la banque. Si cela ne suffit pas, tu te retires du jeu.`],
-        ...(S.houseRules
-          ? ([
-              ["Règles maison", `${NAMES.news} (le ${list("malus")} et le ${list("bonus")}), mini-jeu, soldes, contrôle fiscal, pause café, cadeau empoisonné, journée de la banque. Survole une case pour lire sa règle.`],
-              ["Fin de partie", `Quand un joueur a fini, les autres ont encore ${LAST_TURNS} tours, puis leur fin de mois tombe.`],
-            ] as [string, string][])
-          : ([["Fin de partie", "Chacun finit ses mois à son rythme. Qui a fini verse encore à la caisse électorale et lance encore le dé avec la table."]] as [string, string][])),
+        ["Fin de partie", "Chacun finit ses mois à son rythme. Qui a fini verse encore à la caisse électorale et lance encore le dé avec la table."],
         ["Monnaie", "¤ est la monnaie du jeu."],
       ],
     };

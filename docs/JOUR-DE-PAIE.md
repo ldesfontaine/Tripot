@@ -61,26 +61,25 @@ La notice ne donne que quelques jours. Le 1er est un lundi, puisque le 30 est un
 - **À nous :** les 21 autres jours, avec les seules cases de l'original : 11 jours de courrier (21 lettres en tout), 5
   transactions, 5 ventes.
 
-Pour coller à une vraie photo du plateau, il suffit de corriger le tableau `OFFICIAL` de `board.ts` : une ligne par semaine,
+Pour coller à une vraie photo du plateau, il suffit de corriger le tableau `MONTH` de `board.ts` : une ligne par semaine,
 une case par jour.
 
-## Règles maison
+## Rien d'autre que l'original
 
-Nos ajouts ne sont pas dans l'original. Une option de la salle, « Règles maison », coupée par défaut, les rallume d'un bloc :
-évènements, mini-jeux, Soldes, Contrôle fiscal, Pause café, Cadeau empoisonné, Journée de la banque, vote à la caisse
-électorale, le plus endetté qui ouvre chaque mois, et fin raccourcie (trois tours une fois qu'un joueur a fini). Leurs cases
-prennent la place de courriers, de transactions et de ventes ; les jours de la notice ne bougent pas.
+Nos anciens ajouts (mini-jeux, évènements, soldes, contrôle fiscal, pause café, cadeau empoisonné, journée de la banque, vote à
+la caisse électorale, pouvoirs des objets, lettres à effet immédiat, fin raccourcie) ont été retirés, à la demande de Lucas.
+L'historique git les garde. Se règlent encore : nombre de mois, argent de départ, paye, taux des prêts, et le tour automatique
+d'un absent.
+
+**Et l'attente à la fin ?** Mesurée sur des parties de robots de trois mois : le dernier joueur reste seul en piste 2 tours ou
+moins dans la moitié des parties, et 6 au plus dans neuf parties sur dix. Pas besoin de raccourcir.
 
 ## Les noms
 
-Cases et cartes portent les noms de l'édition en francs. Les marques des assurances ne sont pas reprises : « Assurance
-maladie » et « Assurance auto ». « Quoi de neuf ? » et « Évènement », qui ne servent qu'aux règles maison, viennent de
-[la notice de 2014](https://i6.cdscdn.com/imagesOK/notice/la-bonne-paye-5010994858735.pdf).
-
-Deux listes complètes vivent dans `names.ts`. Changer sa dernière ligne (`NAMES = FRANCS` ou `NOTICE_2014`) change tout d'un
-coup : plateau, paquets, cartes, règles, journal.
+Cases et cartes portent les noms de l'édition en francs (`names.ts`). Les marques des assurances ne sont pas reprises :
+« Assurance maladie » et « Assurance auto ».
 
 ## Une partie enregistrée avant ce changement
 
 Elle n'a ni livret, ni prêts datés, ni les mêmes cartes : elle ne peut pas continuer. Au redémarrage, la salle et ses joueurs
-sont gardés, et reviennent au salon, prêts à relancer.
+sont gardés, reviennent au salon, et le chat s'ouvre sur un mot qui l'explique.

@@ -1,5 +1,5 @@
 /* Jour de paie dans le client de playtest : affichage lisible, actions possibles, commandes. */
-import { DEALS, GAME_TITLES, MAIL, JourDePaie, type JourDePaieMove, type JView } from "../../packages/shared/src/index.ts";
+import { DAYS, DEALS, GAME_TITLES, MAIL, JourDePaie, type JourDePaieMove, type JView } from "../../packages/shared/src/index.ts";
 
 const name = JourDePaie.nameOf;
 
@@ -20,46 +20,39 @@ function stageText(v: JView): string {
       return `enchère sur « ${JourDePaie.itemTitle(st.item, st.card)} » (valeur ${JourDePaie.fairValue(st.item, st.card)}), vendue par ${name(v, st.seller)}, ${st.bidder ? `${name(v, st.bidder)} tient à ${st.bid}` : "aucune offre"}`;
     case "choice":
       return `${name(v, st.who)} choisit « ${st.title} » : ${st.text}`;
-    case "vote":
-      return `vote « ${st.title} » : ${st.text} (en attente de ${st.voters.filter((x) => !st.votes[x]).map((x) => name(v, x)).join(", ")})`;
-    case "rps":
-      return `pierre-feuille-ciseaux entre ${name(v, st.a)} et ${name(v, st.b)} (manche ${st.round})`;
     case "ended":
       return "partie terminée";
   }
 }
 
 /** Règle d'un jour, par numéro ou morceau de nom. */
-export function jdpDay(q: string, house = false): string {
-  const DAYS = JourDePaie.daysOf(house);
+export function jdpDay(q: string): string {
   const plain = (x: string) => x.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
   const hits = /^\d+$/.test(q) ? DAYS.filter((d) => d.d === Number(q)) : q ? DAYS.filter((d) => plain(d.name).includes(plain(q))) : [];
   return hits.length ? hits.map((d) => `${d.d ? `le ${d.d}, ` : ""}${d.name} : ${d.rule}`).join("\n") : "usage : case <jour ou nom>, par exemple « case 12 » ou « case loterie »";
 }
 
-const sale = (pos: number, house: boolean): string => {
-  const d = JourDePaie.nextSaleDay(pos, house);
+const sale = (pos: number): string => {
+  const d = JourDePaie.nextSaleDay(pos);
   return d ? `le ${d} (en s'y arrêtant)` : "le mois prochain";
 };
 
 export function jdpState(v: JView, me: string | null, head: string): string {
   const cur = v.players[v.turn]!;
   const lines = [head, `${GAME_TITLES["jour-de-paie"]} · ${v.settings.months} mois · cagnotte ${v.pot} · c'est à ${cur.name}${cur.id === me ? " (TOI)" : ""} · étape : ${stageText(v)}`];
-  const house = v.settings.houseRules;
-  const DAYS = JourDePaie.daysOf(house);
   for (const p of v.players) {
     const bills = JourDePaie.billsOf(p);
     const kept = p.mail.map((i) => MAIL[i]!).filter((c) => c.type === "loterie" || c.type === "besoin" || c.type.startsWith("assurance"));
     lines.push(
-      `- ${p.name}${p.id === me ? " (toi)" : ""} : ${p.left ? (p.broke ? "RETIRÉ, INSOLVABLE" : "A QUITTÉ") : `${p.cash} · livret ${p.savings} · mois ${p.month} · ${p.pos ? `le ${p.pos} (${DAYS[p.pos]!.name})` : JourDePaie.NAMES.start}${p.finished ? " · FINI" : ""}${p.skip ? ` · passe ${p.skip} tour(s)` : ""}`}` +
-        `${p.loans.length ? ` · ${p.loans.length} prêt(s) de ${JourDePaie.LOAN}, pris aux mois ${p.loans.join(", ")}` : ""}${p.freeLoan ? ` · prêt 0 % ${p.freeLoan}` : ""}${bills ? ` · à payer le 31 : ${bills}` : ""}` +
+      `- ${p.name}${p.id === me ? " (toi)" : ""} : ${p.left ? (p.broke ? "RETIRÉ, INSOLVABLE" : "A QUITTÉ") : `${p.cash} · livret ${p.savings} · mois ${p.month} · ${p.pos ? `le ${p.pos} (${DAYS[p.pos]!.name})` : JourDePaie.NAMES.start}${p.finished ? " · FINI" : ""}`}` +
+        `${p.loans.length ? ` · ${p.loans.length} prêt(s) de ${JourDePaie.LOAN}, pris aux mois ${p.loans.join(", ")}` : ""}${bills ? ` · à payer le 31 : ${bills}` : ""}` +
         `${kept.length ? ` · en main : ${kept.map((c) => `${c.titre}${c.montant ? ` (${c.montant})` : ""}`).join(", ")}` : ""}` +
-        `${p.deals.length ? ` · ${JourDePaie.NAMES.deals} : ${p.deals.map((d) => `${DEALS[d]!.titre} (vaut ${DEALS[d]!.prix_revente})`).join(", ")}, prochaine vente ${sale(p.pos, house)}` : ""}` +
-        `${p.left ? "" : ` · bilan estimé ${JourDePaie.score(p)}`}${p.lastTurns !== null && !p.finished ? ` · plus que ${p.lastTurns} tour(s)` : ""}`,
+        `${p.deals.length ? ` · ${JourDePaie.NAMES.deals} : ${p.deals.map((d) => `${DEALS[d]!.titre} (vaut ${DEALS[d]!.prix_revente})`).join(", ")}, prochaine vente ${sale(p.pos)}` : ""}` +
+        `${p.left ? "" : ` · bilan estimé ${JourDePaie.score(p)}`}`,
     );
   }
   const mine = v.players.find((p) => p.id === me);
-  if (mine && !v.ended && !mine.finished) lines.push(`Ta case : ${jdpDay(String(mine.pos), house)}`);
+  if (mine && !v.ended && !mine.finished) lines.push(`Ta case : ${jdpDay(String(mine.pos))}`);
   if (v.ended) lines.push(`PARTIE TERMINÉE · gagnant : ${name(v, v.ended.winner)} · scores : ${v.ended.ranking.map((id) => `${name(v, id)} ${v.ended!.scores[id]}`).join(", ")}`);
   return lines.join("\n");
 }
@@ -69,8 +62,6 @@ export function jdpActions(v: JView, me: string, host: boolean): string {
   const st = v.stage;
   const out: string[] = [];
   if (st.k === "choice" && st.who === me) out.push(`« ${st.title} » ${st.text}\n${st.options.map((o, k) => `jouer choisir ${k + 1} (${o.label})`).join(" · ")}`);
-  if (st.k === "vote" && st.voters.includes(me) && !st.votes[me]) out.push(`vote : ${st.candidates.filter((c) => c !== me || st.candidates.length === 1).map((c) => `jouer voter ${name(v, c)}`).join(" · ")} (racontez d'abord dans le chat : dire <texte>)`);
-  if (st.k === "rps" && (st.a === me || st.b === me) && !st.picks[me]) out.push("jouer pfc pierre · jouer pfc feuille · jouer pfc ciseaux (choix secret)");
   if (st.k === "roll" && v.players[v.turn]?.id === me) out.push("jouer lancer");
   if (st.k === "payday" && st.who === me) out.push("jouer fin (commencer le mois suivant)");
   if (st.k === "auction" && st.active.includes(me) && st.bidder !== me) out.push(`jouer encherir <montant> (${JourDePaie.nextBid(st)} au moins) · jouer passer`);
@@ -109,12 +100,6 @@ export function jdpParse(args: string[], v: JView): JourDePaieMove | string {
       const opt = st.options[Number(a1) - 1] ?? st.options.find((o) => o.id === a1);
       return opt ? { k: "choose", option: opt.id } : `option inconnue : ${a1} (1 à ${st.options.length})`;
     }
-    case "voter": {
-      const p = v.players.find((x) => x.name.toLowerCase() === (a1 ?? "").toLowerCase());
-      return p ? { k: "vote", for: p.id } : `joueur inconnu : ${a1}`;
-    }
-    case "pfc":
-      return a1 === "pierre" || a1 === "feuille" || a1 === "ciseaux" ? { k: "rps", pick: a1 } : "pfc pierre|feuille|ciseaux";
     case "epargner":
       return { k: "save", amount: Number(a1) };
     case "retirer":

@@ -2,23 +2,21 @@
 /*
  * Parcours réel de Jour de paie : trois joueurs font deux mois complets par l'interface, dont un à 300 ms d'ici. En route, l'un
  * perd le réseau, puis le serveur redémarre : la partie reprend de sa sauvegarde. Jusqu'au classement, puis retour à la salle.
- * Prérequis : pnpm build. Usage : pnpm e2e:jdp [maison]
+ * Prérequis : pnpm build. Usage : pnpm e2e:jdp
  */
 import { JOUR_DE_PAIE, playMany } from "./lib/bots.mjs";
 import { OUT, click, createRoom, ready, setToLimit, start, withTripot } from "./lib/harness.mjs";
 import { lagProxy } from "./lib/lag-proxy.ts";
 import { installBlinds, installCut } from "./lib/tape.mjs";
 
-const house = process.argv.includes("maison");
 const summary = (page) =>
   page.evaluate(() => ({ turn: document.querySelector(".turn-title")?.textContent, cash: [...document.querySelectorAll(".seat")].map((s) => s.querySelector(".pname").textContent + s.querySelector(".cash").textContent) }));
 
-const code = await withTripot(`e2e:jdp${house ? " maison" : ""}`, async ({ join, hostLink, log, base, restartServer }) => {
+const code = await withTripot("e2e:jdp", async ({ join, hostLink, log, base, restartServer }) => {
   const host = await join("Ana", hostLink, { query: "fast" });
   const link = await createRoom(host, "jour-de-paie");
   await setToLimit(host, "Nombre de mois");
   await host.locator(".field", { hasText: "Nombre de mois" }).locator("button[aria-label=plus]").dispatchEvent("click");
-  if (house) await host.locator(".field", { hasText: "Règles maison" }).locator("button, input").first().dispatchEvent("click");
   const far = await lagProxy(base, 300);
   const bob = await join("Bob", link, { query: "fast", before: installCut });
   const cleo = await join("Cleo", link, { query: "fast", via: far.base, before: installBlinds });

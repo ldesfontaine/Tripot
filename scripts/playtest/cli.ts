@@ -316,7 +316,7 @@ class PlaytestPlayer {
         return typeof move === "string" ? move : this.act({ t: "game.move", move });
       }
       case "case": {
-        if (this.jview) return jdpDay(arg, this.jview.settings.houseRules);
+        if (this.jview) return jdpDay(arg);
         const i = findTile(arg);
         return typeof i === "string" ? i : this.view ? tileSheet(this.view, i) : "Aucune partie de MonoFlop en cours.";
       }

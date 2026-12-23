@@ -1,7 +1,7 @@
 # Jour de paie et la vraie Bonne Paye : ce qui diverge
 
-> **Suite donnée.** Lucas a répondu « prends tout du vrai ». Le jeu suit maintenant la notice de 1996, et nos ajouts sont
-> dans l'option « Règles maison ». Les règles en service : [`JOUR-DE-PAIE.md`](../JOUR-DE-PAIE.md). Le texte ci-dessous
+> **Suite donnée.** Lucas a répondu « prends tout du vrai ». Le jeu suit maintenant la notice de 1996, et nos ajouts ont
+> été retirés. Les règles en service : [`JOUR-DE-PAIE.md`](../JOUR-DE-PAIE.md). Le texte ci-dessous
 > décrit le jeu d'avant.
 
 Étude du 23 décembre 2026. Aucun code n'a été changé. À toi de dire, numéro par numéro, ce qu'on garde et ce qu'on

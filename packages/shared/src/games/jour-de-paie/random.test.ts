@@ -24,7 +24,7 @@ function randomMove(s: JState, who: string, c: Ctx): JourDePaieMove {
     const free = st.options.filter((o) => st.ctx.c !== "buy" || o.id !== "acheter" || p.cash >= st.ctx.price);
     return { k: "choose", option: free[c.rng(free.length)]!.id };
   }
-  return autoMove(s, who, c)!;
+  return autoMove(s, who)!;
 }
 
 /** Aucune carte perdue ni en double : chacune est dans une pile, une main, ou proposée. */
@@ -37,18 +37,18 @@ function check(s: JState, where: string): void {
   if (loansLeft(s) < 0 || loansLeft(s) > LOAN_CARDS || s.pot < 0) throw new Error(`${where} : banque`);
   if (s.stage.k === "done") throw new Error(`${where} : le tour n'est pas passé`);
   for (const p of s.players) {
-    const ok = [p.cash, p.savings, p.lateSavings, p.arrears].every((n) => Number.isInteger(n) && n >= 0) && p.lateSavings <= p.savings && p.pos >= 0 && p.pos < DAYS.length && p.skip >= 0;
+    const ok = [p.cash, p.savings, p.lateSavings, p.arrears].every((n) => Number.isInteger(n) && n >= 0) && p.lateSavings <= p.savings && p.pos >= 0 && p.pos < DAYS.length;
     if (!ok) throw new Error(`${where} : ${JSON.stringify(p)}`);
   }
 }
 
 describe("Jour de paie : parties aléatoires complètes", () => {
-  it.each([false, true])("120 parties vont jusqu'au bout sans incohérence, abandons compris (règles maison : %s)", (houseRules) => {
+  it("120 parties vont jusqu'au bout sans incohérence, abandons compris", () => {
     let broke = 0;
     for (let seed = 1; seed <= 120; seed++) {
       const rng = seeded(seed);
       let c: Ctx = { rng, now: 0 };
-      let s = createGame(PLAYERS.slice(0, 2 + (seed % 5)), { ...defaultSettings("jour-de-paie"), months: 1 + (seed % 4), houseRules, ...(seed % 3 ? {} : { payday: 700, startingCash: 0 }) }, c);
+      let s = createGame(PLAYERS.slice(0, 2 + (seed % 5)), { ...defaultSettings("jour-de-paie"), months: 1 + (seed % 4), ...(seed % 3 ? {} : { payday: 700, startingCash: 0 }) }, c);
       let month = 1;
       for (let step = 0; step < 6000 && !s.ended; step++) {
         const where = `graine ${seed}, pas ${step}`;

@@ -25,11 +25,9 @@ export type DeckName = (typeof DECKS)[number]["deck"];
 const COINS = 34;
 const TOP = PAD.top + TILE.top;
 
-const DECK_LOOKS: Record<DeckName, Omit<DeckLook, "motif"> & { icon: "courrier" | "affaire" | "malus" | "bonus" }> = {
+const DECK_LOOKS: Record<DeckName, Omit<DeckLook, "motif"> & { icon: "courrier" | "affaire" }> = {
   courrier: { title: "Courrier", back: "#c6cbee", ink: "#2a1b2c", icon: "courrier" },
   affaires: { title: JourDePaie.NAMES.dealDeck, back: "#f0c465", ink: "#2a1b2c", icon: "affaire" },
-  malus: { title: JourDePaie.NAMES.event, back: "#d3506a", ink: "#fdf4e3", icon: "malus" },
-  bonus: { title: JourDePaie.NAMES.event, back: "#7486dc", ink: "#fdf4e3", icon: "bonus" },
 };
 
 export class Calendar3D extends Stage3D {
@@ -47,8 +45,6 @@ export class Calendar3D extends Stage3D {
   private readonly coins: THREE.InstancedMesh;
   private readonly glow: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
   private readonly piles: THREE.Matrix4[] = [];
-  /** Plateau peint : vraies règles, ou règles maison. */
-  private house = false;
   private readonly letter: THREE.Mesh;
   private readonly dust: Dust;
   private readonly confetti: Confetti;
@@ -77,12 +73,12 @@ export class Calendar3D extends Stage3D {
       // Matin clair dans la cuisine : lumière de fenêtre, presque blanche.
       mood: { key: 0xfff0d6, power: 2.7, rim: 0xc6d6f2, rimPower: 0.7, ambient: 1, room: 0x4a4542, back: 0x2a2624 },
     });
-    const aniso = this.aniso();
+    const aniso = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
     this.scene.add(makeKitchen().group, makePad(padTexture(PAD, HEAD, CELL)));
 
     const days = DAYS.map(({ d }) => dayGeometry(d));
     const size = (f: (g: THREE.BufferGeometry) => number) => days.reduce((a, g) => a + f(g), 0);
-    this.tiles = new THREE.BatchedMesh(days.length, size((g) => g.attributes.position!.count), size((g) => g.index?.count ?? 0) || undefined, new THREE.MeshStandardMaterial({ map: dayAtlas(aniso, DAYS), roughness: 0.72 }));
+    this.tiles = new THREE.BatchedMesh(days.length, size((g) => g.attributes.position!.count), size((g) => g.index?.count ?? 0) || undefined, new THREE.MeshStandardMaterial({ map: dayAtlas(aniso), roughness: 0.72 }));
     for (const g of days) {
       this.tiles.addInstance(this.tiles.addGeometry(g));
       g.dispose();
@@ -101,7 +97,7 @@ export class Calendar3D extends Stage3D {
 
     DECKS.forEach(({ deck, at }, k) => {
       const { icon, ...look } = DECK_LOOKS[deck];
-      const d = new Deck3D({ ...look, motif: (g) => dayIcon(g, icon, look.back) }, at, [0.04, -0.03, 0.02, -0.05][k]!, aniso);
+      const d = new Deck3D({ ...look, motif: (g) => dayIcon(g, icon, look.back) }, at, [0.04, -0.03][k]!, aniso);
       this.decks.set(deck, d);
       this.scene.add(d.group);
     });
@@ -165,7 +161,6 @@ export class Calendar3D extends Stage3D {
 
   sync(view: JView): void {
     this.view = view;
-    this.setHouse(view.settings.houseRules);
     this.pawns.sync(view.players, (p) => view.players.find((x) => x.id === p.id)!.left);
     const mine = view.players.find((p) => p.id === this.me);
     this.title.draw(mine?.month ?? view.month, view.settings.months);
@@ -183,20 +178,6 @@ export class Calendar3D extends Stage3D {
 
   private coinsFor(pot: number): number {
     return pot > 0 ? Math.min(COINS, 3 + Math.floor(pot / 75)) : 0;
-  }
-
-  private aniso(): number {
-    return Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
-  }
-
-  /** Les règles maison ont leurs cases et leurs évènements : on repeint les jours, on sort ou on range leurs deux pioches. */
-  private setHouse(house: boolean): void {
-    for (const deck of ["malus", "bonus"] as const) this.decks.get(deck)!.group.visible = house;
-    if (house === this.house) return;
-    this.house = house;
-    const m = this.tiles.material as THREE.MeshStandardMaterial;
-    m.map?.dispose();
-    m.map = dayAtlas(this.aniso(), JourDePaie.daysOf(house));
   }
 
   /** La cagnotte change : les pièces tombent une à une dans le bocal. */

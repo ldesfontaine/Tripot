@@ -627,7 +627,6 @@ describe("Lobby : observateur et redémarrage", () => {
     const old = saved.rooms[0];
     old.state = { v: 1, players: old.state.players.map(({ id, name, color }: { id: string; name: string; color: number }) => ({ id, name, color, cash: 1200, loan: 300, deals: [{ card: 19, boughtTurn: 2 }], bills: [38], pos: 12, month: 2 })), turn: 0, stage: { k: "done" }, log: [] };
     old.settings = { ...old.settings, lottery: true, bets: true, miniGames: true, lastTurns: 3 };
-    delete old.settings.houseRules;
 
     const h = hooks();
     const back = new Lobby(h, opts);
@@ -635,7 +634,8 @@ describe("Lobby : observateur et redémarrage", () => {
     expect(h.failed).not.toHaveBeenCalled();
     const room = back.rooms.get(code)!;
     expect(room).toMatchObject({ phase: "lobby", state: null, paused: false, players: [a.id, b.id] });
-    expect(room.settings).toMatchObject({ houseRules: false, startingCash: 2000 });
+    expect(room.settings).toMatchObject({ months: 3, startingCash: 2000 });
+    expect(room.chat.at(-1)).toMatchObject({ name: "Tripot", text: expect.stringContaining("Jour de paie : elle ne peut pas continuer") });
     expect(back.apply(back.sessions.get(b.id)!, { t: "room.ready", id: 3, ready: true })).toBeNull();
     expect(back.apply(back.sessions.get(a.id)!, { t: "room.start", id: 3 })).toBeNull();
     expect((back.rooms.get(code)!.state as { v: number }).v).toBe(2);

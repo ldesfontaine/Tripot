@@ -1,8 +1,4 @@
-/*
- * Noms des cases et des types de cartes. Deux listes complètes, d'après deux éditions du jeu de société ; celle
- * qui sert est choisie à la dernière ligne, et tout suit : plateau, paquets, cartes, règles, journal.
- * Sources et trous comblés : docs/JOUR-DE-PAIE.md.
- */
+/* Noms des cases et des types de cartes : ceux de l'édition en francs, d'après sa notice de 1996. */
 interface Names {
   start: string;
   mail: string;
@@ -12,9 +8,6 @@ interface Names {
   aDeal: string;
   deals: string;
   sell: string;
-  news: string;
-  event: string;
-  anEvent: string;
   lottery: string;
   /** La carte à garder pour le 30. */
   ticket: string;
@@ -25,8 +18,7 @@ interface Names {
   payday: string;
 }
 
-/** Édition en francs, d'après sa notice de 1996. */
-export const FRANCS: Names = {
+export const NAMES: Names = {
   start: "Départ",
   mail: "Jour de courrier",
   deal: "Transactions",
@@ -34,9 +26,6 @@ export const FRANCS: Names = {
   aDeal: "transaction",
   deals: "transactions",
   sell: "Faites vos ventes",
-  news: "Quoi de neuf ?",
-  event: "Évènement",
-  anEvent: "évènement",
   lottery: "Billets gagnants",
   ticket: "Billet de loterie",
   dice: "Partie de dé",
@@ -45,21 +34,3 @@ export const FRANCS: Names = {
   need: "En cas de besoin",
   payday: "Jour de paye",
 };
-
-/** Édition de 2014, d'après sa notice. */
-export const NOTICE_2014: Names = {
-  ...FRANCS,
-  mail: "Courrier",
-  deal: "Acquisition",
-  dealDeck: "Acquisition",
-  aDeal: "acquisition",
-  deals: "acquisitions",
-  sell: "Vendez !",
-  lottery: "Loterie",
-  need: "Besoin d'argent ?",
-};
-
-export const NAMES: Names = FRANCS;
-
-/** Remplit les noms laissés en blanc dans un texte du pack : « une {aDeal} vous tente ». */
-export const named = (text: string): string => text.replace(/\{(\w+)\}/g, (_, k: string) => NAMES[k as keyof Names]);

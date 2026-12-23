@@ -1,27 +1,26 @@
 /*
  * Mesure l'équilibrage de Jour de paie : des robots raisonnables jouent des parties complètes, de deux à six joueurs.
- * Usage : pnpm balance:jdp [parties par taille] [mois] [maison]
+ * Usage : pnpm balance:jdp [parties par taille] [mois]
  */
 import { seeded } from "../packages/shared/src/games/test-utils.ts";
-import { DAYS, DEALS, JourDePaie, defaultSettings } from "../packages/shared/src/index.ts";
+import { DEALS, JourDePaie, defaultSettings } from "../packages/shared/src/index.ts";
 import { jourDePaieStep } from "./lib/robots.ts";
 
 const GAMES = Number(process.argv[2] ?? 300);
 const months = Number(process.argv[3] ?? 3);
-const houseRules = process.argv[4] === "maison";
 const IDS = ["a", "b", "c", "d", "e", "f"];
 const med = (a: number[]) => [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)] ?? 0;
 const avg = (a: number[]) => a.reduce((x, y) => x + y, 0) / Math.max(1, a.length);
 const pct = (x: number) => `${Math.round(x * 100)} %`;
 
-console.log(`${GAMES} parties de ${months} mois par taille, ${houseRules ? "avec les règles maison" : "vraies règles"}, plateau de ${DAYS.length - 1} jours`);
+console.log(`${GAMES} parties de ${months} mois par taille`);
 for (const n of [2, 3, 4, 5, 6]) {
   const rows = { turns: [] as number[], asks: [] as number[], solo: [] as number[], broke: 0, end: [] as number[], win: [] as number[], gap: [] as number[], first: 0, firstMonth: 0, loans: 0, saved: 0, pots: [] as number[], bought: 0, sold: 0, bills: 0, covered: 0, tickets: 0, clocks: 0, auctions: 0, gambles: 0 };
   const perDeal = new Map<number, number>();
   for (let seed = 1; seed <= GAMES; seed++) {
     const rng = seeded(seed * 31 + n);
     let now = 0;
-    let s = JourDePaie.createGame(IDS.slice(0, n).map((id, color) => ({ id, name: id, color })), { ...defaultSettings("jour-de-paie"), months, houseRules }, { rng, now });
+    let s = JourDePaie.createGame(IDS.slice(0, n).map((id, color) => ({ id, name: id, color })), { ...defaultSettings("jour-de-paie"), months }, { rng, now });
     const starter = s.players[0]!.id;
     let [turns, solo, asks, lead] = [0, 0, 0, ""];
     for (let k = 0; !s.ended; k++) {

@@ -134,7 +134,6 @@ const CASES: Record<string, [(dir: string) => unknown, (page: Page) => Promise<v
   "MonoFlop à 6, dette": [mono(6, (s, me) => turnOf(s, me) && s.stage.k === "debt"), async (page) => must(visible(page, ".debt"), "la dette n'est pas annoncée")],
   "MonoFlop à 2": [mono(2, (s, me) => turnOf(s, me) && s.stage.k === "roll" && s.round > 8), async () => {}],
   "Jour de paie à 6, choix": [jdp(6, (s, me) => s.stage.k === "choice" && s.stage.who === me), async (page) => must((await page.locator(".actions .btn").count()) >= 2, "les choix manquent")],
-  "Jour de paie à 4, vote": [jdp(4, (s, me) => s.stage.k === "vote" && s.stage.voters.includes(me) && !s.stage.votes[me], { houseRules: true }), async (page) => must((await page.locator(".actions .btn").count()) >= 1, "le vote manque")],
   "Jour de paie à 2, livret et prêt": [
     jdp(2, (s, me) => turnOf(s, me) && s.stage.k === "roll" && s.players[s.turn]!.pos < 15 && s.players[s.turn]!.cash > 1500 && !s.players[s.turn]!.savings && !s.players[s.turn]!.loans.length),
     async (page) => {

@@ -71,14 +71,11 @@ curl -s "localhost:4701/clic?x=640&y=400"                       # aussi /survol,
 Mêmes commandes de salon (`salon creer jour-de-paie [nom]`, `regle months 1`…). En partie,
 `etat` montre argent, livret, prêts, mois et jour de chacun, factures en attente et transactions ;
 `actions` liste ce qui est possible : **choisir** (achat, vente, assurance), épargner, emprunter, enchérir,
-boucler son mois. Avec `regle houseRules true`, aussi **voter** et jouer à **pierre-feuille-ciseaux** :
+boucler son mois :
 
 ```sh
 pnpm playtest do alice "jouer lancer"
 pnpm playtest do alice "jouer choisir 1"        # option 1 du choix en cours
-pnpm playtest do bob "dire Mon excuse : un pigeon a mangé mon réveil"
-pnpm playtest do bob "jouer voter Alice"
-pnpm playtest do alice "jouer pfc feuille"
 pnpm playtest do alice "jouer epargner 500"      # ou : jouer retirer 1000, jouer emprunter, jouer miser 300
 pnpm playtest do alice "jouer rembourser 1"      # le 31 : un prêt entier
 pnpm playtest do alice "jouer fin"               # le 31 : commencer le mois suivant

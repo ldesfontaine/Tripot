@@ -3,7 +3,7 @@
 Plateforme privée de jeux multijoueur, sur invitation, **sur PC uniquement**. Quatre jeux :
 
 - **MonoFlop** : le tour du Caillou, terrain par terrain. Plateau 3D, 2 à 6 joueurs.
-- **Jour de paie** : un mois de courrier, d'affaires et de tuiles sur la table de la cuisine. 2 à 6 joueurs.
+- **Jour de paie** : les règles de La Bonne Paye de 1996 sur la table de la cuisine : courrier, transactions, livret et prêts. 2 à 6 joueurs.
 - **TheStick** : baston de bonshommes bâtons en temps réel. 2 à 4 joueurs.
 - **TheHeist** : cambriolage en 3D, dans le noir. Des voleurs sortent une cible, des vigiles les cherchent à la lampe torche. 1 à 6 joueurs.
 

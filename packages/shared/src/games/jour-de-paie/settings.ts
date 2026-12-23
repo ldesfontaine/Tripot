@@ -10,8 +10,6 @@ export const JourDePaieSettingsSchema = z.strictObject({
   payday: int(500, 10_000, 2000),
   /** Intérêts mensuels des prêts bancaires (%). */
   loanRate: int(0, 30, 10),
-  /** Nos ajouts : évènements, mini-jeux, soldes, vote à la caisse électorale… et fin raccourcie. */
-  houseRules: z.boolean().default(false),
   afkSec: int(0, 600, 90),
   /** Même chose pour un joueur connecté mais inactif (prévenu 30 s avant). 0 = jamais. */
   idleSec: int(0, 1800, 180),
@@ -25,7 +23,6 @@ export const JOUR_DE_PAIE_FIELDS: SettingField[] = [
   { key: "startingCash", label: "Argent de départ", type: "int", min: 0, max: 20_000, step: 500, unit: "¤" },
   { key: "payday", label: "Salaire de fin de mois", type: "int", min: 500, max: 10_000, step: 250, unit: "¤" },
   { key: "loanRate", label: "Intérêts des prêts par mois", type: "int", min: 0, max: 30, step: 5, unit: "%" },
-  { key: "houseRules", label: "Règles maison", type: "bool", hint: "Nos ajouts : évènements, mini-jeux, soldes, contrôle fiscal, pause café, cadeau empoisonné, journée de la banque, vote à la caisse électorale, et trois tours seulement une fois qu'un joueur a fini. Sinon, les vraies règles." },
   { key: "afkSec", label: "Tour automatique d'un absent après", type: "int", min: 0, max: 600, step: 15, unit: "s", zeroLabel: "jamais" },
   { key: "idleSec", label: "Tour automatique d'un joueur inactif après", type: "int", min: 0, max: 1800, step: 30, unit: "s", zeroLabel: "jamais", hint: "Il est prévenu 30 secondes avant. Ses tours suivants passent en 10 s, jusqu'à ce qu'il rejoue." },
   {

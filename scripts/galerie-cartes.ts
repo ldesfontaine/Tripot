@@ -12,15 +12,15 @@ const out = process.argv[2] ?? "e2e-out/cartes.png";
 const { buildSync } = createRequire(resolve("apps/server/package.json"))("esbuild") as { buildSync(o: object): { outputFiles: { text: string }[] } };
 const js = buildSync({
   stdin: {
-    contents: `import { MAIL, DEALS, MALUS, BONUS, mailRule, luckRule } from "./packages/shared/src/index.ts";
+    contents: `import { MAIL, DEALS } from "./packages/shared/src/index.ts";
       import { JourDePaie } from "./packages/shared/src/index.ts";
       import { MonoFlop } from "./packages/shared/src/index.ts";
       import { drawing } from "./apps/client/src/games/common/card-art.ts";
       import { faceOf } from "./apps/client/src/games/jour-de-paie/card-art.ts";
       import { faceOf as flop } from "./apps/client/src/games/monoflop/card-art.ts";
-      const TONE = { courrier: "blue", affaires: "amber", malus: "rose", bonus: "blue", event: "amber", custom: "mauve" };
+      const TONE = { courrier: "blue", affaires: "amber", event: "amber", custom: "mauve" };
       const el = (t, c, ...k) => { const e = document.createElement(t); e.className = c; e.append(...k); return e; };
-      const all = [...MAIL.map((c) => ["courrier", c, JourDePaie.mailRule(c)]), ...DEALS.map((c) => ["affaires", c, c.notes]), ...MALUS.map((c) => ["malus", c, JourDePaie.luckRule(c.effet)]), ...BONUS.map((c) => ["bonus", c, JourDePaie.luckRule(c.effet)])];
+      const all = [...MAIL.map((c) => ["courrier", c, JourDePaie.mailRule(c)]), ...DEALS.map((c) => ["affaires", c, ""])];
       for (const deck of ["event", "custom"]) MonoFlop.CARDS[deck].forEach((c, i) => all.push([deck, { titre: c.title, texte: c.text }, c.rule, flop(deck, i)]));
       for (const [deck, c, rule, face] of all) {
         const f = face ?? faceOf(deck, c.titre);
@@ -29,7 +29,7 @@ const js = buildSync({
         if (f.amount) kids.push(el("p", "card-amount " + (f.amount.good ? "good" : "bad"), el("strong", "", f.amount.text), el("span", "", f.amount.note)));
         if (!f.plain) kids.push(el("p", "card-rule", rule ?? ""));
         document.body.append(el("article", "card-face dealt " + TONE[deck], ...kids));
-      }`.replace("MAIL, DEALS, MALUS, BONUS, mailRule, luckRule", "MAIL, DEALS, MALUS, BONUS"),
+      }`,
     resolveDir: ".", loader: "ts",
   },
   bundle: true, write: false, format: "iife", alias: { "@tripot/shared": resolve("packages/shared/src/index.ts") }, loader: { ".json": "json" },

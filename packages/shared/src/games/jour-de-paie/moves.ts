@@ -7,8 +7,6 @@ export const JourDePaieMoveSchema = z.discriminatedUnion("k", [
   /** Le 31, tout est réglé : au mois suivant. */
   z.strictObject({ k: z.literal("end") }),
   z.strictObject({ k: z.literal("choose"), option: z.string().min(1).max(40) }),
-  z.strictObject({ k: z.literal("vote"), for: z.string().min(1).max(32) }),
-  z.strictObject({ k: z.literal("rps"), pick: z.enum(["pierre", "feuille", "ciseaux"]) }),
   /** Livret d'épargne. */
   z.strictObject({ k: z.literal("save"), amount }),
   z.strictObject({ k: z.literal("withdraw"), amount }),

@@ -8,7 +8,7 @@ const engine: GameEngine<JState, JourDePaieMove, JEvent> = {
   moveSchema: JourDePaieMoveSchema,
   create: (players, settings, ctx) => createGame(players, settings, ctx),
   apply: applyMove,
-  view: (s, pid) => toView(s, pid),
+  view: toView,
   forfeit,
   tick,
   shiftTime,
