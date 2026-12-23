@@ -236,9 +236,13 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, o
     // L'hôte garde son rôle, quoi que dise le fichier.
     if (who && who.id !== accounts.owner()?.id) {
       if (who.admin) demote(who);
+      // Même si le compte était déjà écrit : une coupure a pu rendre une salle d'avant le retrait.
+      lobby.demoted(who.id);
       invites.revokeLinksOf(who.id);
     }
     accounts.flush();
+    // Les salles aussi, avant d'oublier la demande : relues d'avant, elles lui rendraient sa place d'observateur.
+    stateFile.save(lobby.snapshot());
     clearDemotion(config.dataDir, id);
     pushAdmin();
   }
@@ -250,7 +254,6 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, o
       // Le rôle est retiré quand même ; ce sera écrit dès que le disque le permettra.
       diskTrouble("comptes")(e);
     }
-    lobby.demoted(who.id);
     // Ses pages se reconnectent d'elles-mêmes, sans l'administration.
     for (const c of conns) {
       if (c.login?.account !== who.id) continue;

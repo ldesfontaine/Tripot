@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
-import { mkdirSync, readFileSync, rmSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -125,5 +126,35 @@ describe("invite demote", () => {
     rmSync(blocked, { recursive: true });
     await vi.waitFor(() => expect(pendingDemotions(b.dir)).toEqual([]));
     expect(readFileSync(join(b.dir, "accounts.json"), "utf8").match(/"admin": true/g)).toHaveLength(1);
+  });
+
+  it("coupure nette juste après, ou au milieu : il n'observe plus la salle au retour", async () => {
+    const { room } = await openRoom(b, "Hote");
+    const deputy = await online(member(b, "Adjoint", true));
+    deputy.send({ t: "room.watch", id: 1, code: room.code });
+    await deputy.next("ack");
+    // La salle est sur le disque avec son observateur.
+    await vi.waitFor(() => expect(readFileSync(join(b.dir, "state.json"), "utf8")).toMatch(/"spectators":\["/), { timeout: 3_000 });
+    const before = readFileSync(join(b.dir, "state.json"));
+    const id = account("Adjoint").id;
+    orderDemotion(b.dir, id);
+    await vi.waitFor(() => expect(pendingDemotions(b.dir)).toEqual([]), { interval: 5 });
+    for (const midway of [false, true]) {
+      // Copie du disque à cet instant : ce que retrouve un serveur coupé net.
+      const dir = mkdtempSync(join(tmpdir(), "tripot-coupure-"));
+      cpSync(b.dir, dir, { recursive: true });
+      if (midway) {
+        writeFileSync(join(dir, "state.json"), before);
+        orderDemotion(dir, id);
+      }
+      const after = await bench({}, dir);
+      try {
+        const again = new Peer(member(after, "Adjoint"));
+        expect((await again.hello()).admin).toBe(false);
+        expect((await again.next("room")).room).toBeNull();
+      } finally {
+        await after.close();
+      }
+    }
   });
 });
