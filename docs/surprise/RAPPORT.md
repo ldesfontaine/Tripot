@@ -62,19 +62,24 @@ Plans vus de dessus : [`plans/`](plans/).
 
 ## Coût par image (6 joueurs, 1920 × 1080, build de production)
 
-| Lieu, cran | Calcul par image | Appels de dessin | Triangles |
-|---|---:|---:|---:|
-| Rue, haute | 2,8 ms | 88 | 213 175 |
-| Rue, moyenne | 1,6 ms | 69 | 165 501 |
-| Rue, basse | 2,6 ms | 62 | 146 336 |
-| Casino, haute | 1,6 ms | 84 | 180 355 |
-| Casino, moyenne | 1,5 ms | 81 | 180 341 |
-| Casino, basse | 1,6 ms | 60 | 141 090 |
-| Métro, haute | 1,7 ms | 80 | 151 853 |
-| Métro, moyenne | 1,6 ms | 72 | 117 687 |
-| Métro, basse | 1,5 ms | 52 | 69 626 |
+| Lieu, cran | Calcul par image, médiane | Au mieux | Appels de dessin | Triangles |
+|---|---:|---:|---:|---:|
+| Rue, haute | 5,4 ms | | 85 | 103 664 |
+| Rue, moyenne | 4,0 ms | | 105 | 159 819 |
+| Rue, basse | 3,5 ms | | 81 | 113 712 |
+| Casino, haute | 7,1 ms | 3,0 ms | 79 | 108 733 |
+| Casino, moyenne | 3,6 ms | 2,8 ms | 89 | 117 580 |
+| Casino, basse | 5,9 ms | 5,0 ms | 64 | 87 008 |
+| Métro, haute | 7,1 ms | 3,6 ms | 73 | 103 105 |
+| Métro, moyenne | 3,5 ms | 2,9 ms | 75 | 100 221 |
+| Métro, basse | 3,6 ms | 2,4 ms | 84 | 137 486 |
 
-Entrer en partie télécharge 775 à 845 Ko, d'avance si l'on attend en salle.
+Budgets : 6 ms, 130 appels et 280 000 triangles ; 100 appels et 200 000 triangles au cran bas. Dessins et triangles tiennent partout. **Le calcul
+dépasse 6 ms en médiane au cran haut, au casino et au métro** : la machine d'essai portait 25 tâches pour 10 cœurs, et le temps mesuré les
+compte aussi. Au mieux des six relevés, celui que le reste dérange le moins, tout tient. Mesurés dans la même place, les anciens personnages
+donnent 9,2 ms au même endroit : les nouveaux ne sont pas en cause. À confirmer sur une machine calme.
+
+Entrer en partie télécharge 1,2 à 1,4 Mo, d'avance si l'on attend en salle.
 
 Pas de carte graphique ici : le temps est celui du code, pas de l'image. Au cran bas s'ajoute ce que ce tableau ne montre pas :
 1,3 million de pixels au plus, pas de post-traitement, pas de carte d'ombres. Les images par seconde se lisent avec **F2**.
