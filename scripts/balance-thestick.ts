@@ -5,14 +5,14 @@
  * Les tables de 2, 3 et 4 joueurs se jouent en parallèle, chacune dans son processus.
  */
 import { spawn } from "node:child_process";
-import { ARENAS, ARENA_IDS, Act, HAZARDS, HAZARD_SRC, ITEMS, ITEM_NAMES, TICK_RATE, createWorld, envAt, hazardPhase, stepWorld, type BrSettings } from "../packages/shared/src/index.ts";
+import { ARENAS, Act, Drawing, FAMILIES, KINDS, arenaOf, HAZARDS, HAZARD_SRC, ITEMS, ITEM_NAMES, TICK_RATE, createWorld, envAt, hazardPhase, stepWorld, type BrSettings } from "../packages/shared/src/index.ts";
 import { robotKeys, type RobotMind, type RobotView } from "../packages/shared/src/games/thestick/robot.ts";
 
 const FIGHTS = Number(process.argv[2] ?? 40);
 const seated = process.argv[3] && process.argv[3] !== "tous" ? Number(process.argv[3]) : 0;
-const CHOSEN = process.argv[4] ? process.argv[4].split(",") : ARENA_IDS;
+const CHOSEN = process.argv[4] ? process.argv[4].split(",") : [...KINDS];
 if (!seated) {
-  const runs = [2, 3, 4].map((n) => new Promise<string>((ok) => {
+  const runs = (process.argv[3]?.startsWith("à") ? [2, 3, 4, 5, 6] : [2, 3, 4]).map((n) => new Promise<string>((ok) => {
     const p = spawn(process.execPath, [...process.execArgv, process.argv[1]!, String(FIGHTS), String(n), CHOSEN.join(",")], { stdio: ["ignore", "pipe", "inherit"] });
     let out = "";
     p.stdout.on("data", (d) => (out += d));
@@ -56,12 +56,12 @@ function fight(arena: string, seats: number, seed: number, over: Partial<BrSetti
   const minds: RobotMind[] = w.fighters.map((_, k) => ({ random: rng(seed * 31 + k), greed: ((seed + k) % 3) / 2, caution: 0.7 }));
   const keys = w.fighters.map(() => 0);
   const past: RobotView[] = [];
-  const out: Fight = { sec: 0, winner: 0, picks: w.fighters.map(() => new Set()), kos: [], hits: 0, chains: [], timeout: false, stuck: 0, starts: w.fighters.map((f) => ARENAS[arena]!.spawns.findIndex((p) => p.x === f.x && p.y === f.y)) };
+  const out: Fight = { sec: 0, winner: 0, picks: w.fighters.map(() => new Set()), kos: [], hits: 0, chains: [], timeout: false, stuck: 0, starts: w.fighters.map((f) => arenaOf({ arena }).spawns.findIndex((p) => p.x === f.x && p.y === f.y)) };
   const rest = w.fighters.map((f) => ({ x: f.x, y: f.y, since: 0 }));
   const hitAt = w.fighters.map(() => -999);
   const chain = w.fighters.map(() => 0);
   while (!w.ended) {
-    const view: RobotView = { arena, tick: w.tick, solids: envAt(ARENAS[arena]!, w.hazard, w.tick, w.wheel, w.cracks).solids, cracks: [...w.cracks], hazard: w.hazard && { ...w.hazard }, fighters: w.fighters.map((f) => ({ ...f })), items: w.items.map((i) => ({ ...i })), friends: () => false };
+    const view: RobotView = { arena, tick: w.tick, solids: envAt(arenaOf({ arena }), w.hazard, w.tick, w.wheel, w.cracks).solids, cracks: [...w.cracks], hazard: w.hazard && { ...w.hazard }, fighters: w.fighters.map((f) => ({ ...f })), items: w.items.map((i) => ({ ...i })), friends: () => false };
     past.push(view);
     if (past.length > REACTION) past.shift();
     // Les autres avec retard, soi-même tout de suite.
@@ -100,7 +100,7 @@ function fight(arena: string, seats: number, seed: number, over: Partial<BrSetti
 }
 
 /** Part des victoires de chaque départ, parmi les combats où quelqu'un y commençait. */
-const places = (f: Fight[]): string => ARENAS[CHOSEN[0]!]!.spawns.map((_, p) => {
+const places = (f: Fight[]): string => [0, 1, 2, 3, 4, 5].map((p) => {
   const here = f.filter((x) => x.starts.includes(p));
   return here.length ? pc(here.filter((x) => x.starts[x.winner] === p).length, here.length) : "";
 }).filter(Boolean).join(" ");
@@ -109,14 +109,18 @@ const med = (a: number[]): number => [...a].sort((x, y) => x - y)[Math.floor(a.l
 const nameOf = (src: number): string => (src < 0 ? "chute seul" : src === 0 ? "poings" : src >= HAZARD_SRC ? HAZARDS[src - HAZARD_SRC]!.name : ITEM_NAMES[src]!);
 
 for (const seats of SEATS) {
-  const all: (Fight & { arena: string })[] = CHOSEN.flatMap((arena) => Array.from({ length: FIGHTS }, (_, k) => ({ arena, ...fight(arena, seats, k * 7 + seats) })));
+  const all: (Fight & { arena: string })[] = CHOSEN.flatMap((arena) => {
+    // Une famille : un autre terrain à chaque combat, tiré et contrôlé comme en vrai.
+    const draw = FAMILIES[arena] ? new Drawing(((r) => (n: number) => Math.floor(r() * n))(rng(seats * 1000 + 17)), seats, arena) : null;
+    return Array.from({ length: FIGHTS }, (_, k) => ({ arena, ...fight(draw?.take() ?? arena, seats, k * 7 + seats) }));
+  });
   const kos = all.flatMap((f) => f.kos);
   console.log(`\n${seats} joueurs, ${FIGHTS} combats par arène`);
   console.log("  arène              durée médiane   au temps   KO/combat   chutes seul   KO d'événement   victoires par place de départ   immobile au plus");
   for (const id of CHOSEN) {
     const f = all.filter((x) => x.arena === id);
     const k = f.flatMap((x) => x.kos);
-    console.log(`  ${ARENAS[id]!.name.padEnd(18)} ${`${Math.round(med(f.map((x) => x.sec)))} s`.padStart(9)} ${pc(f.filter((x) => x.timeout).length, f.length).padStart(13)} ${(k.length / f.length).toFixed(1).padStart(10)} ${pc(k.filter((s) => s < 0).length, k.length).padStart(12)} ${pc(k.filter((s) => s >= HAZARD_SRC).length, k.length).padStart(14)}   ${places(f).padStart(29)} ${`${Math.max(...f.map((x) => x.stuck)).toFixed(0)} s`.padStart(17)}`);
+    console.log(`  ${(FAMILIES[id] ?? ARENAS[id]!).name.padEnd(18)} ${`${Math.round(med(f.map((x) => x.sec)))} s`.padStart(9)} ${pc(f.filter((x) => x.timeout).length, f.length).padStart(13)} ${(k.length / f.length).toFixed(1).padStart(10)} ${pc(k.filter((s) => s < 0).length, k.length).padStart(12)} ${pc(k.filter((s) => s >= HAZARD_SRC).length, k.length).padStart(14)}   ${places(f).padStart(29)} ${`${Math.max(...f.map((x) => x.stuck)).toFixed(0)} s`.padStart(17)}`);
   }
   console.log(`\n  origine des KO (${kos.length})`);
   const by = new Map<number, number>();

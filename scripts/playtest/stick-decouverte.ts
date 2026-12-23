@@ -63,7 +63,7 @@ if (mode === "salle") {
       return { coup: (s.hit ?? 0) + (s.up ?? 0), objet: s.take ?? 0, lancer: s.toss ?? 0 };
     });
 } else {
-  const s = await stickStage(browser, "chantier", ["Sacha", "Moi"], { width: 1366, height: 768, player: mode === "loin" ? { rtt: 300, jitter: 20, loss: 0.02 } : { rtt: 25, jitter: 3, loss: 0 }, settings: { events: "normal", lives: 1 }, pool: ["chantier", "hotel", "usine", "roue"] });
+  const s = await stickStage(browser, "chantier", ["Sacha", "Moi"], { width: 1366, height: 768, player: mode === "loin" ? { rtt: 300, jitter: 20, loss: 0.02 } : { rtt: 25, jitter: 3, loss: 0 }, settings: { events: "normal", lives: 1 }, terrains: "" });
   page = s.page;
   tidy = () => s.close();
   play = (n) => s.play(n);

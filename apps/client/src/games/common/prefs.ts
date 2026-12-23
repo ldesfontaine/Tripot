@@ -1,6 +1,6 @@
 /* Préférences locales d'affichage des jeux de plateau (par navigateur). */
 
-export function choice<T extends string>(key: string, values: readonly T[], fallback: T): { get: () => T; set: (v: T) => void } {
+function choice<T extends string>(key: string, values: readonly T[], fallback: T): { get: () => T; set: (v: T) => void } {
   return {
     get: () => {
       const v = localStorage.getItem(key) as T | null;

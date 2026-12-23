@@ -203,8 +203,8 @@ export interface BrSettings {
   arena: string;
   /** Manches à gagner pour remporter le match (1 par défaut : une seule manche). */
   rounds?: number;
-  /** Arènes entre lesquelles tourner d'une manche à l'autre ; absent : toujours la même. */
-  pool?: readonly string[];
+  /** Terrains tirés à la graine : "" toutes les familles, sinon celle-là. Absent : toujours `arena`. */
+  terrains?: string;
 }
 
 export interface World {
@@ -306,7 +306,8 @@ export function createWorld(players: { id: string; name: string; color: number }
   // Côté de départ tiré au sort : une arène qui tourne avantage un peu l'un des deux.
   if (rand(w, 2))
     for (const f of w.fighters) {
-      const sp = arena.spawns[(f.slot ^ 1) % arena.spawns.length]!;
+      // Le dernier d'un nombre impair n'a personne avec qui échanger.
+      const sp = arena.spawns[((f.slot ^ 1) < w.fighters.length ? f.slot ^ 1 : f.slot) % arena.spawns.length]!;
       Object.assign(f, { x: sp.x, y: sp.y, face: sp.x < ARENA_W / 2 ? 1 : -1 });
     }
   return w;
@@ -424,7 +425,7 @@ function grip(f: Fighter, buttons: number, dir: number, env: Env): void {
   if (f.vy > -80)
     for (let k = 0; k < env.solids.length; k++) {
       const s = env.solids[k]!;
-      if (s.drag || s.bounce || hands < s.y - 12 || hands > s.y + 10 + f.vy * dt) continue;
+      if (s.drag || s.bounce || s.hill || hands < s.y - 12 || hands > s.y + 10 + f.vy * dt) continue;
       const edge = want > 0 ? s.x - BODY_W / 2 : s.x + s.w + BODY_W / 2;
       if (Math.abs(f.x - edge) > 15) continue;
       return hold(f, 0, k, want as 1 | -1);
@@ -652,8 +653,15 @@ function moveAndCollide(f: Fighter, env: Env, buttons: number, down: boolean, ou
     } else if (fromAbove) land(f, s.y);
     else if (f.vy < 0 && prevBottom - BODY_H >= s.y + s.h - 1) {
       f.y = s.y + s.h + BODY_H;
-      f.vy = 0;
+      // Projeté au plafond, on en redescend plus vite.
+      f.vy = f.act === Act.Stun ? -f.vy * 0.45 : 0;
     } else f.x = f.x < s.x + s.w / 2 ? s.x - BODY_W / 2 : s.x + s.w + BODY_W / 2;
+  }
+  // Une pente se descend les pieds au sol.
+  if (wasGround && !f.ground && f.vy >= 0 && f.vy < 160 && f.act !== Act.Stun && !through) {
+    let y = Infinity;
+    for (const s of env.solids) if (s.hill && s.y >= f.y - 1 && s.y - f.y < 26 && s.y < y && f.x + BODY_W / 2 > s.x && f.x - BODY_W / 2 < s.x + s.w) y = s.y;
+    if (y < Infinity) land(f, y);
   }
   if (!f.ground) return;
   f.jumps = 1;
@@ -934,7 +942,7 @@ function scheduleHazard(w: World): void {
     w.nextHazardTick = w.tick + Math.round((often ? 1.5 + rand(w, 3) : 5 + rand(w, 5)) * TICK_RATE);
   }
   if (!w.settings.events || w.settings.events === "aucun" || w.hazard || w.tick < w.nextHazardTick) return;
-  const list = HAZARD_KINDS.filter((k) => k !== w.lastHazard && (k !== Hz.Verglas || !arenaOf(w).solids.some((s) => s.ice)));
+  const list = HAZARD_KINDS.filter((k) => k !== w.lastHazard && (k !== Hz.Verglas || !arenaOf(w).solids.some((s) => s.ice)) && !arenaOf(w).without?.includes(k));
   w.hazard = { kind: list[rand(w, list.length)]!, from: w.tick, roll: rand(w, 65_536) };
   w.hazardHits = [];
 }

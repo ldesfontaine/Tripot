@@ -1,4 +1,5 @@
 import { BinOp, Btn, ByteReader, ByteWriter } from "../../binary.js";
+import { Drawing } from "./drawing.js";
 import { arenaOf, clocked, moving, type ArenaDef, type Solid } from "./arenas.js";
 import { HAZARDS, envAt, wheelAt, type Env, type Hazard } from "./hazards.js";
 import { THROWN } from "./items.js";
@@ -341,7 +342,7 @@ export function decodeSnapshot(data: Uint8Array, baseOf: (id: number) => QF[] | 
     if (kind && !HAZARDS[kind]) return null;
     const hazard = kind ? { kind, from: r.varuint(), roll: r.u16() } : null;
     const wheel = r.svar();
-    const cracks = Array.from({ length: Math.min(8, r.u8()) }, () => r.varuint());
+    const cracks = Array.from({ length: Math.min(24, r.u8()) }, () => r.varuint());
     const n = r.u8();
     if (n > 8) return null;
     let base: QF[] | undefined;
@@ -439,7 +440,7 @@ export class BrHost {
   how = { by: -1, src: 0 };
   /** Ticks écoulés depuis la fin de la manche. */
   private since = 0;
-  private bag: string[] = [];
+  private readonly drawing: Drawing | null;
   private dice: number;
   private readonly remotes = new Map<string, Remote>();
   /** Snapshots passés : ce que chacun montre aux autres, et sa vérité à lui. */
@@ -455,27 +456,14 @@ export class BrHost {
   ) {
     this.dice = seed >>> 0 || 1;
     this.wins = players.map(() => 0);
-    this.world = createWorld(players, settings.pool ? { ...settings, arena: this.draw() } : settings, seed);
+    this.drawing = settings.terrains === undefined ? null : new Drawing((n) => this.random(n), Math.max(2, players.length), settings.terrains);
+    this.world = createWorld(players, this.drawing ? { ...settings, arena: this.drawing.take() } : settings, seed);
     players.forEach((p, slot) => this.remotes.set(p.id, { slot, queue: [], views: [], late: 0, skip: 0, silent: 0, lastQueued: 0, ackSnap: NO_BASE, started: false }));
   }
 
   private random(n: number): number {
     this.dice = (Math.imul(this.dice, 48271) >>> 0) % 2147483647 || 1;
     return this.dice % n;
-  }
-
-  /** Une autre arène que la dernière ; toutes passent avant qu'une revienne. */
-  private draw(): string {
-    const pool = this.settings.pool!;
-    if (!this.bag.length) {
-      this.bag = [...pool];
-      for (let k = this.bag.length - 1; k > 0; k--) {
-        const j = this.random(k + 1);
-        [this.bag[k], this.bag[j]] = [this.bag[j]!, this.bag[k]!];
-      }
-      if (this.bag.length > 1 && this.bag.at(-1) === (this.world as World | undefined)?.arena) this.bag.unshift(this.bag.pop()!);
-    }
-    return this.bag.pop()!;
   }
 
   /** Manche finie : on compte, on laisse le mot de la fin s'afficher, puis on repart ailleurs. */
@@ -487,10 +475,11 @@ export class BrHost {
       if (this.wins.some((n) => n >= (this.settings.rounds ?? 1))) this.over = true;
       return true;
     }
+    if (!this.over) this.drawing?.advance();
     if (this.over || this.since < INTERVAL) return false;
     this.since = 0;
     this.round++;
-    const arena = this.settings.pool ? this.draw() : this.settings.arena;
+    const arena = this.drawing?.take() ?? this.settings.arena;
     const lastHazard = this.world.hazard?.kind ?? this.world.lastHazard;
     const gone = this.world.fighters.map((f) => f.kos);
     this.world = createWorld(this.players, { ...this.settings, arena, lastHazard }, this.random(2 ** 31 - 2) + 1);

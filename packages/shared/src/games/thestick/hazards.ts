@@ -146,7 +146,7 @@ export function fallOf(hz: Hazard, tick: number): number {
   return left < 70 ? 620 * (left / 70) ** 2 : Math.min(1400, 0.55 * k * k);
 }
 
-const still = new Map<string, Env>();
+const still = new WeakMap<ArenaDef, Env>();
 
 /**
  * Derniers décors calculés. Rejouer vingt pas après chaque paquet redemande vingt fois les mêmes ticks :
@@ -188,8 +188,8 @@ export function envAt(a: ArenaDef, hz: Hazard | null, tick: number, wheel: numbe
 
 function shape(a: ArenaDef, hz: Hazard | null, tick: number, wheel: number): Env {
   const { t, on } = hazardPhase(hz, tick);
-  let base = still.get(a.id);
-  if (!base) still.set(a.id, (base = { solids: a.solids, wind: 0, gravity: 1, pace: 1, beat: true, ...(a.solids.some((s) => s.ice) ? { ice: "sol" as const } : {}), ...(a.doors ? { doors: a.doors } : {}) }));
+  let base = still.get(a);
+  if (!base) still.set(a, (base = { solids: a.solids, wind: 0, gravity: 1, pace: 1, beat: true, ...(a.solids.some((s) => s.ice) ? { ice: "sol" as const } : {}), ...(a.doors ? { doors: a.doors } : {}) }));
   const alive = moving(a) || a.clouds;
   if (!alive && !on) return base;
   let solids: readonly Solid[] = a.solids;

@@ -3,6 +3,8 @@ import { defineGame, type RealtimeEngine } from "../types.js";
 import { GAME_TITLES } from "../titles.js";
 import { BrHost } from "./net.js";
 import { ARENAS, ARENA_IDS } from "./arenas.js";
+import { HANDMADE } from "./drawing.js";
+import { FAMILIES, FAMILY_IDS } from "./terrain.js";
 import { TICK_RATE } from "./sim.js";
 
 const int = (min: number, max: number, def: number) => z.number().int().min(min).max(max).default(def);
@@ -18,7 +20,7 @@ export const TheStickSettingsSchema = z.strictObject({
   items: z.boolean().default(true),
   /** Événements au hasard (vent, panne de lumière, pluie d'objets…). Un ancien réglage oui ou non reste compris. */
   events: z.preprocess((v) => (v === true ? "normal" : v === false ? "aucun" : v), z.enum(["aucun", "normal", "beaucoup"])).default("normal"),
-  arena: z.enum(["hasard", ...(ARENA_IDS as [string, ...string[]])]).default("hasard"),
+  arena: z.enum(["hasard", ...FAMILY_IDS, ...ARENA_IDS] as [string, ...string[]]).default("hasard"),
 });
 export type TheStickSettings = z.infer<typeof TheStickSettingsSchema>;
 
@@ -42,8 +44,8 @@ const realtime: RealtimeEngine<BrHost> = {
   tickRate: TICK_RATE,
   create: (players, settings, ctx) => {
     const s = settings as TheStickSettings;
-    const any = s.arena === "hasard";
-    return new BrHost(players, { mode: s.mode, lives: s.lives, roundSec: s.roundSec, items: s.items, events: s.events, rounds: s.rounds, arena: any ? ARENA_IDS[0]! : s.arena, ...(any ? { pool: ARENA_IDS } : {}) }, ctx.rng(2 ** 31));
+    const terrains = s.arena === "hasard" ? "" : FAMILIES[s.arena] ? s.arena : undefined;
+    return new BrHost(players, { mode: s.mode, lives: s.lives, roundSec: s.roundSec, items: s.items, events: s.events, rounds: s.rounds, arena: s.arena, ...(terrains === undefined ? {} : { terrains }) }, ctx.rng(2 ** 31));
   },
   input: (h, pid, data) => h.input(pid, data),
   step: (h) => (h.step(), { viewChanged: h.turned }),
@@ -107,9 +109,9 @@ export const theStickGame = defineGame({
     },
     {
       key: "arena",
-      label: "Arène",
+      label: "Terrain",
       type: "enum",
-      options: [{ value: "hasard", label: "Au hasard" }, ...Object.values(ARENAS).map((a) => ({ value: a.id, label: a.name, hint: a.hint }))],
+      options: [{ value: "hasard", label: "Au hasard" }, ...[...Object.values(FAMILIES), ...HANDMADE.map((id) => ARENAS[id]!)].map((a) => ({ value: a.id, label: a.name, hint: a.hint }))],
     },
   ],
   realtime,

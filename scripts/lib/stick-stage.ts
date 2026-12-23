@@ -10,7 +10,7 @@ import type { Browser, Page } from "playwright-core";
 import { loadConfig } from "../../apps/server/src/config.ts";
 import { InviteStore, inviteLink } from "../../apps/server/src/invites.ts";
 import { createTripotServer } from "../../apps/server/src/server.ts";
-import { ARENAS, Act, BrHost, encodeInputPacket, envAt, theStickGame, type BrEvent, type World } from "../../packages/shared/src/index.ts";
+import { Act, BrHost, arenaOf, encodeInputPacket, envAt, theStickGame, type BrEvent, type World } from "../../packages/shared/src/index.ts";
 import { robotKeys, type RobotView } from "../../packages/shared/src/games/thestick/robot.ts";
 import { BotClient } from "./bot-client.ts";
 import { PASSWORD } from "./harness.mjs";
@@ -39,10 +39,10 @@ export interface StickStage {
   close(): Promise<void>;
 }
 
-export async function stickStage(browser: Browser, arena: string, names: string[], o: { width?: number; height?: number; settings?: object; quality?: string; player?: Link; robots?: boolean; rounds?: number; pool?: string[]; seed?: number } = {}): Promise<StickStage> {
+export async function stickStage(browser: Browser, arena: string, names: string[], o: { width?: number; height?: number; settings?: object; quality?: string; player?: Link; robots?: boolean; rounds?: number; terrains?: string; seed?: number } = {}): Promise<StickStage> {
   const dir = mkdtempSync(join(tmpdir(), "tripot-stick-"));
   const invites = new InviteStore(dir);
-  const srv = createTripotServer(loadConfig({ TRIPOT_PORT: "0", TRIPOT_DATA_DIR: dir, TRIPOT_STATIC_DIR: process.env.STICK_DIST ?? "apps/client/dist" }, process.cwd()), invites);
+  const srv = createTripotServer(loadConfig({ TRIPOT_PORT: "0", TRIPOT_DATA_DIR: dir, TRIPOT_STATIC_DIR: "apps/client/dist" }, process.cwd()), invites);
   const base = `http://127.0.0.1:${(await srv.listen()).port}`;
   const host = await BotClient.join(inviteLink(base, invites.create("scène").token), names[0]!);
   await host.act({ t: "room.create", game: "thestick" });
@@ -80,7 +80,7 @@ export async function stickStage(browser: Browser, arena: string, names: string[
   const room = srv.lobby.rooms.get(code)!;
   // Un match tout neuf : celui du salon a déjà commencé sans la caméra.
   const old = room.state as BrHost;
-  const match = new BrHost(old.world.fighters.map(({ id, name, color }) => ({ id, name, color })), { ...old.world.settings, arena, rounds: o.rounds ?? 9, ...(o.pool ? { pool: o.pool } : {}) }, o.seed ?? 5);
+  const match = new BrHost(old.world.fighters.map(({ id, name, color }) => ({ id, name, color })), { ...old.world.settings, arena, rounds: o.rounds ?? 9, ...(o.terrains === undefined ? {} : { terrains: o.terrains }) }, o.seed ?? 5);
   match.round = old.round + 1;
   room.state = match;
   let { world } = match;
@@ -109,7 +109,7 @@ export async function stickStage(browser: Browser, arena: string, names: string[
   const events: BrEvent[] = [];
   let turned = false;
   const tick = (): Uint8Array | null => {
-    const view: RobotView = { arena: world.arena, tick: world.tick, solids: envAt(ARENAS[world.arena]!, world.hazard, world.tick, world.wheel, world.cracks).solids, cracks: [...world.cracks], hazard: world.hazard, fighters: world.fighters.map((f) => ({ ...f })), items: world.items.map((i) => ({ ...i })), friends: () => false };
+    const view: RobotView = { arena: world.arena, tick: world.tick, solids: envAt(arenaOf(world), world.hazard, world.tick, world.wheel, world.cracks).solids, cracks: [...world.cracks], hazard: world.hazard, fighters: world.fighters.map((f) => ({ ...f })), items: world.items.map((i) => ({ ...i })), friends: () => false };
     past.push(view);
     if (past.length > 12) past.shift();
     seq++;

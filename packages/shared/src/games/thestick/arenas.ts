@@ -1,3 +1,5 @@
+import { buildTerrain } from "./terrain.js";
+
 /*
  * Arènes de TheStick. Unités : pixels, y vers le bas. La forme change la façon de jouer : terrasses,
  * bloc central, gouffre, plateformes qui tournent, murs où l'on ricoche, trampolines, sol qui file,
@@ -30,6 +32,8 @@ export interface Solid extends Rect {
   drag?: number;
   /** Glace : on y accélère et on y freine mal. */
   ice?: boolean;
+  /** Marche d'une pente : on la monte et on la descend en courant, et le dessin la lisse. */
+  hill?: boolean;
 }
 
 /** Plateforme qui se déplace sans arrêt ; sa position ne dépend que du compteur de l'arène. */
@@ -58,6 +62,11 @@ export interface ArenaDef {
   name: string;
   /** En une phrase, dans la salle d'attente. */
   hint: string;
+  /** Terrain à la graine : sa famille, et l'ambiance qui l'habille. */
+  family?: string;
+  place?: string;
+  /** Événements qui n'y ont pas de sens. */
+  without?: readonly number[];
   solids: Solid[];
   /** Nacelles d'une roue : elles tournent sans arrêt et s'ajoutent aux solides, à la fin. */
   wheel?: { x: number; y: number; r: number; count: number; w: number; turnSec: number };
@@ -204,4 +213,17 @@ export const ARENAS: Record<string, ArenaDef> = {
 };
 
 export const ARENA_IDS = Object.keys(ARENAS);
-export const arenaOf = (w: { arena: string }): ArenaDef => ARENAS[w.arena] ?? ARENAS.toits!;
+
+/** Terrains à la graine déjà construits. Le texte suffit à les refaire : on n'en garde que quelques-uns. */
+const built = new Map<string, ArenaDef>();
+
+/** Le lieu : un des onze, ou un terrain à la graine (voir terrain.ts). */
+export function arenaOf(w: { arena: string }): ArenaDef {
+  const known = ARENAS[w.arena] ?? built.get(w.arena);
+  if (known) return known;
+  const made = buildTerrain(w.arena);
+  if (!made) return ARENAS.toits!;
+  if (built.size >= 64) built.delete(built.keys().next().value!);
+  built.set(w.arena, made);
+  return made;
+}

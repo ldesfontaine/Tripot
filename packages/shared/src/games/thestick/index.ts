@@ -1,4 +1,7 @@
 export * from "./arenas.js";
+export { FAMILIES, FAMILY_IDS, buildTerrain, terrainId } from "./terrain.js";
+export { Drawing, HANDMADE, KINDS } from "./drawing.js";
+export { inspect, inspectNow } from "./inspect.js";
 export * from "./items.js";
 export * from "./hazards.js";
 export * from "./sim.js";

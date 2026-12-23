@@ -1,5 +1,6 @@
 import { ARENA_H, ARENA_W, BEAM, CRACK, Hz, WARN, beamAt, broken, cloudAt, falling, hazardPhase, hazardSide, ropesOf, type ArenaDef, type Env, type Hazard, type Solid } from "@tripot/shared";
 import { mixed, type Brush } from "./brush.js";
+import { front, grain, landmark, lookOf, props, slopes, treads } from "./dress.js";
 
 /*
  * Les lieux de TheStick, en aplats. Peu de choses : de grandes silhouettes presque ton sur ton au fond, du
@@ -37,6 +38,10 @@ export const TONES: Record<string, Tone> = {
   nuages: { sky: 0x94685c, far: 0xa07466, mid: 0x82594f, near: 0x6d4a42, haze: 0xc79480, body: 0x1f1416, edge: 0x2746c8, mark: 0x3a2829 },
 };
 export const toneOf = (id: string): Tone => TONES[id] ?? TONES.chantier!;
+/** Les couleurs d'un terrain, à l'heure où on le joue. */
+export const toneFor = (a: ArenaDef): Tone => lookOf(a, toneOf(a.place ?? a.id)).tone;
+/** Son cadre : milieu, et de combien on s'approche du plan large. */
+export const frameFor = (a: ArenaDef): { x: number; y: number; zoom: number } => lookOf(a, toneOf(a.place ?? a.id)).frame;
 
 /** Hasard fixe : le même décor à chaque image. */
 const hash = (n: number): number => {
@@ -236,11 +241,17 @@ const BACKS: Record<string, Paint> = {
   },
 };
 
+const slid = { x: 0, y: 0 };
+
 export function backdrop(b: Brush, a: ArenaDef, cam: { x: number; y: number }, tick: number): void {
-  const t = toneOf(a.id);
+  const place = a.place ?? a.id;
+  const l = lookOf(a, toneOf(place));
+  const t = l.tone;
   b.home().rect(L, TOP, R - L, FLOOR - TOP, t.sky);
-  drift(b, cam, 0.1).halo(860, 430, 900, t.haze, 0.42);
-  (BACKS[a.id] ?? BACKS.chantier!)(b, t, cam, tick);
+  drift(b, cam, 0.1).halo(l.sun.x, l.sun.y, l.sun.r, t.haze, 0.42);
+  slid.x = cam.x + l.slip;
+  slid.y = cam.y;
+  (BACKS[place] ?? BACKS.chantier!)(b, t, slid, tick);
   b.shift(0, 0);
 }
 
@@ -376,6 +387,8 @@ export function slab(b: Brush, s: Solid, t: Tone, seed: number, wave = 0, tick =
       const h = hash(seed * 17 + k);
       if (h > 0.5 && k * 74 + 60 < s.w) b.rect(s.x + 14 + k * 74 + h * 14, s.y + 30 + (k % 2) * 9, 14 + h * 10, 5, t.mark);
     }
+  // Un plafond : on s'y cogne, on n'y marche pas.
+  if (s.y < 0 && s.h > 300) return;
   // La couleur : peinte sur le dessus, coupée en biseaux inégaux dessous. Quand le sol rebondit, elle ondule.
   const lift = (x: number) => (wave ? Math.sin(x * 0.05 + tick * 0.33) * wave : 0);
   const n = Math.max(2, Math.round(s.w / 34));
@@ -415,11 +428,17 @@ function puff(b: Brush, x: number, y: number, w: number, k: number, tick: number
 
 /** Le lieu, tel que le combat le connaît, et les signes qui annoncent ce qui arrive. */
 export function stage(b: Brush, a: ArenaDef, env: Env, tick = 0, hz: Hazard | null = null, cracks: readonly number[] = []): void {
-  const t = toneOf(a.id);
+  const place = a.place ?? a.id;
+  const look = lookOf(a, toneOf(place));
+  const t = look.tone;
   const first = a.solids.length;
   const { t: ht, on, over } = hazardPhase(hz, tick);
   const warned = !!hz && !over && ht >= 0;
-  PROPS[a.id]?.(b, t, tick, env);
+  if (a.family) {
+    props(b, a, look, place);
+    landmark(b, look, place, tick);
+    slopes(b, look);
+  } else PROPS[a.id]?.(b, t, tick, env);
   const shaky = warned && hz!.kind === Hz.Eboulement ? falling(a, hz!) : -1;
   const wave = warned && hz!.kind === Hz.Rebond ? (on ? 5 : (ht / WARN) * 4) : 0;
   const movers = a.movers?.length ?? 0;
@@ -430,6 +449,8 @@ export function stage(b: Brush, a: ArenaDef, env: Env, tick = 0, hz: Hazard | nu
     else if (m?.kind === "line") b.move(s.x + s.w / 2, 246).line(s.x + s.w / 2, s.y - 30).line(s.x + 14, s.y - 2).stroke(4, t.body).move(s.x + s.w / 2, s.y - 30).line(s.x + s.w - 14, s.y - 2).stroke(4, t.body);
     // Les nuages ont leur propre forme.
     if (k >= first + movers + wheel) return;
+    // Une pente est déjà dessinée d'un trait.
+    if (s.hill) return;
     if (s.drag) {
       // Le ballast qui file.
       b.rect(L, s.y, R - L, 400, t.body);
@@ -458,6 +479,8 @@ export function stage(b: Brush, a: ArenaDef, env: Env, tick = 0, hz: Hazard | nu
       return;
     }
     slab(b, s, t, k + 1, wave, tick);
+    if (a.family && k < first) grain(b, s, t, place, look.chance, k);
+    if (s.slide) treads(b, s, t, tick);
     if (warned && hz!.kind === Hz.Verglas) frost(b, s, on ? 1 : ht / WARN, tick);
   });
   for (const c of a.clouds ?? []) puff(b, c.x, c.y, c.w, cloudAt(c, tick), tick);
@@ -469,8 +492,16 @@ function glass(b: Brush, s: Solid, t: Tone, crack: number, tick: number): void {
   const age = crack ? Math.min(1, (tick - crack) / CRACK) : 0;
   const j = age ? Math.sin(tick * 1.9) * 2 * age : 0;
   b.shift(0, j);
-  b.rect(s.x, s.y, s.w, 13, mixed(t.edge, t.body, 0.42)).rect(s.x, s.y, s.w, 4, t.edge);
-  for (let x = s.x + 60; x < s.x + s.w - 20; x += 60) b.rect(x - 2, s.y + 3, 4, 10, t.body);
+  // Ça casse, et ça se voit avant d'y poser le pied : des bouts disjoints, minces, fendus en travers.
+  const n = Math.max(2, Math.round(s.w / 30));
+  const w = s.w / n;
+  const pale = mixed(t.edge, t.sky, 0.3);
+  for (let k = 0; k < n; k++) {
+    const x = s.x + k * w;
+    const y = s.y + (hash(k * 3 + s.x) - 0.5) * 3;
+    b.points([x + 2, y, x + w - 3, y, x + w - 6, y + 9, x + 5, y + 9]).fill(pale);
+    if (k % 2 === 0) b.move(x + w * 0.35, y - 1).line(x + w * 0.55, y + 4).line(x + w * 0.42, y + 10).stroke(2, t.body);
+  }
   for (let k = 0; k < 9 * age; k++) {
     const x = s.x + 14 + hash(k + s.x) * (s.w - 28);
     b.move(x, s.y).line(x + 5 - hash(k) * 10, s.y + 6).line(x + 4 - hash(k + 4) * 14, s.y + 13).stroke(2, 0xffffff);
@@ -486,11 +517,16 @@ function frost(b: Brush, s: Solid, k: number, tick: number): void {
   if (k >= 1) b.rect(s.x + wrap(tick * 6 + s.y, Math.max(1, s.w - 40)), s.y - 1, 40, 3, 0xffffff);
 }
 
+/** Les ombres du premier plan, par-dessus le bas de la scène. */
+export function foreground(b: Brush, a: ArenaDef, tick: number): void {
+  front(b, a, lookOf(a, toneOf(a.place ?? a.id)), a.place ?? a.id, tick);
+}
+
 /** Ce qui passe devant les joueurs : vent, poussières qui montent, poutre qui traverse, averse qui menace. */
 export function omens(b: Brush, a: ArenaDef, hz: Hazard | null, tick: number): void {
   const { t, on, over } = hazardPhase(hz, tick);
   if (!hz || over || t < 0) return;
-  const tone = toneOf(a.id);
+  const tone = toneFor(a);
   const warn = Math.min(1, t / WARN);
   b.home();
   switch (hz.kind) {
