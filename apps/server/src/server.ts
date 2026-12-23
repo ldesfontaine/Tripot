@@ -576,6 +576,21 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, o
     }
   }
 
+  /**
+   * Une panne en traitant ce qu'une page envoie ferme sa connexion, et rien d'autre. Au journal : la sorte
+   * d'erreur et où elle est née, sans son message, qui peut reprendre ce qui a été reçu.
+   */
+  function contained(c: Conn, what: string, run: () => void): void {
+    try {
+      run();
+    } catch (e) {
+      const at = e instanceof Error ? (e.stack ?? "").split("\n").filter((l) => /^\s+at .*:\d+:\d+\)?$/.test(l)) : [];
+      journal.trouble(what, [e instanceof Error ? e.constructor.name : typeof e, ...at].join("\n"));
+      c.closing = true;
+      c.ws.terminate();
+    }
+  }
+
   function reject(socket: Socket, status: number, text: string): void {
     // Sans écouteur, une erreur sur cette socket (client déjà parti) ferait tomber le serveur.
     socket.on("error", () => socket.destroy());
@@ -653,7 +668,7 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, o
     c.authTimer = setTimeout(() => bye(c, "timeout"), AUTH_TIMEOUT_MS);
 
     ws.on("pong", () => (c.alive = true));
-    ws.on("message", (data, isBinary) => c.inLag.push(() => onMessage(c, data, isBinary)));
+    ws.on("message", (data, isBinary) => c.inLag.push(() => contained(c, isBinary ? "réception binaire" : "réception d'un message", () => onMessage(c, data, isBinary))));
     ws.on("error", () => ws.terminate());
     ws.on("close", () => {
       if (c.authTimer) clearTimeout(c.authTimer);
@@ -661,7 +676,8 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, o
       const n = (perKey.get(key) ?? 1) - 1;
       if (n <= 0) perKey.delete(key);
       else perKey.set(key, n);
-      release(c);
+      // La place se libère même si la suite échoue : la panne ne doit pas sortir d'ici.
+      safely("départ d'une page", () => release(c));
     });
   }
 
