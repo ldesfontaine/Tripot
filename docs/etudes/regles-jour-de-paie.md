@@ -1,8 +1,7 @@
 # Jour de paie et la vraie Bonne Paye : ce qui diverge
 
-> **Suite donnée.** Le propriétaire a répondu « prends tout du vrai ». Le jeu suit maintenant la notice de 1996, et nos ajouts ont
-> été retirés. Les règles en service : [`JOUR-DE-PAIE.md`](../JOUR-DE-PAIE.md). Le texte ci-dessous
-> décrit le jeu d'avant.
+> **Suite donnée.** Le jeu a d'abord suivi la notice de 1996, puis la grande boîte en euros, celle que l'auteur a connue. Les
+> règles en service : [`JOUR-DE-PAIE.md`](../JOUR-DE-PAIE.md). Le texte ci-dessous décrit le jeu d'avant.
 
 Étude du 23 décembre 2026. Aucun code n'a été changé. À toi de dire, numéro par numéro, ce qu'on garde et ce qu'on
 remet.

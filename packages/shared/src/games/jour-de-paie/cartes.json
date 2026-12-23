@@ -29,7 +29,7 @@
 {"type":"garage","titre":"Contrôle technique","texte":"Tout est à refaire, sauf l'autoradio.","montant":300},
 {"type":"garage","titre":"Bruit bizarre","texte":"Le garagiste ne l'entend pas. Il le facture quand même.","montant":200},
 {"type":"garage","titre":"Rétroviseur arraché","texte":"Le portail avait la priorité.","montant":150},
-{"type":"assurance-medecin","titre":"Assurance maladie, formule Tisane","texte":"Trois pages de garanties, douze pages d'exceptions, un sachet de camomille.","montant":450},
+{"type":"assurance-medecin","titre":"Assurance maladie, formule Tisane","texte":"Douze pages d'exceptions, et un sachet de camomille.","montant":450},
 {"type":"assurance-medecin","titre":"Assurance maladie, formule Chaussettes","texte":"Signez ici, et couvrez-vous.","montant":450},
 {"type":"assurance-garage","titre":"Assurance auto, formule Créneau","texte":"Elle couvre tout, même votre façon de vous garer.","montant":600},
 {"type":"assurance-garage","titre":"Assurance auto, formule Portail","texte":"Le portail, lui, n'est pas assuré.","montant":600},
@@ -78,7 +78,7 @@
 ],
 "nouvelles": [
 {"titre":"Le grenier révèle un trésor","texte":"Sous les vieux magazines, une vraie pièce d'or. Et beaucoup de poussière.","montant":400},
-{"titre":"Deuxième au concours de soupe","texte":"Le premier avait mis de la crème. Tout le monde le sait.","montant":200},
+{"titre":"Vos confitures cartonnent","texte":"Trente pots vendus au marché. Le trente et unième était pour vous.","montant":200},
 {"titre":"Votre voix plaît à la radio","texte":"Vous direz « à l'écoute » trois fois par jour, contre un petit chèque.","montant":300},
 {"titre":"Un chat retrouvé, une récompense","texte":"Il dormait chez vous depuis un mois. Vous le croyiez à vous.","montant":150},
 {"titre":"Prime du chef","texte":"Il s'est trompé de bureau, mais il est trop fier pour revenir.","montant":500},
@@ -97,7 +97,7 @@
 {"titre":"Anniversaire oublié","texte":"Des fleurs, un restaurant, et un discours. Dans cet ordre.","montant":-300},
 {"titre":"Vous parrainez le club de pétanque","texte":"Votre nom sera brodé sur les casquettes. Avec une faute.","montant":-200},
 {"titre":"Vitre cassée","texte":"Le ballon était à votre fils. Le tir était de vous.","montant":-250},
-{"titre":"Croisière offerte à belle-maman","texte":"Un aller simple, a dit l'agence en souriant. Vous avez pris le retour aussi.","montant":-500},
+{"titre":"Barbecue trop ambitieux","texte":"La haie du quartier a fait des flammes superbes. Tout le monde a pris des photos.","montant":-500},
 {"titre":"Tournée générale","texte":"Vous avez levé la main pour appeler le serveur. La salle a compris autre chose.","montant":-350},
 {"titre":"Fête des voisins","texte":"Vous étiez chargé du pâté. Pour quatre-vingts personnes.","montant":-150}
 ]

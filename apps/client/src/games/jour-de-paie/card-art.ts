@@ -18,7 +18,7 @@ const MAIL_ART: Art[] = [
   ...(["valise", "plante", "pizza", "haltere", "lunettes", "enveloppe"] as const),
 ];
 const DEAL_ART: Art[] = ["fer", "camion", "voilier", "case", "musique", "oeuf", "guitare", "pizza", "montre", "boules", "barbecue", "caravane", "timbre", "poisson", "canape", "plante", "casque", "vinyle", "velo", "poele", "tasse", "pain", "lave"];
-const NEWS_ART: Art[] = ["couronne", "tasse", "musique", "chat", "billet", "photo", "enveloppe", "ticket", "canape", "gateau", "case", "papier", "poele", "outil", "oeuf", "musique", "fer", "plante", "boules", "maison", "valise", "verre", "panier"];
+const NEWS_ART: Art[] = ["couronne", "gateau", "musique", "chat", "billet", "photo", "enveloppe", "ticket", "canape", "gateau", "case", "papier", "poele", "outil", "oeuf", "musique", "fer", "plante", "boules", "maison", "barbecue", "verre", "panier"];
 
 export interface MailFace extends CardFace {
   /** Sorte de courrier : facture, publicité… */

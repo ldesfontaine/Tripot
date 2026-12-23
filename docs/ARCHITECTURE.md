@@ -8,7 +8,7 @@ répartis dans le monde (150 à 300 ms d'aller-retour, gigue, pertes).
 | Id | Nom | Ce que c'est | Type |
 |---|---|---|---|
 | `monoflop` | **MonoFlop** | « Le Tour du Caillou » : une boucle de 38 cases autour d'une île. On achète, on bâtit, on enchérit, on négocie, on fait la coutume dans les tribus. | Plateau 3D |
-| `jour-de-paie` | **Jour de paie** | Un bloc-calendrier sur la table de la cuisine : trente et un jours de courrier, de transactions et de ventes, puis la paye. | Plateau 3D |
+| `jour-de-paie` | **Jour de paie** | Un bloc-calendrier sur la table de la cuisine : trente et un jours de courrier, d'acquisitions et de ventes, puis la paye. | Plateau 3D |
 | `thestick` | **TheStick** | Baston de stickmen en manches éclair. | Temps réel 2D |
 | `theheist` | **TheHeist** | Des voleurs dans le noir, des vigiles avec une lampe, une seule cible à sortir. Quatre classes, trois lieux. | Temps réel 3D |
 
@@ -219,17 +219,17 @@ instances pour le décor. Dés : lancer physique simulé, puis rotation fixe qui
 
 ## 8. Jour de paie
 
-Les règles sont celles de La Bonne Paye de 1996, une par essai dans `regles-officielles.test.ts`. Montants, choix faits là où
+Les règles sont celles de La Bonne Paye, grande boîte en euros, une par essai dans `regles-officielles.test.ts`. Montants, choix faits là où
 la notice se tait, plateau et sources : [`JOUR-DE-PAIE.md`](JOUR-DE-PAIE.md).
 
 **Moteur** : une file de tâches, chacune au nom d'un joueur, puisqu'un changement d'heure fait jouer toute la table. `drain()`
-la vide jusqu'à une décision, puis passe la main tout seul : pas de « finir le tour ». Le 31, `settle()` règle intérêts,
-factures et prêts échus dans l'ordre ; s'il manque de l'argent, l'étape `need` propose livret, prêt, enchères, et se referme dès
-que la somme y est. Sans aucun recours, le joueur se retire (`left`, `broke`) et regarde. `handsOn`, `loanRefusal`,
-`saveRefusal`, `gambleRefusal` et `rescues` disent ce qui est permis au moteur, à l'écran et aux robots.
+la vide jusqu'à une décision, puis passe la main tout seul : pas de « finir le tour ». Le 31, `payday()` verse la paye et les
+intérêts, l'étape `payday` laisse rendre ses prêts, puis `settle()` règle les factures ; s'il manque de l'argent, l'étape `need`
+propose livret et prêt, et se referme dès que la somme y est. La loterie et les enchères ont une échéance (`tick`, `shiftTime`).
+`handsOn`, `loanRefusal`, `saveRefusal`, `gambleRefusal` et `auctionRefusal` disent ce qui est permis au moteur, à l'écran et aux robots.
 
 **Écran** (`calendar3d.ts`, `scene/`) : trente-deux cartons dans un atlas, jours vécus barrés au
-crayon, deux pioches, piste du dé dans les cases vides, bocal de la cagnotte, six objets pour pions.
+crayon, trois pioches, piste du dé dans les cases vides, bocal de la cagnotte, six objets pour pions.
 
 ## 9. TheStick et netcode temps réel
 

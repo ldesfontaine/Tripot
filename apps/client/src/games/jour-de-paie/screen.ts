@@ -273,7 +273,7 @@ export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove,
   }
 
   private loanCost(v: JView): string {
-    return `${money((LOAN * v.settings.loanRate) / 100)} d'intérêts chaque jour de paye`;
+    return `${money((LOAN * v.settings.loanRate) / 100)} d'intérêts chaque 31`;
   }
 
   /** Verser et retirer, en sommes rondes. */
@@ -346,9 +346,9 @@ export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove,
   private sales(v: JView, me: JPlayer): HTMLElement[] {
     if (auctionRefusal(v, me)) return [];
     return [
-      h("p", { class: "row-label" }, "Trop de dettes ? Mets une carte aux enchères. Sans offre, la banque la reprend à moitié prix."),
-      ...me.deals.map((c, index) => this.button(DEALS[c]!.titre, { k: "auction", item: "deal", index }, { note: `au moins ${money(fairValue("deal", c))} si personne n'en veut` })),
-      ...covers(me).map((c, index) => this.button(MAIL[c]!.titre, { k: "auction", item: "cover", index }, { note: `au moins ${money(fairValue("cover", c))} si personne n'en veut` })),
+      h("p", { class: "row-label" }, "Trop de dettes ? Aux enchères, ou à la banque à moitié prix :"),
+      ...me.deals.map((c, index) => this.button(DEALS[c]!.titre, { k: "auction", item: "deal", index }, { note: money(fairValue("deal", c)), title: "Ce que la banque en donne si personne n'en veut" })),
+      ...covers(me).map((c, index) => this.button(MAIL[c]!.titre, { k: "auction", item: "cover", index }, { note: money(fairValue("cover", c)), title: "Ce que la banque en donne si personne n'en veut" })),
     ];
   }
 
@@ -364,7 +364,7 @@ export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove,
       const S = v.settings;
       let all = 0;
       while (all < me.loans.length && repayCost(me, all + 1, S) <= me.cash) all++;
-      box.append(h("p", {}, `${plural(me.loans.length, "prêt")} en cours, ${this.loanCost(v)}${me.loans.length > 1 ? " chacun" : ""}. ${all ? "Rends-en si tu veux, avant tes factures." : `Il faut ${money(repayCost(me, 1, S))} en poche pour en rendre un.`}`));
+      box.append(h("p", {}, `${plural(me.loans.length, "prêt")} en cours, ${this.loanCost(v)}${me.loans.length > 1 ? " chacun" : ""}. ${all ? "" : `Il faut ${money(repayCost(me, 1, S))} en poche pour en rendre un.`}`));
       if (all) box.append(this.button(`Rendre un prêt, ${money(repayCost(me, 1, S))}`, { k: "repay", loans: 1 }));
       if (all > 1) box.append(this.button(`Rendre ${all} prêts, ${money(repayCost(me, all, S))}`, { k: "repay", loans: all }));
     }
