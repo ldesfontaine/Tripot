@@ -197,6 +197,9 @@ def images(classe, source, dest, dit, L, peinture=None, tailles=TAILLES, peau=No
         P["couleur"] = peinture(P["couleur"], np.load(source / f"{classe}-masques.npz"))
     # Des cheveux cuits point par point ressembleraient à une corde : leur relief s'adoucit.
     cote = P["relief"].shape[0]
+    # Là où deux épaisseurs se touchent, la cuisson a pu lire l'envers de l'autre : une pente impossible, qu'on remet à plat.
+    faux = _gonfle(P["relief"][..., 2] < 0.68, 1)
+    P["relief"][faux] = (0.5, 0.5, 1.0)
     for p in L:
         if p.get("relief", 1.0) < 1.0:
             m = A.couvre(p["bas"]["uv"], p["bas"]["tri"], cote, 4)

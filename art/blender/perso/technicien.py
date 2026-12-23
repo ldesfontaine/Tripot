@@ -149,7 +149,7 @@ def bavette(P, M):
     for y, mat in ((0.030, "orange"), (0.046, "laiton")):
         q = fin.rayon((0.5, y, 1.225), (-1, 0, 0))[0] + (0.010, 0, 0)
         o.append(U.tube("crayon", np.array([q - (0.002, 0, 0.040), q, q + (0.002, 0.001, 0.034)]), 0.0042, 8, M[mat], 0.05))
-    P.met("bavette", o, b, 0.010, surface=P.buste)
+    P.met("bavette", o, b, 0.010, surface=P.buste, avance=0.004)
     for s, sg in COTES:
         # Dans un plan qui passe par l'épaule, de la bavette au dos, où elles se croisent.
         pts = []
@@ -308,7 +308,7 @@ def foulard(P, M, pointe=True, haut=0.066):
     b = A.bas_nappe(P3[ii][:, kj], N[ii][:, kj], ferme=True)
     t = np.clip((b["pos"][:, 2] - 1.470) / 0.045, 0, 1)[:, None]
     b["w"] = os_poids(cou=1)[None] * (1 - t) + os_poids(tete=1)[None] * t
-    P.met("foulard", o, b, 0.010, densite=1.25, teinte=1.0 if pointe else 0.0)
+    P.met("foulard", o, b, 0.010, densite=1.25, teinte=1.0 if pointe else 0.0, avance=0.007)
     if not pointe:
         return
     # La pointe devant, et le nœud derrière avec ses deux bouts.

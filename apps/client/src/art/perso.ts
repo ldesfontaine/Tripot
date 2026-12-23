@@ -24,7 +24,7 @@ const VUES: Record<string, { dist: number; yaw: number; pitch: number; mid: numb
 };
 const GUN = { tireur: ["fusil", "long"], costaud: ["canon", "court"], technicien: ["pistolet", "pistolet"], ombre: ["matraque", ""] } as const;
 type Who = keyof typeof GUN;
-const TINTS: Record<Who, number> = { tireur: 0xb8442e, costaud: 0x3f7fd8, technicien: 0x4fa35b, ombre: 0xf2b632 };
+const TINTS: Record<Who, number> = { tireur: 0xb8442e, costaud: 0x3f7fd8, technicien: 0x8a5a9e, ombre: 0xf2b632 };
 const NAMES: Record<string, string> = { actuelle: "Actuelle", bas: "Bas", moyen: "Moyen", haut: "Haut" };
 
 interface One {

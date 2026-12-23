@@ -182,7 +182,7 @@ def bandes(P, M, nom, bas, haut, surfaces, h0, h1, tours, poids, loin):
     kj, ki = np.linspace(0, n, 11).astype(int)[:-1], np.linspace(0, k - 1, 4 if tours > 5 else 3).astype(int)
     B = (a + ax * H[:, None, None] + D[None] * (r + 0.0085)[..., None])[ki][:, kj]
     b_ = A.bas_nappe(B, np.repeat(D[kj][None], len(ki), 0), ferme=True)
-    P.met(nom, o, b_, 0.009, poids=poids, densite=0.85)
+    P.met(nom, o, b_, 0.009, poids=poids, densite=0.85, avance=0.006)
 
 
 def leger_grille(P, nom, rangs, colonnes, ferme):
@@ -200,7 +200,7 @@ def cagoule(P, M):
     _, _, _, R, N = dome(P.crane, np.array([-0.010, 0, 1.628]), x, z, 0.110, marge=0.0045, droit=2.3, rond=2.05, garde=0.004)
     cotes = 0.0009 * np.sin(np.linspace(0, U.TAU, R.shape[1], endpoint=False) * 60)[None, :, None] * np.clip(1 - np.arange(len(R)) / 14, 0, 1)[:, None, None]
     G = np.concatenate([(R[0] - N[0] * 0.006)[None], R + N * cotes])
-    P.met("bonnet", [A.nappe("bonnet", G, M["maille"], ferme=True)], dome_bas(R, N, np.array([0, 6, 18, 32, 46, 59]), 12), 0.006, poids=os_poids(tete=1), densite=0.6)
+    P.met("bonnet", [A.nappe("bonnet", G, M["maille"], ferme=True)], dome_bas(R, N, np.array([0, 6, 18, 32, 46, 59]), 12), 0.006, poids=os_poids(tete=1), densite=0.6, avance=0.008)
 
 
 def cape(P, M):
@@ -234,10 +234,10 @@ def cape(P, M):
         k = (p[:, 1] * sg > 0)[:, None]
         w = w + k * (os_poids(**{f"epaule_{c}": 0.30, f"bras_{c}": 0.42})[None] * t[:, None])
     b["w"] = w
-    P.met("cape", [o, *fil], b, 0.020)
+    P.met("cape", [o, *fil], b, 0.020, avance=0.004)
     b2 = A.bas_nappe(B[ki][:, kj] - N[ki][:, kj] * 0.001, -N[ki][:, kj], ferme=True)
     b2["w"] = w.copy() if len(b2["pos"]) == len(p) else P.buste.poids(b2["pos"])
-    P.met("cape_envers", [dessous], b2, 0.020, densite=0.35)
+    P.met("cape_envers", [dessous], b2, 0.020, densite=0.35, avance=0.005)
     del g, dehors
 
 
@@ -292,10 +292,10 @@ def capuche(P, M):
     ki, kj = [0, 3, 7, 11, 15, 18, 21], np.array([0, 3, 7, 12, 17, 22, 27, 32, 36, 39])
     b = A.bas_nappe(B[ki][:, kj] + N[ki][:, kj] * 0.002, N[ki][:, kj])
     b["w"] = w(b["pos"])
-    P.met("capuche", [o, *fils], b, 0.018)
+    P.met("capuche", [o, *fils], b, 0.018, avance=0.004)
     b = A.bas_nappe(B[ki][:, kj] - N[ki][:, kj] * 0.001, -N[ki][:, kj])
     b["w"] = w(b["pos"])
-    P.met("capuche_envers", [d], b, 0.018, densite=0.5)
+    P.met("capuche_envers", [d], b, 0.018, densite=0.5, avance=0.006)
     L, _ = A.reechantillonne(B[0], 120)
     NL = A.unit(np.stack([np.interp(np.linspace(0, 1, 120), np.linspace(0, 1, 40), N[0][:, k]) for k in range(3)], 1) + np.array([0.9, 0, 0]))
     objs, b = A.ruban("lisere", L - (0.002, 0, 0), NL, 0.020, 0.0040, M["echarpe"], bas=14, fil=M["fil_sombre"], bombe=0.0012, marge=0.004)
@@ -313,7 +313,7 @@ def capuche(P, M):
     A.attribut(g, "couture", np.zeros(len(vv)))
     g = fige(g, 1)
     b = U.tube_bas(axe[::5], lambda t: r(t), 7, lambda t_, w_: (t_ * 0.18, w_ * 0.20))
-    P.met("pointe", [g], b, 0.010, poids=os_poids(tete=0.75, cou=0.25), densite=0.8)
+    P.met("pointe", [g], b, 0.010, poids=os_poids(tete=0.75, cou=0.25), densite=0.8, avance=0.004)
 
 
 def echarpe(P, M):
