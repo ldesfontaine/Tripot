@@ -84,7 +84,8 @@ const code = await withTripot("e2e:faillite", async ({ browser, base, errors, lo
   await click(bob, ".bar-btn:has-text('Quitter')");
   await bob.locator(".modal-card, dialog, .modal", { hasText: "la partie continue sans toi" }).first().waitFor();
   await click(bob, ".btn.danger:has-text('Quitter')");
-  await bob.locator(".poster").first().waitFor();
+  // Un compte sans administration n'a pas d'accueil : il attend un lien.
+  await bob.locator(".note", { hasText: "Demande un lien à un admin" }).waitFor();
   await playMany([ana, cleo], JOUR_DE_PAIE, 200);
   for (const p of [ana, cleo]) await p.locator(".podium:not([hidden])").waitFor();
   const last = await ana.locator(".ranking li").last().textContent();

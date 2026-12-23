@@ -33,7 +33,7 @@ const CASES: [GameId, GameId, Settings?][] = [
 const codes = await Promise.all(
   CASES.map(([from, to, settings]) =>
     withTripot(`e2e:relance ${from} → ${to}`, async ({ join, invite, hostLink, base, log }) => {
-      const host = await BotClient.join(await invite("Ana", { admin: true }), "Ana", Infinity);
+      const host = await BotClient.join(hostLink, "Ana", Infinity);
       const must = async (a: Parameters<BotClient["act"]>[0]) => {
         const refusal = await host.act(a);
         if (refusal) throw new Error(`${a.t} refusé : ${refusal}`);
@@ -50,7 +50,7 @@ const codes = await Promise.all(
       await launch(from);
       if (from === "jour-de-paie") for (let k = 0; k < 12; k++) (host.once(), guest.once(), await new Promise((r) => setTimeout(r, 60)));
 
-      const page: Page = await join("Régie", hostLink, { query: "fast&debug", before: installCut });
+      const page: Page = await join("Régie", hostLink, { admin: true, query: "fast&debug", before: installCut });
       await page.locator("button:has-text('Administration')").waitFor();
       await click(page, "button:has-text('Administration')");
       await click(page, "button:has-text('Observer')");

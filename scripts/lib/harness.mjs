@@ -125,9 +125,10 @@ export async function withTripot(tag, run, { root = ".", env = {}, nodeArgs = []
      * Ouvre un navigateur neuf et y crée un compte. `link` : lien d'hôte (le premier s'en sert, les suivants
      * reçoivent une invitation avec administration) ou lien d'une salle (on y entre dès le compte créé).
      * `via` : adresse d'un relais par où passer, pour un joueur loin.
+     * `admin` : une invitation avec administration, quand un robot s'est déjà servi du lien d'hôte.
      */
-    const join_ = async (name, link, { query = "", via = base, viewport = { width: 1280, height: 800 }, density = 1, before } = {}) => {
-      const own = link === hostLink && !hostCame;
+    const join_ = async (name, link, { query = "", via = base, viewport = { width: 1280, height: 800 }, density = 1, before, admin = false } = {}) => {
+      const own = link === hostLink && !hostCame && !admin;
       if (own) hostCame = true;
       const door = own ? hostLink : await invite(name, { admin: link === hostLink });
       const table = /#(salon=[\w-]+)/.exec(link)?.[1];
