@@ -65,7 +65,7 @@ async function shootBoard<S>(tag: "monoflop" | "jour-de-paie", scene: Scene<S>, 
       await rec.roll(500);
     }
     await rec.end();
-    if (!large) await gif(browser, kept.slice(0, 100), `${OUT}/${tag}.gif`, 520, FPS);
+    if (!large) await gif(browser, kept.slice(0, 100), `${OUT}/${tag}.gif`, 520, FPS, tag === "jour-de-paie" ? 2_000_000 : undefined);
     log("film");
     for (const b of bots) b.close();
   }, { seed });
@@ -99,7 +99,7 @@ async function clips(game: "monoflop" | "jour-de-paie", list: [take: string, ms:
         await step(page, 500 / FPS);
         frames.push(await page.screenshot({ type: "jpeg", quality: 90 }));
       }
-      await gif(browser, frames, `${OUT}/${game}-${name}.gif`, 520, FPS);
+      await gif(browser, frames, `${OUT}/${game}-${name}.gif`, 520, FPS, game === "jour-de-paie" ? 2_000_000 : undefined);
       log(`${name}, ${((Date.now() - began) / frames.length / 1000).toFixed(1)} s par image`);
       if (list.length === 1) break;
       await skip(page, 9000, 90);

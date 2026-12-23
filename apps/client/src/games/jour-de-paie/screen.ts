@@ -21,6 +21,8 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n > 1 ? man
 /** Temps de lecture d'une carte (ms) : la mienne, celle d'un autre, et une lettre sans effet. */
 const READ = { mine: 5000, theirs: 1500, quiet: 2600, quietTheirs: 1000 };
 
+const TELLING = new Set<JourDePaie.DayKind>(["concours", "sortie", "caisse", "anniversaire", "bricolage", "shopping"]);
+
 /** Les comptoirs de la banque, ouverts à la demande avant de lancer le dé. */
 type Counter = "livret" | "pret" | "besoin";
 
@@ -69,8 +71,13 @@ export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove,
         return;
       case "dice":
         return b.showDie(ev.d);
-      case "move":
-        return b.moveToken(ev.p, ev.from, ev.to);
+      case "move": {
+        await b.moveToken(ev.p, ev.from, ev.to);
+        // Ces cases prennent ou donnent de l'argent sans rien demander : elles disent pourquoi.
+        const day = DAYS[ev.to]!;
+        if (!TELLING.has(day.kind)) return;
+        return this.showCard({ over: `Le ${day.d}, pour ${n(ev.p)}`, title: day.name, text: day.rule, tone: "mauve", ms: ev.p === this.me ? 3000 : 1300 });
+      }
       case "pay":
       case "pays": {
         const list = ev.e === "pays" ? ev.list : [ev];
@@ -116,6 +123,7 @@ export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove,
       case "save":
         return bank(ev.p, -ev.amount);
       case "withdraw":
+        if (ev.auto) await this.forced(ev.p, n(ev.p), `${money(ev.amount)} pris sur ton livret`, `${money(ev.amount)} pris sur son livret`, `Il manquait d'argent en poche. Dont ${money(ev.fee)} de frais.`);
         return bank(ev.p, ev.amount - ev.fee);
       case "gamble":
         await b.showDie(ev.d);
@@ -161,6 +169,7 @@ export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove,
         this.deps.toast(`${describeEvent(ev, next)}.`);
         return;
       case "loan":
+        if (ev.auto) await this.forced(ev.p, n(ev.p), `La banque te prête ${money(ev.amount)}`, `La banque lui prête ${money(ev.amount)}`, "Il manquait d'argent pour payer, et le livret n'y suffisait pas.");
         return bank(ev.p, ev.amount);
       case "repay":
         return bank(ev.p, -ev.amount);
@@ -181,6 +190,13 @@ export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove,
     }
   }
 
+  /** L'argent trouvé d'office pour payer une case : à moi, on l'explique ; chez un autre, le sous-titre suffit. */
+  private forced(p: string, name: string, mine: string, theirs: string, why: string): Promise<void> {
+    if (p === this.me) return this.showCard({ over: "Pas assez d'argent en poche", title: mine, text: why, tone: "rose", ms: 3600 });
+    this.deps.toast(`${name} : ${lcfirst(theirs)}.`);
+    return Promise.resolve();
+  }
+
   // --- Tour ------------------------------------------------------------------------------------------
 
   protected title(v: JView): { over: string; title: string; mine: boolean; hint: string } {
@@ -196,6 +212,12 @@ export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove,
 
   private hint(v: JView): string {
     const st = v.stage;
+    const p = v.players.find((x) => x.id === this.me);
+    // Au dernier mois, une acquisition invendue est perdue : on le dit tant qu'il est temps.
+    if (st.k === "roll" && p && p.deals.length && !p.finished && p.month >= v.settings.months) {
+      const sale = nextSaleDay(p.pos);
+      return sale ? `Dernier mois : encore « ${NAMES.sell} » le ${sale}.` : "Plus de vente possible : tes acquisitions seront perdues.";
+    }
     const me = this.me ?? "";
     const who = "who" in st ? nameOf(v, st.who) : "";
     if (st.k === "choice") return st.who === me ? st.title : `${who} choisit : ${lcfirst(st.title)}.`;
@@ -213,8 +235,8 @@ export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove,
   }
 
   protected override move(m: JourDePaieMove): void {
-    // Un comptoir se referme quand on en a fini ; le dé et les choix ferment tout.
-    this.counter = null;
+    // On verse souvent en plusieurs fois : le livret reste ouvert. Le reste ferme son comptoir.
+    if (m.k !== "save" && m.k !== "withdraw") this.counter = null;
     super.move(m);
   }
 
@@ -264,7 +286,7 @@ export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove,
     if (counter === "livret") box.append(...this.savings(v, me));
     if (counter === "pret") {
       const no = loanRefusal(v);
-      box.append(h("p", {}, `Un prêt vaut toujours ${money(LOAN)}. Rien à payer ce mois-ci, puis ${this.loanCost(v)}. Tu le rends quand tu veux, un 31.`));
+      box.append(h("p", {}, `Un prêt vaut toujours ${money(LOAN)}. Garde-le ce mois-ci sans rien payer ; ensuite, ${this.loanCost(v)}. Tu le rends quand tu veux, un 31.`));
       if (me.loans.length) box.append(h("p", {}, `${plural(me.loans.length, "prêt")} en cours : ${money(me.loans.length * LOAN)} à rendre, ou déduits de ton bilan à la fin.`));
       box.append(no ? h("p", { class: "accent" }, no) : this.button(`Emprunter ${money(LOAN)}`, { k: "borrow" }));
     }
@@ -281,7 +303,7 @@ export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove,
     const out: HTMLElement[] = [];
     const no = saveRefusal(v, me);
     const late = me.pos === LAST_SAVING_DAY;
-    out.push(h("p", {}, h("strong", {}, `Livret : ${money(me.savings)}.`), ` Il rapporte 50 € dès 100 €, puis 50 € de plus tous les 500 €, chaque 31${me.savings ? ` : ${money(savingsInterest(me.savings - me.lateSavings))} pour toi` : ""}. Chaque retrait coûte ${money(WITHDRAW_FEE)}.`));
+    out.push(h("p", {}, h("strong", {}, `Livret : ${money(me.savings)}.`), ` Chaque 31, il rapporte 50 € dès 100 €, 100 € dès 500 €, 150 € dès 1 000 €, et ainsi de suite${me.savings ? ` : ${money(savingsInterest(me.savings - me.lateSavings))} pour toi` : ""}. Chaque retrait coûte ${money(WITHDRAW_FEE)}.`));
     const round = (max: number, small: number[]) => [...small.filter((n) => n < max), max];
     if (no) out.push(h("p", { class: "muted small" }, no));
     else {
@@ -296,8 +318,8 @@ export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove,
 
   /** « En cas de besoin » : trois mises, et ce qu'elles peuvent rapporter. */
   private stakes(me: JPlayer): HTMLElement[] {
-    const top = MAX_STAKE - 10;
-    const list = [100, 300, top].filter((n) => n <= me.cash);
+    // Toujours sous la limite : la plus haute mise proposée est la plus haute permise, en sommes rondes.
+    const list = [100, 200, MAX_STAKE - 10].filter((n) => n <= me.cash);
     return [
       h("p", {}, h("strong", {}, `${NAMES.need}.`), ` Sur un 5 ou un 6, la banque te paie ${STAKE_WIN} fois ta mise. Sinon, elle va à la cagnotte. La carte ne sert qu'une fois.`),
       h("div", { class: "bids" }, ...(list.length ? list : [me.cash]).map((amount) => this.button(`Miser ${money(amount)}`, { k: "gamble", amount }))),
@@ -315,7 +337,7 @@ export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove,
     for (const o of options) {
       const blocked = o.id === "acheter" && short > 0;
       if (o.id === "refuser" && short) box.append(...this.fund(v, me, short));
-      const note = st.ctx.c === "sell" ? `commission ${money(DEALS[me.deals[Number(o.id)]!]!.commission)}` : blocked ? `il manque ${money(short)}` : undefined;
+      const note = st.ctx.c === "sell" ? `puis ${money(DEALS[me.deals[Number(o.id)]!]!.commission)} au plus haut dé` : blocked ? `il manque ${money(short)}` : undefined;
       box.append(this.button(o.label, { k: "choose", option: o.id }, { primary: PRIMARY.has(o.id), disabled: blocked, ...(note ? { note } : {}) }));
     }
   }
@@ -357,15 +379,15 @@ export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove,
     this.roomy = true;
     const box = this.actions;
     const bills = billsOf(me);
-    const last = me.month >= v.settings.months;
-    box.append(this.button(`${bills ? `Payer ${money(bills)} de factures` : "Aucune facture"}, ${last ? "et finir" : `et passer au mois ${me.month + 1}`}`, { k: "end" }, { primary: true }));
+    const next = me.month >= v.settings.months ? "finir" : `passer au mois ${me.month + 1}`;
+    box.append(this.button(bills ? `Payer ${money(bills)} de factures et ${next}` : `${next[0]!.toUpperCase()}${next.slice(1)}`, { k: "end" }, { primary: true }));
     box.append(...this.receipt(v, me));
     if (me.loans.length) {
       const S = v.settings;
       let all = 0;
       while (all < me.loans.length && repayCost(me, all + 1, S) <= me.cash) all++;
       box.append(h("p", {}, `${plural(me.loans.length, "prêt")} en cours, ${this.loanCost(v)}${me.loans.length > 1 ? " chacun" : ""}. ${all ? "" : `Il faut ${money(repayCost(me, 1, S))} en poche pour en rendre un.`}`));
-      if (all) box.append(this.button(`Rendre un prêt, ${money(repayCost(me, 1, S))}`, { k: "repay", loans: 1 }));
+      if (all) box.append(this.button(`Rendre un prêt, ${money(repayCost(me, 1, S))}`, { k: "repay", loans: 1 }, repayCost(me, 1, S) > LOAN ? { note: `dont ${money(repayCost(me, 1, S) - LOAN)} d'intérêts, puisque tu l'as pris ce mois-ci` } : {}));
       if (all > 1) box.append(this.button(`Rendre ${all} prêts, ${money(repayCost(me, all, S))}`, { k: "repay", loans: all }));
     }
     box.append(...this.sales(v, me));
@@ -491,8 +513,8 @@ export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove,
         ["Courrier", "Les factures se paient le 31. Les cartes postales et les publicités sont là pour rire. Une assurance maladie annule tes factures de médecin, une assurance auto celles du garage : prime unique, le 31."],
         [NAMES.need, `Garde cette carte et joue-la à ton tour : mise moins de ${money(MAX_STAKE)}. Sur un 5 ou un 6, la banque te paie ${STAKE_WIN} fois ta mise. Sinon, elle va à la cagnotte.`],
         [NAMES.clock, `Le 26, tout le monde recule d'une case et la joue. Qui se retrouve sur ${NAMES.start} touche une paye de plus.`],
-        ["Livret", `Chaque 31, il rapporte 50 € dès 100 €, puis 50 € de plus tous les 500 €, pour l'argent versé avant le ${LAST_SAVING_DAY}. Ensuite, plus de versement jusqu'au mois suivant. Chaque retrait coûte ${money(WITHDRAW_FEE)}.`],
-        ["Prêts", `Toujours ${money(LOAN)}. Rien à payer le mois où tu empruntes, puis ${S.loanRate} % d'intérêts chaque 31. Tu en rends quand tu veux, le 31 ; ceux que tu gardes sont déduits à la fin.`],
+        ["Livret", `Chaque 31, il rapporte 50 € dès 100 €, 100 € dès 500 €, 150 € dès 1 000 €, et ainsi de suite, pour l'argent versé avant le ${LAST_SAVING_DAY}. Ensuite, plus de versement jusqu'au mois suivant. Chaque retrait coûte ${money(WITHDRAW_FEE)}.`],
+        ["Prêts", `Toujours ${money(LOAN)}. Rien à payer le mois où tu empruntes si tu le gardes, puis ${S.loanRate} % d'intérêts chaque 31. Tu en rends quand tu veux, le 31 ; ceux que tu gardes sont déduits à la fin.`],
         [NAMES.payday, `Dans l'ordre : ta paye de ${money(S.payday)}, les intérêts du livret, ceux des prêts, les prêts que tu veux rendre, puis tes factures.`],
         ["Trop de dettes", `Le 31, si tu ne peux pas tout payer, tu peux mettre tes ${NAMES.deals} et tes assurances aux enchères. Sans offre, la banque les reprend à moitié prix. Personne n'est éliminé.`],
         ["Fin de partie", "Chacun finit ses mois à son rythme. Qui a fini joue encore à la loterie, et paie encore les anniversaires et la caisse électorale."],
