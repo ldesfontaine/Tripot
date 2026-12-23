@@ -87,8 +87,9 @@ export class SoundPanel {
     window.addEventListener("keydown", (e) => {
       if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || typing(e.target)) return;
       const k = e.key.toLowerCase();
+      if (!isSoundKey(e)) return;
       if (k === "m") toggleMute();
-      else if (k === "n") this.el.hidden ? this.open() : this.close();
+      else this.el.hidden ? this.open() : this.close();
     });
     // En capture : Échap ferme le volet avant que le jeu ne l'entende (menu, pause).
     window.addEventListener(
@@ -134,6 +135,9 @@ export class SoundPanel {
     this.el.classList.toggle("off", isMuted());
   }
 }
+
+/** Lettres du son, telles que gravées (AZERTY ou QWERTY) : un jeu ne peut pas les donner à un geste. */
+export const isSoundKey = (e: Pick<KeyboardEvent, "key">): boolean => ["m", "n"].includes(e.key.toLowerCase());
 
 /** Dans un champ de texte, M et N sont des lettres. */
 const typing = (t: EventTarget | null): boolean => (t instanceof HTMLInputElement && t.type !== "range" && t.type !== "checkbox") || t instanceof HTMLTextAreaElement;

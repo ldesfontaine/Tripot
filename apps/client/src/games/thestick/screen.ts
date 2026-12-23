@@ -796,7 +796,7 @@ export class TheStickScreen implements GameScreen {
     const close = modal(this.el, "wide", [
       h("h2", {}, "Commandes"),
       h("p", { class: "muted" }, "Clique une case, puis presse la touche voulue. La souris marche aussi : clic gauche frappe, clic droit lance. Une manette, dès qu'elle est branchée."),
-      this.controls.editor(() => this.guide.refresh()),
+      this.controls.editor(() => this.guide.refresh(), (why) => this.deps.toast(why)),
       h("h3", {}, "Les objets"),
       h("ul", { class: "stick-objets" }, ...Object.values(ITEMS).map((d) => h("li", {}, h("strong", {}, d.name), ` ${d.tip}`))),
       h("div", { class: "row end" }, h("button", { class: "btn primary", on: { click: () => close() } }, "C'est bon")),

@@ -63,6 +63,12 @@ async function alone(): Promise<number> {
     await a.waitForTimeout(150);
     await key(a, "keydown", "KeyR");
     if ((await a.locator('[data-key="duck0"]').textContent()) !== "R") throw new Error("la touche n'a pas changé");
+    // N et M règlent le son : elles ne se donnent pas à un geste.
+    for (const letter of ["n", "m"]) {
+      await a.locator('[data-key="duck0"]').dispatchEvent("click");
+      await a.keyboard.press(letter);
+      if ((await a.locator('[data-key="duck0"]').textContent()) !== "R") throw new Error(`la touche ${letter} sert au son et à un geste`);
+    }
     await key(a, "keydown", "Escape");
     await a.locator(".pause-veil").waitFor({ state: "hidden" });
     await key(a, "keydown", "KeyR");

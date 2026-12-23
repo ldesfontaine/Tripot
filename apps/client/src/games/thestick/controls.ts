@@ -1,5 +1,6 @@
 import { Btn } from "@tripot/shared";
 import { clear, h } from "../../ui/dom.js";
+import { isSoundKey } from "../../ui/sound-panel.js";
 
 /*
  * Commandes de TheStick. Les touches sont repérées par leur place sur le clavier (`code`), pas par la
@@ -148,7 +149,7 @@ export class Controls {
   }
 
   /** Réglage des touches : cliquer une case, presser la touche voulue. */
-  editor(changed: () => void): HTMLElement {
+  editor(changed: () => void, refuse: (why: string) => void): HTMLElement {
     const table = h("table", { class: "keymap" });
     let waiting: (() => void) | null = null;
     const draw = () => {
@@ -167,7 +168,8 @@ export class Controls {
           e.stopImmediatePropagation();
           stop();
           if (e.key && e.key.length === 1) engraved.set(e.code, e.key.toLowerCase());
-          if (e.code !== "Escape") {
+          if (isSoundKey(e)) refuse("Cette touche sert déjà au son.");
+          else if (e.code !== "Escape") {
             // Une touche ne sert qu'à une action : elle quitte l'ancienne.
             for (const x of ACTIONS) this.keys[x.id] = this.keys[x.id].map((c) => (c === e.code ? "" : c)) as [string, string];
             this.keys[id][slot] = e.code;

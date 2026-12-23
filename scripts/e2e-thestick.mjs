@@ -58,6 +58,15 @@ const code = await withTripot(
     await a.locator("button[aria-label='Changer la touche, Aller à droite']").first().click();
     await a.keyboard.press("p");
     await a.locator(".key", { hasText: "P" }).first().waitFor();
+    // N et M règlent le son : elles ne se donnent pas à un coup.
+    for (const key of ["n", "m"]) {
+      const last = a.locator(".keymap .key").last();
+      const before = await last.textContent();
+      await last.dispatchEvent("click");
+      await a.keyboard.press(key);
+      if ((await last.textContent()) !== before) throw new Error(`la touche ${key} sert au son et à un coup`);
+      if (await a.locator(".son").isVisible()) throw new Error("régler une touche ouvre le volet du son");
+    }
     await a.screenshot({ path: `${OUT}/stick-commandes.png` });
     await a.locator("button:has-text(\"C'est bon\")").click();
     const buttons = async (act) => {

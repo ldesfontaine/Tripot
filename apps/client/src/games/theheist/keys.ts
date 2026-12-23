@@ -1,4 +1,5 @@
 import { clear, h } from "../../ui/dom.js";
+import { isSoundKey } from "../../ui/sound-panel.js";
 
 /*
  * Commandes de TheHeist : clavier et souris, ou manette. Les touches sont repérées par leur place sur le
@@ -36,8 +37,8 @@ const DEFAULTS: Map_ = {
   drop: ["KeyF", ""],
 };
 const STORE = "tripot.theheist.touches";
-/** Menu, mesures, simulation réseau : déjà pris par Tripot. */
-const RESERVED = new Set(["Escape", "F2", "F8", "KeyN"]);
+/** Menu, mesures, simulation réseau : déjà pris par Tripot, comme les lettres du son. */
+const RESERVED = new Set(["Escape", "F2", "F8"]);
 
 const NAMES: Record<string, string> = { Space: "Espace", ArrowLeft: "←", ArrowRight: "→", ArrowUp: "↑", ArrowDown: "↓", ShiftLeft: "Maj", ShiftRight: "Maj droite", ControlLeft: "Ctrl", ControlRight: "Ctrl droite", AltLeft: "Alt", Enter: "Entrée", Backspace: "Retour", Tab: "Tab", CapsLock: "Verr. maj", Mouse0: "Clic", Mouse1: "Clic molette", Mouse2: "Clic droit", Mouse3: "Souris 4", Mouse4: "Souris 5" };
 /** Lettre gravée sur chaque touche : demandée au navigateur, sinon apprise en jouant. */
@@ -168,9 +169,9 @@ export class Controls {
         cancel?.();
         b.textContent = "Presse une touche";
         b.classList.add("wait");
-        const take = (code: string): void => {
+        const take = (code: string, taken = RESERVED.has(code)): void => {
           stop();
-          if (code !== "Escape" && RESERVED.has(code)) refuse("Cette touche sert déjà à Tripot.");
+          if (code !== "Escape" && taken) refuse("Cette touche sert déjà à Tripot.");
           else if (code !== "Escape") {
             // Une touche ne sert qu'à une action : elle quitte l'ancienne.
             for (const x of ACTIONS) this.keys[x.id] = this.keys[x.id].map((c) => (c === code ? "" : c)) as [string, string];
@@ -184,7 +185,7 @@ export class Controls {
           e.preventDefault();
           e.stopImmediatePropagation();
           this.learn(e);
-          take(e.code);
+          take(e.code, RESERVED.has(e.code) || isSoundKey(e));
         };
         const onMouse = (e: MouseEvent): void => {
           e.preventDefault();
