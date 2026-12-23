@@ -10,30 +10,27 @@ import { studio } from "./plateau.ts";
 export async function poster(): Promise<Buffer> {
   const st = await studio();
   try {
-    const s = await st.open({ map: "casino", quality: "haute", width: 900, height: 1200, calm: true, play: true, names: ["Ana"] });
+    const s = await st.open({ map: "rue", quality: "haute", width: 900, height: 1200, calm: true, play: true, names: ["Ana"] });
     await s.world((w, B) => {
-      for (const t of w.things) if (t.k >= 0 && Math.hypot(t.x - 19, t.y - 12.6) < 5) t.k = -1;
+      for (const t of w.things) if (t.k >= 0 && t.y > 10 && t.y < 13.4 && t.x > 11 && t.x < 26) t.k = -1;
       const me = w.actors[0];
       const guard = w.actors.find((a: any) => a.team === B.Team.Guard);
       const put = (a: any, cls: number, x: number, y: number, face: number): void => void Object.assign(a.body, B.newBody(cls), { x, y, z: 0, face, lamp: 1 });
-      put(me, B.Cls.Ombre, 17.3, 12.9, 2.75);
-      put(guard, B.Cls.Tireur, 21.9, 12.35, 3.05);
-      // Il file avec la caisse de jetons, qui l'éclaire et le trahit.
-      Object.assign(w.prize, { st: B.Prize.Carried, by: me.slot });
-      me.bag = true;
-      w.exit = 0;
+      put(me, B.Cls.Ombre, 19.5, 12.3, Math.PI);
+      put(guard, B.Cls.Tireur, 23.2, 11.75, Math.PI);
+      // Il file vers nous ; la lampe du vigile balaie le mur, juste à côté : de face, son halo délaverait tout.
       const h = (window as any).__heist;
       const act = (b: number, dir: number, yaw: number, pitch: number) => ({ b, dir: Math.round((dir / 6.283185) * 256) & 255, yaw: B.toTurn(yaw), pitch: B.toTurn(pitch) });
       h.hold(true);
-      h.auto(() => act(0, 0, 2.75, 0));
-      guard.bot = { listen() {}, think: () => act(0, 0, 3.02, -0.1) };
-      h.stage().shot = { from: [14.3, 11.7, 1.05], to: [19.4, 13.1, 1.25], fov: 50 };
+      h.auto(() => act(B.Key.Move, Math.PI, Math.PI, 0));
+      guard.bot = { listen() {}, think: () => act(B.Key.Move, Math.PI, Math.atan2(me.body.y - guard.body.y, me.body.x - guard.body.x) - 0.2, -0.12) };
+      h.stage().shot = { from: [12.9, 12.0, 0.95], to: [16.6, 12.4, 0.74], fov: 47 };
       const css = new CSSStyleSheet();
       css.replaceSync(".heist-hud, .heist-veil, .heist-grab { display: none !important }");
       document.adoptedStyleSheets = [...document.adoptedStyleSheets, css];
     });
-    await s.run(1500);
-    return await s.page.screenshot({ type: "png" });
+    await s.run(660, 30);
+    return await s.page.screenshot({ type: "png", timeout: 150_000 });
   } finally {
     await st.close();
   }
