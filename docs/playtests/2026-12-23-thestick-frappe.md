@@ -48,11 +48,39 @@ coup. Le grand choc (arc, secousse, cadre qui saute, grave) n'arrive qu'à l'acc
 À 300 ms, le grand choc part donc quand l'autre s'envole. Avant, ces coups refusés avaient droit au grand effet complet.
 50 à 80 coups par ligne : à prendre comme un ordre de grandeur.
 
-TAILLE
+## Taille à l'écran
 
-EQUILIBRE
+Sur un écran de 1366 × 768, le bonhomme médian passe de 59 à 72 px, soit 22 % de plus. Le cadre serre davantage le terrain
+et les terrains sont un peu moins larges. Qui sort du cadre a une pastille de sa couleur au bord, avec sa direction.
 
-AVEUGLE
+## Équilibre
+
+Des robots, 30 manches par famille de terrain. Durée médiane d'une manche :
+
+| Joueurs | La plus courte | La plus longue |
+|---|---:|---:|
+| 2 | 7 s (plateau, cage) | 21 s (cuvette) |
+| 3 | 10 s (dalles) | 26 s (escalier) |
+| 4 | 13 s (piliers) | 29 s (tour) |
+
+À deux, les manches courtes ne sont pas réglées. Deux séries, de 60 puis 30 manches, donnent 9 puis 7 s au plateau, 11 puis
+7 s à la cage, 8 puis 11 s aux dalles, 10 s au pont : l'écart entre séries est aussi grand que ce qu'on cherche à corriger.
+Resserrer encore les terrains les raccourcissait à 6-8 s, je suis donc revenu en arrière. Les dalles ne sont toujours pas
+tirées à trois : 9 puis 10 s, sans correction simple.
+
+## Comparé à l'aveugle
+
+Un agent neuf a vu cinq coups dans les deux versions, mélangées et sans étiquette, en images fixes.
+
+- Il préfère la nouvelle cinq fois sur cinq.
+- Sans le son, il range les coups par force presque sans faute : il n'inverse que deux voisins, le coup vers le haut et l'épée.
+- Il a relevé trois défauts : le corps restait droit sur le coup vers le haut, l'étoile du plus gros coup était trop grande,
+  les éclairs blancs fatiguaient.
+
+Les trois ont été corrigés ensuite, et ces corrections n'ont pas été rejugées. Il ne pouvait juger ni le rythme, ni la
+secousse, ni le son. Aucun humain n'a encore joué cette version.
+
+Le même combat écrit, [avant](2026-12-23-frappe-avant.gif) et [après](2026-12-23-frappe-apres.gif).
 
 [hitlag]: https://www.ssbwiki.com/Hitlag
 [kb]: https://www.ssbwiki.com/Knockback
