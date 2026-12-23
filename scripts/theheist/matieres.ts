@@ -2,6 +2,7 @@
 /*
  * Les matières travaillées d'un lieu, à côté de celles d'avant : mêmes places, même lumière, dans le vrai jeu.
  *   tsx scripts/theheist/matieres.ts --out=<dossier> [--lieu=rue] [--q=haute,basse] [--vues=scene,bar] [--etats=lampes,coupe] [--grande]
+ *   … --regles     et, à côté, la même vue marquée au sol : blanc là où un corps se voit selon les règles, noir ailleurs
  *   tsx scripts/theheist/matieres.ts --marche=<dossier> --mode=avant|nouvelles     un trajet à la torche, une image par dixième de seconde
  *   tsx scripts/theheist/matieres.ts --marche=<dossier> --montage=<fichier.gif>    les deux trajets à la suite
  * Chaque ligne donne appels de dessin et triangles. x est, y nord, z haut.
@@ -135,6 +136,35 @@ try {
         await s.run(1400, 100);
         const file = `${out}/${nom}-${etat}-${q}-${mode}.png`;
         await s.photo(file);
+        if (process.argv.includes("--regles")) {
+          const n = await s.page.evaluate(() => {
+            const [w, B] = [(window as any).__world, (window as any).__B];
+            const stage = (window as any).__heist.stage();
+            const cam = stage.camera;
+            const field = B.fieldOf(w.def);
+            const r = stage.renderer.domElement.getBoundingClientRect();
+            const veil = document.body.appendChild(Object.assign(document.createElement("div"), { id: "regles" }));
+            const seen = [0, 0];
+            for (let x = 0.75; x < w.def.w; x += 0.5) for (let y = 0.75; y < w.def.d; y += 0.5) {
+              const z = w.space.groundAt(x, y, cam.position.y - 0.6, 0.05);
+              const p = cam.position.clone().set(x, z + 0.03, -y);
+              const far = p.distanceTo(cam.position);
+              const q = p.clone().project(cam);
+              if (far > 22 || q.z > 1 || Math.abs(q.x) > 1 || Math.abs(q.y) > 1) continue;
+              const [cx, cy, cz] = [cam.position.x, -cam.position.z, cam.position.y];
+              if (w.space.ray(cx, cy, cz, x, y, z + 0.06, true) < far - 0.25) continue;
+              const lit = field.at(x, y, z + 1.2, w.light) >= B.LIT ? 1 : 0;
+              seen[lit]!++;
+              const d = veil.appendChild(document.createElement("i"));
+              const side = Math.max(4, 90 / far);
+              d.style.cssText = `position:fixed;z-index:99;left:${r.left + ((q.x + 1) / 2) * r.width - side / 2}px;top:${r.top + ((1 - q.y) / 2) * r.height - side / 4}px;width:${side}px;height:${side / 2}px;border-radius:50%;background:${lit ? "#fff" : "#000"};outline:1px solid ${lit ? "#000" : "#fff"}`;
+            }
+            return seen;
+          });
+          await s.photo(file.replace(".png", "-regles.png"));
+          await s.page.evaluate(() => document.getElementById("regles")!.remove());
+          console.log(`  sol en vue : ${n[1]} points éclairés pour les règles, ${n[0]} à l'ombre`);
+        }
         const p = await s.page.evaluate(async () => (await (Function("return import('/src/perf.ts')")() as Promise<any>)).readPerf());
         console.log(`${nom} ${etat} ${q} ${mode}`.padEnd(34), `${p.calls} appels, ${p.triangles} triangles, ${p.textures} textures, clarté ${(await clarity(s.page, file)).toFixed(1)}`);
       }

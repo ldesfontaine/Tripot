@@ -4,8 +4,9 @@
  * sont à chaque cran de qualité, le plus bas visant un laptop à puce graphique intégrée.
  * Les pixels ne sont pas calculés (pas de carte graphique ici) : on mesure ce que le code coûte au
  * processeur et ce qu'il envoie à la carte. Le script échoue si un budget est dépassé.
- * Usage : pnpm build && pnpm budget [jeu]
+ * Usage : pnpm build && pnpm budget [jeu] [lieu] [--avant : anciennes matières de TheHeist]
  */
+import { cpus, loadavg } from "node:os";
 import type { Page } from "playwright-core";
 import { GAME_TITLES, type JourDePaie, type MonoFlop } from "../packages/shared/src/index.ts";
 import { BotClient } from "./lib/bot-client.ts";
@@ -82,7 +83,7 @@ const WHERE = { rue: "Rue", casino: "Casino", metro: "Métro" } as const;
 async function theheist(map: keyof typeof WHERE): Promise<Perf[]> {
   const out: Perf[] = [];
   const code = await withTripot("budget", async ({ join, invite, hostLink }) => {
-    const page = await join("Ana", hostLink, { query: "debug", viewport: VIEW, before: async (p) => { await installBlinds(p); await p.addInitScript(() => localStorage.setItem("tripot.qualite", "haute")); } });
+    const page = await join("Ana", hostLink, { query: "debug", viewport: VIEW, before: async (p) => { await installBlinds(p); await p.addInitScript((old) => (localStorage.setItem("tripot.qualite", "haute"), old && localStorage.setItem("tripot.theheist.matieres", "avant")), process.argv.includes("--avant")); } });
     const link = await createRoom(page, "theheist");
     await page.locator(`.seg:text-is("${WHERE[map]}")`).first().dispatchEvent("click");
     const bots = await Promise.all(["Bob", "Cleo", "Dan", "Eve", "Fred"].map(async (n) => BotClient.join(await invite(n), n, 0, link)));
@@ -108,14 +109,16 @@ const SCENES = {
   monoflop: (d: string) => writeScene<MonoFlop.MState>(d, { game: "monoflop", names, seed: 7, settings: { idleSec: 0 }, step: monoflopStep, until: (s) => s.round >= 22 && s.players[s.turn]!.name === "Ana" && s.stage.k === "roll" }),
   "jour-de-paie": (d: string) => writeScene<JourDePaie.JState>(d, { game: "jour-de-paie", names, seed: 7, settings: { idleSec: 0 }, step: jourDePaieStep, until: (s) => s.month >= 2 && s.players[s.turn]!.name === "Ana" && s.stage.k === "roll" }),
 } as const;
-const only = process.argv[2];
+const [only, place] = process.argv.slice(2).filter((a) => !a.startsWith("--"));
 const wanted = (g: string) => !only || only === g;
 const rows: [string, Budget, Perf][] = [];
 for (const game of ["monoflop", "jour-de-paie"] as const)
   if (wanted(game)) for (const q of ["haute", "moyenne", "basse"] as const) rows.push([`${GAME_TITLES[game]}, ${q}`, q === "basse" ? BUDGET[game].low : BUDGET[game].full, await board(game, q, SCENES[game])]);
 if (wanted("thestick")) rows.push([GAME_TITLES.thestick, BUDGET.thestick, await stick()]);
 if (wanted("theheist"))
-  for (const map of Object.keys(WHERE) as (keyof typeof WHERE)[]) (await theheist(map)).forEach((p, i) => rows.push([`${GAME_TITLES.theheist}, ${WHERE[map].toLowerCase()}, ${LEVELS[i]}`, i === 2 ? BUDGET.theheist.low : BUDGET.theheist.full, p]));
+  for (const map of Object.keys(WHERE) as (keyof typeof WHERE)[]) if (!place || place === map) (await theheist(map)).forEach((p, i) => rows.push([`${GAME_TITLES.theheist}, ${WHERE[map].toLowerCase()}, ${LEVELS[i]}`, i === 2 ? BUDGET.theheist.low : BUDGET.theheist.full, p]));
+// Le temps de calcul ne vaut que sur une machine calme : la charge se lit avec lui.
+console.log(`Charge de la machine : ${loadavg().map((v) => v.toFixed(1)).join(", ")} pour ${cpus().length} cœurs.`);
 let ok = true;
 const n = (v: number, d = 0) => v.toLocaleString("fr-FR", { minimumFractionDigits: d, maximumFractionDigits: d });
 console.log("| Jeu, qualité | CPU par image (budget) | Appels de dessin (budget) | Triangles (budget) | Géométries | Textures |\n|---|---:|---:|---:|---:|---:|");
