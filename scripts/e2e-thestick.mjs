@@ -16,12 +16,22 @@ const code = await withTripot(
     const link = await createRoom(a, "thestick");
     await setToLimit(a, "Manches à gagner");
     await setToLimit(a, "Durée d'une manche, au plus");
+    // Plusieurs vies : un robot qui tombe tout seul ne finit pas le match avant le premier coup.
+    await setToLimit(a, "Vies par manche", "plus");
     await click(a, ".seg", { hasText: "La Grande Roue" }); // un lieu fixe, au sol dégagé autour des départs
     const b = await join("Bob", link, { query: "debug&fast", before: installBlinds });
     await ready(b);
     await start(a);
     for (const p of [a, b]) await p.waitForFunction(() => window.__thestick?.local?.(), null, { timeout: 20_000 });
     await a.waitForTimeout(2000); // atterrissage
+
+    // Le côté de départ est tiré au sort. À droite, il manque de place pour courir à droite : on recule d'abord.
+    if ((await a.evaluate(() => window.__thestick.local().x)) > 800) {
+      await a.evaluate(() => window.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyA" })));
+      await a.waitForTimeout(380);
+      await a.evaluate(() => window.dispatchEvent(new KeyboardEvent("keyup", { code: "KeyA" })));
+      await a.waitForTimeout(400);
+    }
 
     // 1. Réactivité : mesurée dans chaque page, à l'horloge commune de la machine.
     const slot = await a.evaluate(() => window.__thestick.slot());

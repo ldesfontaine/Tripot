@@ -293,11 +293,11 @@ const PARTS: Record<string, () => Promise<void>> = {
     // `seed` retrouve toujours le même combat ; `cues` : à quel tick, quel événement.
     const all: { name: string; arena: string; seed: number; seats?: number; ticks?: number; cues?: [number, number][]; gifts?: number[] }[] = [
       ...["tour", "couloir", "pont", "colline", "balance", "moitie"].map((f, k) => ({ name: f, arena: new Drawing(dice(k * 31 + 5), 4, f).take(), seed: 11 + k })),
-      { name: "terrains", arena: "", seed: 3, ticks: 760 },
-      { name: "objets", arena: "usine", seed: 12, ticks: 560, gifts: [Item.Canon, Item.Grappin, Item.Boomerang, Item.Poisson, Item.Bombe, Item.Gant, Item.Pogo, Item.Epee, Item.Arc, Item.Parapluie, Item.Poele, Item.Chapeau] },
-      { name: "evenements", arena: "chantier", seed: 13, ticks: 660, cues: [[4, Hz.Traverse], [180, Hz.Noir], [360, Hz.Rebond], [510, Hz.Averse]] },
+      { name: "terrains", arena: "", seed: 3, ticks: 840 },
+      { name: "objets", arena: new Drawing(dice(8), 4, "bloc").take(), seed: 12, ticks: 560, gifts: [Item.Canon, Item.Grappin, Item.Boomerang, Item.Poisson, Item.Bombe, Item.Gant, Item.Pogo, Item.Epee, Item.Arc, Item.Parapluie, Item.Poele, Item.Chapeau] },
+      { name: "evenements", arena: new Drawing(dice(21), 4, "pont").take(), seed: 13, ticks: 660, cues: [[4, Hz.Traverse], [180, Hz.Noir], [360, Hz.Rebond], [510, Hz.Averse]] },
     ];
-    // Le tour des terrains : un autre toutes les 75 images de jeu, tirés comme en vrai.
+    // Le tour des terrains : un autre toutes les deux secondes, tirés comme en vrai.
     const tour = new Drawing(dice(2026), 4);
     const chosen = process.argv.slice(2).filter((x) => x.startsWith("thestick:")).map((x) => x.slice(9));
     const scenes = chosen.length ? all.filter((x) => chosen.includes(x.name)) : all;
@@ -317,7 +317,7 @@ const PARTS: Record<string, () => Promise<void>> = {
           const item = sc.gifts[given % sc.gifts.length]!;
           if (f) (given++, Object.assign(f, { item, uses: ITEMS[item]!.uses }));
         }
-        if (!sc.arena && t && t % 76 === 0) await s.move(tour.take());
+        if (!sc.arena && t && t % 120 === 0) await s.move(tour.take());
         await s.play(4);
         frames.push(await s.page.screenshot({ type: "jpeg", quality: 90, clip: { x: 0, y: 53, width: 1280, height: 667 } }));
       }
