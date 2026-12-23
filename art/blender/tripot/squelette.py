@@ -113,6 +113,9 @@ TRONC = ("bassin", "dos", "torse", "cou", "tete", "sac")
 
 def rotations(p):
     """Réglages (degrés, mètres) vers rotations locales et décalage du bassin."""
+    if VRAI:
+        # Vestes, étuis et poches : les bras tombent un peu plus loin du corps.
+        p = p | {f"bras_{c}.ec": p.get(f"bras_{c}.ec", 0.0) + 7 for c in "gd"}
     g = lambda k: p.get(k, 0.0)
     rot = {}
     for n in TRONC:
@@ -241,7 +244,7 @@ def tenue(p, rot, bassin):
     g = lambda k, d=0.0: p.get(k, d)
     arme = Quaternion(Z, R(g("canon.la"))) @ Quaternion(Y, -R(g("canon.mo"))) @ Quaternion(X, R(g("canon.ro")))
     poing = Vector((g("poing.x"), g("poing.y"), g("poing.z")))
-    vers(rot, bassin, "d", poing, arme @ ARME_EN_MAIN.inverted(), Vector((-0.35, -0.75, -1.0 + g("coude_d.z"))))
+    vers(rot, bassin, "d", poing, arme @ ARME_EN_MAIN.inverted(), Vector((-0.35, -0.90 if VRAI else -0.75, -1.0 + g("coude_d.z"))))
     if "appui.x" not in p:
         return
     doigts = Vector((0.45, -0.88, 0.12)).normalized()
