@@ -617,13 +617,16 @@ function carry(f: { x: number; y: number }, half: number, env: Env): void {
   f.y += s.dy ?? 0;
 }
 
+/** Le corps touche-t-il ce solide ? Appelé des milliers de fois par seconde : aucun objet créé. */
+const within = (f: { x: number; y: number }, s: Rect): boolean => f.x - BODY_W / 2 < s.x + s.w && f.x + BODY_W / 2 > s.x && f.y - BODY_H < s.y + s.h && f.y > s.y;
+
 function moveAndCollide(f: Fighter, env: Env, buttons: number, down: boolean, out: StepOut): void {
   const wasGround = f.ground;
   if (wasGround) carry(f, BODY_W / 2, env);
   const prevBottom = f.y;
   f.x += f.vx * dt;
   for (const s of env.solids) {
-    if (s.thin || s.bounce || !overlap(bodyRect(f), s)) continue;
+    if (s.thin || s.bounce || !within(f, s)) continue;
     // Raté de peu : les pieds accrochent le rebord.
     if (f.act !== Act.Stun && f.vy > -260 && f.y - s.y < LEDGE) {
       f.y = s.y;
@@ -641,7 +644,7 @@ function moveAndCollide(f: Fighter, env: Env, buttons: number, down: boolean, ou
   // Tenir Bas en l'air traverse tout ; au sol, un appui suffit à descendre d'une plateforme.
   const through = f.drop > 0 || (down && !wasGround);
   for (const s of env.solids) {
-    if (!overlap(bodyRect(f), s)) continue;
+    if (!within(f, s)) continue;
     const fromAbove = f.vy >= 0 && prevBottom <= Math.max(s.y, s.y - (s.dy ?? 0)) + 1;
     if (s.drag) {
       if (fromAbove) scrape(f, s.y, s.drag, out);

@@ -452,8 +452,12 @@ export function stage(b: Brush, a: ArenaDef, env: Env, tick = 0, hz: Hazard | nu
     else if (m?.kind === "line") b.move(s.x + s.w / 2, 246).line(s.x + s.w / 2, s.y - 30).line(s.x + 14, s.y - 2).stroke(4, t.body).move(s.x + s.w / 2, s.y - 30).line(s.x + s.w - 14, s.y - 2).stroke(4, t.body);
     // Les nuages ont leur propre forme.
     if (k >= first + movers + wheel) return;
-    // Une pente est déjà dessinée d'un trait.
-    if (s.hill) return;
+    if (s.hill) {
+      // Une pente est déjà dessinée d'un trait. Une poutre qui bascule se dessine d'un bout à l'autre.
+      if (m?.kind === "tilt" && (a.movers![k - first - 1] as { kind?: string; x?: number } | undefined)?.kind !== "tilt") plank(b, env, t, k);
+      else if (m?.kind === "tilt" && Math.abs(env.solids[k - 1]!.x + env.solids[k - 1]!.w - s.x) > 3) plank(b, env, t, k);
+      return;
+    }
     if (s.drag) {
       // Le ballast qui file.
       b.rect(L, s.y, R - L, 400, t.body);
@@ -464,6 +468,11 @@ export function stage(b: Brush, a: ArenaDef, env: Env, tick = 0, hz: Hazard | nu
       // Une toile tendue sur deux pieds, ses ressorts dessous.
       for (const x of [s.x + 14, s.x + s.w - 26]) b.rect(x, s.y + 6, 12, 300, t.body);
       b.rect(s.x, s.y, s.w, 11, t.edge);
+      // Des flèches qui montent : ça renvoie.
+      for (let x = s.x + s.w / 2 - 44; x <= s.x + s.w / 2 + 45; x += 44) {
+        const up = wrap(tick / 26 + x / 90, 1);
+        b.move(x - 11, s.y - 8 - up * 26).line(x, s.y - 19 - up * 26).line(x + 11, s.y - 8 - up * 26).stroke(4.5, t.edge, 0.75 * (1 - up));
+      }
       for (let x = s.x + 34; x < s.x + s.w - 30; x += 30) b.move(x, s.y + 12).line(x + 7, s.y + 20).line(x - 5, s.y + 28).line(x + 5, s.y + 36).stroke(2.6, t.body);
       return;
     }
@@ -489,6 +498,22 @@ export function stage(b: Brush, a: ArenaDef, env: Env, tick = 0, hz: Hazard | nu
   for (const c of a.clouds ?? []) puff(b, c.x, c.y, c.w, cloudAt(c, tick), tick);
 }
 
+/** Une poutre qui bascule sur son pivot : ses tronçons se suivent à partir du rang `k`. */
+function plank(b: Brush, env: Env, t: Tone, k: number): void {
+  const one = env.solids[k]!;
+  let q = k;
+  while (env.solids[q + 1]?.hill && Math.abs(env.solids[q]!.x + env.solids[q]!.w - env.solids[q + 1]!.x) <= 3) q++;
+  const end = env.solids[q]!;
+  const half = q > k ? (end.y - one.y) / (q - k) / 2 : 0;
+  const [x0, y0, x1, y1] = [one.x, one.y - half, end.x + end.w, end.y + half];
+  const [cx, cy] = [(x0 + x1) / 2, (y0 + y1) / 2];
+  // Le pivot : un triangle, et l'axe.
+  b.points([cx, cy + 12, cx + 64, cy + 92, cx - 64, cy + 92]).fill(t.body);
+  b.points([x0, y0, x1, y1, x1 - 5, y1 + 30, x0 + 5, y0 + 30]).fill(t.body);
+  b.points([x0 - 2, y0, x1 + 2, y1, x1 + 1, y1 + 12, x0 - 1, y0 + 12]).fill(t.edge);
+  b.disc(cx, cy + 24, 13, t.edge).disc(cx, cy + 24, 5, t.body);
+}
+
 /** Dalle fragile : une vitre sombre au bord vif, que les fissures gagnent. */
 function glass(b: Brush, s: Solid, t: Tone, crack: number, tick: number): void {
   if (broken(crack, tick)) return;
@@ -500,11 +525,11 @@ function glass(b: Brush, s: Solid, t: Tone, crack: number, tick: number): void {
   const dark = mixed(t.edge, t.body, 0.55);
   const [x, y, w] = [s.x, s.y, s.w];
   const q = (k: number) => hash(k + x * 0.37);
-  b.points([x + 2, y, x + w - 2, y, x + w - 6 - q(1) * 8, y + 17, x + w * 0.62, y + 21, x + w * 0.3, y + 16, x + 5 + q(2) * 8, y + 18]).fill(dark);
-  b.points([x + 2, y, x + w - 2, y, x + w - 5, y + 8, x + 5, y + 8]).fill(pale);
+  b.points([x + 2, y, x + w - 2, y, x + w - 6 - q(1) * 8, y + 23, x + w * 0.62, y + 29, x + w * 0.3, y + 22, x + 5 + q(2) * 8, y + 25]).fill(dark);
+  b.points([x + 2, y, x + w - 2, y, x + w - 5, y + 10, x + 5, y + 10]).fill(pale);
   for (const c of w > 100 ? [0.3 + q(3) * 0.1, 0.62 + q(4) * 0.1] : [0.5]) {
     const cx = x + w * c;
-    b.move(cx, y - 1).line(cx + 7, y + 6).line(cx - 3, y + 11).line(cx + 4, y + 22).stroke(3.4, t.body);
+    b.move(cx, y - 1).line(cx + 8, y + 8).line(cx - 4, y + 15).line(cx + 5, y + 30).stroke(4, t.body);
   }
   for (let k = 0; k < 9 * age; k++) {
     const x = s.x + 14 + hash(k + s.x) * (s.w - 28);

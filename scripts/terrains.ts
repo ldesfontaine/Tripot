@@ -1,7 +1,7 @@
 /*
  * Planches de terrains à la graine, dessinées sans navigateur.
  *   tsx scripts/terrains.ts silhouettes sortie.png [par famille] [joueurs] [familles] [première graine]
- *   tsx scripts/terrains.ts decor       sortie.png [nombre] [joueurs] [familles] [graine du tirage]
+ *   tsx scripts/terrains.ts decor       sortie.png [nombre] [joueurs] [familles] [graine du tirage] [lignes, ex. 0/3 : une sur trois]
  * « decor » tire les terrains comme le jeu : au hasard, contrôlés, sans choisir les plus beaux.
  */
 import { writeFileSync } from "node:fs";
@@ -13,7 +13,7 @@ import { backdrop, foreground, frameFor, stage, toneFor } from "../apps/client/s
 import { drawLoose } from "../apps/client/src/games/thestick/things.ts";
 import { Drawing, FAMILIES, FAMILY_IDS, arenaOf, clocked, createWorld, envAt, stepWorld, terrainId } from "../packages/shared/src/index.ts";
 
-const [mode = "silhouettes", out = "terrains.png", count = "", players = "4", chosen = "", from = "1"] = process.argv.slice(2);
+const [mode = "silhouettes", out = "terrains.png", count = "", players = "4", chosen = "", from = "1", share = "0/1"] = process.argv.slice(2);
 const seats = Number(players);
 const only = chosen ? chosen.split(",") : [];
 const cells: Uint8Array[] = [];
@@ -62,9 +62,11 @@ if (mode === "silhouettes") {
   let dice = Number(from) * 7919 + 3;
   const random = (n: number) => (dice = (dice * 48271) % 2147483647) % n;
   const all = new Drawing(random, seats);
+  const [part, parts] = share.split("/").map(Number) as [number, number];
   const some = only.map((f) => new Drawing(random, seats, f));
   for (let k = 0; k < Number(count || 24); k++) {
     const id = (some.length ? some[k % some.length]! : all).take();
+    if (Math.floor(k / 4) % parts !== part) continue;
     console.log(k + 1, id);
     cells.push(scene(id, W, H));
   }

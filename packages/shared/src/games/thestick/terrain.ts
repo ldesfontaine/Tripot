@@ -492,34 +492,43 @@ export const FAMILIES: Record<string, Family> = {
     places: ["cirque", "nuages", "roue", "chantier"],
     build(d, seats) {
       const p = new Plan();
-      const three = d.chance(35);
+      const period = d.from(420, 560);
+      const kind = d.under(3);
+      const extra = seats > 4 ? 60 : 0;
       const y = d.from(560, 610);
-      const period = d.from(380, 520);
-      const travel = d.from(80, 120);
-      const ends = d.from(60, 120);
-      const up = y - travel - 60;
-      if (three) {
-        // Trois plateaux qui montent chacun leur tour.
-        const w = d.from(290, 330) + (seats > 4 ? 30 : 0);
-        const gap = d.from(50, 80);
-        for (const q of [-1, 0, 1]) p.movers.push({ kind: "lift", x: mid + q * (w + gap) - w / 2, y, travel, w, period, offset: Math.round(((q + 1) * period) / 3) });
-        const far = 1.5 * w + gap + 60;
-        p.mass(mid - far - 100, y + ends, 100).mass(mid + far, y + ends, 100);
-        const c = w + gap;
-        p.start([mid - c - 50, up], [mid + c + 50, up], [mid - c + 50, up], [mid + c - 50, up], [mid - 60, up], [mid + 60, up]);
-        p.gifts([mid, up - 60], [mid - c, up - 60], [mid + c, up - 60]);
+      /** Une poutre en tronçons de 60 px : entre deux voisins, jamais plus qu'une marche. */
+      const beam = (cx: number, half: number, tip: number, offset: number) => {
+        const n = Math.round(half / 60);
+        for (let k = -n; k < n; k++) p.movers.push({ kind: "tilt", x: cx + k * 60, y, w: 60, lean: Math.round((Math.min(tip, n * 16) * (k + 0.5)) / n), period, offset });
+      };
+      if (kind === 0) {
+        // Une seule grande poutre : qui est en haut glisse vers qui est en bas.
+        const half = d.from(440, 520) + extra;
+        beam(mid, half, d.from(120, 150), 0);
+        p.mass(mid - 26, y + 60, 52);
+        for (const q of [-1, 1]) p.thin(mid + q * d.from(210, 300) - 80, y - d.from(200, 220), 160);
+        p.start([mid - half * 0.7, y], [mid + half * 0.7, y], [mid - half * 0.35, y], [mid + half * 0.35, y], [mid - half * 0.52, y], [mid + half * 0.52, y]);
+        p.gifts([mid, y - 120], [mid - half * 0.5, y - 120], [mid + half * 0.5, y - 120]);
+      } else if (kind === 1) {
+        // Deux petites, qui ne penchent pas ensemble, et un poteau entre elles.
+        const half = d.from(210, 250) + extra / 2;
+        const gap = d.from(70, 90);
+        const post = d.from(100, 140);
+        const c = post / 2 + gap + half;
+        beam(mid - c, half, 72, 0);
+        beam(mid + c, half, 72, Math.round(period / 2));
+        p.mass(mid - post / 2, y - d.from(20, 60), post).mass(mid - c - 22, y + 50, 44).mass(mid + c - 22, y + 50, 44);
+        p.start([mid - c - 90, y], [mid + c + 90, y], [mid - c + 90, y], [mid + c - 90, y], [mid - c, y], [mid + c, y]);
+        p.gifts([mid, y - 130], [mid - c, y - 120], [mid + c, y - 120]);
       } else {
-        const w = d.from(390, 450) + (seats > 4 ? 40 : 0);
-        const post = d.from(130, 180);
-        p.mass(mid - post / 2, y + d.from(-40, 40), post);
-        const off = post / 2 + d.from(40, 70);
-        p.movers.push({ kind: "lift", x: mid - off - w, y, travel, w, period, offset: 0 }, { kind: "lift", x: mid + off, y, travel, w, period, offset: period / 2 });
-        const far = off + w + d.from(40, 60);
-        if (d.chance(50)) p.mass(mid - far - 110, y + ends, 110).mass(mid + far, y + ends, 110);
-        else p.block(mid - far - 110, y + ends, 110, 40).block(mid + far, y + ends, 110, 40);
-        if (d.chance(50)) p.thin(mid - 110, y - d.from(200, 230), 220);
-        p.start([mid - off - w * 0.7, up], [mid + off + w * 0.7, up], [mid - off - w * 0.3, up], [mid + off + w * 0.3, up], [mid - off - w * 0.5, up], [mid + off + w * 0.5, up]);
-        p.gifts([mid, y - 110], [mid - off - w / 2, up - 60], [mid + off + w / 2, up - 60]);
+        // Une poutre, et deux plateaux pendus à une poulie : l'un monte quand l'autre descend.
+        const half = d.from(260, 320) + extra;
+        beam(mid, half, 96, 0);
+        p.mass(mid - 24, y + 50, 48);
+        const w = 190;
+        for (const [q, o] of [[-1, 0], [1, period / 2]] as const) p.movers.push({ kind: "lift", x: mid + q * (half + 80 + w / 2) - w / 2, y: y - 40, travel: 120, w, period, offset: Math.round(o) });
+        p.start([mid - half - 80 - w / 2, y - 210], [mid + half + 80 + w / 2, y - 210], [mid - half * 0.6, y], [mid + half * 0.6, y], [mid - half * 0.2, y], [mid + half * 0.2, y]);
+        p.gifts([mid, y - 130], [mid - half * 0.5, y - 120], [mid + half * 0.5, y - 120]);
       }
       p.without = [2, 8];
       return p;
@@ -699,7 +708,11 @@ function shape(p: Plan, d: Dice): void {
     const w = (m.w * wide) / 100;
     if (m.kind === "swing") Object.assign(m, { x: X(m.x), length: m.length + (Y(m.y + m.length) - m.y - m.length), w });
     else if (m.kind === "lift") Object.assign(m, { x: X(m.x, w), y: Y(m.y), w });
+    // Retournée, une poutre penche de l'autre côté : chaque tronçon garde sa course.
+    else if (m.kind === "tilt") Object.assign(m, { x: X(m.x, w), y: Y(m.y), w });
   }
+  // Les tronçons d'une poutre se suivent toujours de gauche à droite.
+  if (flip) p.movers.reverse();
   for (const list of [p.spawns, p.itemSpawns, p.loose]) for (const o of list) Object.assign(o, { x: X(o.x), y: Y(o.y) });
 }
 
@@ -707,6 +720,7 @@ function shape(p: Plan, d: Dice): void {
 function settleIn(p: Plan, seats: number): void {
   const solid = p.solids.map((s) => s);
   for (const m of p.movers) if (m.kind === "lift") solid.push({ x: m.x, y: m.y - m.travel, w: m.w, h: 14, thin: true });
+    else if (m.kind === "tilt") solid.push({ x: m.x - 20, y: m.y, w: m.w + 40, h: 36 });
   /** Le sol à cet endroit, au plus près de cette hauteur, avec la place de s'y tenir debout. */
   const floor = (x: number, y: number): number | null => {
     let best: number | null = null;
@@ -717,7 +731,7 @@ function settleIn(p: Plan, seats: number): void {
     }
     return best;
   };
-  const lifted = p.movers.some((m) => m.kind === "lift");
+  const lifted = p.movers.some((m) => m.kind === "lift" || m.kind === "tilt");
   p.spawns.forEach((s, k) => {
     for (let q = 0; q < 24; q++) {
       const x = s.x + (q % 2 ? 1 : -1) * Math.ceil(q / 2) * 45;
@@ -766,7 +780,7 @@ export function buildTerrain(id: string): ArenaDef | null {
     // On arrondit les bords, pas les largeurs : deux morceaux voisins se touchent toujours.
     solids: p.solids.map((s) => ({ ...s, x: Math.round(s.x), y: Math.round(s.y), w: Math.round(s.x + s.w) - Math.round(s.x), h: Math.round(s.h) })),
     ...(p.fragile.length ? { fragile: p.fragile } : {}),
-    ...(p.movers.length ? { movers: p.movers.map((m) => (m.kind === "line" ? m : { ...m, x: Math.round(m.x), y: Math.round(m.y), w: Math.round(m.w) })) } : {}),
+    ...(p.movers.length ? { movers: p.movers.map((m) => (m.kind === "line" ? m : { ...m, x: Math.round(m.x), y: Math.round(m.y), w: Math.round(m.x + m.w) - Math.round(m.x) })) } : {}),
     ...(p.clouds.length ? { clouds: p.clouds } : {}),
     ...(p.loose.length ? { loose: p.loose.map((o) => ({ kind: o.kind, ...down(o) })) } : {}),
     ...(p.without.length ? { without: p.without } : {}),

@@ -29,6 +29,8 @@ export function detach(b: Brush, p: Body, ground: number): void {
 
 /** Les couleurs du salon, éclaircies : sur un décor sourd, les joueurs sont ce qu'il y a de plus clair. */
 export function bright(color: number): number {
+  // Le rose de la salle, si près de l'orange en petit, tire ici vers le magenta.
+  if (color === 0xe0607e) return 0xff74c0;
   let [r, g, b] = [(color >> 16) & 255, (color >> 8) & 255, color & 255];
   // On pousse la teinte avant de monter la lumière : un mauve reste mauve, il ne tourne pas au blanc.
   const mid = (r + g + b) / 3;

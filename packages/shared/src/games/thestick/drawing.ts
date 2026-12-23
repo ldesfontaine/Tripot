@@ -12,8 +12,8 @@ export const HANDMADE = ["roue", "hotel", "train"] as const;
 export const KINDS: readonly string[] = [...FAMILY_IDS, ...HANDMADE];
 /** Graines essayées avant de se rabattre sur un lieu fait à la main. */
 const TRIES = 14;
-/** Morceaux d'inspection par tick : une ou deux millisecondes. */
-const SLICES = 3;
+/** Temps d'inspection par tick (ms) : le serveur a d'autres parties à faire avancer. */
+const BUDGET = 3;
 
 export class Drawing {
   private bag: string[] = [];
@@ -60,8 +60,8 @@ export class Drawing {
     this.job = inspect(arenaOf({ arena: this.id }), this.seats);
   }
 
-  /** À appeler à chaque tick entre deux manches. */
-  advance(slices = SLICES): void {
+  /** À appeler à chaque tick entre deux manches. Le résultat ne dépend pas du temps, seul le moment où il arrive en dépend. */
+  advance(budget = BUDGET): void {
     if (this.ready) return;
     if (!this.job) {
       this.kind = this.pick();
@@ -69,7 +69,8 @@ export class Drawing {
       if (!FAMILIES[this.kind]) return this.settle(this.kind, this.kind, this.kind);
       this.deal();
     }
-    for (let k = 0; k < slices; k++) {
+    const until = Date.now() + budget;
+    do {
       const r = this.job!.next();
       if (!r.done) continue;
       if (!r.value.length) return this.settle(this.id, this.kind, arenaOf({ arena: this.id }).place!);
@@ -80,7 +81,7 @@ export class Drawing {
         return this.settle(id, id, id);
       }
       return this.deal();
-    }
+    } while (Date.now() < until);
   }
 
   private settle(id: string, kind: string, place: string): void {

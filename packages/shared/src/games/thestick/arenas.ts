@@ -43,6 +43,8 @@ export type Mover = { w: number; period: number; offset: number } & (
   | { kind: "swing"; x: number; y: number; length: number; swing: number }
   /** Télésiège : elle traverse de gauche à droite et recommence. */
   | { kind: "line"; from: number; to: number; y: number }
+  /** Un tronçon d'une poutre qui bascule : il monte et descend de `lean`, d'autant plus qu'il est loin du pivot. */
+  | { kind: "tilt"; x: number; y: number; lean: number }
 );
 
 /** Nuage : présent `on` ticks sur `period`, puis il se dissipe. */

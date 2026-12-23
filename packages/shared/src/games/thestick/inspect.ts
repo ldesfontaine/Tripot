@@ -82,11 +82,14 @@ export function* inspect(a: ArenaDef, seats: number): Generator<undefined, strin
   yield;
 
   // 2. Tous les sauts possibles depuis chaque appui.
-  const phases = clocked(a) ? [0, 110, 240] : [0];
+  // Une longue poutre qui bascule coûte cher et se ressemble partout : deux instants suffisent.
+  const beam = (a.movers?.length ?? 0) > 6;
+  const phases = beam ? [0, 130] : clocked(a) ? [0, 130, 260] : [0];
   for (const [i, g] of list.entries()) {
     const wide = g.right - g.left;
     const spots = [g.left + 12, g.right - 12];
-    for (let x = g.left + 150; x < g.right - 100; x += 170) spots.push(x);
+    const pace = Math.max(170, wide / (beam ? 3 : 6));
+    for (let x = g.left + 150; x < g.right - 100; x += pace) spots.push(x);
     if (wide < 60) spots.splice(1);
     // Une planche fine se quitte aussi par le bas, de partout.
     const drops = g.parts.filter((k) => at(0).solids[k]!.thin).map((k) => at(0).solids[k]!);
@@ -96,7 +99,8 @@ export function* inspect(a: ArenaDef, seats: number): Generator<undefined, strin
         const part = g.parts.map((k) => solids[k]!).filter((s) => x0 >= s.x - 2 && x0 <= s.x + s.w + 2).sort((p, q) => p.y - q.y)[0] ?? solids[g.parts[0]!]!;
         const x = Math.max(part.x + 4, Math.min(part.x + part.w - 4, x0));
         for (const dir of DIRS)
-          for (const w of WAYS) {
+          for (const [n, w] of WAYS.entries()) {
+            if (n === 2) yield;
             const to = leap(x, part.y, tick, (f, t) => {
               // Agrippé à un rebord : il remonte.
               if (f.act === Act.Hang) return f.actT > 5 ? Btn.Jump : 0;
@@ -105,6 +109,7 @@ export function* inspect(a: ArenaDef, seats: number): Generator<undefined, strin
             });
             if (to >= 0 && to !== i) g.to.add(to);
           }
+        yield;
         const up = leap(x, part.y, tick, (f, t) => (f.act === Act.Hang ? (f.actT > 5 ? Btn.Jump : 0) : t < 22 || (t >= 24 && t < 44) ? Btn.Jump : 0));
         if (up >= 0 && up !== i) g.to.add(up);
       }
@@ -133,7 +138,7 @@ export function* inspect(a: ArenaDef, seats: number): Generator<undefined, strin
   // 3. Les objets tombent là où l'on peut aller.
   const solids = at(0).solids;
   const good = a.itemSpawns.filter((s) => {
-    const k = solids.map((o, q) => ({ o, q })).filter(({ o }) => o.x < s.x && o.x + o.w > s.x && o.y > s.y - 20 && o.y < 1000).sort((p, q) => p.o.y - q.o.y)[0];
+    const k = solids.map((o, q) => ({ o, q })).filter(({ o }) => o.x <= s.x && o.x + o.w >= s.x && o.y > s.y - 20 && o.y < 1000).sort((p, q) => p.o.y - q.o.y)[0];
     return k && flat(k.o) && there.has(list.findIndex((g) => g.parts.includes(k.q)));
   });
   if (good.length < 2) faults.push("objets hors d'atteinte");

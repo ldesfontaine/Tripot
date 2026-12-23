@@ -86,6 +86,7 @@ export function ropesOf(m: Extract<Mover, { kind: "swing" }>, s: { x: number; y:
 
 /** Où est une plateforme mobile quand le compteur vaut `phase`. */
 export function moverAt(m: Mover, phase: number): Rect {
+  if (m.kind === "tilt") return { x: m.x, y: m.y + m.lean * Math.sin(((phase + m.offset) / m.period) * Math.PI * 2), w: m.w, h: 36 };
   const turn = ((phase + m.offset) / m.period) * Math.PI * 2;
   if (m.kind === "lift") return { x: m.x, y: m.y + Math.sin(turn) * m.travel, w: m.w, h: 14 };
   if (m.kind === "swing") {
@@ -208,7 +209,7 @@ function shape(a: ArenaDef, hz: Hazard | null, tick: number, wheel: number): Env
         const before = moverAt(m, past);
         const dx = r.x - before.x;
         // Le siège revenu au départ n'emporte personne avec lui.
-        const s = { ...r, thin: true, dx: Math.abs(dx) > 60 ? 0 : dx, dy: r.y - before.y };
+        const s = { ...r, ...(m.kind === "tilt" ? { hill: true } : { thin: true }), dx: Math.abs(dx) > 60 ? 0 : dx, dy: r.y - before.y };
         list.push(s);
         if (m.kind === "swing") ropes.push(...ropesOf(m, s));
       }

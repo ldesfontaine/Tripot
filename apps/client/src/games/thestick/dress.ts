@@ -62,7 +62,8 @@ function compose(a: ArenaDef, base: Tone): Look {
   const tone: Tone = { ...base, sky: at(base.sky), far: at(base.far), mid: at(base.mid), near: at(base.near), haze: at(base.haze, kh) };
   // Le cadre : tout ce qui se foule, plus de l'air autour, sans jamais dépasser le plan large.
   const walk: { x: number; y: number; w: number }[] = a.solids.filter((s) => s.y > 0 && s.y < 1000);
-  for (const m of a.movers ?? []) if (m.kind === "lift") walk.push({ x: m.x, y: m.y - m.travel, w: m.w }, { x: m.x, y: m.y + m.travel, w: m.w });
+  for (const m of a.movers ?? []) if (m.kind === "tilt") walk.push({ x: m.x, y: m.y - Math.abs(m.lean), w: m.w }, { x: m.x, y: m.y + Math.abs(m.lean), w: m.w });
+    else if (m.kind === "lift") walk.push({ x: m.x, y: m.y - m.travel, w: m.w }, { x: m.x, y: m.y + m.travel, w: m.w });
   const [l, r] = [Math.min(...walk.map((s) => s.x)) - 210, Math.max(...walk.map((s) => s.x + s.w)) + 210];
   const [t, b] = [Math.min(...walk.map((s) => s.y)) - 190, Math.max(...walk.map((s) => s.y)) + 110];
   const zoom = Math.max(1, Math.min(1.28, 1660 / (r - l), 930 / (b - t)));
@@ -93,16 +94,17 @@ function compose(a: ArenaDef, base: Tone): Look {
   end();
   // Le repère : au bout d'un sol large, loin des autres sols.
   const room = a.solids.filter((s, i) => !s.thin && !s.bounce && !s.hill && !s.slide && s.y > 260 && s.w >= 120 && !a.fragile?.includes(i) && !a.solids.some((o) => o !== s && o.y < s.y - 10 && o.y + o.h > s.y - 190 && o.x < s.x + s.w && o.x + o.w > s.x));
-  const host = room.length ? room[Math.floor(chance(2) * room.length)]! : null;
-  const dir = chance(3) < 0.5 ? -1 : 1;
+  // Jamais derrière quelqu'un au départ : on s'y perdrait.
+  const posts = room.flatMap((s) => [-1, 1].map((dir) => ({ x: Math.round(dir < 0 ? s.x + 58 : s.x + s.w - 58), y: s.y, dir }))).filter((m) => !a.spawns.some((o) => Math.abs(o.x - m.x) < 95 && Math.abs(o.y - m.y) < 60));
+  const mark = posts.length ? posts[Math.floor(chance(2) * posts.length)]! : null;
   return {
     tone,
     sun: { x: 420 + chance(4) * 800, y: 260 + chance(5) * 330, r: 760 + chance(6) * 340 },
     slip: (chance(7) - 0.5) * 760,
     frame: { x, y, zoom },
-    bare: new Set(a.solids.flatMap((s, k) => (!s.thin && !s.hill && (s.y < 0 || (s.w <= 60 && s.h > s.w) || a.solids.some((o) => o !== s && !o.thin && o.y < s.y - 2 && o.y + o.h >= s.y && o.x <= s.x && o.x + o.w >= s.x + s.w)) ? [k] : []))),
+    bare: new Set(a.solids.flatMap((s, k) => (!s.thin && !s.hill && (s.y < 0 || (s.w <= 60 && s.h > s.w && (s.h <= 170 || s.y < 320)) || a.solids.some((o) => o !== s && !o.thin && o.y < s.y - 2 && o.y + o.h >= s.y && o.x <= s.x && o.x + o.w >= s.x + s.w)) ? [k] : []))),
     hills,
-    mark: host ? { x: Math.round(dir < 0 ? host.x + 58 : host.x + host.w - 58), y: host.y, dir } : null,
+    mark,
     chance,
   };
 }
@@ -189,12 +191,11 @@ export function props(b: Brush, a: ArenaDef, l: Look, place: string): void {
   a.solids.forEach((s, k) => {
     if (s.hill || s.bounce || s.h > 300 || s.y < 0 || s.w < 60) return;
     if (a.fragile?.includes(k)) {
-      // Une dalle qui casse pend à deux fils : elle ne repose sur rien.
-      if (k % 2 === 0) b.move(s.x + 10, s.y).line(s.x + 10 - 14, s.y - 1300).stroke(1.6, t.near);
+      // Une dalle qui casse ne repose sur rien.
       return;
     }
     if (hung) for (const x of [s.x + 14, s.x + s.w - 14]) b.move(x, s.y).line(x, -520).stroke(4, t.near);
-    else if (s.thin) for (const x of [s.x + 16, s.x + s.w - 16]) b.rect(x - 3, s.y + 10, 6, 900, t.near);
+    else if (s.thin) for (const x of [s.x + 16, s.x + s.w - 16]) b.rect(x - 2.5, s.y + 10, 5, 900, t.mid);
     else b.rect(s.x + s.w * 0.3, s.y + s.h, s.w * 0.4, 900, t.near);
   });
 }
