@@ -263,10 +263,12 @@ const PROPS: Record<string, (b: Brush, t: Tone, tick: number, env: Env) => void>
     for (const x of [252, 300, 348]) b.rect(x, 520, 8, 144, mixed(t.edge, t.body, 0.6));
     b.rect(232, 400, 144, 128, t.edge).points([222, 402, 304, 340, 386, 402]).fill(t.edge).rect(232, 444, 144, 8, t.body);
     b.move(1080, 660).line(1080, 540).stroke(7, t.body).move(1370, 660).line(1370, 540).stroke(7, t.body).move(1080, 548).curve(1225, 580, 1370, 548, 10).stroke(3, t.body);
+    // À hauteur de combat, le décor reste sourd : les joueurs s'y détachent.
+    const cloth = mixed(t.edge, t.sky, 0.72);
     for (let k = 0; k < 4; k++) {
       const x = 1112 + k * 62;
       const s = Math.sin(tick / 26 + k * 0.9) * 7;
-      b.points([x, 558 + (k % 3) * 3, x + 40, 560 + (k % 3) * 3, x + 40 + s, 618 + (k % 2) * 14, x + s, 616 + (k % 2) * 14]).fill(t.edge);
+      b.points([x, 558 + (k % 3) * 3, x + 40, 560 + (k % 3) * 3, x + 40 + s, 618 + (k % 2) * 14, x + s, 616 + (k % 2) * 14]).fill(cloth);
     }
   },
   usine(b, t, tick) {
@@ -301,8 +303,10 @@ const PROPS: Record<string, (b: Brush, t: Tone, tick: number, env: Env) => void>
   },
   cave(b, t) {
     // Un tonneau énorme couché contre le mur du fond, et sa flaque.
-    b.oval(330, 560, 128, 130, t.edge).oval(330, 560, 98, 100, mixed(t.edge, t.body, 0.25)).rect(322, 640, 16, 26, t.body);
-    b.points([1240, 690, 1262, 470, 1290, 420, 1290, 370, 1318, 370, 1318, 420, 1346, 470, 1368, 690]).fill(t.edge).rect(1262, 530, 84, 62, t.body);
+    // À hauteur de combat, ils restent sourds : les joueurs s'y détachent.
+    const dull = mixed(t.edge, t.near, 0.68);
+    b.oval(330, 560, 128, 130, dull).oval(330, 560, 98, 100, mixed(dull, t.body, 0.3)).rect(322, 640, 16, 26, t.body);
+    b.points([1240, 690, 1262, 470, 1290, 420, 1290, 370, 1318, 370, 1318, 420, 1346, 470, 1368, 690]).fill(dull).rect(1262, 530, 84, 62, t.body);
   },
   cirque(b, t, tick) {
     // Les mâts rayés, et une guirlande de fanions.
@@ -321,15 +325,16 @@ const PROPS: Record<string, (b: Brush, t: Tone, tick: number, env: Env) => void>
     // La locomotive crache devant ; un fanion claque à l'arrière.
     for (let k = 0; k < 5; k++) {
       const q = wrap(tick / 130 + k * 0.2, 1);
-      b.disc(1330 - q * 1000, 470 - Math.sin(q * 2.4) * 150, 26 + q * 60, t.edge, 0.5 * (1 - q));
+      b.disc(1312 - q * 1000, 470 - Math.sin(q * 2.4) * 150, 26 + q * 60, t.edge, 0.5 * (1 - q));
     }
-    b.rect(1296, 474, 62, 110, t.edge).rect(1284, 460, 86, 20, t.edge);
+    const flue = mixed(t.edge, t.near, 0.6);
+    b.rect(1278, 474, 62, 110, flue).rect(1266, 460, 86, 20, flue);
     // La potence du wagon-grue, d'où pend la charge.
     b.rect(1086, 40, 20, 544, t.body).rect(690, 40, 460, 20, t.body);
     b.move(1096, 190).line(960, 56).stroke(9, t.body);
-    b.rect(216, 440, 8, 142, t.body);
+    b.rect(252, 440, 8, 142, t.body);
     const f = (k: number) => Math.sin(tick / 5 - k * 0.9) * 8;
-    b.start().line(220, 444).line(160, 452 + f(1)).line(96, 446 + f(2)).line(112, 474 + f(2)).line(92, 502 + f(2)).line(160, 508 + f(1)).line(220, 502).close().fill(t.edge);
+    b.start().line(256, 444).line(196, 452 + f(1)).line(132, 446 + f(2)).line(148, 474 + f(2)).line(128, 502 + f(2)).line(196, 508 + f(1)).line(256, 502).close().fill(t.edge);
   },
   pistes(b, t, tick) {
     // Le câble du télésiège, et un bonhomme de neige qui n'a rien demandé.

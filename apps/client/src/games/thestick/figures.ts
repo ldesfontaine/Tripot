@@ -27,12 +27,6 @@ export function detach(b: Brush, p: Body, ground: number): void {
   b.disc(p.x(Pt.Head), p.y(Pt.Head), HEAD + 1.8, ground);
 }
 
-/** De la couleur `a` (0) à la couleur `b` (1). */
-export function mix(a: number, b: number, k: number): number {
-  const part = (s: number) => Math.round(((a >> s) & 255) + (((b >> s) & 255) - ((a >> s) & 255)) * k) << s;
-  return part(16) | part(8) | part(0);
-}
-
 /** Les couleurs du salon, éclaircies : sur un décor sourd, les joueurs sont ce qu'il y a de plus clair. */
 export function bright(color: number): number {
   let [r, g, b] = [(color >> 16) & 255, (color >> 8) & 255, color & 255];

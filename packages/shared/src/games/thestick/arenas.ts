@@ -138,7 +138,7 @@ export const ARENAS: Record<string, ArenaDef> = {
     id: "cave",
     name: "La Cave",
     hint: "On ricoche sur les murs, et les tonneaux roulent dans le puits.",
-    solids: [block(60, 120, 60, 640), block(1480, 120, 60, 640), block(120, 690, 562, 60), block(918, 690, 562, 60), thin(690, 540, 220), thin(560, 330, 480)],
+    solids: [block(60, 120, 60, 640), block(1480, 120, 60, 640), block(120, 690, 564, 60), block(916, 690, 564, 60), thin(705, 540, 190), thin(620, 330, 360)],
     loose: [{ kind: 22, x: 420, y: 640 }, { kind: 22, x: 1180, y: 640 }, { kind: 22, x: 660, y: 290 }, { kind: 22, x: 940, y: 290 }],
     spawns: [{ x: 230, y: 690 }, { x: 1370, y: 690 }, { x: 520, y: 690 }, { x: 1080, y: 690 }],
     itemSpawns: [{ x: 800, y: 500 }, { x: 800, y: 290 }, { x: 300, y: 640 }, { x: 1300, y: 640 }],

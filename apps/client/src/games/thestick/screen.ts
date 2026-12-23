@@ -10,10 +10,10 @@ import { FAST, SHAKES, calmMotion, qualityPref, shakePref } from "../common/pref
 import { Pace, firstLevel, pixelRatio } from "../common/three/pace.js";
 import type { GameScreen, GameScreenDeps } from "../registry.js";
 import { Body, Pt, type Around } from "./body.js";
-import type { Brush } from "./brush.js";
+import { mixed, type Brush } from "./brush.js";
 import { BrushMesh } from "./brush-mesh.js";
 import { Controls } from "./controls.js";
-import { bright, detach, drawStickman, drawTrails, marker, mix } from "./figures.js";
+import { bright, detach, drawStickman, drawTrails, marker } from "./figures.js";
 import { backdrop, darkness, omens, stage, toneOf } from "./flat.js";
 import { Effects, Shake } from "./fx.js";
 import { Guide } from "./guide.js";
@@ -374,10 +374,10 @@ export class TheStickScreen implements GameScreen {
       const f = k < rs.fighters.length ? rs.fighters[k]! : rs.fighters.find((x) => x.local);
       if (!f || (f.local && k < rs.fighters.length) || !this.seen(f)) continue;
       const fig = this.figs.get(f.slot)!;
-      if (dark !== 1 && rs.fighters.some((o, i) => (f.local ? !o.local : i < k && !o.local) && this.seen(o) && Math.abs(o.x - f.x) < 46 && Math.abs(o.y - f.y) < 80)) detach(b, fig.body, mix(toneOf(arena.id).sky, toneOf(arena.id).haze, 0.6));
+      if (dark !== 1 && rs.fighters.some((o, i) => (f.local ? !o.local : i < k && !o.local) && this.seen(o) && Math.abs(o.x - f.x) < 46 && Math.abs(o.y - f.y) < 80)) detach(b, fig.body, mixed(toneOf(arena.id).sky, toneOf(arena.id).haze, 0.6));
       // Protégé après son apparition : il pâlit et revient. Jamais effacé, on se perdrait de vue.
       const safe = f.inv > RISING ? (this.calm ? 0.5 : 0.35 + 0.35 * Math.sin(now / 45)) : 0;
-      drawStickman(b, f, fig.body, dark === 1 ? SHADE : safe ? mix(fig.color, 0xffffff, safe) : fig.color, now);
+      drawStickman(b, f, fig.body, dark === 1 ? SHADE : safe ? mixed(fig.color, 0xffffff, safe) : fig.color, now);
       // Dans le noir, seule cette flèche dit encore qui l'on est.
       const fresh = dark === 1 ? 0.8 : 1 - (now - this.began - 1500) / 600;
       if (f.local && fresh > 0) marker(b, f.x, f.y - 104 + (this.calm ? 0 : Math.sin(now / 160) * 3), fig.color, Math.min(1, fresh));

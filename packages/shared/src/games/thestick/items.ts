@@ -90,6 +90,6 @@ export const WEAPONS: Record<number, AttackDef> = {
   [Item.Epee]: { startup: 11, active: 6, total: 29, box: { x: 10, y: -84, w: 78, h: 52 }, dmg: 17, base: 380, growth: 12.5, angle: 35 },
   [Item.Poele]: { startup: 7, active: 5, total: 21, box: { x: 12, y: -72, w: 58, h: 44 }, dmg: 12, base: 430, growth: 12.5, angle: 72 },
   [Item.Gant]: { startup: 9, active: 4, total: 28, box: { x: 20, y: -68, w: 120, h: 34 }, dmg: 10, base: 520, growth: 10.5, angle: 18 },
-  [Item.Parapluie]: { startup: 5, active: 5, total: 18, box: { x: 12, y: -66, w: 64, h: 32 }, dmg: 7, base: 310, growth: 9, angle: 42 },
+  [Item.Parapluie]: { startup: 6, active: 4, total: 21, box: { x: 12, y: -66, w: 62, h: 32 }, dmg: 6, base: 290, growth: 8, angle: 42 },
   [Item.Poisson]: { startup: 4, active: 5, total: 15, box: { x: 8, y: -76, w: 74, h: 50 }, dmg: 5, base: 330, growth: 5, angle: 48 },
 };
