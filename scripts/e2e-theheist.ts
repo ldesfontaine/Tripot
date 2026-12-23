@@ -330,7 +330,7 @@ async function rounds(): Promise<number> {
 async function quality(): Promise<number> {
   return withTripot("theheist:qualité", async ({ join, hostLink, log }) => {
     const p = await join("Ana", hostLink, {
-      query: "debug",
+      query: QUERY.replace("&fast", ""),
       viewport: { width: 1366, height: 768 },
       // Un écran de portable : à densité 1, les deux crans dessinent autant de pixels.
       density: 1.5,
