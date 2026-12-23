@@ -5,8 +5,10 @@ import { StorageError } from "../files.js";
 import { quote, type Journal } from "../journal.js";
 import { clientIp, networkOf, originAllowed, type TrustedProxies } from "../net.js";
 import { nameKey, type Account, type AccountStore } from "./accounts.js";
-import { readCookies, setCookie, type CookieJar } from "./cookies.js";
-import type { Login, LoginStore } from "./logins.js";
+import { Refusal, type Call } from "./call.js";
+import { readCookies, setCookie } from "./cookies.js";
+import type { createGuests } from "./guests.js";
+import type { LoginStore } from "./logins.js";
 import { Busy, outdated, passwordProblem, type PasswordHasher } from "./password.js";
 import type { LoginThrottle } from "./throttle.js";
 
@@ -19,17 +21,7 @@ import type { LoginThrottle } from "./throttle.js";
 const MAX_BODY = 4 * 1024;
 const YEAR = 365 * 24 * 3600_000;
 
-const STATUS: Partial<Record<AccountError, number>> = { credentials: 401, signed_out: 401, disabled: 403, refused: 403, link: 410, name_taken: 409, slow_down: 429, busy: 503, internal: 500, storage: 507 };
-
-class Refusal extends Error {
-  constructor(
-    readonly code: AccountError,
-    /** Millisecondes avant un nouvel essai. */
-    readonly wait = 0,
-  ) {
-    super(code);
-  }
-}
+const STATUS: Partial<Record<AccountError, number>> = { credentials: 401, signed_out: 401, disabled: 403, refused: 403, link: 410, name_taken: 409, slow_down: 429, busy: 503, internal: 500, storage: 507, room_closed: 410, door_closed: 403, kicked: 403, room_full: 409, seat_back: 409, crowd: 429 };
 
 export interface ApiDeps {
   accounts: AccountStore;
@@ -37,6 +29,7 @@ export interface ApiDeps {
   invites: InviteStore;
   hasher: PasswordHasher;
   throttle: LoginThrottle;
+  guests: ReturnType<typeof createGuests>;
   allowedOrigins: string[];
   proxies: TrustedProxies;
   /** Nom public du site, s'il est connu (voir originAllowed). */
@@ -49,16 +42,6 @@ export interface ApiDeps {
   recolored(a: Account): void;
   /** À inscrire au journal d'administration. */
   note(who: string, action: string, target: string): void;
-}
-
-/** Une demande en cours : qui parle, d'où, et les cookies à poser dans la réponse. */
-interface Call {
-  ip: string;
-  host: string | undefined;
-  secure: boolean;
-  jar: CookieJar;
-  login: Login | null;
-  cookies: string[];
 }
 
 const pause = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -290,6 +273,10 @@ export function createApi(d: ApiDeps) {
       forget(c);
       return null;
     },
+
+    table: d.guests.table,
+    guest: d.guests.guest,
+    claim: d.guests.claim,
   };
 
   function session(c: Call): SessionInfo {
@@ -298,7 +285,7 @@ export function createApi(d: ApiDeps) {
       const token = logins.rotate(c.login!, c.jar.session!);
       if (token) c.cookies.push(setCookie("session", token, c.host, c.secure, c.login!.kept ? logins.left(c.login!) : null));
     } else if (c.jar.session) forget(c);
-    return { me: a ? me(a) : null, empty: !accounts.owner() };
+    return { me: a ? me(a) : null, empty: !accounts.owner(), guest: a ? null : d.guests.known(c) };
   }
 
   /** Traite une demande /api/… ; faux si l'adresse n'en est pas une. */
@@ -322,7 +309,7 @@ export function createApi(d: ApiDeps) {
       const wait = r.wait ? Math.ceil(r.wait / 1000) : 0;
       // Le reste d'une demande refusée n'est pas lu : on ferme la connexion.
       const extra: Record<string, string> = { ...(wait ? { "Retry-After": String(wait) } : {}), ...(req.complete ? {} : { Connection: "close" }) };
-      reply(STATUS[r.code] ?? 400, { error: r.code, ...(wait ? { wait } : {}) }, extra);
+      reply(STATUS[r.code] ?? 400, { error: r.code, ...(wait ? { wait } : {}), ...(r.suggest ? { suggest: r.suggest } : {}) }, extra);
     };
 
     const name = path.slice(5);

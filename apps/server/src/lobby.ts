@@ -1,6 +1,7 @@
 import {
   GAMES,
   GAME_IDS,
+  NAME_MAX,
   PLAYER_COLORS,
   RECONNECT_GRACE_MS,
   defaultSettings,
@@ -13,7 +14,9 @@ import {
   type GameCtx,
   type GameId,
   type RoomView,
+  type TableInfo,
 } from "@tripot/shared";
+import { nameLook } from "./accounts/accounts.js";
 import { roomCode, shortId, token } from "./ids.js";
 import { TokenBucket } from "./rateLimit.js";
 
@@ -21,11 +24,25 @@ import { TokenBucket } from "./rateLimit.js";
 /** Délai d'un joueur connecté mais endormi : assez pour se réveiller, pas assez pour bloquer la table. */
 const ASLEEP_MS = 10_000;
 const AUTO_GAP_MS = 800;
-/** Un salon dont tous les joueurs sont absents depuis ce délai est supprimé. */
-const ABANDONED_ROOM_MS = 12 * 3600_000;
-/** Même chose pour une partie finie : il n'y a plus rien à reprendre. */
-const FINISHED_ROOM_MS = 30 * 60_000;
+/** Partie en cours ou en pause : le salon est supprimé quand tout le monde est absent depuis une semaine. */
+const ABANDONED_ROOM_MS = 7 * 24 * 3600_000;
+/** Salle d'attente ou partie finie, rien à reprendre : une demi-journée, le temps que le lien resserve. */
+const IDLE_ROOM_MS = 12 * 3600_000;
 const RECENT_ACKS = 64;
+/** Fiches d'invités gardées par salon, présents, partis et expulsés compris. */
+const MAX_GUESTS = 40;
+/** Demandes de reprise en attente, par salon et par adresse. */
+const MAX_CLAIMS = 12;
+const MAX_CLAIMS_PER_NET = 5;
+/** Une demande dont la page ne donne plus signe de vie disparaît ; la réponse, elle, reste lisible un moment. */
+const CLAIM_SILENT_MS = 30_000;
+/** Une place prise sans que la page ouvre jamais sa connexion est rendue aussitôt. */
+const NO_SHOW_MS = 20_000;
+
+/** Tout ce que peut demander qui n'est pas administrateur. Le reste est refusé dans exec(), avant tout traitement. */
+const ANYONE_MAY: ReadonlySet<Action["t"]> = new Set<Action["t"]>(["room.leave", "room.ready", "room.color", "room.chat", "game.move"]);
+/** Actions d'hôte qui touchent à l'accès : inscrites au journal d'administration. */
+const DOOR_ACTIONS: ReadonlySet<Action["t"]> = new Set<Action["t"]>(["room.relink", "room.door", "room.kick", "room.admit", "room.close"]);
 
 export type Rejection = { code: ErrorCode; msg?: string } | null;
 
@@ -34,6 +51,10 @@ export interface Session {
   id: string;
   /** Compte du joueur ; null pour une place d'avant les comptes, que son joueur n'a pas encore réclamée. */
   account: string | null;
+  /** Invité sans compte : sa fiche dans le salon où il est. Cette place n'existe que dans ce salon. */
+  guest: string | null;
+  /** Invité dont la page ne s'est encore jamais connectée. */
+  expected?: boolean;
   /** Onglet qui tient la place (numéro tiré par la page). */
   client: string | null;
   name: string;
@@ -46,6 +67,33 @@ export interface Session {
   disconnectedAt: number;
   /** Débit du chat : 6 messages d'affilée, puis un toutes les 1,5 s. */
   chatBucket: TokenBucket;
+  /** Débit des actions d'hôte journalisées. */
+  doorBucket: TokenBucket;
+}
+
+/** Fiche d'un invité : elle dure autant que le salon, même quand sa place est libérée. */
+export interface Guest {
+  id: string;
+  /** SHA-256 du jeton gardé dans le cookie de son navigateur. */
+  hash: string;
+  name: string;
+  /** Sa place (Session) ; null s'il n'est plus dans le salon. */
+  seat: string | null;
+  /** Expulsé : ce navigateur ne revient pas. */
+  banned: boolean;
+  at: number;
+  /** Adresse, pour les limites ; en mémoire seulement. */
+  net?: string;
+}
+
+/** Quelqu'un, avec le lien mais un autre navigateur, demande la place d'un invité absent. En mémoire seulement. */
+export interface Claim {
+  id: string;
+  hash: string;
+  seat: string;
+  net: string;
+  refused: boolean;
+  seenAt: number;
 }
 
 export interface Room {
@@ -62,8 +110,19 @@ export interface Room {
   phase: "lobby" | "playing";
   /** Numéro de la partie, augmenté à chaque lancement. */
   match: number;
+  /** Hôte, toujours quelqu'un qui a le droit de mener (voir leads) ; vide quand il n'y en a plus : la salle attend. */
   hostId: string;
+  /** Compte à qui revient le rôle d'hôte dès qu'il est là. */
+  owner: string | null;
+  /** Compte ordinaire qui menait ce salon avant que ce soit réservé aux administrateurs : il le garde jusqu'au bout. */
+  elder: string | null;
   players: string[];
+  /** Arrivés pendant une partie ou à une table pleine : assis dès que possible. */
+  waiting: Set<string>;
+  /** Plus de nouveaux invités. */
+  closed: boolean;
+  guests: Map<string, Guest>;
+  claims: Map<string, Claim>;
   ready: Set<string>;
   colors: Map<string, number>;
   /** Comptes retirés par un administrateur : ils ne reviennent pas dans ce salon. */
@@ -85,6 +144,12 @@ export interface LobbyHooks {
   roomChanged(room: Room): void;
   leftRoom(sessionId: string): void;
   gameChanged(room: Room, events: unknown[]): void;
+  /** Cet invité n'a plus de place : sa connexion n'a plus lieu d'être. */
+  guestOut?(sessionId: string, why: "left" | "kicked" | "room_closed"): void;
+  /** À dire à quelqu'un qui a un compte et que l'hôte vient de sortir. */
+  told?(sessionId: string, code: ErrorCode): void;
+  /** Action d'hôte à inscrire au journal d'administration. */
+  audit?(s: Session, action: Action["t"], target: string, ok: boolean): void;
   /** Quelque chose de persistant a changé. */
   dirty?(): void;
   /** Une exception dans un moteur de jeu : elle reste confinée à son salon. */
@@ -95,8 +160,9 @@ export interface LobbyOptions {
   maxRooms: number;
   /** Actions admin.* (le serveur détient comptes, invitations et journal). */
   adminHandler?: (s: Session, a: Extract<Action, { t: `admin.${string}` }>) => Rejection;
-  /** Qui peut observer une partie (administrateurs). */
-  canWatch?: (s: Session) => boolean;
+  isAdmin: (s: Session) => boolean;
+  /** Pseudo réservé (celui d'un compte, ou un sosie) : aucun invité ne peut le prendre. */
+  reserved?: (name: string) => boolean;
   now?: () => number;
   graceMs?: number;
   /** Entier uniforme dans [0, n) : CSPRNG en production, déterministe en test. */
@@ -139,8 +205,21 @@ export class Lobby {
     this.hooks.dirty?.();
   }
 
-  private chatBucket(): TokenBucket {
-    return new TokenBucket(6, 1 / 1.5, () => this.now());
+  private buckets(): Pick<Session, "chatBucket" | "doorBucket"> {
+    return { chatBucket: new TokenBucket(6, 1 / 1.5, () => this.now()), doorBucket: new TokenBucket(20, 1 / 2, () => this.now()) };
+  }
+
+  private get grace(): number {
+    return this.opts.graceMs ?? RECONNECT_GRACE_MS;
+  }
+
+  /**
+   * La règle, à un seul endroit : seul un administrateur ouvre une salle, l'observe et la mène (jeu, réglages,
+   * lancement, pause, lien, expulsion, fermeture). Ni un invité, ni un compte ordinaire. Seule exception : `room`,
+   * si un compte ordinaire la menait déjà avant cette règle.
+   */
+  private leads(s: Session, room?: Room): boolean {
+    return s.guest === null && s.account !== null && (this.opts.isAdmin(s) || (room !== undefined && room.elder === s.account));
   }
 
   /** Le joueur de ce compte, créé s'il n'est nulle part. */
@@ -154,6 +233,7 @@ export class Lobby {
     const s: Session = {
       id: shortId(),
       account,
+      guest: null,
       client: null,
       name,
       color,
@@ -162,7 +242,7 @@ export class Lobby {
       recentAcks: new Map(),
       connected: true,
       disconnectedAt: 0,
-      chatBucket: this.chatBucket(),
+      ...this.buckets(),
     };
     this.sessions.set(s.id, s);
     this.byAccount.set(account, s);
@@ -177,9 +257,12 @@ export class Lobby {
   /** Une place d'avant les comptes revient au compte que son joueur vient de créer. */
   claim(seat: string, account: string, name: string): boolean {
     const s = this.sessions.get(seat);
-    if (!s || s.account !== null || this.byAccount.has(account)) return false;
+    if (!s || s.account !== null || s.guest !== null || this.byAccount.has(account)) return false;
     s.account = account;
     this.byAccount.set(account, s);
+    // Il menait cette salle avant les comptes : il la mène encore.
+    const room = s.roomCode ? this.rooms.get(s.roomCode) : undefined;
+    if (room?.hostId === s.id) room.owner = room.elder = account;
     this.rename(s, name);
     this.dirty();
     return true;
@@ -208,10 +291,16 @@ export class Lobby {
 
   setConnected(s: Session, connected: boolean): void {
     s.connected = connected;
+    if (connected) delete s.expected;
     const room = s.roomCode ? this.rooms.get(s.roomCode) : undefined;
     if (!connected) s.disconnectedAt = this.now();
     // De retour : il a tout son temps, son absence ne compte pas comme de l'inactivité.
     else if (room?.awaitSince.has(s.id)) room.awaitSince.set(s.id, this.now());
+    if (room && connected) {
+      // Son joueur est revenu de lui-même : plus rien à reprendre.
+      this.dropClaims(room, (c) => c.seat === s.id);
+      this.settleHost(room);
+    }
     this.touch(s);
   }
 
@@ -297,11 +386,12 @@ export class Lobby {
     const r = (code: ErrorCode, msg?: string): Rejection => ({ code, ...(msg ? { msg } : {}) });
     if (a.t.startsWith("admin.")) {
       const handle = this.opts.adminHandler;
-      return handle ? handle(s, a as Extract<Action, { t: `admin.${string}` }>) : r("not_admin");
+      return handle && this.leads(s) ? handle(s, a as Extract<Action, { t: `admin.${string}` }>) : r("not_admin");
     }
+    // Le code court se devine et ne change pas avec le lien : sans être administrateur, on entre par le lien.
+    if ((a.t === "room.create" || a.t === "room.watch" || a.t === "room.join") && !this.leads(s)) return r("not_admin");
     switch (a.t) {
       case "room.watch": {
-        if (!this.opts.canWatch?.(s)) return r("not_admin");
         const room = this.rooms.get(normalizeRoomCode(a.code) ?? "");
         if (!room) return r("room_not_found");
         if (s.roomCode) return r("already_in_room");
@@ -320,6 +410,7 @@ export class Lobby {
     }
     const room = s.roomCode ? this.rooms.get(s.roomCode) : undefined;
     if (!room) return r("not_in_room");
+    if (!ANYONE_MAY.has(a.t) && !this.leads(s, room)) return r("not_host");
     if (a.t === "room.chat") {
       const text = cleanChat(a.text);
       if (!text) return r("bad_message");
@@ -331,9 +422,12 @@ export class Lobby {
     }
     // Un observateur regarde, il n'agit pas.
     if (room.spectators.has(s.id)) return r("move_invalid", "Tu observes cette partie : aucune action possible.");
+    if (DOOR_ACTIONS.has(a.t)) return this.door(room, s, a);
+    const seated = room.players.includes(s.id);
     switch (a.t) {
       case "game.move": {
         const engine = getGame(room.game).engine;
+        if (!seated) return r("move_invalid", "Tu joueras la prochaine partie.");
         if (room.phase !== "playing" || !engine || room.state === null) return r("move_invalid", "Aucune partie en cours.");
         if (room.paused) return r("move_invalid", "La partie est en pause.");
         const parsed = engine.moveSchema.safeParse(a.move);
@@ -351,9 +445,13 @@ export class Lobby {
         room.name = cleanRoomName(a.name) ?? room.name;
         break;
       }
-      case "room.relink": {
-        if (room.hostId !== s.id) return r("not_host");
-        this.relink(room);
+      case "room.color": {
+        if (!(PLAYER_COLORS as readonly number[]).includes(a.color)) return r("bad_message");
+        if (room.phase !== "lobby" || !seated) return r("room_started");
+        if (room.colors.get(s.id) === a.color) return null;
+        if ([...room.colors.values()].includes(a.color)) return r("move_invalid", "Cette couleur est déjà prise.");
+        s.color = a.color;
+        room.colors.set(s.id, a.color);
         break;
       }
       case "room.pause": {
@@ -364,6 +462,7 @@ export class Lobby {
       }
       case "room.ready":
         if (room.phase !== "lobby") return r("room_started");
+        if (!seated) return r("room_full");
         if (a.ready) room.ready.add(s.id);
         else room.ready.delete(s.id);
         break;
@@ -376,6 +475,7 @@ export class Lobby {
         room.game = a.game;
         room.settings = settings;
         room.ready.clear();
+        this.seatWaiting(room);
         break;
       }
       case "room.settings": {
@@ -386,6 +486,7 @@ export class Lobby {
         if (room.players.length > res.value.maxPlayers) return r("settings_invalid");
         room.settings = res.value;
         room.ready.clear();
+        this.seatWaiting(room);
         break;
       }
       case "room.start": {
@@ -419,11 +520,55 @@ export class Lobby {
     return null;
   }
 
+  /** Lien, porte, expulsion, reprise de place, fermeture : l'hôte seul, à un rythme humain, et journalisé. */
+  private door(room: Room, s: Session, a: Action): Rejection {
+    if (room.hostId !== s.id) return { code: "not_host" };
+    if (!s.doorBucket.take()) return { code: "rate_limited" };
+    let target = `${room.code} (${room.name})`;
+    let refusal: Rejection = null;
+    switch (a.t) {
+      case "room.relink":
+        this.relink(room);
+        this.bump(room);
+        break;
+      case "room.door":
+        if (room.closed === a.closed) return null;
+        room.closed = a.closed;
+        target += a.closed ? " : plus de nouveaux invités" : " : ouverte aux invités";
+        this.bump(room);
+        break;
+      case "room.kick": {
+        const who = this.sessions.get(a.player);
+        if (!who || who === s || who.roomCode !== room.code) return { code: "move_invalid", msg: "Cette personne n'est plus dans la salle." };
+        target = `${who.name} de ${target}`;
+        this.expel(room, who);
+        break;
+      }
+      case "room.admit": {
+        const c = room.claims.get(a.claim);
+        const who = c && !c.refused ? this.sessions.get(c.seat) : undefined;
+        if (!c || !who) return { code: "move_invalid", msg: "Cette demande n'est plus d'actualité." };
+        target = `place de ${who.name}, ${target} : ${a.ok ? "acceptée" : "refusée"}`;
+        if (a.ok) refusal = this.admit(room, c, who);
+        else Object.assign(c, { refused: true, seenAt: this.now() });
+        this.bump(room);
+        break;
+      }
+      case "room.close":
+        this.deleteRoom(room, s.id);
+        break;
+    }
+    this.hooks.audit?.(s, a.t, target, refusal === null);
+    return refusal;
+  }
+
   /** Nouveau lien : l'ancien ne permet plus d'entrer. Les invités déjà là gardent leur place. */
   private relink(room: Room): void {
     this.bySalon.delete(room.salon);
     room.salon = token(24);
     this.bySalon.set(room.salon, room);
+    // Qui demandait une place avec l'ancien lien doit revenir avec le nouveau.
+    this.dropClaims(room, () => true);
   }
 
   /** Pause ou reprise ; les échéances (enchères, chrono) reprennent là où elles en étaient. */
@@ -449,6 +594,41 @@ export class Lobby {
     room.ready.clear();
     room.awaitSince.clear();
     room.asleep.clear();
+    this.seatWaiting(room);
+  }
+
+  /** Assied ceux qui attendent, dans l'ordre d'arrivée, tant qu'il y a des chaises. */
+  private seatWaiting(room: Room): void {
+    if (room.phase !== "lobby") return;
+    for (const id of room.waiting) {
+      if (room.players.length >= room.settings.maxPlayers) return;
+      room.waiting.delete(id);
+      const s = this.sessions.get(id);
+      if (s) this.sit(room, s);
+    }
+  }
+
+  /** Tous ceux qui ont une place, assis ou en attente. */
+  private members(room: Room): Session[] {
+    return [...room.players, ...room.waiting].flatMap((id) => this.sessions.get(id) ?? []);
+  }
+
+  /**
+   * Qui mène la salle ? Celui qui l'a ouverte dès qu'il est là ; sinon l'hôte du moment, ou, s'il est absent
+   * au-delà de la grâce, quelqu'un d'autre qui en a le droit. Jamais un invité : à défaut, la salle attend.
+   */
+  private settleHost(room: Room): void {
+    const able = this.members(room).filter((m) => this.leads(m, room));
+    const here = able.filter((m) => m.connected);
+    const old = this.sessions.get(room.hostId);
+    // Place d'avant les comptes, pas encore réclamée : son hôte garde la salle s'il n'y a personne d'autre pour elle.
+    if (old && old.account === null && old.guest === null && !here.length) return;
+    const now = able.find((m) => m.id === room.hostId);
+    const lasting = now && (now.connected || this.now() - now.disconnectedAt <= this.grace);
+    const host = here.find((m) => m.account === room.owner) ?? (lasting ? now : undefined) ?? here[0] ?? now ?? able[0];
+    room.hostId = host?.id ?? "";
+    room.owner ??= host?.account ?? null;
+    room.ready.delete(room.hostId);
   }
 
   private create(s: Session, game: GameId): Rejection {
@@ -468,6 +648,12 @@ export class Lobby {
       phase: "lobby",
       match: 0,
       hostId: s.id,
+      owner: s.account,
+      elder: null,
+      waiting: new Set(),
+      closed: false,
+      guests: new Map(),
+      claims: new Map(),
       players: [],
       ready: new Set(),
       colors: new Map(),
@@ -483,10 +669,11 @@ export class Lobby {
     };
     this.rooms.set(code, room);
     this.bySalon.set(room.salon, room);
-    this.addPlayer(room, s);
+    this.enter(room, s);
     return null;
   }
 
+  /** Quelqu'un qui a un compte entre ; pendant une partie, il attend la suivante dans la salle. */
   join(s: Session, raw: string): Rejection {
     const code = normalizeRoomCode(raw);
     const room = code ? this.rooms.get(code) : undefined;
@@ -494,22 +681,235 @@ export class Lobby {
     if (s.roomCode === room.code) return null;
     if (s.roomCode) return { code: "already_in_room" };
     if (s.account && room.banned.has(s.account)) return { code: "kicked" };
-    if (room.phase !== "lobby") return { code: "room_started" };
-    if (room.players.length >= room.settings.maxPlayers) return { code: "room_full" };
-    this.addPlayer(room, s);
+    const leads = this.leads(s, room);
+    if (room.closed && !leads) return { code: "door_closed" };
+    // Une salle sans hôte laisse toujours entrer qui peut la mener, même pleine.
+    if (this.full(room) && !(room.hostId === "" && leads)) return { code: "room_full" };
+    this.enter(room, s);
     return null;
   }
 
-  private addPlayer(room: Room, s: Session): void {
+  private full(room: Room): boolean {
+    return room.players.length + room.waiting.size >= room.settings.maxPlayers;
+  }
+
+  private enter(room: Room, s: Session): void {
+    s.roomCode = room.code;
+    room.waiting.add(s.id);
+    this.seatWaiting(room);
+    this.settleHost(room);
+    this.bump(room);
+  }
+
+  private sit(room: Room, s: Session): void {
     const used = new Set(room.colors.values());
     const mine = s.color !== null && !used.has(s.color) ? s.color : undefined;
     room.colors.set(s.id, mine ?? PLAYER_COLORS.find((c) => !used.has(c)) ?? PLAYER_COLORS[0]);
     room.players.push(s.id);
-    s.roomCode = room.code;
-    this.bump(room);
   }
 
-  leave(s: Session): Rejection {
+  // --- Invités ---------------------------------------------------------------------
+
+  private guestBy(room: Room, hash: string | null): Guest | undefined {
+    return hash === null ? undefined : [...room.guests.values()].find((g) => g.hash === hash);
+  }
+
+  /** Ce navigateur est-il un invité, ou en demande-t-il la place ? Son jeton peut alors resservir. */
+  knowsGuest(hash: string): boolean {
+    return [...this.rooms.values()].some((r) => this.guestBy(r, hash) || [...r.claims.values()].some((c) => c.hash === hash));
+  }
+
+  hasSeat(hash: string): boolean {
+    return [...this.rooms.values()].some((r) => !!this.guestBy(r, hash)?.seat);
+  }
+
+  /** La fiche de ce navigateur : dans ce salon s'il est donné, sinon la dernière qui a servi. */
+  guestOf(hash: string | null, salon?: string): { room: Room; guest: Guest } | null {
+    const room = salon ? this.bySalon.get(salon) : undefined;
+    const all = [...this.rooms.values()].flatMap((r) => {
+      const guest = this.guestBy(r, hash);
+      return guest ? [{ room: r, guest }] : [];
+    });
+    return all.find((x) => x.room === room) ?? all.filter((x) => !x.guest.banned).sort((a, b) => b.guest.at - a.guest.at)[0] ?? null;
+  }
+
+  /** Invités assis ou en attente venus de cette adresse, tous salons confondus. */
+  guestsFrom(net: string): number {
+    return [...this.rooms.values()].reduce((n, r) => n + [...r.guests.values()].filter((g) => g.seat !== null && g.net === net).length, 0);
+  }
+
+  /** Pseudo libre dans ce salon : ni celui d'un compte, ni celui de quelqu'un qui est là, ni un sosie. */
+  nameFree(room: Room, name: string, except: string | null = null): boolean {
+    const look = nameLook(name);
+    return !this.opts.reserved?.(name) && !this.members(room).some((m) => m.id !== except && nameLook(m.name) === look);
+  }
+
+  /** Le même pseudo, avec un numéro. */
+  freeName(room: Room, name: string): string {
+    if (this.nameFree(room, name)) return name;
+    for (let k = 2; ; k++) {
+      const end = ` ${k}`;
+      const next = [...name].slice(0, NAME_MAX - end.length).join("").trim() + end;
+      if (this.nameFree(room, next)) return next;
+    }
+  }
+
+  /** Ce que montre le lien d'un salon à qui n'a pas de compte. */
+  table(room: Room, hash: string | null): TableInfo | "kicked" {
+    const g = this.guestBy(room, hash);
+    if (g?.banned) return "kicked";
+    const claim = [...room.claims.values()].find((c) => c.hash === hash);
+    if (claim && !claim.refused) claim.seenAt = this.now();
+    const host = this.sessions.get(room.hostId);
+    const full = this.full(room);
+    return {
+      name: room.name,
+      game: room.game,
+      playing: room.phase === "playing",
+      full,
+      closed: room.closed,
+      seat: g && (g.seat !== null || !full) ? g.name : null,
+      away: this.members(room).filter((m) => m.guest !== null && !m.connected).map((m) => ({ id: m.id, name: m.name })),
+      claim: claim ? { name: this.sessions.get(claim.seat)?.name ?? "?", refused: claim.refused } : null,
+      host: host ? { name: host.name, here: host.connected } : null,
+    };
+  }
+
+  /** Nouvel invité, ou le même navigateur qui choisit un autre pseudo après être sorti. Le pseudo est déjà vérifié. */
+  welcome(room: Room, hash: string, name: string, net: string): void {
+    const known = this.guestBy(room, hash);
+    this.dropClaims(room, (c) => c.hash === hash);
+    if (known?.seat) return;
+    const g: Guest = known ?? { id: shortId(), hash, name, seat: null, banned: false, at: 0 };
+    Object.assign(g, { name, net });
+    room.guests.set(g.id, g);
+    // Trop de fiches : on oublie d'abord ceux qui sont partis, puis les plus vieilles expulsions.
+    const old = [...room.guests.values()].filter((x) => x.seat === null && x !== g).sort((a, b) => Number(a.banned) - Number(b.banned) || a.at - b.at);
+    while (room.guests.size > MAX_GUESTS && old.length) room.guests.delete(old.shift()!.id);
+    this.seatGuest(room, g);
+  }
+
+  private seatGuest(room: Room, g: Guest): Session {
+    // Assis, il ne demande plus la place d'un autre : un navigateur n'en tient jamais deux.
+    this.dropClaims(room, (c) => c.hash === g.hash);
+    const s: Session = {
+      id: shortId(),
+      account: null,
+      guest: g.id,
+      client: null,
+      name: g.name,
+      color: null,
+      roomCode: null,
+      lastActionId: 0,
+      recentAcks: new Map(),
+      connected: false,
+      expected: true,
+      disconnectedAt: this.now(),
+      ...this.buckets(),
+    };
+    this.sessions.set(s.id, s);
+    g.seat = s.id;
+    g.at = this.now();
+    this.enter(room, s);
+    return s;
+  }
+
+  /** L'invité de ce navigateur reprend sa place, ou en reçoit une s'il l'avait perdue faute d'être là. */
+  resume(hash: string, net: string, salon?: string): Session | "unauthorized" | "kicked" | "room_full" {
+    const found = this.guestOf(hash, salon);
+    if (!found) return "unauthorized";
+    const { room, guest } = found;
+    if (guest.banned) return "kicked";
+    guest.net = net;
+    guest.at = this.now();
+    const s = guest.seat ? this.sessions.get(guest.seat) : undefined;
+    if (s) return s;
+    if (this.full(room)) return "room_full";
+    guest.name = this.freeName(room, guest.name);
+    return this.seatGuest(room, guest);
+  }
+
+  /** Demande à reprendre la place d'un invité absent. Rien ne change avant l'accord de l'hôte. */
+  claimSeat(room: Room, hash: string, seat: string, net: string): "seat_back" | "slow_down" | null {
+    const who = this.sessions.get(seat);
+    if (!who || who.guest === null || who.connected || who.roomCode !== room.code || this.guestBy(room, hash)?.seat) return "seat_back";
+    this.dropClaims(room, (c) => c.hash === hash);
+    const open = [...room.claims.values()].filter((c) => !c.refused);
+    const from = (n: string) => open.filter((c) => c.net === n);
+    if (from(net).length >= MAX_CLAIMS_PER_NET) return "slow_down";
+    if (open.length >= MAX_CLAIMS) {
+      // File pleine : l'adresse qui en a le plus cède sa dernière demande, si elle en a plus que celle-ci.
+      const crowd = open.map((c) => from(c.net)).reduce((a, b) => (b.length > a.length ? b : a));
+      if (crowd.length <= from(net).length + 1) return "slow_down";
+      room.claims.delete(crowd.at(-1)!.id);
+    }
+    const c: Claim = { id: shortId(), hash, seat, net, refused: false, seenAt: this.now() };
+    room.claims.set(c.id, c);
+    this.bump(room);
+    return null;
+  }
+
+  /** Un compte vient de prendre ce pseudo : les invités qui le portaient reçoivent un numéro. */
+  yieldName(name: string): void {
+    for (const room of this.rooms.values())
+      for (const s of this.members(room)) {
+        if (s.guest === null || nameLook(s.name) !== nameLook(name)) continue;
+        const next = this.freeName(room, s.name);
+        room.guests.get(s.guest)!.name = next;
+        this.rename(s, next);
+      }
+  }
+
+  dropClaim(room: Room, hash: string): void {
+    if (this.dropClaims(room, (c) => c.hash === hash)) this.bump(room);
+  }
+
+  private dropClaims(room: Room, which: (c: Claim) => boolean): number {
+    const gone = [...room.claims.values()].filter(which);
+    for (const c of gone) room.claims.delete(c.id);
+    return gone.length;
+  }
+
+  /** L'hôte a dit oui : la place passe à ce navigateur, l'ancien cookie ne vaut plus rien. */
+  private admit(room: Room, c: Claim, who: Session): Rejection {
+    const g = who.guest ? room.guests.get(who.guest) : undefined;
+    if (!g || who.connected) return { code: "move_invalid", msg: "Son joueur est déjà revenu." };
+    const own = this.guestBy(room, c.hash);
+    if (own?.banned || own?.seat) {
+      room.claims.delete(c.id);
+      return { code: "move_invalid", msg: "Cette demande n'est plus d'actualité." };
+    }
+    if (own) room.guests.delete(own.id);
+    g.hash = c.hash;
+    g.net = c.net;
+    g.at = this.now();
+    // Le nouveau navigateur a tout le délai pour se connecter.
+    who.disconnectedAt = this.now();
+    this.dropClaims(room, (x) => x.seat === who.id || x.hash === c.hash);
+    return null;
+  }
+
+  /** Expulsé : ni son compte, ni le navigateur de cet invité ne reviennent dans ce salon. */
+  private expel(room: Room, s: Session): void {
+    if (s.account) room.banned.add(s.account);
+    this.leave(s, "kicked");
+    if (s.account) this.hooks.told?.(s.id, "kicked");
+  }
+
+  /** La place d'un invité disparaît ; sa fiche reste, sauf s'il est parti de lui-même. */
+  private unseat(room: Room, s: Session, why: "left" | "kicked" | "absent" | "room_closed"): void {
+    const g = s.guest ? room.guests.get(s.guest) : undefined;
+    this.dropClaims(room, (c) => c.seat === s.id || c.hash === g?.hash);
+    this.sessions.delete(s.id);
+    if (g) {
+      g.seat = null;
+      g.banned ||= why === "kicked";
+      if (why === "left" || (why === "absent" && s.expected)) room.guests.delete(g.id);
+    }
+    if (why !== "absent") this.hooks.guestOut?.(s.id, why);
+  }
+
+  leave(s: Session, why: "left" | "kicked" | "absent" = "left"): Rejection {
     const room = s.roomCode ? this.rooms.get(s.roomCode) : undefined;
     if (!room) return { code: "not_in_room" };
     if (room.spectators.delete(s.id)) {
@@ -520,9 +920,9 @@ export class Lobby {
     }
     // Quitter une partie en cours : selon l'option du salon, tour automatique ou faillite.
     const rt = getGame(room.game).realtime;
-    if (room.state !== null && rt && !rt.isOver(room.state)) rt.forfeit?.(room.state, s.id);
+    if (room.state !== null && rt && room.players.includes(s.id) && !rt.isOver(room.state)) rt.forfeit?.(room.state, s.id);
     const engine = getGame(room.game).engine;
-    if (room.state !== null && engine && !engine.isOver(room.state)) {
+    if (room.state !== null && engine && room.players.includes(s.id) && !engine.isOver(room.state)) {
       const mode = (room.settings as { leaveMode?: string }).leaveMode;
       if (mode !== "bankrupt" && engine.autoPlay && engine.waitingFor) {
         room.departed.add(s.id);
@@ -532,20 +932,22 @@ export class Lobby {
       }
     }
     room.players = room.players.filter((id) => id !== s.id);
+    room.waiting.delete(s.id);
     room.ready.delete(s.id);
     room.colors.delete(s.id);
     s.roomCode = null;
-    this.hooks.leftRoom(s.id);
-    if (room.players.length === 0) {
+    if (s.guest !== null) this.unseat(room, s, why);
+    else this.hooks.leftRoom(s.id);
+    if (room.players.length + room.waiting.size === 0) {
       this.deleteRoom(room);
       return null;
     }
-
-    if (room.hostId === s.id) {
-      // L'hôte part : la main passe au premier joueur connecté (sinon au premier tout court).
-      room.hostId = room.players.find((id) => this.sessions.get(id)?.connected) ?? room.players[0]!;
-      room.ready.delete(room.hostId);
-    }
+    // Plus personne ne joue, mais on attend dans la salle : place aux suivants.
+    if (room.players.length === 0 && room.phase === "playing") this.stopGame(room);
+    else this.seatWaiting(room);
+    // Parti de lui-même, il laisse la salle à qui prend la suite ; seulement absent, il la retrouvera.
+    if (why !== "absent" && s.account !== null && room.owner === s.account) room.owner = null;
+    this.settleHost(room);
     this.bump(room);
     return null;
   }
@@ -553,7 +955,7 @@ export class Lobby {
   // --- Administration ------------------------------------------------------------
 
   /** Action d'administration sur un salon. Retourne une description pour le journal, ou une erreur. */
-  admin(action: "pause" | "resume" | "end" | "delete" | "kick" | "relink", code: string, player?: string): { ok: boolean; target: string } {
+  admin(action: "pause" | "resume" | "end" | "delete" | "kick" | "relink", code: string, player?: string, by?: string): { ok: boolean; target: string } {
     const room = this.rooms.get(code);
     if (!room) return { ok: false, target: code };
     const target = `${room.code} (${room.name})`;
@@ -569,14 +971,12 @@ export class Lobby {
         this.bump(room);
         return { ok: true, target };
       case "delete":
-        this.deleteRoom(room);
+        this.deleteRoom(room, by);
         return { ok: true, target };
       case "kick": {
         const s = player ? this.sessions.get(player) : undefined;
         if (!s || s.roomCode !== room.code) return { ok: false, target };
-        // Un joueur expulsé ne revient pas dans ce salon, ni par son lien ni par son code.
-        if (s.account) room.banned.add(s.account);
-        this.leave(s);
+        this.expel(room, s);
         return { ok: true, target: `${s.name} de ${target}` };
       }
       case "relink":
@@ -593,22 +993,27 @@ export class Lobby {
       game: r.game,
       phase: r.phase,
       paused: r.paused,
-      players: r.players.map((id) => {
-        const p = this.sessions.get(id);
-        return { id, name: p?.name ?? "?", connected: p?.connected ?? false, host: r.hostId === id };
-      }),
+      players: this.members(r).map((p) => ({ id: p.id, name: p.name, connected: p.connected, host: r.hostId === p.id, guest: p.guest !== null })),
     }));
   }
 
-  /** Supprime un salon et libère tous ceux qui y étaient, observateurs compris. */
-  private deleteRoom(room: Room): void {
-    for (const id of [...room.players, ...room.spectators]) {
-      const s = this.sessions.get(id);
-      if (s) s.roomCode = null;
-      this.hooks.leftRoom(id);
-    }
+  /**
+   * Supprime un salon et libère tous ceux qui y étaient, observateurs compris. Fiches et cookies d'invités meurent
+   * avec lui. `by` : qui l'a voulu, les autres sont prévenus.
+   */
+  private deleteRoom(room: Room, by?: string): void {
     this.rooms.delete(room.code);
     this.bySalon.delete(room.salon);
+    for (const id of [...room.players, ...room.waiting, ...room.spectators]) {
+      const s = this.sessions.get(id);
+      if (s) s.roomCode = null;
+      if (s && s.guest !== null) {
+        this.unseat(room, s, "room_closed");
+        continue;
+      }
+      this.hooks.leftRoom(id);
+      if (by !== undefined && id !== by) this.hooks.told?.(id, "room_closed");
+    }
     this.dirty();
   }
 
@@ -648,28 +1053,53 @@ export class Lobby {
     }
   }
 
+  /** Une partie commencée et pas finie, en pause comprise. */
+  private underway(room: Room): boolean {
+    const { engine, realtime } = getGame(room.game);
+    return room.state !== null && !((engine ?? realtime)?.isOver(room.state as never) ?? false);
+  }
+
   /**
-   * Nettoyage : en salon d'attente, un déconnecté perd sa place après la période de grâce.
-   * En partie, sa place est gardée (reprise possible, y compris après redémarrage du serveur).
+   * Nettoyage. En partie, la place d'un absent est gardée (reprise possible, y compris après un redémarrage).
+   * En salle d'attente, il la perd après la grâce si d'autres sont là pour en profiter ; un salon que tout le
+   * monde a quitté des yeux reste tel quel, son lien avec, jusqu'à sa fermeture.
    */
   sweep(): void {
     const now = this.now();
-    const limit = now - (this.opts.graceMs ?? RECONNECT_GRACE_MS);
+    const limit = now - this.grace;
     for (const room of [...this.rooms.values()]) {
-      const members = room.players.map((id) => this.sessions.get(id));
-      const { engine, realtime } = getGame(room.game);
-      const over = room.state !== null && ((engine ?? realtime)?.isOver(room.state as never) ?? false);
-      const keep = over ? FINISHED_ROOM_MS : ABANDONED_ROOM_MS;
-      if (members.every((m) => !m || (!m.connected && m.disconnectedAt < now - keep))) {
+      const members = this.members(room);
+      const keep = this.underway(room) ? ABANDONED_ROOM_MS : IDLE_ROOM_MS;
+      if (members.every((m) => !m.connected && m.disconnectedAt < now - keep)) {
         this.deleteRoom(room);
+        continue;
       }
+      if (this.dropClaims(room, (c) => c.seenAt < now - (c.refused ? 2 : 1) * CLAIM_SILENT_MS)) this.bump(room);
+      const was = room.hostId;
+      this.settleHost(room);
+      if (room.hostId !== was) this.bump(room);
     }
-    for (const s of this.sessions.values()) {
+    for (const s of [...this.sessions.values()]) {
+      if (s.expected && s.disconnectedAt < now - NO_SHOW_MS && !(s.roomCode && this.rooms.get(s.roomCode)?.phase === "playing" && this.rooms.get(s.roomCode)!.players.includes(s.id))) {
+        this.drop(s);
+        continue;
+      }
       if (s.connected || s.disconnectedAt > limit) continue;
       const room = s.roomCode ? this.rooms.get(s.roomCode) : undefined;
-      if (room?.phase === "playing") continue;
+      if (room) {
+        if (room.phase === "playing" && room.players.includes(s.id)) continue;
+        // Personne pour le remplacer : on attend son retour, il n'y a que lui pour lancer.
+        if (room.hostId === s.id) continue;
+        if (!this.members(room).some((m) => m.connected)) continue;
+      }
       this.drop(s);
     }
+  }
+
+  /** Absent depuis plus longtemps que la grâce, d'une salle où il n'a pas de partie en cours : il peut en changer. */
+  mayMove(s: Session): boolean {
+    const room = s.roomCode ? this.rooms.get(s.roomCode) : undefined;
+    return !!room && !s.connected && s.disconnectedAt < this.now() - this.grace && !(room.players.includes(s.id) && this.underway(room));
   }
 
   /** Compte désactivé : il quitte son salon. */
@@ -679,20 +1109,27 @@ export class Lobby {
   }
 
   drop(s: Session): void {
-    if (s.roomCode) this.leave(s);
+    if (s.roomCode) this.leave(s, "absent");
     this.sessions.delete(s.id);
     if (s.account) this.byAccount.delete(s.account);
     this.dirty();
   }
 
-  view(room: Room): RoomView {
+  /** Le salon tel que le voit `to` : le lien va à qui peut mener la salle, les demandes de reprise à son hôte. */
+  view(room: Room, to?: Session): RoomView {
     return {
       code: room.code,
       name: room.name,
       departed: [...room.departed],
       spectators: [...room.spectators].map((id) => ({ id, name: this.sessions.get(id)?.name ?? "?" })),
       chat: room.chat.slice(-30),
-      salon: room.salon,
+      salon: to && !this.leads(to, room) ? "" : room.salon,
+      closed: room.closed,
+      claims: to && to.id === room.hostId ? [...room.claims.values()].filter((c) => !c.refused).map((c) => ({ id: c.id, name: this.sessions.get(c.seat)?.name ?? "?" })) : [],
+      waiting: [...room.waiting].flatMap((id) => {
+        const p = this.sessions.get(id);
+        return p ? [{ id, name: p.name, connected: p.connected, host: room.hostId === id, guest: p.guest !== null }] : [];
+      }),
       game: room.game,
       settings: room.settings,
       phase: room.phase,
@@ -709,6 +1146,7 @@ export class Lobby {
           ready: room.ready.has(id),
           connected: p?.connected ?? false,
           host: room.hostId === id,
+          guest: (p?.guest ?? null) !== null,
         };
       }),
     };
@@ -722,6 +1160,8 @@ export class Lobby {
       sessions: [...this.sessions.values()].map((s) => ({
         id: s.id,
         account: s.account,
+        guest: s.guest,
+        ...(s.expected ? { expected: true } : {}),
         client: s.client,
         name: s.name,
         color: s.color,
@@ -741,6 +1181,11 @@ export class Lobby {
         ready: [...r.ready],
         colors: [...r.colors.entries()],
         banned: [...r.banned],
+        owner: r.owner,
+        elder: r.elder,
+        waiting: [...r.waiting],
+        closed: r.closed,
+        guests: [...r.guests.values()].map(({ net: _, ...g }) => g),
         rev: r.rev,
         state: r.state,
         seq: r.seq,
@@ -769,7 +1214,7 @@ export class Lobby {
   restore(snap: LobbySnapshot): void {
     const now = this.now();
     for (const x of snap.sessions) {
-      const s: Session = { ...x, recentAcks: new Map(x.recentAcks), connected: false, disconnectedAt: now, chatBucket: this.chatBucket() };
+      const s: Session = { ...x, guest: x.guest ?? null, recentAcks: new Map(x.recentAcks), connected: false, disconnectedAt: now, ...this.buckets() };
       this.sessions.set(s.id, s);
       if (s.account) this.byAccount.set(s.account, s);
     }
@@ -786,7 +1231,9 @@ export class Lobby {
     // Personne ne reste rattaché à un salon qui ne le connaît pas : il verrait une partie figée.
     for (const s of this.sessions.values()) {
       const room = s.roomCode ? this.rooms.get(s.roomCode) : undefined;
-      if (!room?.players.includes(s.id) && !room?.spectators.has(s.id)) s.roomCode = null;
+      if (!room?.players.includes(s.id) && !room?.waiting.has(s.id) && !room?.spectators.has(s.id)) s.roomCode = null;
+      // Un invité n'est rien hors de son salon.
+      if (s.guest !== null && (!s.roomCode || room?.guests.get(s.guest)?.seat !== s.id)) this.sessions.delete(s.id);
     }
     for (const room of this.rooms.values()) for (const id of room.spectators) if (!this.sessions.has(id)) room.spectators.delete(id);
   }
@@ -796,18 +1243,31 @@ export class Lobby {
     const { engine } = getGame(x.game);
     const settings = parseSettings(x.game, x.settings);
     const state = x.state !== null && engine?.upgrade ? engine.upgrade(x.state) : x.state;
+    // Une place sans joueur connu bloquerait la salle : personne ne pourrait ni la tenir, ni l'en sortir.
+    const here = (id: string) => {
+      const s = this.sessions.get(id);
+      return !!s && s.roomCode === x.code && (s.guest === null || !!x.guests?.some((g) => g.id === s.guest && g.seat === id));
+    };
     const room: Room = {
       ...x,
+      players: x.players.filter(here),
       settings: settings.ok ? settings.value : defaultSettings(x.game),
       state,
       match: x.match ?? 0,
       phase: x.state !== null && state === null ? "lobby" : x.phase,
       // Absent des sauvegardes d'avant la 0.6.1 : ces observateurs-là sortent du salon (voir restore).
       spectators: new Set(x.spectators ?? []),
-      departed: new Set(x.departed),
-      ready: new Set(x.ready),
-      colors: new Map(x.colors),
+      departed: new Set([...x.departed, ...(x.phase === "playing" ? x.players.filter((id) => !here(id)) : [])]),
+      ready: new Set(x.ready.filter(here)),
+      colors: new Map(x.colors.filter(([id]) => here(id))),
       banned: new Set(x.banned ?? []),
+      // Absents des sauvegardes d'avant les invités : l'hôte d'alors le reste, même sans être administrateur.
+      elder: x.elder !== undefined ? x.elder : (this.sessions.get(x.hostId)?.account ?? null),
+      owner: x.owner !== undefined ? x.owner : (this.sessions.get(x.hostId)?.account ?? null),
+      waiting: new Set((x.waiting ?? []).filter(here)),
+      closed: x.closed ?? false,
+      guests: new Map((x.guests ?? []).map((g) => [g.id, { ...g, seat: g.seat && this.sessions.has(g.seat) ? g.seat : null }])),
+      claims: new Map(),
       awaitSince: new Map(),
       asleep: new Set(),
       lastAuto: 0,
@@ -823,19 +1283,27 @@ export class Lobby {
     }
     this.rooms.set(room.code, room);
     this.bySalon.set(room.salon, room);
+    // Un match temps réel ne survit pas à un redémarrage : la salle est revenue en attente.
+    this.seatWaiting(room);
   }
 }
 
 export interface LobbySnapshot {
   v: 2;
-  sessions: (Omit<Session, "recentAcks" | "connected" | "disconnectedAt" | "chatBucket"> & { recentAcks: [number, Rejection][] })[];
-  rooms: (Omit<Room, "ready" | "colors" | "awaitSince" | "asleep" | "lastAuto" | "departed" | "spectators" | "match" | "banned"> & {
+  sessions: (Omit<Session, "recentAcks" | "connected" | "disconnectedAt" | "chatBucket" | "doorBucket" | "guest"> & { recentAcks: [number, Rejection][]; guest?: string | null })[];
+  rooms: (Omit<Room, "ready" | "colors" | "awaitSince" | "asleep" | "lastAuto" | "departed" | "spectators" | "match" | "banned" | "owner" | "elder" | "waiting" | "closed" | "guests" | "claims"> & {
     ready: string[];
     colors: [string, number][];
     departed: string[];
     spectators?: string[];
     /** Absent des sauvegardes d'avant les comptes. */
     banned?: string[];
+    /** Absents des sauvegardes d'avant les invités. */
+    owner?: string | null;
+    elder?: string | null;
+    waiting?: string[];
+    closed?: boolean;
+    guests?: Omit<Guest, "net">[];
     /** Absent des sauvegardes d'avant la 0.6.2. */
     match?: number;
   })[];

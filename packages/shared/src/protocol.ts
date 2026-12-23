@@ -51,6 +51,16 @@ export const ActionSchema = z.discriminatedUnion("t", [
   action("room.relink", {}),
   /** Nom du salon (hôte). */
   action("room.rename", { name: z.string().min(1).max(40) }),
+  /** Porte du salon (hôte) : fermée, plus aucun nouvel invité n'entre ; ceux qui y ont une place la gardent. */
+  action("room.door", { closed: z.boolean() }),
+  /** Expulser quelqu'un du salon (hôte). */
+  action("room.kick", { player: z.string().max(32) }),
+  /** Répondre à qui demande à reprendre la place d'un invité absent (hôte). */
+  action("room.admit", { claim: z.string().max(32), ok: z.boolean() }),
+  /** Fermer le salon pour tout le monde (hôte) : le lien cesse avec lui. */
+  action("room.close", {}),
+  /** Ma couleur dans ce salon, si elle est libre. */
+  action("room.color", { color: z.number().int().min(0).max(0xffffff) }),
   /** Message dans le chat du salon. */
   action("room.chat", { text: z.string().min(1).max(300) }),
   /** Observer une partie sans jouer (administrateurs : maître du jeu des playtests). */
@@ -63,7 +73,7 @@ export const ActionSchema = z.discriminatedUnion("t", [
   action("admin.kick", { code: z.string().max(8), player: z.string().max(32) }),
   action("admin.relink", { code: z.string().max(8) }),
   /** Lien à usage unique pour créer un compte ; il revient dans un message `link`. */
-  action("admin.invite", { label: z.string().max(40) }),
+  action("admin.invite", { label: z.string().max(40), admin: z.boolean() }),
   action("admin.revoke", { invite: z.string().max(32) }),
   action("admin.disable", { account: z.string().max(32), disabled: z.boolean() }),
   /** Lien à usage unique pour choisir un nouveau mot de passe. */
@@ -101,6 +111,8 @@ export const ERROR_CODES = [
   "server_full",
   "move_invalid",
   "not_admin",
+  "door_closed",
+  "room_closed",
   "kicked",
   "internal",
 ] as const;
@@ -113,6 +125,8 @@ export interface PlayerView {
   ready: boolean;
   connected: boolean;
   host: boolean;
+  /** Entré par le lien, sans compte. */
+  guest: boolean;
 }
 
 export interface RoomView {
@@ -120,11 +134,17 @@ export interface RoomView {
   name: string;
   /** Joueurs partis en cours de partie et joués automatiquement. */
   departed: string[];
+  /** Arrivés pendant une partie, ou à une table pleine : ils joueront la suivante. */
+  waiting: { id: string; name: string; connected: boolean; host: boolean; guest: boolean }[];
+  /** Porte fermée : plus de nouveaux invités. */
+  closed: boolean;
+  /** Demandes de reprise d'une place, montrées au seul hôte. */
+  claims: { id: string; name: string }[];
   /** Observateurs (sans pouvoir agir). */
   spectators: { id: string; name: string }[];
   /** Derniers messages du chat. */
   chat: { at: number; from: string; name: string; text: string }[];
-  /** Jeton du lien d'invitation du salon (#salon=…). */
+  /** Jeton du lien d'invitation du salon (#salon=…) ; vide pour qui ne peut pas mener la salle. */
   salon: string;
   game: GameId;
   settings: AnySettings;
@@ -148,7 +168,7 @@ export const sameMatch = (a: RoomView | null, b: RoomView | null): boolean =>
   a?.phase === "playing" && b?.phase === "playing" && a.code === b.code && a.match === b.match;
 
 export type ServerMessage =
-  | { t: "welcome"; playerId: string; name: string; resumed: boolean; lastAck: number; serverTime: number; admin: boolean }
+  | { t: "welcome"; playerId: string; name: string; resumed: boolean; lastAck: number; serverTime: number; admin: boolean; guest: boolean }
   | { t: "ack"; id: number; ok: true }
   | { t: "ack"; id: number; ok: false; code: ErrorCode; msg?: string }
   /** État de partie (vue propre au destinataire) + événements à animer, opaques pour le cœur. */
@@ -158,8 +178,8 @@ export type ServerMessage =
   | { t: "error"; code: ErrorCode }
   | { t: "admin"; data: AdminView }
   /** Lien demandé par cet administrateur, montré une seule fois. */
-  | { t: "link"; kind: "account" | "password"; name: string; url: string; expiresAt: string }
-  | { t: "bye"; reason: "replaced" | "unauthorized" | "rate_limited" | "bad_version" | "timeout" | "server_full" };
+  | { t: "link"; kind: "account" | "admin" | "password"; name: string; url: string; expiresAt: string }
+  | { t: "bye"; reason: "replaced" | "unauthorized" | "rate_limited" | "bad_version" | "timeout" | "server_full" | "left" | "kicked" | "room_closed" | "room_full" };
 
 export interface AdminView {
   rooms: {
@@ -168,13 +188,13 @@ export interface AdminView {
     game: GameId;
     phase: "lobby" | "playing";
     paused: boolean;
-    players: { id: string; name: string; connected: boolean; host: boolean }[];
+    players: { id: string; name: string; connected: boolean; host: boolean; guest: boolean }[];
   }[];
   accounts: { id: string; name: string; admin: boolean; disabled: boolean; online: boolean; sessions: number; seenAt: number | null }[];
   /** Ce que le serveur n'arrive plus à enregistrer (disque plein) ; vide en temps normal. */
   unsaved: string[];
   /** Liens à usage unique encore valables. */
-  invites: { id: string; label: string; kind: "account" | "password"; createdAt: string; expiresAt: string | null }[];
+  invites: { id: string; label: string; kind: "account" | "admin" | "password"; createdAt: string; expiresAt: string | null }[];
   audit: { at: string; admin: string; action: string; target: string; ok: boolean }[];
 }
 
@@ -217,6 +237,8 @@ export const ERROR_LABELS: Record<ErrorCode, string> = {
   server_full: "Serveur plein, réessaie plus tard.",
   move_invalid: "Coup impossible.",
   not_admin: "Réservé à l'administration.",
-  kicked: "Un administrateur t'a retiré de la salle.",
+  door_closed: "L'hôte ne laisse plus entrer personne.",
+  room_closed: "Cette salle est fermée, demande un nouveau lien.",
+  kicked: "Tu as été retiré de la salle.",
   internal: "Erreur du serveur : cette action n'a pas été prise en compte.",
 };

@@ -27,6 +27,8 @@
     "balance:jdp": "tsx scripts/balance-jour-de-paie.ts",
     "e2e:comptes": "node scripts/e2e-comptes.mjs",
     "e2e:monoflop-regles": "tsx scripts/e2e-monoflop-regles.ts",
+    "e2e:invites": "node scripts/e2e-invites.mjs",
+    "e2e:reprise": "node scripts/e2e-reprise.mjs",
     "e2e:proxy": "tsx scripts/e2e-proxy.ts",
     "e2e:animations": "tsx scripts/e2e-animations.ts",
     "lisibilite": "tsx scripts/lisibilite.ts",

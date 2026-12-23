@@ -66,9 +66,9 @@ export class BotClient {
   }
 
   /** Invite quelqu'un, comme l'hôte depuis son panneau d'administration. */
-  async invite(label: string): Promise<string> {
+  async invite(label: string, admin = false): Promise<string> {
     this.invitation = null;
-    const refusal = await this.act({ t: "admin.invite", label });
+    const refusal = await this.act({ t: "admin.invite", label, admin });
     if (refusal) throw new Error(`invitation refusée : ${refusal}`);
     await this.until(() => this.invitation !== null, 5000);
     return this.invitation!;

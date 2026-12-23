@@ -6,7 +6,7 @@ les vigiles tiennent jusqu'au bout. **On ne voit que ce qui est éclairé.**
 ## D'où il vient
 
 La première version était un casse coopératif vu de dessus, la deuxième un cache-cache où des voleurs déguisés vidaient des
-vitrines. Lucas a joué à la deuxième : trop de robots, trop d'aides à l'écran, un objectif dilué. Sa demande : une équipe vole
+vitrines. L'auteur a joué à la deuxième : trop de robots, trop d'aides à l'écran, un objectif dilué. Sa demande : une équipe vole
 **une** chose et l'extrait, la métamorphose devient un pouvoir de temps en temps, la lumière compte, des classes des deux côtés.
 Le corps, le réseau, le secret, les lieux et les modèles ont servi à nouveau ; les règles et les robots ont été refaits.
 

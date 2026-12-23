@@ -132,3 +132,22 @@
 .lag-row { display: grid; grid-template-columns: 104px 1fr 62px; align-items: center; gap: var(--s2); font-size: var(--t-xs); }
 .lag-row input { padding: 0; accent-color: var(--orange); }
 .lag-val { font-family: var(--font-mono); text-align: right; }
+
+/* L'hôte et sa porte */
+.room-invite { width: 100%; display: flex; flex-direction: column; align-items: flex-start; }
+.room-people { overflow-y: auto; min-height: 0; scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
+.room-people .colors { margin: calc(var(--s5) * -1) 0 var(--s5); }
+.players .tag { font-size: var(--t-xs); color: var(--muted); border: 1px solid var(--line-strong); border-radius: var(--r-ctl); padding: 0 var(--s2); }
+.players .link { font-size: var(--t-xs); }
+.door-tools { width: 100%; font-size: var(--t-s); }
+.door-tools .row { gap: var(--s5); }
+.host-panel header { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s4); }
+.host-panel .players { margin: 0; max-height: 40vh; overflow-y: auto; }
+.claims { position: fixed; right: var(--s4); top: calc(var(--bar) + var(--s4)); z-index: 45; width: 360px; display: flex; flex-direction: column; gap: var(--s3); }
+.claims:empty { display: none; }
+.claim { background: var(--paper); color: var(--paper-ink); border-radius: var(--r-float); padding: var(--s4); display: flex; flex-direction: column; gap: var(--s2); font-size: var(--t-s); box-shadow: 0 16px 40px rgb(10 4 12 / 0.6); animation: rise 0.35s var(--ease); }
+.claim strong { font-size: var(--t-m); }
+.claim .btn:not(.primary):hover { background: rgb(42 27 44 / 0.08); }
+.room-side.wait header { display: flex; flex-direction: column; gap: var(--s3); max-width: 60ch; }
+.pause-veil p { max-width: 60ch; text-align: center; }
+.admin h2 + p.muted, .admin > .door-keep { margin-bottom: var(--s3); }

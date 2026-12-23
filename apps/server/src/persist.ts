@@ -7,7 +7,7 @@ import type { LobbySnapshot } from "./lobby.js";
 /*
  * Sauvegarde des salons et parties en cours dans data/state.json (0600), écrite de façon
  * atomique (fichier temporaire + rename). Le jeton de lien d'un salon y est en clair (l'hôte doit
- * pouvoir le recopier), d'où les droits 0600 ; il ne sert qu'à qui a déjà un compte.
+ * pouvoir le recopier), d'où les droits 0600 ; ceux des invités n'y sont que hachés.
  */
 
 const Common = {
@@ -46,6 +46,8 @@ const SnapshotSchema = z.object({
       ready: z.array(z.string()),
       departed: z.array(z.string()),
       colors: z.array(z.tuple([z.string(), z.number()])),
+      guests: z.array(z.looseObject({ id: z.string().min(1), hash: z.string().regex(/^[a-f0-9]{64}$/), name: z.string(), seat: z.string().nullable(), banned: z.boolean() })).optional(),
+      waiting: z.array(z.string()).optional(),
       chat: z.array(z.looseObject({ at: z.number(), text: z.string() })),
     }),
   ),

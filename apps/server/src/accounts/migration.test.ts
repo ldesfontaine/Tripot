@@ -17,7 +17,7 @@ describe("migration depuis les invitations", () => {
 
   it("l'hôte, l'invité par lien personnel et l'invité par lien de salon retrouvent leur place en pleine partie", async () => {
     const own = await bench();
-    const [ana, bob, cleo] = [member(own, "Ana"), member(own, "Bob"), member(own, "Cleo")];
+    const [ana, bob, cleo] = [member(own, "Ana", true), member(own, "Bob", true), member(own, "Cleo", true)];
     const peers = [await online(ana), await online(bob), await online(cleo)];
     peers[0]!.send({ t: "room.create", id: 1, game: "monoflop" });
     const { room } = await peers[0]!.next("room", (m) => m.room !== null);
@@ -54,7 +54,7 @@ describe("migration depuis les invitations", () => {
     const back: Visitor[] = [];
     for (const [k, token] of [old.host, old.bob, old.resume(2)].entries()) {
       const v = new Visitor(own.url);
-      const name = ["Lucas", "Bob", "Cleo"][k]!;
+      const name = ["Lucio", "Bob", "Cleo"][k]!;
       expect((await v.post("link", { token })).body).toEqual({ kind: "account", name: k ? name : "", host: k === 0 });
       expect((await v.post("signup", { token, name, password: GOOD, keep: true })).body).toMatchObject({ name, admin: k === 0 });
       back.push(v);
@@ -76,8 +76,8 @@ describe("migration depuis les invitations", () => {
     const { token } = hostLink(own.invites, undefined);
     const again = own.invites.create("hôte", "host").token;
     const v = new Visitor(own.url);
-    expect((await v.session()).body).toEqual({ me: null, empty: true });
-    expect((await v.post("signup", { token, name: "Lucas", password: GOOD, keep: true })).body.admin).toBe(true);
+    expect((await v.session()).body).toEqual({ me: null, empty: true, guest: null });
+    expect((await v.post("signup", { token, name: "Lucio", password: GOOD, keep: true })).body.admin).toBe(true);
     expect((await v.session()).body.empty).toBe(false);
     await own.restart();
     expect(readdirSync(own.dir)).not.toContain("avant-comptes");
@@ -88,15 +88,15 @@ describe("migration depuis les invitations", () => {
 
   it("la commande de secours rend la main à l'hôte, serveur allumé, même compte désactivé", async () => {
     const own = await bench();
-    const v = await signup(inviteLink(own.url, own.invites.create("hôte", "host").token), "Lucas", GOOD);
+    const v = await signup(inviteLink(own.url, own.invites.create("hôte", "host").token), "Lucio", GOOD);
     const p = await online(v);
     own.server.accounts.update(own.server.accounts.owner()!, { disabled: true });
     const token = linkToken(cli(own.dir, "host"));
     const w = new Visitor(own.url);
-    expect((await w.post("link", { token })).body).toEqual({ kind: "password", name: "Lucas", host: true });
-    expect((await w.post("reset", { token, password: OTHER, keep: true })).body).toMatchObject({ name: "Lucas", admin: true });
+    expect((await w.post("link", { token })).body).toEqual({ kind: "password", name: "Lucio", host: true });
+    expect((await w.post("reset", { token, password: OTHER, keep: true })).body).toMatchObject({ name: "Lucio", admin: true });
     expect(await p.closed).toBe(4001);
-    await login(own.url, "Lucas", OTHER);
+    await login(own.url, "Lucio", OTHER);
     expect((await w.post("reset", { token, password: GOOD, keep: true })).status).toBe(410);
     await own.close();
   });

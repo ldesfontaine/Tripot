@@ -511,9 +511,18 @@ export class BrHost {
     // Tick vu à l'écran : borné (on ne croit pas le client au-delà de la fenêtre de rewind).
     f.viewTick = Math.min(this.world.tick, Math.max(this.world.tick - 60, p.viewTick));
     if (p.ackSnap !== NO_BASE && this.history.has(p.ackSnap)) r.ackSnap = p.ackSnap;
-    else if (p.ackSnap === NO_BASE) r.ackSnap = NO_BASE;
+    else if (p.ackSnap === NO_BASE) {
+      r.ackSnap = NO_BASE;
+      // Page rouverte après une absence : rien de ce qu'on attendait n'arrivera, on repart du présent.
+      if (r.skip) Object.assign(r, { queue: [], skip: 0, late: 0 });
+    }
     for (const i of p.inputs) {
       if (!r.started || seqNewer(i.seq, r.lastQueued)) {
+        // Connexion rétablie : les gestes du trou sont perdus, ceux d'après n'ont pas à être ignorés à leur place.
+        const lost = r.started ? (i.seq - r.lastQueued - 1) & 0xffff : 0;
+        const skipped = Math.min(r.skip, lost);
+        r.skip -= skipped;
+        r.late = Math.max(0, r.late - (lost - skipped));
         r.queue.push(i);
         r.lastQueued = i.seq;
         r.started = true;
@@ -671,6 +680,8 @@ export class BrClient {
   private readonly buffer: Snapshot[] = [];
   private pending: InputFrame[] = [];
   private seq = 0;
+  /** Rien envoyé encore : le premier paquet le dit, même si un état est déjà arrivé (voir BrHost.input). */
+  private unheard = true;
   private lastSnapId = NO_BASE;
   private needFull = true;
   /** Dernier état connu du décor (événement, roue) ; tout tick voisin s'en déduit. */
@@ -854,6 +865,8 @@ export class BrClient {
     const q = s.fighters[this.slot];
     if (!q) return true;
     const before = this.local ? { x: this.local.x, y: this.local.y } : null;
+    // Page rouverte en pleine manche : le serveur a déjà joué des gestes de ce joueur, on numérote à leur suite.
+    if (!this.local && seqNewer(s.ackSeq, this.seq)) this.seq = s.ackSeq;
     const f = applyQF(this.local ? { ...this.local } : blankFighter(this.slot), q);
     this.pending = this.pending.filter((p) => seqNewer(p.seq, s.ackSeq));
     // Chaque input en attente sera joué par le serveur au tick suivant celui d'avant.
@@ -897,12 +910,14 @@ export class BrClient {
       this.prior.y = this.local.y;
       this.play(this.local, frame);
     }
-    return encodeInputPacket({
+    const pkt = encodeInputPacket({
       round: this.round,
-      ackSnap: this.needFull ? NO_BASE : this.lastSnapId,
+      ackSnap: this.needFull || this.unheard ? NO_BASE : this.lastSnapId,
       viewTick: Math.max(0, Math.round(this.renderTick(now))),
       inputs: this.pending.slice(-4),
     });
+    this.unheard = false;
+    return pkt;
   }
 
   /** Lissage de la correction (à appeler à chaque image). */

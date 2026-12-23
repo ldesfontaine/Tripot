@@ -44,7 +44,7 @@ export async function stickStage(browser: Browser, arena: string, names: string[
   const invites = new InviteStore(dir);
   const srv = createTripotServer(loadConfig({ TRIPOT_PORT: "0", TRIPOT_DATA_DIR: dir, TRIPOT_STATIC_DIR: "apps/client/dist" }, process.cwd()), invites);
   const base = `http://127.0.0.1:${(await srv.listen()).port}`;
-  const host = await BotClient.join(inviteLink(base, invites.create("scène").token), names[0]!);
+  const host = await BotClient.join(inviteLink(base, invites.create("scène", "admin").token), names[0]!);
   await host.act({ t: "room.create", game: "thestick" });
   await host.act({ t: "room.settings", settings: { arena, lives: 9, ...o.settings } as never });
   const bots = await Promise.all(names.slice(1, o.player ? -1 : undefined).map((n) => BotClient.join(inviteLink(base, invites.create(n).token), n, 0, `${base}/#salon=${host.room!.salon}`)));

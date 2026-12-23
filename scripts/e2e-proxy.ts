@@ -123,7 +123,7 @@ async function check(s: Setup, k: number): Promise<void> {
     page.on("websocket", (w) => sockets.push(w.url()));
     await page.addInitScript(() => localStorage.setItem("tripot.onboarded", "1"));
     await page.goto(link);
-    await page.fill("#pseudo", "Lucas");
+    await page.fill("#pseudo", "Lucio");
     await page.fill("#mot-de-passe", PASSWORD);
     await page.keyboard.press("Enter");
     await page.locator(".den .counter").waitFor();
@@ -142,10 +142,28 @@ async function check(s: Setup, k: number): Promise<void> {
     await page.locator(".bar-btn", { hasText: "Administration" }).click();
     await page.fill(".admin form input", "Bob");
     await page.keyboard.press("Enter");
+    await page.locator(".modal-card .btn.danger", { hasText: "Créer le lien" }).click();
     const invite = await page.locator(".admin-link input").inputValue();
     must(invite.startsWith(`https://${HOST}/#invite=`), "l'invitation n'a pas l'adresse publique");
     must(errors.length === 0, `erreurs de page : ${errors.join(" | ")}`);
     log("Chromium : compte, cookies __Host- Secure, wss, rechargement, liens en https");
+
+    // Un pote sans compte : le lien, un pseudo, la salle, et sa place après un rechargement.
+    const friend = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const guest = await friend.newPage();
+    guest.on("pageerror", (e) => errors.push(e.message));
+    guest.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+    await guest.goto(room);
+    await guest.fill("#pseudo", "Gus");
+    await guest.keyboard.press("Enter");
+    await guest.locator(".room").waitFor();
+    await guest.reload();
+    await guest.locator(".room").waitFor();
+    const seat = (await friend.cookies()).find((x) => x.name === "__Host-tripot-invite");
+    must(seat && seat.secure && seat.httpOnly && seat.sameSite === "Strict" && seat.path === "/" && seat.domain === HOST, "cookie d'invité mal posé en HTTPS");
+    must(!logs().includes(seat!.value) && !logs().includes(room.split("salon=")[1]!), "un jeton est dans le journal du serveur");
+    must(errors.length === 0, `erreurs de page : ${errors.join(" | ")}`);
+    log("invité sans compte : cookie __Host- Secure, rechargement, aucun jeton au journal");
 
     // 2. Le même cookie présenté en clair, sans passer par le proxy, ne vaut rien sous un autre nom.
     const value = cookies.find((x) => x.name === "__Host-tripot")!.value;

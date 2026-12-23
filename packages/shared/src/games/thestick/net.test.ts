@@ -205,6 +205,55 @@ describe("netcode : prédiction, réconciliation, interpolation (150 ms de RTT, 
   });
 });
 
+describe("revenir en pleine manche", () => {
+  // Page rechargée ou autre navigateur : la page repart de zéro, le serveur se souvient des gestes d'avant.
+  it("une page neuve reprend le bonhomme en main tout de suite", () => {
+    const b = bench(40, 5);
+    b.openGround();
+    b.run(400);
+    b.clients[0] = new BrClient(0, "toits");
+    b.run(40);
+    const x0 = b.host.world.fighters[0]!.x;
+    b.buttons[0] = Btn.Right;
+    b.run(30);
+    expect(b.host.world.fighters[0]!.x).toBeGreaterThan(x0 + 40);
+  });
+
+  // Absent N secondes, on restait figé N secondes de plus au retour.
+  it.each([
+    ["page neuve", true, false],
+    ["page neuve qui reçoit l'état du jeu avant d'envoyer son premier geste", true, true],
+    ["même page, connexion rétablie", false, false],
+  ])("%s après une longue absence : il bouge aussitôt", (_, fresh, hears) => {
+    const host = new BrHost(PLAYERS, { ...SETTINGS, roundSec: 600 }, 7);
+    let me = new BrClient(0, "toits");
+    let now = 0;
+    const step = (buttons: number, here = true) => {
+      now += TICK_MS;
+      const pkt = me.tickInput(buttons, now);
+      if (here) host.input("a", pkt);
+      host.step();
+      if (here && host.hasFreshSnapshot) me.onSnapshot(host.snapshotFor("a")!, now);
+    };
+    for (let k = 0; k < 300; k++) step(0);
+    host.world.fighters[0]!.x = 620;
+    for (let round = 0; round < 2; round++) {
+      for (let k = 0; k < 400; k++) step(0, false);
+      if (fresh) me = new BrClient(0, "toits");
+      if (hears) {
+        do host.step();
+        while (!host.hasFreshSnapshot);
+        me.onSnapshot(host.snapshotFor("a")!, now);
+      }
+      for (let k = 0; k < 30; k++) step(0);
+      const x0 = host.world.fighters[0]!.x;
+      for (let k = 0; k < 20; k++) step(round ? Btn.Left : Btn.Right);
+      expect(Math.abs(host.world.fighters[0]!.x - x0)).toBeGreaterThan(40);
+      expect(Math.abs(me.local!.x - host.world.fighters[0]!.x)).toBeLessThan(60);
+    }
+  });
+});
+
 describe("ce que ressent le joueur, pertes comprises (combats de robots)", () => {
   // Mesures complètes : pnpm netcode:stick.
   it.each([[0, 0, 0], [80, 8, 0.01], [150, 15, 0.02], [250, 25, 0.02], [300, 20, 0.02]])("aller-retour %i ms, gigue %i, pertes %f : ni recul chez soi, ni saut chez l'autre", (rtt, jitter, loss) => {

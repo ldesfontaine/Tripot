@@ -16,6 +16,11 @@ const ACTIONS: Record<string, string> = {
   "admin.disable": "accès changé",
   "admin.reset": "lien de mot de passe",
   "admin.logout": "déconnexion partout",
+  "room.relink": "nouveau lien de salle (hôte)",
+  "room.door": "porte de la salle (hôte)",
+  "room.kick": "joueur expulsé (hôte)",
+  "room.admit": "demande de reprise (hôte)",
+  "room.close": "salle fermée (hôte)",
 };
 
 const when = (t: number | string) => new Date(t).toLocaleString("fr-FR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
@@ -31,16 +36,26 @@ export class AdminPanel {
 
   constructor(private readonly shell: Shell) {
     const name = h("input", { attrs: { placeholder: "Prénom ou pseudo", maxlength: 16, autocomplete: "off", "aria-label": "Qui veux-tu inviter ?" } });
+    // Un compte sert à ouvrir des salles : administrateur par défaut. Les joueurs n'en ont pas besoin.
+    const ordinary = h("input", { attrs: { type: "checkbox" } });
     const invite = (e: Event) => {
       e.preventDefault();
-      shell.act({ t: "admin.invite", label: name.value.trim() });
-      name.value = "";
+      const label = name.value.trim();
+      const create = (admin: boolean) => {
+        shell.act({ t: "admin.invite", label, admin });
+        name.value = "";
+        ordinary.checked = false;
+      };
+      if (ordinary.checked) return create(false);
+      shell.confirm(`Donner l'administration à ${label || "cette personne"} ?`, "Un administrateur ouvre et mène les salles, gère les comptes et peut inviter d'autres administrateurs. Cela ne se retire ensuite que depuis la console du serveur.", "Créer le lien", () => create(true));
     };
     append(this.el, [
       h("header", {}, h("h1", {}, "Administration"), h("button", { class: "link", on: { click: () => (this.el.hidden = true) } }, "Fermer")),
       this.alarm,
-      h("h2", {}, "Inviter quelqu'un"),
+      h("h2", {}, "Inviter un administrateur"),
+      h("p", { class: "muted" }, "Pour faire jouer tes potes, pas besoin de compte : ouvre une salle et envoie-leur son lien."),
       h("form", { class: "row", on: { submit: invite } }, name, h("button", { class: "btn", attrs: { type: "submit" } }, "Créer un lien")),
+      h("label", { class: "door-keep" }, ordinary, "Compte ordinaire : un pseudo réservé, sans pouvoir ouvrir de salle"),
       this.link,
       this.invites,
       h("h2", {}, "Comptes"),
@@ -79,7 +94,7 @@ export class AdminPanel {
     });
     this.link.hidden = false;
     this.link.replaceChildren(
-      h("p", {}, l.kind === "password" ? `Pour que ${l.name} choisisse un nouveau mot de passe :` : `Invitation${l.name === "invité" ? "" : ` pour ${l.name}`} :`),
+      h("p", {}, l.kind === "password" ? `Pour que ${l.name} choisisse un nouveau mot de passe :` : `Invitation${l.kind === "admin" ? " d'administrateur" : ""}${l.name === "invité" ? "" : ` pour ${l.name}`} :`),
       h("div", { class: "row" }, url, copy),
       h("p", { class: "muted" }, `Envoie-le en privé. Il sert une seule fois, jusqu'au ${when(l.expiresAt)}, et ne sera plus affiché.`),
     );
@@ -97,7 +112,7 @@ export class AdminPanel {
         "ul",
         {},
         ...r.players.map((p) =>
-          h("li", {}, h("span", {}, p.name), h("span", { class: "muted" }, [p.host ? "hôte" : "", p.connected ? "" : "absent"].filter(Boolean).join(", ")), this.ask("Expulser", "Expulser ce joueur ?", `${p.name} sera retiré de ${where} et ne pourra pas y revenir.`, "Expulser", { t: "admin.kick", code: r.code, player: p.id }, true)),
+          h("li", {}, h("span", {}, p.name), h("span", { class: "muted" }, [p.host ? "hôte" : "", p.guest ? "invité" : "", p.connected ? "" : "absent"].filter(Boolean).join(", ")), this.ask("Expulser", "Expulser ce joueur ?", `${p.name} sera retiré de ${where}.${p.guest ? " Son navigateur ne pourra plus y revenir ; avec le lien et un autre, si : change aussi le lien." : " Ce compte ne pourra plus y revenir."}`, "Expulser", { t: "admin.kick", code: r.code, player: p.id }, true)),
         ),
       ),
       h(
@@ -132,7 +147,7 @@ export class AdminPanel {
     this.alarm.textContent = !data.unsaved.length ? "" : `Le serveur n'arrive plus à enregistrer (${data.unsaved.join(", ")}). Les parties continuent, mais un redémarrage les ferait revenir en arrière. Son disque est sans doute plein.`;
     this.invites.replaceChildren(
       ...data.invites.map((i) =>
-        h("li", {}, h("span", {}, i.label), h("span", { class: "muted" }, `${i.kind === "password" ? "mot de passe" : "invitation"}, ${i.expiresAt ? `jusqu'au ${when(i.expiresAt)}` : "d'avant les comptes"}`), this.ask("Annuler", "Annuler ce lien ?", `Le lien de « ${i.label} » ne marchera plus.`, "Annuler le lien", { t: "admin.revoke", invite: i.id }, true)),
+        h("li", {}, h("span", {}, i.label), h("span", { class: "muted" }, `${i.kind === "password" ? "mot de passe" : i.kind === "admin" ? "administrateur" : "compte ordinaire"}, ${i.expiresAt ? `jusqu'au ${when(i.expiresAt)}` : "d'avant les comptes"}`), this.ask("Annuler", "Annuler ce lien ?", `Le lien de « ${i.label} » ne marchera plus.`, "Annuler le lien", { t: "admin.revoke", invite: i.id }, true)),
       ),
     );
     this.accounts.replaceChildren(...data.accounts.map((a) => this.account(a)));

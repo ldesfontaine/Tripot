@@ -74,13 +74,13 @@ describe("mots de passe", () => {
   });
 
   it("refuse ce qui est court, courant ou tiré du pseudo, et accepte le reste", () => {
-    const why = (p: string, name = "Lucas") => passwordProblem(p, name);
+    const why = (p: string, name = "Lucio") => passwordProblem(p, name);
     expect(why("court")).toBe("password_short");
     expect(why("🎲".repeat(9))).toBe("password_short");
     expect(why("x7".repeat(65))).toBe("password_long");
     for (const p of ["motdepasse", "MotDePasse123!", "azertyuiop", "azertyuiop1", "password123", "1234567890", "0612345678", "aaaaaaaaaaaa", "soleil2024!!", "Marseille13!", "soleilsoleil", "abcdefghijkl", "qwertyuiop"]) expect(why(p), p).toBe("password_common");
-    for (const p of ["lucas12345", "Lucas!!!!!", "tripot2026", "TripotTripot1"]) expect(["password_name", "password_common"], p).toContain(why(p));
-    for (const p of ["trois petits cagous", "gratte-ciel mou 7", "vK3!pL9zQw", "correct cheval pile", "lucas adore les bulots"]) expect(why(p), p).toBeNull();
+    for (const p of ["lucio12345", "Lucio!!!!!", "tripot2026", "TripotTripot1"]) expect(["password_name", "password_common"], p).toContain(why(p));
+    for (const p of ["trois petits cagous", "gratte-ciel mou 7", "vK3!pL9zQw", "correct cheval pile", "lucio adore les bulots"]) expect(why(p), p).toBeNull();
   });
 });
 
@@ -352,14 +352,14 @@ describe("comptes et fichiers", () => {
   it("la commande de secours marche serveur éteint, sans toucher aux comptes", () => {
     const dir = fresh();
     const s = new AccountStore(dir);
-    s.add({ name: "Lucas", password: `scrypt$15$8$3$${"A".repeat(22)}$${"A".repeat(43)}`, admin: true });
+    s.add({ name: "Lucio", password: `scrypt$15$8$3$${"A".repeat(22)}$${"A".repeat(43)}`, admin: true });
     const before = readFileSync(join(dir, "accounts.json"), "utf8");
     const run = (...args: string[]) => spawnSync("apps/server/node_modules/.bin/tsx", ["apps/server/src/invite-cli.ts", ...args], { encoding: "utf8", env: { ...process.env, TRIPOT_DATA_DIR: dir, TRIPOT_PUBLIC_URL: "https://jeux.example" } }).stdout;
     const out = run("host");
-    expect(out).toMatch(/nouveau mot de passe d'hôte \(Lucas\)/);
+    expect(out).toMatch(/nouveau mot de passe d'hôte \(Lucio\)/);
     const token = /https:\/\/jeux\.example\/#invite=([\w-]+)/.exec(out)![1]!;
     expect(new InviteStore(dir).verify(token)).toMatchObject({ kind: "rescue", account: s.owner()!.id });
-    expect(run("list")).toMatch(/Lucas, administration/);
+    expect(run("list")).toMatch(/Lucio, administration/);
     expect(run("list")).not.toContain(token);
     expect(readFileSync(join(dir, "accounts.json"), "utf8")).toBe(before);
   });

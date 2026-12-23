@@ -13,7 +13,7 @@ export interface Screen {
 /** Ce que la coquille offre aux écrans. */
 export interface Shell {
   state(): ClientState | null;
-  me(): { id: string; ready: boolean; host: boolean } | null;
+  me(): { id: string; ready: boolean; host: boolean; guest: boolean } | null;
   act(a: ActionInput): void;
   toast(text: string): void;
   confirm(title: string, body: string, ok: string, run: () => void): void;

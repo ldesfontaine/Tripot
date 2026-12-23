@@ -1,9 +1,11 @@
-import { GAMES, GAME_IDS, SETTINGS_FIELDS, type AnySettings, type RoomView } from "@tripot/shared";
+import { GAMES, GAME_IDS, PLAYER_COLORS, SETTINGS_FIELDS, type AnySettings, type RoomView } from "@tripot/shared";
 import { FAST } from "../games/common/prefs.js";
 import { PRACTICE } from "../games/registry.js";
 import type { ClientState } from "../net/client.js";
-import { clear, dot, h } from "./dom.js";
+import { COLOR_NAMES } from "./account.js";
+import { clear, dot, h, hex } from "./dom.js";
 import { settingControl } from "./fields.js";
+import { GUEST_TAG, awaitingHost, doorTools, kickButton } from "./host.js";
 import { poster } from "./home.js";
 import type { Screen, Shell } from "./screen.js";
 
@@ -41,7 +43,12 @@ export function roomScreen(shell: Shell): Screen {
   const code = h("button", { class: "room-code", attrs: { title: "Copier le lien d'invitation" } });
   const copied = h("span", { class: "muted small" }, "Clique le code pour copier le lien.");
   const link = h("input", { class: "salon-link", attrs: { readonly: true, "aria-label": "Lien d'invitation de la salle" } });
-  const relink = h("button", { class: "link", attrs: { title: "L'ancien lien ne marchera plus. Les joueurs déjà là restent." } }, "Changer de lien");
+  const tools = doorTools(shell);
+  const invite = h("div", { class: "room-invite" }, h("h2", {}, "Inviter"), code, copied, link, tools.el);
+  /** Un compte a sa couleur préférée ; un invité choisit ici. */
+  const colors = h("div", { class: "colors", attrs: { role: "radiogroup", "aria-label": "Ma couleur" } });
+  let colorsFor = "";
+  let playersFor = "";
   const readyBtn = h("button", { class: "btn primary big" });
   const startBtn = h("button", { class: "btn primary big" }, "Lancer la partie");
   const waiting = h("p", { class: "muted" });
@@ -64,15 +71,21 @@ export function roomScreen(shell: Shell): Screen {
     navigator.clipboard?.writeText(link.value).then(() => say("Lien copié, envoie-le à tes potes."), () => link.focus());
     if (!navigator.clipboard) link.focus();
   });
-  relink.addEventListener("click", () =>
-    shell.confirm("Changer le lien ?", "L'ancien lien ne marchera plus. Les joueurs déjà dans la salle restent.", "Changer", () => shell.act({ t: "room.relink" })),
-  );
   readyBtn.addEventListener("click", () => {
     const me = shell.me();
     if (me) shell.act({ t: "room.ready", ready: !readyNow(shell.state(), me.id, me.ready) });
   });
   startBtn.addEventListener("click", () => shell.act({ t: "room.start" }));
-  const leave = h("button", { class: "link", on: { click: () => shell.confirm("Quitter la salle ?", "Tu pourras revenir avec le code ou le lien.", "Quitter", () => shell.act({ t: "room.leave" })) } }, "Quitter la salle");
+  const leave = h("button", { class: "link" }, "Quitter la salle");
+  leave.addEventListener("click", () => {
+    const alone = !room || room.players.length + room.waiting.length < 2;
+    const effect = !shell.me()?.host
+      ? "Tu pourras revenir avec le lien."
+      : alone
+        ? "Tu es seul : la salle ferme et son lien ne marchera plus."
+        : "Les autres restent. Un autre administrateur présent prend la suite ; sinon la salle attend qu'un administrateur revienne.";
+    shell.confirm("Quitter la salle ?", effect, "Quitter", () => shell.act({ t: "room.leave" }));
+  });
 
   return {
     el: h(
@@ -86,7 +99,7 @@ export function roomScreen(shell: Shell): Screen {
         h(
           "div",
           { class: "room-cols" },
-          h("div", { class: "room-people" }, h("h2", {}, "À table"), players, h("h2", {}, "Inviter"), code, copied, link, relink),
+          h("div", { class: "room-people" }, h("h2", {}, "À table"), players, colors, invite),
           h("div", { class: "room-rules" }, h("h2", {}, "Règles de la partie"), picker, settings),
         ),
         h("footer", {}, leave, waiting, readyBtn, startBtn),
@@ -104,7 +117,25 @@ export function roomScreen(shell: Shell): Screen {
       const watching = room.spectators.length ? `, ${room.spectators.length} observateur${room.spectators.length > 1 ? "s" : ""}` : "";
       status.textContent = `${room.players.length} sur ${max} joueurs${watching}`;
       link.value = `${location.origin}/#salon=${room.salon}`;
-      relink.hidden = !isHost;
+      // Le lien n'est donné qu'à qui peut mener la salle.
+      invite.hidden = !room.salon;
+      tools.el.hidden = !isHost;
+      tools.update(room);
+      const mine = s.guest ? room.players.find((p) => p.id === s.playerId)?.color : undefined;
+      const taken = room.players.filter((p) => p.id !== s.playerId).map((p) => p.color);
+      const palette = mine === undefined ? "" : `${mine}:${taken.join()}`;
+      if (palette !== colorsFor) {
+        colorsFor = palette;
+        colors.replaceChildren(
+          ...(mine === undefined ? [] : PLAYER_COLORS).filter((c) => !taken.includes(c)).map((c) => {
+            const input = h("input", { attrs: { type: "radio", name: "couleur", checked: c === mine, "aria-label": COLOR_NAMES[PLAYER_COLORS.indexOf(c)]! }, on: { change: () => shell.act({ t: "room.color", color: c }) } });
+            const face = h("span");
+            face.style.backgroundColor = hex(c);
+            return h("label", {}, input, face);
+          }),
+        );
+      }
+      colors.hidden = mine === undefined;
       if (code.textContent !== room.code) code.textContent = room.code;
 
       // Choix du jeu (hôte), affiché tout de suite.
@@ -134,13 +165,27 @@ export function roomScreen(shell: Shell): Screen {
       const values = settingsNow(room.settings, s) as Record<string, unknown>;
       for (const [k, set] of controls) set(values[k], isHost);
 
-      players.replaceChildren(
-        ...room.players.map((p) => {
-          const ready = p.host || readyNow(s, p.id, p.ready);
-          const state = !p.connected ? "reconnexion…" : p.host ? "hôte" : ready ? "prêt" : "pas encore prêt";
-          return h("li", { class: `${p.connected ? "" : "away"}${p.id === me?.id ? " me" : ""}` }, dot(p.color), h("span", { class: "pname" }, p.name), h("span", { class: ready && p.connected ? "ok" : "muted" }, state));
-        }),
-      );
+      // Refaite seulement si elle change : un bouton remplacé sous la souris perdrait le clic.
+      const list = JSON.stringify([room.players, room.waiting, isHost, me && readyNow(s, me.id, me.ready)]);
+      if (list !== playersFor) {
+        playersFor = list;
+        players.replaceChildren(
+          ...room.players.map((p) => {
+            const ready = p.host || readyNow(s, p.id, p.ready);
+            const state = !p.connected ? "reconnexion…" : p.host ? "hôte" : ready ? "prêt" : "pas encore prêt";
+            return h(
+              "li",
+              { class: `${p.connected ? "" : "away"}${p.id === me?.id ? " me" : ""}` },
+              dot(p.color),
+              h("span", { class: "pname" }, p.name),
+              p.guest ? h("span", { class: "tag" }, GUEST_TAG) : null,
+              isHost && p.id !== me?.id ? kickButton(shell, p) : null,
+              h("span", { class: ready && p.connected ? "ok" : "muted" }, state),
+            );
+          }),
+          ...room.waiting.map((p) => h("li", { class: p.connected ? "" : "away" }, h("span", { class: "pname" }, p.name), p.guest ? h("span", { class: "tag" }, GUEST_TAG) : null, isHost && !p.host ? kickButton(shell, p) : null, h("span", { class: "muted" }, p.host ? "hôte" : "attend une place"))),
+        );
+      }
       const min = GAMES[room.game].minPlayers;
       const late = room.players.filter((p) => !p.host && !readyNow(s, p.id, p.ready)).map((p) => p.name);
       const enough = room.players.length >= min;
@@ -149,6 +194,8 @@ export function roomScreen(shell: Shell): Screen {
       startBtn.hidden = !isHost;
       startBtn.disabled = late.length > 0 || !enough;
       waiting.textContent = !enough ? `Il faut au moins ${min} joueurs.` : late.length ? `On attend ${late.join(", ")}.` : isHost ? "Tout le monde est prêt." : "L'hôte lance la partie.";
+      const away = awaitingHost(room, "La partie se lancera");
+      if (away && !isHost) waiting.textContent = away;
     },
   };
 }

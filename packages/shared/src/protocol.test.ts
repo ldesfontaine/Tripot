@@ -13,7 +13,7 @@ describe("parseClientMessage", () => {
   });
 
   it("ne laisse personne dire qui il est : ni pseudo, ni invitation, ni compte", () => {
-    for (const extra of [{ name: "Lucas" }, { invite: TOKEN }, { account: "x" }, { admin: true }]) expect(ok({ t: "hello", v: PROTOCOL_VERSION, client: TOKEN, ...extra }).ok).toBe(false);
+    for (const extra of [{ name: "Lucio" }, { invite: TOKEN }, { account: "x" }, { admin: true }]) expect(ok({ t: "hello", v: PROTOCOL_VERSION, client: TOKEN, ...extra }).ok).toBe(false);
   });
 
   it("transporte un coup de jeu opaque (validé ensuite par le jeu)", () => {

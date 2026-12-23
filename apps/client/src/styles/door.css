@@ -53,3 +53,8 @@
 .colors input:checked + span { box-shadow: 0 0 0 3px var(--ink-raised), 0 0 0 5px var(--text); }
 .colors input:checked + .any { color: var(--text); }
 .colors input:focus-visible + span { outline: 2px solid var(--mauve-light); outline-offset: 6px; }
+
+/* Lien de salle, sans compte */
+.door-entry, .door-back { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s4); }
+.door-entry .door-field { width: 100%; }
+.door-back .btn { background: rgb(16 8 20 / 0.78); }

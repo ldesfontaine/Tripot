@@ -7,6 +7,8 @@
 export interface CookieJar {
   session: string | null;
   device: string | null;
+  /** Place d'invité, dans une seule salle. */
+  guest: string | null;
 }
 
 const TOKEN = /^[A-Za-z0-9_-]{16,128}$/;
@@ -15,7 +17,7 @@ const names = (host: string | undefined, secure: boolean) => {
   const port = /:(\d+)$/.exec(host ?? "")?.[1];
   const end = port ? `-${port}` : "";
   const start = secure ? "__Host-" : "";
-  return { session: `${start}tripot${end}`, device: `${start}tripot-pc${end}` };
+  return { session: `${start}tripot${end}`, device: `${start}tripot-pc${end}`, guest: `${start}tripot-invite${end}` };
 };
 
 /** Lit les cookies d'une demande. `secureOnly` : le site est en HTTPS, un cookie posé en clair est ignoré. */
@@ -29,7 +31,7 @@ export function readCookies(header: string | undefined, host: string | undefined
     const v = all.get(names(host, true)[key]) ?? (secureOnly ? undefined : all.get(names(host, false)[key]));
     return v && TOKEN.test(v) ? v : null;
   };
-  return { session: pick("session"), device: pick("device") };
+  return { session: pick("session"), device: pick("device"), guest: pick("guest") };
 }
 
 /** En-tête Set-Cookie. `maxAge` en ms ; null : le cookie disparaît avec le navigateur ; 0 : effacé. */

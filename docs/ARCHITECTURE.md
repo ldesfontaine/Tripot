@@ -1,6 +1,6 @@
 # Tripot : architecture
 
-Plateforme privée de jeux multijoueur temps réel, avec comptes sur invitation, jouée sur PC par des joueurs
+Plateforme privée de jeux multijoueur temps réel, où un administrateur ouvre une salle et les autres entrent avec son lien, jouée sur PC par des joueurs
 répartis dans le monde (150 à 300 ms d'aller-retour, gigue, pertes).
 
 ## 1. Les jeux
@@ -36,13 +36,15 @@ packages/shared/src/
 apps/server/src/
   server.ts           HTTP(S), WebSocket, administration, débit, diffusion
   lobby.ts            joueurs, salles, parties, absents (logique pure, sans réseau)
-  accounts/           api (demandes HTTP), accounts, logins (sessions), password, throttle, cookies
+  accounts/           api (demandes HTTP), guests (entrer par un lien de salle), accounts, logins (sessions),
+                      password, throttle, cookies
   invites.ts          liens à usage unique ; invite-cli.ts, la commande en console
   sockets.ts          prises réseau, partagées entre adresses ; journal.ts, le journal borné
   files.ts, persist.ts, audit.ts, http.ts, net.ts, rateLimit.ts, realtime.ts, config.ts
 apps/client/src/
   net/                client (reconnexion, file d'actions fiable, ping), account (demandes de compte)
-  ui/                 app (coquille), door (la porte), account, home, room, admin, chat, fields, kit, perf-panel
+  ui/                 app (coquille), door (la porte), table-door (la porte sans compte), account,
+                      home, room, wait (en attendant la partie suivante), host (outils de l'hôte), admin, chat, fields, kit, perf-panel
   games/common/       board-screen (écran de plateau), three/ (studio, caméra, post-traitement,
                       dés, pions, cartes, billets, modelage, textures)
   games/<jeu>/        plateau, écran, scene/ (objets et décor)
@@ -57,15 +59,16 @@ ne le modifie pas : [`ADDING_A_GAME.md`](ADDING_A_GAME.md).
 
 **Entrer** se fait en HTTP, avant le WebSocket (`packages/shared/src/accounts.ts`) : `GET /api/session` dit qui
 est là ; `POST /api/<demande>` (JSON) pour `link` (que permet ce lien ?), `signup`, `login`, `reset`,
-`password`, `color`, `logout`. Le serveur pose un cookie de session que la page ne peut pas lire ; le WebSocket
-est authentifié par ce cookie, à l'ouverture.
+`password`, `color`, `logout`, et, sans compte, `table` (que trouve-t-on derrière ce lien de salle ?), `guest`
+(entrer avec un pseudo), `claim` (demander sa place). Le serveur pose un cookie de session que la page ne peut pas lire ; le WebSocket
+est authentifié par ce cookie, à l'ouverture. Un invité a le sien, à part, qui ne vaut que pour sa salle.
 
 Ensuite, un seul WebSocket (`/ws`), deux canaux :
 
 - **Contrôle** (lobby, jeux de plateau) : JSON texte, validé par zod. Peu de messages, lisibles, faciles à déboguer.
 - **Temps réel** (TheStick, TheHeist) : trames **binaires** (`binary.ts`), quantifiées, en delta. Ignorées hors d'un match.
 
-### Messages (`PROTOCOL_VERSION = 5`)
+### Messages (`PROTOCOL_VERSION = 6`)
 
 Client → serveur :
 
@@ -78,6 +81,8 @@ Client → serveur :
 | `room.leave` / `room.ready` / `room.game` / `room.settings` / `room.start` / `room.end` | `id`, … | Gestion du salon (hôte pour jeu, réglages, lancement). |
 | `room.pause` | `id`, `paused` | Pause / reprise (hôte) : coups refusés et échéances gelées pendant la pause. |
 | `room.rename` / `room.relink` | `id`, … | Nom du salon, nouveau lien d'invitation (hôte). |
+| `room.door` / `room.kick` / `room.admit` / `room.close` | `id`, … | Porte aux nouveaux invités, expulsion, réponse à une demande de reprise, fermeture (hôte, journalisé). |
+| `room.color` | `id`, `color` | Ma couleur dans la salle, si elle est libre. |
 | `room.chat` | `id`, `text` | Chat du salon (300 caractères, nettoyé). |
 | `room.watch` | `id`, `code` | Observer une partie sans jouer (administrateurs). |
 | `admin.*` | `id`, … | Salles : `list`, `pause`, `end`, `delete`, `kick`, `relink`. Comptes : `invite`, `revoke`, `disable`, `reset`, `logout`. Administrateurs seulement, journalisés. |
@@ -85,7 +90,7 @@ Client → serveur :
 
 Serveur → client : `welcome` (playerId, `resumed`, `lastAck`), `ack {id, ok, code?}`,
 `room` (état complet du salon, avec `rev` monotone et le jeton du lien de salon), `game {seq, state, events}`
-(état de partie sans l'ordre des paquets + événements à animer), `link` (lien à usage unique demandé par un administrateur), `pong`, `error`, `bye` + code de fermeture 4001-4006.
+(état de partie sans l'ordre des paquets + événements à animer), `link` (lien à usage unique demandé par un administrateur), `pong`, `error`, `bye` + code de fermeture 4001-4010.
 `ack` porte aussi un message lisible (`msg`) quand le moteur refuse un coup.
 
 ### Fiabilité « aucune action perdue »
@@ -94,7 +99,7 @@ Serveur → client : `welcome` (playerId, `resumed`, `lastAck`), `ack {id, ok, c
 1. Chaque action porte un `id` croissant par joueur. Le client la garde dans une **outbox** jusqu'à son `ack`.
 2. Le serveur traite dans l'ordre et mémorise `lastActionId` + les 64 derniers résultats : un `id` déjà vu est **ré-acquitté à l'identique, jamais rejoué** (idempotence).
 3. Au retour du même onglet (`client` identique), `welcome{resumed, lastAck}` : le client purge l'outbox jusqu'à `lastAck` et renvoie le reste. Depuis un autre onglet, il repart de `lastAck`.
-4. Un joueur déconnecté garde sa place **120 s** (le salon affiche « reconnexion… »). Au-delà, elle est libérée et l'hôte transmis.
+4. En salle d'attente, un joueur déconnecté garde sa place **120 s** (« reconnexion… »), puis elle se libère si d'autres sont là ; le même navigateur en retrouve une. En partie, sa place est gardée jusqu'au bout.
 5. Reconnexion avec backoff exponentiel + aléa (250 ms → 5 s).
 
 Les états de plateau sont envoyés **complets** (petits, quelques Ko) avec une révision : le client
@@ -108,8 +113,9 @@ ignore un état plus ancien que celui affiché. Pas de delta côté plateau : pl
   avec son compte.
   Chaque lancement porte un numéro (`match`) : client web, robot et client texte oublient tout de la
   partie précédente dès qu'il change (`sameMatch`), même s'ils n'ont pas vu la salle entre les deux.
-  En partie, la place d'un absent est gardée indéfiniment ; un salon dont tous les joueurs sont
-  absents depuis 12 h est supprimé (30 min si la partie est finie).
+  Un salon dont **tout le monde** est absent est supprimé, et son lien avec lui, au bout de **12 h**, ou de **7 jours**
+  si une partie est en cours ou en pause. Le compte repart de zéro dès que quelqu'un revient, et au redémarrage du
+  serveur.
 - **Serveur seul source de vérité.** Le client envoie des *intentions* (`room.ready`, `game.move`), jamais des résultats.
 - Hasard (dés, cartes, bonus) tiré côté serveur avec `crypto` ; les tirages ne sont révélés qu'au moment où ils deviennent publics.
 - Chaque jeu = une **machine à états pure** `(state, action, rng) → state' + events` dans `packages/shared`, testable sans réseau. Le serveur ne diffuse que la vue autorisée par joueur (ex. cartes en main).
@@ -118,7 +124,18 @@ ignore un état plus ancien que celui affiché. Pas de delta côté plateau : pl
 
 ## 6. Administration, quitter, inactivité, chat
 
-- **Administrateur** = le compte de l'hôte, et ceux créés avec `pnpm invite create <nom> --admin`. Bouton
+- **Qui mène** : `Lobby.leads`, la seule fonction qui en décide. Un administrateur ouvre une salle, choisit le jeu, règle,
+  lance, met en pause, expulse, ferme. Un invité ou un compte ordinaire choisit sa couleur, se dit prêt, joue, discute et
+  part (`ANYONE_MAY`) ; toute autre action lui est refusée avant traitement. Exception : une salle qu'un compte ordinaire
+  menait avant cette règle lui reste jusqu'à sa fermeture (`elder`).
+- **L'hôte s'absente** (`settleHost`) : après 120 s, le rôle passe à un autre administrateur présent et revient à celui qui
+  a ouvert la salle dès son retour. Sans autre administrateur, il ne bouge pas : la partie continue, et les écrans disent
+  qui l'on attend. Parti pour de bon, la salle reste sans hôte jusqu'à l'arrivée d'un administrateur.
+- **Invités** : une fiche par navigateur, dans la salle (`Room.guests`), et une place (`Session`) quand il est là. Reprise
+  depuis un autre navigateur : une demande (`Room.claims`, en mémoire) que l'hôte accepte ; la fiche change alors de cookie.
+- **Arrivée en pleine partie, ou à une table pleine** : `Room.waiting`. On voit la salle, pas la partie, et l'on est assis dès
+  que possible.
+- **Administrateur** = le compte de l'hôte, et ceux invités comme tels. Bouton
   « Administration » : inviter (lien à usage unique), comptes (nouveau mot de passe, déconnexion partout,
   désactivation), salons et parties en cours (pause, arrêt, suppression, expulsion, nouveau lien,
   observer) et journal. Ce qui coupe quelqu'un est
@@ -128,7 +145,10 @@ ignore un état plus ancien que celui affiché. Pas de delta côté plateau : pl
 - **Absents et inactifs** : un joueur déconnecté est joué prudemment après `afkSec` (90 s), un joueur
   connecté qui ne fait rien après `idleSec` (180 s, averti 30 s avant). Une fois « endormi », ses
   tours suivants passent en 10 s jusqu'à sa prochaine action. Le journal et l'écran annoncent « Tour de X
-  joué automatiquement ». TheStick, en temps réel, n'attend personne.
+  joué automatiquement ». Avec `afkSec` à « jamais », la partie attend vraiment. TheStick n'attend personne : le
+  bonhomme d'un absent reste sur place et perd ses manches (60 s au plus). Dans TheHeist, un absent s'arrête au bout d'une
+  demi-seconde et il est marqué absent après dix secondes ; la manche va au bout. Dans les deux, qui revient reprend son
+  personnage aussitôt, page neuve comprise.
 - **Chat** de salon (50 derniers messages), **observateurs** (maître du jeu).
 - **Playtests par agents** : client CLI `pnpm playtest` sur le vrai protocole, voir [`PLAYTEST.md`](PLAYTEST.md).
 - **Essayer une version taguée** sans toucher au dossier de développement : `scripts/try-tag.sh [v0.3.0]`.
@@ -199,7 +219,7 @@ instances pour le décor. Dés : lancer physique simulé, puis rotation fixe qui
 
 ## 8. Jour de paie
 
-**Calendrier** (`board.ts`) et **pack de cartes** original de Lucas (`cartes.json`) : `regle` et `notes`
+**Calendrier** (`board.ts`) et **pack de cartes** original (`cartes.json`) : `regle` et `notes`
 disent exactement ce que fait le moteur. Ce qui se jouait « en vrai » passe par des votes, des dés ou
 un pierre-feuille-ciseaux à choix secrets. Pas de faillite : la banque prête d'office par 100.
 
@@ -280,6 +300,7 @@ joueur et observateur son snapshot. Un match n'est pas persisté (redémarrage =
   Le serveur consomme un input par tick et par joueur.
 - **Paquet perdu** : le serveur ne devine pas. Il attend jusqu'à 430 ms, puis rejoue tous les pas en retard,
   chacun avec le décor et les coups de son propre tick : le joueur obtient ce que son écran lui a montré.
+  Après une vraie coupure, les gestes perdus ne sont plus attendus : il rejoue dès son retour, page neuve comprise.
   Pendant ce temps, les autres voient la suite probable de son geste, et c'est là qu'on peut le toucher.
 - **Snapshots** : 30 Hz, binaires, en **delta par rapport au dernier snapshot acquitté par ce
   client** (groupes de champs masqués, positions au 1/8 px). Mesuré : ~50 octets par snapshot

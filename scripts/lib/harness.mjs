@@ -143,7 +143,9 @@ export async function withTripot(tag, run, { root = ".", env = {}, nodeArgs = []
       await page.fill("#mot-de-passe", PASSWORD);
       await page.keyboard.press("Enter");
       // Le mot de bienvenue ne s'ouvre qu'à l'accueil, jamais par-dessus une salle.
-      if (!table) await page.locator("button:has-text(\"C'est parti\")").dispatchEvent("click");
+      // Un compte ordinaire n'a pas d'accueil : il attend le lien d'une salle.
+      if (!table && link !== hostLink) await page.locator(".note", { hasText: "Demande un lien à un admin" }).waitFor();
+      else if (!table) await page.locator("button:has-text(\"C'est parti\")").dispatchEvent("click");
       return page;
     };
 

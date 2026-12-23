@@ -7,7 +7,7 @@ function setup(now = () => 0) {
   const changed = vi.fn();
   const left = vi.fn();
   const games = vi.fn();
-  const lobby = new Lobby({ roomChanged: changed, leftRoom: left, gameChanged: games }, { maxRooms: 3, now, graceMs: 1000, rng: () => 0 });
+  const lobby = new Lobby({ roomChanged: changed, leftRoom: left, gameChanged: games }, { maxRooms: 3, now, graceMs: 1000, rng: () => 0, isAdmin: () => true });
   const mk = (name: string) => lobby.sessionOf(`compte-${name}`, name);
   const ids = new Map<string, number>();
   const act = (s: ReturnType<typeof mk>, a: ActionInput) => {
@@ -71,7 +71,12 @@ describe("Lobby", () => {
     expect(act(a, { t: "room.start" })).toBeNull();
     expect(lobby.rooms.get(a.roomCode!)!.phase).toBe("playing");
     const c = mk("Cy");
-    expect(act(c, { t: "room.join", code: a.roomCode! })).toBe("room_started");
+    expect(act(c, { t: "room.join", code: a.roomCode! })).toBeNull();
+    const room = lobby.rooms.get(a.roomCode!)!;
+    expect(lobby.view(room).waiting.map((w) => w.name)).toEqual(["Cy"]);
+    expect(act(c, { t: "game.move", move: { k: "roll" } })).toBe("move_invalid");
+    expect(act(a, { t: "room.end" })).toBeNull();
+    expect(room.players).toEqual([a.id, b.id, c.id]);
   });
 
   it("change les paramètres = tout le monde redevient « pas prêt »", () => {
@@ -259,8 +264,9 @@ describe("Lobby : parties de MonoFlop", () => {
     expect(ctx.lobby.rooms.get(a.roomCode!)!.players).toContain(b.id);
   });
 
-  it("supprime une partie finie et désertée au bout d'une demi-heure, garde une partie en cours", () => {
-    const table = (finish: boolean) => {
+  it("supprime une salle désertée : douze heures sans partie à reprendre, une semaine sinon, pause comprise", () => {
+    const HOUR = 3600_000;
+    const table = (finish: boolean, hours: number, pause = false) => {
       let t = 0;
       const ctx = setup(() => t);
       const a = ctx.mk("Ana");
@@ -271,19 +277,24 @@ describe("Lobby : parties de MonoFlop", () => {
       ctx.act(a, { t: "room.start" });
       const room = ctx.lobby.rooms.get(a.roomCode!)!;
       if (finish) (room.state as MState).ended = { winner: a.id, ranking: [a.id, b.id], reason: "rounds" };
+      if (pause) ctx.act(a, { t: "room.pause", paused: true });
       for (const s of [a, b]) ctx.lobby.setConnected(s, false);
-      t = 31 * 60_000;
+      t = hours * HOUR + 1;
       ctx.lobby.sweep();
       return ctx.lobby.rooms.size;
     };
-    expect(table(true)).toBe(0);
-    expect(table(false)).toBe(1);
+    expect(table(true, 11)).toBe(1);
+    expect(table(true, 12)).toBe(0);
+    for (const pause of [false, true]) {
+      expect(table(false, 7 * 24 - 1, pause)).toBe(1);
+      expect(table(false, 7 * 24, pause)).toBe(0);
+    }
   });
 
   it("restaure salons, sessions et partie depuis un instantané", () => {
     const { lobby, room } = started();
     const json = JSON.parse(JSON.stringify(lobby.snapshot()));
-    const fresh = new Lobby({ roomChanged() {}, leftRoom() {}, gameChanged() {} }, { maxRooms: 3, rng: () => 0 });
+    const fresh = new Lobby({ roomChanged() {}, leftRoom() {}, gameChanged() {} }, { maxRooms: 3, rng: () => 0, isAdmin: () => true });
     fresh.restore(json);
     const r2 = fresh.rooms.get(room.code)!;
     expect(r2.state).toEqual(room.state);
@@ -314,7 +325,7 @@ describe("Lobby : parties de MonoFlop", () => {
 
   it("reprend une partie restaurée en pause", () => {
     const { lobby, room } = started();
-    const fresh = new Lobby({ roomChanged() {}, leftRoom() {}, gameChanged() {} }, { maxRooms: 3, rng: () => 0 });
+    const fresh = new Lobby({ roomChanged() {}, leftRoom() {}, gameChanged() {} }, { maxRooms: 3, rng: () => 0, isAdmin: () => true });
     fresh.restore(JSON.parse(JSON.stringify(lobby.snapshot())));
     expect(fresh.rooms.get(room.code)!.paused).toBe(true);
   });
@@ -524,7 +535,7 @@ describe("Lobby : chat et observateurs", () => {
 
   it("laisse un administrateur observer sans jouer", () => {
     const changed = vi.fn();
-    const lobby = new Lobby({ roomChanged: changed, leftRoom() {}, gameChanged() {} }, { maxRooms: 3, rng: () => 0, canWatch: (s) => s.name === "MJ" });
+    const lobby = new Lobby({ roomChanged: changed, leftRoom() {}, gameChanged() {} }, { maxRooms: 3, rng: () => 0, isAdmin: (s) => s.name === "MJ" || s.name === "Ana" });
     const a = lobby.sessionOf("i1", "Ana");
     const b = lobby.sessionOf("i2", "Bob");
     const mj = lobby.sessionOf("i3", "MJ");
@@ -585,7 +596,7 @@ describe("Lobby : numéro de partie", () => {
 
 describe("Lobby : observateur et redémarrage", () => {
   it("retrouve sa place d'observateur ; une ancienne sauvegarde le libère au lieu de le figer", () => {
-    const opts = { maxRooms: 3, rng: () => 0, canWatch: (s: { name: string }) => s.name === "MJ" };
+    const opts = { maxRooms: 3, rng: () => 0, isAdmin: (s: { name: string }) => s.name === "MJ" || s.name === "Ana" };
     const hooks = () => ({ roomChanged() {}, leftRoom() {}, gameChanged: vi.fn() });
     const lobby = new Lobby(hooks(), opts);
     const [a, b, mj] = ["Ana", "Bob", "MJ"].map((n) => lobby.sessionOf(`i-${n}`, n)) as [Session, Session, Session];
@@ -617,7 +628,7 @@ describe("Lobby : observateur et redémarrage", () => {
 describe("Lobby : confinement des pannes", () => {
   it("une exception du moteur est signalée, refuse le coup et ne touche pas aux autres salons", () => {
     const failed = vi.fn();
-    const lobby = new Lobby({ roomChanged() {}, leftRoom() {}, gameChanged() {}, failed }, { maxRooms: 3, rng: () => 0 });
+    const lobby = new Lobby({ roomChanged() {}, leftRoom() {}, gameChanged() {}, failed }, { maxRooms: 3, rng: () => 0, isAdmin: () => true });
     const start = (n: string) => {
       const a = lobby.sessionOf(`i${n}`, `A${n}`);
       const b = lobby.sessionOf(`j${n}`, `B${n}`);
@@ -648,7 +659,7 @@ describe("Lobby : confinement des pannes", () => {
     const snap = JSON.parse(JSON.stringify(lobby.snapshot()));
     snap.rooms[0].game = "jeu-disparu";
     const failed = vi.fn();
-    const next = new Lobby({ roomChanged() {}, leftRoom() {}, gameChanged() {}, failed }, { maxRooms: 3, rng: () => 0 });
+    const next = new Lobby({ roomChanged() {}, leftRoom() {}, gameChanged() {}, failed }, { maxRooms: 3, rng: () => 0, isAdmin: () => true });
     next.restore(snap);
     expect([...next.rooms.keys()]).toEqual([b.roomCode]);
     expect(next.sessions.get(a.id)!.roomCode).toBeNull();

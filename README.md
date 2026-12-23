@@ -1,6 +1,7 @@
 # Tripot
 
-Plateforme privée de jeux multijoueur, sur invitation, **sur PC uniquement**. Quatre jeux :
+Plateforme privée de jeux multijoueur, **sur PC uniquement** : un administrateur ouvre une salle, envoie son lien,
+et les autres jouent avec un simple pseudo. Quatre jeux :
 
 - **MonoFlop** : le tour du Caillou, terrain par terrain. Plateau 3D, 2 à 6 joueurs.
 - **Jour de paie** : un mois de courrier, d'affaires et de tuiles sur la table de la cuisine. 2 à 6 joueurs.
@@ -68,16 +69,26 @@ scripts/docker-run.sh         # ou en conteneur, sur http://127.0.0.1:8790
 scripts/try-tag.sh v0.7.3     # ou une version précise, dans un dossier à part (port 8790)
 ```
 
-Au premier démarrage, ouvre le lien affiché et crée ton compte d'hôte. Ensuite, invite tes potes depuis
-« Administration » : chacun reçoit un lien à usage unique, choisit son pseudo et son mot de passe, et c'est
-tout. Le lien d'une salle amène directement à table qui a un compte. Les parties survivent à un redémarrage
-du serveur et reviennent en pause ; chacun retrouve la sienne depuis n'importe quel PC.
+Au premier démarrage, ouvre le lien affiché et crée ton compte d'hôte. Ensuite, ouvre une salle et envoie son lien :
+tes potes cliquent, choisissent un pseudo, et ils sont à table. **Ils n'ont pas besoin de compte**, et le même lien
+sert à tous.
+
+- **Coupé, page rechargée, navigateur fermé** : on rouvre Tripot dans le même navigateur, et on retrouve sa place.
+  Depuis un autre navigateur, on reprend le lien et on demande sa place ; l'hôte accepte d'un clic.
+- **Arrivé en pleine partie** : on attend dans la salle, et on joue la suivante.
+- **Le lien vit aussi longtemps que la salle.** L'hôte peut le changer, fermer la porte aux nouveaux, expulser, ou
+  fermer la salle. Une salle déserte se ferme seule : au bout de douze heures, ou de sept jours si une partie est en
+  cours ou en pause.
+- **Seul un administrateur ouvre et mène une salle.** S'il s'absente, la partie continue sans lui.
+
+Pour donner l'administration à quelqu'un : « Administration », son prénom, « Créer un lien ». Les parties de plateau
+survivent à un redémarrage du serveur et reviennent en pause.
 
 En console, si besoin :
 
 ```sh
 pnpm invite host              # mot de passe d'hôte perdu : lien pour en choisir un autre
-pnpm invite create Bob        # invitation (--admin pour donner l'administration)
+pnpm invite create Bob --admin    # compte d'administrateur (sans --admin : compte ordinaire, qui n'ouvre pas de salle)
 pnpm invite reset Bob         # lien de nouveau mot de passe
 pnpm invite list; pnpm invite revoke <id>
 ```
@@ -109,7 +120,8 @@ qu'on ne lui dit rien d'autre.
 
 3. **Entrer le premier** : ouvre le lien affiché au démarrage (`docker logs tripot-8790`), il crée le compte d'hôte.
    Il sert une fois, pendant 24 heures ; un redémarrage en donne un autre tant que personne ne l'a utilisé.
-4. **Inviter** : « Administration », un prénom, « Créer un lien », et envoie-le en privé. Un lien par personne.
+4. **Jouer** : ouvre une salle et envoie son lien, en privé : qui l'a peut entrer. Pour un second administrateur,
+   « Administration », un prénom, « Créer un lien ».
 5. **Accès perdu** : `docker exec tripot-8790 /nodejs/bin/node apps/server/dist/invite-cli.js host` (sans
    conteneur, `pnpm invite host`) donne un lien d'une heure pour choisir un nouveau mot de passe d'hôte.
 6. **Sauvegarder** le dossier de données, serveur arrêté de préférence : comptes, invitations et parties en cours y
@@ -128,6 +140,8 @@ qu'on ne lui dit rien d'autre.
 pnpm dev                      # serveur et Vite (http://127.0.0.1:5173)
 pnpm typecheck && pnpm test
 pnpm e2e:comptes              # la porte : invitation, connexion, coupure, migration
+pnpm e2e:invites              # jouer avec un simple lien : entrée, coupures, reprise, expulsion
+pnpm e2e:reprise              # un invité coupé en pleine partie, dans les quatre jeux
 pnpm e2e:proxy                # l'image Docker derrière un vrai proxy HTTPS
 pnpm e2e; pnpm e2e:jdp; pnpm e2e:thestick; pnpm e2e:theheist    # parties complètes dans Chromium, après pnpm build
 pnpm soak                     # endurance : trois heures de jeu accélérées

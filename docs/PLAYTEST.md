@@ -19,13 +19,14 @@ Les retours servent aux ajustements de règles et d'interface.
 
 ```sh
 pnpm build && pnpm start                     # serveur (ou un serveur de test : TRIPOT_PORT=8795 TRIPOT_DATA_DIR=/tmp/pt pnpm start)
-pnpm invite create alice                     # une invitation par joueur, à usage unique
+pnpm invite create alice --admin             # qui ouvre et mène le salon doit être administrateur
+pnpm invite create bob                       # une invitation par joueur, à usage unique
 pnpm invite create MJ --admin                # celle du maître du jeu (observer demande l'administration)
 ```
 
 Chaque joueur a son compte. L'invitation ne sert qu'au premier `serve` : le client crée le compte, garde sa
 session dans un fichier privé et la retrouve ensuite (`--neuf` pour l'oublier). Pour un compte qui existe
-déjà : `TRIPOT_MDP=… pnpm playtest serve alice`. N'importe quel joueur peut créer un salon ; les autres le
+déjà : `TRIPOT_MDP=… pnpm playtest serve alice`. Seul un administrateur crée un salon et le mène ; les autres le
 rejoignent avec son lien (`--salon`), que `etat` affiche.
 
 ## Joueurs
@@ -110,7 +111,7 @@ vrai protocole (inputs clavier binaires, snapshots publics, prédiction comme un
 le maître du jeu **observe** le match.
 
 ```sh
-# Un bot crée le salon (réglages au choix) et lance le match dès que 2 joueurs sont prêts.
+# Un bot, administrateur, crée le salon (réglages au choix) et lance le match dès que 2 joueurs sont prêts.
 pnpm playtest:stick bot Robo --invite "<invitation de Robo>" --url http://127.0.0.1:8787 \
   --creer --demarrer 2 --mode ffa --vies 2 --duree 60 --arene toits --style agressif
 # Il affiche le lien du salon : les autres bots (ou des humains) le rejoignent.

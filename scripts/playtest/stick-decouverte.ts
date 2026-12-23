@@ -42,7 +42,7 @@ if (mode === "salle") {
   const invites = new InviteStore(dir);
   const srv = createTripotServer(loadConfig({ TRIPOT_PORT: "0", TRIPOT_DATA_DIR: dir, TRIPOT_STATIC_DIR: "apps/client/dist" }, process.cwd()), invites);
   const base = `http://127.0.0.1:${(await srv.listen()).port}`;
-  const host = await BotClient.join(inviteLink(base, invites.create("hote").token), "Sacha");
+  const host = await BotClient.join(inviteLink(base, invites.create("hote", "admin").token), "Sacha");
   await host.act({ t: "room.create", game: "thestick" });
   page = await (await browser.newContext({ viewport: { width: 1366, height: 768 }, locale: "fr-FR" })).newPage();
   await page.addInitScript("globalThis.__name ??= (f) => f");

@@ -1,7 +1,7 @@
 import { PROTOCOL_VERSION } from "@tripot/shared";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { Visitor, linkToken, login, signup } from "../../../../scripts/lib/account.js";
-import { GOOD, OTHER, Peer, bench, cookieName, invitation, member, newcomer, online, type Bench } from "../test-kit.js";
+import { GOOD, OTHER, Peer, bench, cookieName, invitation, member, newcomer, online, openRoom, type Bench } from "../test-kit.js";
 import { ROTATE_AFTER, ROTATE_GRACE } from "./logins.js";
 
 // De vrais calculs scrypt : sur une machine chargée, chacun peut prendre plusieurs secondes.
@@ -16,7 +16,7 @@ beforeAll(async () => {
 afterAll(() => b.close());
 
 const invite = (label?: string) => invitation(b, label);
-const join_ = (name: string) => newcomer(b, name);
+const join_ = (name: string, admin = false) => newcomer(b, name, admin);
 
 /** Vieillit le jeton de ce navigateur. */
 const age = (v: Visitor, ms: number) => void (b.server.logins.find(v.jar.get(cookieName(v))!)!.rotatedAt -= ms);
@@ -45,7 +45,7 @@ describe("couper une session", () => {
   });
 
   it("une action envoyée juste après la coupure n'est pas jouée", async () => {
-    const v = await join_("Rapide");
+    const v = await join_("Rapide", true);
     const p = await online(v);
     const l = b.server.logins.find(v.jar.get(cookieName(v))!)!;
     b.server.logins.end(l.id);
@@ -116,7 +116,7 @@ describe("administration des comptes", () => {
     const v = await join_("Curieux");
     const p = await online(v);
     const target = b.server.accounts.named("Patronne")!.id;
-    const tries = [{ t: "admin.list" }, { t: "admin.invite", label: "Pote" }, { t: "admin.disable", account: target, disabled: true }, { t: "admin.reset", account: target }, { t: "admin.logout", account: target }, { t: "admin.revoke", invite: "x" }, { t: "admin.end", code: "ABCDE" }, { t: "room.watch", code: "ABCDE" }];
+    const tries = [{ t: "admin.list" }, { t: "admin.invite", label: "Pote", admin: true }, { t: "room.create", game: "monoflop" }, { t: "admin.disable", account: target, disabled: true }, { t: "admin.reset", account: target }, { t: "admin.logout", account: target }, { t: "admin.revoke", invite: "x" }, { t: "admin.end", code: "ABCDE" }, { t: "room.watch", code: "ABCDE" }];
     for (const [k, a] of tries.entries()) {
       p.send({ ...a, id: k + 1 });
       expect(await p.next("ack", (m) => m.id === k + 1), a.t).toMatchObject({ ok: false, code: "not_admin" });
@@ -129,7 +129,7 @@ describe("administration des comptes", () => {
     const other = await online(member(b, "Associee", true));
     other.send({ t: "admin.list", id: 1 });
     await admin({ t: "admin.list" });
-    expect((await admin({ t: "admin.invite", label: "Zoé" })).ok).toBe(true);
+    expect((await admin({ t: "admin.invite", label: "Zoé", admin: false })).ok).toBe(true);
     const link = await host.next("link");
     expect(link).toMatchObject({ kind: "account", name: "Zoé" });
     const token = linkToken(link.url);
@@ -143,9 +143,9 @@ describe("administration des comptes", () => {
 
   it("désactive : tout est coupé, la connexion refusée, puis réactive", async () => {
     const v = await join_("Exclu");
-    const p = await online(v);
-    p.send({ t: "room.create", id: 1, game: "monoflop" });
-    await p.next("ack");
+    const { host: other, room } = await openRoom(b, "Hotesse A");
+    const p = new Peer(v);
+    await p.hello({ salon: room.salon });
     const account = b.server.accounts.named("Exclu")!.id;
     expect((await admin({ t: "admin.disable", account, disabled: true })).ok).toBe(true);
     expect(await p.closed).toBe(4001);
@@ -157,6 +157,7 @@ describe("administration des comptes", () => {
     expect((await admin({ t: "admin.reset", account })).ok).toBe(false);
     expect((await admin({ t: "admin.disable", account, disabled: false })).ok).toBe(true);
     await login(b.url, "Exclu", GOOD);
+    other.ws.close();
   });
 
   it("réinitialise : l'ancien mot de passe tient jusqu'à l'usage du lien, puis tout est coupé", async () => {
@@ -182,16 +183,18 @@ describe("administration des comptes", () => {
 
   it("déconnecte partout : la place en partie est gardée", async () => {
     const v = await join_("Dehors");
-    const p = await online(v);
-    p.send({ t: "room.create", id: 1, game: "monoflop" });
-    const { room } = await p.next("room", (m) => m.room !== null);
+    const { host: other, room } = await openRoom(b, "Hotesse B");
+    const p = new Peer(v);
+    await p.hello({ salon: room.salon });
+    await p.next("room", (m) => m.room !== null);
     const account = b.server.accounts.named("Dehors")!.id;
     expect((await admin({ t: "admin.logout", account })).ok).toBe(true);
     expect(await p.closed).toBe(4001);
-    expect(b.server.lobby.rooms.get(room!.code)!.players).toHaveLength(1);
+    expect(b.server.lobby.rooms.get(room.code)!.players).toHaveLength(2);
     const back = await online(await login(b.url, "Dehors", GOOD));
-    expect((await back.next("room")).room?.code).toBe(room!.code);
+    expect((await back.next("room")).room?.code).toBe(room.code);
     back.ws.close();
+    other.ws.close();
   });
 
   it("ne touche ni à un autre administrateur, ni à soi-même", async () => {
@@ -205,11 +208,11 @@ describe("administration des comptes", () => {
 
 describe("mon compte", () => {
   it("garde une couleur préférée, prise dans la palette", async () => {
-    const v = await join_("Coloree");
+    const v = await join_("Coloree", true);
     const p = await online(v);
     p.send({ t: "room.create", id: 1, game: "monoflop" });
     await p.next("room", (m) => m.room !== null);
-    expect((await v.post("color", { color: 0x9a6bff })).body).toEqual({ name: "Coloree", admin: false, color: 0x9a6bff });
+    expect((await v.post("color", { color: 0x9a6bff })).body).toEqual({ name: "Coloree", admin: true, color: 0x9a6bff });
     expect((await p.next("room", (m) => m.room?.players[0]?.color === 0x9a6bff)).room).not.toBeNull();
     expect((await v.post("color", { color: 0x00ff00 })).status).toBe(403);
     expect((await new Visitor(b.url).post("color", { color: null })).body).toEqual({ error: "signed_out" });
