@@ -3,6 +3,8 @@
  * Endurance du serveur seul, dans l'image de production et sous limite mémoire : cinq salles de
  * trois robots enchaînent les parties sans temps mort, le conteneur est mesuré toutes les 10 s.
  *   pnpm soak:server --minutes=10 [--memory=160m] [--image=tripot:local]
+ * La limite reste à 160 Mo, plus serrée que les 384 Mo de docker-run.sh : le banc cherche une mémoire qui
+ * grossit en jouant. La marge de production sert aux rafales de connexions, qu'il ne simule pas.
  */
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";

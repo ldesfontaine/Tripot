@@ -104,6 +104,11 @@ qu'on ne lui dit rien d'autre.
    `TRIPOT_PUBLIC_URL` compose les liens d'invitation et réserve les cookies à HTTPS. `TRIPOT_TRUSTED_PROXIES`
    dit de quel proxy lire l'adresse des joueurs : `passerelle` pour un proxy installé sur la machine devant le
    conteneur, `127.0.0.1` sans conteneur (les autres cas : [`SECURITY.md`](docs/SECURITY.md#derrière-un-proxy-https)).
+   Le conteneur a 384 Mo (`TRIPOT_MEMORY` pour changer) et Docker le relance s'il tombe ou si la machine
+   redémarre. La commande reste au premier plan : Ctrl+C ou `docker stop tripot-8790` l'arrête pour de bon. Après une
+   relance, elle a rendu la main et le serveur tourne en arrière-plan (`docker ps`, `docker logs -f tripot-8790`).
+   **Mettre à jour** : relancer la même commande (mêmes variables) sur le nouveau code ; le conteneur est remplacé, les
+   données restent dans le volume `tripot-data`.
 2. **Mettre HTTPS devant.** Avec Caddy, deux lignes suffisent, WebSocket compris ; le certificat vient tout seul :
 
    ```

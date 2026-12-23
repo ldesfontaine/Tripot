@@ -177,7 +177,8 @@ Le demi-mégaoctet gagné en seconde moitié est du code compilé par le navigat
 oubliés (vérifié sur neuf parties, en comparant deux photos du tas). Le contexte WebGL restant est celui, unique, que
 Pixi garde pour ses tests.
 
-`pnpm soak:server` : le serveur dans son image Docker, limité à 160 Mo, 105 parties en 10 minutes
+`pnpm soak:server` : le serveur dans son image Docker, limité à 160 Mo (moins que les 384 Mo de `scripts/docker-run.sh`, pour qu'une mémoire qui grossit
+se voie), 105 parties en 10 minutes
 réelles : 34 Mo au début, 40 à mi-parcours, 41 à la fin.
 
 En durée réelle, dans un service à part (`scripts/soak/detached.sh <version>`), la 0.6.1 a tenu 95

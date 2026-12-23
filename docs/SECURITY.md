@@ -95,7 +95,7 @@ compte reviendrait à offrir ce blocage à n'importe qui.
 | Données | Dossier en 0700, fichiers en 0600, écriture atomique, verrou entre le serveur et la console. Un fichier de comptes abîmé empêche le démarrage au lieu de repartir de zéro. Une panne de moteur reste confinée à sa salle. | `accounts/units.test.ts`, `lobby.test.ts` |
 | Disque plein | Le serveur et les parties continuent. Chaque écriture passe par un fichier temporaire : la sauvegarde d'avant reste entière, et tout s'écrit dès que la place revient. Une inscription impossible le dit et ne consomme pas le lien ; désactiver un compte prend effet quand même. L'administration affiche l'alerte. | `accounts/revue.test.ts`, vrai disque plein avec partie en cours et coupure nette |
 | Journal | Lignes courtes ; celles qu'un visiteur peut provoquer sont limitées à dix par minute et par source, soixante en tout, le reste est résumé. Journal d'administration : deux fichiers de 2 Mo. Journal du conteneur : deux fichiers de 5 Mo. | `sockets.test.ts`, `accounts/revue.test.ts` |
-| Exposition | Écoute sur 127.0.0.1 ; refus de démarrer en clair sur une adresse publique. Conteneur sans privilège, en lecture seule, port publié sur 127.0.0.1 seulement. | `net.test.ts`, `scripts/docker-run.sh` |
+| Exposition | Écoute sur 127.0.0.1 ; refus de démarrer en clair sur une adresse publique. Conteneur sans privilège, en lecture seule, port publié sur 127.0.0.1 seulement. 384 Mo de mémoire, relance par Docker si le serveur tombe. | `net.test.ts`, `scripts/docker-run.sh` |
 
 Les robots, les parcours et le client texte créent de vrais comptes avec de vraies invitations : il n'existe
 ni option, ni variable d'environnement, ni compte d'essai qui saute la connexion.

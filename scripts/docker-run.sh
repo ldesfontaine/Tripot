@@ -5,14 +5,31 @@
 # Derrière un proxy HTTPS de cette machine :
 #   TRIPOT_PUBLIC_URL=https://jeux.example.org TRIPOT_TRUSTED_PROXIES=passerelle scripts/docker-run.sh
 # Le journal du conteneur est borné (deux fichiers de 5 Mo).
-# Variables : TRIPOT_PORT (8790 par défaut), TRIPOT_MEMORY (160m par défaut), et les deux ci-dessus.
+# Docker relance le serveur s'il tombe, et au démarrage de la machine. La commande reste au premier plan :
+#   Ctrl+C ou `docker stop tripot-8790`  → arrêt, sans relance ;
+#   serveur tombé                        → relance en arrière-plan, la commande rend la main (`docker logs -f tripot-8790`).
+# Relancer ce script met à jour : il reconstruit l'image, puis remplace le conteneur. Le volume n'est pas touché.
+# Variables : TRIPOT_PORT (8790 par défaut), TRIPOT_MEMORY (384m par défaut), et les deux ci-dessus.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 PORT="${TRIPOT_PORT:-8790}"
+NAME="tripot-$PORT"
+# La construction d'abord : si elle échoue, le serveur en place continue.
 docker build --pull -q -t tripot:local . >/dev/null
-exec docker run --rm --name "tripot-$PORT" --init \
+# Un conteneur arrêté reste là. Arrêt propre avant de le retirer : le serveur enregistre les parties.
+if docker container inspect "$NAME" >/dev/null 2>&1; then
+  echo "Remplacement du conteneur $NAME (les données restent dans le volume tripot-data)."
+  docker stop "$NAME" >/dev/null
+  # Lancé par une version précédente avec --rm, il se retire tout seul : on attend que le nom soit libre.
+  docker rm "$NAME" >/dev/null 2>&1 || true
+  for _ in $(seq 100); do
+    docker container inspect "$NAME" >/dev/null 2>&1 || break
+    sleep 0.1
+  done
+fi
+exec docker run --restart unless-stopped --name "$NAME" --init \
   --read-only --cap-drop ALL --security-opt no-new-privileges \
-  --memory "${TRIPOT_MEMORY:-160m}" --pids-limit 64 \
+  --memory "${TRIPOT_MEMORY:-384m}" --pids-limit 64 \
   --log-opt max-size=5m --log-opt max-file=2 \
   -p "127.0.0.1:$PORT:8787" -v tripot-data:/data \
   -e "TRIPOT_PUBLIC_URL=${TRIPOT_PUBLIC_URL:-http://127.0.0.1:$PORT}" \
