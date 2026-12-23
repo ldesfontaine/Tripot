@@ -102,6 +102,8 @@ export function placeMaterial(light: Light, o: { still?: boolean; bulbs?: boolea
 let fineNow = false;
 /** Ce qu'est un mur « enduit », selon le lieu. */
 let plasterNow: Kind = "platre";
+/** Au casino le jaune est du laiton ; ailleurs, c'est une peinture ou une couverture de journal. */
+let goldNow = true;
 const PLASTER: Record<MapId, Kind> = { casino: "platre", rue: "enduit", metro: "beton" };
 
 /** De quoi est faite une face : son motif le dit, sinon sa peinture. */
@@ -113,7 +115,7 @@ function skinKind(color: number, skin: Skin, along: 0 | 1 | 2, n?: THREE.Vector3
   const flat = n && Math.abs(n.x) > Math.abs(n.z) ? 2 : 0;
   if (known) return kindOf(known, known === "moquette" || known === "marbre" ? 0 : COURSES.has(known) ? flat : along);
   col.setHex(color);
-  return skin.pat === Pat.Plaster ? kindOf(plasterNow, flat) : kindOf(kindOfPaint(col.r, col.g, col.b), along);
+  return skin.pat === Pat.Plaster ? kindOf(plasterNow, flat) : kindOf(kindOfPaint(col.r, col.g, col.b, goldNow), along);
 }
 
 /** Rassemble des volumes en une géométrie, par sommets non partagés. */
@@ -387,6 +389,7 @@ export function buildPlace(def: MapDef, space: Space, light: Light, furniture: T
   const amb = AMBIANCES[def.id];
   fineNow = !!light.surface;
   plasterNow = PLASTER[def.id];
+  goldNow = def.id === "casino";
   const still = placeMaterial(light, { still: true });
   const glass = new THREE.MeshBasicMaterial({ color: 0x6f8ba3, transparent: true, opacity: 0.12, depthWrite: false, side: THREE.DoubleSide });
   const group = new THREE.Group();

@@ -66,7 +66,7 @@ export function tables(sheets: readonly Sheet[] = SHEETS): Tables {
  * La matière probable d'une peinture, pour ce que le jeu dessine lui-même : l'or est du laiton, le brun du noyer, le gris bleuté de l'acier.
  * Les modèles de l'atelier, eux, portent leur matière écrite. Composantes linéaires.
  */
-export function kindOfPaint(r: number, g: number, b: number): Kind {
+export function kindOfPaint(r: number, g: number, b: number, gold = true): Kind {
   const top = Math.max(r, g, b);
   const low = Math.min(r, g, b);
   const v = Math.sqrt(top);
@@ -75,15 +75,15 @@ export function kindOfPaint(r: number, g: number, b: number): Kind {
   const [x, y, z] = [Math.sqrt(r), Math.sqrt(g), Math.sqrt(b)];
   const c = v - Math.sqrt(low);
   const h = 60 * (top === r ? ((y - z) / c + 6) % 6 : top === g ? (z - x) / c + 2 : (x - y) / c + 4);
-  if (h > 32 && h < 50 && s > 0.45 && v > 0.45) return "laiton";
+  if (gold && h > 32 && h < 50 && s > 0.45 && v > 0.45) return "laiton";
   if (h > 8 && h < 34 && s > 0.35 && v < 0.72) return "noyer";
   if ((h > 344 || h < 8) && s > 0.55 && v < 0.62) return "velours";
   if (h > 130 && h < 175 && s > 0.45 && v < 0.5) return "feutre";
   return "peint";
 }
-/** Une matière par sommet, tirée de sa couleur ; `along` : sens du fil. */
-export function kindsOf(colors: ArrayLike<number>, along: 0 | 1 | 2 = 0): Float32Array {
+/** Une matière par sommet, tirée de sa couleur ; `along` : sens du fil ; `gold` : ici, le jaune est du laiton. */
+export function kindsOf(colors: ArrayLike<number>, along: 0 | 1 | 2 = 0, gold = true): Float32Array {
   const out = new Float32Array(colors.length / 3);
-  for (let i = 0; i < out.length; i++) out[i] = i && colors[i * 3] === colors[i * 3 - 3] && colors[i * 3 + 1] === colors[i * 3 - 2] && colors[i * 3 + 2] === colors[i * 3 - 1] ? out[i - 1]! : kindOf(kindOfPaint(colors[i * 3]!, colors[i * 3 + 1]!, colors[i * 3 + 2]!), along);
+  for (let i = 0; i < out.length; i++) out[i] = i && colors[i * 3] === colors[i * 3 - 3] && colors[i * 3 + 1] === colors[i * 3 - 2] && colors[i * 3 + 2] === colors[i * 3 - 1] ? out[i - 1]! : kindOf(kindOfPaint(colors[i * 3]!, colors[i * 3 + 1]!, colors[i * 3 + 2]!, gold), along);
   return out;
 }

@@ -65,7 +65,7 @@ export const HUSH: Partial<Record<MapId, Hush>> = {
     fill: { color: 0xa4c0ca, power: 0.32, from: [0.7, -0.55, 0.35] },
     moon: null, pane: null,
     lamp: { color: 0xffb45e, power: 0.8, reach: 3.2, cut: 0.75 },
-    grade: [0.5, 0.5], wet: 0.36,
+    grade: [0.5, 0.5], wet: 0.28,
     spots: [],
   },
 };
