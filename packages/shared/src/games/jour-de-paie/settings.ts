@@ -6,8 +6,8 @@ const int = (min: number, max: number, def: number) => z.number().int().min(min)
 export const JourDePaieSettingsSchema = z.strictObject({
   maxPlayers: int(2, 6, 6),
   months: int(1, 12, 3),
-  startingCash: int(0, 20_000, 2000),
-  payday: int(500, 10_000, 2000),
+  startingCash: int(0, 20_000, 1500),
+  payday: int(500, 10_000, 1500),
   /** Intérêts mensuels des prêts bancaires (%). */
   loanRate: int(0, 30, 10),
   afkSec: int(0, 600, 90),
@@ -20,8 +20,8 @@ export type JourDePaieSettings = z.infer<typeof JourDePaieSettingsSchema>;
 export const JOUR_DE_PAIE_FIELDS: SettingField[] = [
   { key: "maxPlayers", label: "Joueurs max", type: "int", min: 2, max: 6, step: 1 },
   { key: "months", label: "Nombre de mois", type: "int", min: 1, max: 12, step: 1 },
-  { key: "startingCash", label: "Argent de départ", type: "int", min: 0, max: 20_000, step: 500, unit: "¤" },
-  { key: "payday", label: "Salaire de fin de mois", type: "int", min: 500, max: 10_000, step: 250, unit: "¤" },
+  { key: "startingCash", label: "Argent de départ", type: "int", min: 0, max: 20_000, step: 500, unit: "€" },
+  { key: "payday", label: "Salaire de fin de mois", type: "int", min: 500, max: 10_000, step: 250, unit: "€" },
   { key: "loanRate", label: "Intérêts des prêts par mois", type: "int", min: 0, max: 30, step: 5, unit: "%" },
   { key: "afkSec", label: "Tour automatique d'un absent après", type: "int", min: 0, max: 600, step: 15, unit: "s", zeroLabel: "jamais" },
   { key: "idleSec", label: "Tour automatique d'un joueur inactif après", type: "int", min: 0, max: 1800, step: 30, unit: "s", zeroLabel: "jamais", hint: "Il est prévenu 30 secondes avant. Ses tours suivants passent en 10 s, jusqu'à ce qu'il rejoue." },

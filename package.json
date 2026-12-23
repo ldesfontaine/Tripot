@@ -39,7 +39,7 @@
     "e2e:interface": "tsx scripts/e2e-interface.ts",
     "e2e:qualite": "tsx scripts/e2e-qualite.ts",
     "e2e:jdp": "tsx scripts/e2e-jour-de-paie.mjs",
-    "e2e:faillite": "tsx scripts/e2e-faillite.ts",
+    "e2e:dettes": "tsx scripts/e2e-dettes.ts",
     "art": "tsx scripts/art/render.ts",
     "soak": "tsx scripts/soak/run.ts",
     "showcase": "tsx scripts/showcase.ts",

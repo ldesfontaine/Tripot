@@ -15,11 +15,13 @@ function stageText(v: JView): string {
     case "need":
       return `${name(v, st.who)} doit ${st.amount} pour ${JourDePaie.DUES[st.due]} et n'a pas de quoi payer`;
     case "payday":
-      return `${name(v, st.who)} a tout réglé : rendre des prêts, épargner, puis commencer le mois suivant`;
+      return `${name(v, st.who)} a touché sa paye : rendre des prêts, puis payer ses factures et passer au mois suivant`;
     case "auction":
       return `enchère sur « ${JourDePaie.itemTitle(st.item, st.card)} » (valeur ${JourDePaie.fairValue(st.item, st.card)}), vendue par ${name(v, st.seller)}, ${st.bidder ? `${name(v, st.bidder)} tient à ${st.bid}` : "aucune offre"}`;
     case "choice":
       return `${name(v, st.who)} choisit « ${st.title} » : ${st.text}`;
+    case "lottery":
+      return `loterie : ${JourDePaie.LOTTERY_BANK} de la banque, mise ${JourDePaie.LOTTERY_STAKE} ; déjà pris : ${Object.entries(st.picks).map(([id, d]) => `${d} (${name(v, id)})`).join(", ") || "rien"} ; on attend ${st.waiting.map((id) => name(v, id)).join(", ")}`;
     case "ended":
       return "partie terminée";
   }
@@ -42,9 +44,9 @@ export function jdpState(v: JView, me: string | null, head: string): string {
   const lines = [head, `${GAME_TITLES["jour-de-paie"]} · ${v.settings.months} mois · cagnotte ${v.pot} · c'est à ${cur.name}${cur.id === me ? " (TOI)" : ""} · étape : ${stageText(v)}`];
   for (const p of v.players) {
     const bills = JourDePaie.billsOf(p);
-    const kept = p.mail.map((i) => MAIL[i]!).filter((c) => c.type === "loterie" || c.type === "besoin" || c.type.startsWith("assurance"));
+    const kept = p.mail.map((i) => MAIL[i]!).filter((c) => c.type === "besoin" || c.type.startsWith("assurance"));
     lines.push(
-      `- ${p.name}${p.id === me ? " (toi)" : ""} : ${p.left ? (p.broke ? "RETIRÉ, INSOLVABLE" : "A QUITTÉ") : `${p.cash} · livret ${p.savings} · mois ${p.month} · ${p.pos ? `le ${p.pos} (${DAYS[p.pos]!.name})` : JourDePaie.NAMES.start}${p.finished ? " · FINI" : ""}`}` +
+      `- ${p.name}${p.id === me ? " (toi)" : ""} : ${p.left ? "A QUITTÉ" : `${p.cash} · livret ${p.savings} · mois ${p.month} · ${p.pos ? `le ${p.pos} (${DAYS[p.pos]!.name})` : JourDePaie.NAMES.start}${p.finished ? " · FINI" : ""}`}` +
         `${p.loans.length ? ` · ${p.loans.length} prêt(s) de ${JourDePaie.LOAN}, pris aux mois ${p.loans.join(", ")}` : ""}${bills ? ` · à payer le 31 : ${bills}` : ""}` +
         `${kept.length ? ` · en main : ${kept.map((c) => `${c.titre}${c.montant ? ` (${c.montant})` : ""}`).join(", ")}` : ""}` +
         `${p.deals.length ? ` · ${JourDePaie.NAMES.deals} : ${p.deals.map((d) => `${DEALS[d]!.titre} (vaut ${DEALS[d]!.prix_revente})`).join(", ")}, prochaine vente ${sale(p.pos)}` : ""}` +
@@ -63,24 +65,21 @@ export function jdpActions(v: JView, me: string, host: boolean): string {
   const out: string[] = [];
   if (st.k === "choice" && st.who === me) out.push(`« ${st.title} » ${st.text}\n${st.options.map((o, k) => `jouer choisir ${k + 1} (${o.label})`).join(" · ")}`);
   if (st.k === "roll" && v.players[v.turn]?.id === me) out.push("jouer lancer");
-  if (st.k === "payday" && st.who === me) out.push("jouer fin (commencer le mois suivant)");
+  if (st.k === "payday" && st.who === me) out.push("jouer fin (payer ses factures et passer au mois suivant)");
   if (st.k === "auction" && st.active.includes(me) && st.bidder !== me) out.push(`jouer encherir <montant> (${JourDePaie.nextBid(st)} au moins) · jouer passer`);
+  if (st.k === "lottery" && st.waiting.includes(me)) out.push("jouer miser-sur <1 à 6> (un chiffre libre) · jouer miser-sur 0 (ne pas jouer)");
   const mine = v.players.find((p) => p.id === me);
   if (mine && JourDePaie.handsOn(v, me)) {
-    const no = [JourDePaie.saveRefusal(v, mine), JourDePaie.loanRefusal(v, mine), JourDePaie.gambleRefusal(v, mine)];
+    const no = [JourDePaie.saveRefusal(v, mine), JourDePaie.loanRefusal(v), JourDePaie.gambleRefusal(mine)];
     const money = [
       no[0] ? "" : "jouer epargner <montant>",
       mine.savings ? `jouer retirer <montant> (jusqu'à ${mine.savings}, ${JourDePaie.WITHDRAW_FEE} de frais)` : "",
       no[1] ? "" : `jouer emprunter (${JourDePaie.LOAN})`,
-      st.k === "payday" && mine.loans.length && mine.cash >= JourDePaie.LOAN ? "jouer rembourser <nombre de prêts>" : "",
+      st.k === "payday" && mine.loans.length && mine.cash >= JourDePaie.repayCost(mine, 1, v.settings) ? "jouer rembourser <nombre de prêts>" : "",
       no[2] ? "" : `jouer miser <montant> (« ${JourDePaie.NAMES.need} », moins de ${JourDePaie.MAX_STAKE})`,
     ].filter(Boolean);
     if (money.length) out.push(`argent : ${money.join(" · ")}`);
-    if (st.k === "need") {
-      const can = JourDePaie.rescues(v, mine, st.amount);
-      if (can.sell) out.push([...mine.deals.map((d, k) => `jouer vendre carte ${k + 1} (${DEALS[d]!.titre})`), ...JourDePaie.covers(mine).map((c, k) => `jouer vendre assurance ${k + 1} (${MAIL[c]!.titre})`)].join(" · "));
-      if (!can.sell && !can.withdraw && !can.borrow) out.push("jouer abandonner (se retirer du jeu)");
-    }
+    if (!JourDePaie.auctionRefusal(v, mine)) out.push([...mine.deals.map((d, k) => `jouer vendre carte ${k + 1} (${DEALS[d]!.titre})`), ...JourDePaie.covers(mine).map((c, k) => `jouer vendre assurance ${k + 1} (${MAIL[c]!.titre})`)].join(" · "));
   }
   if (!out.length) out.push("rien à faire pour l'instant : attendre [secondes]");
   out.push("divers : case <jour> (sa règle) · dire <texte> · etat · journal [n] · salon quitter");
@@ -116,8 +115,8 @@ export function jdpParse(args: string[], v: JView): JourDePaieMove | string {
       return { k: "bid", amount: Number(a1) };
     case "passer":
       return { k: "pass" };
-    case "abandonner":
-      return { k: "giveup" };
+    case "miser-sur":
+      return { k: "pick", n: Number(a1) };
     default:
       return "coup inconnu : tape « actions ».";
   }

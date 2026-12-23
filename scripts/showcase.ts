@@ -325,7 +325,7 @@ const PARTS: Record<string, () => Promise<void>> = {
   /** La mer à vitesse réelle : cinq secondes à la vue normale, puis la caméra s'approche. */
   "monoflop-eau": water,
   ...clipParts("monoflop", { achat: 4600, hotel: 3400, victoire: 5200, coutume: 4600 }),
-  ...clipParts("jour-de-paie", { mois: 2200, courrier: 4600, table: 3600, heure: 3800, victoire: 5200 }),
+  ...clipParts("jour-de-paie", { mois: 2200, courrier: 4600, loterie: 6400, heure: 3800, victoire: 5200 }),
 
   /** Les deux planches comparées, à partir des captures déjà prises. */
   planches: compare,

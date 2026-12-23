@@ -7,8 +7,8 @@ import { fileURLToPath } from "node:url";
 // La première mise est libre : on ouvre à 10 F, puis on se retire. Surenchérir de dix francs en dix francs n'en finirait pas.
 export const MONOFLOP = [/^Construire/, /^Acheter/, /^Payer \d/, /^Couvrir/, /^Lancer|^Relancer|^Tenter|^Dernier essai/, /^10[\s  ]F$/, /^Je me retire|^Je la laisse/, /^Finir le tour/, /^Laisser/, /faillite/i];
 
-/** Jour de paie : on lance, on achète ce qu'on peut payer, on s'assure, on vend ; à court, on puise, on emprunte, on vend aux enchères. */
-export const JOUR_DE_PAIE = [/^Lancer le dé/, /^Commencer le mois/, /^Acheter/, /^S'assurer/, /^Je passe/, /^Retirer /, /^(?!Emprunter|Rendre|Miser|Tout|Fermer|Livret|En cas|Verser|Refuser|Ne rien vendre|Me retirer|Oui, me|\d).+/, /^Refuser/, /^Ne rien vendre/, /^Emprunter \d/, /^Miser/, /^Me retirer|^Oui, me/];
+/** Jour de paie : on lance, on achète ce qu'on peut payer, on s'assure, on vend ; on joue à la loterie ; à court, on puise, puis on emprunte. */
+export const JOUR_DE_PAIE = [/^Lancer le dé/, /^Payer |^Aucune facture/, /^Acheter/, /^S'assurer/, /^Je passe/, /^[1-6]$/, /^Retirer /, /^(?!Emprunter|Prêts|Rendre|Miser|Tout|Fermer|Livret|Besoin|Verser|Refuser|Je ne|\d).+/, /^Refuser/, /^Emprunter \d/, /^Miser/, /^Je ne/];
 
 /** Joue une action pour le premier joueur qui en a une. Retourne le libellé cliqué, ou null. */
 export async function playOne(pages, prefs) {

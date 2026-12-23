@@ -108,7 +108,7 @@ export function monoflopStep(s: MState, ctx: Ctx): Step {
 }
 
 type JState = Jdp.JState;
-type JView = Omit<JState, "decks" | "queue" | "used" | "fresh">;
+type JView = Omit<JState, "decks" | "queue" | "used">;
 
 /** Coup d'un robot de Jour de paie : un joueur raisonnable, qui garde de quoi payer ses factures et place le reste. */
 export function jourDePaieMove(s: JView, pid: string): Jdp.JourDePaieMove | null {
@@ -117,28 +117,29 @@ export function jourDePaieMove(s: JView, pid: string): Jdp.JourDePaieMove | null
   const st = s.stage;
   const last = p.month >= s.settings.months;
   const bills = J.billsOf(p);
+  const canSell = !last || J.nextSaleDay(p.pos) !== null;
   // Le coup de dé vaut la peine : une chance sur trois de toucher dix fois la mise.
-  if (J.handsOn(s, pid) && !J.gambleRefusal(s, p) && p.cash >= 100) return { k: "gamble", amount: Math.min(J.MAX_STAKE - 10, p.cash) };
+  if (J.handsOn(s, pid) && !J.gambleRefusal(p) && p.cash >= 100) return { k: "gamble", amount: Math.min(J.MAX_STAKE - 10, p.cash) };
   if (st.k === "choice" && st.ctx.c === "buy") {
     const { card, price } = st.ctx;
-    const deal = DEALS[card]!;
-    const canSell = !last || J.nextSaleDay(p.pos) !== null;
-    if (canSell && deal.prix_revente - price >= 300) {
+    const gain = DEALS[card]!.prix_revente - price;
+    if (canSell) {
       if (p.cash >= price) return { k: "choose", option: "acheter" };
       const short = price - p.cash;
-      if (p.savings >= short + J.WITHDRAW_FEE && deal.prix_revente - price > 700) return { k: "withdraw", amount: short + J.WITHDRAW_FEE };
-      if (!last && p.loans.length < 2 && short <= J.LOAN && deal.prix_revente - price > 900 && !J.loanRefusal(s, p)) return { k: "borrow" };
+      if (p.savings >= short + J.WITHDRAW_FEE && gain > 500) return { k: "withdraw", amount: short + J.WITHDRAW_FEE };
+      if (!last && p.loans.length < 2 && short <= J.LOAN && gain > 700 && !J.loanRefusal(s)) return { k: "borrow" };
     }
   } else if (st.k === "choice" && st.ctx.c === "cover") return { k: "choose", option: last ? "refuser" : "prendre" };
+  else if (st.k === "lottery") return { k: "pick", n: [4, 2, 6, 1, 5, 3].find((n) => !Object.values(st.picks).includes(n)) ?? 0 };
   else if (st.k === "auction") {
     const bid = J.nextBid(st);
-    if ((!last || J.nextSaleDay(p.pos) !== null) && bid <= J.fairValue(st.item, st.card) * 0.6 && p.cash - bid >= bills) return { k: "bid", amount: bid };
-  } else if (st.k === "payday" || st.k === "roll") {
-    // De quoi payer ses factures et saisir une affaire ; le reste travaille sur le livret.
-    const spare = Math.floor((p.cash - bills - 2500) / 100) * 100;
-    if (st.k === "payday" && p.loans.length && p.cash - J.LOAN >= 600) return { k: "repay", loans: 1 };
-    if (spare >= 500 && p.loans.length === 0 && (st.k === "payday" || p.pos < J.LAST_SAVING_DAY) && !J.saveRefusal(s, p)) return { k: "save", amount: spare };
-    if (st.k === "payday") return { k: "end" };
+    if (canSell && bid <= J.fairValue(st.item, st.card) * 1.5 && p.cash - bid >= bills) return { k: "bid", amount: bid };
+  } else if (st.k === "payday" && last && !J.auctionRefusal(s, p)) return J.bestSale(p);
+  else if (st.k === "payday" && p.loans.length && p.cash - J.repayCost(p, 1, s.settings) >= bills + 300 && p.loans[0]! < p.month) return { k: "repay", loans: 1 };
+  else if (st.k === "roll") {
+    // De quoi payer ses factures et saisir une affaire ; le reste travaille sur le livret, par tranches de 500 €.
+    const spare = Math.floor((p.cash - bills - 1500) / 500) * 500;
+    if (spare >= 500 && !p.loans.length && p.pos < J.LAST_SAVING_DAY) return { k: "save", amount: spare };
   }
   return J.autoMove(s, pid);
 }
