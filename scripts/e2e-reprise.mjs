@@ -49,7 +49,7 @@ const GAMES = {
       // Une seule longue manche : la fin d'une manche fige tout le monde quelques secondes.
       await setToLimit(host, "Vies par manche", "plus");
       await setToLimit(host, "Durée d'une manche, au plus", "plus");
-      await host.locator(".field", { hasText: "Événements de l'arène" }).locator("button").dispatchEvent("click");
+      await host.locator(".field", { hasText: "Événements" }).locator("button", { hasText: "Aucun" }).dispatchEvent("click");
       await click(host, ".seg", { hasText: "L'Usine" });
     },
     inGame: (p) => p.waitForFunction(() => !!window.__thestick?.local?.(), null, { timeout: 40_000 }),
