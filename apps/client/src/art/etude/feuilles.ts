@@ -26,7 +26,7 @@ interface Reglage {
   uni?: number;
 }
 const R: Record<Matiere, Reglage> = {
-  peint: { c: "lisse", rug: 0.1, relief: 0.35 }, noyer: { c: "noyer" }, lambris: { c: "lambris" }, moquette: { c: "moquette", duvet: 0.25 }, marbre: { c: "marbre" }, papier: { c: "papier", relief: 1.3 },
+  peint: { c: "lisse", rug: 0.1, relief: 0.14 }, noyer: { c: "noyer" }, lambris: { c: "lambris" }, moquette: { c: "moquette", duvet: 0.25 }, marbre: { c: "marbre" }, papier: { c: "papier", relief: 1.3 },
   feutre: { c: "feutre", duvet: 0.45 }, velours: { c: "velours", duvet: 0.9 }, cuir: { c: "cuir", serre: 1.5 }, tissu: { c: "tissu", duvet: 0.35, serre: 1.25 },
   laiton: { c: "laiton", metal: 1, rug: 0.05, relief: 0.4, uni: 0.8 }, acier: { c: "laiton", metal: 0.4, rug: 0.2, relief: 0.5, uni: 0.7 }, porcelaine: { c: "lisse", rug: -0.40, relief: 0.5 }, peau: { c: "lisse", rug: -0.02, relief: 2.2, peau: 1 },
   cheveux: { c: "noyer", rug: 0.18, relief: 1, serre: 3, uni: 0.1 }, lueur: { c: "lisse" }, platre: { c: "lisse", rug: 0.42, relief: 0.15 },
