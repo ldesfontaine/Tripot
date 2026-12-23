@@ -1,0 +1,63 @@
+{
+ "pc": {
+  "cylindre": {
+   "couleur": 576508,
+   "relief": 216204,
+   "orm": 112400,
+   "memoire": 50331648
+  },
+  "plateau": {
+   "couleur": 510524,
+   "relief": 901974,
+   "orm": 114766,
+   "memoire": 50331648
+  },
+  "pied": {
+   "couleur": 61210,
+   "relief": 33504,
+   "orm": 17150,
+   "memoire": 12582912
+  },
+  "total": {
+   "octets": 2544240,
+   "memoire": 113246208
+  }
+ },
+ "laptop": {
+  "cylindre": {
+   "couleur": 161176,
+   "relief": 79510,
+   "orm": 40642,
+   "memoire": 12582912
+  },
+  "plateau": {
+   "couleur": 183176,
+   "relief": 161818,
+   "orm": 33244,
+   "memoire": 12582912
+  },
+  "pied": {
+   "couleur": 20308,
+   "relief": 13724,
+   "orm": 6246,
+   "memoire": 3145728
+  },
+  "total": {
+   "octets": 699844,
+   "memoire": 28311552
+  }
+ },
+ "communs": {
+  "grain-drap": 20802,
+  "grain-cuir": 53988
+ },
+ "glb": {
+  "octets": 1021000,
+  "triangles": {
+   "haut": 35904,
+   "haut_rotor": 7562,
+   "bas": 8170,
+   "bas_rotor": 2492
+  }
+ }
+}
