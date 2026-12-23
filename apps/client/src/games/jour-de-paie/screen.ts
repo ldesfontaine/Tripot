@@ -99,7 +99,7 @@ export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove,
       case "lastcall":
         return this.showCard({ over: `${n(ev.p)} a fini`, title: `Plus que ${ev.turns} tours`, text: "Ensuite, chacun touche sa dernière paye, factures et intérêts déduits.", ms: 4200 });
       case "vote":
-        sfx.turn();
+        sfx.notice();
         b.nudge(ev.winner, 4.5);
         return this.showCard({ over: ev.title, title: `${n(ev.winner)} l'emporte`, text: Object.entries(ev.tally).map(([id, k]) => `${n(id)} ${k}`).join(", "), tone: "mauve", ms: 2600 });
       case "rps":

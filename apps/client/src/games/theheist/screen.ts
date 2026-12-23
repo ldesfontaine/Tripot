@@ -750,6 +750,7 @@ export class TheHeistScreen implements GameScreen {
         h("li", {}, "Ombre : un coup dans le dos assomme. Costaud : un coup à moins de trois mètres aussi."),
         h("li", {}, "Points : 1 par adversaire assommé ou cible renvoyée, 2 pour la voler, 3 pour la sortir, 2 à tout le camp qui gagne la manche."),
         h("li", {}, "[1] et [2] : changer de classe, tout de suite pendant la préparation, sinon au prochain retour.".replace(/[[\]]/g, "")),
+        h("li", {}, "N règle le son sans arrêter la partie, M le coupe."),
       ),
       this.keys.editor(() => (this.actsKey = ""), (why) => this.deps.toast(why)),
       h("label", { class: "heist-speed" }, "Vitesse de la souris", speed),

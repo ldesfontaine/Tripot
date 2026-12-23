@@ -37,7 +37,7 @@ const DEFAULTS: Map_ = {
 };
 const STORE = "tripot.theheist.touches";
 /** Menu, mesures, simulation réseau : déjà pris par Tripot. */
-const RESERVED = new Set(["Escape", "F2", "F8"]);
+const RESERVED = new Set(["Escape", "F2", "F8", "KeyN"]);
 
 const NAMES: Record<string, string> = { Space: "Espace", ArrowLeft: "←", ArrowRight: "→", ArrowUp: "↑", ArrowDown: "↓", ShiftLeft: "Maj", ShiftRight: "Maj droite", ControlLeft: "Ctrl", ControlRight: "Ctrl droite", AltLeft: "Alt", Enter: "Entrée", Backspace: "Retour", Tab: "Tab", CapsLock: "Verr. maj", Mouse0: "Clic", Mouse1: "Clic molette", Mouse2: "Clic droit", Mouse3: "Souris 4", Mouse4: "Souris 5" };
 /** Lettre gravée sur chaque touche : demandée au navigateur, sinon apprise en jouant. */
