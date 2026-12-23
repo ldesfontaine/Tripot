@@ -73,9 +73,9 @@ const code = await withTripot("e2e:monoflop règles", async ({ browser, base, lo
   await page.locator(".pause-veil:not([hidden]) button").first().dispatchEvent("click");
   await server(() => !!game() && !bob.room!.paused, "la partie ne reprend pas");
 
-  // Dan est ruiné par la banque : ses trois biens se vendent un par un.
+  // Dan est ruiné par la banque : ses trois biens se vendent un par un, dans l'ordre du plateau.
   await act(dan, { k: "bankrupt" });
-  await page.locator(".turn-hint", { hasText: "La banque vend Goro, puis 2 autres" }).waitFor({ state: "attached" });
+  await page.locator(".turn-hint", { hasText: "La banque vend Lifou, puis 2 autres" }).waitFor({ state: "attached" });
   const field = page.locator(".own-bid input");
   await field.fill("150");
   await act(bob, { k: "bid", amount: 100 });
@@ -85,12 +85,12 @@ const code = await withTripot("e2e:monoflop règles", async ({ browser, base, lo
   await press("Miser");
   await server(() => game().stage.k === "auction" && (game().stage as MonoFlop.Auction).bid === 150, "la mise d'Ana n'arrive pas");
   for (const b of [bob, cleo]) await act(b, { k: "pass" });
-  must(owner("Goro") === "Ana", "Goro devait aller à Ana");
+  await server(() => owner("Lifou") === "Ana", "Lifou devait aller à Ana");
   log("biens d'un joueur ruiné : mise à la main, adjugé");
   await press("Passer toute la vente");
   await server(() => game().sitOut.length === 1, "« Passer toute la vente » n'arrive pas");
   for (let k = 0; k < 4 && game().stage.k === "auction"; k++) for (const b of [bob, cleo]) if (game().stage.k === "auction") await b.act({ t: "game.move", move: { k: "pass", all: true } });
-  must(game().stage.k === "roll" && owner("Lifou") === null, "la vente devait finir sans preneur");
+  await server(() => game().stage.k === "roll" && owner("Goro") === null && owner("Koutio") === null, "la vente devait finir sans preneur");
   log("le reste de la vente passé d'un clic, le tour reprend");
 
   // Au tour de Bob, Ana achète la dernière maison ; Bob la veut aussi, et l'emporte.
