@@ -14,8 +14,8 @@ bord du lagon, matin dans la cuisine. Chaque animation notée, avant et après :
 |---|---|---|
 | ![Nouveau mois](jour-de-paie-mois.gif) | ![Courrier](jour-de-paie-courrier.gif) | ![Victoire](jour-de-paie-victoire.gif) |
 
-La mer vit : la houle, l'écume sur le récif, l'ombre des nuages, une tortue de temps en temps. Elle s'arrête en pause et
-quand personne ne joue.
+La mer vit : l'écume respire sur les côtes, des reflets glissent au large, trois voiliers naviguent, et de temps en temps
+deux dauphins sautent. D'abord la vue normale, puis de plus près. Tout s'arrête en pause et quand personne ne joue.
 
 ![La mer de MonoFlop](monoflop-eau.gif)
 

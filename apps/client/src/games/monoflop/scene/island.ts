@@ -1,13 +1,13 @@
 import * as THREE from "three";
 import { GAME_TITLES } from "@tripot/shared";
 import { lerp, smoothstep } from "../../common/three/ease.js";
-import { assemble, ball, box, paint, rod, slab, superellipse, turned } from "../../common/three/shapes.js";
+import { assemble, box, paint, rod, slab, superellipse, turned } from "../../common/three/shapes.js";
 import { canvasTexture, fbm, makeCanvas, pixelTexture, woodTextures } from "../../common/three/textures.js";
 import { BARRIER, WIDEN, place } from "./caledonie.js";
 import { DECK_SPOTS, WATER } from "./layout.js";
 import { makeRoad } from "./road.js";
 import { plantCountry, thinOut } from "./quarters.js";
-import { makeSea, swimmers, wake } from "./sea.js";
+import { fleet, makeSea, swimmers } from "./sea.js";
 import { groundMesh, heightAt, mix, shallowAt, type Rgb } from "./relief.js";
 
 /*
@@ -176,8 +176,8 @@ function sandbank(at: THREE.Vector3): THREE.Mesh {
 
 export interface Island {
   group: THREE.Group;
-  /** Rides de l'eau et voilier : à appeler à chaque image. */
-  live(now: number): void;
+  /** L'eau, les voiliers et les animaux : à appeler à chaque image. `life` : 0 quand la mer s'arrête. */
+  live(now: number, life: number): void;
   /** Cran bas : sol plus grossier, décor clairsemé et sans ombre. */
   detail(low: boolean): void;
 }
@@ -185,23 +185,11 @@ export interface Island {
 export function makeIsland(anisotropy: number): Island {
   const group = new THREE.Group();
   const sea = makeSea(lagoonTexture());
-  const wild = swimmers();
+  const boats = fleet();
+  const wild = swimmers(sea.splash);
   const land = terrain();
   const { group: country, live: float } = plantCountry();
-  group.add(tray(), sea.mesh, wild.group, land.group, makeRoad(anisotropy), country, amedee(), sandbank(DECK_SPOTS.event), sandbank(DECK_SPOTS.custom));
-
-  const boat = new THREE.Mesh(
-    assemble([
-      paint(ball(0.1, 16), 0xfbf1de, [0, 0.02, 0], undefined, [0.5, 0.35, 1.3]),
-      paint(rod(0.006, 0.34, 6), 0x5b3427, [0, 0.2, 0.01]),
-      paint(slab(new THREE.Shape([new THREE.Vector2(0, 0), new THREE.Vector2(0.17, 0), new THREE.Vector2(0, 0.3)]), 0.008, 0.002), 0xfff6e6, [0.004, 0.06, 0.0], [0, 0, Math.PI / 2]),
-    ]),
-    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 }),
-  );
-  boat.scale.setScalar(1.5);
-  const trail = wake();
-  boat.add(trail);
-  group.add(boat);
+  group.add(tray(), sea.mesh, boats.group, wild.group, land.group, makeRoad(anisotropy), country, amedee(), sandbank(DECK_SPOTS.event), sandbank(DECK_SPOTS.custom));
 
   return {
     group,
@@ -209,17 +197,12 @@ export function makeIsland(anisotropy: number): Island {
       land.detail(low);
       thinOut(country, low);
     },
-    live(now) {
+    live(now, life) {
       const t = now / 1000;
       sea.live(t);
       float(t);
-      wild.live(t);
-      // Le voilier fait le tour de la baie, le nez dans son cap ; le sillage reste à plat.
-      const a = t * 0.05;
-      boat.position.set(Math.cos(a) * 1.5 - 0.2, Math.sin(t * 1.3) * 0.008, 3.35 + Math.sin(a) * 0.75);
-      boat.rotation.set(Math.sin(t * 0.9) * 0.05, Math.atan2(-Math.sin(a) * 1.5, Math.cos(a) * 0.75), Math.sin(t * 1.1) * 0.06, "YXZ");
-      trail.rotation.set(-boat.rotation.x, 0, -boat.rotation.z);
-      trail.position.y = 0.006 - boat.position.y;
+      boats.live(t);
+      wild.live(t, life);
     },
   };
 }

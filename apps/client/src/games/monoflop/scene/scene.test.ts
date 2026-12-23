@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { TILES } from "@tripot/shared";
 import type * as THREE from "three";
+import { Matrix4 } from "three";
 import { ISLES, MAIN } from "./caledonie.js";
 import { EMBLEMS } from "./emblems.js";
 import { BEHIND, DECK_SPOTS, DICE_ZONE, GROUND, PEBBLE, SPOTS, WATER, lotOffset } from "./layout.js";
 import { BULK, type PropName } from "./props.js";
 import { clear, plantCountry } from "./quarters.js";
 import { heightAt } from "./relief.js";
+import { LEAPS, SPAN, onCourse } from "./sea.js";
 
 const inWater = (x: number, z: number) => Math.abs(x / WATER.a) ** WATER.n + Math.abs(z / WATER.b) ** WATER.n < 1;
 const lot = (i: number) => ({ x: SPOTS[i]!.x + lotOffset(i).x, z: SPOTS[i]!.y + lotOffset(i).z });
@@ -60,6 +62,29 @@ describe("plateau de MonoFlop", () => {
     for (const n of ["Ouvéa", "Lifou", "Maré"]) expect(mid(n).z).toBeLessThan(main.z);
     expect(mid("Île des Pins").x).toBeGreaterThan(east.x);
     expect(mid("Bélep").x).toBeLessThan(west.x);
+  });
+
+  it("les voiliers naviguent en eau libre, loin des dés, des cartes et des bateaux au mouillage", () => {
+    for (let x = -WATER.a; x < WATER.a; x += 0.08)
+      for (let z = -WATER.b; z < WATER.b; z += 0.08) {
+        if (!onCourse(x, z, 0.1)) continue;
+        const at = `${x.toFixed(1)}, ${z.toFixed(1)}`;
+        expect(heightAt(x, z), at).toBeLessThan(-0.05);
+        expect(Math.abs(x - DICE_ZONE.x) < DICE_ZONE.half && Math.abs(z - DICE_ZONE.z) < DICE_ZONE.half, at).toBe(false);
+        for (const d of Object.values(DECK_SPOTS)) expect(Math.abs(x - d.x) < 0.78 && Math.abs(z - d.z) < 1, at).toBe(false);
+      }
+    // Les dauphins sautent au large, eux aussi.
+    for (const [x, z, dx, dz] of LEAPS)
+      for (let d = 0; d < SPAN * 3; d += 0.1) {
+        expect(heightAt(x + dx * d, z + dz * d)).toBeLessThan(-0.05);
+        expect(Math.abs(x + dx * d - DICE_ZONE.x) < DICE_ZONE.half && Math.abs(z + dz * d - DICE_ZONE.z) < DICE_ZONE.half).toBe(false);
+      }
+    const m = new Matrix4();
+    for (const f of (plantCountry().group.children as THREE.InstancedMesh[]).filter((c) => ["boat", "dinghy", "buoy"].includes(c.name)))
+      for (let i = 0; i < f.count; i++) {
+        f.getMatrixAt(i, m);
+        expect(onCourse(m.elements[12]!, m.elements[14]!, 0.4), f.name).toBe(false);
+      }
   });
 
   it("le décor planté ne cache ni dalle ni parcelle, et reste raisonnable", () => {

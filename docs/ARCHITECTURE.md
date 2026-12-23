@@ -171,9 +171,10 @@ avec une ligne au journal ; l'acceptation revérifie tout. **Dettes** : `coverPl
   signe qu'à côté de son nom), points et bâtiment pour le niveau, panneau « En gage ».
 - `places.ts` : les petits lieux des cases spéciales et leur courte scène à l'arrivée d'un pion.
 
-- `sea.ts` : houle, écume, reflets et ombres de nuages se calculent dans le programme de la surface d'eau, déjà
-  dessinée : pas un appel de dessin de plus. Bateaux au mouillage de même. Seuls un sillage et un passage sous l'eau
-  (poissons, tortue) s'y ajoutent. « Réduire les animations » : rien ne bouge.
+- `sea.ts` : houle, reflets, écume des plages et du récif, éclaboussures et ombres de nuages se calculent dans le
+  programme de la surface d'eau, déjà dessinée. Trois voiliers suivent leur route (un appel, un autre pour les
+  sillages) ; dauphins, poissons et tortue passent chacun leur tour (un appel au plus). Routes et sauts évitent
+  l'île, les dés, les cartes et les mouillages, vérifié par `scene.test.ts`. « Réduire les animations » : rien ne bouge.
 
 **Cartes** (`common/card-art.ts`) : dessins à plat tracés en code, un par carte ; la somme est celle que le moteur
 applique (`card-art.ts` de chaque jeu, avec son test). `tsx scripts/galerie-cartes.ts` les met toutes sur une planche

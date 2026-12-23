@@ -44,10 +44,19 @@ Les durées sont à la vitesse « normale » ; la vitesse par défaut, « lente 
 
 ## La mer
 
-Houle, vaguelettes sur les plages, écume du récif, reflets, ombres de nuages, bateaux qui roulent au mouillage, un sillage,
-un banc de poissons ou une tortue de temps en temps. Tout est lent : l'œil reste aux cases. Elle s'arrête en pause et avec
-« réduire les animations », puis d'elle-même 45, 30 ou 10 s après la dernière action selon le cran. La surface était déjà
-dessinée, son programme fait le reste : le nombre d'appels n'a pas bougé.
+L'écume monte et se retire sur toutes les côtes, la houle passe en larges bandes, de longs reflets glissent au large.
+Trois voiliers traversent les baies avec leur sillage ; toutes les demi-minutes, deux dauphins sautent trois fois. Entre
+deux, un banc de poissons ou une tortue passe sous l'eau. La mer s'arrête en pause et avec « réduire les animations »,
+puis d'elle-même 45, 30 ou 10 s après la dernière action selon le cran ; les dauphins restent alors sous l'eau.
+
+Une première version était trop discrète : à la vue normale, elle paraissait immobile. Mesuré sur le bassin, seize images
+en huit secondes, 1366 × 768, cran haut :
+
+| | Première version | Maintenant |
+|---|---:|---:|
+| Écart moyen entre deux images, à une demi-seconde (sur 255) | 1,7 | 5,2 |
+| Points qui changent nettement en une demi-seconde | 5 % | 17 % |
+| Points qui changent nettement en huit secondes | 22 % | 63 % |
 
 ## Les cartes
 

@@ -110,10 +110,10 @@ async function shootBoard<S>(tag: "monoflop" | "jour-de-paie", scene: Scene<S>, 
 }
 
 /** Une animation choisie, filmée à sa vraie cadence, dans son GIF. */
-async function clips(game: "monoflop" | "jour-de-paie", list: [take: string, ms: number][], crop?: { x: number; y: number; width: number; height: number }): Promise<void> {
+async function clips(game: "monoflop" | "jour-de-paie", list: [take: string, ms: number][]): Promise<void> {
   const FPS = 10;
   const code = await withTripot(`${game}:animations`, async ({ browser, base, log }) => {
-    const page = await openPlateau(browser, base, { viewport: { width: 1120, height: 700 }, scale: crop ? 0.9 : 0.5, prefs: { "tripot.qualite": crop ? "basse" : "haute" } });
+    const page = await openPlateau(browser, base, { viewport: { width: 1120, height: 700 }, scale: 0.5 });
     const play = (v: unknown, e: unknown[]) => page.evaluate(([v, e]) => (window as unknown as Hook).__plateau.play(v, e as unknown[]), [v, e] as const);
     const first = await page.evaluate(() => (window as unknown as Hook).__plateau.view());
     for (const [name, ms] of list) {
@@ -134,7 +134,7 @@ async function clips(game: "monoflop" | "jour-de-paie", list: [take: string, ms:
         await step(page, 500 / FPS);
         await page.evaluate(() => void Object.assign(window, { __blind: false }));
         await step(page, 500 / FPS);
-        frames.push(await page.screenshot({ type: "jpeg", quality: 90, ...(crop ? { clip: crop } : {}) }));
+        frames.push(await page.screenshot({ type: "jpeg", quality: 90 }));
       }
       await gif(browser, frames, `${OUT}/${game}-${name}.gif`, 520, FPS);
       log(`${name}, ${((Date.now() - began) / frames.length / 1000).toFixed(1)} s par image`);
@@ -145,6 +145,37 @@ async function clips(game: "monoflop" | "jour-de-paie", list: [take: string, ms:
     }
   }, { seed: (d) => seedTakes(game, d) });
   if (code) throw new Error(`échec : animations de ${game}`);
+}
+
+async function water(): Promise<void> {
+  const FPS = 8;
+  const code = await withTripot("monoflop:eau", async ({ browser, base, log }) => {
+    const page = await openPlateau(browser, base, { viewport: { width: 1120, height: 700 }, scale: 0.65 });
+    // Le plateau à sa taille de tous les jours, sans la table autour.
+    await page.evaluate(() => document.querySelectorAll<HTMLElement>(".column").forEach((e) => (e.style.visibility = "hidden")));
+    const clip = { x: 185, y: 52, width: 800, height: 500 };
+    type Sea = { __blind: boolean; __plateau: { board: { clock: number; wake(): void; rig: { shoot(s: object, stiffness: number): void }; at: { clone(): { set(x: number, y: number, z: number): object } } } } };
+    // Les dauphins sautent dans la baie de gauche à la fin de la vue normale : la caméra va les voir.
+    await page.evaluate(() => void ((window as unknown as Sea).__plateau.board.clock = 51_500));
+    await skip(page, 1000, 50);
+    const frames: Buffer[] = [];
+    for (let k = 0; k < 10 * FPS; k++) {
+      await page.evaluate((near) => {
+        const w = window as unknown as Sea;
+        const { board } = w.__plateau;
+        w.__blind = true;
+        board.wake();
+        if (near) board.rig.shoot({ target: board.at.clone().set(-2.2, 0, 1.1), dist: 7.2, pitch: 0.8, aperture: 0 }, 2.6);
+      }, k === 5 * FPS);
+      await step(page, 500 / FPS);
+      await page.evaluate(() => void ((window as unknown as Sea).__blind = false));
+      await step(page, 500 / FPS);
+      frames.push(await page.screenshot({ type: "jpeg", quality: 92, clip }));
+    }
+    await gif(browser, frames, `${OUT}/monoflop-eau.gif`, 520, FPS);
+    log("eau");
+  }, { seed: (d) => seedTakes("monoflop", d) });
+  if (code) throw new Error("échec : mer de MonoFlop");
 }
 
 const isLand = (i: number) => TILES[i]!.kind === "land";
@@ -327,8 +358,8 @@ const PARTS: Record<string, () => Promise<void>> = {
   "monoflop-bati": crowded,
 
   /** Les animations refaites, une par une. */
-  /** La mer au repos, vue de plus près : sept secondes à vitesse réelle. */
-  "monoflop-eau": () => clips("monoflop", [["eau", 7000]], { x: 280, y: 190, width: 560, height: 350 }),
+  /** La mer à vitesse réelle : cinq secondes à la vue normale, puis la caméra s'approche. */
+  "monoflop-eau": water,
   ...clipParts("monoflop", { achat: 4600, hotel: 3400, victoire: 5200, coutume: 4600 }),
   ...clipParts("jour-de-paie", { mois: 2200, courrier: 4600, victoire: 5200 }),
 

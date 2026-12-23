@@ -4,7 +4,7 @@ import { WIDEN, along, place } from "./caledonie.js";
 import { BEHIND, DECK_SPOTS, DICE_ZONE, PATH, PEBBLE, SPOTS, WATER, lotOffset } from "./layout.js";
 import { BULK, PROPS, type PropName } from "./props.js";
 import { countryAt, heightAt } from "./relief.js";
-import { afloat } from "./sea.js";
+import { afloat, onCourse } from "./sea.js";
 
 /*
  * Ce qui pousse et ce qui vit dans chaque quartier. Semis déterministe : chaque objet vérifie qu'il ne
@@ -145,7 +145,7 @@ export function plantCountry(): { group: THREE.Group; live(t: number): void } {
   for (let k = 0; k < 900; k++) {
     const x = (dice(k, 21) * 2 - 1) * 7;
     const z = (dice(k, 22) * 2 - 1) * 5.6;
-    if (heightAt(x, z) > -0.12) continue;
+    if (heightAt(x, z) > -0.12 || onCourse(x, z)) continue;
     const near = z > 3.9;
     const name = k % 3 === 0 ? "buoy" : near ? "dinghy" : "boat";
     const max = { buoy: 9, dinghy: 9, boat: 10 }[name];

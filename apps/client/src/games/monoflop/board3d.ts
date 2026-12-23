@@ -520,7 +520,7 @@ export class Board3D extends Stage3D {
   }
 
   protected tick(dt: number, clock: number, life: number): boolean {
-    this.island.live(clock);
+    this.island.live(clock, life);
     this.terrace.live(clock);
     const f = 1 - Math.exp(-dt * 11);
     let busy = false;
