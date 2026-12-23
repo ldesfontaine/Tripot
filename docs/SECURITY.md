@@ -123,6 +123,15 @@ pour tout le monde, c'est Docker qui masque celles des clients devant le proxy :
 `pnpm e2e:proxy` vérifie les deux montages en conteneur avec un vrai Caddy et un certificat local : cookies
 `__Host-` et `Secure` dans Chromium, WebSocket chiffré, adresses distinctes, en-tête inventé par le client ignoré.
 
+## Retirer l'administration
+
+`pnpm invite demote <pseudo>` (en conteneur : `docker exec tripot-8790 /nodejs/bin/node apps/server/dist/invite-cli.js
+demote <pseudo>`). Serveur allumé, l'effet est immédiat : ses pages ouvertes se reconnectent sans l'administration, il ne
+mène plus aucune salle, et les liens en attente qu'il a créés (administration, invitation, mot de passe) sont annulés.
+Les liens d'administration créés par une version d'avant n'ont pas d'auteur connu : ils sont annulés aussi. Le journal
+d'administration garde une ligne. L'hôte garde toujours son rôle. Les comptes qu'il a créés, administrateurs compris,
+restent : la commande liste les autres administrateurs, à retirer un par un.
+
 ## Accès perdu
 
 `pnpm invite host` donne un lien, valable une heure, pour choisir un nouveau mot de passe d'hôte. Il marche

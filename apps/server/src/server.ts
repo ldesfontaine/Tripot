@@ -31,6 +31,7 @@ import { hashToken, inviteLink, type InviteStore } from "./invites.js";
 import { Lobby, cleanRoomName, type Rejection, type Room, type Session } from "./lobby.js";
 import { StateFile } from "./persist.js";
 import { AuditLog } from "./audit.js";
+import { clearDemotion, pendingDemotions } from "./demotions.js";
 import { clientIp, isLoopback, networkOf, originAllowed } from "./net.js";
 import { createJournal, quote, type Logger } from "./journal.js";
 import { SocketGuard } from "./sockets.js";
@@ -222,7 +223,41 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, o
     for (const c of conns) if (c.session && c.adminOpen && isAdmin(c.session)) send(c, { t: "admin", data });
   }
 
+  /** Retraits de rôle demandés en console. Chaque étape peut être refaite : une panne laisse la demande en place. */
+  function applyDemotions(): void {
+    for (const id of pendingDemotions(config.dataDir)) {
+      const who = accounts.get(id);
+      // L'hôte garde son rôle, quoi que dise le fichier.
+      if (who && who.id !== accounts.owner()?.id) {
+        if (who.admin) demote(who);
+        invites.revokeLinksOf(who.id);
+      }
+      accounts.flush();
+      clearDemotion(config.dataDir, id);
+      pushAdmin();
+    }
+  }
+
+  function demote(who: Account): void {
+    try {
+      accounts.update(who, { admin: false }, true);
+    } catch (e) {
+      // Le rôle est retiré quand même ; ce sera écrit dès que le disque le permettra.
+      diskTrouble("comptes")(e);
+    }
+    lobby.demoted(who.id);
+    // Ses pages se reconnectent d'elles-mêmes, sans l'administration.
+    for (const c of conns) {
+      if (c.login?.account !== who.id) continue;
+      c.closing = true;
+      c.ws.terminate();
+    }
+    audit.add({ admin: "console", action: "rôle d'administrateur retiré", target: who.name, ok: true });
+    log(`${who.name} n'est plus administrateur (demandé en console)`);
+  }
+
   function handleAdmin(s: Session, a: Extract<Action, { t: `admin.${string}` }>): Rejection {
+    safely("retrait d'un rôle d'administrateur", applyDemotions);
     if (!isAdmin(s)) return { code: "not_admin" };
     const c = connBySession.get(s.id);
     if (a.t === "admin.list") {
@@ -235,7 +270,7 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, o
     let res: { ok: boolean; target: string };
     if (a.t === "admin.invite") {
       const label = cleanRoomName(a.label) ?? "invité";
-      if (c) sendLink(c, invites.create(label, a.admin ? "admin" : "player"), a.admin ? "admin" : "account");
+      if (c) sendLink(c, invites.create(label, a.admin ? "admin" : "player", undefined, accountOf(s)!.id), a.admin ? "admin" : "account");
       res = { ok: !!c, target: `invitation ${a.admin ? "d'administrateur " : ""}« ${label} »` };
     } else if (a.t === "admin.revoke") {
       const inv = invites.active().find((i) => i.id === a.invite);
@@ -258,7 +293,7 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, o
   function manage(a: Extract<Action, { t: "admin.disable" | "admin.reset" | "admin.logout" }>, who: Account, c: Conn | undefined): boolean {
     if (a.t === "admin.reset") {
       if (!c || who.disabled) return false;
-      sendLink(c, invites.create(who.name, "reset", who.id), "password");
+      sendLink(c, invites.create(who.name, "reset", who.id, c.session?.account ?? undefined), "password");
       return true;
     }
     if (a.t === "admin.disable") {
@@ -404,6 +439,9 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, o
     // Un compte supprimé à la main dans le fichier ne laisse pas de joueur derrière lui.
     for (const s of [...lobby.sessions.values()]) if (s.account && !accounts.get(s.account)) lobby.drop(s);
   }
+
+  // Demandé pendant que le serveur était éteint.
+  safely("retrait d'un rôle d'administrateur", applyDemotions);
 
   let retryAt = 0;
   function persist(last = false): void {
@@ -654,7 +692,10 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, o
       unsaved.delete("comptes");
     });
   }, 5_000);
-  const gameClock = setInterval(() => lobby.tickGames(), 250);
+  const gameClock = setInterval(() => {
+    safely("retrait d'un rôle d'administrateur", applyDemotions);
+    lobby.tickGames();
+  }, 250);
   const rtClock = setInterval(() => rtLoop.run(realtimeTick), 4);
   const saver = setInterval(() => persist(), 1_000);
 

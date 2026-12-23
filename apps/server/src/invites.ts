@@ -42,6 +42,8 @@ const InviteSchema = z
     account: z.string().optional(),
     /** Place tenue dans une partie commencée avant les comptes. */
     seat: z.string().optional(),
+    /** Qui l'a créé : un compte depuis l'administration, ou `console`. Absent : créé par une version d'avant. */
+    by: z.string().optional(),
   })
   .transform((i) => ({ ...i, kind: i.kind ?? (OLD_HOST.test(i.label) ? ("host" as const) : ("player" as const)) }));
 const FileSchema = z.object({ invites: z.array(InviteSchema) });
@@ -124,10 +126,10 @@ export class InviteStore {
   }
 
   /** Crée un lien. Le jeton en clair n'est retourné qu'ici, jamais stocké. Un nouveau lien de mot de passe remplace le précédent. */
-  create(label: string, kind: InviteKind = "player", account?: string): { invite: Invite; token: string } {
+  create(label: string, kind: InviteKind = "player", account?: string, by?: string): { invite: Invite; token: string } {
     const t = token(32);
     const now = this.now();
-    const invite: Invite = { id: shortId(), label, hash: hashToken(t), createdAt: new Date(now).toISOString(), revoked: false, kind, expiresAt: new Date(now + TTL[kind]).toISOString(), ...(account ? { account } : {}) };
+    const invite: Invite = { id: shortId(), label, hash: hashToken(t), createdAt: new Date(now).toISOString(), revoked: false, kind, expiresAt: new Date(now + TTL[kind]).toISOString(), ...(account ? { account } : {}), ...(by ? { by } : {}) };
     this.edit(() => {
       for (const i of this.invites) if (account && i.account === account) i.revoked = true;
       this.invites.push(invite);
@@ -172,6 +174,18 @@ export class InviteStore {
   /** Annule tous les liens actifs qui répondent au critère. */
   revokeAll(test: (i: Invite) => boolean): void {
     if (this.active().some(test)) this.edit(() => this.invites.forEach((i) => test(i) && (i.revoked = true)));
+  }
+
+  /**
+   * Retrait d'un rôle d'administrateur : annule les liens que ce compte a créés, et les liens d'administration
+   * dont on ignore l'auteur (faits par une version d'avant), qui pourraient être les siens. Rend leur nombre.
+   */
+  revokeLinksOf(account: string): number {
+    this.reload();
+    const his = (i: Invite) => i.by === account || (i.by === undefined && i.kind === "admin");
+    const count = this.active().filter(his).length;
+    this.revokeAll(his);
+    return count;
   }
 
   verify(t: string): Invite | null {

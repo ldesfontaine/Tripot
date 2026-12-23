@@ -7,7 +7,8 @@ import { PASSWORD_HASH } from "./password.js";
 
 /*
  * Comptes : data/accounts.json. Seul le serveur l'écrit ; la commande en console ne fait que le lire
- * (elle agit en créant des liens, voir invites.ts), il n'y a donc jamais deux écrivains.
+ * (elle agit en créant des liens, voir invites.ts, ou des demandes, voir demotions.ts), il n'y a donc jamais
+ * deux écrivains.
  */
 
 const AccountSchema = z.object({
@@ -118,7 +119,7 @@ export class AccountStore {
    * Si le disque refuse, le changement est annulé et l'erreur remonte. `insist` : il vaut quand même, tout de
    * suite, et sera écrit dès que possible (désactiver un compte ne peut pas attendre qu'on vide le disque).
    */
-  update(a: Account, patch: Partial<Pick<Account, "password" | "disabled" | "color">>, insist = false): void {
+  update(a: Account, patch: Partial<Pick<Account, "password" | "disabled" | "color" | "admin">>, insist = false): void {
     const before = { ...a };
     Object.assign(a, patch);
     try {

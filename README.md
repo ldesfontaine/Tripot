@@ -84,6 +84,7 @@ En console, si besoin :
 pnpm invite host              # mot de passe d'hôte perdu : lien pour en choisir un autre
 pnpm invite create Bob --admin    # compte d'administrateur (sans --admin : compte ordinaire, qui n'ouvre pas de salle)
 pnpm invite reset Bob         # lien de nouveau mot de passe
+pnpm invite demote Bob        # retire le rôle d'administrateur
 pnpm invite list; pnpm invite revoke <id>
 ```
 

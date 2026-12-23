@@ -382,6 +382,8 @@ export class App implements Shell {
 
   private renderBar(s: ClientState | null): void {
     this.adminBtn.hidden = !s?.admin;
+    // Rôle retiré pendant que le panneau était ouvert.
+    if (!s?.admin) this.admin.close();
     // En partie, la barre est au jeu : le compte attend à l'accueil et dans la salle.
     this.accountBtn.hidden = !this.who || !!this.gate || s?.room?.phase === "playing";
     this.accountBtn.textContent = this.who?.name ?? "";

@@ -223,6 +223,21 @@ export class Lobby {
     return s.guest === null && s.account !== null && (this.opts.isAdmin(s) || (room !== undefined && room.elder === s.account));
   }
 
+  /** Ce compte n'est plus administrateur : il ne mène et n'observe plus aucune salle. */
+  demoted(account: string): void {
+    const s = this.byAccount.get(account);
+    for (const room of this.rooms.values()) {
+      const watched = s !== undefined && room.spectators.delete(s.id);
+      if (watched) s.roomCode = null;
+      const concerned = watched || room.owner === account || room.elder === account || (s !== undefined && room.hostId === s.id);
+      if (!concerned) continue;
+      if (room.owner === account) room.owner = null;
+      if (room.elder === account) room.elder = null;
+      this.settleHost(room);
+      this.bump(room);
+    }
+  }
+
   /** Le joueur de ce compte, créé s'il n'est nulle part. */
   sessionOf(account: string, name: string, color: number | null = null): Session {
     const known = this.byAccount.get(account);
