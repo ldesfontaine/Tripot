@@ -377,7 +377,42 @@ export async function lightStudio(el: HTMLElement): Promise<void> {
     }
     return runs.sort((a, b) => a - b)[Math.floor(runs.length / 4)]!;
   };
-  Object.assign(api, { gap, options, cost, paint });
+  /**
+   * Le sol dit-il la même chose que les règles ? Des places où l'on tient debout, vues comme en jeu : la clarté du sol à l'écran,
+   * à côté de la lumière que les règles donnent à qui s'y tient. `night` : la vision de nuit de celui qui regarde.
+   */
+  const floors = (step: number, night: number): { x: number; y: number; z: number; rule: number; seen: number }[] => {
+    const lamps = new Uint8Array(def.lamps.length).fill(1);
+    const field = fieldOf(def);
+    const state: LightState = { lamps, torches: [], flashes: [] };
+    const out: { x: number; y: number; z: number; rule: number; seen: number }[] = [];
+    const gl = renderer.getContext();
+    const [w, h] = [Math.max(4, Math.round(W * 0.06)), Math.max(4, Math.round(H * 0.06))];
+    const px = new Uint8Array(w * h * 4);
+    things.visible = false;
+    for (let x = 1; x < def.w - 1; x += step)
+      for (let y = 1; y < def.d - 1; y += step) {
+        const z = space.groundAt(x, y, 1.3, 0.1);
+        let ok = true;
+        space.near(x, y, 0.35, (s) => void (ok &&= z + 1.7 < s.z0 || z + 0.1 > s.z1));
+        if (!ok) continue;
+        // De l'épaule de quelqu'un, à deux mètres et demi, là où rien ne s'interpose.
+        let from: [number, number, number] | null = null;
+        for (let k = 0; k < 8 && !from; k++) {
+          const e: [number, number, number] = [x + Math.cos(k * 0.785) * 1.9, y + Math.sin(k * 0.785) * 1.9, z + 1.7];
+          if (space.sees(x, y, z + 0.06, ...e)) from = e;
+        }
+        if (!from) continue;
+        api.shoot({ from, to: [x, y, z], fov: 50, lamps: "toutes", night });
+        gl.readPixels((W - w) >> 1, (H - h) >> 1, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
+        let sum = 0;
+        for (let i = 0; i < px.length; i += 4) sum += 0.2126 * (px[i]! / 255) ** 2.2 + 0.7152 * (px[i + 1]! / 255) ** 2.2 + 0.0722 * (px[i + 2]! / 255) ** 2.2;
+        out.push({ x, y, z, rule: Math.max(field.at(x, y, z + 1.36, state), field.at(x, y, z + 0.6, state)), seen: sum / (px.length / 4) });
+      }
+    things.visible = true;
+    return out;
+  };
+  Object.assign(api, { gap, options, cost, paint, floors });
   (window as unknown as { __lumiere: typeof api }).__lumiere = api;
 }
 

@@ -55,6 +55,22 @@ try {
         const g = await page.evaluate(([o]) => (window as any).__lumiere.gap(4, 11, o), [objects] as const);
         console.log(`${id} ${q}, ${objects ? "avec les objets" : "murs seuls"} : ${g.n} points, dont ${g.lit} éclairés ; écart moyen ${g.mean.toFixed(4)}, 99 % sous ${g.p99.toFixed(3)} ; décisions différentes ${((100 * g.flips) / g.n).toFixed(2)} % ; dans un faisceau mais à l'ombre : ${g.dark} points pour les règles, ${g.seen} à l'image`);
       }
+    if (process.argv.includes("--sols")) {
+      // Un sol non éclairé doit paraître plus sombre qu'un sol éclairé, quelle que soit sa matière.
+      const pts = await page.evaluate(([s, n]) => (window as any).__lumiere.floors(s, n) as { x: number; y: number; z: number; rule: number; seen: number }[], [Number(arg("pas", "1.5")), Number(arg("vision", "13"))] as const);
+      const by = (l: typeof pts) => l.map((p) => p.seen).sort((a, b) => a - b);
+      const [lit, dark] = [pts.filter((p) => p.rule >= 0.25), pts.filter((p) => p.rule < 0.25)];
+      const at = (l: number[], k: number) => l[Math.min(l.length - 1, Math.floor(l.length * k))] ?? 0;
+      const [a, b] = [by(lit), by(dark)];
+      // Seuil qui se trompe le moins : ce qu'un œil habitué au lieu finit par lire.
+      const cut = [...a, ...b].sort((p, q) => p - q).map((t) => ({ t, bad: a.filter((v) => v < t).length / Math.max(1, a.length) + b.filter((v) => v >= t).length / Math.max(1, b.length) })).sort((p, q) => p.bad - q.bad)[0]!;
+      const wrong = dark.filter((p) => p.seen >= cut.t).sort((p, q) => q.seen - p.seen);
+      console.log(`${id} ${q}, sols : ${lit.length} places éclairées (clarté médiane ${at(a, 0.5).toFixed(3)}, 10 % sous ${at(a, 0.1).toFixed(3)}), ${dark.length} dans l'ombre (médiane ${at(b, 0.5).toFixed(3)}, 10 % au-dessus de ${at(b, 0.9).toFixed(3)})`);
+      console.log(`  dans l'ombre pour les règles, clair à l'œil : ${wrong.length} (${((100 * wrong.length) / Math.max(1, dark.length)).toFixed(0)} %) ; éclairé, sombre à l'œil : ${a.filter((v) => v < cut.t).length}`);
+      console.log(`  les pires : ${wrong.slice(0, 14).map((p) => `${p.x};${p.y};${p.z.toFixed(1)}=${p.seen.toFixed(2)}/${p.rule.toFixed(2)}`).join("  ")}`);
+      await page.context().close();
+      return;
+    }
     for (const v of arg("vue", "0").split(",").map(Number))
       for (const e of arg("etat", ETATS).split(",")) {
         const shot = VIEWS[id as "casino"][v]!(e);
@@ -92,13 +108,18 @@ try {
       }
     await page.context().close();
   })));
+  if (process.argv.includes("--sols")) process.exitCode = 0;
+  else await sheet();
+} finally {
+  await browser.close();
+  await vite.close();
+}
+
+async function sheet(): Promise<void> {
   // La planche : une ligne par lieu, cran et vue ; une colonne par état.
   const page = await (await browser.newContext({ viewport: { width: 1920, height: 200 } })).newPage();
   const states = arg("etat", ETATS).split(",");
   const rows = arg("lieu", "casino").split(",").flatMap((id) => arg("vue", "0").split(",").flatMap((v) => arg("cran", "haute").split(",").map((q) => states.map((e) => [`${id}${v}-${q}-${e}`, readFileSync(`${out}/${id}${v}-${q}-${e}.png`).toString("base64")] as const))));
   await page.setContent(`<style>body{margin:0;background:#222;font:600 15px sans-serif;color:#fff}div{display:grid;grid-template-columns:repeat(${states.length},1fr);gap:4px}figure{margin:0;position:relative}img{width:100%;display:block}figcaption{position:absolute;left:6px;top:4px;text-shadow:0 0 4px #000}</style><div>${rows.flat().map(([n, d]) => `<figure><img src="data:image/png;base64,${d}"><figcaption>${n}</figcaption></figure>`).join("")}</div>`);
   await page.screenshot({ path: `${out}/planche.jpg`, type: "jpeg", quality: 88, fullPage: true });
-} finally {
-  await browser.close();
-  await vite.close();
 }
