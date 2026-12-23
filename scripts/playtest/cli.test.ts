@@ -86,7 +86,7 @@ describe("client de playtest", () => {
     back.srv.lobby.apply(ana, { t: "room.settings", id: ana.lastActionId + 1, settings: { idleSec: 45 } });
     await cli("do", "bob", "pret");
     back.srv.lobby.apply(ana, { t: "room.start", id: ana.lastActionId + 1 });
-    expect(await cli("do", "bob", "case 12")).toMatch(/le 12, Soldes : /);
+    expect(await cli("do", "bob", "case 8")).toMatch(/le 8, Caisse électorale : /);
     const state = await cli("do", "bob", "etat");
     expect(state).toMatch(/Ta case : /);
     expect(state).toMatch(/tour automatique dans \d+ s/);

@@ -4,8 +4,21 @@ import type { Art, CardFace } from "../common/card-art.js";
 /* Le dessin et le montant de chaque carte de Jour de paie. */
 
 /** Dans l'ordre du pack : un dessin par carte. */
-const MAIL_ART: Art[] = ["ampoule", "wifi", "maison", "bouclier", "robinet", "poubelle", "telephone", "gamelle", "barbecue", "voiture", "poele", "plante", "pizza", "lit", "ticket", "haltere", "parking", "vitesse", "musique", "poubelle", "feu", "livre", "gateau", "soin", "papier", "bocal", "ticket", "billet", "ticket", "verre", "camion", "verre", "ballon", "boules", "anneaux", "carton", "train", "voiture", "valise"];
-const DEAL_ART: Art[] = ["velo", "pain", "tasse", "vinyle", "raquette", "trottinette", "canape", "montre", "oeuf", "lapin", "barbecue", "timbre", "assiette", "lave", "poisson", "casque", "outil", "guitare", "rouleau", "pizza"];
+const MAIL_ART: Art[] = [
+  // Factures
+  ...(["ampoule", "wifi", "maison", "bouclier", "robinet", "poubelle", "telephone", "gamelle", "barbecue", "parking", "vitesse", "musique", "livre", "boules", "papier", "robinet", "maison", "frigo", "anneaux", "guitare", "camion", "valise"] as const),
+  // Médecin, puis garage
+  ...(["soin", "dent", "thermometre", "haltere", "lunettes", "photo", "bouteille", "gamelle", "thermometre"] as const),
+  ...(["voiture", "roue", "voiture", "ampoule", "outil", "musique", "voiture", "bouteille", "parking"] as const),
+  // Assurances, billets, « En cas de besoin »
+  ...Array<Art>(6).fill("bouclier"),
+  ...(["ticket", "ticket", "ticket", "gateau", "ticket", "pain", "chat", "cadeau"] as const),
+  ...Array<Art>(5).fill("de"),
+  // Cartes postales, puis publicités
+  ...(["route", "poisson", "case", "camion", "valise", "enveloppe", "gateau", "chat", "photo", "enveloppe", "cle"] as const),
+  ...(["poele", "plante", "pizza", "lit", "ticket", "haltere", "lunettes", "outil", "enveloppe", "maison"] as const),
+];
+const DEAL_ART: Art[] = ["fer", "voilier", "camion", "caravane", "oeuf", "guitare", "pizza", "montre", "barbecue", "canape", "timbre", "casque", "vinyle", "velo", "tasse", "lave"];
 const MALUS_ART: Art[] = ["reveil", "lavelinge", "thermometre", "cle", "frigo", "telephone", "roue", "outil", "verre", "soleil", "cadenas", "carton", "thermometre", "ballon", "poubelle", "imprimante", "tasse", "lunettes", "voiture", "camion", "cadeau", "chat", "assiette", "bougie", "dent"];
 const BONUS_ART: Art[] = ["billet", "canape", "cadeau", "verre", "ticket", "soleil", "bouclier", "chat", "assiette", "billet", "gateau", "papier", "billet", "bocal", "de"];
 
@@ -14,7 +27,7 @@ export interface MailFace extends CardFace {
   sort?: string;
 }
 
-const SORT: Record<(typeof MAIL)[number]["type"], string> = { facture: "Facture", pub: "Publicité", amende: "Amende", cadeau: "Bonne nouvelle", demande_argent: "On vous demande", deplacement: "En route" };
+const SORT: Record<(typeof MAIL)[number]["type"], string> = { facture: "Facture", medecin: "Médecin", garage: "Garage", "assurance-medecin": "Assurance maladie", "assurance-garage": "Assurance auto", loterie: "Billet de loterie", besoin: "À garder", postale: "Carte postale", publicite: "Publicité" };
 
 const signed = (n: number): string => `${n > 0 ? "+" : "−"}${JourDePaie.money(Math.abs(n))}`;
 
@@ -24,14 +37,16 @@ export function faceOf(deck: JourDePaie.Deck, title: string): MailFace {
     const i = MAIL.findIndex((c) => c.titre === title);
     const c = MAIL[i];
     if (!c) return { art: "papier" };
-    // Le beau-frère laisse le choix : 50 ou 200, la phrase le dit.
-    const n = c.titre === "Beau-frère en difficulté" ? 0 : c.effet.montant;
-    return { art: MAIL_ART[i]!, sort: SORT[c.type], ...(n ? { amount: { text: signed(n), good: n > 0, note: c.type === "facture" ? "le jour de paye" : "tout de suite" }, plain: !c.effet.notes } : {}) };
+    const base = { art: MAIL_ART[i]!, sort: SORT[c.type] };
+    if (c.montant === undefined) return base;
+    if (c.type === "loterie") return { ...base, amount: { text: signed(c.montant), good: true, note: "en t'arrêtant sur le 30" } };
+    const cover = c.type.startsWith("assurance");
+    return { ...base, amount: { text: signed(-c.montant), good: false, note: cover ? "de prime, le 31" : "le jour de paye" }, plain: c.type === "facture" };
   }
   if (deck === "affaires") {
     const i = DEALS.findIndex((c) => c.titre === title);
     const c = DEALS[i];
-    return c ? { art: DEAL_ART[i]!, amount: { text: JourDePaie.money(c.prix_achat), good: true, note: `à l'achat, revente ${JourDePaie.money(c.prix_revente)}` } } : { art: "ticket" };
+    return c ? { art: DEAL_ART[i]!, amount: { text: JourDePaie.money(c.prix_achat), good: true, note: `à l'achat, valeur réelle ${JourDePaie.money(c.prix_revente)}` } } : { art: "ticket" };
   }
   const pile = deck === "malus" ? MALUS : BONUS;
   const i = pile.findIndex((c) => c.titre === title);

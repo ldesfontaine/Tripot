@@ -26,8 +26,8 @@ const LOOK: Record<DayKind, [base: string, ink: string]> = {
   loterie: ["#f08a4b", INK],
   dimanche: ["#f7efe0", INK],
   pari: ["#f08a4b", INK],
+  heure: ["#39406e", CREAM],
   soldes: ["#f08a4b", INK],
-  "vide-grenier": ["#eadbb8", INK],
   fisc: ["#8d3550", CREAM],
   apero: ["#f08a4b", INK],
   cafe: ["#8a5a44", CREAM],
@@ -161,35 +161,35 @@ const ICONS: Partial<Record<DayKind, (g: G, back: string, day: Day) => void>> = 
     disc(g, -0.42, -0.12, 0.2);
   },
   pari: (g, back) => {
-    slabShape(g, -0.95, -0.75, 1.9, 1.2, 0.16);
-    line(g, 0.18, [-0.4, 0.8], [0.4, 0.8]);
-    g.strokeStyle = back;
-    line(g, 0.13, [0, -0.62], [0, 0.32]);
-    disc(g, 0, 0, 0);
+    // Un dé, sur la face six.
+    g.save();
+    g.rotate(-0.18);
+    slabShape(g, -0.8, -0.8, 1.6, 1.6, 0.3);
     g.fillStyle = back;
-    g.font = "800 0.72px 'Bricolage Grotesque Variable', sans-serif";
-    g.textAlign = "center";
-    g.fillText("2", -0.47, 0.1);
-    g.fillText("1", 0.47, 0.1);
+    for (const x of [-0.38, 0.38]) for (const y of [-0.46, 0, 0.46]) disc(g, x, y, 0.15);
+    g.restore();
+  },
+  heure: (g, back) => {
+    // Une horloge, et sa flèche qui revient en arrière.
+    disc(g, 0.05, 0.08, 0.72);
+    g.strokeStyle = back;
+    g.lineCap = "round";
+    line(g, 0.15, [0.05, -0.32], [0.05, 0.1], [0.34, 0.28]);
+    g.strokeStyle = g.fillStyle;
+    g.lineWidth = 0.15;
+    g.beginPath();
+    g.arc(0.05, 0.08, 0.95, -Math.PI * 0.35, -Math.PI * 0.85, true);
+    g.stroke();
+    g.beginPath();
+    g.moveTo(-1.08, -0.2);
+    g.lineTo(-0.98, -0.72);
+    g.lineTo(-0.52, -0.42);
+    g.fill();
   },
   soldes: (g) => {
     disc(g, -0.48, -0.45, 0.32);
     disc(g, 0.48, 0.45, 0.32);
     line(g, 0.2, [0.55, -0.75], [-0.55, 0.75]);
-  },
-  "vide-grenier": (g, back) => {
-    slabShape(g, -0.85, -0.2, 1.7, 1.0, 0.1);
-    g.beginPath();
-    g.moveTo(-0.85, -0.25);
-    g.lineTo(-1.0, -0.72);
-    g.lineTo(-0.18, -0.5);
-    g.lineTo(0, -0.25);
-    g.lineTo(0.18, -0.5);
-    g.lineTo(1.0, -0.72);
-    g.lineTo(0.85, -0.25);
-    g.fill();
-    g.fillStyle = back;
-    g.fillRect(-0.32, 0.12, 0.64, 0.15);
   },
   fisc: (g, back) => {
     g.lineCap = "round";
@@ -201,21 +201,18 @@ const ICONS: Partial<Record<DayKind, (g: G, back: string, day: Day) => void>> = 
     g.fillRect(-0.36, -0.28, 0.48, 0.12);
     g.fillRect(-0.36, -0.02, 0.32, 0.12);
   },
-  apero: (g) => {
-    for (const s of [-1, 1]) {
-      g.save();
-      g.translate(s * 0.44, 0);
-      g.rotate(s * 0.22);
-      g.beginPath();
-      g.moveTo(-0.34, -0.75);
-      g.lineTo(0.34, -0.75);
-      g.quadraticCurveTo(0.3, 0.12, 0, 0.12);
-      g.quadraticCurveTo(-0.3, 0.12, -0.34, -0.75);
-      g.fill();
-      g.fillRect(-0.06, 0.05, 0.12, 0.62);
-      g.fillRect(-0.26, 0.64, 0.52, 0.13);
-      g.restore();
-    }
+  apero: (g, back) => {
+    // Une urne, et le billet qu'on y glisse.
+    g.save();
+    g.rotate(0.1);
+    slabShape(g, -0.36, -0.98, 0.72, 0.8, 0.06);
+    g.fillStyle = back;
+    g.fillRect(-0.2, -0.78, 0.4, 0.11);
+    g.restore();
+    slabShape(g, -0.85, -0.25, 1.7, 1.15, 0.12);
+    g.fillStyle = back;
+    g.fillRect(-0.5, -0.1, 1.0, 0.13);
+    disc(g, 0, 0.45, 0.2);
   },
   cafe: (g) => {
     slabShape(g, -0.75, -0.2, 1.2, 0.95, 0.24);
@@ -311,9 +308,9 @@ function paintDay(g: G, day: Day, x: number, y: number): void {
   g.restore();
 }
 
-export function dayAtlas(anisotropy: number): THREE.CanvasTexture {
-  const [c, g] = makeCanvas(COLS * W, Math.ceil(DAYS.length / COLS) * H);
-  for (const day of DAYS) paintDay(g, day, (day.d % COLS) * W, Math.floor(day.d / COLS) * H);
+export function dayAtlas(anisotropy: number, days: Day[]): THREE.CanvasTexture {
+  const [c, g] = makeCanvas(COLS * W, Math.ceil(days.length / COLS) * H);
+  for (const day of days) paintDay(g, day, (day.d % COLS) * W, Math.floor(day.d / COLS) * H);
   const t = canvasTexture(c);
   t.anisotropy = anisotropy;
   return t;

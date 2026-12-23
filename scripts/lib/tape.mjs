@@ -32,6 +32,27 @@ export const installBlinds = (page) =>
       return ext;
     };
   });
+
+/** Allège la page, et permet de lui couper le réseau : `__net.cut()` fait tomber les prises, `__net.restore()` les laisse revenir. */
+export async function installCut(page) {
+  await installBlinds(page);
+  await page.addInitScript(() => {
+    const Real = window.WebSocket;
+    const open = new Set();
+    let down = false;
+    class Cuttable extends Real {
+      constructor(url) {
+        super(url);
+        open.add(this);
+        this.addEventListener("close", () => open.delete(this));
+        if (down) this.close();
+      }
+    }
+    window.WebSocket = Cuttable;
+    Object.assign(window, { __net: { cut: () => ((down = true), open.forEach((ws) => ws.close())), restore: () => (down = false) } });
+  });
+}
+
 export const blind = (page, on) =>
   page.evaluate((v) => {
     window.__blind = v;

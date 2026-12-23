@@ -7,30 +7,10 @@ import type { Page } from "playwright-core";
 import type { GameId } from "../packages/shared/src/index.ts";
 import { BotClient } from "./lib/bot-client.ts";
 import { click, withTripot } from "./lib/harness.mjs";
-import { installBlinds } from "./lib/tape.mjs";
+import { installCut } from "./lib/tape.mjs";
 
 type Settings = Record<string, string | number | boolean>;
 type Cut = { cut: () => void; restore: () => void };
-
-/** Coupe et rétablit le réseau de la page : les prises ouvertes tombent, les nouvelles échouent. */
-async function installCut(page: Page): Promise<void> {
-  await installBlinds(page);
-  await page.addInitScript(() => {
-    const Real = window.WebSocket;
-    const open = new Set<WebSocket>();
-    let down = false;
-    class Cuttable extends Real {
-      constructor(url: string | URL) {
-        super(url);
-        open.add(this);
-        this.addEventListener("close", () => open.delete(this));
-        if (down) this.close();
-      }
-    }
-    window.WebSocket = Cuttable;
-    Object.assign(window, { __net: { cut: () => ((down = true), open.forEach((ws) => ws.close())), restore: () => (down = false) } });
-  });
-}
 
 /** Ce que l'observateur voit : les sièges et le journal, ou les combattants et s'ils bougent. */
 const seen = (page: Page) =>

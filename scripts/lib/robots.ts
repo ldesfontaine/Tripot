@@ -105,7 +105,7 @@ export function monoflopStep(s: MState, ctx: Ctx): Step {
 
 type JModule = typeof import("../../packages/shared/src/index.ts");
 type JState = JourDePaie.JState;
-type JView = Omit<JState, "decks" | "queue" | "used">;
+type JView = Omit<JState, "decks" | "queue" | "used" | "fresh">;
 
 /** Coup d'un robot de Jour de paie : un joueur raisonnable, qui garde de quoi payer ses factures et place le reste. */
 export function jourDePaieMove(s: JView, pid: string, rng: Rng, m: JModule = shared): JourDePaie.JourDePaieMove | null {

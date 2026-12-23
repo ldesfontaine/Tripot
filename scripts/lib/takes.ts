@@ -73,10 +73,13 @@ export const JDP: Record<string, Take<JView, JEvent>> = {
   courrier: { ms: 7600, every: 320, act: (v) => { const c = MAIL.find((x) => x.titre === "Loyer du mois")!; return [{ e: "card", p: me(v).id, deck: "courrier", title: c.titre, text: c.texte, rule: JourDePaie.mailRule(c) }]; } },
   facture: { ms: 2000, every: 100, act: (v) => [{ e: "bill", p: me(v).id, card: 0 }] },
   affaire: { ms: 2200, every: 120, act: (v) => ((me(v).cash += 400), [{ e: "deal", p: me(v).id, card: 0, price: 400, sold: true }]) },
-  paie: { ms: 6400, every: 270, act: (v) => ((me(v).cash += 2000), [{ e: "payday", p: me(v).id, salary: 2000, bills: 300, interest: 0, month: v.month }]) },
+  paie: { ms: 6400, every: 270, act: (v) => ((me(v).cash += 2000), [{ e: "payday", p: me(v).id, salary: 2000, earned: 120, bills: 860, interest: 0, due: 0, month: v.month }]) },
   mois: { ms: 4600, every: 160, from: (v) => v.players.forEach((p) => (p.pos = 0)), act: (v) => { v.month += 1; for (const p of v.players) p.month = v.month; const first = v.players[1]!; v.turn = 1; return [{ e: "month", month: v.month, first: first.id }]; } },
   tous: { ms: 2400, every: 120, act: (v) => [{ e: "pays", list: v.players.filter((p) => p !== me(v)).map((p) => ({ from: p.id, to: me(v).id, amount: 60 })), why: "cadeau" }] },
-  cagnotte: { ms: 2400, every: 120, act: (v) => ((v.pot += 160), [{ e: "pay", from: me(v).id, to: null, amount: 160, why: "amende", pot: true }]) },
+  cagnotte: { ms: 2400, every: 120, act: (v) => ((v.pot += 1200), [{ e: "pays", list: v.players.map((p) => ({ from: p.id, to: null, amount: 300 })), why: "caisse électorale", pot: true }]) },
+  table: { ms: 3400, every: 170, act: (v) => [{ e: "table", why: "partie", rounds: [v.players.map((p, k) => ({ p: p.id, d: [3, 5, 5, 2, 1, 4][k]! })), v.players.slice(1, 3).map((p, k) => ({ p: p.id, d: [6, 2][k]! }))], winner: v.players[1]!.id, prize: 600 }] },
+  heure: { ms: 4200, every: 200, act: (v) => { const moves = v.players.filter((p) => p.pos > 1).map((p) => ({ p: p.id, from: p.pos, to: --p.pos })); return [{ e: "clock", p: me(v).id, moves, again: [] }]; } },
+  six6: { ms: 3000, every: 150, act: (v) => { const amount = v.pot; v.pot = 0; me(v).cash += amount; return [{ e: "jackpot", p: me(v).id, amount }]; } },
   vote: { ms: 4000, every: 200, act: (v) => [{ e: "vote", title: "Qui offre l'apéro ?", winner: v.players[1]!.id, tally: { [v.players[1]!.id]: 3, [me(v).id]: 1 } }] },
   tour: { ms: 1600, every: 100, act: (v) => ((v.turn = (v.turn + 1) % v.players.length), [{ e: "turn", p: v.players[v.turn]!.id }]) },
   victoire: { ms: 7200, every: 300, from: (v) => { v.month = v.settings.months; for (const p of v.players) p.month = v.month; me(v).cash = 6400; }, act: (v) => { const scores = Object.fromEntries(v.players.map((p) => [p.id, JourDePaie.score(p)])); const ranking = [...v.players].sort((a, b) => scores[b.id]! - scores[a.id]!).map((p) => p.id); v.ended = { winner: ranking[0]!, ranking, scores }; return [{ e: "end", winner: ranking[0]! }]; } },
@@ -86,6 +89,6 @@ export const JDP: Record<string, Take<JView, JEvent>> = {
 export const seedTakes = (game: "monoflop" | "jour-de-paie", d: string, NAMES = ["Ana", "Bob", "Cleo", "Dan"]): unknown =>
   game === "monoflop"
     ? writeScene<MonoFlop.MState>(d, { game: "monoflop", names: NAMES, seed: 7, settings: { idleSec: 0 }, step: monoflopStep, until: (s) => s.round >= 14 && s.players[s.turn]!.name === "Ana" && s.stage.k === "roll" && !s.players[s.turn]!.held })
-    : writeScene<JourDePaie.JState>(d, { game: "jour-de-paie", names: NAMES, seed: 7, settings: { idleSec: 0 }, step: jourDePaieStep, until: (s) => s.month >= 2 && s.players[s.turn]!.name === "Ana" && s.stage.k === "roll" && s.players[s.turn]!.pos >= 8, prep: (s) => void (s.pot = 90) });
+    : writeScene<JourDePaie.JState>(d, { game: "jour-de-paie", names: NAMES, seed: 7, settings: { idleSec: 0 }, step: jourDePaieStep, until: (s) => s.month >= 2 && s.players[s.turn]!.name === "Ana" && s.stage.k === "roll" && s.players[s.turn]!.pos >= 8, prep: (s) => void (s.pot = 900) });
 
 export type Hook = { __plateau: { view(): unknown; play(v: unknown, e: unknown[]): void } };

@@ -611,6 +611,35 @@ describe("Lobby : observateur et redémarrage", () => {
     expect(old.apply(again, { t: "room.watch", id: 2, code })).toBeNull();
     expect(old.sessions.get(a.id)!.roomCode).toBe(code);
   });
+
+  it("une partie de Jour de paie d'avant les vraies règles revient au salon, avec ses joueurs, et se relance", () => {
+    const opts = { maxRooms: 3, rng: () => 0 };
+    const hooks = () => ({ roomChanged() {}, leftRoom() {}, gameChanged: vi.fn(), failed: vi.fn() });
+    const lobby = new Lobby(hooks(), opts);
+    const [a, b] = ["Ana", "Bob"].map((n) => lobby.sessionOf(`i-${n}`, n)) as [Session, Session];
+    lobby.apply(a, { t: "room.create", id: 1, game: "jour-de-paie" });
+    const code = a.roomCode!;
+    lobby.apply(b, { t: "room.join", id: 1, code });
+    lobby.apply(b, { t: "room.ready", id: 2, ready: true });
+    lobby.apply(a, { t: "room.start", id: 2 });
+    const saved = JSON.parse(JSON.stringify(lobby.snapshot()));
+    // Telle que la 0.7 l'écrivait : l'ancien état, et des réglages qui n'existent plus.
+    const old = saved.rooms[0];
+    old.state = { v: 1, players: old.state.players.map(({ id, name, color }: { id: string; name: string; color: number }) => ({ id, name, color, cash: 1200, loan: 300, deals: [{ card: 19, boughtTurn: 2 }], bills: [38], pos: 12, month: 2 })), turn: 0, stage: { k: "done" }, log: [] };
+    old.settings = { ...old.settings, lottery: true, bets: true, miniGames: true, lastTurns: 3 };
+    delete old.settings.houseRules;
+
+    const h = hooks();
+    const back = new Lobby(h, opts);
+    back.restore(saved);
+    expect(h.failed).not.toHaveBeenCalled();
+    const room = back.rooms.get(code)!;
+    expect(room).toMatchObject({ phase: "lobby", state: null, paused: false, players: [a.id, b.id] });
+    expect(room.settings).toMatchObject({ houseRules: false, startingCash: 2000 });
+    expect(back.apply(back.sessions.get(b.id)!, { t: "room.ready", id: 3, ready: true })).toBeNull();
+    expect(back.apply(back.sessions.get(a.id)!, { t: "room.start", id: 3 })).toBeNull();
+    expect((back.rooms.get(code)!.state as { v: number }).v).toBe(2);
+  });
 });
 
 describe("Lobby : confinement des pannes", () => {

@@ -1292,6 +1292,7 @@ describe('Les cartes utilisées', () => {
     const t = nouvelleTable({ joueurs: 2, mois: 12 });
     const jour = t.plateau().findIndex((c, i) => c === 'courrier' && t.lettres(i) === 3);
     let recues = 0;
+    let factures = 0;
     for (let mois = 1; mois < 12; mois++) {
       for (let k = 0; k < 4; k++) {
         t.poser(A, { jour: jour - 1, argent: 50_000 });
@@ -1301,7 +1302,10 @@ describe('Les cartes utilisées', () => {
         t.lancer(A);
         let refus = 0;
         for (; t.decide() === A; refus++) t.assurer(A, false);
-        recues += t.joueur(A).main.length - avant + refus;
+        const nouvelles = t.joueur(A).main.slice(avant);
+        recues += nouvelles.length + refus;
+        // Les 80 premières lettres sont passées au septième mois : les factures doivent revenir comme les autres.
+        if (mois > 7) factures += nouvelles.filter((c) => ['facture', 'medecin', 'garage'].includes(c.sorte)).length;
       }
       t.poser(A, { jour: 30 });
       t.tourDe(A);
@@ -1311,6 +1315,7 @@ describe('Les cartes utilisées', () => {
       expect(t.joueur(A).main.every((c) => c.sorte === 'besoin')).toBe(true);
     }
     expect(recues).toBe(11 * 4 * 3);
+    expect(factures).toBeGreaterThan(12); // 48 lettres, dont la moitié de factures dans le paquet
   });
 
   // 1996, p. 2 : « piochez la carte supérieure de la pile ». Choix : si toutes les transactions sont en main, la case ne

@@ -174,8 +174,10 @@ export interface JState {
   queue: Task[];
   /** Pioches, la première carte au-dessus ; les cartes en main n'y sont pas. */
   decks: Record<Deck, number[]>;
-  /** Courrier utilisé, remélangé quand la pioche est vide. */
+  /** Courrier utilisé, remélangé avec le reste quand la pioche est épuisée. */
   used: number[];
+  /** Cartes encore à voir avant celles remises sous le paquet : à zéro, la pioche est épuisée et tout se remélange. */
+  fresh: { courrier: number; affaires: number };
   /** Cagnotte au centre du plateau. */
   pot: number;
   dice: number[] | null;
@@ -185,7 +187,7 @@ export interface JState {
 }
 
 /** Vue d'un joueur : l'ordre des pioches et les choix secrets (pierre-feuille-ciseaux) sont masqués. */
-export type JView = Omit<JState, "decks" | "queue" | "used"> & { deckSizes: Record<Deck, number> };
+export type JView = Omit<JState, "decks" | "queue" | "used" | "fresh"> & { deckSizes: Record<Deck, number> };
 
 export type Ctx = GameCtx;
 export type MoveResult = { ok: true; state: JState; events: JEvent[] } | { ok: false; error: string };
@@ -220,6 +222,7 @@ export function createGame(players: GamePlayer[], settings: JourDePaieSettings, 
     queue: [],
     decks: { courrier: shuffle(MAIL.length, ctx.rng), affaires: shuffle(DEALS.length, ctx.rng), malus: shuffle(MALUS.length, ctx.rng), bonus: shuffle(BONUS.length, ctx.rng) },
     used: [],
+    fresh: { courrier: MAIL.length, affaires: DEALS.length },
     pot: 0,
     dice: null,
     extraTurn: false,
@@ -229,7 +232,7 @@ export function createGame(players: GamePlayer[], settings: JourDePaieSettings, 
 }
 
 export function toView(s: JState, viewer?: string): JView {
-  const { decks, queue: _q, used: _u, ...rest } = s;
+  const { decks, queue: _q, used: _u, fresh: _f, ...rest } = s;
   const view = structuredClone({ ...rest, deckSizes: { courrier: decks.courrier.length, affaires: decks.affaires.length, malus: decks.malus.length, bonus: decks.bonus.length } });
   // Pierre-feuille-ciseaux : on ne voit que son propre choix (et si l'autre a choisi).
   if (view.stage.k === "rps") {
@@ -462,9 +465,13 @@ class Engine {
 
   draw(deck: Deck): number | undefined {
     const { decks } = this.s;
-    if (deck === "courrier" && !decks.courrier.length) {
-      decks.courrier = mixed(this.s.used, this.ctx.rng);
-      this.s.used = [];
+    if (deck === "courrier" || deck === "affaires") {
+      const { fresh } = this.s;
+      if (fresh[deck] <= 0 || !decks[deck].length) {
+        decks[deck] = mixed([...decks[deck], ...(deck === "courrier" ? this.s.used.splice(0) : [])], this.ctx.rng);
+        fresh[deck] = decks[deck].length;
+      }
+      fresh[deck]--;
     }
     const card = decks[deck].shift();
     // Les évènements ne restent jamais en main.

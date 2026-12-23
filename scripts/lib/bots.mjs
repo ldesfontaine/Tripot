@@ -6,7 +6,8 @@ import { fileURLToPath } from "node:url";
 /** Ordre de préférence des boutons d'action de chaque jeu. */
 export const MONOFLOP = [/^Construire/, /^Acheter/, /^Payer \d/, /^Couvrir/, /^Lancer|^Tenter/, /^Rester/, /^\d[\d\s  ]* F$/, /^Je me retire/, /^Finir le tour/, /^Laisser/, /faillite/i];
 
-export const JOUR_DE_PAIE = [/^Lancer le dé/, /^Finir le tour/, /^Acheter/, /^(?!Emprunter|Rembourser|Ne rien vendre).+/, /^Ne rien vendre/];
+/** Jour de paie : on lance, on achète ce qu'on peut payer, on s'assure, on vend ; à court, on puise, on emprunte, on vend aux enchères. */
+export const JOUR_DE_PAIE = [/^Lancer le dé/, /^Commencer le mois/, /^Acheter/, /^S'assurer/, /^Je passe/, /^Retirer /, /^(?!Emprunter|Rendre|Miser|Tout|Fermer|Livret|En cas|Verser|Refuser|Ne rien vendre|Me retirer|Oui, me|\d).+/, /^Refuser/, /^Ne rien vendre/, /^Emprunter \d/, /^Miser/, /^Me retirer|^Oui, me/];
 
 /** Joue une action pour le premier joueur qui en a une. Retourne le libellé cliqué, ou null. */
 export async function playOne(pages, prefs) {
