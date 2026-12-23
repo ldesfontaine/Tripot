@@ -99,9 +99,9 @@ qu'un ordre de grandeur ; les autres colonnes sont stables.
 | Pendant un trajet | Appels de dessin (pire) | Triangles (pire) | Processeur par image | Mémoire allouée par image |
 |---|---:|---:|---:|---:|
 | MonoFlop, haute, avant | 149 (192) | 500 000 (608 000) | 2,7 ms | 52 Ko |
-| MonoFlop, haute, après, mer comprise | 37 (65) | 275 000 (332 000) | 2,5 ms | 31 Ko |
+| MonoFlop, haute, après, mer comprise | 40 (65) | 278 000 (333 000) | 1,7 ms | 31 Ko |
 | MonoFlop, basse, avant | 100 (144) | 197 000 (313 000) | 1,8 ms | 37 Ko |
-| MonoFlop, basse, après, mer comprise | 30 (58) | 171 000 (206 000) | 1,7 ms | 30 Ko |
+| MonoFlop, basse, après, mer comprise | 33 (58) | 174 000 (208 000) | 1,3 ms | 32 Ko |
 | Jour de paie, haute, avant | 186 (198) | 101 000 (113 000) | 2,7 ms | 25 Ko |
 | Jour de paie, haute, après | 34 (40) | 50 000 (62 000) | 1,9 ms | 26 Ko |
 | Jour de paie, basse, avant | 181 (193) | 101 000 (113 000) | 2,5 ms | 23 Ko |

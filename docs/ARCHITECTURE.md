@@ -412,9 +412,9 @@ Budgets par image, mesurés sur la build de production :
 
 | Jeu, qualité | CPU par image (budget) | Appels de dessin (budget) | Triangles (budget) | Géométries | Textures |
 |---|---:|---:|---:|---:|---:|
-| MonoFlop, haute | 1,8 ms (6) | 65 (300) | 331 702 (850 000) | 57 | 43 |
-| MonoFlop, moyenne | 1,4 ms (6) | 70 (300) | 331 846 (850 000) | 57 | 43 |
-| MonoFlop, basse | 1,6 ms (6) | 58 (200) | 205 759 (350 000) | 54 | 37 |
+| MonoFlop, haute | 1,7 ms (6) | 68 (300) | 331 431 (850 000) | 57 | 43 |
+| MonoFlop, moyenne | 1,6 ms (6) | 64 (300) | 333 671 (850 000) | 57 | 43 |
+| MonoFlop, basse | 1,7 ms (6) | 57 (200) | 206 188 (350 000) | 54 | 37 |
 | Jour de paie, haute | 1,2 ms (5) | 40 (260) | 60 283 (300 000) | 33 | 30 |
 | Jour de paie, moyenne | 1,1 ms (5) | 36 (260) | 48 967 (300 000) | 33 | 29 |
 | Jour de paie, basse | 1,2 ms (5) | 29 (220) | 38 382 (150 000) | 32 | 23 |
