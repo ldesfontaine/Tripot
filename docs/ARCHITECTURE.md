@@ -257,7 +257,7 @@ de sa manche. L'ancienne manche à plusieurs vies reste en réglage. Chacun pour
 - **Habit des terrains** (`dress.ts`) : la même graine tire l'heure, la lumière, le morceau de fond, la matière des
   masses, le repère et les ombres du premier plan. Le cadre se cale sur la taille du terrain, puis ne bouge plus :
   un essai à l'aveugle a préféré le plan fixe à une caméra qui suit. Une tranche vive, on y marche ; une plaque
-  pâle et fendue, ça casse ; des flèches qui montent, ça renvoie ; pas de tranche, on s'y cogne.
+  pâle et fendue, ça casse ; un trampoline, ça renvoie ; pas de tranche, on s'y cogne.
 - **Stickmen** (`figures.ts`, `body.ts`) : une tête ronde et des traits. Le corps est physique : onze points,
   dix os, des muscles qui tirent chaque point vers la posture du moment. Le tonus baisse quand il est touché ;
   éjecté ou assommé, il est à zéro : c'est un pantin. Tout est calculé chez chaque joueur à partir de l'état

@@ -389,7 +389,12 @@ export function slab(b: Brush, s: Solid, t: Tone, seed: number, wave = 0, tick =
     }
   // Plafond, mur : on s'y cogne, on n'y marche pas. Pas de tranche vive, un simple filet là où l'on se cogne.
   if (bare) {
-    if (s.y < 0) b.rect(s.x, s.y + s.h - 5, s.w, 5, mixed(t.edge, t.body, 0.62));
+    const line = mixed(t.edge, t.body, 0.55);
+    if (s.y < 0) b.rect(s.x, s.y + s.h - 5, s.w, 5, line);
+    else if (s.h > s.w) {
+      b.rect(s.x, s.y, 4, s.h, line).rect(s.x + s.w - 4, s.y, 4, s.h, line);
+      for (let y = s.y + 16; y < Math.min(1000, s.y + s.h - 14); y += 34) b.rect(s.x + 10, y, s.w - 20, 7, t.mark);
+    }
     return;
   }
   // La couleur : peinte sur le dessus, coupée en biseaux inégaux dessous. Quand le sol rebondit, elle ondule.
@@ -465,14 +470,27 @@ export function stage(b: Brush, a: ArenaDef, env: Env, tick = 0, hz: Hazard | nu
       return;
     }
     if (s.bounce) {
-      if (!a.family) for (const x of [s.x + 14, s.x + s.w - 26]) b.rect(x, s.y + 6, 12, 300, t.body);
-      // Un coussin lisse, où de petites balles rebondissent sans arrêt : on voit que ça renvoie, et que ça ne blesse pas.
-      const pad = mixed(t.edge, 0xffffff, 0.35);
-      const n = Math.max(1, Math.floor(s.w / 90));
-      b.box(s.x - 4, s.y, s.w + 8, 30, 15).fill(pad).box(s.x + 8, s.y + 17, s.w - 16, 7, 3).fill(mixed(pad, t.body, 0.35));
+      // Un trampoline : la toile creuse entre deux poteaux, tenue par des ressorts, et de petites balles y sautent.
+      const pad = mixed(t.edge, 0xffffff, 0.4);
+      const [l, r] = [s.x + 22, s.x + s.w - 22];
+      for (const [x, d] of [[s.x + 4, -1], [s.x + s.w - 4, 1]] as const) {
+        b.points([x - 6, s.y - 12, x + 6, s.y - 12, x + 7 + d * 14, s.y + 320, x - 7 + d * 14, s.y + 320]).fill(t.body).disc(x, s.y - 12, 8, t.edge);
+        const to = d < 0 ? l : r;
+        b.move(x, s.y - 6);
+        for (let q = 1; q <= 4; q++) b.line(x + ((to - x) * q) / 5, s.y - 4 + (q % 2 ? 7 : -5) + q);
+        b.line(to, s.y + 2).stroke(3, pad);
+      }
+      const dip = (x: number) => s.y + 2 + 4 * ((x - l) / (r - l)) * (1 - (x - l) / (r - l)) * Math.min(30, 12 + s.w / 16);
+      const cuts = 12;
+      for (let q = 0; q < cuts; q++) {
+        const [x0, x1] = [l + ((r - l) * q) / cuts, l + ((r - l) * (q + 1)) / cuts];
+        b.points([x0, dip(x0), x1 + 0.5, dip(x1), x1 + 0.5, dip(x1) + 9, x0, dip(x0) + 9]).fill(pad);
+      }
+      const n = Math.max(1, Math.floor(s.w / 110));
       for (let q = 0; q < n; q++) {
         const u = wrap(tick / 46 + q * 0.37, 1);
-        b.disc(s.x + (s.w * (q + 0.5)) / n, s.y - 7 - 4 * u * (1 - u) * 58, 6.5, pad);
+        const x = l + ((r - l) * (q + 0.5)) / n;
+        b.disc(x, dip(x) - 7 - 4 * u * (1 - u) * 62, 6.5, pad);
       }
       return;
     }

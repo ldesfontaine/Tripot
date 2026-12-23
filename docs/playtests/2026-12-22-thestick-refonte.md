@@ -68,6 +68,9 @@ Durée médiane d'une manche, objectif 10 à 30 s. Trente manches : un écart de
 - **Trois juges neufs**, chacun sur 24 terrains tirés sans tri. Le premier confondait deux collines et ne lisait pas les
   dalles, le deuxième confondait deux balances, le troisième prenait les toiles pour des pièges. Tout cela a été refait.
   Ils trouvent encore le plateau pauvre, et les bonshommes petits.
+- **Un joueur neuf en jeu**, trois terrains : « lisible en une seconde », combats différents sur chacun, aucun coup sans
+  effet vu. Il prenait encore la toile pour des piques : c'est maintenant un trampoline dessiné comme tel, et le cadre ne
+  bouge plus. Il trouve les échanges de coups un peu mous et les bonshommes petits.
 - **Caméra** : un quatrième juge a comparé à l'aveugle un plan qui suit l'action et le plan fixe. Il a choisi le fixe.
 - Les robots tombent souvent seuls : un humain ne jouera pas au même rythme.
 
