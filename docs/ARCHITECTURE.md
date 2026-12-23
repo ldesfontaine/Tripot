@@ -68,7 +68,7 @@ Ensuite, un seul WebSocket (`/ws`), deux canaux :
 - **Contrôle** (lobby, jeux de plateau) : JSON texte, validé par zod. Peu de messages, lisibles, faciles à déboguer.
 - **Temps réel** (TheStick, TheHeist) : trames **binaires** (`binary.ts`), quantifiées, en delta. Ignorées hors d'un match.
 
-### Messages (`PROTOCOL_VERSION = 8`)
+### Messages (`PROTOCOL_VERSION = 9`)
 
 Client → serveur :
 
