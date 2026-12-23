@@ -159,6 +159,8 @@ export class Stage {
   // --- Lieu ----------------------------------------------------------------------------------------------
 
   private hung: Hung[] = [];
+  /** Équipiers trop près de la caméra, par place. */
+  private readonly blur = new Uint8Array(16);
   private open(def: MapDef): void {
     this.building++;
     this.place?.dispose();
@@ -516,10 +518,13 @@ export class Stage {
 
     const colors = this.colors();
     for (const a of s.actors) this.people?.tint(a.slot, colors[a.slot] ?? 0xffffff);
-    this.people?.draw(s.actors, sec, over, this.dist < 0.6 && !this.above ? me.slot : -1, look, nearby);
+    // Un équipier collé à la caméra remplirait l'écran de sa nuque : on ne le dessine pas. Un adversaire, si.
+    const eye = this.camera.position;
+    for (const a of s.actors) this.blur[a.slot] = !a.local && a.team === me.team && Math.hypot(a.x - eye.x, a.y + eye.z, a.z + 1.2 - eye.y) < 1.1 ? 1 : 0;
+    this.people?.draw(s.actors, sec, over, this.dist < 0.6 && !this.above ? me.slot : -1, look, nearby, this.blur);
     const kept = s.prize.st === Prize.Home;
     for (const l of this.loots) (l.full.visible = kept), (l.empty.visible = !kept);
-    this.gear?.frame(s, this.dist < (this.lift < 0.9 ? 1.7 : 0.6) && !this.above ? me.slot : -1, CALM.matches ? 0 : this.time);
+    this.gear?.frame(s, this.dist < (this.lift < 0.9 ? 1.7 : 0.6) && !this.above ? me.slot : -1, CALM.matches ? 0 : this.time, this.blur);
     this.lamps?.frame(s);
     this.passages?.frame(s.gates);
     this.details?.setLamps(s.light.lamps, !s.cut);

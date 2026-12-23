@@ -503,7 +503,8 @@ export function envFor(w: World, a: Actor): Env {
     jobs: w.jobs[a.team as 0 | 1],
     gates: w.def.gates,
     gateSt: w.gates,
-    frozen: w.phase >= Phase.Score || (w.phase === Phase.Brief && a.team === Team.Guard) || a.gone,
+    // Personne ne bouge pendant la préparation : un voleur posté devant la vitrine volait en deux secondes.
+    frozen: w.phase !== Phase.Play || a.gone,
     peace: w.phase !== Phase.Play,
     pace: a.patrol ? 0.8 : 1,
     emit: (e, n) => onBody(w, a, e, n),
@@ -937,7 +938,7 @@ export function stepWorld(w: World): void {
   if (!w.cut && w.tick === w.cutAt) retask(w);
   for (const a of w.actors) {
     if (a.bot) {
-      if (w.phase === Phase.Play || (w.phase === Phase.Brief && a.team === Team.Thief)) playInput(w, a.slot, a.bot.think(w, a), w.tick - 1);
+      if (w.phase === Phase.Play) playInput(w, a.slot, a.bot.think(w, a), w.tick - 1);
       continue;
     }
     a.silent++;

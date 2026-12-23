@@ -1,6 +1,6 @@
 import "./theheist.css";
 import {
-  CLASSES, Gate, HeistClient, Job, Key, PROPS, Phase, Prize, St, TICK_MS, TOSS, Team, classesOf, handle, loadMap, rayThing, toTurn,
+  CLASSES, Gate, HeistClient, Job, Key, PROPS, PULSE, Phase, Prize, St, TICK_MS, TOSS, Team, classesOf, handle, loadMap, rayThing, toTurn,
   type ActorPose, type GameEvent, type HeistView, type Input, type Scene, type Thing,
 } from "@tripot/shared/theheist";
 import type { ClientState } from "../../net/client.js";
@@ -342,6 +342,10 @@ export class TheHeistScreen implements GameScreen {
     }
     this.stage!.play({ e: e as GameEvent["e"], h: this.slot, n: e === "fire" ? me.cls : n, x: me.x, y: me.y, z: me.z, to: 0 }, s, now, true);
     say.act(e, me.cls);
+    if (e === "pulse") {
+      const n = s.map.lamps.filter((l, i) => s.light.lamps[i] && Math.hypot(l.x - me.x, l.y - me.y, (l.z - me.z - 1.5) * 0.8) < PULSE.r).length;
+      this.tell(n ? `${n} lampe${n > 1 ? "s" : ""} coupée${n > 1 ? "s" : ""} pour quinze secondes.` : "Aucune lampe allumée à portée.", 2200, n ? "good" : "");
+    }
     if (e === "nope") this.tell(n === 1 ? "" : n === 2 ? "Impossible en portant la cible." : "Aucun objet à imiter ici.", 1400);
     if (e === "empty") this.tell("Chargeur vide.", 900);
   }
@@ -371,16 +375,19 @@ export class TheHeistScreen implements GameScreen {
         else if (mine || (e.h >= 0 && s.actors[e.h]?.team === me.team)) this.tell(`${name(e.h)} est assommé.`, 1600);
         break;
       case "stolen":
+        // Où cela s'est passé : la place de la cible, tout le monde la connaît.
+        if (e.h !== me.slot) this.sounds.push({ x: s.map.target.x, y: s.map.target.y, z: s.map.target.z + 1.2, until: now + 3500, text: "Vol ici" });
         this.tell(thief && e.h === me.slot ? `Tu as ${PRIZE[s.map.id]}, +2 points. Sortie ouverte ${s.map.exits[e.n]?.name ?? ""}.` : `${cap(PRIZE[s.map.id])} ${s.map.id === "rue" ? "est volé" : "est volée"} ! Sortie ouverte ${s.map.exits[e.n]?.name ?? ""}.`, 5200, thief ? "good" : "hot");
         break;
       case "taken":
         this.tell(e.h === me.slot ? `Tu portes ${PRIZE[s.map.id]}.` : `${cap(PRIZE[s.map.id])} repart.`, 2200, thief ? "good" : "warn");
         break;
       case "dropped":
+        this.sounds.push({ x: s.prize.x, y: s.prize.y, z: s.prize.z + 0.6, until: now + 3500, text: "Tombé ici" });
         this.tell(`${cap(PRIZE[s.map.id])} est au sol.`, 2200, thief ? "warn" : "good");
         break;
       case "home":
-        this.tell(e.n ? "Elle revient à sa place dans deux secondes." : `${cap(PRIZE[s.map.id])} est de retour à sa place.`, 2400, thief ? "warn" : "good");
+        this.tell(e.n ? `${s.map.id === "rue" ? "Il" : "Elle"} revient à sa place dans deux secondes.` : `${cap(PRIZE[s.map.id])} est de retour à sa place.`, 2400, thief ? "warn" : "good");
         break;
       case "cut":
         this.tell(e.n ? "Courant coupé." : "Le courant est revenu.", 2600, e.n === (thief ? 1 : 0) ? "good" : "warn");
@@ -450,14 +457,14 @@ export class TheHeistScreen implements GameScreen {
         p.st === Prize.Home
           ? `${thief ? "Vole" : "Protège"} ${what}, ${s.map.where}.`
           : p.st === Prize.Ground
-            ? thief ? `Ramasse ${what}, puis sors ${exit}.` : `Touche ${what} pour la renvoyer.`
+            ? thief ? `Ramasse ${what}, puis sors ${exit}.` : `Touche ${what} pour ${s.map.id === "rue" ? "le" : "la"} renvoyer.`
             : thief ? (me.bag ? `Sors ${exit}.` : `Couvre ${this.view?.players[p.by]?.name ?? "le porteur"}, qui porte ${what}. Sortie ${exit}.`) : `Arrête le porteur. Sortie ${exit}.`;
       this.role.replaceChildren(h("strong", { class: thief ? "thief" : "guard" }, CLASSES[me.cls]?.name ?? ""), h("span", {}, goal), h("span", { class: "muted" }, `${MAP_NAMES[s.map.id]}, manche ${s.round + 1} sur ${s.rounds}`));
     }
     if (!this.tip.hidden && performance.now() > this.tipUntil) this.tip.hidden = true;
     this.renderBody(s, me, now);
     if (play && thief && !document.hidden && !this.deps.client.state.room?.paused) this.pulse.tick(now, this.danger(s, me));
-    this.cross.hidden = !me.local || s.phase > Phase.Play || (s.phase === Phase.Brief && !thief) || me.st === St.Down;
+    this.cross.hidden = !me.local || s.phase !== Phase.Play || me.st === St.Down;
     this.cross.className = `heist-cross${target.job >= 0 ? " on" : ""}`;
     this.hitmark.style.opacity = String(Math.max(0, 1 - (now - this.hitAt) / 420));
     this.grab.hidden = this.locked || this.slot < 0 || !!this.closeMenu || !!this.auto || s.phase > Phase.Play || this.keys.device === "manette" || !!this.deps.client.state.room?.paused;
@@ -485,7 +492,7 @@ export class TheHeistScreen implements GameScreen {
     // L'éclair d'un tir ou un coup de lampe ne dure qu'un instant : l'alerte, elle, reste le temps d'être lue.
     if (now - this.hurtAt < 1600 || (this.watched(s, me) && (me.bag || m.lit >= 0.25))) this.seenAt = now;
     if (m.lit >= 0.25) this.litAt = now;
-    const lit = me.team === Team.Thief && me.k < 0 ? (now - this.seenAt < 900 ? "On te voit" : me.bag ? "La cible te trahit" : now - this.litAt < 700 ? "Dans la lumière" : "Dans l'ombre") : me.k >= 0 ? `Déguisé : ${PROPS[me.k]!.name.toLowerCase()}${me.speed > 0.6 ? ", tu bouges" : ""}` : "";
+    const lit = me.team === Team.Thief && me.k < 0 ? (now - this.seenAt < 900 ? "On te voit" : me.bag ? (now - this.litAt < 700 ? "En pleine lumière, et la cible luit" : "Dans l'ombre, mais la cible luit") : now - this.litAt < 700 ? "Dans la lumière" : "Dans l'ombre") : me.k >= 0 ? `Déguisé : ${PROPS[me.k]!.name.toLowerCase()}${me.speed > 0.6 ? ", tu bouges" : ""}` : "";
     const key = `${m.hp}|${max}|${lit}`;
     if (key === this.bodyKey) return;
     this.bodyKey = key;
@@ -618,7 +625,7 @@ export class TheHeistScreen implements GameScreen {
 
   private renderActs(s: Scene, me: ActorPose): void {
     const b = this.net!.local;
-    const on = !!b && s.phase <= Phase.Play && !(s.phase === Phase.Brief && me.team === Team.Guard) && me.st !== St.Down;
+    const on = !!b && s.phase === Phase.Play && me.st !== St.Down;
     this.acts.hidden = !on;
     if (!on || !b) return;
     const def = CLASSES[b.cls]!;

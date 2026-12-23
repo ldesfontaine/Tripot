@@ -60,7 +60,8 @@ export class Doors {
       m.renderOrder = 4;
       const sign = new THREE.Sprite(this.sign);
       sign.scale.set(1.9, 0.6, 1);
-      sign.position.set(e.x, e.z + 2.45, -e.y);
+      // Un peu en avant du seuil : un pilier ou un linteau ne la coupe pas.
+      sign.position.set(e.x + Math.cos(e.dir) * 0.7, e.z + 2.45, -(e.y + Math.sin(e.dir) * 0.7));
       const both = new THREE.Group();
       both.add(m, sign);
       this.group.add(both);

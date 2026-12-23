@@ -701,3 +701,15 @@ describe("une manche trop calme", () => {
     expect(heard(w, "fade")).toBe(false);
   });
 });
+
+describe("la préparation", () => {
+  it("personne ne bouge, robot compris : la manche part de l'arrivée de chacun", () => {
+    const w = createWorld([{ id: "a", name: "A", color: 0 }], { ...SET, map: "rue" }, 3);
+    const from = w.actors.map((a) => [a.body.x, a.body.y]);
+    while (w.phase === Phase.Brief) {
+      for (const a of w.actors) if (!a.bot) playInput(w, a.slot, go(0), w.tick);
+      stepWorld(w);
+    }
+    expect(w.actors.map((a) => [a.body.x, a.body.y])).toEqual(from);
+  });
+});
