@@ -59,7 +59,7 @@ export class Effects {
     this.shards(x, y, ux, uy, [8, 12, 20][level]!, [520, 700, 1050][level]!, [3.2, 3.7, 4.4][level]!);
     this.shards(x, y, ux, uy, [2, 4, 7][level]!, [340, 460, 760][level]!, 3, color);
     this.add(Kind.Arc, x - ux * 18, y - uy * 18, dir, 0, [44, 64, 104][level]!, [130, 155, 190][level]!, WHITE);
-    this.add(Kind.Star, x, y, dir, 0, [19, 32, 46][level]!, [70, 85, 100][level]!, WHITE);
+    this.add(Kind.Star, x, y, dir, 0, [19, 27, 35][level]!, [70, 75, 80][level]!, WHITE);
   }
 
   dust(x: number, y: number, vx: number, n: number, color: number, size = 7): void {

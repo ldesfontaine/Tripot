@@ -167,7 +167,10 @@ export class Body {
     const deep = (9 + 21 * this.blow) * k;
     const near = Math.exp(-(((this.py[i]! - this.spot) / 24) ** 2));
     const by = deep * (near * 1.25 - 0.3);
-    const [x, y] = [this.aimX * by, this.aimY * by * 0.8];
+    // Cueilli par-dessous, il ne peut pas se plier vers le haut : il décolle, le ventre en avant, la tête rejetée.
+    const rise = this.aimY < -0.7 ? 1 : 0;
+    const x = this.aimX * by - rise * this.turn * by * 0.85;
+    const y = this.aimY * by * (rise ? 0.25 : 0.8) - rise * deep * 0.4;
     if (keep) {
       this.px[i] = this.px[i]! + x;
       this.ox[i] = this.ox[i]! + x;
@@ -309,7 +312,7 @@ export class Body {
         this.oy[i] = this.oy[i]! + y;
       }
     }
-    this.flash = frozen && f.act === Act.Stun && this.shiver < 0.034 + 0.04 * this.blow ? 1 : 0;
+    this.flash = frozen && f.act === Act.Stun && this.shiver < 0.036 ? 1 : 0;
     const folded = frozen && f.act === Act.Stun && this.blow > 0;
     // Le pli se prend en deux images ; il ne revient pas tant que le coup le tient.
     const fold = folded ? 1 - Math.exp(-this.shiver / 0.02) : 0;
