@@ -79,13 +79,13 @@ try {
       return { gap: n ? sum / n : 0, peak: all.sort((a, b) => a - b)[Math.floor(n * 0.95)] ?? 0, area: n, tone: tone.map((v) => Math.round(v / Math.max(1, n))) };
     }, shot);
     // Le cas le plus dur : de dos, lampe éteinte, à l'ombre. Vigile et voleur doivent se distinguer sans se détacher davantage.
-    const back = (d: number): Body[] => WHO.map((who, i) => ({ x: x - s * (i - 1.5) * 1.1, y: y + c * (i - 1.5) * 1.1, z, dir: yaw, who, color: COLOR, lit: 0, real: "moyen" as const }));
+    const back = (): Body[] => WHO.map((who, i) => ({ x: x - s * (i - 1.5) * 1.1, y: y + c * (i - 1.5) * 1.1, z, dir: yaw, who, color: COLOR, lit: 0, real: "moyen" as const }));
     for (const d of [5, 8]) {
       for (const [i, who] of WHO.entries()) {
-        const b = await seen(at(d, false, [{ ...back(d)[i]!, x, y }]));
+        const b = await seen(at(d, false, [{ ...back()[i]!, x, y }]));
         console.log(`${id}, ombre de dos à ${d} m, ${who} : contraste ${b.gap.toFixed(1)}, au plus fort ${b.peak.toFixed(0)} ; teinte ${b.tone.join("/")}`);
       }
-      await page.evaluate(([sh, fov]) => (window as any).__lumiere.shoot({ ...(sh as object), fov }), [at(d, false, back(d)), d === 5 ? 50 : 32] as const);
+      await page.evaluate(([sh, fov]) => (window as any).__lumiere.shoot({ ...(sh as object), fov }), [at(d, false, back()), d === 5 ? 50 : 32] as const);
       await page.locator("canvas").first().screenshot({ path: `${out}/${id}-dos${d}.png` });
     }
     for (const [name, d, lit] of [["ombre", 5, false], ["torche", 15, true]] as const) {
