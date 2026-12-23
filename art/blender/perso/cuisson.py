@@ -12,7 +12,7 @@ from tripot.squelette import NOMS
 
 COTE = 2048  # finesse du rangement
 CUISSON = 1024  # taille des images cuites : celle du jeu, chaque point y est déjà la moyenne de plusieurs tirs
-TAILLES = {"haut": 1024, "bas": 512}
+TAILLES = {"haut": 1024, "moyen": 512, "bas": 512}
 
 
 def legers(pieces, cote=COTE, serre=True):
@@ -152,7 +152,7 @@ def images(classe, source, dest, dit, L, peinture=None, tailles=TAILLES):
             # La petite qualité n'a pas d'image d'occlusion : l'ombre des plis passe dans la couleur.
             c = c * (0.45 + 0.55 * o[..., :1])
         x = {"couleur": webp(base.with_name(f"{base.name}-couleur.webp"), srgb(c), 88)}
-        if q == "haut":
+        if q != "bas":
             x["relief"] = webp(base.with_name(f"{base.name}-relief.webp"), n * 0.5 + 0.5, 90)
             x["orm"] = webp(base.with_name(f"{base.name}-orm.webp"), np.stack([o[..., 0], rm[..., 1], rm[..., 2]], -1), 86)
         else:

@@ -204,11 +204,14 @@ class Perso(Atelier):
         """L'intérieur de la bouche et des narines : des faces d'où aucun rayon ne sort."""
         c, v = self.c, self.v
         D = A.unit(np.random.default_rng(1).normal(size=(900, 3)))
+        # La tête suit le tronc sans tourner : la bouche garde sa place, au décalage près.
+        bouche = c.joint("mouth") + (-0.020, 0, 0.025)
         out = set()
         for i in c.faces("body"):
             q = c.f[i]
-            if (c.W[q, RANG["tete"]] > 0.5).all():
-                m, n = v[q].mean(0), A.unit(np.cross(v[q[2]] - v[q[0]], v[q[-1]] - v[q[1]]))
+            m = v[q].mean(0)
+            if (c.W[q, RANG["tete"]] > 0.5).all() and np.linalg.norm((m - bouche) * (1, 1.6, 1)) < 0.060:
+                n = A.unit(np.cross(v[q[2]] - v[q[0]], v[q[-1]] - v[q[1]]))
                 libre = lambda ds: any(self.crane.rayon(m + n * 3e-4, d, 0.6) is None for d in ds if d @ n > 0.02)
                 if not libre(D[:60]) and not libre(D):
                     out.add(tuple(q))
@@ -609,7 +612,7 @@ def bretelle(a, M, buste, axe=(0.0, 0.592, 0.806), centre=(-0.010, -0.022, 1.262
     n = A.unit(p - c1)
     n = A.unit(np.array([buste.pres(x)[1] for x in p]) + n * 0.8)
     n = A.doux(n, 8)
-    objs, b = A.ruban(nom, p + A.unit(n) * dehors, n, large, 0.0030, M[cuir], ferme=True, bas=26, fil=M[fil])
+    objs, b = A.ruban(nom, p + A.unit(n) * dehors, n, large, 0.0030, M[cuir], ferme=True, bas=36, fil=M[fil])
     k = int(260 * coulant)
     m = U.repere(p[k] + A.unit(n[k]) * (dehors + 0.005), np.roll(p, -1, 0)[k] - p[k], n[k])
     X, Z = m[:3, 0], np.cross(m[:3, 2], m[:3, 0])
@@ -839,10 +842,10 @@ class Classe:
         dit("densité", round(d / 2), "points par mètre à 1024 ; arme", round(df / 2), "à 512")
         if "sans-images" not in opt:
             cuisson.images(self.nom, sortie, dest, dit, L, self.maquille)
-            cuisson.images(self.nom_arme, sortie, dest, dit, Lf, tailles={"haut": 512, "bas": 256})
+            cuisson.images(self.nom_arme, sortie, dest, dit, Lf, tailles={"haut": 512, "moyen": 256, "bas": 256})
         g = Glb(f"{self.nom}_vrai")
         gros = {p["nom"] for p in L if len(p["bas"]["tri"]) > 1000}
-        for suite, cran, but, but_arme, chair in (("_haut", "h", 11000, 1500, (2400, 680, 420, 1.0)), ("", "m", 4500, 500, (800, 200, 130, 0.36)), ("_bas", "b", 2100, 400, (330, 70, 50, 0.16))):
+        for suite, cran, but, but_arme, chair in (("_haut", "h", 11000, 1500, (2400, 680, 420, 1.0)), ("", "m", 4500, 500, (780, 190, 125, 0.35)), ("_bas", "b", 2100, 400, (330, 70, 50, 0.16))):
             # Le visage, les mains et les souliers ont leur part ; les grands vêtements, une fraction ; les petites pièces restent entières.
             parts = {}
             for p in L:

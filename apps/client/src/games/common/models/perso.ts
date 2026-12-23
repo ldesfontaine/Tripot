@@ -3,7 +3,7 @@ import { dressMaterial, type SkinSource } from "./material.js";
 
 /*
  * Personnages à images (docs/MODELES.md, « Personnages réalistes ») : le même squelette et les mêmes points d'attache que les
- * autres, et trois images WebP à côté du modèle. `haut` et `moyen` : couleur, relief et occlusion-rugosité-métal en 1024 ;
+ * autres, et trois images WebP à côté du modèle. `haut` et `moyen` : couleur, relief et occlusion-rugosité-métal, en 1024 et 512 ;
  * `bas` : couleur et relief seuls, en 512, l'ombre des plis déjà dans la couleur.
  */
 
@@ -27,8 +27,7 @@ export const persoNode = (id: string, q: PersoQuality): string => (q === "haut" 
 
 /** Les images d'un personnage ou de son arme, partagées par toute la page. */
 export async function persoImages(path: string, q: PersoQuality): Promise<{ map: THREE.Texture; normalMap: THREE.Texture; orm?: THREE.Texture }> {
-  const size = q === "bas" ? "bas" : "haut";
-  const [map, normalMap, orm] = await Promise.all([image(`${path}-${size}-couleur`, true), image(`${path}-${size}-relief`, false), q === "bas" ? undefined : image(`${path}-haut-orm`, false)]);
+  const [map, normalMap, orm] = await Promise.all([image(`${path}-${q}-couleur`, true), image(`${path}-${q}-relief`, false), q === "bas" ? undefined : image(`${path}-${q}-orm`, false)]);
   return orm ? { map, normalMap, orm } : { map, normalMap };
 }
 

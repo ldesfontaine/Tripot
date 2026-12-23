@@ -179,7 +179,7 @@ Rien ne change pour les règles : mêmes os, mêmes noms, mêmes points d'attach
 |---|---|
 | `animations_vrai.glb` | Le squelette aux proportions réelles et tous les clips, recalés dessus. `rig.palms` dit où sont paumes et semelles. |
 | `<classe>_vrai.glb` | `<classe>_haut`, `<classe>` (moyen), `<classe>_bas`, et l'arme en trois tailles de même : `fusil_haut`… |
-| `<classe>-haut-couleur.webp`, `-relief`, `-orm` | 1024 px. `orm` : occlusion, rugosité, métal. |
+| `<classe>-haut-couleur.webp`, `-relief`, `-orm` | 1024 px ; `-moyen-…` : les mêmes en 512 px. `orm` : occlusion, rugosité, métal. |
 | `<classe>-bas-couleur.webp`, `-relief` | 512 px, l'ombre des plis déjà dans la couleur. |
 | `<arme>-…` | Les mêmes, en 512 et 256 px. |
 

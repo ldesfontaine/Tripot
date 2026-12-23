@@ -68,7 +68,7 @@ def patron_pantalon(c, niveau):
 
 
 def matieres():
-    M = Penderie("young_caucasian_female2/young_lightskinned_female_diffuse2.png", cheveux=(0x2E1D14, 0x603E29))
+    M = Penderie("young_caucasian_female2/young_lightskinned_female_diffuse2.png", cheveux=(0x3A2519, 0x5E3D29))
     M.tissu("veste", 0x34465A, 0x667A8F, 0x121923)
     M.tissu("sombre", 0x2A303A, 0x5B6675, 0x12161D, 0.90)
     M.tissu("clair", 0xDDD3BC, 0xF6F1E4, 0x8E826C, 0.88, 900.0, 0.4)
@@ -168,8 +168,8 @@ def col(P, M):
         objs.append(A.points_de_couture("col_fil", ext[2:, j] + nor[2:, j] * 0.0002, nor[2:, j], M["fil_sombre"]))
     objs.append(A.points_de_couture("col_fil_haut", ext[-3, 3:-3] + nor[-3, 3:-3] * 0.0002, nor[-3, 3:-3], M["fil_sombre"]))
     kj = np.linspace(0, n - 1, 15).astype(int)
-    Rb = np.stack([ext[0], ext[8], ext[-1] + (0, 0, 0.001), dedans[-1] - nor[-1] * 0.003, dedans[0] - nor[0] * 0.006])[:, kj]
-    Nb = np.stack([nor[0], nor[8], nor[-1] + (0, 0, 0.8), -nor[-1] + (0, 0, 0.8), -nor[7]])[:, kj]
+    Rb = np.stack([ext[0], ext[8], ext[-1] + (0, 0, 0.001), dedans[-1], dedans[8] - nor[8] * 0.003, dedans[0] - nor[0] * 0.003])[:, kj]
+    Nb = np.stack([nor[0], nor[8], nor[-1] + (0, 0, 0.8), -nor[-1] + (0, 0, 0.8), -nor[8], -nor[0]])[:, kj]
     b = A.bas_nappe(Rb, Nb)
     P.met("col", objs, b, 0.006, poids=os_poids(torse=0.45, cou=0.55))
     # Sous le col, un maillot de maille sombre, collé au cou.
@@ -281,8 +281,13 @@ def casquette(a, M, crane):
             objs.append(A.points_de_couture("visiere_fil", visiere(v, ep(v) + 0.0002)[3:-3], CV, M["fil_sombre"]))
     kj = np.linspace(0, m - 1, 17).astype(int)
     vb = [-0.03, 0.5, 1.0]
-    Rb = np.array([visiere(v, ep(v) + 0.0010)[kj] for v in vb] + [visiere(v, -ep(v) - 0.0024)[kj] for v in (1.0, 0.5, -0.03)])
+    # L'épaisseur se compte à travers l'étoffe : sur les côtés, la visière tombe presque droit.
+    milieu = np.array([visiere(v, 0) for v in np.linspace(-0.04, 1, 24)])
+    trav = A.unit(np.cross(np.gradient(milieu, axis=0), np.gradient(milieu, axis=1)))
+    trav = trav if (trav @ CV).sum() > 0 else -trav
+    pose = lambda v, e: (visiere(v, 0) + trav[int(round((v + 0.04) / 1.04 * 23))] * e)[kj]
     Nb = np.array([np.repeat((CV * 1.0 + CH * x)[None], len(kj), 0) for x in (0, 0, 0.9)] + [np.repeat((-CV + CH * x)[None], len(kj), 0) for x in (0.9, 0, 0)])
+    Rb = np.array([pose(v, ep(v) + 0.0012) for v in vb] + [pose(v, -ep(v) - 0.0022) for v in (1.0, 0.5, -0.03)])
     Rb = np.delete(Rb, 3, 0)
     Nb = np.delete(Nb, 3, 0)
     b = A.bas_nappe(Rb, A.unit(Nb))
@@ -321,7 +326,7 @@ def cheveux(a, M, crane):
         mec.append(np.full(len(v), g.uniform(0.1, 1.0)))
 
     for s in (1, -1):
-        for k in range(230):
+        for k in range(420):
             x = g.uniform(0, 1)
             racine = N_(x, s)
             # Vers le haut, sous le bord de la casquette, il y a des racines aussi.
@@ -329,7 +334,7 @@ def cheveux(a, M, crane):
             fin = NOEUD + np.array([0, g.normal(0, 0.006) + 0.006 * s, g.normal(0, 0.007)])
             c = coule(racine, fin, 18, g.uniform(0.0020, 0.0085))
             c += (np.sin(np.linspace(0, 9, 18) + g.uniform(0, 6)) * 0.0006)[:, None] * g.normal(size=3)
-            r = g.uniform(0.0013, 0.0026)
+            r = g.uniform(0.0008, 0.0016)
             brin(c, lambda t, r=r: r * (0.25 + 0.75 * math.sin(math.pi * min(1, 0.08 + t * 0.92)) ** 0.5))
     axe = np.array([(-0.106, 0, 1.599), (-0.150, 0, 1.604), (-0.184, 0, 1.584), (-0.204, 0.003, 1.535), (-0.210, 0.006, 1.470), (-0.203, 0.008, 1.400), (-0.190, 0.006, 1.335), (-0.182, 0.004, 1.290)])
     fin_axe, long = A.reechantillonne(axe, 60)
@@ -338,17 +343,18 @@ def cheveux(a, M, crane):
     T = A.cadre_courbe(fin_axe, np.array([0, 1.0, 0]), False)[0]
     Y = np.repeat(np.array([[0, 1.0, 0]]), 60, 0)
     X = A.unit(np.cross(T, Y))
-    rayon = lambda t: 0.0085 + 0.0215 * np.sin(np.pi * np.clip(t * 0.98 + 0.02, 0, 1) ** 0.62) ** 0.9 * (1 - 0.35 * t)
-    for k in range(330):
+    rayon = lambda t: 0.0078 + 0.0135 * np.sin(np.pi * np.clip(t * 0.98 + 0.02, 0, 1) ** 0.62) ** 0.9 * (1 - 0.35 * t)
+    # Des mèches fines, presque parallèles : elles tombent, elles ne tournent pas.
+    for k in range(1100):
         ang, rho = g.uniform(0, U.TAU), math.sqrt(g.uniform(0.02, 1))
         bout = g.uniform(0.80, 1.0)
         t = np.linspace(0, bout, 26)
-        a_ = ang + 0.5 * t * g.normal(0, 1) + 0.25 * np.sin(t * 6 + ang)
-        rr = rayon(t) * rho * (1 + 0.10 * np.sin(t * 9 + k))
+        a_ = ang + 0.16 * t * g.normal(0, 1) + 0.05 * np.sin(t * 5 + ang)
+        rr = rayon(t) * rho * (1 + 0.04 * np.sin(t * 5 + k))
         c = np.stack([np.interp(t, tt, fin_axe[:, i]) for i in range(3)], 1)
         xx = np.stack([np.interp(t, tt, X[:, i]) for i in range(3)], 1)
         c = c + xx * (np.cos(a_) * rr)[:, None] + np.array([0, 1.0, 0]) * (np.sin(a_) * rr * 0.82)[:, None]
-        r = g.uniform(0.0014, 0.0030)
+        r = g.uniform(0.0006, 0.0013)
         brin(c, lambda t, r=r: r * (0.35 + 0.65 * math.sin(math.pi * min(1, 0.15 + t * 0.85)) ** 0.6))
     k = np.cumsum([0] + [len(v) for v, _ in brins])
     o = U.maillage("cheveux", np.concatenate([v for v, _ in brins]), np.concatenate([t + d for (_, t), d in zip(brins, k)]), mat=M["cheveux"])
@@ -370,7 +376,7 @@ def cheveux(a, M, crane):
     b = A.bas_nappe(P, A.unit(P - fin_axe[i][:, None]), ferme=True)
     t = np.clip(np.linalg.norm(b["pos"] - NOEUD, axis=1) / 0.12, 0, 1)[:, None]
     b["w"] = os_poids(tete=1)[None] * (1 - 0.45 * t) + os_poids(sac=1)[None] * 0.45 * t
-    a.met("queue", [o], b, 0.010)
+    a.met("queue", [o], b, 0.010, densite=1.5)
     o, b = A.anneau("noeud", NOEUD + np.array([-0.010, 0, 0.001]), T[2], 0.0115, 0.0050, M["teinte"], 32, 12, bas=(9, 5))
     a.met("elastique", [o], b, 0.003, poids=os_poids(tete=1), teinte=1.0, crans="hm")
 
