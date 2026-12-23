@@ -42,13 +42,13 @@ Un voleur simulé qui ne cherche qu'à ne pas être vu, contre des vigiles vifs.
 
 | Joueurs | Casino | Rue | Métro |
 |---|---|---|---|
-| 2 | 26 s ; 29 % | 24 s ; 22 % | 27 s ; 17 % |
-| 3 | 30 s ; 10 % | 33 s ; 6 % | 33 s ; 6 % |
+| 2 | 28 s ; 35 % | 24 s ; 15 % | 26 s ; 20 % |
+| 3 | 30 s ; 8 % | 34 s ; 8 % | 33 s ; 12 % |
 | 4 | 26 s ; 5 % | 29 s ; 0 % | 33 s ; 0 % |
-| 5 | 41 s ; 5 % | 57 s ; 4 % | 71 s ; 4 % |
+| 5 | 24 s ; 4 % | 31 s ; 4 % | 36 s ; 17 % |
 | 6 | 44 s ; 4 % | 58 s ; 0 % | 61 s ; 0 % |
 
-Temps médian sans être vu depuis le départ, puis part des voleurs qui prennent la cible sans l'avoir jamais été. Avant les nouveaux lieux, un
+Vingt à vingt-six voleurs par case à deux, trois et cinq : ordre de grandeur, pas plus. Temps médian sans être vu depuis le départ, puis part des voleurs qui prennent la cible sans l'avoir jamais été. Avant les nouveaux lieux, un
 seul voleur sur plus de trois cents y arrivait, tous lieux confondus. Face à deux vigiles, cela reste rare : il faut s'y mettre à plusieurs,
 ou accepter d'être vu et courir.
 
