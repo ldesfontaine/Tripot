@@ -19,7 +19,7 @@ const PRIMARY = new Set(["acheter", "prendre"]);
 const lcfirst = (s: string) => s[0]!.toLowerCase() + s.slice(1);
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n > 1 ? many : one}`;
 /** Temps de lecture d'une carte (ms) : la mienne, celle d'un autre, et une lettre sans effet. */
-const READ = { mine: 5000, theirs: 2600, quiet: 2600, quietTheirs: 1300 };
+const READ = { mine: 5000, theirs: 1500, quiet: 2600, quietTheirs: 1000 };
 
 /** Les comptoirs de la banque, ouverts à la demande avant de lancer le dé. */
 type Counter = "livret" | "pret" | "besoin";
@@ -89,16 +89,17 @@ export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove,
       }
       case "card": {
         sfx.card();
-        await b.drawCard(ev.deck);
         const { art, sort, amount, plain } = faceOf(ev.deck, ev.title);
         const mine = ev.p === this.me;
         const ms = ev.deck === "courrier" && !ev.rule ? (mine ? READ.quiet : READ.quietTheirs) : mine ? READ.mine : READ.theirs;
+        // Le vol depuis la pioche est pour celui qui tire ; aux autres, la carte se montre et la table avance.
+        if (mine) await b.drawCard(ev.deck);
         return this.showCard({ art: drawing(art), amount, over: `${sort ?? DECK_NAMES[ev.deck]}, pour ${n(ev.p)}`, title: ev.title, text: ev.text, rule: plain ? undefined : ev.rule, tone: TONE[ev.deck], ms, dealt: true });
       }
       case "payday": {
         await bank(ev.p, ev.salary + ev.earned);
         const lines = [ev.earned ? `Intérêts du livret : ${money(ev.earned)}` : "", ev.interest ? `Intérêts des prêts : ${money(-ev.interest)}` : "", ev.bills ? `Factures : ${money(-ev.bills)}` : "Aucune facture", ev.due ? `Prêts à rendre : ${money(-ev.due)}` : ""];
-        return this.showCard({ over: `Fin du mois ${ev.month}`, title: `${n(ev.p)} touche sa paye`, text: `Paye : ${money(ev.salary)}`, rule: lines.filter(Boolean).join("\n"), ms: ev.p === this.me ? 3600 : 2200 });
+        return this.showCard({ over: `Fin du mois ${ev.month}`, title: `${n(ev.p)} touche sa paye`, text: `Paye : ${money(ev.salary)}`, rule: lines.filter(Boolean).join("\n"), ms: ev.p === this.me ? 3600 : 1600 });
       }
       case "table": {
         const last = new Map(ev.rounds.flatMap((round) => round.map((x) => [x.p, x.d] as const)));
