@@ -619,7 +619,10 @@ function signs(def: MapDef): THREE.Object3D[] {
   const style = { rue: ["#2f3a44", "#fbe9c8"], casino: ["#231814", "#ffd98a"], metro: ["#1c2a3a", "#f2f8fc"] }[def.id] as [string, string];
   const pos: number[] = [];
   const uv: number[] = [];
+  const lit: number[] = [];
   def.signs.forEach((s, i) => {
+    // L'enseigne de la cible est allumée : on la repère de loin, dans le noir. Les autres restent éteintes.
+    const glow = Math.hypot(s.x - def.target.x, s.y - def.target.y) < 0.3 ? 1 : 0.25;
     const x = (i % cols) * W;
     const y = Math.floor(i / cols) * H;
     g.fillStyle = style[0];
@@ -644,15 +647,16 @@ function signs(def: MapDef): THREE.Object3D[] {
     const at = (a: number, b: number): THREE.Vector3 => three(s.x + Math.cos(s.dir) * 0.05 - lx * a * hw, s.y + Math.sin(s.dir) * 0.05 - ly * a * hw, s.z + b * hh);
     const [p0, p1, p2, p3] = [at(-1, -1), at(1, -1), at(1, 1), at(-1, 1)];
     const [u0, u1, v0, v1] = [x / c.width, (x + W) / c.width, 1 - (y + H) / c.height, 1 - y / c.height];
-    for (const [p, u, v] of [[p0, u0, v0], [p1, u1, v0], [p2, u1, v1], [p0, u0, v0], [p2, u1, v1], [p3, u0, v1]] as const) pos.push(p.x, p.y, p.z), uv.push(u, v);
+    for (const [p, u, v] of [[p0, u0, v0], [p1, u1, v0], [p2, u1, v1], [p0, u0, v0], [p2, u1, v1], [p3, u0, v1]] as const) pos.push(p.x, p.y, p.z), uv.push(u, v), lit.push(glow, glow, glow);
   });
   const geo = new THREE.BufferGeometry();
   geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(pos), 3));
   geo.setAttribute("uv", new THREE.BufferAttribute(new Float32Array(uv), 2));
+  geo.setAttribute("color", new THREE.BufferAttribute(new Float32Array(lit), 3));
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 4;
-  return [new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: t, color: 0x8a8a8a }))];
+  return [new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: t, vertexColors: true }))];
 }
 
 function sky(k: { top: number; mid: number; low: number }, def: MapDef, moon: Ambiance["night"]["moon"]): THREE.Mesh {

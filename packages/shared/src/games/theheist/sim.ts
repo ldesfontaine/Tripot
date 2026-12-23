@@ -1005,7 +1005,7 @@ export function leave(w: World, a: Actor): void {
 // --- Trop calme ---------------------------------------------------------------------------------------------------
 
 /** Personne ne s'est croisé pendant `after` : les lampes autour de la cible clignotent, puis lâchent. */
-export const FADE = { after: 45 * TICK_RATE, warn: 150, dark: 12 * TICK_RATE, r: 9 } as const;
+export const FADE = { after: 35 * TICK_RATE, warn: 150, dark: 12 * TICK_RATE, r: 9 } as const;
 function calm(w: World): void {
   if (w.tick % 15 === 0 && w.actors.some((g) => g.team === Team.Guard && g.body.st !== St.Down && !g.gone && w.actors.some((o) => o.team === Team.Thief && o.body.k < 0 && canSee(w, g, o)))) w.met = w.tick;
   if (w.prize.st !== Prize.Home) w.met = w.tick;

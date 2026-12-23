@@ -674,7 +674,7 @@ describe("le retour", () => {
 });
 
 describe("une manche trop calme", () => {
-  it("au bout de 45 secondes sans se croiser, les lampes autour de la cible clignotent, lâchent douze secondes, puis reviennent", () => {
+  it("au bout de 35 secondes sans se croiser, les lampes autour de la cible clignotent, lâchent douze secondes, puis reviennent", () => {
     const w = world(2);
     const near = w.def.lamps.findIndex((l) => Math.hypot(l.x - w.def.target.x, l.y - w.def.target.y) < FADE.r);
     w.met = w.tick;

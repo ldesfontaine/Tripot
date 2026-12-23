@@ -471,6 +471,8 @@ export class HeistHost {
     if (e.e === "alert") return void r.events.push(a.team === Team.Thief ? { ...e, ...heardAt(a.body, e) } : e);
     if (e.e === "noise") return void r.events.push({ ...e, ...heardAt(a.body, e) });
     const o = e.h >= 0 ? w.actors[e.h] : undefined;
+    // Touché : je sais d'où vient le coup, à peu près, même d'un tireur que je ne vois pas.
+    if (e.e === "hit" && o === a && e.n >= 0) return void r.events.push({ ...e, ...heardAt(a.body, w.actors[e.n]!.body) });
     if (o && o.team !== a.team) {
       // Un coup donné se sait toujours.
       if ((e.e === "hit" || e.e === "down") && e.n === a.slot) return void r.events.push(e);
