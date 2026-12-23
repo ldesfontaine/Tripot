@@ -20,4 +20,4 @@ export { GAME_DEFS, type GameDef } from "./games/registry.js";
 export * from "./games/thestick/index.js";
 export * as TheHeist from "./games/theheist/index.js";
 export * as JourDePaie from "./games/jour-de-paie/index.js";
-export { DAYS, WEEKDAYS, MAIL, DEALS, JourDePaieMoveSchema, jourDePaieGame, type Day, type JourDePaieMove, type JourDePaieSettings, type JView, type JEvent, type JPlayer, type JState } from "./games/jour-de-paie/index.js";
+export { DAYS, WEEKDAYS, MAIL, DEALS, NEWS, JourDePaieMoveSchema, jourDePaieGame, type Day, type JourDePaieMove, type JourDePaieSettings, type JView, type JEvent, type JPlayer, type JState } from "./games/jour-de-paie/index.js";

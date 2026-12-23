@@ -8,7 +8,7 @@ répartis dans le monde (150 à 300 ms d'aller-retour, gigue, pertes).
 | Id | Nom | Ce que c'est | Type |
 |---|---|---|---|
 | `monoflop` | **MonoFlop** | « Le Tour du Caillou » : une boucle de 38 cases autour d'une île. On achète, on bâtit, on enchérit, on négocie, on fait la coutume dans les tribus. | Plateau 3D |
-| `jour-de-paie` | **Jour de paie** | Un bloc-calendrier sur la table de la cuisine : trente et un jours de courrier, de transactions et de ventes, puis la paye. | Plateau 3D |
+| `jour-de-paie` | **Jour de paie** | Un bloc-calendrier sur la table de la cuisine : trente et un jours de courrier, d'acquisitions et de ventes, puis la paye. | Plateau 3D |
 | `thestick` | **TheStick** | Baston de stickmen en manches éclair. | Temps réel 2D |
 | `theheist` | **TheHeist** | Des voleurs dans le noir, des vigiles avec une lampe, une seule cible à sortir. Quatre classes, trois lieux. | Temps réel 3D |
 
@@ -68,7 +68,7 @@ Ensuite, un seul WebSocket (`/ws`), deux canaux :
 - **Contrôle** (lobby, jeux de plateau) : JSON texte, validé par zod. Peu de messages, lisibles, faciles à déboguer.
 - **Temps réel** (TheStick, TheHeist) : trames **binaires** (`binary.ts`), quantifiées, en delta. Ignorées hors d'un match.
 
-### Messages (`PROTOCOL_VERSION = 8`)
+### Messages (`PROTOCOL_VERSION = 9`)
 
 Client → serveur :
 
@@ -219,17 +219,17 @@ instances pour le décor. Dés : lancer physique simulé, puis rotation fixe qui
 
 ## 8. Jour de paie
 
-Les règles sont celles de La Bonne Paye de 1996, une par essai dans `regles-officielles.test.ts`. Montants, choix faits là où
+Les règles sont celles de La Bonne Paye, grande boîte en euros, une par essai dans `regles-officielles.test.ts`. Montants, choix faits là où
 la notice se tait, plateau et sources : [`JOUR-DE-PAIE.md`](JOUR-DE-PAIE.md).
 
 **Moteur** : une file de tâches, chacune au nom d'un joueur, puisqu'un changement d'heure fait jouer toute la table. `drain()`
-la vide jusqu'à une décision, puis passe la main tout seul : pas de « finir le tour ». Le 31, `settle()` règle intérêts,
-factures et prêts échus dans l'ordre ; s'il manque de l'argent, l'étape `need` propose livret, prêt, enchères, et se referme dès
-que la somme y est. Sans aucun recours, le joueur se retire (`left`, `broke`) et regarde. `handsOn`, `loanRefusal`,
-`saveRefusal`, `gambleRefusal` et `rescues` disent ce qui est permis au moteur, à l'écran et aux robots.
+la vide jusqu'à une décision, puis passe la main tout seul : pas de « finir le tour ». Le 31, `payday()` verse la paye et les
+intérêts, l'étape `payday` laisse rendre ses prêts, puis `settle()` règle les factures ; s'il manque de l'argent, l'étape `need`
+propose livret et prêt, et se referme dès que la somme y est. La loterie et les enchères ont une échéance (`tick`, `shiftTime`).
+`handsOn`, `loanRefusal`, `saveRefusal`, `gambleRefusal` et `auctionRefusal` disent ce qui est permis au moteur, à l'écran et aux robots.
 
 **Écran** (`calendar3d.ts`, `scene/`) : trente-deux cartons dans un atlas, jours vécus barrés au
-crayon, deux pioches, piste du dé dans les cases vides, bocal de la cagnotte, six objets pour pions.
+crayon, trois pioches, piste du dé dans les cases vides, bocal de la cagnotte, six objets pour pions.
 
 ## 9. TheStick et netcode temps réel
 
@@ -580,3 +580,4 @@ Sécurité : [`SECURITY.md`](SECURITY.md). Versions : SemVer, en 0.x tant que ce
 | 0.8.0-beta.2 | Le même avec les comptes, la qualité automatique et le repos de la 0.7.3, début de partie allégé. |
 | 0.8.0-beta.3 | TheHeist remplace la première version du quatrième jeu : deux équipes à la troisième personne, une cible, la lumière décide de qui se voit ; trois lieux, modèles de l'atelier. Animations et pièces de MonoFlop et Jour de paie refaites, construction classique à MonoFlop, noms d'époque à Jour de paie. |
 | 0.8.0-beta.4 | TheStick : coups plus lourds (arrêt à l'impact, projection vive puis freinée) et bonshommes plus grands à l'écran. Protocole 8. |
+| 0.8.0-beta.5 | Jour de paie : règles, plateau et montants de la grande boîte en euros, loterie comprise ; règles de 1996 retirées. Protocole 9. |

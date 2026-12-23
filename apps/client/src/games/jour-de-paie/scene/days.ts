@@ -22,7 +22,12 @@ const LOOK: Record<DayKind, [base: string, ink: string]> = {
   acheteur: ["#eadbb8", INK],
   loterie: ["#f08a4b", INK],
   dimanche: ["#f7efe0", INK],
-  partie: ["#f08a4b", INK],
+  nouvelle: ["#b999c7", INK],
+  concours: ["#7486dc", CREAM],
+  sortie: ["#d98ca0", INK],
+  anniversaire: ["#b8408a", CREAM],
+  bricolage: ["#f08a4b", INK],
+  shopping: ["#d98ca0", INK],
   heure: ["#39406e", CREAM],
   caisse: ["#f08a4b", INK],
   paie: ["#d6532c", CREAM],
@@ -112,14 +117,64 @@ const ICONS: Partial<Record<DayKind, (g: G, back: string, day: Day) => void>> = 
     g.fill();
     disc(g, -0.42, -0.12, 0.2);
   },
-  partie: (g, back) => {
-    // Un dé, sur la face six.
-    g.save();
-    g.rotate(-0.18);
-    slabShape(g, -0.8, -0.8, 1.6, 1.6, 0.3);
+  nouvelle: (g, back) => {
+    // Un journal plié.
+    slabShape(g, -0.85, -0.75, 1.5, 1.5, 0.12);
+    slabShape(g, 0.45, -0.35, 0.45, 1.1, 0.12);
     g.fillStyle = back;
-    for (const x of [-0.38, 0.38]) for (const y of [-0.46, 0, 0.46]) disc(g, x, y, 0.15);
+    g.fillRect(-0.65, -0.52, 1.1, 0.26);
+    for (const y of [-0.08, 0.16, 0.4]) g.fillRect(-0.65, y, y === 0.4 ? 0.7 : 1.1, 0.11);
+  },
+  concours: (g, back) => {
+    // Une médaille et ses rubans.
+    g.beginPath();
+    g.moveTo(-0.5, 0.1);
+    g.lineTo(-0.62, 0.98);
+    g.lineTo(0, 0.6);
+    g.lineTo(0.62, 0.98);
+    g.lineTo(0.5, 0.1);
+    g.fill();
+    disc(g, 0, -0.25, 0.68);
+    g.fillStyle = back;
+    disc(g, 0, -0.25, 0.46);
+    g.fillStyle = g.strokeStyle;
+    g.fillRect(-0.09, -0.55, 0.18, 0.6);
+  },
+  sortie: (g) => {
+    // Trois ballons.
+    g.lineWidth = 0.07;
+    for (const [x, y] of [[-0.5, -0.3], [0.5, -0.35], [0, -0.6]] as const) {
+      disc(g, x, y, 0.36);
+      line(g, 0.07, [x, y + 0.3], [0, 0.95]);
+    }
+  },
+  anniversaire: (g, back) => {
+    slabShape(g, -0.85, 0, 1.7, 0.85, 0.12);
+    for (const x of [-0.45, 0, 0.45]) {
+      g.fillRect(x - 0.06, -0.5, 0.12, 0.52);
+      disc(g, x, -0.7, 0.12);
+    }
+    g.strokeStyle = back;
+    line(g, 0.12, [-0.85, 0.3], [-0.5, 0.45], [-0.15, 0.3], [0.2, 0.45], [0.55, 0.3], [0.85, 0.42]);
+  },
+  bricolage: (g) => {
+    // Un marteau.
+    g.save();
+    g.rotate(0.7);
+    slabShape(g, -0.62, -0.95, 1.24, 0.5, 0.1);
+    g.fillRect(-0.13, -0.6, 0.26, 1.6);
     g.restore();
+  },
+  shopping: (g, back) => {
+    // Un sac et ses anses.
+    slabShape(g, -0.72, -0.35, 1.44, 1.25, 0.12);
+    g.lineWidth = 0.15;
+    g.beginPath();
+    g.arc(0, -0.35, 0.4, Math.PI, 0);
+    g.stroke();
+    g.fillStyle = back;
+    disc(g, -0.32, -0.08, 0.1);
+    disc(g, 0.32, -0.08, 0.1);
   },
   heure: (g, back) => {
     // Une horloge, et sa flèche qui revient en arrière.
