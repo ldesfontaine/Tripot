@@ -440,7 +440,50 @@ export async function lightStudio(el: HTMLElement): Promise<void> {
     things.visible = true;
     return out;
   };
-  Object.assign(api, { gap, options, cost, paint, floors });
+  /**
+   * Même question pour tout ce qui entoure un joueur : murs, meubles, plafond et sol à moins de cinq mètres de lui, vus par sa caméra
+   * dans quatre directions. `seen` : la clarté médiane de cet entourage.
+   */
+  const around = (step: number, night: number): { x: number; y: number; z: number; rule: number; seen: number }[] => {
+    const lamps = new Uint8Array(def.lamps.length).fill(1);
+    const field = fieldOf(def);
+    const state: LightState = { lamps, torches: [], flashes: [] };
+    const out: { x: number; y: number; z: number; rule: number; seen: number }[] = [];
+    const gl = renderer.getContext();
+    const px = new Uint8Array(W * H * 4);
+    const ray = new THREE.Vector3();
+    for (let x = 1.2; x < def.w - 1; x += step)
+      for (let y = 1.2; y < def.d - 1; y += step) {
+        const z = space.groundAt(x, y, 1.3, 0.1);
+        let ok = z < 1.2;
+        space.near(x, y, 0.35, (s) => void (ok &&= z + 1.7 < s.z0 || z + 0.1 > s.z1));
+        if (!ok) continue;
+        const near: number[] = [];
+        for (const yaw of [0.4, 1.97, 3.54, 5.11]) {
+          const [c, n] = [Math.cos(yaw), Math.sin(yaw)];
+          const from: [number, number, number] = [x - c * 2.7 + n * 0.5, y - n * 2.7 - c * 0.5, z + 1.95];
+          api.shoot({ anchor: [x + n * 0.3, y - c * 0.3, z + 1.6], from, to: [from[0] + c * 4, from[1] + n * 4, from[2] - 0.6], fov: 60, lamps: "toutes", night });
+          gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, px);
+          const eye = camera.position;
+          for (let i = 1; i < 16; i++) for (let j = 1; j < 9; j++) {
+            ray.set(i / 8 - 1, j / 4.5 - 1, 0.5).unproject(camera).sub(eye).normalize();
+            const [ex, ey, ez] = [eye.x, -eye.z, eye.y];
+            const [ux, uy, uz] = [ray.x, -ray.z, ray.y];
+            // Sol et plafond aussi : le premier des deux, ou le volume rencontré.
+            const flat = uz < 0 ? (z - ez) / uz : Number.isFinite(def.ceiling) ? (def.ceiling - ez) / uz : Infinity;
+            const d = Math.min(flat, space.ray(ex, ey, ez, ex + ux * 14, ey + uy * 14, ez + uz * 14, false));
+            if (!(d < 13.5) || Math.hypot(ex + ux * d - x, ey + uy * d - y, ez + uz * d - z - 1) > 5) continue;
+            const k = (Math.min(H - 1, Math.round((j / 9) * H)) * W + Math.min(W - 1, Math.round((i / 16) * W))) * 4;
+            near.push(0.2126 * (px[k]! / 255) ** 2.2 + 0.7152 * (px[k + 1]! / 255) ** 2.2 + 0.0722 * (px[k + 2]! / 255) ** 2.2);
+          }
+        }
+        if (near.length < 40) continue;
+        near.sort((a, b) => a - b);
+        out.push({ x, y, z, rule: Math.max(field.at(x, y, z + 1.36, state), field.at(x, y, z + 0.6, state)), seen: near[near.length >> 1]! });
+      }
+    return out;
+  };
+  Object.assign(api, { gap, options, cost, paint, floors, around });
   (window as unknown as { __lumiere: typeof api }).__lumiere = api;
 }
 

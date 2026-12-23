@@ -207,7 +207,7 @@ const ODDS: Record<string, Odds> = {
   "3:3": { lives: 12, thief: 4, guard: 12 },
 };
 /** Ce que le lieu coûte aux voleurs, de deux à six joueurs : distances, recoins, lampes. */
-const HARD: Record<MapId, readonly number[]> = { rue: [-1.1, -1.25, -1.1, -1.4, -0.8], casino: [-0.3, -0.2, 0, -1.2, 0.8], metro: [1.4, 1, 0.6, -0.6, -0.4] };
+const HARD: Record<MapId, readonly number[]> = { rue: [-1.02, -1.25, -0.7, -1.4, -0.8], casino: [-0.3, -0.2, 0, -1.2, 0.8], metro: [1.4, 1, 0.6, -0.8, -0.4] };
 const odds = (w: World): Required<Odds> => {
   const n = [0, 0];
   for (const a of w.actors) if (!a.patrol && !a.gone) n[a.team]!++;
@@ -503,7 +503,8 @@ export function envFor(w: World, a: Actor): Env {
     jobs: w.jobs[a.team as 0 | 1],
     gates: w.def.gates,
     gateSt: w.gates,
-    frozen: w.phase >= Phase.Score || (w.phase === Phase.Brief && a.team === Team.Guard) || a.gone,
+    // Personne ne bouge pendant la préparation : un voleur posté devant la vitrine volait en deux secondes.
+    frozen: w.phase !== Phase.Play || a.gone,
     peace: w.phase !== Phase.Play,
     pace: a.patrol ? 0.8 : 1,
     emit: (e, n) => onBody(w, a, e, n),
@@ -937,7 +938,7 @@ export function stepWorld(w: World): void {
   if (!w.cut && w.tick === w.cutAt) retask(w);
   for (const a of w.actors) {
     if (a.bot) {
-      if (w.phase === Phase.Play || (w.phase === Phase.Brief && a.team === Team.Thief)) playInput(w, a.slot, a.bot.think(w, a), w.tick - 1);
+      if (w.phase === Phase.Play) playInput(w, a.slot, a.bot.think(w, a), w.tick - 1);
       continue;
     }
     a.silent++;

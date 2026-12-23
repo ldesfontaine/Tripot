@@ -87,14 +87,14 @@ export class Gear {
     void dress(`sortie_${def.id}`, [[this.doors[0], "ferme"], [this.doors[1], "ouvert"]]);
   }
 
-  frame(s: Scene, hide: number, time: number): void {
+  frame(s: Scene, hide: number, time: number, blur: Uint8Array): void {
     this.prize.n = 0;
     const { prize } = s;
     if (prize.st === Prize.Ground) this.prize.add(pose(m, prize.x, prize.y, prize.z + 0.06 + Math.sin(time * 3) * 0.03, time * 1.4));
     else if (prize.st === Prize.Carried) {
       const p = s.actors[prize.by];
       // Accrochée dans le dos, la face vers l'extérieur.
-      if (p?.seen && p.slot !== hide) this.prize.add(pose(m, p.x - Math.cos(p.face) * 0.25, p.y - Math.sin(p.face) * 0.25, p.z + (p.duck ? 0.55 : 0.93), p.face + Math.PI));
+      if (p?.seen && p.slot !== hide && !blur[p.slot]) this.prize.add(pose(m, p.x - Math.cos(p.face) * 0.25, p.y - Math.sin(p.face) * 0.25, p.z + (p.duck ? 0.55 : 0.93), p.face + Math.PI));
     }
     this.prize.end();
     const t = this.def.target;

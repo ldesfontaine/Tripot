@@ -307,7 +307,15 @@ try {
     while (store && from < to && existsSync(file(name, from))) from++;
     if (from === to) return;
     const frames: Buffer[] = [];
+    // Pendant le rejeu, l'écran ne prépare rien : seuls comptent les gestes. Il reprend une seconde avant la première prise.
+    const asleep = (on: boolean): Promise<void> => s.page.evaluate((v) => {
+      const st = (window as any).__heist.stage();
+      st.__frame ??= st.frame.bind(st);
+      st.frame = v ? () => {} : st.__frame;
+    }, on);
+    if (from > 9) await asleep(true);
     for (let i = 0; i < to; i++) {
+      if (from > 9 && i === from - 8) await asleep(false);
       // Hors du morceau, on ne fait qu'avancer : à plus grands pas, sans rien dessiner.
       await s.run(1000 / FPS, i < from - 2 ? 62.5 : 25);
       if (i < from || (trial && i % 6)) continue;

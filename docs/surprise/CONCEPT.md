@@ -12,7 +12,7 @@ Le corps, le réseau, le secret, les lieux et les modèles ont servi à nouveau 
 
 ## Une manche
 
-1. **Neuf secondes de préparation.** On choisit sa classe. Les vigiles survolent le lieu.
+1. **Neuf secondes de préparation.** On choisit sa classe, personne ne bouge. Les vigiles survolent le lieu.
 2. **Voler** la cible, dans sa vitrine : trois secondes de travail, deux pour un Technicien.
 3. **Sortir.** Une des deux issues s'ouvre, tirée au sort, annoncée à tout le monde. Vingt secondes plus tard, l'autre s'ouvre aussi, à
    l'opposé : camper devant la première ne suffit pas. Le porteur est plus lent, et la cible brille : on le voit à moins de huit
