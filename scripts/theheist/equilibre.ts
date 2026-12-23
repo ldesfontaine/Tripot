@@ -18,6 +18,8 @@ const roles = [arg("voleur", role), arg("vigile", role)] as [Role, Role];
 let fades = 0;
 const sum = { rounds: 0, won: 0, secs: 0, how: [0, 0, 0], stolen: 0, firstTheft: 0, thefts: 0, quiet: 0 };
 const by = CLASSES.map(() => ({ downs: 0, fell: 0, seats: 0, won: 0 }));
+/** Durée de chaque manche, en secondes : une manche pliée avant qu'on ait bougé ne plaît à personne. */
+const lengths: number[] = [];
 let ticks = 0;
 let spent = 0;
 let worst = 0;
@@ -55,9 +57,10 @@ for (let g = 0; g < games; g++) {
       sum.won += r.won === 0 ? 1 : 0;
       sum.how[r.how]!++;
       sum.secs += (w.tick - from) / 60;
+      lengths.push((w.tick - from) / 60);
       for (const a of w.actors) if (a.slot < humans) by[a.body.cls]!.seats++, (by[a.body.cls]!.won += (a.team === 0) === (r.won === 0) ? 1 : 0);
     }
   }
 }
 const n = (v: number, d = sum.rounds) => (v / Math.max(1, d)).toFixed(1);
-console.log(`${arg("map", "casino")}, ${humans} j., ${role} : ${sum.rounds} manches, voleurs ${Math.round((sum.won / sum.rounds) * 100)} % (sortie ${sum.how[0]}, temps ${sum.how[1]}, plus personne ${sum.how[2]}) | ${n(sum.secs)} s, vols ${n(sum.stolen)}, vol après ${n(sum.firstTheft, sum.thefts)} s | silence max ${(sum.quiet / 60).toFixed(0)} s, noirs ${n(fades)} | ${CLASSES.map((c, i) => `${c.name} ${n(by[i]!.downs, by[i]!.seats)}/${n(by[i]!.fell, by[i]!.seats)}`).join(", ")} | ${((spent / ticks) * 1000).toFixed(0)} µs/tick, pire ${worst.toFixed(0)} ms`);
+console.log(`${arg("map", "casino")}, ${humans} j., ${role} : ${sum.rounds} manches, voleurs ${Math.round((sum.won / sum.rounds) * 100)} % (sortie ${sum.how[0]}, temps ${sum.how[1]}, plus personne ${sum.how[2]}) | ${n(sum.secs)} s, sous 25 s : ${Math.round((lengths.filter((l) => l < 25).length / lengths.length) * 100)} %, vols ${n(sum.stolen)}, vol après ${n(sum.firstTheft, sum.thefts)} s | silence max ${(sum.quiet / 60).toFixed(0)} s, noirs ${n(fades)} | ${CLASSES.map((c, i) => `${c.name} ${n(by[i]!.downs, by[i]!.seats)}/${n(by[i]!.fell, by[i]!.seats)}`).join(", ")} | ${((spent / ticks) * 1000).toFixed(0)} µs/tick, pire ${worst.toFixed(0)} ms`);
