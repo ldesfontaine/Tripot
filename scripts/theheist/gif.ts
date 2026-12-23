@@ -2,18 +2,18 @@
 /*
  * GIF de TheHeist : le vrai écran du jeu branché sur le vrai moteur, dans la page, à horloge virtuelle. Chaque
  * scène est mise en place, puis jouée par des gestes de joueur ; vigiles et voleurs suivent les vraies règles.
- * Usage : tsx scripts/theheist/gif.ts [cachette|poursuite|rame] [--essai=dossier]
+ * Usage : tsx scripts/theheist/gif.ts [aeration|dos|torche|valise] [--essai=dossier] [--part=1/3 --images=dossier] [--assemble --images=dossier]
  */
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import type { Browser } from "playwright-core";
+import { launchBrowser } from "../lib/harness.mjs";
 import { studio, type Setup } from "./plateau.ts";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const VIEW = { width: 960, height: 540 };
-const FPS = 10;
+const FPS = 8;
 const MAX = 5_000_000;
-const KNOWN = ["objet", "humain", "vitrine", "issue", "leurre", "tourne", "tir", "scanner", "fumee", "glisse", "fuis", "fige"];
 
 interface Film extends Setup {
   seconds: number;
@@ -24,137 +24,188 @@ interface Film extends Setup {
 const TOOLS = `({
   t: () => (w.tick - w.__t0) / 60,
   dir: (a, b) => Math.atan2(b.y - a.y, b.x - a.x),
-  put(a, x, y, face, k = -1) { Object.assign(a.body, { x, y, vx: 0, vy: 0, vz: 0, face, pdir: face, k, st: 0, t: 0, cd: 0, cdSlide: 0, cdMain: 0 }); a.safe = 0; },
-  prop(i, id, x, y, dir, z = 0) { w.things[i] = { k: B.propIndex(id), x, y, z, dir, fake: 0 }; },
+  put(a, x, y, face, k = -1) { Object.assign(a.body, { x, y, vx: 0, vy: 0, vz: 0, face, pdir: face, k, st: 0, t: 0, cdAlt: 0, cdSlide: 0, cdMain: 0 }); a.safe = 0; },
+  cls(a, id) { Object.assign(a.body, B.newBody(id), { x: a.body.x, y: a.body.y, z: a.body.z, prev: a.body.prev, lamp: 1 }); a.hp = B.CLASSES[id].hp; },
+  prop(i, id, x, y, dir, z = 0) { w.things[i] = { k: B.propIndex(id), x, y, z, dir }; },
   clear(x, y, r) { for (const t of w.things) if (t.k >= 0 && Math.hypot(t.x - x, t.y - y) < r) t.k = -1; },
+  /** Suit les chemins du lieu jusqu'à un point ; accroupi là où il le faut. Rend un geste, ou null une fois arrivé. */
+  go(a, to, keys = 0) {
+    const b = a.body; const nav = w.nav;
+    if (Math.hypot(to.x - b.x, to.y - b.y) < 0.35) return null;
+    const p = nav.path(nav.at(b.x, b.y, b.z), nav.at(to.x, to.y, to.z ?? b.z)) ?? [];
+    const l = p.map((i) => nav.nodes[i]);
+    const far = (q) => Math.hypot(q.x - b.x, q.y - b.y);
+    const k = l.reduce((m, q, i) => (far(q) < far(l[m]) ? i : m), 0);
+    const n = l.slice(k).find((q) => far(q) > 0.4) ?? to;
+    const here = nav.nodes[nav.at(b.x, b.y, b.z)];
+    return this.act(B.Key.Move | keys | (n.low || here?.low ? B.Key.Duck : 0), Math.atan2(n.y - b.y, n.x - b.x));
+  },
   act: (b, dir, yaw = dir, pitch = -0.06) => ({ b, dir: Math.round((dir / 6.283185) * 256) & 255, yaw: B.toTurn(yaw), pitch: B.toTurn(pitch) }),
 })`;
 
 const FILMS: Record<string, Film> = {
-  cachette: {
-    map: "rue", round: 0, seconds: 9.2, learned: KNOWN, calm: true, act: (w, B, T) => {
+  /** Voleur : par l'aération, sous la scène, et la cible par derrière pendant que le vigile garde l'autre face. */
+  aeration: {
+    map: "casino", round: 0, seconds: 13.5, calm: true, act: (w, B, T) => {
       const K = B.Key;
       const h = (window as any).__heist;
       const me = w.actors[0];
-      const [g, other] = w.actors.filter((a: any) => a.team === B.Team.Guard);
-      w.actors.forEach((a: any, i: number) => i && T.put(a, 3 + i, 31.5, 0));
-      T.put(other, 4, 25.5, 0);
-      T.clear(18, 8, 9);
-      T.prop(100, "frigo", 20.1, 11.2, -1.57);
-      T.prop(101, "borne", 17.4, 11.6, 0);
-      T.prop(102, "chevalet", 22.4, 11.3, -1.4);
-      T.put(me, 12.6, 8.7, 0.1);
-      T.put(g, 32.5, 7.2, 3.14);
-      const way = [[27.2, 7], [20.1, 7.9]];
-      let leg = 0;
+      const g = w.actors.find((a: any) => a.team === B.Team.Guard);
+      T.clear(18, 16, 10);
+      T.cls(me, B.Cls.Ombre);
+      T.cls(g, B.Cls.Tireur);
+      T.put(me, 10.9, 17.75, 0);
+      T.put(g, 25.2, 12.5, 3.14);
+      w.prize.work = 0.35;
+      const gate = w.def.gates.findIndex((q: any) => q.kind === "grille" && q.x === 12 && q.along === "y");
       g.bot = { listen() {}, think: () => {
         const t = T.t();
-        if (leg < way.length) {
-          const to = { x: way[leg]![0]!, y: way[leg]![1]! };
-          if (Math.hypot(to.x - g.body.x, to.y - g.body.y) < 0.4) leg++;
-          return T.act(leg ? K.Move | K.Walk : K.Move, T.dir(g.body, to));
-        }
-        // Il s'arrête, éclaire le frigo, hésite, et repart par où il est venu.
-        if (t < 6.3) return T.act(0, 0, T.dir(g.body, me.body) + Math.sin(t * 3) * 0.12, -0.2);
-        return T.act(K.Move | K.Walk, T.dir(g.body, { x: 27.2, y: 7 }));
+        // Il va et vient devant la cible, de l'autre côté de la cloison.
+        const east = Math.floor(t / 3.4) % 2 === 1;
+        const x = east ? 25.4 : 20.9;
+        const there = Math.abs(g.body.x - x) < 0.3;
+        return T.act(there ? 0 : K.Move | K.Walk, east ? 0 : Math.PI, there ? (east ? 0.5 : 2.7) + Math.sin(t * 2) * 0.5 : east ? 0 : Math.PI, -0.12);
       } };
+      const way = [{ x: 13.1, y: 17.75 }, { x: 13.1, y: 20.4 }, { x: 18, y: 19.6 }, { x: 20.2, y: 18 }, { x: 22.2, y: 17 }, { x: 22.6, y: 15.3 }, { x: 23, y: 14.5 }];
+      let leg = 0;
+      let out: any = null;
       h.hold(true);
+      h.look.yaw = 0;
       h.auto(() => {
-        const t = T.t();
         const b = me.body;
-        const turnTo = (yaw: number, k = 0.05) => void (h.look.yaw += Math.atan2(Math.sin(yaw - h.look.yaw), Math.cos(yaw - h.look.yaw)) * k);
-        if (b.k < 0) {
-          turnTo(0.02);
-          const to = { x: 18.7, y: 9.6 };
-          if (Math.hypot(to.x - b.x, to.y - b.y) > 0.35) return T.act(K.Move, T.dir(b, to));
-          const f = { x: 20.1, y: 11.2 };
-          return T.act(w.tick % 8 < 4 ? K.Use : 0, 0, T.dir(b, f), -0.25);
+        const look = (yaw: number, k = 0.06) => void (h.look.yaw += Math.atan2(Math.sin(yaw - h.look.yaw), Math.cos(yaw - h.look.yaw)) * k);
+        if (w.gates[gate] === 0) return T.act(T.t() > 0.4 ? K.Use : 0, 0);
+        if (me.bag) {
+          // Repartir par où l'on est venu, sans se retourner.
+          out ??= [{ x: 22.2, y: 17 }, { x: 20.2, y: 18 }, { x: 17, y: 19.8 }];
+          const i = T.go(me, out[0]);
+          if (!i && out.length > 1) out.shift();
+          if (i) look(b.face, 0.05);
+          return i ?? T.act(0, b.face);
         }
-        // Caché : on suit le vigile des yeux, sans bouger d'un centimètre.
-        turnTo(Math.max(-0.5, Math.min(0.1, T.dir(b, g.body) * 0.6)), 0.03);
-        if (t > 7.6) return T.act(K.Move, -0.25);
-        return T.act(0, 0);
+        if (leg < way.length) {
+          // Accroupi avant la scène : en courant, on monterait dessus.
+          const i = T.go(me, way[leg], leg === 3 ? K.Duck : 0);
+          if (!i) leg++;
+          else return look(b.face, 0.05), i;
+        }
+        look(-1.45, 0.06);
+        return T.act(K.Use, -1.57);
       });
     },
   },
-  poursuite: {
-    map: "rue", round: 1, seconds: 7.6, learned: KNOWN, calm: true, act: (w, B, T) => {
+  /** Voleur : arriver dans le dos du vigile, l'assommer, prendre la cible. */
+  dos: {
+    map: "casino", round: 0, seconds: 8.2, calm: true, act: (w, B, T) => {
       const K = B.Key;
       const h = (window as any).__heist;
       const me = w.actors[0];
-      const [th] = w.actors.filter((a: any) => a.team === B.Team.Thief);
-      w.actors.forEach((a: any, i: number) => i && T.put(a, 3 + i, 31.5, 0));
-      T.clear(24.2, 16, 12);
-      T.prop(100, "poubelle", 23.5, 14.9, 0);
-      T.prop(101, "borne", 25, 14.6, 0);
-      T.prop(102, "carton", 23.4, 13.7, 0.2);
-      T.prop(103, "caisse", 27.6, 26.9, 0);
-      T.put(me, 19.4, 11.7, 0.35);
-      T.put(th, 24.5, 13.5, -1.5, B.propIndex("poubelle"));
-      let out = -1;
+      const g = w.actors.find((a: any) => a.team === B.Team.Guard);
+      T.clear(24, 12, 9);
+      T.cls(me, B.Cls.Ombre);
+      T.cls(g, B.Cls.Tireur);
+      T.put(g, 29.5, 13.1, 3.14);
+      T.put(me, 33, 9.9, 2.4);
+      w.prize.work = 0.45;
+      g.bot = { listen() {}, think: () => T.act(T.t() < 0.4 ? 0 : K.Move | K.Walk, 3.14, 3.14 + Math.sin(T.t() * 1.7) * 0.35, -0.14) };
+      h.hold(true);
+      h.auto(() => {
+        const b = me.body;
+        const o = g.body;
+        const look = (yaw: number, k = 0.07) => void (h.look.yaw += Math.atan2(Math.sin(yaw - h.look.yaw), Math.cos(yaw - h.look.yaw)) * k);
+        if (o.st !== B.St.Down) {
+          const yaw = T.dir(b, o);
+          const d = Math.hypot(o.x - b.x, o.y - b.y);
+          look(yaw);
+          return T.act(d < 1.5 ? (w.tick % 10 < 5 ? K.Main : 0) : K.Move, yaw);
+        }
+        const l = w.def.target;
+        const f = { x: l.x, y: l.y - 0.85 };
+        if (me.bag) {
+          const e = w.def.exits[w.exit];
+          const to = { x: e.x < 23 ? 8 : 38, y: 13.7 };
+          look(T.dir(b, to), 0.05);
+          return T.act(K.Move, T.dir(b, to));
+        }
+        look(1.35, 0.05);
+        if (Math.hypot(f.x - b.x, f.y - b.y) > 0.4) return T.act(K.Move, T.dir(b, f));
+        return T.act(K.Use, 1.57);
+      });
+    },
+  },
+  /** Vigile : la torche balaie la ruelle, trouve le porteur, trois tirs. */
+  torche: {
+    map: "rue", round: 1, seconds: 5.4, calm: true, act: (w, B, T) => {
+      const K = B.Key;
+      const h = (window as any).__heist;
+      const me = w.actors[0];
+      const th = w.actors.find((a: any) => a.team === B.Team.Thief);
+      T.clear(14, 25.5, 14);
+      T.cls(me, B.Cls.Tireur);
+      T.cls(th, B.Cls.Ombre);
+      T.put(me, 5.2, 25.7, 0.5);
+      T.put(th, 15.6, 26.2, 0);
+      w.zoneOn[4] = 0;
+      w.def.lamps.forEach((l: any, i: number) => l.zone === 4 && l.mains && (w.light.lamps[i] = 0));
+      h.look.yaw = 0.75;
       th.bot = { listen() {}, think: () => {
-        const b = th.body;
-        if (b.k >= 0) return T.act(0, 0);
-        if (out < 0) out = T.t();
-        const way = b.y < 24.6 && b.x < 25.6 ? { x: 24.2, y: 25.4 } : { x: 40, y: 25.7 };
-        const slide = b.y > 14.3 && b.y < 16.2 ? K.Duck : 0;
-        // Il se retourne une fois de trop.
-        const slow = T.t() > 5.1 ? K.Walk : 0;
-        return T.act(K.Move | slide | slow, T.dir(b, way));
+        const run = T.t() > 1.5;
+        return T.act(run ? K.Move : 0, run ? Math.sin(T.t() * 5) * 0.35 : 0, run ? 0 : Math.PI);
       } };
-      h.hold(false);
+      h.hold(true);
       h.auto(() => {
         const t = T.t();
         const b = me.body;
         const o = th.body;
         const yaw = T.dir(b, o);
+        const to = t < 1.4 ? 0.75 - t * 0.35 : yaw;
+        h.look.yaw += Math.atan2(Math.sin(to - h.look.yaw), Math.cos(to - h.look.yaw)) * (t < 1.4 ? 0.2 : 0.16);
+        if (o.st === B.St.Down) return T.act(K.Move | (t > 6.4 ? K.Walk : 0), yaw, yaw, -0.12);
         const d = Math.hypot(o.x - b.x, o.y - b.y);
-        const pitch = Math.atan2(o.z + 0.45 - b.z - 1.55, d);
-        if (o.k >= 0) return T.act(t < 0.7 ? K.Move | K.Walk : t > 1.1 && w.tick % 10 < 5 ? K.Main : 0, 0.1, yaw, pitch);
-        if (o.st === B.St.Caught) return T.act(0, yaw);
-        const under = b.y > 14.2 && b.y < 16.6;
-        const dir = b.y < 13 && b.x < 23.8 ? T.dir(b, { x: 24.1, y: 12.6 }) : b.y < 16.8 ? T.dir(b, { x: 24.2, y: 17.4 }) : b.y < 24.4 && o.x > 25.4 ? T.dir(b, { x: 24.6, y: 25.2 }) : yaw;
-        return T.act(K.Move | (under ? K.Duck : 0) | (d < 2.1 && w.tick % 10 < 5 ? K.Use : 0), dir);
+        return T.act((t > 1.7 ? K.Move : 0) | (t > 2.3 && w.tick % 12 < 6 ? K.Main : 0), 0, t < 1.4 ? h.look.yaw : yaw, Math.atan2(o.z + 1 - b.z - 1.5, d));
       });
     },
   },
-  rame: {
-    map: "metro", round: 0, seconds: 7.8, learned: KNOWN, calm: true, act: (w, B, T) => {
+  /** Voleur : le faisceau approche, une valise de plus parmi les valises, il passe. */
+  valise: {
+    map: "metro", round: 0, seconds: 8.8, calm: true, act: (w, B, T) => {
       const K = B.Key;
       const h = (window as any).__heist;
       const me = w.actors[0];
-      const [g] = w.actors.filter((a: any) => a.team === B.Team.Guard);
-      w.actors.forEach((a: any, i: number) => i && T.put(a, 6 + i, 30.6, 0));
-      T.clear(39.8, 14, 7);
-      T.prop(100, "valise", 42.6, 11.8, 0.4, 1.1);
-      T.prop(101, "banc", 36.4, 19.6, -1.57, 1.1);
-      T.put(me, 39.6, 9.6, 1.57);
-      T.put(g, 43.2, 3.2, 1.57);
-      me.bag = 0;
-      w.eventOn = 1;
-      w.eventEnd = w.tick + 42;
-      let cut = false;
+      const g = w.actors.find((a: any) => a.team === B.Team.Guard);
+      T.clear(38, 11, 11);
+      T.cls(me, B.Cls.Ombre);
+      T.cls(g, B.Cls.Tireur);
+      T.prop(100, "valise", 34.9, 11.3, 0.3, 1.1);
+      T.prop(101, "valise", 35.7, 11.1, -0.2, 1.1);
+      T.prop(102, "banc", 38.6, 10.6, 1.57, 1.1);
+      T.put(me, 33.2, 12.3, 0);
+      T.put(g, 47, 12.6, 3.14);
+      me.body.z = g.body.z = 1.1;
       g.bot = { listen() {}, think: () => {
         const t = T.t();
         const b = g.body;
-        if (t < 2.2) return T.act(0, 1.57);
-        if (b.y < 7) return T.act(K.Move, T.dir(b, { x: 43.1, y: 7.4 }));
-        const to = { x: 39.9, y: 13.2 };
-        return Math.hypot(to.x - b.x, to.y - b.y) < 0.35 ? T.act(0, 1.57, T.dir(b, me.body)) : T.act(K.Move, T.dir(b, to));
+        // Il s'arrête devant les valises, les éclaire, et repart.
+        if (b.x < 38 && t < 6) return T.act(0, 0, T.dir(b, { x: 35.4, y: 11.5 }) + Math.sin(t * 2.4) * 0.16, -0.3);
+        return T.act(b.st === B.St.Free ? K.Move : 0, b.x > 38 ? 3.14 : T.dir(b, { x: 30, y: 13.2 }), 3.14 + Math.sin(t * 2) * 0.12, -0.14);
       } };
       h.hold(true);
       h.auto(() => {
         const t = T.t();
         const b = me.body;
-        if (w.eventOn === 3 && !cut) (cut = true), (w.eventEnd = w.tick + 130);
-        const turnTo = (yaw: number, k = 0.05) => void (h.look.yaw += Math.atan2(Math.sin(yaw - h.look.yaw), Math.cos(yaw - h.look.yaw)) * k);
-        if (b.y > 18.9) {
-          turnTo(-1.57, 0.07);
-          return T.act(0, -1.57);
+        const o = g.body;
+        const look = (yaw: number, k = 0.05) => void (h.look.yaw += Math.atan2(Math.sin(yaw - h.look.yaw), Math.cos(yaw - h.look.yaw)) * k);
+        const spot = { x: 34.2, y: 11.7 };
+        if (t < 2.2) {
+          look(0);
+          if (Math.hypot(spot.x - b.x, spot.y - b.y) > 0.25) return T.act(K.Move | K.Walk, T.dir(b, spot), 0);
+          return T.act(b.k < 0 && t > 1 && w.tick % 12 < 6 ? K.Alt : 0, 0, T.dir(b, w.things[100]), -0.5);
         }
-        turnTo(1.62);
-        if (w.eventOn < 3) return T.act(b.y < 11.2 && t > 0.3 ? K.Move | K.Walk : 0, 1.57);
-        return T.act(K.Move, T.dir(b, { x: 39.82, y: b.y < 13 ? 13.4 : 20 }));
+        const yaw = T.dir(b, o);
+        const past = o.x < b.x - 0.4;
+        look(yaw, 0.04);
+        if (!past || o.st === B.St.Down) return T.act(0, 0, yaw);
+        return T.act(K.Move | (Math.hypot(o.x - b.x, o.y - b.y) < 1.7 && w.tick % 10 < 5 ? K.Main : 0), yaw);
       });
     },
   },
@@ -215,14 +266,32 @@ async function gif(browser: Browser, frames: Buffer[], file: string, width: numb
 }
 
 
-const trial = process.argv.find((a) => a.startsWith("--essai="))?.slice(8);
+const opt = (k: string): string | undefined => process.argv.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3);
+const trial = opt("essai");
+/** `--part=2/3 --images=dossier` : ne dessine qu'un morceau, et saute les images déjà là. La scène se rejoue à l'identique, les morceaux se raccordent. */
+const [part, parts] = (opt("part") ?? "1/1").split("/").map(Number) as [number, number];
+const store = opt("images");
 const wanted = process.argv.slice(2).filter((a) => !a.startsWith("--"));
-if (trial) mkdirSync(trial, { recursive: true });
+const names = wanted.length ? wanted : Object.keys(FILMS);
+const file = (name: string, i: number): string => `${trial ?? store}/${name}-${String(i).padStart(3, "0")}.jpg`;
+if (trial ?? store) mkdirSync((trial ?? store)!, { recursive: true });
+if (process.argv.includes("--assemble")) {
+  // Les images sont là : il ne reste qu'à en faire un GIF.
+  const browser = await launchBrowser();
+  for (const name of names) {
+    const list = readdirSync(store!).filter((f) => f.startsWith(`${name}-`)).sort();
+    const want = Math.round(FILMS[name]!.seconds * FPS);
+    if (list.length < want) throw new Error(`${name} : ${list.length} images sur ${want}`);
+    await gif(browser, list.map((f) => readFileSync(`${store}/${f}`)), `docs/showcase/theheist-${name}.gif`, 720);
+  }
+  await browser.close();
+  process.exit(0);
+}
 const st = await studio();
 try {
-  await Promise.all((wanted.length ? wanted : Object.keys(FILMS)).map(async (name) => {
+  await Promise.all(names.map(async (name) => {
     const { seconds, act, ...setup } = FILMS[name]!;
-    const s = await st.open({ quality: "haute", names: ["Ana"], ...VIEW, ...setup, play: true });
+    const s = await st.open({ quality: "moyenne", names: ["Ana"], ...VIEW, ...setup, play: true });
     await s.page.evaluate(([tools, src]) => {
       const w = (window as any).__world;
       const B = (window as any).__B;
@@ -231,16 +300,23 @@ try {
       new Function("w", "B", "T", `return (${src})(w, B, T)`)(w, B, T);
     }, [TOOLS, act.toString()] as const);
     await s.run(400, 20);
+    const all = Math.round(seconds * FPS);
+    let from = Math.floor(((part - 1) * all) / parts);
+    const to = Math.floor((part * all) / parts);
+    // Une prise interrompue reprend à la première image qui manque.
+    while (store && from < to && existsSync(file(name, from))) from++;
+    if (from === to) return;
     const frames: Buffer[] = [];
-    for (let i = 0; i < seconds * FPS; i++) {
-      await s.run(1000 / FPS, 20);
-      if (trial && i % 6) continue;
-      const jpg = await s.page.screenshot({ type: "jpeg", quality: 93 });
-      if (trial) writeFileSync(`${trial}/${name}-${String(i).padStart(3, "0")}.jpg`, jpg);
-      frames.push(jpg);
+    for (let i = 0; i < to; i++) {
+      // Hors du morceau, on ne fait qu'avancer : à plus grands pas, sans rien dessiner.
+      await s.run(1000 / FPS, i < from - 2 ? 62.5 : 25);
+      if (i < from || (trial && i % 6)) continue;
+      const jpg = await s.page.screenshot({ type: "jpeg", quality: 93, timeout: 150_000 });
+      if (trial ?? store) writeFileSync(file(name, i), jpg);
+      else frames.push(jpg);
     }
-    if (!trial) await gif(st.browser, frames, `docs/showcase/theheist-${name}.gif`, 720);
-    console.log(name, "tourné");
+    if (frames.length) await gif(st.browser, frames, `docs/showcase/theheist-${name}.gif`, 720);
+    console.log(name, "tourné", parts > 1 ? `${part}/${parts}` : "");
   }));
 } finally {
   await st.close();

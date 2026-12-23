@@ -28,17 +28,22 @@ const ACTS: Partial<Record<string, () => void>> = {
   work: () => [0, 0.09, 0.2].forEach((d) => noise(0.02, 0.09, d, 3600)),
   torch: () => noise(0.015, 0.12, 0, 4200),
   reload: () => [0, 0.32, 0.95].forEach((d, i) => noise(0.03, 0.1 + i * 0.02, d, 2600 - i * 500)),
+  vault: () => noise(0.06, 0.07, 0, 760),
+  climb: () => (noise(0.12, 0.06, 0, 520), noise(0.07, 0.05, 0.22, 700)),
+  toss: () => noise(0.05, 0.03, 0, 2600),
   charge: () => (noise(0.7, 0.16, 0, 500), tone(110, 0.6, { type: "sawtooth", gain: 0.04, slide: 1.7 })),
 };
 
 export const say = {
   act: (e: string, cls: number): void => (e === "fire" ? gun(cls) : void ACTS[e]?.()),
-  step: (run: boolean, gain = 1) => noise(0.025, (run ? 0.055 : 0.022) * gain, 0, run ? 700 + r() * 200 : 520),
+  step: (run: boolean, gain = 1, delay = 0) => noise(0.025, (run ? 0.055 : 0.022) * gain, delay, run ? 700 + r() * 200 : 520),
   tick: () => tone(980, 0.05, { type: "square", gain: 0.03 }),
   go: () => beep([523, 784], 0.1, 0.2, 0.08),
   win: () => beep([392, 523, 659, 784, 1047], 0.11, 0.22, 0.075),
   lose: () => beep([392, 349, 311, 262], 0.16, 0.26, 0.07),
 };
+
+const coin = (gain: number): void => [0, 0.09, 0.15, 0.19].forEach((d, i) => tone(3100 - i * 160, 0.1, { type: "sine", gain: gain / (i + 1), delay: d }));
 
 /** Bruits du monde ; `near` : 1 à côté, 0 au loin. `mine` : c'est moi. */
 export function hear(e: GameEvent, near: number, mine: boolean): void {
@@ -74,9 +79,30 @@ export function hear(e: GameEvent, near: number, mine: boolean): void {
     case "noise":
       // Une vitrine qu'on force cliquette ; le reste, ce sont des pas.
       if (e.n === 2) return [0, 0.09, 0.15].forEach((d, i) => tone(2100 - i * 320, 0.06, { type: "triangle", gain: 0.035 + near * 0.035, delay: d }));
-      return say.step(true, 0.6 + near);
+      // Une porte, une grille qu'on dégage ; un jeton qui tinte.
+      if (e.n === 4) return void (noise(0.16, 0.1 + near * 0.2, 0, 260), tone(92, 0.14, { type: "triangle", gain: 0.05 + near * 0.06, slide: 0.7 }));
+      if (e.n === 5) return coin(0.03 + near * 0.05);
+      return void (say.step(true, 0.6 + near), say.step(true, 0.5 + near, 0.29));
+    case "wide":
+      return void beep([659, 880, 1175], 0.12, 0.2, 0.05);
+    case "alert":
+      // Un coup de sifflet.
+      return void [0, 0.2].forEach((d) => tone(2350, 0.16, { type: "sine", gain: 0.03 + near * 0.05, slide: 1.08, delay: d }));
+    case "toss":
+      return coin(0.03 + near * 0.05);
+    case "gate": {
+      const [to, loud] = [(e.n >> 1) & 3, e.n & 1];
+      const k = Math.max(0.15, g);
+      if (to === 2) return void [0, 0.04, 0.1, 0.17].forEach((d, i) => noise(0.08, 0.22 * k, d, 1500 - i * 280));
+      if (to === 3) return void [0, 0.12].forEach((d) => noise(0.03, 0.14 * k, d, 2300));
+      return void (loud ? (noise(0.2, 0.3 * k, 0, 240), tone(84, 0.18, { type: "triangle", gain: 0.12 * k, slide: 0.6 })) : (noise(0.05, 0.05 * k, 0, 900), noise(0.05, 0.04 * k, 0.09, 620)));
+    }
     case "slip":
       return noise(0.3, 0.2 * Math.max(0.2, g), 0, 500);
+    case "fade":
+      // Le courant qui grésille, puis qui tombe.
+      if (!e.n) return [0, 0.66, 1.41].forEach((d) => noise(0.09, 0.07, d, 1700));
+      return void (noise(0.12, 0.12, 0, 900), tone(110, 0.5, { type: "triangle", gain: 0.07, slide: 0.5 }));
     case "event":
       return void (e.n && beep([440, 554, 659], 0.1, 0.24, 0.06));
     case "train":

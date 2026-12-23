@@ -34,5 +34,4 @@ if (scene === "passages") await (await import("./passages.js")).reviewPassages(h
 if (scene === "vedette") await (await import("./vedette.js")).heroScene(host, new URLSearchParams(location.search));
 if (scene === "perso") await (await import("./perso.js")).persoScene(host, new URLSearchParams(location.search));
 if (scene === "classes") await (await import("./classes.js")).reviewClasses(host, new URLSearchParams(location.search));
-if (scene === "stick-planche") await (await import("./stick-sheet.js")).stickSheet(host);
 window.__ready = true;

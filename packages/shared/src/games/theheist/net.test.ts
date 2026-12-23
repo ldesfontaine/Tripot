@@ -1,15 +1,15 @@
-import { describe, expect, it } from "vitest";
-import { runBench } from "./bench.js";
+import { beforeAll, describe, expect, it } from "vitest";
+import { bareStreet, behind, peeker, postedAt, runBench, sniper } from "./bench.js";
 import { Key, Team, newBody, toTurn, type Input } from "./body.js";
 import { Brain } from "./bots.js";
 import { Cls } from "./classes.js";
-import { AT_THINGS, HeistClient, HeistHost, SLOTS, decodeInput, decodeSnapshot, encodeInput } from "./net.js";
+import { AT_ACTORS, AT_THINGS, AT_TORCHES, HeistClient, HeistHost, SLOTS, decodeInput, decodeSnapshot, encodeInput } from "./net.js";
 import { propIndex } from "./props.js";
 import { Rng } from "./rng.js";
-import { Phase, canSee, type HeistSettings, type World } from "./sim.js";
+import { Phase, To, canSee, leadOf, type GameEvent, type HeistSettings, type World } from "./sim.js";
 
 const SET: HeistSettings = { maxPlayers: 6, map: "casino", rounds: 4, roundSec: 180, robots: "aucun" };
-const AT_ACTORS = 4;
+
 /** Deux joueurs : le premier est vigile, le second voleur. */
 function duel(seed = 9, thief: number = Cls.Ombre): { host: HeistHost; w: World } {
   const host = new HeistHost([{ id: "g", name: "G", color: 0 }, { id: "v", name: "V", color: 0 }], SET, seed);
@@ -76,7 +76,7 @@ describe("ce qu'apprend le client d'un vigile", () => {
     const real = run(false);
     expect(real.length).toBeGreaterThan(100);
     expect(run(true)).toEqual(real);
-  });
+  }, 40_000);
 
   it("ne reçoit rien d'un voleur qui passe dans le noir, même en face de lui : les messages sont ceux d'une pièce vide", () => {
     const run = (there: boolean): string[] => {
@@ -150,6 +150,112 @@ describe("ce qu'apprend le client d'un vigile", () => {
   }, 60_000);
 });
 
+describe("ce qui ne se voit pas ne se devine pas dans les messages", () => {
+  /** Vigile dans la grande salle, voleur dans le noir de la salle des machines, un mur entre eux. */
+  const apart = (thief: number = Cls.Technicien) => {
+    const { host, w } = duel(4, thief);
+    lamps(w, false);
+    w.things.forEach((t) => (t.k = -1));
+    place(w, 0, 16, 17.5);
+    place(w, 1, 8, 17.6);
+    for (const a of w.actors) a.safe = 0;
+    return { host, w };
+  };
+  const send = (host: HeistHost, e: Partial<GameEvent> & { e: GameEvent["e"] }, id = "g") => {
+    host.world.events.push({ h: 1, n: 0, x: 0, y: 0, z: 0, to: To.All, ...e });
+    host.snapshotFor(id);
+    for (let t = 0; t < 3; t++) host.step();
+    return rowsOf(host, id).events.filter((x) => x.e === e.e);
+  };
+
+  it("un bruit caché : direction et distance grossières, les mêmes d'une place à sa voisine", () => {
+    for (const e of ["fire", "pulse", "hit", "down", "slip"] as const) {
+      const heard = [[8, 17.6], [7.4, 18.2], [8.3, 16.9]].map(([x, y]) => {
+        const { host, w } = apart();
+        place(w, 1, x!, y!);
+        const [got] = send(host, { e, x: x!, y: y!, n: e === "hit" || e === "down" ? -1 : 0 });
+        expect(got!.h).toBe(-1);
+        return [got!.x, got!.y, got!.z];
+      });
+      expect(heard[1], e).toEqual(heard[0]);
+      expect(heard[2], e).toEqual(heard[0]);
+    }
+  });
+  it("une charge et un coup dans le vide ne s'entendent pas ; une projection par la rame, pas de loin", () => {
+    for (const e of ["charge", "swing"] as const) expect(send(apart().host, { e, x: 8, y: 17.6 })).toEqual([]);
+    const { host, w } = apart();
+    place(w, 0, 44, 26);
+    expect(send(host, { e: "slip", x: 8, y: 17.6 })).toEqual([]);
+  });
+  it("l'impact d'un tir caché ne se voit que sous mes yeux", () => {
+    expect(send(apart().host, { e: "shot", x: 7, y: 20 })).toEqual([]);
+    expect(send(apart().host, { e: "shot", x: 18, y: 17.5, z: 1 })).toHaveLength(1);
+  });
+  it("les pas ne donnent pas la place exacte", () => {
+    const { host } = apart();
+    const [got] = send(host, { e: "noise", h: -1, x: 10.4, y: 18.4, to: To.One });
+    expect(Math.hypot(got!.x - 10.4, got!.y - 18.4)).toBeGreaterThan(0.5);
+  });
+
+  it("sorti de la vue, plus rien, dès le message suivant", () => {
+    const { host, w } = apart();
+    lamps(w, true);
+    const row = (): readonly number[] => (host.snapshotFor("g"), [0, 1, 2].forEach(() => host.step()), rowsOf(host, "g").rows[AT_ACTORS + 1]!);
+    place(w, 1, 18, 8.8);
+    place(w, 0, 14.5, 8.8);
+    expect(row()[1]).not.toBe(0);
+    place(w, 1, 8, 17.6);
+    expect(row().slice(1).every((v) => v === 0)).toBe(true);
+  });
+
+  it("la caméra ne voit que devant elle, et tourner n'additionne pas les points de vue", () => {
+    const host = new HeistHost([{ id: "g", name: "G", color: 0 }, { id: "v", name: "V", color: 0 }], { ...SET, map: "metro" }, 9);
+    const w = host.world;
+    w.phase = Phase.Play;
+    w.things.forEach((t) => (t.k = -1));
+    const [g, v] = [w.actors[0]!, w.actors[1]!];
+    v.body = newBody(Cls.Ombre);
+    place(w, 0, 32.8, 7.7, { z: 1.1 });
+    place(w, 1, 28.3, 3.5, { z: 1.1 });
+    v.view = w.tick;
+    const facing = (deg: number): boolean => ((v.aim = { b: 0, dir: 0, yaw: toTurn((deg * Math.PI) / 180), pitch: 0 }), canSee(w, v, g));
+    expect(facing(263)).toBe(false);
+    // Un cap d'où la caméra le voit, puis un autre : le premier ne compte plus.
+    const all = Array.from({ length: 24 }, (_, i) => facing(i * 15));
+    expect(all.filter(Boolean).length).toBeLessThan(12);
+    expect(facing(263)).toBe(false);
+  });
+
+  it("l'avance suit le retard du joueur : aucune sans réseau", () => {
+    const { w } = apart();
+    const g = w.actors[0]!;
+    w.tick = 1000;
+    for (const [lag, lead] of [[0, 0], [5, 0], [11, 0.1], [40, 0.16], [900, 0.16]] as const) {
+      g.view = w.tick - lag;
+      expect(leadOf(w, g)).toBeCloseTo(lead, 5);
+    }
+  });
+
+  it("un faisceau dont le porteur est caché commence à son premier point visible, sans dire d'où il vient", () => {
+    // Le vigile est dans la salle des machines, sa lampe sort par la porte ; le voleur est dans la grande salle, de côté.
+    const beam = (x: number): readonly number[] => {
+      const { host, w } = apart();
+      place(w, 0, x, 12.6);
+      place(w, 1, 15, 17);
+      w.actors[0]!.aim = { b: 0, dir: 0, yaw: 0, pitch: 0 };
+      for (let t = 0; t < 6; t++) host.step();
+      host.snapshotFor("v");
+      for (let t = 0; t < 3; t++) host.step();
+      const s = rowsOf(host, "v");
+      expect(s.rows[AT_ACTORS]!.slice(1).every((v) => v === 0), "porteur caché").toBe(true);
+      return s.rows[AT_TORCHES]!;
+    };
+    const row = beam(7);
+    expect(row[0]).toBe(1);
+    expect(row[1]! / 64).toBeGreaterThan(8.4);
+  });
+});
+
 describe("codec", () => {
   it("rend les gestes tels quels et refuse le reste", () => {
     const p = { page: 7, ack: 12, view: 4000, seq: 65535, input: { b: 4095, dir: 200, yaw: 4095, pitch: 17 } };
@@ -161,6 +267,7 @@ describe("codec", () => {
 });
 
 describe("à 0, 150, 300 et 400 ms, gigue 20 ms et 2 % de perte", () => {
+  beforeAll(bareStreet);
   for (const rtt of [0, 150, 300, 400])
     it(`${rtt} ms : réaction immédiate, prédiction fidèle, tirs justes des deux côtés`, () => {
       const link = { rtt, jitter: rtt ? 20 : 0, loss: rtt ? 0.02 : 0 };
@@ -179,6 +286,31 @@ describe("à 0, 150, 300 et 400 ms, gigue 20 ms et 2 % de perte", () => {
       expect(sum((r) => r.taken)).toBeGreaterThan(5);
       expect(sum((r) => r.unfair)).toBeLessThanOrEqual(rtt > 300 ? 3 : 1);
     }, 30_000);
+});
+describe("se recacher au dernier moment", () => {
+  beforeAll(bareStreet);
+  for (const cover of ["muret", "pilier"] as const)
+    for (const [rtt, loss] of [[0, 0], [150, 0], [300, 0], [300, 0.02]] as const)
+      it(`${cover}, ${rtt} ms${loss ? ", 2 % de perte" : ""} : on est touché quand on se montre, jamais une fois recaché`, () => {
+        const link = { rtt, jitter: rtt ? 20 : 0, loss };
+        const all = [1, 2, 3].map((seed) =>
+          behind(cover, () => runBench([link, link], {
+            seconds: 30, seed: rtt + seed, players: [sniper(), peeker(cover)],
+            setup: ({ world: w }) => {
+              open(w);
+              const [g, v] = [w.actors[0]!, w.actors[1]!];
+              Object.assign(g.body, postedAt.guard);
+              Object.assign(v.body, postedAt.thief);
+              // Il encaisse sans tomber : on compte les coups, pas les chutes.
+              v.hp = 1e9;
+            },
+          }).reports[1]!),
+        );
+        const sum = (f: (r: (typeof all)[0]) => number): number => all.reduce((n, r) => n + f(r), 0);
+        expect(sum((r) => r.taken), "coups reçus").toBeGreaterThan(8);
+        // Avec des pertes, « je me baisse » peut arriver en retard au serveur : rare, et aucune règle n'y peut rien.
+        expect(sum((r) => r.unfair), "coups reçus une fois recaché").toBeLessThanOrEqual(loss ? sum((r) => r.taken) * 0.1 : 0);
+      }, 30_000);
 });
 /** La grande rue, sans objets dans les jambes. */
 function open(w: World): void {

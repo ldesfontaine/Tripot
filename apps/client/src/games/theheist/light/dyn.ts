@@ -1,5 +1,6 @@
 import * as THREE from "three";
-import { CELL, TOP, gridsOf, sliceZ, type Flash, type MapDef } from "@tripot/shared/theheist";
+import { CELL, FLARE, TOP, gridsOf, sliceZ, type Flash, type MapDef } from "@tripot/shared/theheist";
+import { gentle } from "../../common/prefs.js";
 import { quads } from "./quads.js";
 
 /*
@@ -22,7 +23,7 @@ export class Dyn {
   /** Place où la grille de chacune a été calculée. */
   private readonly made = Array.from({ length: FLASHES }, () => ({ x: 1e9, y: 0, z: 0, r: 0 }));
 
-  constructor(private readonly def: MapDef, vert: string, frag: string, o: object, size: THREE.Vector2, private readonly across: number, most: number, tint: THREE.Vector4) {
+  constructor(private readonly def: MapDef, vert: string, frag: string, o: object, size: THREE.Vector2, private readonly across: number, most: number, private readonly tint: THREE.Vector4, private readonly ember: THREE.Vector4) {
     const { layers } = gridsOf(def);
     this.bytes = new Uint8Array(SIDE * SIDE * layers * FLASHES);
     this.tex = new THREE.DataArrayTexture(this.bytes, SIDE, SIDE, layers * FLASHES);
@@ -38,14 +39,22 @@ export class Dyn {
     this.mesh.visible = false;
   }
 
+  static bytes(layers: number): number {
+    return SIDE * SIDE * layers * FLASHES;
+  }
+
   /** Vrai s'il faut refaire la somme. */
-  frame(all: readonly Flash[]): boolean {
+  frame(all: readonly Flash[], time: number): boolean {
     let changed = false;
     let any = false;
     for (let i = 0; i < FLASHES; i++) {
       const f = all[i];
       const g = this.glow[i]!;
-      const w = f ? f.power : 0;
+      // Une fusée brûle rouge et vacille ; en moyenne elle éclaire ce que disent les règles, et sa zone ne bouge pas.
+      const flare = !!f && f.r === FLARE.r;
+      const w = f ? f.power * (flare && !gentle() ? 1 + 0.09 * Math.sin(time * 23 + i) + 0.06 * Math.sin(time * 41 + i * 2) : 1) : 0;
+      const hue = flare ? this.ember : this.tint;
+      if (f && g.x !== hue.x) g.set(hue.x, hue.y, hue.z, g.w);
       if (Math.abs(g.w - w) > 0.004) (g.w = w), (changed = true);
       if (!f) continue;
       any = true;

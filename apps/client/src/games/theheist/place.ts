@@ -4,6 +4,9 @@ import { LIGHT_PARS, shadeOf } from "./light/shader.js";
 import type { Light } from "./light/lighting.js";
 import { AMBIANCES, METRO, Pat, type Ambiance, type Skin } from "./ambiance.js";
 import { FRONTS, LUSTRES, WAGONS, furnish, lots, place as stand } from "./furnish.js";
+import { kindOf, kindOfPaint, type Kind } from "../common/matter/kinds.js";
+import { nightLamps } from "./light/night.js";
+import { surfaceOf } from "./light/surface.js";
 import { model } from "./objects.js";
 
 /*
@@ -36,7 +39,7 @@ vec2 pattern(float id, vec3 p, vec3 n) {
   if (id < 1.5) { vec2 q = uv * vec2(2.6, 4.2); q.x += 0.5 * mod(floor(q.y), 2.0); return vec2(hash2(floor(q)) * 0.7, (1.0 - grid(q, 0.05)) * 0.34 * far); }
   if (id < 2.5) { vec2 q = uv * vec2(3.0, 6.0); q.x += 0.5 * mod(floor(q.y), 2.0); return vec2(hash2(floor(q)) * 0.25, (1.0 - grid(q, 0.04)) * 0.3 * far); }
   if (id < 3.5) { vec2 q = uv * 0.9; vec2 c = abs(fract(q) - 0.5); float d = abs(c.x + c.y - 0.36); float e = abs(c.x + c.y - 0.12); return vec2((1.0 - smoothstep(0.012, 0.03, d)) * 0.48 + (1.0 - smoothstep(0.01, 0.03, e)) * 0.3, 0.05 * hash2(floor(uv * 24.0))) * far; }
-  if (id < 4.5) { vec2 q = uv * 0.8; float v = sin((uv.x + uv.y) * 2.2 + 2.4 * sin(uv.x * 1.3) + 1.6 * sin(uv.y * 2.1)); return vec2(smoothstep(0.86, 1.0, v) * 0.7, (1.0 - grid(q, 0.012)) * 0.25 * far); }
+  if (id < 4.5) { vec2 q = uv * 0.8; float v = sin((uv.x + uv.y) * 2.2 + 2.4 * sin(uv.x * 1.3) + 1.6 * sin(uv.y * 2.1)); return vec2(smoothstep(0.9, 1.0, v) * 0.16, (1.0 - grid(q, 0.012)) * 0.25 * far); }
   if (id < 5.5) { return vec2(step(0.8, hash2(floor(uv * 16.0))) * 0.55 * far, (1.0 - grid(uv * 0.5, 0.01)) * 0.28 * far); }
   if (id < 6.5) { vec2 q = uv.yx * vec2(5.0, 0.7); q.y += hash2(vec2(floor(q.x), 3.0)); return vec2(hash2(floor(q)) * 0.8, (1.0 - grid(q, 0.03)) * 0.3 * far); }
   if (id < 7.5) { return vec2(hash2(floor(uv * 7.0)) * 0.12, 0.0); }
@@ -57,11 +60,13 @@ export function placeMaterial(light: Light, o: { still?: boolean; bulbs?: boolea
   const img = o.images;
   const m = new THREE.MeshLambertMaterial({ vertexColors: true, ...(img && { map: img.map, normalMap: img.normalMap }) });
   const still = !!o.still;
+  /** Matières travaillées : relief, rugosité, reflets. Sinon, celles d'avant : teinte et motif. */
+  const fine = !!light.surface && !img;
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, light.uniforms);
+    Object.assign(s.uniforms, light.uniforms, light.surface);
     if (img?.orm) s.uniforms.uOrm = { value: img.orm };
     s.vertexShader = s.vertexShader
-      .replace("#include <common>", `#include <common>\nvarying vec3 vPlace; varying vec3 vFacing;${still ? "\nuniform float uLevel[48]; attribute vec4 alt; attribute float pat; varying vec3 vAlt; varying float vPat; varying float vLit;" : ""}${o.body ? "\nvarying float vFade;" : ""}`)
+      .replace("#include <common>", `#include <common>\nvarying vec3 vPlace; varying vec3 vFacing;${still ? "\nuniform float uLevel[48]; attribute vec4 alt; attribute float pat; varying vec3 vAlt; varying float vPat; varying float vLit;" : ""}${o.body ? "\nvarying float vFade;" : ""}${fine ? "\nattribute float kind; varying vec3 vLocal; varying vec3 vBare; flat varying float vKind;" : ""}`)
       .replace(
         "#include <project_vertex>",
         `#include <project_vertex>
@@ -73,30 +78,45 @@ export function placeMaterial(light: Light, o: { still?: boolean; bulbs?: boolea
         #endif
         vPlace = (modelMatrix * placePos).xyz;
         vFacing = mat3(modelMatrix) * placeN;
-        ${still ? "vAlt = alt.rgb; vPat = pat; vLit = alt.a > 1.5 ? uLevel[int(alt.a + 0.5) - 2] : 1.0;" : ""}${o.body ? "vFade = fract(row) * 1.0101;" : ""}`,
+        ${still ? "vAlt = alt.rgb; vPat = pat; vLit = alt.a > 1.5 ? uLevel[int(alt.a + 0.5) - 2] : 1.0;" : ""}${o.body ? "vFade = fract(row) * 1.0101;" : ""}
+        ${fine ? "vLocal = position; vBare = normal; vKind = kind;" : ""}`,
       );
     s.fragmentShader = s.fragmentShader
       .replace(
         "#include <common>",
         `${o.bulbs ? "#define LUEUR lampNear\n" : ""}${img ? `#define FACING facingHere\nvec3 facingHere;\n${img.orm ? "#define SHINE\nuniform sampler2D uOrm;\n" : ""}` : ""}#include <common>
         uniform vec3 uRim;
+        ${still && light.matter.relief ? `vec3 relief(vec3 n, vec3 p) { ${light.matter.relief} }\n#define RELIEF(n, p) relief(n, p)` : ""}
+        ${still && light.matter.gloss ? `#define GLOSS ${light.matter.gloss}` : ""}
         ${LIGHT_PARS}
         ${still ? `varying vec3 vAlt; varying float vPat; varying float vLit;\n${PATTERN}` : ""}${o.body ? "varying float vFade;" : ""}
-        ${shadeOf(still ? "0.3" : "0.12")}`,
+        ${fine ? surfaceOf(still ? "0.3" : "0.12", still) : shadeOf(still ? "0.3" : "0.12")}`,
       )
       .replace("#include <color_fragment>", `${o.body ? "if (vFade < 0.99 && vFade <= fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715))))) discard;" : ""}
-#include <color_fragment>\n${still ? "vec2 pt = pattern(floor(vPat + 0.5), vPlace, normalize(vFacing)); diffuseColor.rgb = mix(diffuseColor.rgb, vAlt, pt.x) * (1.0 - pt.y);" : ""}`)
+#include <color_fragment>\n${still && !fine ? "vec2 pt = pattern(floor(vPat + 0.5), vPlace, normalize(vFacing)); diffuseColor.rgb = mix(diffuseColor.rgb, vAlt, pt.x) * (1.0 - pt.y);" : ""}`)
       .replace(
         "#include <opaque_fragment>",
-        `${img ? "facingHere = inverseTransformDirection(normal, viewMatrix);\n" : ""}${img?.orm ? "vec3 orm = texture2D(uOrm, vMapUv).rgb; roughHere = orm.g;\n" : ""}outgoingLight = shadeHere(diffuseColor.rgb${img?.orm ? " * (1.0 - 0.75 * orm.b)" : ""});
+        `${img ? "facingHere = inverseTransformDirection(normal, viewMatrix);\n" : ""}${img?.orm ? "vec3 orm = texture2D(uOrm, vMapUv).rgb; roughHere = orm.g;\n" : ""}outgoingLight = ${fine ? "surfaceHere(diffuseColor.rgb)" : `shadeHere(diffuseColor.rgb${img?.orm ? " * (1.0 - 0.75 * orm.b)" : ""}, ${still ? "vColor.rgb" : "diffuseColor.rgb"})`};
         ${img?.orm ? "outgoingLight = outgoingLight * mix(1.0, orm.r, 0.85) + shine * mix(vec3(0.05), diffuseColor.rgb, orm.b) * orm.r;" : ""}
         ${still ? "if (abs(vPat - 12.0) < 0.5) outgoingLight = diffuseColor.rgb * mix(0.05, 1.5, vLit);" : `float edge = pow(1.0 - saturate(dot(normalize(vNormal), normalize(vViewPosition))), 3.0);
-        outgoingLight += uRim * edge * 0.35;`}
+        outgoingLight += uRim * edge * 0.25;`}
         #include <opaque_fragment>`,
       );
   };
-  m.customProgramCacheKey = () => `heist:${still}:${!!o.bulbs}:${!!o.body}:${img ? (img.orm ? 2 : 1) : 0}`;
+  m.customProgramCacheKey = () => `heist:${fine}:${still ? `${light.matter.relief}:${light.matter.gloss}` : ""}:${!!o.bulbs}:${!!o.body}:${img ? (img.orm ? 2 : 1) : 0}`;
   return m;
+}
+
+/** Le lieu qu'on bâtit a-t-il ses matières travaillées ? */
+let fineNow = false;
+
+/** De quoi est faite une face : son motif le dit, sinon sa peinture. */
+function skinKind(color: number, skin: Skin, along: 0 | 1 | 2): number {
+  const of: Record<number, Kind> = { [Pat.Carpet]: "moquette", [Pat.Marble]: "marbre", [Pat.Wood]: "noyer", [Pat.Stripes]: "noyer", [Pat.Metal]: "acier", [Pat.Glow]: "lueur" };
+  const known = skin.kind ?? of[skin.pat];
+  if (known) return kindOf(known, known === "moquette" || known === "marbre" ? 0 : along);
+  col.setHex(color);
+  return skin.pat === Pat.Plaster ? kindOf("platre", 0) : kindOf(kindOfPaint(col.r, col.g, col.b), along);
 }
 
 /** Rassemble des volumes en une géométrie, par sommets non partagés. */
@@ -106,9 +126,14 @@ class Bag {
   col: number[] = [];
   alt: number[] = [];
   pat: number[] = [];
+  kind: number[] = [];
 
   quad(a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, d: THREE.Vector3, color: number, skin: Skin, shade = 1): void {
     const n = new THREE.Vector3().subVectors(b, a).cross(new THREE.Vector3().subVectors(d, a)).normalize();
+    // Le fil du bois suit le grand côté.
+    const long = a.distanceToSquared(b) >= a.distanceToSquared(d) ? b : d;
+    const [lx, ly, lz] = [Math.abs(long.x - a.x), Math.abs(long.y - a.y), Math.abs(long.z - a.z)];
+    const kind = skinKind(color, skin, lx >= ly && lx >= lz ? 0 : ly >= lz ? 1 : 2);
     for (const p of [a, b, c, a, c, d]) {
       this.pos.push(p.x, p.y, p.z);
       this.nor.push(n.x, n.y, n.z);
@@ -117,6 +142,7 @@ class Bag {
       col.setHex(skin.alt ?? color).multiplyScalar(shade);
       this.alt.push(col.r, col.g, col.b, skin.lamp === undefined ? 1 : skin.lamp + 2);
       this.pat.push(skin.pat);
+      this.kind.push(kind);
     }
   }
 
@@ -124,9 +150,11 @@ class Bag {
   box(x0: number, y0: number, x1: number, y1: number, z0: number, z1: number, skin: Skin, o: { under?: boolean; top?: Skin; bare?: boolean } = {}): void {
     const side = (a: [number, number], b: [number, number], lo: number, hi: number, c: number, sk: Skin): void => this.quad(three(a[0], a[1], lo), three(b[0], b[1], lo), three(b[0], b[1], hi), three(a[0], a[1], hi), c, sk);
     const around: [[number, number], [number, number]][] = [[[x0, y0], [x1, y0]], [[x1, y0], [x1, y1]], [[x1, y1], [x0, y1]], [[x0, y1], [x0, y0]]];
-    const cut = skin.base !== undefined && z1 - z0 > 1.6 && !o.bare ? z0 + 0.95 : z0;
+    const base = skin.base ?? (fineNow ? skin.wood : undefined);
+    // Le lambris a sa hauteur : 90 cm.
+    const cut = base !== undefined && z1 - z0 > 1.6 && !o.bare ? z0 + (fineNow && skin.panel ? 0.9 : 0.95) : z0;
     for (const [a, b] of around) {
-      if (cut > z0) side(a, b, z0, cut, skin.base!, { color: skin.base!, pat: Pat.Plain });
+      if (cut > z0) side(a, b, z0, cut, base!, { color: base!, pat: Pat.Plain, ...(skin.panel ? { kind: skin.panel } : {}) });
       side(a, b, cut, z1, skin.color, skin);
     }
     const top = o.top ?? skin;
@@ -146,13 +174,14 @@ class Bag {
       this.col.push(col.r, col.g, col.b);
       this.alt.push(col.r, col.g, col.b, 1);
       this.pat.push(Pat.Plain);
+      this.kind.push(0);
     }
     g.dispose();
   }
 
   build(): THREE.BufferGeometry {
     const g = new THREE.BufferGeometry();
-    for (const [k, v, n] of [["position", this.pos, 3], ["normal", this.nor, 3], ["color", this.col, 3], ["alt", this.alt, 4], ["pat", this.pat, 1]] as const) g.setAttribute(k, new THREE.BufferAttribute(new Float32Array(v), n));
+    for (const [k, v, n] of [["position", this.pos, 3], ["normal", this.nor, 3], ["color", this.col, 3], ["alt", this.alt, 4], ["pat", this.pat, 1], ["kind", this.kind, 1]] as const) g.setAttribute(k, new THREE.BufferAttribute(new Float32Array(v), n));
     g.computeBoundingSphere();
     return g;
   }
@@ -182,9 +211,12 @@ function facades(def: MapDef): Solid[] {
 }
 
 /** Un étage de façade ou un linteau n'a pas de soubassement. */
+/** Niveaux où l'on marche : un mur qui en part a son soubassement, un linteau n'en a pas. */
+const FLOORS = [PLATFORM, 3.6];
 const def3 = (s: Solid): boolean => s.look === "facade" || s.look === "boutique";
 
-function dress(bag: Bag, s: Solid, amb: Ambiance): void {
+/** `lamp` : la lampe la plus proche, pour les volumes qui luisent avec elle. */
+function dress(bag: Bag, s: Solid, amb: Ambiance, lamp?: number): void {
   const skin = s.look === "boutique" ? shopAt(s.x) : (amb.skins[s.look] ?? { color: 0xff00ff, pat: Pat.Plain });
   const [x0, y0, x1, y1] = [s.x - s.hw, s.y - s.hd, s.x + s.hw, s.y + s.hd];
   if (s.ramp) {
@@ -217,9 +249,14 @@ function dress(bag: Bag, s: Solid, amb: Ambiance): void {
     return;
   }
   if (s.look === "grille") {
-    const n = Math.round((s.hw * 2) / 0.16);
-    for (let k = 0; k <= n; k++) bag.box(x0 + ((x1 - x0) * k) / n - 0.012, s.y - 0.012, x0 + ((x1 - x0) * k) / n + 0.012, s.y + 0.012, s.z0, s.z1, skin);
-    bag.box(x0, s.y - 0.03, x1, s.y + 0.03, s.z1 - 0.08, s.z1, skin, { under: true });
+    // Barreaux et deux lisses, dans un sens ou dans l'autre.
+    const along = s.hw > s.hd;
+    const [a0, a1] = along ? [x0, x1] : [y0, y1];
+    const bar = (a: number, b: number, half: number, z0: number, z1: number): void => (along ? bag.box(a, s.y - half, b, s.y + half, z0, z1, skin, { under: true }) : bag.box(s.x - half, a, s.x + half, b, z0, z1, skin, { under: true }));
+    const n = Math.max(1, Math.round((a1 - a0) / 0.16));
+    for (let k = 0; k <= n; k++) bar(a0 + ((a1 - a0) * k) / n - 0.012, a0 + ((a1 - a0) * k) / n + 0.012, 0.012, s.z0, s.z1);
+    bar(a0, a1, 0.03, s.z1 - 0.08, s.z1);
+    bar(a0, a1, 0.025, s.z0 + 1.05, s.z0 + 1.13);
     return;
   }
   const plain = (color: number): Skin => ({ color, pat: Pat.Plain });
@@ -229,7 +266,7 @@ function dress(bag: Bag, s: Solid, amb: Ambiance): void {
     const dark = plain(0x2e3237);
     bag.box(x0, y0, x1, y1, s.z0, s.z0 + 0.95, { ...skin, pat: Pat.Stripes });
     bag.box(x0 - 0.04, y0 - 0.04, x1 + 0.04, y1 + 0.04, s.z0 + 0.95, s.z0 + 1.01, plain(0xe9dcc2), { under: true });
-    bag.box(x0 + 0.16, y0 + 0.16, x1 - 0.16, y1 - 0.16, s.z0 + 1.01, s.z1 - 0.32, { color: 0xf3dfb4, pat: Pat.Glow });
+    bag.box(x0 + 0.16, y0 + 0.16, x1 - 0.16, y1 - 0.16, s.z0 + 1.01, s.z1 - 0.32, { color: 0xc9a86a, pat: Pat.Glow, ...(lamp === undefined ? {} : { lamp }) });
     const rows = [0xb84336, 0x35627a, 0xcfa042, 0x4d7a5e, 0xefe6d5, 0x8a5f3c];
     for (const [a, b, along, at] of [[x0, x1, true, y0 + 0.1], [x0, x1, true, y1 - 0.1], [y0, y1, false, x0 + 0.1], [y0, y1, false, x1 - 0.1]] as const)
       for (let r = 0; r < 2; r++)
@@ -295,6 +332,7 @@ function dress(bag: Bag, s: Solid, amb: Ambiance): void {
       const z = s.z0 + 0.06 + ((h - 0.06) * k) / n;
       bag.box(x0, y0, x1, y1, z - 0.05, z, plain(skin.color), { under: true });
       if (k === n) break;
+      if (s.look === "rayon") continue; // garni par le décor
       const len = (wide ? s.hw : s.hd) * 2;
       for (const side of [-1, 1]) for (let u = 0.14, j = k * 3 + side; u < len - 0.4; u += 0.34 + ((j * 5) % 3) * 0.08, j++) {
         const w2 = 0.2 + ((j * 7 + 14) % 3) * 0.05;
@@ -327,7 +365,7 @@ function dress(bag: Bag, s: Solid, amb: Ambiance): void {
     return;
   }
   const under = s.z0 > 0.4;
-  bag.box(x0, y0, x1, y1, s.z0, s.z1, skin, { under, bare: s.z0 > 0.2 && def3(s) });
+  bag.box(x0, y0, x1, y1, s.z0, s.z1, skin, { under, bare: s.z0 > 0.2 && (def3(s) || !FLOORS.some((z) => Math.abs(s.z0 - z) < 0.03)) });
 }
 
 export interface Place {
@@ -342,14 +380,17 @@ export interface Place {
   dispose(): void;
 }
 
+const nearest = (def: MapDef, s: Solid): number => def.lamps.reduce((best, l, i) => (Math.hypot(l.x - s.x, l.y - s.y) < Math.hypot(def.lamps[best]!.x - s.x, def.lamps[best]!.y - s.y) ? i : best), 0);
+
 const TILE = 13;
 const ROOF = new Set(["dalle"]);
 
 /** `furniture` : matière des modèles, partagée avec les objets. */
 export function buildPlace(def: MapDef, space: Space, light: Light, furniture: THREE.Material): Place {
   const amb = AMBIANCES[def.id];
+  fineNow = !!light.surface;
   const still = placeMaterial(light, { still: true });
-  const glass = new THREE.MeshBasicMaterial({ color: 0xcfe4ee, transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide });
+  const glass = new THREE.MeshBasicMaterial({ color: 0x6f8ba3, transparent: true, opacity: 0.12, depthWrite: false, side: THREE.DoubleSide });
   const group = new THREE.Group();
   const roofs = new THREE.Group();
   group.add(roofs);
@@ -366,6 +407,16 @@ export function buildPlace(def: MapDef, space: Space, light: Light, furniture: T
       const [x1, y1] = [Math.min(def.w, x + TILE), Math.min(def.d, y + TILE)];
       into(x, y, false).quad(three(x, y, 0), three(x1, y, 0), three(x1, y1, 0), three(x, y1, 0), amb.floor.color, amb.floor);
     }
+  // Veilleuses : une petite applique de laiton, une fente qui luit à peine.
+  if (fineNow) for (const l of nightLamps(def)) {
+    const box = (half: number, out: number, tall: number, skin: Skin): void => {
+      const [x, y] = [l.x + (l.nx * out) / 2, l.y + (l.ny * out) / 2];
+      const [hx, hy] = l.nx ? [out / 2, half] : [half, out / 2];
+      into(l.x, l.y, false).box(x - hx, y - hy, x + hx, y + hy, l.z - tall, l.z + tall, skin, { under: true });
+    };
+    box(0.13, 0.025, 0.05, { color: 0xc89b3c, pat: Pat.Plain, kind: "laiton" });
+    box(0.1, 0.032, 0.018, { color: 0xb8743a, pat: Pat.Glow });
+  }
   const panes = new Bag();
   // Ce que remplace un modèle attend à part : on l'efface quand le modèle est posé.
   const waiting = new Map<string, Bag>(lots(def).flatMap((l) => (l.look ? [[l.look, new Bag()] as const] : [])));
@@ -386,20 +437,18 @@ export function buildPlace(def: MapDef, space: Space, light: Light, furniture: T
     for (let i = 0; i < nx; i++)
       for (let j = 0; j < ny; j++) {
         const part: Solid = nx * ny === 1 ? s : { ...s, x: s.x - s.hw + (s.hw * 2 * (i + 0.5)) / nx, y: s.y - s.hd + (s.hd * 2 * (j + 0.5)) / ny, hw: s.hw / nx, hd: s.hd / ny };
-        dress(into(part.x, part.y, ROOF.has(s.look)), part, amb);
+        dress(into(part.x, part.y, ROOF.has(s.look)), part, amb, s.look === "kiosque" ? nearest(def, s) : undefined);
       }
   }
   details(def, space, (x, y) => into(x, y, false));
   for (const [key, b] of bags) {
     const m = new THREE.Mesh(b.build(), still);
-    m.receiveShadow = true;
     (key[0] === "t" ? roofs : group).add(m);
   }
   const spares = new Map<string, THREE.Mesh>();
   for (const [look, b] of waiting) {
     if (!b.pos.length) continue;
     const m = new THREE.Mesh(b.build(), still);
-    m.receiveShadow = true;
     spares.set(look, m);
     group.add(m);
   }
@@ -431,24 +480,26 @@ export function buildPlace(def: MapDef, space: Space, light: Light, furniture: T
     for (const s of train()) s.look === "vitre" ? windows.box(s.x - s.hw, s.y - s.hd, s.x + s.hw, s.y + s.hd, s.z0, s.z1, { color: 0xffffff, pat: 0 }) : dress(body, s, amb);
     const simple = new THREE.Mesh(body.build(), still);
     const panes = new THREE.Mesh(windows.build(), glass);
-    simple.receiveShadow = true;
     rame.add(simple, panes);
     const cars = rame;
     void model("wagon").then((parts) => {
       const geo = parts?.values().next().value;
       if (!geo || gone) return geo?.dispose();
       cars.remove(simple);
-      cars.add(stand(geo, furniture, WAGONS));
+      const own = stand(geo, furniture, WAGONS);
+      cars.add(own);
     });
     rame.visible = false;
+    light.maps.rame = rame;
     group.add(rame);
   }
-  group.add(...signs(def));
-  if (amb.sky) group.add(sky(amb.sky, def, amb.sun.from));
+  group.add(light.air.group, ...signs(def));
+  if (amb.sky) group.add(sky(amb.sky, def, amb.night.moon));
   return {
     group, roofs, train: rame, light, still, glass,
     dispose() {
       gone = true;
+      group.remove(light.air.group);
       group.traverse((o) => {
         if (!(o instanceof THREE.Mesh)) return;
         o.geometry.dispose();
@@ -460,12 +511,15 @@ export function buildPlace(def: MapDef, space: Space, light: Light, furniture: T
   };
 }
 
-/** Une source visible sous chaque lampe : la lumière vient toujours de quelque part. */
+/** Une source visible sous chaque lampe incassable : la lumière vient toujours de quelque part. */
 function fixtures(def: MapDef, space: Space, into: (x: number, y: number) => Bag): void {
   const hung = (b: Bag, x: number, y: number, z: number, top: number, metal: Skin): void => {
     if (top - z > 0.12) b.box(x - 0.015, y - 0.015, x + 0.015, y + 0.015, z, top, metal);
   };
   for (const [lamp, l] of def.lamps.entries()) {
+    if (!l.solid) continue; // celles qu'on casse : lamps.ts
+    // Celles qu'on peut casser sont des modèles : lamps.ts.
+    if (!l.solid) continue;
     const glow: Skin = { color: l.color, pat: Pat.Glow, lamp };
     const b = into(l.x, l.y);
     const up = l.z + space.ray(l.x, l.y, l.z, l.x, l.y, l.z + 6, false);
@@ -613,12 +667,12 @@ function signs(def: MapDef): THREE.Object3D[] {
   return [new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: t, color: 0x8a8a8a }))];
 }
 
-function sky(k: { top: number; mid: number; low: number }, def: MapDef, sunFrom?: [number, number, number]): THREE.Mesh {
+function sky(k: { top: number; mid: number; low: number }, def: MapDef, moon: Ambiance["night"]["moon"]): THREE.Mesh {
   const geo = new THREE.SphereGeometry(110, 32, 18, 0, Math.PI * 2, 0, Math.PI * 0.56);
   const p = geo.attributes.position!;
   const c = new Float32Array(p.count * 3);
-  const [top, mid, low, glow] = [new THREE.Color(k.top), new THREE.Color(k.mid), new THREE.Color(k.low), new THREE.Color(0xffd28a)];
-  const sun = sunFrom ? three(...sunFrom).normalize() : null;
+  const [top, mid, low, glow] = [new THREE.Color(k.top), new THREE.Color(k.mid), new THREE.Color(k.low), new THREE.Color(moon?.color ?? 0)];
+  const sun = moon ? three(...moon.from).normalize() : null;
   const dir = new THREE.Vector3();
   for (let i = 0; i < p.count; i++) {
     const [px, py, pz] = [p.getX(i), p.getY(i), p.getZ(i)];
@@ -627,7 +681,7 @@ function sky(k: { top: number; mid: number; low: number }, def: MapDef, sunFrom?
     if (sun) {
       dir.set(px, py, pz).normalize();
       const s = Math.max(0, dir.dot(sun));
-      col.lerp(glow, Math.pow(s, 2.2) * (1 - h * 0.65) * 0.72);
+      col.lerp(glow, Math.pow(s, 9) * 0.22);
     }
     c.set([col.r, col.g, col.b], i * 3);
   }

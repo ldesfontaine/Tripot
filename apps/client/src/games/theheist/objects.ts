@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { PROPS } from "@tripot/shared/theheist";
+import { kindOf, kindOfPaint } from "../common/matter/kinds.js";
 import { loadModel } from "../common/models/glb.js";
 import { dressMaterial } from "../common/models/material.js";
 import { assemble, ball, box, paint, rod } from "../common/three/shapes.js";
@@ -20,12 +21,15 @@ export async function model(id: string): Promise<Map<string, THREE.BufferGeometr
 }
 
 type G = THREE.BufferGeometry;
+const tone = new THREE.Color();
 /** Ajoute lueur et teinte à une pièce peinte, comme en portent les modèles. */
 export function part(g: G, color: number, at: [number, number, number] = [0, 0, 0], glow = 0): G {
   const out = paint(g, color, at);
   const n = out.attributes.position!.count;
   out.setAttribute("glow", new THREE.BufferAttribute(new Float32Array(n).fill(glow), 1));
   out.setAttribute("tint", new THREE.BufferAttribute(new Float32Array(n), 1));
+  tone.setHex(color);
+  out.setAttribute("kind", new THREE.BufferAttribute(new Float32Array(n).fill(kindOf(glow > 0 ? "lueur" : kindOfPaint(tone.r, tone.g, tone.b), 1)), 1));
   return out;
 }
 const b3 = (w: number, h: number, d: number, r?: number): G => box(w, h, d, r);
@@ -108,6 +112,7 @@ export class Objects {
       this.group.add(b.mesh);
       return b;
     });
+    light.maps.props(this.batches);
   }
 
   /** Remplace les formes simples par les modèles livrés. */

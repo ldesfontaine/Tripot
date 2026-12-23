@@ -40,7 +40,8 @@ void main() {
   vec3 d = p - viewPos(vUv - vec2(0.0, px.y));
   vec3 n = normalize(cross(abs(r.z) < abs(l.z) ? r : l, abs(u.z) < abs(d.z) ? u : d));
   float radius = 0.55;
-  float screenR = radius * proj.y / -p.z * 0.5;
+  // Tout près de la caméra, quatorze points ne couvrent plus un grand rayon : on le borne, sinon des rayures paraissent.
+  float screenR = min(0.13, radius * proj.y / -p.z * 0.5);
   float spin = ign(gl_FragCoord.xy) * 6.2831853;
   float occ = 0.0;
   const int N = 14;
@@ -55,6 +56,8 @@ void main() {
     occ += f * f * f * max(vn / (vv + 0.01), 0.0);
   }
   float ao = max(0.0, 1.0 - occ * 5.0 / (pow(radius, 6.0) * float(N)) * radius);
+  // Un pilier collé à la caméra n'a pas de creux à montrer, seulement des artefacts.
+  ao = mix(1.0, ao, smoothstep(0.8, 2.6, -p.z));
   gl_FragColor = vec4(ao, ao, ao, 1.0);
 }`;
 
@@ -103,6 +106,9 @@ uniform float focus;
 uniform float aperture;
 uniform float maxBlur;
 uniform vec3 shade;
+uniform float exposure;
+/** Étalonnage : contraste, force des teintes, grain. Zéro : rien. */
+uniform vec3 grade; uniform vec3 cool; uniform vec3 warm;
 ${DEPTH}
 float coc(float d) { return clamp((d - focus) / d * aperture, -1.0, 1.0) * maxBlur; }
 vec3 lit(vec2 uv) { float ao = texture2D(tAo, uv).x; return texture2D(tColor, uv).rgb * mix(shade, vec3(1.0), ao); }
@@ -145,8 +151,13 @@ void main() {
   col += texture2D(tBloom, vUv).rgb * 0.35;
   vec2 q = vUv - 0.5;
   col *= 1.0 - dot(q, q) * 0.55;
-  col = srgb(neutral(col));
-  col += (grain(gl_FragCoord.xy) - 0.5) / 255.0;
+  col = srgb(neutral(col * exposure));
+  float grey = dot(col, vec3(0.3, 0.55, 0.15));
+  // Les ombres d'un côté, les lumières de l'autre ; le milieu et les noirs ne bougent pas.
+  col += (cool * (1.0 - smoothstep(0.05, 0.42, grey)) + warm * smoothstep(0.3, 0.85, grey)) * grade.y * grey;
+  vec3 s = clamp(col, 0.0, 1.0);
+  col = mix(col, s * s * (3.0 - 2.0 * s) * 0.55 + s * 0.45 + 0.35 * s * (1.0 - s) * (1.0 - s), grade.x);
+  col += (grain(gl_FragCoord.xy + grade.z) - 0.5) * (1.0 / 255.0 + 0.022 * min(1.0, grade.z) * (1.0 - grey));
   gl_FragColor = vec4(col, 1.0);
 }`;
 
@@ -164,6 +175,10 @@ export class PostFx {
   private readonly size = new THREE.Vector2(1, 1);
   /** Teinte des creux (occlusion) : prune par défaut, à changer selon le lieu. */
   readonly shade = new THREE.Vector3(0.3, 0.2, 0.3);
+  /** Étalonnage : contraste, teintes, grain (le grain change avec ce nombre). */
+  readonly grade = new THREE.Vector3(0, 0, 0);
+  readonly cool = new THREE.Vector3(-0.01, 0, 0.05);
+  readonly warm = new THREE.Vector3(0.1, 0.03, -0.08);
   /** Distance de mise au point et ouverture (0 = tout net). */
   focus = 10;
   aperture = 0;
@@ -193,6 +208,10 @@ export class PostFx {
         aperture: { value: 0 },
         maxBlur: { value: 0 },
         shade: { value: this.shade },
+        exposure: { value: 1 },
+        grade: { value: this.grade },
+        cool: { value: this.cool },
+        warm: { value: this.warm },
       }),
     };
     // Un seul triangle qui couvre l'écran.
@@ -244,6 +263,7 @@ export class PostFx {
     b.dir!.value.set(0, 4 / this.size.y);
     this.pass(this.mats.bloom, this.bloomB);
     const f = this.mats.final.uniforms;
+    f.exposure!.value = r.toneMappingExposure;
     f.focus!.value = this.focus;
     f.aperture!.value = this.aperture;
     f.maxBlur!.value = this.aperture > 0.01 ? this.size.y / 150 : 0;

@@ -65,7 +65,7 @@ Ensuite, un seul WebSocket (`/ws`), deux canaux :
 - **Contrôle** (lobby, jeux de plateau) : JSON texte, validé par zod. Peu de messages, lisibles, faciles à déboguer.
 - **Temps réel** (TheStick, TheHeist) : trames **binaires** (`binary.ts`), quantifiées, en delta. Ignorées hors d'un match.
 
-### Messages (`PROTOCOL_VERSION = 4`)
+### Messages (`PROTOCOL_VERSION = 5`)
 
 Client → serveur :
 
@@ -139,16 +139,20 @@ ignore un état plus ancien que celui affiché. Pas de delta côté plateau : pl
 propre (la Brousse rapporte tôt, les Baies une fois bâties), quatre tribus, quatre taxes,
 Gendarmerie, Camp Est, Place des Cocotiers. Prix, loyers et coûts sont calculés par formule.
 
-**Règles propres** : on achète un terrain nu ou déjà bâti ; on construit en s'arrêtant chez soi, ou
-partout avec une région complète, un seul niveau par terrain et par tour ; le bâtiment se transforme
-(case, maison, villa, hôtel) ; un double
+**Construction, règles classiques** (`buildRefusal`, `sellRefusal`) : on achète nu ; il faut toute la région, sans
+gage ; on bâtit pendant son tour, un niveau d'écart au plus, et on revend dans l'ordre inverse. Région complète :
+loyer doublé sur un terrain nu. Une région bâtie ne se gage ni ne s'échange. L'écran dit en une phrase ce qui
+manque, avec un bouton pour demander le terrain à son propriétaire. Une partie sauvegardée sous l'ancienne règle
+reprend sous celle-ci (`upgradeState`) : ce qui est bâti reste et se revend.
+
+**Règles propres** : le bâtiment se transforme (case, maison, villa, hôtel) ; un double
 rapporte une bonne pêche au lieu de rejouer ; la coutume est une part de l'argent du visiteur ; la
 gendarmerie contrôle au dé ; la caution du Camp Est baisse chaque nuit ; les Cocotiers donnent la
 cagnotte (taxes et amendes, rien d'autre) puis un bus vers un de ses biens. Mise en gage à 60 % du
 prix, rachat à 75 %. Enchères : 20 s, 8 s de plus par offre, départ à 10 % et paliers de 5 % du prix.
-Fin à 30 tours par défaut, au patrimoine ; à la limite de temps, la dette ou l'enchère en cours se règle
+Fin à 40 tours par défaut, au patrimoine ; à la limite de temps, la dette ou l'enchère en cours se règle
 d'abord. Le créancier d'un failli est remboursé, sans plus ; ses autres biens redeviennent libres.
-Équilibrage : `pnpm balance`, chiffres dans `playtests/2026-12-22-monoflop-equilibrage-v0.6.1.md`.
+Équilibrage : `pnpm balance`, chiffres dans `playtests/2026-12-22-monoflop-regles-classiques.md`.
 
 **Offres d'échange** : après chaque coup, une offre dont un bien a changé de mains ou d'état est retirée,
 avec une ligne au journal ; l'acceptation revérifie tout. **Dettes** : `coverPlan` choisit le moins cher
@@ -182,9 +186,11 @@ instances pour le décor. Dés : lancer physique simulé, puis rotation fixe qui
 disent exactement ce que fait le moteur. Ce qui se jouait « en vrai » passe par des votes, des dés ou
 un pierre-feuille-ciseaux à choix secrets. Pas de faillite : la banque prête d'office par 100.
 
+Noms des cases et des cartes, avec leurs sources : [`JOUR-DE-PAIE.md`](JOUR-DE-PAIE.md).
+
 **Règles notables** : on vend en s'arrêtant sur une case de vente, ou une seule affaire en passant
-devant ; petites annonces utiles même sans rien à vendre (une affaire à 10 % de moins) ; pari
-facultatif, mise au choix, égalité remboursée ; cadeau empoisonné à vrai choix ; 1000 d'emprunt
+devant ; « Vendez ! » utile même sans rien à vendre (une acquisition à 10 % de moins) ; partie de dé
+facultative, mise au choix, égalité remboursée ; cadeau empoisonné à vrai choix ; 1000 d'emprunt
 volontaire au plus, prêt à taux zéro remboursable ; score estimé visible à tout moment, où une affaire
 gardée vaut la moitié du plus bas de ses deux prix ; quand un joueur a fini, les autres ont trois tours,
 puis chacun touche sa dernière paie ; un joueur qui a fini ne tire plus rien ; le plus endetté ouvre le
@@ -200,12 +206,15 @@ graine égale. `sim.ts` (contrôles, physique, coups), `arenas.ts`, `items.ts`, 
 l'arène = une vie ; éjection proportionnelle aux dégâts accumulés. Chacun pour soi (2 à 4), 1 contre 1,
 2 contre 2 sans coups entre coéquipiers.
 
-- **Contrôles** : pleine vitesse et arrêt en 5 ticks ; saut plus ou moins haut selon l'appui ; saut encore
+- **Contrôles** : pleine vitesse en 4 ticks, arrêt en 5 ; saut plus ou moins haut selon l'appui ; saut encore
   possible 6 ticks après un bord ; saut et coup demandés trop tôt gardés 7 ticks ; Bas descend d'une
   plateforme sur un simple appui ; un rebord raté de peu est rattrapé. On frappe du côté où l'on pousse.
+  Frapper devant un objet, les mains vides, le ramasse : une seule touche pour s'armer et se battre.
 - **Coups** : préparation, impact, retour visibles ; tous ceux d'un même tick portent, sans avantage de
-  place ; court arrêt à l'impact ; un coup sans effet se voit (« DING ! ») ; dès le troisième coup encaissé
-  d'affilée, l'étourdissement raccourcit.
+  place ; un coup sans effet se voit (« DING ! ») ; dès le troisième coup encaissé d'affilée, on part plus
+  loin et l'étourdissement raccourcit. L'arrêt à l'impact suit la force (`stopFor`, 3 à 12 ticks), pour les
+  deux. `HARD` et `HUGE` séparent coup faible, fort, et coup qui éjecte. Quand la victime ne peut plus
+  éviter le KO (`doomed`), elle reste suspendue un instant : 16 ticks, 27 si la manche se termine là.
 - **Onze arènes** dont la forme change le jeu : terrasses (Les Toits), bloc central (L'Usine), gouffre (Le
   Volcan), nacelles qui tournent (La Grande Roue), murs à ricochets (La Cave), trampolines (Le Cirque),
   sol qui file et renvoie en arrière (Le Train), glace et télésiège (Les Pistes), monte-charges et poutrelle
@@ -230,12 +239,17 @@ l'arène = une vie ; éjection proportionnelle aux dégâts accumulés. Chacun p
   rejoignent par des ressorts résolus sur le temps écoulé, coudes et genoux suivent. La pose ne retarde ni ne
   modifie rien : elle lit la simulation. `pnpm tsx scripts/art/sheet.ts "scene=stick-planche&page=gestes"`
   en photographie une planche.
-- **Impact** (`fx.ts`) : stock fixe de particules, secousse amortie et réglable (Affichage). Mon coup fait son
-  éclat dès qu'il touche ce que je vois ; le serveur décide du reste.
+- **Impact** (`fx.ts`, `screen.ts`) : trois forces, distinctes par l'éclat, la secousse, le son et la
+  déformation du corps (écrasé par le coup, étiré par le vol). KO joué d'avance : décor éteint, gros plan
+  léger, puis départ. Stock fixe de particules ; secousse réglable (Affichage). Mon coup fait son effet dès
+  qu'il touche ce que je vois, et l'autre se plie aussitôt ; le serveur décide du reste.
 - **Qualité** : haute, moyenne, basse ou automatique (`pace.ts`). Le cran bas plafonne les pixels, fond les
   arrière-plans en une image et retire premier plan et lueurs. « Animations réduites » du système : ni
   salto, ni culbute, ni secousse.
-- `controls.ts` : touches repérées par leur place (AZERTY et QWERTY), modifiables, et manette standard.
+- `controls.ts` : touches repérées par leur place (AZERTY et QWERTY), modifiables, souris, manette standard.
+- `guide.ts` : la carte des touches au début, puis chaque touche rappelée au-dessus du personnage quand elle
+  sert, jusqu'à ce qu'on l'ait assez utilisée. `practice.ts` : entraînement dans la salle d'attente, un vrai
+  match joué dans la page contre un mannequin ; il s'ouvre seul la première fois.
 
 **Plateforme** : interface `RealtimeEngine` (créer, input binaire, pas de simulation, snapshot
 par joueur, vue JSON, abandon). Le serveur fait tourner les matchs à pas fixe (boucle à
@@ -257,6 +271,12 @@ joueur et observateur son snapshot. Un match n'est pas persisté (redémarrage =
   réagit à l'image même de l'appui. **Réconciliation** à chaque snapshot (état serveur au
   dernier input traité + rejeu des inputs en attente), petites corrections lissées.
 - **Interpolation** des autres dans le passé, tampon adaptatif à la gigue mesurée.
+- **Objets et projectiles** (`objects.ts`) : une chute et un vol se calculent. Le client les rejoue avec les
+  fonctions du serveur (`fallItem`, `fly`) et les montre à l'instant exact de l'image ; les états reçus
+  servent à vérifier. Ramasser et lancer sont prédits : l'objet part à l'image suivante, puis le vrai prend
+  sa suite. Chaque objet a son horloge : il apparaît à son point de départ et rattrape le présent en douceur.
+- **Entre deux ticks** : mon bonhomme et les plateformes sont avancés jusqu'à l'instant de l'image. Rien ne
+  garde la cadence de 60 Hz sur un écran à 144 Hz. Mesure : `pnpm objets:stick`.
 - **Rewind des boîtes de coups** : le serveur teste la victime là où l'attaquant la voyait
   (tick d'affichage envoyé avec les inputs), plafonné à 400 ms : ce qu'il faut à 300 ms d'aller-retour.
 - Mesures (`pnpm netcode:stick`, combats de robots dans les six arènes, pertes comprises) :
@@ -286,39 +306,100 @@ Règles et choix : [`surprise/CONCEPT.md`](surprise/CONCEPT.md). Code commun : `
 | `props.ts` | Les 26 objets dont on prend l'apparence : tailles de collision, vitesses, lieux. |
 | `maps.ts` | Les trois lieux en volumes simples ; `PLANS` (cible, sorties, départs, rondes, petite et grande zone), `ZONES` et lampes ; `dress` les meuble. |
 | `light.ts` | Quelle lumière reçoit un point : lampes, torches, éclairs, murs compris. Le même calcul décide qui se voit et éclaire l'image. |
+| `light.ts` | Quelle lumière reçoit un point : lampes, torches, éclairs, murs. La même réponse pour les règles et pour l'image. |
+| `gates.ts` | Portes, grilles, volets, vitrine : ce qui arrête un corps, un regard, et ce qu'on peut y faire à la main. |
 | `space.ts` | Collisions, rayons, regards ; chemins des robots (`Nav`), jamais calculés chez un joueur. |
 | `body.ts` | Un pas de temps d'un corps, fonction commune au serveur et à la prédiction : course, glissade, arme, pouvoir, tâches. |
 | `sim.ts` | Manches, équipes, cible, sorties, lampes, armes, retours, points ; `canSee`, la règle de visibilité. |
 | `bots.ts` | Adversaire quand on joue seul, ronde, et joueur vif pour les mesures. Ils voient par `canSee`, comme tout le monde. |
 | `net.ts` | Codec, hôte et client ; `bench.ts` : banc réseau à temps virtuel. |
 
-**Secret** : la table envoyée à un joueur est construite pour lui. Un adversaire qu'il ne voit pas n'y a ni place, ni classe, ni geste ; un
-voleur déguisé et éclairé y est une ligne d'objet ordinaire, à une place tirée au sort. L'éclair d'un tir ne part que vers qui l'a en vue,
-et la place de la cible portée n'est jamais dite. `net.test.ts` compare les octets reçus.
+**Secret** : la table envoyée à un joueur est construite pour lui, à chaque instantané, sans rien garder du précédent. Un adversaire qu'il ne
+voit pas n'y a ni place, ni classe, ni geste ; un voleur déguisé et éclairé y est une ligne d'objet ordinaire, à une place tirée au sort.
+`net.test.ts` compare les octets reçus.
+
+| Ce qui pourrait trahir | Ce qui part |
+|---|---|
+| Pas, tir, coup, impulsion d'un adversaire caché | Une direction au huitième de tour, une distance par palier, un étage |
+| Charge, coup dans le vide, impact hors de vue | Rien |
+| Faisceau dont le porteur est caché | Il commence à son premier point visible |
+| Éclair d'un tir, place de la cible portée | Seulement en vue directe |
+| Tourner sur soi pour additionner les points de vue | La caméra ne voit que devant elle, et rien ne se cumule |
+
+Reste une limite : deux directions d'un même faisceau, recoupées, situent son porteur.
 
 **Réseau** : gestes à 60 Hz rejoués à crédit après une perte, instantanés à 20 Hz en delta. Mon personnage est prédit, arme et rechargement
 compris. Un tir se juge au tick que montrait l'écran du tireur, 24 ticks en arrière au plus, et ne porte plus sur qui est à l'abri depuis
-14 ticks. Un adversaire est annoncé un peu avant de déboucher, et apparaît en fondu.
+14 ticks. Un adversaire est annoncé avec une avance égale au retard réel du joueur, 0,16 s au plus ; le fondu se fait à l'écran.
+
+**Pertes** : le jeu passe par TCP, une perte retient tous les paquets suivants ; répéter les touches ne servirait à rien. Garder le coup en
+suspens jusqu'à leur arrivée a été essayé et retiré : les coups mérités tombaient alors une fois à l'abri (8 sur 108, contre 2 sur 111 sans).
 
 | Aller-retour (gigue ± 20 ms, perte 2 %) | Réaction | Correction médiane | Écarts > 30 cm | Tirs droits qui touchent | Coups reçus à l'abri |
 |---|---:|---:|---:|---:|---:|
-| 0 ms | même tick | 0,2 cm | 0 % | 6 sur 6 | 0 sur 15 |
-| 150 ms | même tick | 0,1 cm | 0 % | 9 sur 10 | 0 sur 15 |
-| 300 ms | même tick | 0,1 cm | 0,5 % | 6 sur 9 | 0 sur 11 |
-| 400 ms | même tick | 0 cm | 0,5 % | 6 sur 28 | 2 sur 11 |
+| 0 ms | même tick | 0,2 cm | 0 % | 6 sur 6 | 0 sur 11 |
+| 150 ms | même tick | 0,1 cm | 0 % | 7 sur 8 | 0 sur 12 |
+| 300 ms | même tick | 0 cm | 0 % | 8 sur 11 | 1 sur 13 |
+| 400 ms | même tick | 0 cm | 0,3 % | 3 sur 16 | 1 sur 10 |
 
 Relevé par `scripts/theheist/latence.ts`. Au-delà de 300 ms, viser devient difficile : c'est le prix de la borne qui protège les autres. Un
-joueur reçoit au plus 1,2 ko/s et en envoie 0,9.
+joueur reçoit au plus 1,1 ko/s et en envoie 0,9.
+
+**Lumière** (`light.ts`, puis `apps/client/src/games/theheist/light/`) : on ne voit un adversaire que s'il est éclairé, donc
+l'écran et les règles lisent la même chose. Chaque lampe a sa grille d'octets, tous les 25 cm et sur une douzaine de hauteurs,
+calculée une fois par lieu : murs et sols arrêtent la lumière, un peu de rebond adoucit les ombres. Le serveur lit ces grilles
+(0,3 à 0,6 µs par point, sans allocation, moins de 1 µs avec trois torches et un éclair). La carte graphique reçoit les mêmes octets et
+additionne les lampes allumées dans une petite texture, en un appel de dessin, seulement quand une lampe change ; une surface n'a plus que
+cette somme à lire. Torches et éclairs suivent les mêmes formules des deux côtés.
+
+| Fichier | Rôle |
+|---|---|
+| `lighting.ts` | Les lampes additionnées, les trois torches affichées, le cran de qualité ; `Light.frame` à chaque image, avant le rendu. |
+| `shader.ts` | Ce que chaque surface fait de la lumière, et la pénombre. `RELIEF` et `GLOSS` : deux entrées pour enrichir une matière. |
+| `torches.ts` | Une carte d'ombres par torche : les volumes des règles en un seul maillage, et ce qui est dans le cône. |
+| `shadows.ts` | L'ombre d'un personnage sous les lampes : sa silhouette projetée au sol et sur le mur. |
+| `air.ts` | Faisceaux, éblouissement, halos, en trois appels de dessin. |
+| `dyn.ts` | Éclairs, fusées, cible qui brille : des lampes de passage. |
+| `eye.ts` | L'œil qui s'habitue, l'éblouissement, le réglage de luminosité (0,7 à 1,6). |
+| `openness.ts` | Coins plus sombres et lune : l'image seulement, sans effet sur les règles. |
+
+Choix mesuré, au casino (24 lampes), en temps de rendu logiciel, donc pour comparer seulement : lire la somme 4,4 ms, une grille par lampe
+21,8 ms, une carte par zone 40,5 ms. Refaire la somme prend 0,3 ms de processeur. Grilles et somme occupent 9,3 Mo de
+mémoire vidéo ; les cartes d'ombres des torches, 15,7, 8,8 ou 3,9 Mo selon le cran.
+
+| Écran contre règles, 16 384 points au hasard | Écart moyen | Décisions différentes |
+|---|---:|---:|
+| Casino | 0,001 | 0,04 % |
+| Rue | 0,001 à 0,002 | 0,08 à 0,16 % |
+| Métro | 0,001 | 0,04 à 0,07 % |
+
+`pnpm exec tsx scripts/theheist/lumiere.ts --ecart` refait cette mesure ; `--cout`, `--options` et `--lisible` les autres.
+
+Un joueur caché n'est pas dessiné, et son fondu vient du réseau : ni la luminosité ni la qualité ne le montrent. Le sol affiche la lumière
+que recevrait un corps debout, et la lumière affichée tombe vite sous le seuil `LIT` : on voit où passer caché.
+
+**Matières** (`apps/client/src/games/common/matter/`, casino pour l'instant) : la couleur reste dans les sommets, et un numéro par sommet (`kind`) dit
+ce que c'est : noyer, papier peint, laiton, peau. Onze feuilles grises, communes à tous les lieux, font varier cette couleur et donnent relief et rugosité.
+
+| Fichier | Rôle |
+|---|---|
+| `matter/kinds.ts` | Les matières et leurs réglages. Même liste que `art/blender/tripot/matieres.py`. |
+| `matter/sheets.ts`, `bc5.ts`, `decode*.ts` | Télécharge les feuilles (1,5 Mo ; 6,3 Mo au cran haut) et les compresse pour la carte graphique, dans un ouvrier, sans WebAssembly. |
+| `matter/matter.glsl.ts` | Teinte, relief, rugosité, éclat, reflet. Rien d'un jeu. |
+| `matter/surface.ts` | La sonde : un cube du lieu, pris une fois, qui sert aux reflets. |
+| `theheist/light/surface.ts` | La matière sous la lumière des règles : un reflet se rapporte à la lumière reçue, il s'éteint avec elle. |
+| `theheist/light/grounds.ts` | Ce qui pose un objet au sol : contact et ombre de ses deux lampes, un seul appel de dessin. |
+
+Un lieu s'y met quand sa boîte figure dans `ROOMS` (`stage.ts`). Le menu « Matières du casino » remet celles d'avant. `scripts/theheist/matieres.ts`
+photographie les deux ; `scripts/theheist/pannes.ts` vérifie les cas où quelque chose manque. L'étude : [ETUDE-3D.md](ETUDE-3D.md).
 
 **Écran** (`apps/client/src/games/theheist/`) : le lieu est fondu en quelques maillages par carrés de 13 m, avec des motifs
-calculés dans le shader. Lampes et soleil sont projetés une fois, au chargement, dans une petite carte de lumière à deux étages
-(murs compris) : l'image ne paie qu'une ou deux lectures de texture, quel que soit le nombre de lampes. Objets et mobilier sont des
-instances, un appel de dessin par modèle ; un voleur déguisé passe par le même chemin que le décor. Un modèle qui
-n'est pas arrivé est remplacé par une forme simple de la même taille, et redemandé.
+calculés dans le shader. Objets et mobilier sont des instances, un appel de dessin par modèle ; un voleur déguisé passe par le même
+chemin que le décor. Un modèle qui n'est pas arrivé est remplacé par une forme simple de la même taille, et redemandé.
 
 **Qualité** : trois crans et le régulateur des plateaux (`pace.ts`), avec un cran gardé à part. Au cran bas : pixels plafonnés, pas de
-post-traitement, ombres peintes au sol au lieu d'une seconde scène vue du soleil, silhouettes allégées. En pause et en fin de partie,
-le jeu ralentit puis cesse de dessiner.
+post-traitement, ombres de torche moins fines, faisceaux en moins de tranches, silhouettes allégées. Les informations de jeu restent les
+mêmes. En pause et en fin de partie, le jeu ralentit puis cesse de dessiner.
 
 **Serveur** : les chemins des trois lieux se calculent au démarrage (`prepare`), pas pendant la partie des autres.
 
@@ -349,22 +430,22 @@ Budgets par image, mesurés sur la build de production :
 
 | Jeu, qualité | CPU par image (budget) | Appels de dessin (budget) | Triangles (budget) | Géométries | Textures |
 |---|---:|---:|---:|---:|---:|
-| MonoFlop, haute | 1,1 ms (6) | 194 (300) | 611 431 (850 000) | 75 | 57 |
-| MonoFlop, moyenne | 1,3 ms (6) | 195 (300) | 612 071 (850 000) | 74 | 57 |
-| MonoFlop, basse | 1,0 ms (6) | 147 (200) | 316 594 (350 000) | 71 | 51 |
-| Jour de paie, haute | 1,0 ms (5) | 198 (260) | 113 049 (300 000) | 74 | 34 |
-| Jour de paie, moyenne | 1,0 ms (5) | 199 (260) | 113 289 (300 000) | 72 | 33 |
-| Jour de paie, basse | 0,9 ms (5) | 193 (220) | 113 044 (150 000) | 73 | 28 |
+| MonoFlop, haute | 1,5 ms (6) | 65 (300) | 344 571 (850 000) | 56 | 41 |
+| MonoFlop, moyenne | 1,2 ms (6) | 68 (300) | 330 169 (850 000) | 56 | 41 |
+| MonoFlop, basse | 1,3 ms (6) | 61 (200) | 206 782 (350 000) | 53 | 35 |
+| Jour de paie, haute | 1,1 ms (5) | 37 (260) | 51 847 (300 000) | 33 | 29 |
+| Jour de paie, moyenne | 0,8 ms (5) | 37 (260) | 51 847 (300 000) | 33 | 29 |
+| Jour de paie, basse | 1,1 ms (5) | 35 (220) | 50 346 (150 000) | 31 | 23 |
 | TheStick | 1,5 ms (4) | 14 (40) | 5 594 (20 000) | 25 | 36 |
-| TheHeist, rue, haute | 2,8 ms (6) | 88 (260) | 213 175 (600 000) | 63 | 11 |
-| TheHeist, rue, moyenne | 1,6 ms (6) | 69 (260) | 165 501 (600 000) | 64 | 11 |
-| TheHeist, rue, basse | 2,6 ms (6) | 62 (200) | 146 336 (260 000) | 66 | 5 |
-| TheHeist, casino, haute | 1,6 ms (6) | 84 (260) | 180 355 (600 000) | 72 | 11 |
-| TheHeist, casino, moyenne | 1,5 ms (6) | 81 (260) | 180 341 (600 000) | 72 | 11 |
-| TheHeist, casino, basse | 1,6 ms (6) | 60 (200) | 141 090 (260 000) | 74 | 5 |
-| TheHeist, métro, haute | 1,7 ms (6) | 80 (260) | 151 853 (600 000) | 59 | 11 |
-| TheHeist, métro, moyenne | 1,6 ms (6) | 72 (260) | 117 687 (600 000) | 60 | 11 |
-| TheHeist, métro, basse | 1,5 ms (6) | 52 (200) | 69 626 (260 000) | 65 | 5 |
+| TheHeist, rue, haute | 2,2 ms (6) | 80 (130) | 170 067 (280 000) | 87 | 17 |
+| TheHeist, rue, moyenne | 2,2 ms (6) | 90 (130) | 186 001 (280 000) | 96 | 17 |
+| TheHeist, rue, basse | 2,0 ms (6) | 78 (100) | 163 950 (200 000) | 107 | 11 |
+| TheHeist, casino, haute | 2,1 ms (6) | 83 (130) | 191 581 (280 000) | 93 | 18 |
+| TheHeist, casino, moyenne | 2,1 ms (6) | 77 (130) | 174 701 (280 000) | 98 | 18 |
+| TheHeist, casino, basse | 1,8 ms (6) | 65 (100) | 155 886 (200 000) | 111 | 12 |
+| TheHeist, métro, haute | 2,4 ms (6) | 78 (130) | 113 929 (280 000) | 88 | 16 |
+| TheHeist, métro, moyenne | 2,4 ms (6) | 76 (130) | 122 287 (280 000) | 89 | 16 |
+| TheHeist, métro, basse | 3,2 ms (6) | 68 (100) | 100 910 (200 000) | 102 | 10 |
 
 En 0.7.1, MonoFlop dessinait 667 000 à 670 000 triangles en 293 à 297 appels à tous les crans.
 
@@ -385,7 +466,7 @@ les images par seconde se vérifient sur un vrai PC avec **F2**.
   invariants), protocole, codec, réseau dégradé, salles, serveur WebSocket réel, dés.
 - `pnpm e2e`, `pnpm e2e:jdp`, `pnpm e2e:thestick` : parties jouées par l'interface jusqu'au
   classement, avec coupure du serveur de cinq secondes, échange, et latence simulée.
-- `pnpm e2e:theheist` : seul (touches, menu, manette, déguisement, premier sac, rechargement de page), à deux avec latence,
+- `pnpm e2e:theheist` : seul (touches, menu, classes, vol, rechargement de page), à deux avec latence et secret de la lumière,
   les comptes (autre navigateur, lien de salle, observateur, expulsion), une partie entière jusqu'à « Rejouer », et la qualité
   automatique avec le repos.
 - `pnpm e2e:comptes` : la porte, par la vraie page : invitation, connexion au clavier, lien de salle sans
@@ -425,4 +506,4 @@ Sécurité : [`SECURITY.md`](SECURITY.md). Versions : SemVer, en 0.x tant que ce
 | 0.7.3 | Comptes et page de connexion : invitations à usage unique, une place par compte, sessions coupées à la demande. |
 | 0.8.0-beta.1 | Quatrième jeu, à l'essai : un casse coopératif vu de dessus. |
 | 0.8.0-beta.2 | Le même avec les comptes, la qualité automatique et le repos de la 0.7.3, début de partie allégé. |
-| 0.8.0-beta.3 | TheHeist remplace la première version du quatrième jeu : cache-cache à la troisième personne, deux modes, trois lieux, modèles de l'atelier. |
+| 0.8.0-beta.3 | TheHeist remplace la première version du quatrième jeu : deux équipes à la troisième personne, une cible, la lumière décide de qui se voit ; trois lieux, modèles de l'atelier. Animations et pièces de MonoFlop et Jour de paie refaites, construction classique à MonoFlop, noms d'époque à Jour de paie. |

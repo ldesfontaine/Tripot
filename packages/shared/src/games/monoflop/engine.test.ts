@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { defaultSettings } from "../../games.js";
+import { defaultSettings, parseSettings } from "../../games.js";
 import { seeded } from "../test-utils.js";
 import { BAIL, CAMP, MAX_LEVEL, REGIONS, SIZE, TILES, builtValue, levelCost, minBid, pledgeOf, redeemOf, regionTiles, resaleOf } from "./board.js";
 import { CARDS, type Deck } from "./cards.js";
-import { applyMove, autoPlay, buildRefusal, coverPlan, createGame, forfeit, netWorth, nextDeadline, ownedBy, rentFor, shiftTime, tick, toView, tradeRefusal, waitingFor, type Ctx, type MState } from "./engine.js";
+import { applyMove, autoPlay, buildRefusal, coverPlan, createGame, forfeit, netWorth, nextDeadline, ownedBy, rentFor, shiftTime, tick, toView, tradeRefusal, upgradeState, waitingFor, type Ctx, type MState } from "./engine.js";
 import { coverText, describeEvent, offerText } from "./journal.js";
 import { MonoFlopMoveSchema, type MonoFlopMove, type Offer } from "./moves.js";
 
@@ -94,14 +94,10 @@ describe("tour de jeu", () => {
     expect(P(s, "a")).toMatchObject({ pos: 1, cash: CASH + 1500 });
   });
 
-  it("l'achat déjà bâti paie la case ou la maison d'un coup (option)", () => {
-    let s = landOn(game(), T("Koné"));
-    s = play(s, "a", { k: "buy", level: 2 });
-    const t = TILES[T("Koné")]!;
-    expect(s.tiles[t.i]).toMatchObject({ owner: "a", level: 2 });
-    expect(P(s, "a").cash).toBe(CASH - t.price! - builtValue(t, 2));
-    expect(fail(landOn(game({ buyBuilt: false }), t.i), "a", { k: "buy", level: 1 })).toMatch(/nu/);
-    expect(fail(landOn(game(), T("Tribu de St-Paul")), "a", { k: "buy", level: 1 })).toMatch(/nu/);
+  it("on achète un terrain nu, au prix affiché", () => {
+    const s = play(landOn(game(), T("Koné")), "a", { k: "buy" });
+    expect(s.tiles[T("Koné")]).toMatchObject({ owner: "a", level: 0 });
+    expect(P(s, "a").cash).toBe(CASH - TILES[T("Koné")]!.price!);
   });
 
   it("dit combien il manque quand on ne peut pas acheter", () => {
@@ -112,18 +108,25 @@ describe("tour de jeu", () => {
 });
 
 describe("loyers et coutume", () => {
-  it("fait payer le loyer du niveau, majoré de moitié si la région est complète", () => {
+  it("fait payer le loyer du niveau ; région complète : doublé sur un terrain nu, pas sur un terrain bâti", () => {
     const i = T("Goro");
     let s = game();
     own(s, "b", i);
-    s.tiles[i]!.level = 2;
     s = landOn(s, i);
-    expect(cash(s)).toEqual([-TILES[i]!.rents![2]!, TILES[i]!.rents![2]!, 0]);
+    expect(cash(s)).toEqual([-TILES[i]!.rents![0]!, TILES[i]!.rents![0]!, 0]);
     const full = game();
     own(full, "b", ...regionTiles(3));
-    expect(rentFor(full, i, 0)).toBe(Math.round((TILES[i]!.rents![0]! * 1.5) / 10) * 10);
+    expect(rentFor(full, i, 0)).toBe(TILES[i]!.rents![0]! * 2);
+    // Un gage ailleurs dans la région n'y change rien ; le bien gagé, lui, ne rapporte plus.
     full.tiles[T("Prony")]!.pledged = true;
-    expect(rentFor(full, i, 0)).toBe(TILES[i]!.rents![0]);
+    expect(rentFor(full, i, 0)).toBe(TILES[i]!.rents![0]! * 2);
+    expect(rentFor(full, T("Prony"), 0)).toBe(0);
+    full.tiles[i]!.level = 2;
+    expect(rentFor(full, i, 0)).toBe(TILES[i]!.rents![2]!);
+  });
+
+  it("une première maison rapporte toujours plus que le loyer doublé", () => {
+    for (const t of TILES.filter((x) => x.kind === "land")) expect(t.rents![1]!, t.name).toBeGreaterThan(t.rents![0]! * 2);
   });
 
   it("la coutume se donne selon ses moyens : 4 % par tribu du propriétaire", () => {
@@ -151,16 +154,14 @@ describe("loyers et coutume", () => {
 
 describe("cagnotte de la Place des Cocotiers", () => {
   it("ne reçoit que les taxes et les amendes, jamais un achat, un chantier ou une enchère", () => {
-    // Achat bâti.
-    let s = play(landOn(game(), T("Koné")), "a", { k: "buy", level: 1 });
+    let s = play(landOn(game(), T("Koné")), "a", { k: "buy" });
     expect(s.pot).toBe(0);
-    // Construction.
-    s.landedOwn = T("Koné");
-    s.round++;
+    // Construction, puis revente.
+    own(s, "a", ...regionTiles(1));
     s = play(s, "a", { k: "build", tile: T("Koné") });
+    s = play(s, "a", { k: "sell", tile: T("Koné") });
     expect(s.pot).toBe(0);
     // Gage puis rachat.
-    s.tiles[T("Koné")]!.level = 0;
     s = play(play(s, "a", { k: "pledge", tile: T("Koné") }), "a", { k: "redeem", tile: T("Koné") });
     expect(s.pot).toBe(0);
     // Enchère.
@@ -226,7 +227,7 @@ describe("cases spéciales", () => {
     expect(at(5)).toMatchObject({ held: false, cash: CASH });
   });
 
-  it("Place des Cocotiers : le bus mène à un de ses biens, où l'on peut construire", () => {
+  it("Place des Cocotiers : le bus mène à un de ses biens", () => {
     const goro = T("Goro");
     let s = game();
     own(s, "a", goro);
@@ -237,7 +238,6 @@ describe("cases spéciales", () => {
     expect(play(s, "a", { k: "stay" }).stage.k).toBe("done");
     s = play(s, "a", { k: "bus", tile: goro });
     expect(P(s, "a")).toMatchObject({ pos: goro, cash: CASH });
-    expect(play(s, "a", { k: "build", tile: goro }).tiles[goro]!.level).toBe(1);
   });
 
   it("sans aucun bien, pas de bus à prendre", () => {
@@ -319,79 +319,107 @@ describe("cartes", () => {
     expect(cash(drawCard("event", "Moteur en panne", (s) => own(s, "a", T("Îlot Maître"))))[0]).toBe(0);
   });
 
-  it("bons : chantier offert, maison de famille sur le terrain le moins cher", () => {
+  it("bons : un chantier offert suit les règles d'un chantier payé", () => {
     let s = drawCard("custom", "Diplôme en poche", (x) => own(x, "a", T("Koné")));
-    s.landedOwn = T("Koné");
+    expect(fail(s, "a", { k: "build", tile: T("Koné") })).toBe("Il te manque Pouembout et Voh.");
+    own(s, "a", ...regionTiles(1));
+    P(s, "a").cash = 0;
     s = play(s, "a", { k: "build", tile: T("Koné") });
     expect(s.tiles[T("Koné")]!.level).toBe(1);
-    expect(P(s, "a").cash).toBe(CASH);
-    const f = drawCard("custom", "La maison de famille", (x) => own(x, "a", T("Koné"), T("Tomo")));
-    expect(f.tiles[T("Tomo")]!.level).toBe(1);
-    expect(cash(drawCard("custom", "La maison de famille"))[0]).toBe(600);
+    expect(P(s, "a")).toMatchObject({ cash: 0, vouchers: { build: 0 } });
+    // Maison de famille : le moins cher des terrains constructibles, sinon l'argent.
+    const f = drawCard("custom", "La maison de famille", (x) => own(x, "a", T("Tomo"), ...regionTiles(1)));
+    expect(f.tiles[T("Tomo")]!.level).toBe(0);
+    expect(f.tiles[T("Pouembout")]!.level).toBe(1);
+    expect(cash(f)[0]).toBe(0);
+    expect(cash(drawCard("custom", "La maison de famille", (x) => own(x, "a", T("Tomo"))))[0]).toBe(600);
   });
 });
 
 describe("construction et gages", () => {
-  it("construit là où l'on s'arrête, niveau par niveau jusqu'à l'hôtel", () => {
-    const i = T("Goro");
-    let s = game();
-    own(s, "a", i);
-    P(s, "a").cash = 50_000;
-    s = landOn(s, i);
-    for (let k = 1; k <= MAX_LEVEL; k++) {
-      s = play(s, "a", { k: "build", tile: i });
-      if (k < MAX_LEVEL) expect(fail(s, "a", { k: "build", tile: i })).toMatch(/Un seul niveau par terrain et par tour/);
-      s.round++;
-    }
-    expect(s.tiles[i]!.level).toBe(MAX_LEVEL);
-    expect(P(s, "a").cash).toBe(50_000 - builtValue(TILES[i]!, MAX_LEVEL));
-    expect(fail(s, "a", { k: "build", tile: i })).toMatch(/déjà un hôtel/);
-  });
+  const [goro, prony, yate] = [T("Goro"), T("Prony"), T("Yaté")];
 
-  it("région complète : construit de n'importe où, même pendant le tour et l'achat d'un autre", () => {
-    let s = game();
-    own(s, "b", ...regionTiles(6));
-    s = landOn(s, T("Koné"));
-    expect(s.stage.k).toBe("buy");
-    expect(play(s, "b", { k: "build", tile: T("Anse Vata") }).tiles[T("Anse Vata")]!.level).toBe(1);
-    expect(fail(s, "a", { k: "redeem", tile: 1 })).toMatch(/Décide d'abord/);
-    s = play(s, "a", { k: "decline" });
-    expect(fail(s, "b", { k: "build", tile: T("Anse Vata") })).toBe("Attends la fin de l'enchère.");
-  });
-
-  it("explique chaque refus", () => {
+  it("dit en une phrase ce qui manque, dans l'ordre où on peut agir", () => {
     const s = game();
-    own(s, "a", T("Goro"));
-    expect(buildRefusal(s, "a", T("Goro"))).toMatch(/Arrête-toi/);
-    expect(buildRefusal(s, "b", T("Goro"))).toMatch(/pas à toi/);
+    own(s, "a", goro);
+    expect(buildRefusal(s, "a", goro)).toBe("Il te manque Yaté et Prony.");
+    expect(fail(landOn(s, goro), "a", { k: "build", tile: goro })).toBe("Il te manque Yaté et Prony.");
+    expect(buildRefusal(s, "b", goro)).toMatch(/pas à toi/);
     expect(buildRefusal(s, "a", 0)).toMatch(/que sur les terrains/);
-    own(s, "a", ...regionTiles(3));
-    s.tiles[T("Yaté")]!.pledged = true;
-    expect(buildRefusal(s, "a", T("Goro"))).toMatch(/Récupère d'abord Yaté/);
-    s.settings.regionBonus = false;
-    expect(buildRefusal(s, "a", T("Goro"))).toBe("Arrête-toi sur ce terrain pour y construire.");
-    s.settings.buildOnLanding = false;
-    expect(buildRefusal(s, "a", T("Goro"))).toMatch(/ne permettent pas/);
-    s.settings.buildOnLanding = true;
-    s.landedOwn = T("Goro");
+    own(s, "a", yate);
+    expect(buildRefusal(s, "a", goro)).toBe("Il te manque Prony.");
+    own(s, "a", prony);
+    s.tiles[yate]!.pledged = true;
+    expect(buildRefusal(s, "a", goro)).toMatch(/Récupère d'abord Yaté/);
+    s.tiles[yate]!.pledged = false;
+    expect(buildRefusal(s, "a", goro)).toBeNull();
     P(s, "a").cash = 0;
-    expect(buildRefusal(s, "a", T("Goro"))).toMatch(/Il te manque/);
-    s.tiles[T("Goro")]!.pledged = true;
-    expect(buildRefusal(s, "a", T("Goro"))).toMatch(/en gage/);
+    expect(buildRefusal(s, "a", goro)).toBe(`Il te manque ${levelCost(TILES[goro]!, 1)} F.`);
   });
 
-  it("vend un bâtiment à 60 %, met en gage un terrain nu, puis le rachète", () => {
-    const i = T("Koné");
+  it("construit à son tour, avant ou après les dés, de n'importe où", () => {
     let s = game();
-    own(s, "a", i);
-    s.tiles[i]!.level = 1;
-    expect(fail(s, "a", { k: "pledge", tile: i })).toMatch(/Vends d'abord/);
-    s = play(s, "a", { k: "sell", tile: i });
-    expect(P(s, "a").cash).toBe(CASH + resaleOf(TILES[i]!, 1));
-    s = play(s, "a", { k: "pledge", tile: i });
-    expect(fail(s, "a", { k: "pledge", tile: i })).toMatch(/déjà en gage/);
-    s = play(s, "a", { k: "redeem", tile: i });
-    expect(P(s, "a").cash).toBe(CASH + resaleOf(TILES[i]!, 1) + pledgeOf(i) - redeemOf(i));
+    own(s, "a", ...regionTiles(3));
+    own(s, "b", ...regionTiles(6));
+    s = play(s, "a", { k: "build", tile: goro });
+    expect(fail(s, "b", { k: "build", tile: T("Anse Vata") })).toBe("Tu construiras à ton tour.");
+    s = landOn(s, T("Tomo"));
+    expect(fail(s, "a", { k: "build", tile: prony })).toMatch(/Décide d'abord/);
+    s = play(s, "a", { k: "buy" });
+    expect(play(s, "a", { k: "build", tile: prony }).tiles[prony]!.level).toBe(1);
+  });
+
+  it("monte la région ensemble jusqu'aux hôtels, et la redescend dans l'ordre inverse", () => {
+    let s = game();
+    own(s, "a", ...regionTiles(3));
+    P(s, "a").cash = 90_000;
+    for (let level = 1; level <= MAX_LEVEL; level++) {
+      s = play(s, "a", { k: "build", tile: goro });
+      if (level < MAX_LEVEL) expect(fail(s, "a", { k: "build", tile: goro })).toBe("Monte d'abord Yaté et Prony : la région se construit ensemble.");
+      s = play(play(s, "a", { k: "build", tile: yate }), "a", { k: "build", tile: prony });
+    }
+    expect(regionTiles(3).map((i) => s.tiles[i]!.level)).toEqual([MAX_LEVEL, MAX_LEVEL, MAX_LEVEL]);
+    expect(P(s, "a").cash).toBe(90_000 - regionTiles(3).reduce((a, i) => a + builtValue(TILES[i]!, MAX_LEVEL), 0));
+    expect(fail(s, "a", { k: "build", tile: goro })).toMatch(/déjà un hôtel/);
+    s = play(s, "a", { k: "sell", tile: goro });
+    expect(fail(s, "a", { k: "sell", tile: goro })).toBe("Vends d'abord à Yaté et Prony : la région redescend ensemble.");
+    s = play(play(s, "a", { k: "sell", tile: yate }), "a", { k: "sell", tile: prony });
+    expect(play(s, "a", { k: "sell", tile: goro }).tiles[goro]!.level).toBe(MAX_LEVEL - 2);
+  });
+
+  it("vend un bâtiment à 60 % ; une région bâtie ne se gage pas, même sur un terrain nu", () => {
+    let s = game();
+    own(s, "a", ...regionTiles(3));
+    s.tiles[goro]!.level = 1;
+    for (const tile of [goro, yate]) expect(fail(s, "a", { k: "pledge", tile })).toMatch(/Vends d'abord les bâtiments/);
+    s = play(s, "a", { k: "sell", tile: goro });
+    expect(P(s, "a").cash).toBe(CASH + resaleOf(TILES[goro]!, 1));
+    s = play(s, "a", { k: "pledge", tile: yate });
+    expect(fail(s, "a", { k: "pledge", tile: yate })).toMatch(/déjà en gage/);
+    s = play(s, "a", { k: "redeem", tile: yate });
+    expect(P(s, "a").cash).toBe(CASH + resaleOf(TILES[goro]!, 1) + pledgeOf(yate) - redeemOf(yate));
+  });
+
+  it("une partie de l'ancienne règle reprend : ce qui est bâti reste, se revend, et remonte région réunie", () => {
+    const old = game() as MState & { landedOwn?: number };
+    Object.assign(old.settings, { buyBuilt: true, buildOnLanding: true, regionBonus: true, maxRounds: 45 });
+    old.landedOwn = goro;
+    own(old, "a", goro);
+    Object.assign(old.tiles[goro]!, { level: 3, builtAt: 4 });
+    let s = upgradeState(JSON.parse(JSON.stringify(old)) as MState)!;
+    expect(s).not.toHaveProperty("landedOwn");
+    expect(s.settings).toEqual({ ...defaultSettings("monoflop"), maxRounds: 45 });
+    expect(s.tiles[goro]).toEqual({ owner: "a", level: 3, pledged: false });
+    expect(rentFor(s, goro, 0)).toBe(TILES[goro]!.rents![3]!);
+    expect(buildRefusal(s, "a", goro)).toBe("Il te manque Yaté et Prony.");
+    own(s, "a", yate, prony);
+    expect(buildRefusal(s, "a", goro)).toMatch(/Monte d'abord/);
+    s = play(play(s, "a", { k: "build", tile: yate }), "a", { k: "sell", tile: goro });
+    expect(regionTiles(3).map((i) => s.tiles[i]!.level)).toEqual([1, 2, 0]);
+    expect(upgradeState({ ...s, v: 1 as never })).toBeNull();
+    // La salle garde ses autres réglages.
+    const kept = parseSettings("monoflop", { ...defaultSettings("monoflop"), maxRounds: 45, buyBuilt: true, buildOnLanding: false, regionBonus: true });
+    expect(kept).toMatchObject({ ok: true, value: { maxRounds: 45 } });
   });
 });
 
@@ -459,7 +487,7 @@ describe("échanges", () => {
     expect(fail(s, "a", { k: "propose", to: "b", give: offer({ tiles: [T("Koné")] }), get: offer() })).toMatch(/n'appartient pas/);
     expect(fail(s, "a", { k: "propose", to: "a", give: offer({ cash: 1 }), get: offer() })).toMatch(/invalide/);
     s.tiles[T("Tomo")]!.level = 1;
-    expect(fail(s, "a", { k: "propose", to: "b", give: offer({ tiles: [T("Tomo")] }), get: offer() })).toMatch(/vendre le bâtiment/);
+    expect(fail(s, "a", { k: "propose", to: "b", give: offer({ tiles: [T("Tomo")] }), get: offer() })).toMatch(/vendre les bâtiments/);
     s = play(s, "a", { k: "propose", to: "b", give: offer({ cash: 10_000 }), get: offer() });
     P(s, "a").cash = 5;
     expect(fail(s, "b", { k: "accept", trade: 1 })).toBe("Ana n'a pas 10000 F en ce moment.");
@@ -482,6 +510,7 @@ describe("échanges", () => {
     };
     expect(lapse(open(), { k: "pledge", tile: i })).toBe("L'offre de Ana à Bob tombe : Tomo vient d'être mis en gage");
     expect(lapse(open(), { k: "build", tile: i })).toMatch(/Ana a bâti Tomo/);
+    expect(lapse(open(), { k: "build", tile: T("Boulouparis") })).toMatch(/Ana a bâti la région de Tomo/);
     expect(lapse(open(true), { k: "redeem", tile: i })).toMatch(/Tomo n'est plus en gage/);
   });
 
@@ -567,7 +596,7 @@ describe("dettes, faillite et fin de partie", () => {
   it("couvrir sa dette : gage d'abord, garde ses régions, ne prend que le nécessaire, puis paie", () => {
     const s = game();
     own(s, "a", T("Tomo"), T("Koné"), T("Goro"), ...regionTiles(6));
-    s.tiles[T("Anse Vata")]!.level = 2;
+    for (const i of regionTiles(6)) s.tiles[i]!.level = 1;
     P(s, "a").cash = 0;
     s.stage = { k: "debt", debts: [{ to: "b", amount: 900 }], reason: "test", fine: false };
     expect(coverPlan(s)!.steps).toEqual([{ tile: T("Koné"), how: "pledge", gain: pledgeOf(T("Koné")) }]);
@@ -579,7 +608,7 @@ describe("dettes, faillite et fin de partie", () => {
     const plan = coverPlan(s)!;
     expect(plan.missing).toBe(0);
     expect(plan.steps.findIndex((x) => x.how === "sell")).toBeGreaterThan(0);
-    expect(coverText(plan.steps)).toBe("gager Koné et Tomo, vendre 2 niveaux à Anse Vata, gager Anse Vata");
+    expect(coverText(plan.steps)).toBe("gager Koné et Tomo, vendre 1 niveau à Baie des Citrons et 1 niveau à Anse Vata, gager Anse Vata");
     expect(play(s, "a", { k: "cover" }).stage.k).toBe("done");
     s.stage.debts[0]!.amount = 90_000;
     expect(fail(s, "a", { k: "cover" })).toMatch(/Même en vendant/);

@@ -63,10 +63,11 @@ class Glb:
         nor = jeu(np.concatenate([q.n for q in modele.pieces]))
         col = np.clip(np.concatenate([q.c for q in modele.pieces]), 0, 1)
         fx = np.concatenate([q.fx for q in modele.pieces])
+        nat = np.concatenate([np.full(len(q.v), getattr(q, "nature", 0)) for q in modele.pieces])
         lo, hi = pos.min(0), pos.max(0)
         ech = float((hi - lo).max() / 2 / 32767) or 1e-6
         mil = (hi + lo) / 2
-        cols = [np.round((pos - mil) / ech), np.round(nor * 127), np.round(np.round(col * 511) / 511 * 65535), np.round(np.stack([fx[:, 1], fx[:, 0] / 4, fx[:, 2], fx[:, 1] * 0], 1) * 255)]
+        cols = [np.round((pos - mil) / ech), np.round(nor * 127), np.round(np.round(col * 511) / 511 * 65535), np.round(np.stack([fx[:, 1], fx[:, 0] / 4, fx[:, 2], nat / 255], 1) * 255)]
         if os:
             j, w = poids([x for q in modele.pieces for x in q.w])
             cols += [j, w]

@@ -1,5 +1,5 @@
 /** Version du protocole réseau. Incrémentée à chaque changement incompatible. */
-export const PROTOCOL_VERSION = 4;
+export const PROTOCOL_VERSION = 6;
 
 /** Taille max d'un message WebSocket (octets). Au-delà, le serveur coupe. */
 export const MAX_MESSAGE_BYTES = 4 * 1024;

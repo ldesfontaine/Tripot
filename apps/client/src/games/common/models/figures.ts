@@ -518,6 +518,7 @@ export class Figures implements SkinSource {
     const lit = new THREE.InstancedBufferAttribute(new Float32Array(this.capacity).fill(1), 1);
     lit.setUsage(THREE.DynamicDrawUsage);
     geo.setAttribute("allume", lit);
+    mesh.name = name;
     mesh.setColorAt(0, WHITE);
     mesh.customDepthMaterial = this.depth;
     mesh.castShadow = mesh.receiveShadow = shadow;

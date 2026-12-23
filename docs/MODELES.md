@@ -60,7 +60,7 @@ def construire(m):
 | Fichiers | Un `.glb` par modèle, au nom de l'objet, en ASCII. Ni texture, ni Draco, ni Meshopt. |
 | Couleurs | Par sommet (`COLOR_0`, linéaire), ombre de contact comprise. |
 | Matériaux | `mat`, `neon` pour les vraies sources de lumière seulement (écran, lampe, voyant), `joueur` et `joueur_ombre` sur les pièces de plateau. |
-| `_EFFET` | Attribut maison, quatre octets : part teintée par le joueur, lueur / 4, brillance, libre. |
+| `_EFFET` | Attribut maison, quatre octets : part teintée par le joueur, lueur / 4, brillance, matière (numéro × 4 + sens du fil, `tripot/matieres.py`). |
 | Nœuds | Le nom du modèle ; `<nom>_bas` pour le cran bas ; `plein` et `vide` pour un point à voler. |
 | Couleurs du lieu | Les modèles restent neutres : c'est la lumière de chaque map qui donne l'ambiance. |
 
@@ -235,6 +235,35 @@ main qui rampe à 0,4 cm du sol, glisse 0,17 m/s.
 
 **Éteindre une lueur.** `dressMaterial(mat, { allume: true })` lit un attribut d'instance `allume` (0 à 1) qui multiplie les
 lueurs : un seul maillage pour des lampes allumées et éteintes. Éteint, il reste la couleur du verre, éclairée comme le reste.
+
+### Passages des voleurs
+
+Avant = +Z. Les pièces murales sont centrées dans l'épaisseur d'un mur de 0,30 m (sauf la grille, épaisse de 6 cm).
+
+| Fichier | Nœuds | Origine et taille |
+|---|---|---|
+| `grille_aeration` | `fermee`, `ouverte` | au sol, au milieu ; 1,00 × 1,02 ; ouverte, le volet est posé de biais à +X |
+| `conduit` | `droit`, `coude`, `bouche`, et leurs `_bas` | au sol, au milieu du module ; passage 1,00 × 1,02, sol intérieur au sol du jeu, enveloppe 1,12 × 1,08. `droit` : 2,00 m selon Z ; `coude` : entrée à -Z, sortie à +X ; `bouche` : 0,40 m, collerette à +Z |
+| `porte` | `fermee`, `ouverte`, `verrouillee`, `enfoncee` | au sol ; 1,60 × 2,40 ; les vantaux s'ouvrent vers -Z |
+| `fenetre` | `fermee`, `ouverte`, `cassee` | au sol sous l'ouverture ; 1,20 × 1,20, appui à 0,90 ; battants vers +Z |
+| `passe_plat` | `ferme`, `ouvert`, `casse` | au bas du passage (1,00 m du sol) ; 1,40 × 1,00 ; débris au sol à -Z |
+| `vitrine_bijouterie` | `fermee`, `ouverte`, `cassee` | au bas du passage (0,50 m du sol) ; 5,50 × 2,10, soubassement jusqu'au sol, rue à +Z ; sans verre, la vitre est celle du jeu ; ouverte ou cassée, rien au-dessus de l'appui dans le passage (vantaux repliés hors des 5,50 m) |
+| `trappe` | `fermee`, `ouverte` | au sol, au milieu ; 1,20 × 1,20 ; charnière à -Z |
+| `echelle` | `h240`, `h360` | au pied, contre le mur ; 0,50 de large ; barreaux tous les 30 cm à partir de 30 cm, à 11,5 cm du mur |
+| `echafaudage` | `simple`, `double`, `rue` | au sol, au milieu ; 3,00 × 1,20, plateaux à 2,00 et 4,00, bâche à -Z. `rue` : 3,95 × 1,30, paliers à 1,84, 2,76 et 3,12 qui montent vers +X, bâche à +Z |
+| `paravent` | un seul | au sol ; 2,40 × 2,10 × 0,12 |
+| `rideau_velours` | un seul | au sol ; 3,00 × 2,80 × 0,20 |
+| `jeton` | un seul | posé à plat ; 6 cm |
+| `planche` | un seul | au milieu, au bas de la boîte du plan (z = 3,36) ; 3,30 selon X × 0,90 × 0,08, flèche de 5 cm ; consoles contre les murs à X = ±1,25 |
+| `palissade` | `l16`, `l20`, `l28` | au sol ; 1,60, 2,00, 2,80 selon X × 2,10 × 0,16 ; affiches côté +Z, pieds à ±0,23 |
+| `panneau` | `l16`, `l28` | comme la palissade ; affiches des deux côtés |
+
+**Couleur du lieu.** `porte` (vantaux), `fenetre` (menuiserie), `passe_plat` (lames et coffre) et `paravent` (étoffe) sont
+teintés : posés en `InstancedMesh`, ils prennent la couleur d'instance, sans géométrie de plus. Sans couleur, ils restent
+blanc cassé, et la fenêtre en bois sombre. Les planches sont rendues avec `0x9A3441` (casino) et `0x41729A` (métro).
+
+Les battants ouverts, le vantail enfoncé et les débris dépassent du mur : à l'image seulement, les collisions sont celles
+du plan. Le verre de la fenêtre est opaque.
 
 ### Arrière-plans
 

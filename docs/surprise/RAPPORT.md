@@ -12,15 +12,53 @@ Joueur loin, pour essayer : `TRIPOT_LAG_MS=75 TRIPOT_JITTER_MS=15 TRIPOT_LOSS=0.
 
 ## Ce qui change
 
-- Le quatrième jeu est refait : voleurs déguisés contre vigiles, à la troisième personne, seul ou jusqu'à six, robots compris.
-- Deux modes, **Chasse** et **Casse** ; trois lieux, **rue marchande**, **casino**, **station de métro**, chacun avec son événement.
-- Personnages, animations, objets et décors modelés par l'atelier ; lumière propre à chaque lieu, aucun néon.
+- Le quatrième jeu est refait : deux équipes, **une** cible à voler puis à sortir par la seule issue ouverte, à la troisième personne.
+- **La lumière décide de qui se voit** : lampes torches, interrupteurs, disjoncteur, lampes qu'on casse. Le serveur n'envoie jamais la place
+  d'un joueur qu'on ne voit pas.
+- Deux classes par camp ; la métamorphose est devenue un pouvoir de dix secondes. Personne n'attend plus de quinze secondes.
+- Trois lieux, casino, rue marchande et station de métro, chacun en deux tailles selon le nombre de joueurs.
+- Aucun robot ne prend la place d'un joueur ; une ronde lente dans les grandes zones, réglable.
 - Plateforme : le mot de bienvenue ne s'ouvre plus par-dessus une salle rejointe ou une partie reprise. Le jeu et ses modèles se
   chargent pendant l'attente en salle.
 
 ## Équilibre, mesuré par des robots
 
-EQUILIBRE
+Des robots vifs à toutes les places : réaction de 180 ms, visée sûre. Soixante-quatre manches par case, part gagnée par les voleurs.
+
+| Joueurs | Casino | Rue | Métro |
+|---|---:|---:|---:|
+| 2 (un contre un) | 41 % | 45 % | 53 % |
+| 3 (deux contre un) | 50 % | 63 % | 55 % |
+| 4 (deux contre deux) | 52 % | 42 % | 58 % |
+| 5 (trois contre deux) | 59 % | 53 % | 45 % |
+| 6 (quatre contre deux) | 58 % | 42 % | 59 % |
+
+L'objectif était de 40 à 60 %. À cet effectif de manches, une case se lit à six points près. Trois contre trois donne 13 à 16 % aux voleurs :
+à six, le jeu reste à quatre contre deux.
+
+## Peut-on se cacher ?
+
+Un voleur simulé qui ne cherche qu'à ne pas être vu, contre des vigiles vifs. `scripts/theheist/discretion.ts`.
+
+| Joueurs | Casino | Rue | Métro |
+|---|---|---|---|
+| 2 | 26 s ; 29 % | 24 s ; 22 % | 27 s ; 17 % |
+| 3 | 30 s ; 10 % | 33 s ; 6 % | 33 s ; 6 % |
+| 4 | 26 s ; 5 % | 29 s ; 0 % | 33 s ; 0 % |
+| 5 | 41 s ; 5 % | 57 s ; 4 % | 71 s ; 4 % |
+| 6 | 44 s ; 4 % | 58 s ; 0 % | 61 s ; 0 % |
+
+Temps médian sans être vu depuis le départ, puis part des voleurs qui prennent la cible sans l'avoir jamais été. Avant les nouveaux lieux, un
+seul voleur sur plus de trois cents y arrivait, tous lieux confondus. Face à deux vigiles, cela reste rare : il faut s'y mettre à plusieurs,
+ou accepter d'être vu et courir.
+
+| Lieu | Routes vers la cible, petite et grande zone | Qu'un vigile immobile tient au plus |
+|---|---:|---:|
+| Casino | 5 et 4 | 3 et 3 |
+| Rue | 4 et 4 | 2 et 2 |
+| Métro | 4 et 3 | 3 et 2 |
+
+Plans vus de dessus : [`plans/`](plans/).
 
 ## Coût par image (6 joueurs, 1920 × 1080, build de production)
 
@@ -43,26 +81,15 @@ Pas de carte graphique ici : le temps est celui du code, pas de l'image. Au cran
 
 ## Latence
 
-Tableau dans [`ARCHITECTURE.md`](../ARCHITECTURE.md). À 300 ms : réaction immédiate, 0 prise injuste sur 8, 10 tirs droits sur 11.
+Tableau dans [`ARCHITECTURE.md`](../ARCHITECTURE.md). La réaction est immédiate à toute distance. Un banc fait sortir un joueur de derrière un
+muret ou un pilier, puis le recache : à 0, 150 et 300 ms, aucun coup ne le touche une fois caché. Avec 2 % de paquets perdus, cela arrive encore,
+rarement : le serveur apprend trop tard qu'il s'est baissé.
 
 ## Agents joueurs
 
 Agents Sonnet 5.6 neufs, sans explication, dans un vrai navigateur au ralenti.
 
-**Premier cycle**, quatre personnes : une seule en Chasse (rue), une paire dont une à 300 ms (casino), une seule au Casse (métro).
-Tout le monde a compris son but à la première image. Meilleur moment, cité par les quatre : devenir un objet au milieu des mêmes.
-
-| Ce qui n'allait pas | Ce qui a changé |
-|---|---|
-| Vigile : on erre, sans piste (3 sur 4) | Le scanner dit aussi de quel côté ; une vitrine qu'on force s'entend et se voit ; vitrine vidée signalée 9 s |
-| Les robots finissaient la manche en 35 s, les humains regardaient | Les voleurs robots se cachent entre deux coups ; manches de 70 à 115 s |
-| Un tir ne disait rien | « Un vrai », « raté » ou « trop loin », à l'endroit visé ; temps offert et temps perdu affichés à côté du chrono |
-| On suit des repères à travers les murs, on se perd | Chevrons au sol vers la première vitrine, puis vers l'issue ; étage indiqué ; conseil devant un rideau baissé |
-| Pris de dos sans rien voir venir | Un vigile proche et hors champ est signalé au bord de l'écran |
-| Caméra collée à la nuque, personnage qui disparaît | Dos au mur, la caméra monte |
-| On traversait les vitrines ; une caisse s'appelait « vitrine » | Vitrines solides, vidées par devant ; chaque point a son nom |
-| Points incompréhensibles, négatifs | Jamais sous zéro, barème dans « Commandes », égalité annoncée |
-| Le mot de bienvenue s'ouvrait par-dessus la partie | Il attend de savoir si l'on reste à l'accueil |
+La version précédente avait eu un premier cycle de quatre personnes ; ses règles ont disparu, il ne compte plus ici.
 
 SECOND
 

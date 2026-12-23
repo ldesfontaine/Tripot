@@ -8,6 +8,7 @@
  *   tsx scripts/theheist/playtest.ts do <nom> "Z 800 ; souris 40 -5 ; Z+D 400 90 ; E 300 ; clic ; attends 500"
  *   tsx scripts/theheist/playtest.ts stop <nom>
  *
+ * À plusieurs : `--avec=tom,ines` ; `--automates=2` ajoute des joueurs sans navigateur, qui passent par le même protocole.
  * À deux : `serve lea --avec=tom --rtt=300`. Tom joue avec 300 ms d'aller-retour, gigue et pertes. Le temps
  * coule quand les deux ont donné leurs gestes (ou après une minute et demie : l'autre joue seul).
  *
@@ -22,6 +23,7 @@ import { join as path } from "node:path";
 import type { AddressInfo } from "node:net";
 import type { Page } from "playwright-core";
 import { click, createRoom, ready, setToLimit, start, withTripot } from "../lib/harness.mjs";
+import { BotClient } from "../lib/bot-client.ts";
 import { lagProxy } from "../lib/lag-proxy.ts";
 import { blind, installBlinds } from "../lib/tape.mjs";
 
@@ -41,15 +43,15 @@ interface Seat {
 const folder = (who: string) => path(tmpdir(), "tripot-heist-playtest", who);
 
 async function serve(): Promise<void> {
-  const mate = opt("avec", "");
-  const names = [name, ...(mate ? [mate] : [])];
+  const mates = opt("avec", "").split(",").filter(Boolean);
+  const names = [name, ...mates];
   for (const n of names) {
     rmSync(folder(n), { recursive: true, force: true });
     mkdirSync(folder(n), { recursive: true });
   }
-  const code = await withTripot(`playtest:${name}`, async ({ join, hostLink, log, base }) => {
+  const code = await withTripot(`playtest:${name}`, async ({ join, hostLink, log, base, invite }) => {
     const enter = (who: string, link: string, via = base): Promise<Page> =>
-      join(who.slice(0, 16), link, { query: "debug", via, viewport: { width: 1100, height: 700 }, before: async (p: Page) => { await installBlinds(p); await p.addInitScript(() => { localStorage.setItem("tripot.qualite", "moyenne"); Object.defineProperty(navigator, "language", { get: () => "fr-FR" }); Object.defineProperty(navigator, "keyboard", { get: () => undefined }); }); } });
+      join(who.slice(0, 16), link, { query: "debug", via, viewport: { width: 960, height: 600 }, before: async (p: Page) => { await installBlinds(p); await p.addInitScript(() => { localStorage.setItem("tripot.qualite", "basse"); Object.defineProperty(navigator, "language", { get: () => "fr-FR" }); Object.defineProperty(navigator, "keyboard", { get: () => undefined }); }); } });
     const host = await enter(name, hostLink);
     const link = await createRoom(host, "theheist");
     for (const [label, want, min, step] of [["Manches", Number(opt("manches", "2")), 1, 1], ["Durée d'une manche", Number(opt("duree", "180")), 60, 30]] as const) {
@@ -62,13 +64,16 @@ async function serve(): Promise<void> {
     for (const v of [opt("lieu", "Casino"), opt("robots", "Peu")]) await click(host, `.seg:text-is("${v}")`);
     const seats: Seat[] = [{ name, page: host, shots: 0, waiting: null }];
     let relay: { close: () => void } | null = null;
-    if (mate) {
-      const far = await lagProxy(base, Number(opt("rtt", "300")));
-      relay = far;
-      const page = await enter(mate, link, far.base);
+    // Le premier invité joue de loin ; les suivants, sans latence ajoutée.
+    for (const [i, mate] of mates.entries()) {
+      const far = i ? null : await lagProxy(base, Number(opt("rtt", "300")));
+      if (far) relay = far;
+      const page = await enter(mate, link, far?.base);
       await ready(page);
       seats.push({ name: mate, page, shots: 0, waiting: null });
     }
+    for (let i = 0; i < Number(opt("automates", "0")); i++) await BotClient.join(await invite(["Max", "Eva", "Sam", "Lou"][i]!), ["Max", "Eva", "Sam", "Lou"][i]!, 0, link);
+    await host.waitForTimeout(1500);
     await start(host);
     for (const s of seats) await s.page.waitForFunction(() => !!(window as any).__heist?.local?.(), null, { timeout: 60_000 });
     const veil = (p: Page) => p.evaluate(() => {
@@ -87,10 +92,11 @@ async function serve(): Promise<void> {
       for (const s of seats) await veil(s.page);
     };
     const look = async (s: Seat): Promise<string> => {
+      // En pause, le jeu cesse de dessiner : on le réveille, et on attend une image faite après.
       await blind(s.page, false);
-      await s.page.waitForTimeout(900);
+      for (let k = 0; k < 3; k++) await s.page.evaluate(() => ((window as any).__heist.stage().wake(), new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))))), await s.page.waitForTimeout(250);
       const png = path(folder(s.name), `${String(++s.shots).padStart(3, "0")}.png`);
-      await s.page.screenshot({ path: png });
+      await s.page.screenshot({ path: png, timeout: 150_000 });
       await blind(s.page, true);
       const text = await s.page.evaluate(() => [...document.querySelectorAll(".heist-role, .heist-top, .heist-body:not([hidden]), .heist-crew, .heist-big:not([hidden]), .heist-tip:not([hidden]), .heist-prompt:not([hidden]), .heist-acts:not([hidden]), .heist-mark:not([hidden]) span, .heist-board:not([hidden]) .heist-card, .toast")].filter((e) => (e as HTMLElement).offsetParent !== null || e.className === "toast").map((e) => (e as HTMLElement).innerText.replace(/\s*\n+\s*/g, " | ")).filter(Boolean).join("\n"));
       return `${text}\ncapture : ${png}`;

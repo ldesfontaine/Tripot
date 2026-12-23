@@ -13,16 +13,28 @@ export function autopilot(): void {
   let stuck = 0;
   let last = { x: 0, y: 0 };
   let t = 0;
+  let firing = 0;
   h.auto((s: any, me: any, net: any) => {
     t++;
     const b = net.local;
     const nav = h.nav();
     const out = (keys: number, dir: number, yaw = dir, pitch = -0.05) => ({ b: keys, dir: Math.round((dir / (2 * Math.PI)) * 256) & 255, yaw: turn(yaw), pitch: turn(pitch) });
     const idle = out(0, b.face);
+    // Les objets encombrent leurs cases : le chemin les contourne, comme celui des robots du serveur.
+    const crowded = (things: any[]): ((n: number) => number) => {
+      const heavy = new Float32Array(nav.nodes.length);
+      for (const o of things)
+        for (let x = o.x - 0.95; x <= o.x + 0.95; x += 0.45) for (let y = o.y - 0.95; y <= o.y + 0.95; y += 0.45) {
+          const n = nav.at(x, y, o.z);
+          if (n >= 0 && Math.hypot(nav.nodes[n].x - o.x, nav.nodes[n].y - o.y) < 0.9) heavy[n] = 12;
+        }
+      // Il ne rampe pas : les grilles sont pour les joueurs.
+      return (n) => heavy[n]! + (nav.nodes[n].low ? 1e4 : 0);
+    };
     if (b.st === 2) return out(K.Use, b.face);
     if (b.st > 2) return idle;
     const to = (key: string, x: number, y: number, z: number, keys = 0) => {
-      if (goal !== key || !path || stuck > 90) (goal = key), (path = nav.path(nav.at(b.x, b.y, b.z), nav.at(x, y, z))), (i = 0), (stuck = 0);
+      if (goal !== key || !path || stuck > 90) (goal = key), (path = nav.path(nav.at(b.x, b.y, b.z), nav.at(x, y, z), crowded(s.things))), (i = 0), (stuck = 0);
       if (t % 20 === 0) (stuck = Math.hypot(b.x - last.x, b.y - last.y) < 0.3 ? stuck + 20 : 0), (last = { x: b.x, y: b.y });
       if (!path) return null;
       while (i < path.length - 1 && Math.hypot(nav.nodes[path[i]!].x - b.x, nav.nodes[path[i]!].y - b.y) < 0.55) i++;
@@ -31,7 +43,13 @@ export function autopilot(): void {
       return out(K.Move | keys | (n.z > b.z + 0.35 || stuck > 40 ? K.Jump : 0), dir);
     };
     const foe = s.actors.filter((a: any) => a.team !== me.team && a.vis > 0.6 && a.st !== 4 && a.k < 0).map((o: any) => ({ o, d: Math.hypot(o.x - b.x, o.y - b.y) })).sort((p: any, q: any) => p.d - q.d)[0];
-    if (foe && s.phase === 1 && foe.d < (b.cls === 2 ? 1.8 : 12)) {
+    // Deux secondes à tirer sans l'abattre : un muret le protège, on reprend sa route un moment.
+    firing = firing > 120 ? -180 : firing;
+    const engage = foe && s.phase === 1 && foe.d < (b.cls === 2 ? 1.8 : 12);
+    if (firing < 0) firing++;
+    else if (!engage) firing = 0;
+    if (engage && firing >= 0) {
+      firing++;
       const yaw = Math.atan2(foe.o.y - b.y, foe.o.x - b.x);
       return out(K.Main | (foe.d > 4 ? K.Move : 0), yaw, yaw, Math.atan2(foe.o.z + 0.9 - b.z - 1.5, foe.d));
     }

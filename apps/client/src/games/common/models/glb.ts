@@ -3,7 +3,8 @@ import * as THREE from "three";
 /*
  * Lecteur des modèles de l'atelier (docs/MODELES.md) : glTF binaire, sans texture ni compression, donc rien
  * à décoder hors de ce fichier. Il ne sait lire que ce que l'atelier écrit, et rend des géométries prêtes à dessiner :
- * position, normal, color, plus `glow` (lumière émise) et `tint` (part qui prend la couleur du joueur).
+ * position, normal, color, plus `glow` (lumière émise), `tint` (part qui prend la couleur du joueur) et
+ * `kind` (matière et sens du fil, common/matter/kinds.ts).
  */
 
 /** Empreinte du dossier des modèles, posée par Vite à la construction : le navigateur peut les garder un an. */
@@ -147,7 +148,7 @@ export async function loadModel(path: string): Promise<Model> {
     const prims = f.g.meshes![node.mesh]!.primitives;
     const total = prims.reduce((s, p) => s + f.g.accessors[p.attributes.POSITION!]!.count, 0);
     const skinned = node.skin !== undefined;
-    const col = { position: new Float32Array(total * 3), normal: new Float32Array(total * 3), color: new Float32Array(total * 3), glow: new Float32Array(total), tint: new Float32Array(total) };
+    const col = { position: new Float32Array(total * 3), normal: new Float32Array(total * 3), color: new Float32Array(total * 3), glow: new Float32Array(total), tint: new Float32Array(total), kind: new Float32Array(total) };
     const uv = prims[0]!.attributes.TEXCOORD_0 !== undefined ? new Float32Array(total * 2) : null;
     const bones = skinned ? { index: new Uint8Array(total * 4), weight: new Float32Array(total * 4) } : null;
     const index: number[] = [];
@@ -166,6 +167,7 @@ export async function loadModel(path: string): Promise<Model> {
       for (let i = 0; i < fx.length / 4; i++) {
         col.tint[at + i] = own ? 1 : fx[i * 4]!;
         col.glow[at + i] = fx[i * 4 + 1]! * 4;
+        col.kind[at + i] = Math.round(fx[i * 4 + 3]! * 255);
       }
       bones?.index.set(f.read(p.attributes.JOINTS_0!), at * 4);
       bones?.weight.set(f.read(p.attributes.WEIGHTS_0!), at * 4);

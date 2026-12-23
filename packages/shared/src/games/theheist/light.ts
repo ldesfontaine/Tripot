@@ -467,6 +467,15 @@ export class LightField {
     return sum;
   }
 
+  /** Ce que donne une seule lampe, allumée ou non. */
+  lampAt(n: number, x: number, y: number, z: number): number {
+    const g = this.b.grids[n]!;
+    const i = Math.floor(x / CELL) - g.x0;
+    const j = Math.floor(y / CELL) - g.y0;
+    const k = Math.round(sliceOf(this.b.slices, z)) - g.k0;
+    return i < 0 || j < 0 || k < 0 || i >= g.w || j >= g.h || k >= g.n ? 0 : LEVEL[g.data[(k * g.h + j) * g.w + i]!]!;
+  }
+
   private beam(t: Torch, x: number, y: number, z: number): number {
     const dx = x - t.x;
     const dy = y - t.y;
@@ -486,10 +495,12 @@ export class LightField {
     return q * q * f.power;
   }
 
+  /** Portes fermées et rame de la partie qu'on éclaire : le calcul est partagé, pas elles. */
+  moving: readonly Solid[] | null = null;
   /** Un mur, ou la rame à quai, entre une source mobile et ce point ? */
   shadowed(ax: number, ay: number, az: number, bx: number, by: number, bz: number): boolean {
     if (this.b.walls.blocks(ax, ay, az, bx, by, bz)) return true;
-    const more = this.space.extra;
+    const more = this.moving ?? this.space.extra;
     for (let i = 0; i < more.length; i++) {
       const s = more[i]!;
       if (s.clear) continue;

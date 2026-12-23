@@ -6,6 +6,7 @@ import { randomUUID } from "node:crypto";
 import { WebSocket } from "ws";
 import { BrClient, TheHeist, PROTOCOL_VERSION, TICK_MS, sameMatch, type ActionInput, type JView, type MView, type RoomView, type ServerMessage, type StickView } from "../../packages/shared/src/index.ts";
 import { robotKeys } from "../../packages/shared/src/games/thestick/robot.ts";
+import { autopilot } from "../theheist/pilote.ts";
 import { Visitor, signup } from "./account.ts";
 import { jourDePaieMove, monoflopMove } from "./robots.ts";
 
@@ -145,9 +146,11 @@ export class BotClient {
   /** TheStick : 60 paquets par seconde, joués par le robot de combat. */
   private playStick(v: StickView): void {
     if (v.ended) return this.stopStick();
-    if (this.stickTimer) return;
+    // Nouvelle manche : autre arène, nouveau client de match.
+    if (this.stickTimer && this.stick?.round === v.round) return;
+    this.stopStick();
     const slot = v.players.find((p) => p.id === this.id)?.slot ?? 0;
-    const net = (this.stick = new BrClient(slot, v.arena));
+    const net = (this.stick = new BrClient(slot, v.arena, v.round));
     const team = (k: number) => v.players.find((p) => p.slot === k)?.team;
     const mind = { random: Math.random, greed: Math.random(), caution: 0.7 };
     let keys = 0;
@@ -168,15 +171,21 @@ export class BotClient {
     if (v.ended) return this.stopStick();
     if (this.stickTimer) return;
     const net = (this.heist = new TheHeist.HeistClient(v.players.find((p) => p.id === this.id)?.slot ?? 0));
-    let dir = rng(256);
+    // Le même joueur automatique que dans les parcours : il ne lit que ce que son client reçoit.
+    let play: ((s: TheHeist.Scene, me: TheHeist.ActorPose, net: TheHeist.HeistClient) => TheHeist.Input) | null = null;
+    const page = globalThis as unknown as { window?: unknown };
+    const was = page.window;
+    page.window = { __heist: { auto: (f: typeof play) => (play = f), net: () => net, local: () => net.local, nav: () => TheHeist.loadMap(net.scene(performance.now(), 1)!.map.id, net.scene(performance.now(), 1)!.map.small).nav } };
+    autopilot();
+    page.window = was;
     this.stickTimer = setInterval(() => {
       const now = performance.now();
-      if (!net.scene(now, 1) || this.room?.paused || this.ws.readyState !== WebSocket.OPEN) return;
+      const s = net.scene(now, 1);
+      if (!s || !net.local || this.room?.paused || this.ws.readyState !== WebSocket.OPEN) return;
       net.takeEvents(now);
       net.mine.length = 0;
-      if (Math.random() < 0.02) dir = rng(256);
-      const tap = Math.random() < 0.04 ? [TheHeist.Key.Use, TheHeist.Key.Jump, TheHeist.Key.Main, TheHeist.Key.Drop][rng(4)]! : 0;
-      this.ws.send(net.tickInput({ b: TheHeist.Key.Move | tap, dir, yaw: dir * 16, pitch: 4050 }, now));
+      const me = s.actors.find((a) => a.local);
+      this.ws.send(net.tickInput(me && s.phase <= TheHeist.Phase.Play ? play!(s, me, net) : { b: 0, dir: 0, yaw: 0, pitch: 0 }, now));
     }, TICK_MS);
   }
 

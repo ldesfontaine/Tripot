@@ -1,7 +1,8 @@
 #!/usr/bin/env tsx
 /* Ressenti réseau de TheHeist, à temps virtuel : tsx scripts/theheist/latence.ts [secondes=40] [graines=4] */
-import { runBench } from "../../packages/shared/src/games/theheist/bench.ts";
+import { bareStreet, runBench } from "../../packages/shared/src/games/theheist/bench.ts";
 
+bareStreet();
 const seconds = Number(process.argv[2] ?? 40);
 const seeds = Number(process.argv[3] ?? 4);
 for (const [a, b] of [[0, 0], [150, 150], [300, 300], [400, 400], [20, 300], [300, 20]] as const) {

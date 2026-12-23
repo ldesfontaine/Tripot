@@ -439,7 +439,7 @@ class Engine {
           q.push({ t: "bonus" });
           break;
         }
-        this.ask(p, day.name, day.rule, [{ id: "non", label: "Ne pas parier" }, ...STAKES.filter((s) => s <= p.cash).map((s) => ({ id: String(s), label: `Miser ${s}` }))], { c: "pari" });
+        this.ask(p, day.name, day.rule, [{ id: "non", label: "Ne pas jouer" }, ...STAKES.filter((s) => s <= p.cash).map((s) => ({ id: String(s), label: `Miser ${s}` }))], { c: "pari" });
         break;
       }
       case "soldes":
@@ -450,7 +450,7 @@ class Engine {
         break;
       case "apero": {
         const guests = this.s.players.filter((x) => !x.left);
-        this.payMany(guests.map((o) => ({ from: o, to: null, amount: 15 })), "apéro chez les voisins", true);
+        this.payMany(guests.map((o) => ({ from: o, to: null, amount: 15 })), "caisse électorale", true);
         for (const o of guests) this.pay(null, o, 15 * (guests.length - 1) * owns(o, "Barbecue géant"), "grillades du barbecue géant");
         this.startVote(day.name, day.rule, { v: "apero" });
         break;
@@ -472,9 +472,9 @@ class Engine {
           }
         }
         if (!left) break;
-        this.ask(left, "Cadeau empoisonné", `${left.name}, à toi de choisir : ${p.name} te donne ${GIFT}, ou pioche un malus.`, [
+        this.ask(left, "Cadeau empoisonné", `${left.name}, à toi de choisir : ${p.name} te donne ${GIFT}, ou pioche un mauvais évènement.`, [
           { id: "recevoir", label: `Recevoir ${GIFT} de ${p.name}` },
-          { id: "malus", label: `${p.name} pioche un malus` },
+          { id: "malus", label: `${p.name} pioche un mauvais évènement` },
         ], { c: "empoisonne", target: p.id });
         break;
       }
@@ -514,7 +514,7 @@ class Engine {
         this.emit({ e: "bill", p: p.id, card: i });
         return;
       case "Offre exceptionnelle de matelas":
-        this.ask(p, c.titre, "Payer 100 maintenant pour annuler ton prochain malus ?", [
+        this.ask(p, c.titre, "Payer 100 maintenant pour annuler ton prochain mauvais évènement ?", [
           { id: "non", label: "Non merci" },
           { id: "oui", label: "Payer 100" },
         ], { c: "matelas" });
@@ -608,7 +608,7 @@ class Engine {
     this.emit({ e: "card", p: p.id, deck, title: c.titre, text: c.texte, rule: luckRule(c.effet) });
     if (deck === "malus" && p.shields > 0) {
       p.shields--;
-      this.emit({ e: "info", text: `Le matelas de ${p.name} amortit le malus.` });
+      this.emit({ e: "info", text: `Le matelas de ${p.name} amortit le coup.` });
       return;
     }
     this.applyLuck(p, c.effet, c.titre);
@@ -666,12 +666,12 @@ class Engine {
 
   offerSell(p: JPlayer, again: boolean, day?: number): void {
     if (!p.deals.length && !p.pans) {
-      if (again) this.emit({ e: "info", text: `${p.name} n'a aucune affaire à vendre.` });
+      if (again) this.emit({ e: "info", text: `${p.name} n'a aucune acquisition à vendre.` });
       else if (day === undefined) this.offerDeal(p, 0.1, 0, DAYS[p.pos]!.name);
       return;
     }
     const where = DAYS[day ?? p.pos]!.name;
-    const text = day ? `Tu passes devant le ${day} sans t'arrêter : tu peux vendre une affaire au passage.` : again ? "Vends tout ce que tu veux, une affaire après l'autre." : "Vends une de tes affaires (certaines se jouent au dé).";
+    const text = day ? `Tu passes devant le ${day} sans t'arrêter : tu peux vendre une acquisition au passage.` : again ? "Vends tout ce que tu veux, une acquisition après l'autre." : "Vends une de tes acquisitions (certaines se jouent au dé).";
     this.ask(p, day ? `En passant : ${where}` : where, text, [
       { id: "rien", label: "Ne rien vendre" },
       ...p.deals.map((d, k) => ({ id: String(k), label: `${DEALS[d.card]!.titre} (revente ${resalePrice({ ...p, pos: day ?? p.pos }, d, this.s.settings.months)})` })),
@@ -870,9 +870,9 @@ class Engine {
         const rival = player(this.s, option)!;
         const d = [this.die(), this.die()];
         const [mine, his] = d as [number, number];
-        this.pay(p, null, cx.stake, `pari contre ${rival.name}`);
-        this.emit({ e: "dice", p: p.id, d, why: `pari contre ${rival.name}`, result: versus(p, mine, rival, his, mine > his ? `gagné, ${cx.stake * 2}` : mine === his ? "égalité, mise rendue" : "perdu") });
-        if (mine >= his) this.pay(null, p, mine > his ? cx.stake * 2 : cx.stake, mine > his ? "pari gagné" : "mise rendue");
+        this.pay(p, null, cx.stake, `partie de dé contre ${rival.name}`);
+        this.emit({ e: "dice", p: p.id, d, why: `partie de dé contre ${rival.name}`, result: versus(p, mine, rival, his, mine > his ? `gagné, ${cx.stake * 2}` : mine === his ? "égalité, mise rendue" : "perdu") });
+        if (mine >= his) this.pay(null, p, mine > his ? cx.stake * 2 : cx.stake, mine > his ? "partie de dé gagnée" : "mise rendue");
         break;
       }
       case "beaufrere":
@@ -945,7 +945,7 @@ class Engine {
       const pot = this.s.pot;
       this.s.pot = 0;
       w.cash += pot;
-      this.emit({ e: "pay", from: null, to: w.id, amount: pot, why: "cagnotte de l'apéro", pot: true });
+      this.emit({ e: "pay", from: null, to: w.id, amount: pot, why: "caisse électorale", pot: true });
     } else if (st.ctx.v === "mauvaisefoi") {
       this.collect(w, 20, "concours de mauvaise foi");
     } else {
@@ -1151,7 +1151,7 @@ export function applyMove(state: JState, pid: string, move: JourDePaieMove, ctx:
     }
     case "use":
       if (!mine) return err("Ce n'est pas ton tour.");
-      if (!dealAction(s, p, move.deal)) return err("Rien à faire de cette affaire maintenant.");
+      if (!dealAction(s, p, move.deal)) return err("Rien à faire de cette acquisition maintenant.");
       g.useDeal(p, move.deal);
       break;
     case "borrow":

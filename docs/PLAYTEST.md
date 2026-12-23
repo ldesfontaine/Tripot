@@ -127,7 +127,7 @@ Le jeu se lit à l'écran : l'agent joue donc dans un vrai navigateur, avec de v
 coule que pendant ses gestes ; entre deux, la partie est en pause et il regarde la capture.
 
 ```sh
-tsx scripts/theheist/playtest.ts serve lea --mode=Chasse --lieu=Rue --manches=2      # garde la main : à lancer à part
+tsx scripts/theheist/playtest.ts serve lea --lieu=Casino --manches=2      # garde la main : à lancer à part
 tsx scripts/theheist/playtest.ts do lea "Z 800 ; souris 40 -5 ; Z+D 400 90 ; E ; clic"
 tsx scripts/theheist/playtest.ts stop lea
 ```
@@ -135,5 +135,6 @@ tsx scripts/theheist/playtest.ts stop lea
 Chaque réponse donne le texte de l'interface et le chemin d'une capture. À deux, l'un des joueurs peut être loin :
 `--avec=tom --rtt=300`. Consigne : ne rien expliquer à l'agent, et lui demander à quel moment il a compris chaque règle.
 
-Sans agent : `scripts/theheist/equilibre.ts` (équilibre des camps, robots), `scripts/theheist/photos.ts` (photo d'un moment
-choisi, vrai écran et vrai moteur), `scripts/theheist/gif.ts` (GIF du README).
+Sans agent : `scripts/theheist/equilibre.ts` (équilibre des camps, robots), `scripts/theheist/discretion.ts` (peut-on se cacher, par combien
+de routes), `scripts/theheist/plan.ts` (plan d'un lieu vu de dessus), `scripts/theheist/photos.ts` (photo d'un moment
+choisi, vrai écran et vrai moteur), `scripts/theheist/poids.ts` (triangles par élément du décor), `scripts/theheist/gif.ts` (GIF du README).

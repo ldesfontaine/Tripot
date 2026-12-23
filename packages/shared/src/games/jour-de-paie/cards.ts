@@ -55,7 +55,7 @@ export const MINI_GAMES: MiniGame[] = cartes.mini_jeux as MiniGame[];
 export function mailRule(c: MailCard): string {
   if (c.effet.notes) return c.effet.notes;
   const m = c.effet.montant;
-  if (c.type === "facture") return `${-m} à payer le jour de paie.`;
+  if (c.type === "facture") return `${-m} à payer le jour de paye.`;
   return m > 0 ? `Recevez ${m}.` : `Payez ${-m}.`;
 }
 

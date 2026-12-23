@@ -57,7 +57,7 @@ describe("pinceau", () => {
 describe("effets", () => {
   it("s'éteignent tout seuls, et leur nombre est borné", () => {
     const fx = new Effects();
-    for (let k = 0; k < 200; k++) fx.hit(0, 0, 1, 900, 0xffffff);
+    for (let k = 0; k < 200; k++) fx.hit(0, 0, 1, 0, 2, 0xffffff);
     const b = fresh();
     fx.draw(b, 16);
     expect(b.count).toBeGreaterThan(0);

@@ -2,8 +2,8 @@
 /*
  * Parcours réels de TheHeist, par l'interface : seul (touches, menu, classes, vol, rechargement), à deux avec un
  * joueur loin (secret de la lumière compris), les comptes (autre navigateur, lien de salle, observateur, expulsion),
- * une partie entière jusqu'à « Rejouer », et la qualité automatique avec la mise au repos.
- * Prérequis : pnpm build. Usage : pnpm e2e:theheist [seul|deux|comptes|partie|qualite]
+ * deux manches à deux rôles échangés, une partie entière jusqu'à « Rejouer », et la qualité automatique avec la mise au repos.
+ * Prérequis : pnpm build. Usage : pnpm e2e:theheist [seul|deux|manche|comptes|partie|qualite]
  */
 import type { Page } from "playwright-core";
 import { OUT, PASSWORD, click, createRoom, ready, start, withTripot } from "./lib/harness.mjs";
@@ -248,12 +248,91 @@ async function whole(): Promise<number> {
   });
 }
 
+/**
+ * Deux manches à deux, dans deux navigateurs, les rôles échangés. Première : le vigile ne bouge pas, le voleur vole et
+ * sort. Seconde : on en vient aux mains, le vaincu revient. Chacun lit à l'écran ce qui le concerne.
+ */
+async function rounds(): Promise<number> {
+  return withTripot("theheist:manche", async ({ join, hostLink, log }) => {
+    const size = { viewport: { width: 1280, height: 720 } };
+    const a = await join("Ana", hostLink, { query: QUERY, before: installBlinds, ...size });
+    const link = await createRoom(a, "theheist");
+    await pick(a, "Casino");
+    const b = await join("Bob", link, { query: QUERY, before: installBlinds, ...size });
+    await ready(b);
+    await start(a);
+    await Promise.all([inGame(a), inGame(b)]);
+    const both = [a, b];
+    // Tout ce que l'écran annonce, noté au passage.
+    for (const p of both) await p.evaluate(() => {
+      const seen: string[] = ((window as any).__said = []);
+      const note = (): void => document.querySelectorAll(".heist-role, .heist-tip:not([hidden]), .heist-big:not([hidden])").forEach((e) => {
+        const text = (e as HTMLElement).innerText.replace(/\s+/g, " ").trim();
+        if (text && !seen.includes(text)) seen.push(text);
+      });
+      setInterval(note, 60);
+    });
+    const said = (p: Page) => p.evaluate(() => (window as any).__said as string[]);
+    const reads = (p: Page, what: RegExp, ms = 20_000) => p.waitForFunction((src) => ((window as any).__said as string[]).some((t) => new RegExp(src).test(t)), what.source, { timeout: ms, polling: 100 }).catch(async () => { throw new Error(`jamais lu : ${what} ; lu : ${(await said(p)).join(" / ")}`); });
+    const shot = async (name: string): Promise<void> => {
+      await Promise.all(both.map((p) => blind(p, false)));
+      await a.waitForTimeout(500);
+      await Promise.all(both.map((p, i) => p.screenshot({ path: `${OUT}/theheist-manche-${name}-${i ? "bob" : "ana"}.png` })));
+      await Promise.all(both.map((p) => blind(p, true)));
+    };
+    const cast = async () => {
+      const team = (await a.evaluate(() => window.__heist.net().team)) as number;
+      return team === 0 ? { thief: a, guard: b } : { thief: b, guard: a };
+    };
+    const phase = (n: number, ms: number) => a.waitForFunction((k) => window.__heist.scene().phase === k, n, { timeout: ms, polling: 100 });
+
+    const one = await cast();
+    await reads(one.thief, /Vole la caisse/);
+    await reads(one.guard, /Protège la caisse/);
+    await shot("1-choix");
+    await phase(1, 15_000);
+    await pilot(one.thief, true);
+    await reads(one.thief, /Tu as .*Sortie ouverte/, 60_000);
+    await reads(one.guard, /est volée ! Sortie ouverte/, 5_000);
+    await shot("2-vol");
+    await phase(2, 60_000);
+    const first = (await a.evaluate(() => window.__heist.view().results)) as { won: number; how: number }[];
+    if (first[0]?.won !== 0 || first[0]?.how !== 0) throw new Error(`la cible est sortie, résultat : ${JSON.stringify(first)}`);
+    await shot("3-fin");
+    log("première manche : volée, annoncée aux deux, sortie, gagnée");
+
+    await a.waitForFunction(() => window.__heist.scene().round === 1, null, { timeout: 20_000 });
+    const two = await cast();
+    if (two.thief === one.thief) throw new Error("les rôles ne s'échangent pas");
+    await phase(1, 20_000);
+    await pilot(two.thief, true);
+    await pilot(two.guard, true);
+    // Quelqu'un tombe, et revient en moins de quinze secondes.
+    const down = async (): Promise<Page> => {
+      for (const until = Date.now() + 120_000; Date.now() < until; ) {
+        for (const p of both) if (await p.evaluate(() => window.__heist.local().st === 4)) return p;
+        await a.waitForTimeout(100);
+      }
+      throw new Error("deux minutes de poursuite, personne n'est tombé");
+    };
+    const loser = await down();
+    await shot("4-chute");
+    const from = Date.now();
+    await loser.waitForFunction(() => window.__heist.local().st !== 4 || window.__heist.scene().phase > 1, null, { timeout: 17_000, polling: 100 });
+    log(`seconde manche : rôles échangés, le ${loser === two.thief ? "voleur" : "vigile"} tombe et revient ${((Date.now() - from) / 1000).toFixed(0)} s après la capture`);
+    await shot("5-retour");
+    for (const p of both) await sane(p);
+  });
+}
+
 /** Images ralenties exprès : la qualité descend. En pause : plus une image, et le jeu se réveille. */
 async function quality(): Promise<number> {
   return withTripot("theheist:qualité", async ({ join, hostLink, log }) => {
     const p = await join("Ana", hostLink, {
       query: "debug",
       viewport: { width: 1366, height: 768 },
+      // Un écran de portable : à densité 1, les deux crans dessinent autant de pixels.
+      density: 1.5,
       before: async (page) => {
         await installBlinds(page);
         await page.addInitScript(() => {
@@ -284,15 +363,30 @@ async function quality(): Promise<number> {
     const level = (name: string) => p.waitForFunction((n) => (window as unknown as { tripotPerf(): Perf }).tripotPerf().level === n, name, { timeout: 60_000, polling: 100 });
     const cost = () => p.evaluate(() => (window as unknown as { tripotPerf(): Perf }).tripotPerf().triangles);
     await level("haute");
-    const full = await cost();
+    // On compare des lieux complets : les modèles arrivent pendant les premières secondes.
+    const settled = async (): Promise<number> => {
+      const seen: number[] = [];
+      for (let k = 0; k < 20; k++) {
+        seen.push(await cost());
+        if (k > 3 && Math.max(...seen.slice(-4)) - Math.min(...seen.slice(-4)) < seen.at(-1)! * 0.01) break;
+        await p.waitForTimeout(700);
+      }
+      log(`triangles : ${seen.join(", ")}`);
+      return seen.at(-1)!;
+    };
+    const pixels = () => p.evaluate(() => { const c = document.querySelector<HTMLCanvasElement>(".heist-stage canvas")!; return c.width * c.height; });
+    // Tout de suite : sans carte graphique, la qualité peut descendre pendant qu'on attend les modèles.
+    const big = await pixels();
+    const full = await settled();
     await p.evaluate(() => ((window as unknown as { __slow: number }).__slow = 60));
     await level("moyenne");
     await level("basse");
     await p.evaluate(() => ((window as unknown as { __slow: number }).__slow = 0));
     if ((await p.evaluate(() => localStorage.getItem("tripot.theheist.cran"))) !== "2") throw new Error("le cran trouvé n'est pas gardé");
-    await p.waitForTimeout(500);
-    const light = await cost();
-    if (light > full * 0.75) throw new Error(`le cran bas n'allège rien : ${light} triangles contre ${full}`);
+    const light = await settled();
+    // Tous les crans sont légers maintenant : le bas tient son budget, et dessine surtout moins de pixels.
+    const small = await pixels();
+    if (light > 200_000 || light >= full || small > big * 0.8) throw new Error(`le cran bas n'allège rien : ${light} triangles contre ${full}, ${small} pixels contre ${big}`);
     log(`images ralenties : haute, moyenne, puis basse ; ${full} puis ${light} triangles`);
 
     const drawn = () => p.evaluate(() => (window as unknown as { __drawn: number }).__drawn);
@@ -314,5 +408,5 @@ const want = (name: string) => !only || only === name;
 // Deux par deux : chaque parcours a son serveur et ses navigateurs.
 const first = await Promise.all([want("seul") ? alone() : 0, want("deux") ? pair() : 0]);
 const second = await Promise.all([want("comptes") ? accounts() : 0, want("partie") ? whole() : 0]);
-const third = want("qualite") ? await quality() : 0;
-process.exit([...first, ...second, third].some(Boolean) ? 1 : 0);
+const third = await Promise.all([want("manche") ? rounds() : 0, want("qualite") ? quality() : 0]);
+process.exit([...first, ...second, ...third].some(Boolean) ? 1 : 0);

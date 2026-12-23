@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { Prize, type MapDef, type Scene, type Space } from "@tripot/shared/theheist";
+import { MAX_ACTORS, Prize, St, type MapDef, type Scene, type Space } from "@tripot/shared/theheist";
 import { assemble, box } from "../common/three/shapes.js";
 import { Batch, model, part, pose } from "./objects.js";
 
@@ -20,6 +20,9 @@ const plain = (w: number, h: number, d: number, color: number, y: number, glow =
 export class Gear {
   readonly group = new THREE.Group();
   private readonly prize: Batch;
+  /** Étoiles au-dessus d'un joueur sonné ou assommé ; fusée éclairante posée au sol. */
+  private readonly stars: Batch;
+  private readonly flares: Batch;
   /** Deux états, deux maillages : allumé et éteint, courant et coupure, fermée et ouverte. */
   private readonly switches: readonly [Batch, Batch];
   private readonly breaker: readonly [Batch, Batch];
@@ -37,6 +40,8 @@ export class Gear {
       return b;
     };
     this.prize = add(plain(0.46, 0.34, 0.14, 0xc99334, 0.17, 0.2), 1);
+    this.stars = add(plain(0.5, 0.05, 0.5, 0xffd23f, 0, 1), MAX_ACTORS);
+    this.flares = add(plain(0.06, 0.06, 0.2, 0xd8452e, 0, 0.6), 8);
     const n = def.switches.length;
     this.switches = [add(plain(0.19, 0.27, 0.05, 0xe8e2d4, 0), n), add(plain(0.19, 0.27, 0.05, 0xb98a5a, 0, 0.3), n)];
     this.breaker = [add(plain(0.6, 0.9, 0.15, 0x5f706a, 1.45), 1), add(plain(0.6, 0.9, 0.15, 0x8a4a3a, 1.45, 0.2), 1)];
@@ -59,6 +64,7 @@ export class Gear {
       }
     };
     void dress(`cible_${id}`, [[this.prize, `cible_${id}`]]);
+    void dress("equipement", [[this.stars, "etoiles"], [this.flares, "fusee"]]);
     void dress("interrupteur", [[this.switches[0], "allume"], [this.switches[1], "eteint"]]);
     void dress("tableau", [[this.breaker[0], "allume"], [this.breaker[1], "coupe"]]);
     void dress(`sortie_${def.id}`, [[this.doors[0], "ferme"], [this.doors[1], "ouvert"]]);
@@ -74,22 +80,28 @@ export class Gear {
       if (p?.seen && p.slot !== hide) this.prize.add(pose(m, p.x - Math.cos(p.face) * 0.25, p.y - Math.sin(p.face) * 0.25, p.z + (p.duck ? 0.55 : 0.93), p.face + Math.PI));
     }
     this.prize.end();
+    this.stars.n = this.flares.n = 0;
+    // Couché, la tête est près du sol. Un joueur qu'on ne voit pas n'a pas d'étoiles.
+    for (const p of s.actors) if (p.vis > 0.6 && p.slot !== hide && (p.st === St.Down || p.st === St.Stun)) this.stars.add(pose(m, p.x, p.y, p.z + (p.st === St.Down ? 0.62 : 1.98), time * 2.6 + p.slot));
+    for (const g of s.glows) if (g.kind === 1) this.flares.add(pose(m, g.x, g.y, g.z - 0.64, g.x * 5));
+    this.stars.end();
+    this.flares.end();
     // Le reste ne change qu'avec une lampe ou une porte.
     const { switches, lamps, breaker } = this.def;
     let on = 0;
     for (let i = 0; i < switches.length; i++) for (let n = 0; n < lamps.length; n++) if (lamps[n]!.zone === switches[i]!.zone && lamps[n]!.mains && s.light.lamps[n]) on |= 1 << i;
-    const key = on * 8 + (s.exit + 1) * 2 + (s.cut ? 1 : 0);
+    const key = on * 16 + (s.wide ? 8 : 0) + (s.exit + 1) * 2 + (s.cut ? 1 : 0);
     if (key === this.shown) return;
     this.shown = key;
     for (const b of [...this.switches, ...this.breaker, ...this.doors]) b.n = 0;
     this.places.forEach((at, i) => this.switches[on & (1 << i) ? 0 : 1].add(at));
     this.breaker[s.cut ? 1 : 0].add(pose(m, breaker.x, breaker.y, breaker.z, breaker.dir));
-    this.thresholds.forEach((at, i) => this.doors[i === s.exit ? 1 : 0].add(at));
+    this.thresholds.forEach((at, i) => this.doors[s.exit >= 0 && (s.wide || i === s.exit) ? 1 : 0].add(at));
     for (const b of [...this.switches, ...this.breaker, ...this.doors]) b.end();
   }
 
   dispose(): void {
     this.gone = true;
-    for (const b of [this.prize, ...this.switches, ...this.breaker, ...this.doors]) b.mesh.geometry.dispose(), b.mesh.dispose();
+    for (const b of [this.prize, this.stars, this.flares, ...this.switches, ...this.breaker, ...this.doors]) b.mesh.geometry.dispose(), b.mesh.dispose();
   }
 }

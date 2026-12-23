@@ -1,4 +1,5 @@
-import { PROPS, kindsOf, type MapId } from "./props.js";
+import type { GateDef } from "./gates.js";
+import { PROPS, type MapId } from "./props.js";
 import { Rng } from "./rng.js";
 import { LightField, bakeField } from "./light.js";
 import { Nav, Space, pushFromThing, thingGap, type Solid, type Thing } from "./space.js";
@@ -15,6 +16,8 @@ export interface Spot {
   y: number;
   z: number;
   dir: number;
+  /** Se sert des deux côtés : devant, et derrière. */
+  two?: boolean;
 }
 
 export interface Exit extends Spot {
@@ -24,7 +27,7 @@ export interface Exit extends Spot {
 }
 export type P2 = readonly [x: number, y: number];
 /** Ce qui change entre la petite et la grande zone. */
-interface Plan extends Pick<MapDef, "thieves" | "guards" | "target" | "exits" | "patrols"> {
+interface Plan extends Pick<MapDef, "thieves" | "guards" | "target" | "where" | "exits" | "patrols"> {
   shut?: (b: Builder) => void;
 }
 
@@ -77,6 +80,8 @@ export interface MapDef {
   w: number;
   d: number;
   solids: Solid[];
+  /** Portes, grilles et volets. */
+  gates: GateDef[];
   /** Petite zone, à deux ou trois joueurs : mêmes murs, des accès fermés, cible et sorties plus proches. */
   small: boolean;
   thieves: Spot[];
@@ -94,6 +99,8 @@ export interface MapDef {
   zones: Zone[];
   switches: Switch[];
   signs: Sign[];
+  /** Où est la cible, dit en quelques mots : il n'y a pas de flèche. */
+  where: string;
   event: EventId;
   /** Hauteur du plafond ; dehors, l'infini. */
   ceiling: number;
@@ -106,6 +113,15 @@ const N = Math.PI / 2;
 const W = Math.PI;
 const S = -Math.PI / 2;
 
+/** Un linteau mord un peu sur ses murs : bord à bord, un jour passait entre les deux. */
+const LAP = 0.05;
+/** Passage dans un mur : début, fin, hauteur. À `CRAWL`, on n'y passe qu'à plat ventre. */
+type Gap = [from: number, to: number, h?: number];
+export const CRAWL = 1.02;
+/** La même, au niveau du quai du métro. */
+const high = (x: number, y: number): GateDef => ({ kind: "grille", x, y, z0: 1.1, z1: 1.1 + CRAWL, w: 1, along: "x" });
+const grate = (x: number, y: number, along: "x" | "y"): GateDef => ({ kind: "grille", x, y, z0: 0, z1: CRAWL, w: 1, along });
+
 /** Atelier : pose des boîtes par leurs coins, et des murs percés. */
 class Builder {
   readonly solids: Solid[] = [];
@@ -114,25 +130,29 @@ class Builder {
     return this;
   }
   /** Mur est-ouest à `y`, percé de passages [début, fin] ; un linteau les ferme en haut. */
-  wallX(look: string, x0: number, x1: number, y: number, z0: number, z1: number, doors: [number, number][] = [], t = 0.3, door = 2.4): this {
+  wallX(look: string, x0: number, x1: number, y: number, z0: number, z1: number, doors: Gap[] = [], t = 0.3, door = 2.4): this {
     let at = x0;
-    for (const [a, b] of [...doors].sort((p, q) => p[0] - q[0])) {
+    for (const [a, b, h = door] of [...doors].sort((p, q) => p[0] - q[0])) {
       if (a > at) this.box(look, at, y - t / 2, a, y + t / 2, z0, z1);
-      if (z0 + door < z1) this.box(look, a, y - t / 2, b, y + t / 2, z0 + door, z1);
+      if (z0 + h < z1) this.box(look, a - LAP, y - t / 2 - 0.01, b + LAP, y + t / 2 + 0.01, z0 + h, z1);
       at = b;
     }
     if (at < x1) this.box(look, at, y - t / 2, x1, y + t / 2, z0, z1);
     return this;
   }
-  wallY(look: string, y0: number, y1: number, x: number, z0: number, z1: number, doors: [number, number][] = [], t = 0.3, door = 2.4): this {
+  wallY(look: string, y0: number, y1: number, x: number, z0: number, z1: number, doors: Gap[] = [], t = 0.3, door = 2.4): this {
     let at = y0;
-    for (const [a, b] of [...doors].sort((p, q) => p[0] - q[0])) {
+    for (const [a, b, h = door] of [...doors].sort((p, q) => p[0] - q[0])) {
       if (a > at) this.box(look, x - t / 2, at, x + t / 2, a, z0, z1);
-      if (z0 + door < z1) this.box(look, x - t / 2, a, x + t / 2, b, z0 + door, z1);
+      if (z0 + h < z1) this.box(look, x - t / 2 - 0.01, a - LAP, x + t / 2 + 0.01, b + LAP, z0 + h, z1);
       at = b;
     }
     if (at < y1) this.box(look, x - t / 2, at, x + t / 2, y1, z0, z1);
     return this;
+  }
+  /** Un plancher percé d'un trou. */
+  slab(look: string, x0: number, y0: number, x1: number, y1: number, z0: number, z1: number, [a, b, c, d]: readonly [number, number, number, number]): this {
+    return this.box(look, x0, y0, a, y1, z0, z1).box(look, c, y0, x1, y1, z0, z1).box(look, a, y0, c, b, z0, z1).box(look, a, d, c, y1, z0, z1);
   }
   rail(x0: number, y0: number, x1: number, y1: number, z: number): this {
     return this.box("rail", Math.min(x0, x1) - 0.04, Math.min(y0, y1) - 0.04, Math.max(x0, x1) + 0.04, Math.max(y0, y1) + 0.04, z, z + 0.9, { clear: true });
@@ -149,6 +169,7 @@ function rue(b: Builder): Base {
   for (let x = 15; x <= 33; x += 4.5) b.box("pilier", x - 0.25, 3.45, x + 0.25, 3.95, 0, 3.3);
   b.box("facade", 0, 4, 0.6, d, 0, 6.5).box("facade", w - 0.6, 4, w, d, 0, 6.5).box("facade", 0.6, d - 0.6, w - 0.6, d, 0, 5);
   // Quatre boutiques, chacune avec une porte sur la rue et une sur la ruelle.
+  const gates: GateDef[] = [];
   const shops = [[3, 12], [14.5, 23], [25.5, 34], [36, 45]] as const;
   shops.forEach(([x0, x1], i) => {
     const flip = i % 2 === 1;
@@ -156,10 +177,20 @@ function rue(b: Builder): Base {
     b.box("boutique", x0, 13, x0 + (flip ? 0.8 : 0.5), 13.3, 0, 3.2).box("boutique", flip ? x1 - 0.5 : x1 - 0.8, 13, x1, 13.3, 0, 3.2);
     b.box("boutique", door[0], 13, door[1], 13.3, 2.4, 3.2);
     b.box("boutique", flip ? door[1] : win[1], 13, flip ? win[0] : door[0], 13.3, 0, 3.2);
-    b.box("boutique", win[0], 13, win[1], 13.3, 0, 0.5).box("vitre", win[0], 13.1, win[1], 13.2, 0.5, 2.6, { clear: true }).box("boutique", win[0], 13, win[1], 13.3, 2.6, 3.2);
+    b.box("boutique", win[0], 13, win[1], 13.3, 0, 0.5);
+    // La vitrine de la bijouterie se casse, ou s'ouvre ; les autres tiennent.
+    if (i) b.box("vitre", win[0], 13.1, win[1], 13.2, 0.5, 2.6, { clear: true });
+    else gates.push({ kind: "fenetre", x: (win[0] + win[1]) / 2, y: 13.15, z0: 0.5, z1: 2.6, w: win[1] - win[0], along: "x" });
+    b.box("boutique", win[0], 13, win[1], 13.3, 2.6, 3.2);
     const back: [number, number] = i === 2 ? [x0 + 0.6, x0 + 2.4] : flip ? [x1 - 2.8, x1 - 1] : [x0 + 1, x0 + 2.8];
-    b.wallX("boutique", x0, x1, 22.85, 0, 3.2, [back]).wallY("boutique", 13, 23, x0 + 0.15, 0, 3.2).wallY("boutique", 13, 23, x1 - 0.15, 0, 3.2);
-    b.box("dalle", x0, 13, x1, 23, 3.2, 3.4);
+    // Des bouches d'aération donnent sur les passages, entre les boutiques.
+    const vent = [18.75, 19.75, CRAWL] as const;
+    b.wallX("boutique", x0, x1, 22.85, 0, 3.2, [back]).wallY("boutique", 13, 23, x0 + 0.15, 0, 3.2, i ? [[...vent]] : [[16.75, 17.75, CRAWL]]).wallY("boutique", 13, 23, x1 - 0.15, 0, 3.2, i < 3 ? [[...vent]] : []);
+    gates.push(grate(x0 + 0.15, i ? 19.25 : 17.25, "y"));
+    if (i < 3) gates.push(grate(x1 - 0.15, 19.25, "y"));
+    // La verrière de la bijouterie est ouverte : on y tombe du toit, dans le dos de la cible.
+    if (i) b.box("dalle", x0, 13, x1, 23, 3.2, 3.4);
+    else b.slab("dalle", x0, 13, x1, 23, 3.2, 3.4, [9.4, 21, 10.6, 22.2]);
     b.box("comptoir", x0 + 2.6, 17, x0 + 5.6, 17.7, 0, 1.1);
     b.box("rayon", flip ? x0 + 1.6 : x1 - 2.2, 15.4, flip ? x0 + 2.2 : x1 - 1.6, 19.8, 0, 1.7);
     if (i !== 1) b.box("auvent", win[0] - 0.2, 11.7, win[1] + 0.2, 13, 2.62, 2.72);
@@ -170,6 +201,41 @@ function rue(b: Builder): Base {
   b.box("edicule", 28, 18.5, 30.4, 20.6, 3.4, 5.4);
   // Rideau à demi baissé : on passe dessous en glissant, un vigile doit s'accroupir.
   b.box("rideau", 23, 15.9, 25.5, 16.1, 1.02, 3.2);
+  // Par les toits : un échafaudage dans la ruelle, une planche entre deux boutiques.
+  b.box("caisse", 15, 23.05, 16.2, 24.35, 0, 0.92).box("echafaud", 16.2, 23.05, 17.7, 24.35, 1.76, 1.84).box("echafaud", 17.7, 23.05, 19.2, 24.35, 2.68, 2.76).box("echafaud", 19.2, 23.05, 20.15, 24.35, 3.04, 3.12);
+  b.box("planche", 11.6, 17.4, 14.9, 18.3, 3.36, 3.44);
+  // Des couverts, dans les îlots d'ombre : palissades, étals, bacs.
+  const screen = (x0: number, y0: number, x1: number, y1: number): void => void b.box("palissade", x0, y0, x1, y1, 0, 2.1);
+  const low = (x0: number, y0: number, x1: number, y1: number): void => void b.box("bac", x0, y0, x1, y1, 0, 1);
+  screen(6.2, 8.6, 6.36, 11.4);
+  // La rue ne s'enfile plus du regard d'un bout à l'autre.
+  screen(16, 8.4, 16.16, 11.6);
+  screen(12.4, 4.2, 12.56, 6);
+  screen(8.3, 23.05, 8.46, 24.6);
+  screen(14.6, 25.9, 14.76, 27.5);
+  screen(18, 8.6, 20, 8.76);
+  screen(24.2, 4.6, 24.36, 7.2);
+  screen(30.8, 5, 30.96, 7.6);
+  screen(40.6, 6, 40.76, 9);
+  low(3, 6.6, 5, 7.2);
+  low(12.6, 10, 14.6, 10.6);
+  low(20.6, 5.2, 22, 5.8);
+  low(26.8, 9.6, 27.4, 11.4);
+  low(41.8, 10, 43.8, 10.6);
+  // Dans la ruelle et les cours, en chicane.
+  screen(3.4, 25.9, 3.56, 27.5);
+  screen(10.9, 23.05, 11.06, 24.7);
+  screen(20.4, 25.9, 20.56, 27.5);
+  screen(35.4, 23.05, 35.56, 24.7);
+  screen(43, 25.9, 43.16, 27.5);
+  low(12.4, 26.6, 14, 27.2);
+  low(37.4, 28.6, 38, 30);
+  low(19.4, 28.6, 20, 30);
+  low(24.6, 31.4, 26.2, 32);
+  // Dans la bijouterie, deux présentoirs hauts : le vigile n'y voit jamais tout d'un coup.
+  b.box("paravent", 5.7, 14.4, 5.86, 16.6, 0, 2.1).box("paravent", 8.5, 17.8, 8.66, 19.6, 0, 2.1);
+  // La cible, prise dans une cloison de la bijouterie : deux faces.
+  b.box("paravent", 4.8, 20.12, 6.78, 20.28, 0, 2.1).box("paravent", 8.02, 20.12, 9.3, 20.28, 0, 2.1);
   // La ruelle et les cours.
   b.wallX("mur", 0.6, w - 0.6, 27.65, 0, 2.6, [[7.5, 10.5], [19.5, 22], [27, 29.5], [38, 41.5]], 0.3, 2.6);
   b.wallY("mur", 27.8, d - 0.6, 23.2, 0, 2.6, [[29.6, 31.6]], 0.3, 2.6);
@@ -185,7 +251,7 @@ function rue(b: Builder): Base {
   // Le soir : des îlots chauds sous les lampadaires et les vitrines, du noir entre eux.
   const lamps: Lamp[] = [
     { x: 13.4, y: 6.4, z: 3.4, r: 5.2, color: 0xffcf82, power: 0.95, zone: 0, mains: true, solid: false },
-    { x: 21.0, y: 10.6, z: 3.4, r: 5.2, color: 0xffcf82, power: 0.95, zone: 0, mains: true, solid: false },
+    { x: 21.0, y: 10.6, z: 3.4, r: 4.2, color: 0xffcf82, power: 0.62, zone: 0, mains: true, solid: false },
     { x: 27.4, y: 6.0, z: 3.4, r: 5.2, color: 0xffcf82, power: 0.95, zone: 0, mains: true, solid: false },
     { x: 34.6, y: 6.4, z: 3.4, r: 5.2, color: 0xffcf82, power: 0.95, zone: 0, mains: true, solid: false },
     { x: 10.3, y: 8.5, z: 2.9, r: 4.0, color: 0xffe2a8, power: 0.65, zone: 0, mains: true, solid: true },
@@ -194,23 +260,23 @@ function rue(b: Builder): Base {
     { x: 24.2, y: 2.8, z: 2.9, r: 3.4, color: 0xa8d8b0, power: 0.38, zone: 1, mains: false, solid: true },
     { x: 31.4, y: 2.8, z: 2.9, r: 3.4, color: 0xa8d8b0, power: 0.38, zone: 1, mains: false, solid: true },
     { x: 6.2, y: 12.4, z: 2.9, r: 4.4, color: 0xffe4b0, power: 0.85, zone: 2, mains: true, solid: false },
-    { x: 7.5, y: 19.2, z: 2.9, r: 5.2, color: 0xffe8bc, power: 0.95, zone: 2, mains: true, solid: false },
-    { x: 19.8, y: 12.4, z: 2.9, r: 4.4, color: 0xffcf86, power: 0.80, zone: 2, mains: true, solid: false },
+    { x: 7.5, y: 19.2, z: 2.9, r: 4.2, color: 0xffe8bc, power: 0.7, zone: 2, mains: true, solid: false },
+    { x: 19.8, y: 12.4, z: 2.9, r: 3.2, color: 0xffcf86, power: 0.45, zone: 2, mains: true, solid: false },
     { x: 18.8, y: 18.2, z: 2.9, r: 4.8, color: 0xffd596, power: 0.72, zone: 2, mains: true, solid: false },
     { x: 28.8, y: 12.4, z: 2.9, r: 4.4, color: 0xffc878, power: 0.82, zone: 3, mains: true, solid: false },
     { x: 29.8, y: 18.2, z: 2.9, r: 4.8, color: 0xffcf84, power: 0.78, zone: 3, mains: true, solid: false },
     { x: 40.5, y: 18.2, z: 2.9, r: 4.8, color: 0xffdc9c, power: 0.72, zone: 3, mains: true, solid: false },
     { x: 29.2, y: 17.5, z: 5.2, r: 5.0, color: 0xffcf86, power: 0.65, zone: 3, mains: true, solid: false },
     { x: 4.2, y: 25.2, z: 3.1, r: 4.6, color: 0xf0be78, power: 0.58, zone: 4, mains: true, solid: false },
-    { x: 18.7, y: 25.2, z: 3.1, r: 4.6, color: 0xf0be78, power: 0.58, zone: 4, mains: true, solid: false },
+    { x: 18.7, y: 25.2, z: 3.1, r: 3.8, color: 0xf0be78, power: 0.42, zone: 4, mains: true, solid: false },
     { x: 38.5, y: 25.2, z: 3.1, r: 4.6, color: 0xf0be78, power: 0.55, zone: 4, mains: true, solid: false },
-    { x: 10.5, y: 30.2, z: 3.4, r: 5.2, color: 0xe6b876, power: 0.62, zone: 5, mains: true, solid: false },
+    { x: 10.5, y: 30.2, z: 3.4, r: 4.4, color: 0xe6b876, power: 0.45, zone: 5, mains: true, solid: false },
     { x: 20.6, y: 32.0, z: 2.8, r: 3.4, color: 0xa8d8b0, power: 0.38, zone: 5, mains: false, solid: true },
     { x: 33.0, y: 30.2, z: 3.4, r: 5.2, color: 0xe6b876, power: 0.62, zone: 5, mains: true, solid: false },
     { x: 44.8, y: 29.4, z: 3.0, r: 3.8, color: 0xa8d8b0, power: 0.42, zone: 5, mains: false, solid: true },
   ];
   return {
-    id: "rue", name: "La rue", w, d, solids: b.solids, event: "averse", ceiling: Infinity,
+    id: "rue", name: "La rue", w, d, solids: b.solids, gates, event: "averse", ceiling: Infinity,
     lamps,
     signs: [
       { x: 7.5, y: 12.95, z: 3.75, dir: S, w: 4.4, text: "BIJOUX" }, { x: 18.75, y: 12.95, z: 3.75, dir: S, w: 4, text: "DISQUES" },
@@ -227,21 +293,76 @@ function casino(b: Builder): Base {
   const d = 40;
   const H = 3.4;
   b.box("mur", 0, 0, w, 0.6, 0, 7.2).box("mur", 0, d - 0.6, w, d, 0, 7.2).box("mur", 0, 0.6, 0.6, d - 0.6, 0, 7.2).box("mur", w - 0.6, 0.6, w, d - 0.6, 0, 7.2);
-  b.wallX("salon", 0.6, w - 0.6, 8, 0, H, [[4, 6.5], [20, 26], [39.5, 42]], 0.3, 2.8);
-  b.wallY("salon", 8, 28, 12, 0, H, [[11, 14], [21.5, 24.5]], 0.3, 2.8).wallY("salon", 8, 28, 34, 0, H, [[11.5, 14.5], [22, 25]], 0.3, 2.8);
-  b.wallX("salon", 0.6, w - 0.6, 28, 0, H, [[5, 6.6], [13, 14.6], [31.4, 33], [40, 41.6]]);
+  // Des bouches d'aération relient machines, grande salle et bar par les couloirs de service, au sud et au nord.
+  b.wallX("salon", 0.6, w - 0.6, 8, 0, H, [[4, 6.5], [9.25, 10.25, CRAWL], [16.75, 17.75, CRAWL], [20, 26], [36.25, 37.25, CRAWL], [39.5, 42]], 0.3, 2.8);
+  b.wallY("salon", 8, 28, 12, 0, H, [[11, 14], [17.25, 18.25, CRAWL], [22.25, 23.85, 2.4]], 0.3, 2.8).wallY("salon", 8, 28, 34, 0, H, [[12.25, 13.85, 2.4], [17.25, 18.25, CRAWL], [19.55, 20.95, 2], [22, 25]], 0.3, 2.8).box("salon", 33.85, 19.55, 34.15, 20.95, 0, 1);
+  b.wallX("salon", 0.6, w - 0.6, 28, 0, H, [[5, 6.6], [8.75, 9.75, CRAWL], [13, 14.6], [21.75, 22.75, CRAWL], [31.4, 33], [36.75, 37.75, CRAWL], [40, 41.6]]);
   b.wallX("coulisse", 0.6, w - 0.6, 31, 0, H, [[7, 8.6], [22, 24], [36, 37.6]]);
-  b.wallY("coulisse", 31, d - 0.6, 17, 0, H, [[35, 36.8]]).wallY("coulisse", 31, d - 0.6, 29, 0, H, [[33.4, 35.2], [37.4, 39]]);
+  b.wallY("coulisse", 31, d - 0.6, 17, 0, H, [[35, 36.8], [37.75, 38.75, CRAWL]]).wallY("coulisse", 31, d - 0.6, 29, 0, H, [[33.4, 35.2], [37.4, 39]]);
+  const gates: GateDef[] = [
+    ...[9.75, 17.25, 36.75].map((x) => grate(x, 8, "x")), ...[9.25, 22.25, 37.25].map((x) => grate(x, 28, "x")), grate(12, 17.75, "y"), grate(34, 17.75, "y"), grate(17, 38.25, "y"), { ...grate(28.25, 31.1, "x"), z0: 3.6, z1: 3.6 + CRAWL },
+    { kind: "porte", x: 12, y: 23.05, z0: 0, z1: 2.4, w: 1.6, along: "y" }, { kind: "porte", x: 34, y: 13.05, z0: 0, z1: 2.4, w: 1.6, along: "y" },
+    // Le passe-plat du bar.
+    { kind: "volet", x: 34, y: 20.25, z0: 1, z1: 2, w: 1.4, along: "y" },
+  ];
   // Le balcon : trois côtés et les coulisses, autour du vide de la grande salle.
-  b.box("dalle", 0.6, 0.6, 12, 31.15, H, H + 0.2).box("dalle", 34, 0.6, w - 0.6, 31.15, H, H + 0.2).box("dalle", 12, 0.6, 34, 8, H, H + 0.2).box("dalle", 12, 28, 34, 31.15, H, H + 0.2);
-  b.box("dalle", 0.6, 31.15, w - 0.6, d - 0.6, H, H + 0.2).wallX("mur", 0.6, w - 0.6, 31.1, H + 0.2, 7.2);
+  // Deux puits dans le balcon, au-dessus de l'entrée : on en saute.
+  b.slab("dalle", 0.6, 0.6, 12, 31.15, H, H + 0.2, [4.4, 4.4, 5.6, 5.6]).slab("dalle", 34, 0.6, w - 0.6, 31.15, H, H + 0.2, [40.4, 4.4, 41.6, 5.6]).box("dalle", 12, 0.6, 34, 8, H, H + 0.2).box("dalle", 12, 28, 34, 31.15, H, H + 0.2);
+  // Les combles : une grille au fond du balcon nord, et une trappe qui tombe dans le dos de la cible.
+  b.slab("dalle", 0.6, 31.15, w - 0.6, d - 0.6, H, H + 0.2, [26.4, 37.8, 27.6, 39]).wallX("mur", 0.6, w - 0.6, 31.1, H + 0.2, 7.2, [[27.75, 28.75, CRAWL]]);
+  b.box("cloison", 20, 31.2, 20.2, d - 0.6, H + 0.2, 7.2).box("cloison", 31, 31.2, 31.2, d - 0.6, H + 0.2, 7.2);
   b.box("escalier", 12, 25.6, 19, 27.6, 0, H + 0.2, { ramp: 3 }).box("escalier", 27, 8.4, 34, 10.4, 0, H + 0.2, { ramp: 1 });
   const z = H + 0.2;
   b.rail(12, 8, 12, 25.5, z).rail(34, 10.5, 34, 28, z).rail(12, 8, 34, 8, z).rail(12, 28, 34, 28, z).rail(12, 27.7, 12, 28, z);
+  // Tentures aux balustrades : accroupi derrière, on passe au-dessus des vigiles.
+  for (const [x0, y0, x1, y1] of [[11.96, 9, 12.04, 14], [11.96, 17, 12.04, 22], [33.96, 13, 34.04, 18], [33.96, 21, 34.04, 26], [15, 7.96, 20, 8.04], [26, 7.96, 31, 8.04], [15, 27.96, 20, 28.04], [26, 27.96, 31, 28.04]] as const) b.box("tenture", x0, y0, x1, y1, z, z + 1);
   // La grande salle.
-  b.box("podium", 21, 16, 25, 20, 0, 0.8).box("colonne", 22.4, 17.4, 23.6, 18.6, 0.8, 5);
-  b.box("roulette", 16, 13, 18.4, 15.4, 0, 0.85).box("roulette", 28, 19.6, 30.4, 22, 0, 0.85).box("tapis", 16.1, 20.45, 18.1, 21.55, 0, 0.85).box("tapis", 28.1, 14.25, 30.1, 15.35, 0, 0.85).box("tapis", 22, 11.25, 24, 12.35, 0, 0.85).box("tapis", 22, 23.65, 24, 24.75, 0, 0.85);
+  // La scène, creuse : on se glisse dessous, à plat ventre, d'un côté à l'autre. L'arrière de la cible est à deux pas.
+  b.box("podium", 21, 16, 25, 20, 1.02, 1.12).box("colonne", 22.4, 17.4, 23.6, 18.6, 0, 5);
+  for (const [x0, y0, x1, y1] of [[21, 16, 22, 16.12], [23.2, 16, 25, 16.12], [21, 19.88, 22.6, 20], [23.8, 19.88, 25, 20], [21, 16, 21.12, 17.4], [21, 18.6, 21.12, 20], [24.88, 16, 25, 17.6], [24.88, 18.8, 25, 20]] as const) b.box("jupe", x0, y0, x1, y1, 0, 1.02);
+  b.box("roulette", 16, 13, 18.4, 15.4, 0, 0.85).box("roulette", 28, 19.6, 30.4, 22, 0, 0.85).box("tapis", 16.1, 20.45, 18.1, 21.55, 0, 0.85).box("tapis", 28.1, 14.25, 30.1, 15.35, 0, 0.85).box("tapis", 22, 9.3, 24, 10.4, 0, 0.85).box("tapis", 22, 23.65, 24, 24.75, 0, 0.85);
   for (const [x, y] of [[14.6, 10.6], [31.4, 12.6], [14.6, 23.6], [31.4, 25.4]] as const) b.box("colonne", x - 0.35, y - 0.35, x + 0.35, y + 0.35, 0, 7.2);
+  // De quoi approcher sans être vu : paravents hauts, bacs à hauteur de taille, îlots de machines le long des murs. Aucun
+  // endroit ne donne à voir tous les côtés à la fois.
+  const screen = (x0: number, y0: number, x1: number, y1: number): void => void b.box("paravent", x0, y0, x1, y1, 0, 2.1);
+  const island = (x0: number, y0: number, x1: number, y1: number): void => void b.box("ilot", x0, y0, x1, y1, 0, 1.75);
+  const low = (x0: number, y0: number, x1: number, y1: number): void => void b.box("bac", x0, y0, x1, y1, 0, 1);
+  // Le couloir de service, en chicane, et les coulisses : jamais plus de huit mètres de vue.
+  for (const [x, n] of [[11.4, 0], [17.8, 1], [27.8, 0], [34.6, 1]] as const) screen(x, n ? 29.3 : 28.15, x + 0.16, n ? 30.85 : 29.7);
+  low(18.4, 32.6, 20.2, 33.4);
+  low(25.8, 32.6, 27.6, 33.4);
+  island(10.6, 33.2, 13.4, 34.1);
+  low(30.6, 32.4, 32.6, 33.1);
+  // Un écran derrière la porte du coffre : du couloir, on ne voit pas qui y entre par les côtés.
+  screen(21.4, 33.7, 24.6, 33.86);
+  // L'entrée.
+  screen(12.9, 4.6, 13.06, 7.85);
+  screen(32.94, 4.6, 33.1, 7.85);
+  low(18.8, 5.4, 20.6, 6);
+  low(25.4, 5.4, 27.2, 6);
+  // La cible est prise dans une cloison : deux faces, et personne ne voit les deux.
+  for (const y of [13.6, 37]) screen(20.5, y - 0.08, 22.38, y + 0.08), screen(23.62, y - 0.08, 25.5, y + 0.08);
+  // Le salon central : six passages décalés, aucun en face d'un autre.
+  const T = 0.08;
+  const wallY = (x: number, ...runs: [number, number][]): void => runs.forEach(([a, c]) => screen(x - T, a, x + T, c));
+  const wallX = (y: number, ...runs: [number, number][]): void => runs.forEach(([a, c]) => screen(a, y - T, c, y + T));
+  wallY(19, [10.2, 14], [15.6, 18.8], [20.4, 23.4]);
+  wallY(27, [13.2, 16.4], [18, 21.5], [23.1, 25.4]);
+  wallX(11.2, [19, 20.6], [22.2, 23.8], [25.4, 27]);
+  wallX(21.5, [19, 21], [22.6, 25.4]);
+  // Autour, un couvert tous les trois mètres, des portes jusqu'au salon.
+  island(13.6, 15.8, 14.6, 19.6);
+  island(31.4, 15.6, 32.4, 19.4);
+  island(24.6, 26, 28.4, 26.9);
+  wallX(17.4, [15.8, 18.9]);
+  wallX(17.2, [27.1, 30]);
+  wallY(15.2, [9.6, 12]);
+  wallY(30.6, [22, 24.4]);
+  low(16, 11.4, 18.2, 11.9);
+  low(15.4, 22.6, 17.8, 23.1);
+  low(28, 11.5, 30.2, 12);
+  low(28, 23.8, 30, 24.3);
+  low(20.6, 25.2, 21.1, 27);
   // Les machines, à l'ouest ; le bar, à l'est.
   for (const y of [12, 16.4, 20.8, 25]) b.box("rangee", 3.6, y - 0.2, 8.6, y + 0.2, 0, 1.3);
   b.box("comptoir", 42.4, 12, 43.2, 24, 0, 1.1).box("comptoir", 43.2, 12, 45.4, 12.7, 0, 1.1);
@@ -259,10 +380,10 @@ function casino(b: Builder): Base {
   // Îlots de lumière ; des chemins sombres mènent à la cible, aux sorties et au disjoncteur.
   const lamps: Lamp[] = [
     { x: 23, y: 16.4, z: 5.4, r: 6.4, color: 0xffd59a, power: 1.05, zone: 0, mains: true, solid: true },
-    { x: 17.2, y: 14.2, z: 3.4, r: 4.5, color: 0xffdca4, power: 0.95, zone: 0, mains: true, solid: false },
-    { x: 29.2, y: 20.8, z: 3.4, r: 4.5, color: 0xffdca4, power: 0.95, zone: 0, mains: true, solid: false },
-    { x: 17.1, y: 21, z: 3.4, r: 4.2, color: 0xffe2b0, power: 0.9, zone: 0, mains: true, solid: false },
-    { x: 29.1, y: 14.8, z: 3.4, r: 4.2, color: 0xffe2b0, power: 0.9, zone: 0, mains: true, solid: false },
+    { x: 17.2, y: 14.2, z: 3.4, r: 3.6, color: 0xffdca4, power: 0.8, zone: 0, mains: true, solid: false },
+    { x: 29.2, y: 20.8, z: 3.4, r: 3.6, color: 0xffdca4, power: 0.8, zone: 0, mains: true, solid: false },
+    { x: 17.1, y: 21, z: 3.4, r: 3.5, color: 0xffe2b0, power: 0.75, zone: 0, mains: true, solid: false },
+    { x: 29.1, y: 14.8, z: 3.4, r: 3.5, color: 0xffe2b0, power: 0.75, zone: 0, mains: true, solid: false },
     { x: 14.5, y: 26.6, z: 2.9, r: 3.6, color: 0xd9a86c, power: 0.38, zone: 0, mains: false, solid: true },
     { x: 6.4, y: 14.2, z: 2.9, r: 4.8, color: 0xffc878, power: 0.58, zone: 1, mains: true, solid: false },
     { x: 6.4, y: 22.8, z: 2.9, r: 4.8, color: 0xffc878, power: 0.58, zone: 1, mains: true, solid: false },
@@ -284,7 +405,7 @@ function casino(b: Builder): Base {
     { x: 42, y: 36.4, z: 2.9, r: 4, color: 0xe6a868, power: 0.38, zone: 5, mains: false, solid: true },
   ];
   return {
-    id: "casino", name: "Le casino", w, d, solids: b.solids, event: "jackpot", ceiling: 7.2,
+    id: "casino", name: "Le casino", w, d, solids: b.solids, gates, event: "jackpot", ceiling: 7.2,
     lamps,
     signs: [
       { x: 23, y: 7.82, z: 3.05, dir: S, w: 4, text: "CASINO" }, { x: 12.17, y: 18, z: 2.7, dir: E, w: 4, text: "MACHINES" }, { x: 33.83, y: 18.2, z: 2.7, dir: W, w: 2.6, text: "BAR" },
@@ -309,20 +430,47 @@ function metro(b: Builder): Base {
   b.box("mur", 0, 0, w, 0.6, 0, T).box("mur", 0, d - 0.6, w, d, 0, T).box("mur", 0, 0.6, 0.6, 14, 0, T).box("mur", 0, 17, 0.6, d - 0.6, 0, T).box("mur", w - 0.6, 0.6, w, 14, 0, T).box("mur", w - 0.6, 17, w, d - 0.6, 0, T);
   b.box("tunnel", 0, 14, 0.6, 17, 0, T).box("tunnel", w - 0.6, 14, w, 17, 0, T);
   // Les quais ; aux deux bouts, une rampe de service remonte de la fosse.
-  b.box("quai", 0.6, 0.6, 53.6, 14, 0, P).box("quai", 53.6, 0.6, w - 0.6, 10.6, 0, P).box("rampe", 53.6, 10.6, w - 0.6, 14, 0, P, { ramp: 4 });
+  // Sous le quai sud, un tunnel de service : de la voie jusque derrière les guichets, à plat ventre.
+  b.box("quai", 0.6, 0.6, 21.75, 14, 0, P).box("quai", 22.75, 0.6, 53.6, 14, 0, P).box("quai", 21.75, 0.6, 22.75, 1.3, 0, P).box("quai", 21.75, 2.7, 22.75, 14, CRAWL, P).box("quai", 21.75, 1.3, 22.75, 2, 0, 0.55);
+  b.box("quai", 53.6, 0.6, w - 0.6, 10.6, 0, P).box("rampe", 53.6, 10.6, w - 0.6, 14, 0, P, { ramp: 4 });
   b.box("quai", 2.4, 17, w - 0.6, d - 0.6, 0, P).box("quai", 0.6, 20.4, 2.4, d - 0.6, 0, P).box("rampe", 0.6, 17, 2.4, 20.4, 0, P, { ramp: 2 });
   // Côté sud : la salle des billets, derrière ses portiques.
-  b.wallX("carrelage", 0.6, w - 0.6, 6.15, P, 4.6, [[9, 14], [27, 28.8], [41, 46]], 0.3, 2.8);
+  const gates: GateDef[] = [
+    { ...grate(22.25, 13.9, "x"), z1: CRAWL }, ...[20.25, 35.25].map((x) => high(x, 6.15)), ...[12.25, 33.25, 49.75].map((x) => high(x, 25.15)), high(40.25, 28.65), high(10.25, 28.65),
+  ];
+  b.wallX("carrelage", 0.6, w - 0.6, 6.15, P, 4.6, [[9, 14], [19.75, 20.75, CRAWL], [27, 28.8], [34.75, 35.75, CRAWL], [41, 46]], 0.3, 2.8);
   for (const x of GATES) for (let k = 0; k < 3; k++) for (const e of [-1, 1]) b.box("portique", x + k * 1.6 + e * 0.66 - 0.14, 5.55, x + k * 1.6 + e * 0.66 + 0.14, 6.75, P, P + 1.04);
   b.box("kiosque", 18, 1.6, 21.4, 3.8, P, P + 2.5).box("kiosque", 33.6, 1.6, 37, 3.8, P, P + 2.5);
   for (const x of [6, 14.6, 41.4, 50]) b.box("pilier", x - 0.35, 9.4, x + 0.35, 10.1, P, T);
   for (const x of [8, 15, 41, 49]) b.box("pilier", x - 0.35, 20.6, x + 0.35, 21.3, P, T);
   // Côté nord : le quai, un couloir technique, quatre locaux.
-  b.wallX("carrelage", 0.6, w - 0.6, 25.15, P, 4.6, [[4.4, 6.4], [21.6, 23.4], [46.6, 48.6]]);
-  b.wallX("technique", 0.6, w - 0.6, 28.65, P, 4.6, [[6.8, 8.4], [19, 20.6], [34.4, 36], [50, 51.6]]);
+  b.wallX("carrelage", 0.6, w - 0.6, 25.15, P, 4.6, [[4.4, 6.4], [11.75, 12.75, CRAWL], [21.6, 23.4], [32.75, 33.75, CRAWL], [46.6, 48.6], [49.25, 50.25, CRAWL]]);
+  b.wallX("technique", 0.6, w - 0.6, 28.65, P, 4.6, [[6.8, 8.4], [9.75, 10.75, CRAWL], [19, 20.6], [34.4, 36], [39.75, 40.75, CRAWL], [50, 51.6]]);
   b.wallY("technique", 28.8, d - 0.6, 14, P, 4.6, [[30, 31.6]]).wallY("technique", 28.8, d - 0.6, 28, P, 4.6, [[30, 31.6]]).box("rideau", 27.9, 30, 28.1, 31.6, P + 1.02, P + 2.4).wallY("technique", 28.8, d - 0.6, 42, P, 4.6, [[30, 31.6]]);
   b.box("dalle", 0.6, 25, w - 0.6, d - 0.6, 4.6, 4.8);
   b.box("caisson", 9.4, 31, 12.4, 32.2, P, P + 1.2).box("caisson", 22, 29.6, 25.6, 30.4, P, P + 1.7).box("caisson", 32, 31.2, 33.6, 32.2, P, P + 1.7);
+  // Les couverts : cloisons d'affichage et distributeurs dans la salle, abris sur les quais, casiers dans les locaux.
+  const screen = (x0: number, y0: number, x1: number, y1: number): void => void b.box("panneau", x0, y0, x1, y1, P, P + 2.1);
+  const low = (x0: number, y0: number, x1: number, y1: number): void => void b.box("bac", x0, y0, x1, y1, P, P + 1);
+  screen(15, 0.7, 15.16, 3.4);
+  screen(24.2, 2.9, 24.36, 5.95);
+  screen(31.6, 2.9, 31.76, 5.95);
+  screen(39.6, 0.7, 39.76, 3.4);
+  low(25.4, 4.9, 26.6, 5.5);
+  low(29.4, 4.9, 30.6, 5.5);
+  low(47.4, 3, 48, 5);
+  low(7, 3, 7.6, 5);
+  // La cible, dans une cloison à deux faces, dans la salle comme dans le local technique.
+  for (const [x, y] of [[28, 3.2], [37, 30.9]] as const) screen(x - 2.4, y - 0.08, x - 0.62, y + 0.08), screen(x + 0.62, y - 0.08, x + 2.4, y + 0.08);
+  for (const x of [10.4, 33.4, 46]) screen(x, 7.6, x + 0.16, 10.4);
+  for (const x of [11.4, 26.8, 44.6]) screen(x, 20, x + 0.16, 23);
+  low(29.4, 7.2, 31, 7.8);
+  low(19, 7.2, 20.6, 7.8);
+  low(20, 19.6, 21.6, 20.2);
+  low(37.4, 22.6, 39, 23.2);
+  // Le couloir technique, en chicane.
+  for (const [x, n] of [[9.4, 0], [17, 1], [29.6, 0], [38, 1], [45, 0]] as const) screen(x, n ? 27 : 25.3, x + 0.16, n ? 28.5 : 26.8);
+  low(30, 29.4, 31.4, 30);
   // La passerelle : on la prend en long, le long des quais.
   const Z = 5.1;
   b.box("dalle", 26, 9.6, 30, 21.4, 4.9, Z);
@@ -351,7 +499,7 @@ function metro(b: Builder): Base {
     { x: 50.0, y: 30.8, z: 4.0, r: 3.6, color: 0xd88848, power: 0.32, zone: 5, mains: false, solid: true },
   ];
   return {
-    id: "metro", name: "Le métro", w, d, solids: b.solids, event: "rame", ceiling: T,
+    id: "metro", name: "Le métro", w, d, solids: b.solids, gates, event: "rame", ceiling: T,
     lamps,
     signs: [
       { x: 28, y: 6.33, z: 4.1, dir: N, w: 5, text: "TERMINUS" }, { x: 11.5, y: 5.98, z: 4.25, dir: S, w: 4, text: "QUAI A" }, { x: 43.5, y: 5.98, z: 4.25, dir: S, w: 4, text: "QUAI B" },
@@ -420,18 +568,20 @@ const PLANS: Record<MapId, { petite: Plan; grande: Plan; breaker: Spot }> = {
   rue: {
     breaker: at(9.6, 23.02, N),
     petite: {
-      target: at(7.4, 20.8, S),
+      target: { ...at(7.4, 20.2, S), two: true },
+      where: "dans la bijouterie",
       exits: [way(20.6, 31.8, S, "dans la cour"), way(24.2, 3, N, "sous la galerie")],
-      thieves: [at(21.4, 29.4, S), at(24.4, 10.6, W), at(22.4, 25.4, W), at(16.4, 3, N)],
+      thieves: [at(21.4, 29.4, S), at(24.75, 12.25, W), at(22.4, 25.4, W), at(20.75, 4.25, N)],
       guards: [at(7.6, 15.2, N), at(3, 9, E), at(5, 25.4, E)],
       patrols: [[[3.4, 12.2], [22, 12.2], [13.2, 12.4], [13.2, 25.6], [22, 25.6], [3.4, 25.6], [13.2, 25.4]]],
       // Un chantier barre la rue, la ruelle et la cour à l'est.
       shut: (b) => b.box("grille", 25.95, 1.8, 26.05, 13, 0, 2.6, { clear: true }).box("grille", 25.95, 23, 26.05, 27.5, 0, 2.6, { clear: true }).box("rideau", 23.1, 29.6, 23.3, 31.6, 0, 2.6),
     },
     grande: {
-      target: at(7.4, 20.8, S),
+      target: { ...at(7.4, 20.2, S), two: true },
+      where: "dans la bijouterie",
       exits: [way(44.8, 29, S, "au fourgon", 1.8), way(31.4, 2.8, N, "sous la galerie")],
-      thieves: [at(40, 25.4, W), at(46, 26.6, W), at(44.6, 9, W), at(32.4, 29.4, W)],
+      thieves: [at(41.75, 26.25, W), at(46, 26.6, W), at(44.6, 9, W), at(46, 14.5, S)],
       guards: [at(7.6, 15.2, N), at(3, 9, E), at(5, 25.4, E)],
       patrols: [[[13.2, 12.2], [35, 12.2], [34.9, 25.6], [13.2, 25.6]], [[9, 28.8], [21, 30.6], [26, 30.4], [40.6, 28.8]]],
     },
@@ -439,7 +589,8 @@ const PLANS: Record<MapId, { petite: Plan; grande: Plan; breaker: Spot }> = {
   casino: {
     breaker: at(34.17, 26.6, E),
     petite: {
-      target: at(23, 15.2, S),
+      target: { ...at(23, 13.6, S), two: true },
+      where: "au salon central, sous l'horloge",
       exits: [way(1.9, 26.4, E, "côté machines"), way(44, 26.2, W, "côté bar")],
       thieves: [at(3, 9.6, E), at(10.6, 9.4, S), at(43.4, 10, W), at(36, 9.6, W)],
       guards: [at(20, 22, S), at(26, 22, S), at(23, 10, N)],
@@ -450,7 +601,8 @@ const PLANS: Record<MapId, { petite: Plan; grande: Plan; breaker: Spot }> = {
       },
     },
     grande: {
-      target: at(23, 38.6, S),
+      target: { ...at(23, 37, S), two: true },
+      where: "dans le coffre, derrière la grande salle",
       exits: [way(9.4, 1.9, N, "à l'entrée ouest"), way(36.8, 1.9, N, "à l'entrée est")],
       thieves: [at(10.4, 5, N), at(36, 5, N), at(5, 4.6, E), at(41, 4.6, W)],
       guards: [at(23, 33.2, S), at(12, 33, E), at(34, 32.6, W)],
@@ -460,9 +612,10 @@ const PLANS: Record<MapId, { petite: Plan; grande: Plan; breaker: Spot }> = {
   metro: {
     breaker: at(20, 24.98, S, PLATFORM),
     petite: {
-      target: at(28, 1.9, N, PLATFORM),
+      target: { ...at(28, 3.2, N, PLATFORM), two: true },
+      where: "à la consigne, dans la salle des billets",
       exits: [way(3, 9, E, "au bout du quai, côté ouest", 1.4, PLATFORM), way(53.2, 8, W, "au bout du quai, côté est", 1.4, PLATFORM)],
-      thieves: [at(24, 23, W, PLATFORM), at(33, 23.6, E, PLATFORM), at(12.6, 19, E, PLATFORM), at(44, 19, W, PLATFORM)],
+      thieves: [at(24, 23, W, PLATFORM), at(6.4, 11.6, E, PLATFORM), at(49.4, 11.6, W, PLATFORM), at(43, 19, W, PLATFORM)],
       guards: [at(24, 4.4, N, PLATFORM), at(32.4, 4.6, N, PLATFORM), at(28, 8.4, N, PLATFORM)],
       patrols: [[[8, 8.2], [28, 8], [48, 8.2], [28, 12.6]]],
       // Le couloir de service est fermé.
@@ -471,9 +624,10 @@ const PLANS: Record<MapId, { petite: Plan; grande: Plan; breaker: Spot }> = {
       },
     },
     grande: {
-      target: at(37, 31.9, S, PLATFORM),
+      target: { ...at(37, 30.9, S, PLATFORM), two: true },
+      where: "à la consigne, dans les locaux du fond",
       exits: [way(3, 9, E, "au bout du quai, côté ouest", 1.4, PLATFORM), way(53.2, 8, W, "au bout du quai, côté est", 1.4, PLATFORM)],
-      thieves: [at(24, 4.4, N, PLATFORM), at(30.6, 4.4, N, PLATFORM), at(11.5, 3, N, PLATFORM), at(44, 3, N, PLATFORM)],
+      thieves: [at(24, 4.4, N, PLATFORM), at(32.75, 4.25, N, PLATFORM), at(9.25, 1.75, N, PLATFORM), at(45.75, 1.75, N, PLATFORM)],
       guards: [at(38, 26.8, W, PLATFORM), at(22, 26.8, E, PLATFORM), at(33, 30, E, PLATFORM)],
       patrols: [[[4, 26.8], [28, 26.8], [53, 26.8], [28, 26.6]], [[5, 12], [27.6, 13], [50, 12], [27.6, 12.8]]],
     },
@@ -489,9 +643,13 @@ export function mapDef(id: MapId, small = false): MapDef {
   const l = plan.target;
   const along = Math.abs(Math.cos(l.dir)) > 0.5;
   b.solids.push({ x: l.x, y: l.y, hw: along ? 0.3 : 0.6, hd: along ? 0.6 : 0.3, z0: l.z, z1: l.z + 1.1, look: "vitrine" });
+  // À deux faces, un panneau la surmonte : d'un côté, on ne voit pas les mains qui se servent de l'autre.
+  if (l.two) b.solids.push({ x: l.x, y: l.y, hw: along ? 0.08 : 0.66, hd: along ? 0.66 : 0.08, z0: l.z + 1.12, z1: l.z + 2.1, look: id === "metro" ? "panneau" : "paravent" });
   const zones = ZONES[id];
   const switches = zones.flatMap((q, zone) => (q.switches ?? []).map(([x, y, dir, floor]) => ({ x, y, z: floor ?? (id === "metro" ? PLATFORM : 0), dir, zone })));
-  return { ...base, ...plan, breaker: PLANS[id].breaker, zones, switches, small };
+  // Une enseigne au-dessus de la cible, de chaque côté : elle dépasse des cloisons, on la voit de loin.
+  const signs = [...base.signs, ...[0, Math.PI].map((turn): Sign => ({ x: l.x + Math.cos(l.dir + turn) * 0.1, y: l.y + Math.sin(l.dir + turn) * 0.1, z: l.z + 2.42, dir: l.dir + turn, w: 2.2, text: { rue: "COLLIER", casino: "CAISSE", metro: "CONSIGNE" }[id] }))];
+  return { ...base, ...plan, signs, breaker: PLANS[id].breaker, zones, switches, small };
 }
 /** Où se tenir pour vider une vitrine. */
 export const before = (l: Spot): Spot => ({ ...l, x: l.x + Math.cos(l.dir) * 0.85, y: l.y + Math.sin(l.dir) * 0.85 });
@@ -519,6 +677,54 @@ export function fieldOf(def: MapDef): LightField {
   if (!f) fields.set(def, (f = new LightField(def, new Space(def.w, def.d, def.solids))));
   return f;
 }
+
+/**
+ * Ce qui a sa place dans chaque pièce ; la première qui contient l'endroit décide, les étages d'abord. Un voleur
+ * déguisé doit pouvoir s'y fondre, et un vigile y remarquer ce qui n'a rien à y faire.
+ */
+type Room = [box: [x0: number, y0: number, x1: number, y1: number, z0?: number], ...kinds: string[]];
+export const ROOMS: Record<MapId, Room[]> = {
+  rue: [
+    [[25, 13, 34.5, 23, 3], "plante", "tabouret", "enceinte", "caisse", "poubelle"],
+    [[3, 13, 12, 23], "plante", "tabouret", "carton", "poubelle", "extincteur"],
+    [[14.5, 13, 23, 23], "enceinte", "carton", "tabouret", "plante", "extincteur"],
+    [[25.5, 13, 34, 23], "frigo", "tabouret", "boissons", "plante", "enceinte", "poubelle"],
+    [[36, 13, 45, 23], "carton", "caisse", "enceinte", "frigo", "tabouret", "scooter"],
+    [[14, 0, 34, 4], "plante", "banc", "poubelle", "chevalet", "boissons"],
+    [[0, 0, 48, 13], "borne", "banc", "poubelle", "scooter", "chevalet", "plante", "cone"],
+    [[0, 13, 48, 27.7], "poubelle", "carton", "caisse", "cone", "scooter"],
+    [[0, 27.7, 48, 34], "caisse", "carton", "cone", "poubelle", "scooter"],
+  ],
+  casino: [
+    [[0, 0, 46, 40, 3], "vase", "statue", "plante", "chaise", "poteau", "banc"],
+    [[12, 8, 34, 28], "chaise", "poteau", "statue", "plante", "vase", "chariot", "poubelle"],
+    [[0, 8, 12, 28], "machine", "tabouret", "poubelle", "plante", "extincteur", "boissons"],
+    [[34, 8, 46, 28], "tabouret", "chaise", "chariot", "vase", "plante", "poubelle"],
+    [[0, 0, 46, 8], "poteau", "plante", "statue", "banc", "vase", "poubelle"],
+    [[0, 28, 46, 31], "chariot", "carton", "extincteur", "caisse", "poubelle", "boissons"],
+    [[17, 31, 29, 40], "coffre", "caisse", "carton", "chariot"],
+    [[0, 31, 46, 40], "caisse", "carton", "coffre", "chariot", "machine", "chaise", "extincteur"],
+  ],
+  metro: [
+    [[0, 0, 56, 33, 4], "banc", "poubelle", "valise"],
+    [[0, 0, 56, 6.1], "billets", "plan", "boissons", "poubelle", "plante", "valise", "banc"],
+    [[0, 6.1, 56, 25.1], "banc", "poubelle", "plan", "boissons", "valise", "extincteur", "menage"],
+    [[0, 25.1, 56, 28.6], "menage", "extincteur", "armoire", "cone", "carton", "caisse"],
+    [[0, 28.6, 56, 33], "armoire", "caisse", "carton", "cone", "menage", "extincteur"],
+  ],
+};
+/** Objets de la pièce où se trouve ce point. */
+export function roomKinds(id: MapId, x: number, y: number, z: number): readonly number[] {
+  let i = ROOMS[id].findIndex(([[x0, y0, x1, y1, z0 = -9]]) => x >= x0 && x <= x1 && y >= y0 && y <= y1 && z >= z0);
+  if (i < 0) i = ROOMS[id].length - 1;
+  return (kindsIn[id] ??= ROOMS[id].map(([, ...names]) => names.map((n) => PROPS.findIndex((p) => p.id === n))))[i]!;
+}
+const kindsIn: Partial<Record<MapId, number[][]>> = {};
+/** Ce qui se range par deux ou trois, et ce qui peut se trouver au milieu d'une pièce. Le reste est seul, contre un mur. */
+const ROWS = new Set(["chaise", "poteau", "carton", "caisse", "cone", "tabouret", "machine", "valise"]);
+const LOOSE = new Set(["chaise", "poteau", "carton", "caisse", "cone", "tabouret", "valise"]);
+/** Un feuillage dépasse de son pot : on l'écarte du mur. */
+const LEAVES = 0.16;
 
 /** Combien d'objets par map : assez pour s'y perdre, pas au point de gêner la course. */
 export const DECOR = 84;
@@ -559,8 +765,6 @@ export const warmMaps = (): void => MAP_IDS.forEach((id) => [false, true].forEac
  */
 export function dress(id: MapId, small: boolean, rng: Rng, count = DECOR): Thing[] {
   const { def, space, nav, reach, spots } = stage(id, small);
-  const kinds = kindsOf(id);
-  const own = kinds.filter((k) => PROPS[k]!.maps.length > 0);
   const out: Thing[] = [];
   const inLane = (x: number, y: number): boolean => laned(def, x, y);
   const clear = (t: Thing): boolean => {
@@ -586,11 +790,13 @@ export function dress(id: MapId, small: boolean, rng: Rng, count = DECOR): Thing
   };
   const used = new Map<number, number>();
   for (let guard = 0; out.length < count && guard < count * 40; guard++) {
-    // Deux objets sur trois viennent du lieu ; les gros, plus rares.
-    const pool = rng.chance(0.62) ? own : kinds;
-    const k = pool[rng.weighted(pool.map((q) => (PROPS[q]!.size === 3 ? 0.7 : 1) / (1 + (used.get(q) ?? 0)) ** 1.6))]!;
     const n = nav.nodes[rng.pick(spots)]!;
-    const wall = rng.chance(0.78);
+    // Parmi ceux de la pièce, les plus rares d'abord ; les gros un peu moins.
+    const pool = roomKinds(id, n.x, n.y, n.z);
+    const k = pool[rng.weighted(pool.map((q) => (PROPS[q]!.size === 3 ? 0.7 : 1) / (1 + (used.get(q) ?? 0)) ** 1.6))]!;
+    const name = PROPS[k]!.id;
+    const wall = !LOOSE.has(name) || rng.chance(0.78);
+    const off = PROPS[k]!.hd + (name === "plante" ? LEAVES : 0.06);
     if (wall ? n.room > 0.75 : n.room < 1.25) continue;
     // Dos au mur le plus proche.
     let dir = rng.int(4) * (Math.PI / 2);
@@ -600,15 +806,15 @@ export function dress(id: MapId, small: boolean, rng: Rng, count = DECOR): Thing
       let best = 9;
       for (let a = 0; a < 4; a++) {
         const gap = space.ray(n.x, n.y, n.z + 0.3, n.x + Math.cos(a * N) * 3, n.y + Math.sin(a * N) * 3, n.z + 0.3, false);
-        if (gap < best) (best = gap), (dir = a * N + Math.PI), (x = n.x + Math.cos(a * N) * (gap - PROPS[k]!.hd - 0.06)), (y = n.y + Math.sin(a * N) * (gap - PROPS[k]!.hd - 0.06));
+        if (gap < best) (best = gap), (dir = a * N + Math.PI), (x = n.x + Math.cos(a * N) * (gap - off)), (y = n.y + Math.sin(a * N) * (gap - off));
       }
     }
-    const group = PROPS[k]!.size === 3 ? 1 + rng.int(2) : 1 + rng.int(3);
+    const group = !ROWS.has(name) ? 1 : PROPS[k]!.size === 3 ? 1 + rng.int(2) : 1 + rng.int(3);
     for (let g = 0; g < group && out.length < count; g++) {
       const side = (g % 2 ? -1 : 1) * Math.ceil(g / 2) * (PROPS[k]!.hw * 2 + 0.25);
       const t: Thing = { k, x: x - Math.sin(dir) * side, y: y + Math.cos(dir) * side, z: n.z, dir: dir + (PROPS[k]!.size === 3 ? 0 : rng.range(-0.12, 0.12)) };
       const at = nav.at(t.x, t.y, t.z);
-      if (at < 0 || !reach[at] || Math.abs(nav.nodes[at]!.z - t.z) > 0.05 || inLane(t.x, t.y) || !clear(t)) continue;
+      if (at < 0 || !reach[at] || Math.abs(nav.nodes[at]!.z - t.z) > 0.05 || inLane(t.x, t.y) || !roomKinds(id, t.x, t.y, t.z).includes(k) || !clear(t)) continue;
       out.push(t);
       used.set(k, (used.get(k) ?? 0) + 1);
     }

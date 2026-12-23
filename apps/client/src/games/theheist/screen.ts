@@ -1,15 +1,17 @@
 import "./theheist.css";
 import {
-  CLASSES, HeistClient, Job, Key, PROPS, Phase, Prize, St, TICK_MS, Team, classesOf, loadMap, rayThing, toTurn,
+  CLASSES, Gate, HeistClient, Job, Key, PROPS, Phase, Prize, St, TICK_MS, TOSS, Team, classesOf, handle, loadMap, rayThing, toTurn,
   type ActorPose, type GameEvent, type HeistView, type Input, type Scene, type Thing,
 } from "@tripot/shared/theheist";
 import type { ClientState } from "../../net/client.js";
 import { segmented, modal } from "../../ui/kit.js";
 import { clear, dot, h, typo } from "../../ui/dom.js";
 import { FAST, qualityPref } from "../common/prefs.js";
+import { BRIGHT, brightness } from "./light/eye.js";
 import type { GameScreen, GameScreenDeps } from "../registry.js";
 import { Controls, type Action } from "./keys.js";
 import { Pulse, hear, say } from "./sounds.js";
+import { fineMatter } from "./matters.js";
 import type { Look, Stage } from "./stage.js";
 
 /*
@@ -53,7 +55,7 @@ export class TheHeistScreen implements GameScreen {
   private readonly clock = h("strong");
   private readonly pips = h("div", { class: "heist-pips" });
   private readonly role = h("div", { class: "heist-role" });
-  private readonly body = h("div", { class: "heist-body" }, h("b", {}, h("i")), h("span"));
+  private readonly body = h("div", { class: "heist-body" }, h("small", {}, "Santé"), h("b", {}, h("i")), h("span"));
   private readonly hitmark = h("div", { class: "heist-hit" });
   private readonly crew = h("ul", { class: "heist-crew" });
   private readonly tip = h("p", { class: "heist-tip", attrs: { role: "status", hidden: true } });
@@ -272,7 +274,7 @@ export class TheHeistScreen implements GameScreen {
     const me = s.actors[this.watching(s)]!;
     if (s.round !== this.round) this.newRound(s, me);
     if (this.auto && !this.held) this.look.yaw += norm(me.face - this.look.yaw) * Math.min(1, dt / 220);
-    const target = this.slot >= 0 && s.phase <= Phase.Play ? net.target(this.input()) : { job: -1, thing: null };
+    const target = this.slot >= 0 && s.phase <= Phase.Play ? net.target(this.input()) : { job: -1, thing: null, aimed: false };
     const over = s.phase >= Phase.Score && this.view?.results[s.round] ? { won: this.view.results[s.round]!.won } : null;
     const still = paused || !!this.view?.ended;
     if (!stage.idle(still, now)) {
@@ -321,8 +323,18 @@ export class TheHeistScreen implements GameScreen {
 
   // --- Événements ----------------------------------------------------------------------------------------------
 
+  private pushed = { gate: -1, at: -1e9 };
   /** Mes gestes : son et image tout de suite, sans attendre le serveur. */
   private onMine(e: string, n: number, s: Scene, me: ActorPose, now: number): void {
+    if (e === "push") {
+      // La porte que je pousse : son bruit part tout de suite, une seule fois ; l'écran la montre déjà ouverte.
+      if (this.pushed.gate === n >> 1 && now - this.pushed.at < 1500) return;
+      this.pushed = { gate: n >> 1, at: now };
+      const g = s.map.gates[n >> 1]!;
+      const ev: GameEvent = { e: "gate", h: this.slot, n: (n >> 1) * 8 + (g.kind === "volet" || g.kind === "fenetre" ? Gate.Broken : Gate.Open) * 2 + (n & 1), x: g.x, y: g.y, z: g.z0, to: 0 };
+      this.stage!.play(ev, s, now, true);
+      return hear(ev, 1, true);
+    }
     this.stage!.play({ e: e as GameEvent["e"], h: this.slot, n: e === "fire" ? me.cls : n, x: me.x, y: me.y, z: me.z, to: 0 }, s, now, true);
     say.act(e, me.cls);
     if (e === "nope") this.tell(n === 1 ? "" : n === 2 ? "Impossible en portant la cible." : "Aucun objet à imiter ici.", 1400);
@@ -330,6 +342,7 @@ export class TheHeistScreen implements GameScreen {
   }
 
   private onEvent(e: GameEvent, s: Scene, me: ActorPose, now: number): void {
+    if (e.e === "gate" && e.h === me.slot && e.n >> 3 === this.pushed.gate && now - this.pushed.at < 1500) return;
     const mine = e.h === me.slot || e.n === me.slot;
     this.stage!.play(e, s, now, e.h === me.slot);
     hear(e, Math.max(0, 1 - Math.hypot(e.x - me.x, e.y - me.y) / 26), e.h === me.slot);
@@ -342,11 +355,11 @@ export class TheHeistScreen implements GameScreen {
         break;
       case "down":
         if (e.h === me.slot) this.downBy = e.n >= 0 ? name(e.n) : "";
-        else if (e.n === me.slot) (this.hitAt = now), this.hitmark.classList.add("ko"), this.tell(`${name(e.h)} est assommé.`, 1800, "good");
+        else if (e.n === me.slot) (this.hitAt = now), this.hitmark.classList.add("ko"), this.tell(`${name(e.h)} est assommé.${this.view?.players[e.h]?.patrol ? "" : " +1 point."}`, 1800, "good");
         else if (mine || (e.h >= 0 && s.actors[e.h]?.team === me.team)) this.tell(`${name(e.h)} est assommé.`, 1600);
         break;
       case "stolen":
-        this.tell(thief && e.h === me.slot ? `Tu as ${PRIZE[s.map.id]}. Sortie ouverte ${s.map.exits[e.n]?.name ?? ""}.` : `${cap(PRIZE[s.map.id])} ${s.map.id === "rue" ? "est volé" : "est volée"} ! Sortie ouverte ${s.map.exits[e.n]?.name ?? ""}.`, 5200, thief ? "good" : "hot");
+        this.tell(thief && e.h === me.slot ? `Tu as ${PRIZE[s.map.id]}, +2 points. Sortie ouverte ${s.map.exits[e.n]?.name ?? ""}.` : `${cap(PRIZE[s.map.id])} ${s.map.id === "rue" ? "est volé" : "est volée"} ! Sortie ouverte ${s.map.exits[e.n]?.name ?? ""}.`, 5200, thief ? "good" : "hot");
         break;
       case "taken":
         this.tell(e.h === me.slot ? `Tu portes ${PRIZE[s.map.id]}.` : `${cap(PRIZE[s.map.id])} repart.`, 2200, thief ? "good" : "warn");
@@ -360,9 +373,18 @@ export class TheHeistScreen implements GameScreen {
       case "cut":
         this.tell(e.n ? "Courant coupé." : "Le courant est revenu.", 2600, e.n === (thief ? 1 : 0) ? "good" : "warn");
         break;
+      case "wide":
+        this.tell(`L'autre sortie s'ouvre aussi, ${s.map.exits[e.n]?.name ?? ""}.`, 4200, thief ? "good" : "hot");
+        break;
+      case "alert":
+        if (!thief) this.tell("Un garde a vu quelqu'un.", 2200, "good"), this.sounds.push({ x: e.x, y: e.y, z: e.z + 1.1, until: now + 3200, text: "Vu ici" });
+        break;
       case "noise":
         this.sounds.push({ x: e.x, y: e.y, z: e.z + 1.1, until: now + 900, text: "" });
         if (this.sounds.length > 5) this.sounds.shift();
+        break;
+      case "fade":
+        this.tell(e.n ? "Noir autour de la cible, douze secondes." : "Les lampes faiblissent autour de la cible.", 3200, e.n ? (thief ? "good" : "hot") : "");
         break;
       case "event":
         if (e.n) this.tell(EVENT_ON[s.map.event], 3600);
@@ -390,14 +412,14 @@ export class TheHeistScreen implements GameScreen {
     this.tip.hidden = false;
   }
 
-  private interface(s: Scene, me: ActorPose, target: { job: number; thing: Thing | null }, now: number, dt: number): void {
+  private interface(s: Scene, me: ActorPose, target: { job: number; thing: Thing | null; aimed: boolean }, now: number, dt: number): void {
     const net = this.net!;
     const clock = this.deps.client.state.room?.paused ? net.lastTick : net.serverTick(performance.now());
     const left = Math.max(0, Math.ceil((s.phaseEnd - clock) / 60));
     const thief = me.team === Team.Thief;
     const play = s.phase === Phase.Play;
     const p = s.prize;
-    const key = `${s.round}|${s.phase}|${left}|${s.lives}|${p.st}|${p.by}|${s.exit}|${thief}|${me.cls}`;
+    const key = `${s.round}|${s.phase}|${left}|${s.lives}|${p.st}|${p.by}|${s.exit}${s.wide}|${thief}|${me.cls}`;
     if (key !== this.hudKey) {
       if (play && left <= 10 && left > 0 && !this.hudKey.includes(`|${left}|`)) say.tick();
       if (play && this.hudKey.startsWith(`${s.round}|${Phase.Brief}`)) say.go();
@@ -408,10 +430,10 @@ export class TheHeistScreen implements GameScreen {
       // Les retours des voleurs : tant qu'il en reste, on revient.
       this.pips.replaceChildren(h("span", {}, thief ? "Retours" : "Retours des voleurs"), ...Array.from({ length: s.livesMax }, (_, i) => h("i", { class: i < s.lives ? "on" : "" })));
       const what = PRIZE[s.map.id];
-      const exit = s.exit >= 0 ? s.map.exits[s.exit]!.name : "";
+      const exit = s.exit < 0 ? "" : s.wide ? `${s.map.exits[0]!.name} ou ${s.map.exits[1]!.name}` : s.map.exits[s.exit]!.name;
       const goal =
         p.st === Prize.Home
-          ? thief ? `Vole ${what}.` : `Protège ${what}.`
+          ? `${thief ? "Vole" : "Protège"} ${what}, ${s.map.where}.`
           : p.st === Prize.Ground
             ? thief ? `Ramasse ${what}, puis sors ${exit}.` : `Touche ${what} pour la renvoyer.`
             : thief ? (me.bag ? `Sors ${exit}.` : `Couvre le porteur. Sortie ${exit}.`) : `Arrête le porteur. Sortie ${exit}.`;
@@ -426,6 +448,7 @@ export class TheHeistScreen implements GameScreen {
     this.grab.hidden = this.locked || this.slot < 0 || !!this.closeMenu || !!this.auto || s.phase > Phase.Play || this.keys.device === "manette" || !!this.deps.client.state.room?.paused;
     this.renderPrompt(s, me, target);
     this.renderBig(s, me, left);
+    if (play && !thief) this.clues(s, me, now);
     this.renderMarks(s, me, now);
     this.renderActs(s, me);
     this.renderBoard(s, me);
@@ -464,17 +487,23 @@ export class TheHeistScreen implements GameScreen {
     return out;
   }
 
-  private renderPrompt(s: Scene, me: ActorPose, target: { job: number; thing: Thing | null }): void {
+  private renderPrompt(s: Scene, me: ActorPose, target: { job: number; thing: Thing | null; aimed: boolean }): void {
     let text = "";
-    if (me.local && s.phase <= Phase.Play && me.st === St.Free) {
+    if (me.local && s.phase === Phase.Play && me.st === St.Free) {
       const thief = me.team === Team.Thief;
       if (target.job === Job.Target) text = `[use] garder : prendre ${PRIZE[s.map.id]}`;
       else if (target.job === Job.Breaker) text = thief ? "[use] garder : couper le courant" : "[use] garder : remettre le courant";
       else if (target.job >= Job.Switch) {
-        const zone = s.map.switches[target.job - Job.Switch]!.zone;
-        const on = s.map.lamps.some((l, i) => l.zone === zone && l.mains && s.light.lamps[i]);
-        text = on ? "[use] éteindre" : "[use] allumer";
-      } else if (target.thing) text = `[alt] ${PROPS[target.thing.k]!.the}`;
+        const gate = target.job - Job.Switch - s.map.switches.length;
+        if (gate >= 0) {
+          const act = handle(s.map.gates[gate]!, s.gates[gate]!, thief);
+          text = act ? `[use] ${act.ticks > 20 ? "garder : " : ""}${act.name}` : "";
+        } else {
+          const zone = s.map.switches[target.job - Job.Switch]!.zone;
+          const on = s.map.lamps.some((l, i) => l.zone === zone && l.mains && s.light.lamps[i]);
+          text = on ? "[use] éteindre" : "[use] allumer";
+        }
+      } else if (target.thing && target.aimed) text = `[alt] ${PROPS[target.thing.k]!.the}`;
     }
     if (this.prompt.dataset.key !== text + this.keys.device) {
       this.prompt.dataset.key = text + this.keys.device;
@@ -492,7 +521,7 @@ export class TheHeistScreen implements GameScreen {
     const cards = (): Node => h("div", { class: "heist-classes" }, ...classesOf(me.team).map((c, i) => h("div", { class: c.id === pickOf ? "on" : "" }, h("strong", {}, h("kbd", {}, String(i + 1)), c.name), h("span", {}, c.line), h("span", { class: "muted" }, c.power))));
     if (me.local && s.phase === Phase.Brief) {
       key = `brief${left}|${pickOf}`;
-      nodes = [h("h2", {}, me.team === Team.Thief ? `Volez ${PRIZE[s.map.id]}` : `Protégez ${PRIZE[s.map.id]}`), h("p", {}, me.team === Team.Thief ? "Dans le noir, les vigiles ne te voient pas." : "Tu ne vois un voleur que dans la lumière."), cards(), h("p", { class: "muted" }, `${left} s`)];
+      nodes = [h("h2", {}, me.team === Team.Thief ? `Volez ${PRIZE[s.map.id]}` : `Protégez ${PRIZE[s.map.id]}`), h("p", {}, `${cap(s.map.where)}. ${me.team === Team.Thief ? "Prends-la, puis sors. Dans le noir, on ne te voit pas." : "Tu ne vois un voleur que dans la lumière."}`.replace("Prends-la", s.map.id === "rue" ? "Prends-le" : "Prends-la")), cards(), h("p", { class: "muted" }, `${left} s`)];
     } else if (me.local && me.st === St.Down && s.phase === Phase.Play) {
       const t = Math.max(1, Math.ceil(m.back / 60));
       const last = me.team === Team.Thief && s.lives <= 0;
@@ -509,6 +538,23 @@ export class TheHeistScreen implements GameScreen {
       this.big.classList.toggle("low", key === "tache");
     }
     if (key === "tache") this.big.querySelector<HTMLElement>("i")!.style.transform = `scaleX(${m.done.toFixed(3)})`;
+  }
+
+  /** Ce que je savais de chaque passage. Un vigile remarque ce qui a changé sous ses yeux : quelqu'un est passé. */
+  private readonly known: number[] = [];
+  private knownRound = -1;
+  private clues(s: Scene, me: ActorPose, now: number): void {
+    const fresh = this.knownRound !== s.round;
+    this.knownRound = s.round;
+    s.map.gates.forEach((g, i) => {
+      const [was, st] = [this.known[i], s.gates[i]!];
+      this.known[i] = st;
+      if (fresh || was === st || (st !== Gate.Open && st !== Gate.Broken)) return;
+      // Celles qu'ouvre mon camp ne disent rien.
+      if (s.actors.some((a) => a.team === me.team && a.seen && Math.hypot(a.x - g.x, a.y - g.y) < 2.2)) return;
+      const text = { porte: "Porte ouverte", grille: "Grille déplacée", volet: st === Gate.Broken ? "Volet cassé" : "Volet ouvert", fenetre: "Vitrine cassée" }[g.kind];
+      this.sounds.push({ x: g.x, y: g.y, z: g.z0 + 1.2, until: now + 2600, text });
+    });
   }
 
   /** Le nom des équipiers, et les bruits entendus. Rien d'autre : on se repère par le lieu. */
@@ -550,7 +596,7 @@ export class TheHeistScreen implements GameScreen {
       this.acts.replaceChildren(
         act("main", g.melee ? "matraque" : "tirer", g.melee ? null : h("span", { class: "heist-shots" }, ...Array.from({ length: g.mag }, () => h("i")))),
         act("alt", b.k >= 0 ? "redevenir humain" : def.power.toLowerCase(), h("span", { class: "cool" }, h("i"))),
-        ...(def.torch ? [act("drop", b.lamp ? "éteindre la lampe" : "allumer la lampe")] : me.bag ? [act("drop", "lancer la cible")] : []),
+        ...(def.torch ? [act("drop", b.lamp ? "éteindre la lampe" : "allumer la lampe")] : [act("drop", me.bag ? "lancer la cible" : "lancer un jeton", me.bag ? null : h("span", { class: "cool" }, h("i")))]),
       );
     }
     // Déguisé, la barre se vide avec le temps qui reste ; sinon elle se remplit avec la recharge.
@@ -560,6 +606,8 @@ export class TheHeistScreen implements GameScreen {
       bar.style.transform = `scaleX(${k.toFixed(3)})`;
       bar.parentElement!.parentElement!.classList.toggle("ready", b.k >= 0 || b.cdAlt === 0);
     }
+    const coin = this.acts.querySelector<HTMLElement>(".a-drop .cool i");
+    if (coin) (coin.style.transform = `scaleX(${(1 - b.cdToss / TOSS.cd).toFixed(3)})`), coin.parentElement!.parentElement!.classList.toggle("ready", b.cdToss === 0);
     this.acts.querySelectorAll<HTMLElement>(".heist-shots i").forEach((el, i) => el.style.setProperty("--k", b.reload > 0 ? String(Math.max(0, Math.min(1, (1 - b.reload / g.reload) * g.mag - i))) : i < b.ammo ? "1" : "0"));
     this.acts.classList.toggle("reload", b.reload > 0);
   }
@@ -635,6 +683,9 @@ export class TheHeistScreen implements GameScreen {
       this.sens = Number(speed.value);
       localStorage.setItem(SPEED, speed.value);
     });
+    const bright = h("input", { attrs: { type: "range", min: BRIGHT.min, max: BRIGHT.max, step: BRIGHT.step, "aria-label": "Luminosité" } });
+    bright.value = String(brightness.get());
+    bright.addEventListener("input", () => brightness.set(Number(bright.value)));
     const info = h("p", { class: "muted small" });
     const quality = (): void => void (info.textContent = `Qualité 3D${qualityPref.get() === "auto" ? " : s'adapte à la machine" : ""}. En ce moment : ${this.stage?.qualityName ?? "haute"}.`);
     quality();
@@ -644,13 +695,19 @@ export class TheHeistScreen implements GameScreen {
         h("li", {}, "Voleurs : prenez la cible, puis sortez-la par la seule issue ouverte. L'ombre vous cache."),
         h("li", {}, "Vigiles : tenez jusqu'au bout. Vous ne voyez un voleur que s'il est éclairé, ou tout près."),
         h("li", {}, "Lampes, interrupteurs et disjoncteur servent aux deux camps. Une balle casse une lampe."),
+        h("li", {}, "En courant, on enjambe tables et comptoirs ; [jump] grimpe un rebord de deux mètres. Une porte s'ouvre en la poussant : sans bruit en marchant.".replace(/[[\]]/g, "").replace("jump", "Espace")),
+        h("li", {}, "Voleurs : les grilles basses mènent ailleurs. Un jeton lancé attire l'oreille. Vigiles : une porte ouverte, une grille déplacée, quelqu'un est passé."),
         h("li", {}, "Ombre : un coup dans le dos assomme. Costaud : un coup à moins de trois mètres aussi."),
+        h("li", {}, "Points : 1 par adversaire assommé ou cible renvoyée, 2 pour la voler, 3 pour la sortir, 2 à tout le camp qui gagne la manche."),
         h("li", {}, "[1] et [2] : changer de classe, tout de suite pendant la préparation, sinon au prochain retour.".replace(/[[\]]/g, "")),
       ),
       this.keys.editor(() => (this.actsKey = ""), (why) => this.deps.toast(why)),
       h("label", { class: "heist-speed" }, "Vitesse de la souris", speed),
+      h("label", { class: "heist-speed" }, "Luminosité", bright),
+      h("p", { class: "muted small" }, "Elle éclaircit le lieu. Un joueur caché reste caché."),
       h("div", { class: "row wrap" }, segmented(["auto", "haute", "moyenne", "basse"] as const, qualityPref.get(), (q) => (qualityPref.set(q), this.stage?.applyQuality(), quality()))),
       info,
+      h("div", { class: "row wrap" }, h("span", { class: "muted small" }, "Matières du casino"), segmented(["nouvelles", "avant"] as const, fineMatter.get() ? "nouvelles" : "avant", (q) => (fineMatter.set(q === "nouvelles"), this.stage?.applyMatter()))),
       h("div", { class: "row end" }, h("button", { class: "btn primary", on: { click: () => (close(), this.lock()) } }, "Reprendre")),
     ], () => {
       this.closeMenu = null;

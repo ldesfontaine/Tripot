@@ -20,6 +20,8 @@ export interface Piece {
 export interface Lot {
   /** Modèle de l'atelier, ou `voiture`, dessinée ici. */
   model: string;
+  /** Pièce du modèle ; la première sinon. */
+  node?: string;
   /** Volumes de la map que ce lot remplace. */
   look?: string;
   pieces: Piece[];
@@ -56,6 +58,12 @@ export function lots(def: MapDef): Lot[] {
       { model: "fourgon", look: "fourgon", pieces: of("fourgon").map((s) => ({ x: s.x, y: s.y, z: 0, rot: 0 })) },
       { model: "voiture", look: "voiture", pieces: of("voiture").map((s, i) => ({ x: s.x, y: s.y, z: 0, rot: i % 2 ? N : 0, color: CARS[i % CARS.length]! })) },
       { model: "auvent", look: "auvent", pieces: of("auvent").flatMap((s) => run({ ...s, z0: 2.5 }, 3, 1, 1).map((p) => ({ ...p, y: 12.42 }))) },
+      ...([["l16", 1.6, 0, 1.9], ["l20", 2, 1.9, 2.3], ["l28", 2.8, 2.3, 9]] as const).map(([node, size, from, to]) => ({
+        model: "palissade", node, look: "palissade",
+        pieces: of("palissade").filter((s) => Math.max(s.hw, s.hd) * 2 >= from && Math.max(s.hw, s.hd) * 2 < to).map((s, i): Piece => ({ x: s.x, y: s.y, z: 0, rot: (long(s) ? 0 : E) + (i % 2 ? N : 0), scale: [(Math.max(s.hw, s.hd) * 2) / size, 1, 1] })),
+      })),
+      { model: "planche", look: "planche", pieces: of("planche").map((s) => ({ x: s.x, y: s.y, z: s.z0, rot: 0 })) },
+      { model: "echafaudage", node: "rue", look: "echafaud", pieces: [{ x: 18.175, y: 23.7, z: 0, rot: 0 }] },
       { model: "lampadaire", look: "lampadaire", pieces: POSTS.map(([x, y]) => ({ x, y, z: 0, rot: 0 })) },
       ...([1, 2, 3] as const).map((k) => ({ model: `facade_${k}`, look: `front${k}`, pieces: FRONTS.filter((f) => f.kind === k).map((f) => ({ ...f, z: 0 })) })),
     ];
@@ -66,6 +74,8 @@ export function lots(def: MapDef): Lot[] {
       { model: "rampe", look: "rail", pieces: of("rail").flatMap((s) => run(s, 2.4, 1, 0.9)) },
       // Deux ordres superposés : une colonne par étage, comme la salle.
       { model: "colonne", look: "colonne", pieces: of("colonne").flatMap((s): Piece[] => (s.z0 > 0 ? [{ x: s.x, y: s.y, z: s.z0, rot: 0, scale: [1.4, (s.z1 - s.z0) / 3.2, 1.4] }] : [0, 3.6].map((z) => ({ x: s.x, y: s.y, z, rot: 0, scale: [0.9, 3.6 / 3.2, 0.9] })))) },
+      // La trappe des combles, relevée : elle donne derrière la cible.
+      { model: "trappe", node: "ouverte", pieces: [{ x: 27, y: 38.4, z: 3.6, rot: 0 }] },
       { model: "lustre", pieces: LUSTRES.map(([x, y, z, k]) => ({ x, y, z, rot: x, scale: [k, k, k] })) },
     ];
   return [{ model: "portique", look: "portique", pieces: GATES.flatMap((x) => [0, 1, 2].map((k) => ({ x: x + k * 1.6, y: 6.15, z: PLATFORM, rot: 0, scale: [1.46, 1, 1] as [number, number, number] }))) }];
@@ -132,7 +142,8 @@ export async function furnish(def: MapDef, mat: THREE.Material, add: (o: THREE.O
   await Promise.all(
     lots(def).map(async (l) => {
       if (!l.pieces.length) return;
-      const geo = l.model === "voiture" ? car() : (await model(l.model))?.values().next().value;
+      const parts = l.model === "voiture" ? null : await model(l.model);
+      const geo = l.model === "voiture" ? car() : l.node ? parts?.get(l.node) : parts?.values().next().value;
       if (!geo) return;
       add(place(geo, mat, l.pieces));
       if (l.look) ready(l.look);

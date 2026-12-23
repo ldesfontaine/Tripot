@@ -41,8 +41,9 @@ export class Doors {
       this.group.add(m);
     }
   }
-  frame(exit: number, time: number): void {
-    this.group.children.forEach((c, i) => (c.visible = i === exit));
+  /** `wide` : les deux sont ouvertes. */
+  frame(exit: number, wide: boolean, time: number): void {
+    this.group.children.forEach((c, i) => (c.visible = exit >= 0 && (wide || i === exit)));
     this.mat.uniforms.time!.value = time;
   }
   dispose(): void {

@@ -20,8 +20,12 @@ uniform vec4 uGains; // lampes, luminosité choisie, vision de nuit, hauteur de 
 uniform vec4 uNight; // centre et portée de la vision de nuit
 uniform vec4 uTorchAt[${TORCHES}]; // place, portée
 uniform vec4 uTorchTo[${TORCHES}]; // direction, cosinus
-uniform vec4 uTorchGlow[${TORCHES}]; // couleur × force, place dans la carte d'ombres
+uniform vec4 uTorchGlow[${TORCHES}]; // couleur × force
+uniform vec4 uTorchHit[${TORCHES}]; // devant ce que l'axe touche, force du rebond
+uniform highp sampler2DShadow uTorchMap; uniform mat4 uTorchMat[${TORCHES}]; uniform float uSoft;
+#ifndef AIR
 varying vec3 vPlace; varying vec3 vFacing;
+#endif
 
 float sliceOf(float z) {
   float top = uLow.x + (uLow.z - 1.0) * uLow.y;
@@ -46,13 +50,22 @@ float coneOf(float c, float lim, float d, float range) {
   float q = 1.0 - r * r * r * r;
   return e <= 0.0 || q <= 0.0 ? 0.0 : smoothstep(0.0, 0.35, e) * (0.75 + 0.25 * e * e) * q * q;
 }
+/** Part de lumière d'une torche qui arrive là, dans le repère de l'image ; n : normale, pour s'écarter de la surface. */
+float torchShade(int i, vec3 at, vec3 n, float far) {
+  vec4 q = uTorchMat[i] * vec4(at + n * (0.012 + 0.005 * far), 1.0);
+  if (q.w <= 0.28) return 1.0;
+  vec3 s = q.xyz / q.w;
+  if (uSoft <= 0.0) return texture(uTorchMap, s);
+  vec2 k = vec2(uSoft / ${TORCHES}.0, uSoft);
+  return 0.25 * (texture(uTorchMap, s + vec3(k.x, k.y * 0.4, 0.0)) + texture(uTorchMap, s + vec3(-k.x * 0.4, k.y, 0.0)) + texture(uTorchMap, s - vec3(k.x, k.y * 0.4, 0.0)) + texture(uTorchMap, s - vec3(-k.x * 0.4, k.y, 0.0)));
+}
 `;
 
-/** `reach` : de combien on s'écarte de la surface avant de lire la lumière. */
+/**
+ * Deux entrées pour enrichir une matière, à définir avant ce code : RELIEF(n, p) rend une normale travaillée, dans le repère
+ * de l'image ; GLOSS vaut de 0 (mat) à 1 (verni). Sans elles, rien ne s'ajoute.
+ * `reach` : de combien on s'écarte de la surface avant de lire la lumière. */
 export const shadeOf = (reach: string): string => /* glsl */ `
-#ifndef TORCH_SHADOW
-#define TORCH_SHADOW(i, p, n) 1.0
-#endif
 #ifndef FACING
 #define FACING vFacing
 #endif
@@ -70,8 +83,20 @@ void gleam(vec3 n, vec3 l, vec3 p, vec3 power) {
 #endif
 /** Lumière des lampes à cet endroit, de 0 à 1 : une ampoule de modèle brille avec elle. */
 float lampNear = 1.0;
-vec3 shadeHere(vec3 albedo) {
-  vec3 n = normalize(FACING);
+/** base : teinte de la matière avant son motif. */
+vec3 shadeHere(vec3 albedo, vec3 base) {
+  vec3 n3 = normalize(FACING);
+  #ifdef RELIEF
+    n3 = normalize(RELIEF(n3, vPlace));
+  #endif
+  #ifdef GLOSS
+    vec3 eye = normalize(cameraPosition - vPlace);
+    eye = vec3(eye.x, -eye.z, eye.y);
+    float gloss = GLOSS;
+    float tight = exp2(1.0 + 8.0 * gloss);
+    float shine = 0.0;
+  #endif
+  vec3 n = n3;
   n = vec3(n.x, -n.z, n.y);
   vec3 p = vec3(vPlace.x, -vPlace.z, vPlace.y);
   vec4 e; vec4 d;
@@ -92,6 +117,10 @@ vec3 shadeHere(vec3 albedo) {
   #endif
   lampNear = clamp(lum * 2.5, 0.04, 1.0);
   float felt = lum;
+  #ifdef GLOSS
+    shine += lum * uGains.x * pow(max(0.0, dot(n, normalize(to + eye))), tight);
+  #endif
+  vec3 beams = vec3(0.0);
   for (int i = 0; i < ${TORCHES}; i++) {
     if (uTorchAt[i].w <= 0.0) continue;
     vec3 l = uTorchAt[i].xyz - p;
@@ -100,13 +129,23 @@ vec3 shadeHere(vec3 albedo) {
     float c = coneOf(dot(-l, uTorchTo[i].xyz), uTorchTo[i].w, far, uTorchAt[i].w);
     if (c <= 0.0) continue;
     float face = max(0.0, dot(n, l));
-    c *= TORCH_SHADOW(i, p, n);
-    light += uTorchGlow[i].rgb * c * (0.12 + 0.88 * face);
+    if (face > 0.0) c *= torchShade(i, vPlace, n3, far);
+    // Même rasante, au sol, la tache reste franche : pour les règles, l'angle ne compte pas.
+    beams += uTorchGlow[i].rgb * c * smoothstep(0.0, 0.1, face) * (0.42 + 0.58 * face) * (0.75 + 0.5 * c);
     #ifdef SHINE
     gleam(n, l, p, uTorchGlow[i].rgb * c);
     #endif
+    #ifdef GLOSS
+      shine += 4.0 * c * pow(max(0.0, dot(n, normalize(l + eye))), tight);
+    #endif
     felt += c;
   }
+  // Sous le seuil où un corps se voit, la lumière tombe vite : le bord d'un îlot dit où commence le danger.
+  light = light * mix(0.38, 1.0, smoothstep(${LIT.toFixed(3)} * 0.45, ${LIT.toFixed(3)} * 1.25, felt)) + beams;
+  // Une matière claire ne sature pas : la limite suit sa teinte de base, et le motif garde tout son contraste.
+  float most = 0.78 / max(0.08, dot(base, vec3(0.3, 0.55, 0.15)));
+  float top = max(light.r, max(light.g, light.b));
+  light *= most * (1.0 - exp(-top / most)) / max(top, 1e-4);
   float grey = dot(albedo, vec3(0.3, 0.55, 0.15));
   // La pénombre : ciel et sol, un jour frisant qui distingue les faces, et les coins plus sombres.
   float up = 0.5 + 0.5 * n.z;
@@ -119,6 +158,10 @@ vec3 shadeHere(vec3 albedo) {
   // Une matière noire garde un corps : sans cela, un tapis sombre avale la pénombre.
   vec3 faint = mix(vec3(grey), albedo, 0.5) * 0.6 + 0.09;
   float wake = smoothstep(${(LIT * 0.4).toFixed(3)}, ${(LIT * 1.3).toFixed(3)}, felt);
-  return mix(mix(vec3(grey), albedo, 0.55), albedo, wake) * light * 0.94 + light * 0.012 + faint * dusk;
+  return mix(mix(vec3(grey), albedo, 0.55), albedo, wake) * light * 0.94 + light * 0.012 + faint * dusk
+  #ifdef GLOSS
+    + vec3(min(1.5, shine) * gloss * 0.35)
+  #endif
+  ;
 }
 `;
