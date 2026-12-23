@@ -1,13 +1,14 @@
 # MonoFlop et le vrai Monopoly : ce qui diverge
 
-Étude du 23 décembre 2026. Aucun code n'a été changé. À toi de dire, numéro par numéro, ce qu'on garde et ce qu'on remet.
+Étude du 23 décembre 2026. Aucun code n'a été changé. À toi de dire, numéro par numéro, ce qu'on garde et ce qu'on
+remet.
 
 **Comment lire.** Les écarts vont du plus sensible en jeu au moins sensible. Pour comparer les sommes, tout est ramené à
-notre échelle : au Monopoly on part avec 1 500 € (150 000 F dans l'ancienne édition), chez nous avec 15 000 F. Un montant
-en euros est donc multiplié par dix.
+notre échelle : au Monopoly on part avec 1 500 € (150 000 F dans l'ancienne édition), chez nous avec 15 000 F. Un
+montant en euros est donc multiplié par dix.
 
-**Effort.** Petit : une valeur ou une règle à changer, avec son essai. Moyen : la règle, l'écran et les robots.
-Gros : un mécanisme nouveau.
+**Effort.** Petit : une valeur ou une règle à changer, avec son essai. Moyen : la règle, l'écran et les robots. Gros :
+un mécanisme nouveau.
 
 ## D'un coup d'œil
 
@@ -37,45 +38,46 @@ Gros : un mécanisme nouveau.
 | 22 | Plateau : 38 cases, sept régions | Différent | Non | Garder | Gros |
 | 23 | Petites différences d'écran | Différent | En partie | Garder | Aucun |
 
-**Si tu ne devais en remettre que trois :** les doubles (1), la prison (3) et les loyers bâtis (2). Ce sont elles qui font
-qu'une partie « sent » le Monopoly.
+**Si tu ne devais en remettre que trois :** les doubles (1), la prison (3) et les loyers bâtis (2). Ce sont elles qui
+font qu'une partie « sent » le Monopoly.
 
 ## Les écarts, un par un
 
 ### 1. Un double ne fait pas rejouer (différent)
 
-- **L'original :** un double fait avancer, puis relancer les dés ; au troisième double de suite, on va en prison [A, B, C].
+- **L'original :** un double fait avancer, puis relancer les dés ; au troisième double de suite, on va en prison [A, B,
+  C].
 - **Chez nous :** un double rapporte 50 F par point, soit de 100 à 600 F, et le tour s'arrête là (`engine.ts:626`,
   `board.ts:120`).
-- **En jeu :** au Monopoly, un tour sur six rejoue. On avance d'environ 8 cases par tour au lieu de 7, on achète plus vite,
-  et le troisième double fait peur. Chez nous, un double n'est qu'un petit bonus.
+- **En jeu :** au Monopoly, un tour sur six rejoue. On avance d'environ 8 cases par tour au lieu de 7, on achète plus
+  vite, et le troisième double fait peur. Chez nous, un double n'est qu'un petit bonus.
 - **Conseil :** remettre. C'est la règle que tout le monde connaît, et on la cherche dès le premier double.
 - **Effort :** moyen. Il faut relancer après un achat, une enchère ou une dette, compter les doubles et le montrer.
 
 ### 2. Loyers et coût des bâtiments (différent)
 
 - **L'original :** un terrain nu rapporte peu, puis le loyer explose : Rue de la Paix passe de 500 F nue à 14 000 F avec
-  trois maisons et 20 000 F avec un hôtel. Quatre maisons puis un hôtel, toujours au même prix dans un groupe [B, C ; loyers : G,
-  source secondaire].
+  trois maisons et 20 000 F avec un hôtel. Quatre maisons puis un hôtel, toujours au même prix dans un groupe [B, C ;
+  loyers : G, source secondaire].
 - **Chez nous :** la courbe est plus douce : la Baie des Citrons passe de 470 F nue à 10 340 F avec un hôtel. Trois
   bâtiments puis l'hôtel, de plus en plus chers (`board.ts:35-48`).
-- **En jeu :** notre hôtel moyen rapporte 5 470 F contre 9 930 F au Monopoly, et notre terrain nu 305 F contre 178 F.
-  Un gros loyer fait mal, mais il ruine rarement. Au Monopoly, trois maisons suffisent à renverser la partie.
-- **Conseil :** remettre la courbe d'origine, puis rejouer nos 750 parties de robots avant de valider. Aujourd'hui, il n'y a
-  que 0 à 1 faillite par partie. Sans vraie menace, réunir une région compte moins. Garder nos quatre bâtiments : cela
-  demande de choisir quels loyers sauter.
+- **En jeu :** notre hôtel moyen rapporte 5 470 F contre 9 930 F au Monopoly, et notre terrain nu 305 F contre 178 F. Un
+  gros loyer fait mal, mais il ruine rarement. Au Monopoly, trois maisons suffisent à renverser la partie.
+- **Conseil :** remettre la courbe d'origine, puis rejouer nos 750 parties de robots avant de valider. Aujourd'hui, il
+  n'y a que 0 à 1 faillite par partie. Sans vraie menace, réunir une région compte moins. Garder nos quatre bâtiments :
+  cela demande de choisir quels loyers sauter.
 - **Effort :** moyen. Les valeurs tiennent dans un tableau, mais il faut tout remesurer.
 
 ### 3. Sortir de prison (différent)
 
-- **L'original :** payer 500 F au début de son tour, donner une carte « libéré de prison », ou faire un double. Après trois
-  essais ratés, on paie 500 F et on avance [B, C]. La règle de 1936 est un peu différente : elle ne prévoit l'amende
-  qu'après le troisième essai [A].
-- **Chez nous :** on sort si le total des dés atteint 9 la première fois, 7 la deuxième, et toujours la troisième, sans rien
-  payer. La caution baisse : 900, 600, puis 300 F (`board.ts:111-113`, `engine.ts:620-626`).
-- **En jeu :** on a 28 % de chances de sortir dès le premier essai, contre 17 % avec un double. Chez
-  nous, attendre finit toujours par être gratuit. Au Monopoly, un peu plus d'une fois sur deux, les trois essais échouent et on
-  paie 500 F.
+- **L'original :** payer 500 F au début de son tour, donner une carte « libéré de prison », ou faire un double. Après
+  trois essais ratés, on paie 500 F et on avance [B, C]. La règle de 1936 est un peu différente : elle ne prévoit
+  l'amende qu'après le troisième essai [A].
+- **Chez nous :** on sort si le total des dés atteint 9 la première fois, 7 la deuxième, et toujours la troisième, sans
+  rien payer. La caution baisse : 900, 600, puis 300 F (`board.ts:111-113`, `engine.ts:620-626`).
+- **En jeu :** on a 28 % de chances de sortir dès le premier essai, contre 17 % avec un double. Chez nous, attendre
+  finit toujours par être gratuit. Au Monopoly, un peu plus d'une fois sur deux, les trois essais échouent et on paie
+  500 F.
 - **Conseil :** remettre. « Il me faut un double » se comprend sans explication, un total qui change selon la nuit, non.
 - **Effort :** moyen, avec les textes de l'écran. À faire avec le n° 1.
 
@@ -83,10 +85,10 @@ qu'une partie « sent » le Monopoly.
 
 - **L'original :** le dernier joueur qui n'a pas fait faillite gagne. La notice propose aussi une partie limitée dans le
   temps, gagnée par le plus riche [A, B].
-- **Chez nous :** au bout de 40 tours, le plus riche gagne : argent, biens et bâtiments. S'il ne reste qu'un joueur avant, il
-  gagne tout de suite (`settings.ts:21`, `engine.ts:641-656`).
-- **En jeu :** une partie dure environ 35 minutes à deux et 100 minutes à six (estimation avec des robots, à 25 secondes par tour). Sans
-  limite, elle peut prendre la nuit.
+- **Chez nous :** au bout de 40 tours, le plus riche gagne : argent, biens et bâtiments. S'il ne reste qu'un joueur
+  avant, il gagne tout de suite (`settings.ts:21`, `engine.ts:641-656`).
+- **En jeu :** une partie dure environ 35 minutes à deux et 100 minutes à six (estimation avec des robots, à 25 secondes
+  par tour). Sans limite, elle peut prendre la nuit.
 - **Réglable :** oui. « Limite de tours » sur « aucune » donne la vraie fin. « Limite de temps » existe aussi.
 - **Conseil :** garder 40 tours par défaut. L'esprit de la partie limitée est déjà dans la notice.
 - **Effort :** aucun.
@@ -94,10 +96,12 @@ qu'une partie « sent » le Monopoly.
 ### 5. Faillite envers un joueur (différent)
 
 - **L'original :** celui qui te ruine prend tout : ton argent, tous tes terrains et tes cartes de prison [A, B, C].
-- **Chez nous :** il est seulement remboursé. Il prend l'argent, puis des biens du plus cher au moins cher jusqu'à couvrir la
-  dette. Le reste redevient libre (`engine.ts:658-688`).
-- **En jeu :** ruiner quelqu'un pour une petite somme rapporte peu chez nous. Au Monopoly, c'est le grand coup de la partie.
-- **Conseil :** remettre, surtout si on remet les loyers du n° 2. À deux joueurs, cela ne change rien : la partie est finie.
+- **Chez nous :** il est seulement remboursé. Il prend l'argent, puis des biens du plus cher au moins cher jusqu'à
+  couvrir la dette. Le reste redevient libre (`engine.ts:658-688`).
+- **En jeu :** ruiner quelqu'un pour une petite somme rapporte peu chez nous. Au Monopoly, c'est le grand coup de la
+  partie.
+- **Conseil :** remettre, surtout si on remet les loyers du n° 2. À deux joueurs, cela ne change rien : la partie est
+  finie.
 - **Effort :** petit.
 
 ### 6. Gendarmerie (différent)
@@ -112,10 +116,10 @@ qu'une partie « sent » le Monopoly.
 
 - **L'original :** quatre gares à 2 000 F. Le loyer est fixe : 250, 500, 1 000 ou 2 000 F selon le nombre de gares du
   propriétaire [C].
-- **Chez nous :** quatre tribus à 2 100 F. Le visiteur donne 4 % de son argent liquide par tribu du propriétaire, 100 F au
-  moins (`board.ts:54` et `121-123`, `engine.ts:230`).
-- **En jeu :** face à un joueur qui a 15 000 F, une tribu rapporte 600 F et quatre en rapportent 2 400. Face à un joueur qui
-  n'a plus que 3 000 F, c'est 120 et 480 F. On ne sait donc jamais ce que vaut une tribu.
+- **Chez nous :** quatre tribus à 2 100 F. Le visiteur donne 4 % de son argent liquide par tribu du propriétaire, 100 F
+  au moins (`board.ts:54` et `121-123`, `engine.ts:230`).
+- **En jeu :** face à un joueur qui a 15 000 F, une tribu rapporte 600 F et quatre en rapportent 2 400. Face à un joueur
+  qui n'a plus que 3 000 F, c'est 120 et 480 F. On ne sait donc jamais ce que vaut une tribu.
 - **Conseil :** remettre les loyers fixes des gares, en gardant les noms et le mot « coutume ». C'est clair et ça
   récompense celui qui réunit les quatre.
 - **Effort :** petit.
@@ -130,8 +134,9 @@ qu'une partie « sent » le Monopoly.
 
 ### 9. La cagnotte (variante maison en option)
 
-- **L'original :** rien au milieu du plateau. La notice récente le dit en toutes lettres : ne jamais y laisser d'argent [C].
-  Une règle en francs trouvée en ligne, sans date ni éditeur, la prévoit pourtant [D]. C'est peut-être celle que tu as connue.
+- **L'original :** rien au milieu du plateau. La notice récente le dit en toutes lettres : ne jamais y laisser d'argent
+  [C]. Une règle en francs trouvée en ligne, sans date ni éditeur, la prévoit pourtant [D]. C'est peut-être celle que tu
+  as connue.
 - **Chez nous :** taxes et amendes, et rien d'autre, remplissent une cagnotte. Qui s'arrête sur la place la prend
   (`settings.ts:16-17`, `engine.ts:395-401` et `491-498`).
 - **En jeu :** un coup de chance qui peut relancer un joueur en retard, et qui allonge un peu la partie.
@@ -168,34 +173,36 @@ qu'une partie « sent » le Monopoly.
 ### 13. Effets des cartes (différent)
 
 - **L'original :** 16 cartes Chance et 16 cartes Caisse de communauté [B, C]. D'après une liste en francs [H, source
-  secondaire] : avancer jusqu'à Départ, à une rue ou à une gare, reculer de trois cases, aller en prison, en sortir, payer
-  des réparations par maison et par hôtel, et recevoir ou payer des sommes fixes, de 100 à 2 000 F à notre échelle.
-- **Chez nous :** 15 « Événement de la vie » et 15 « Coutume » (`cards.ts:51-86`). Chaque paquet a sa carte « Camp Est » et
-  son bon de sortie, comme l'original.
-- **Ce qui manque :** aucune carte n'envoie directement à Tontouta. Une seule fait payer les bâtiments (250 F par terrain
-  bâti, 300 F au moins), sans compter les étages.
-- **Ce qu'on a ajouté :** un loyer offert, un chantier offert, des gains tirés aux dés, et des sommes qui dépendent du plus
-  riche ou du plus pauvre.
-- **Détail :** au Monopoly, une carte de prison gardée en main quitte le paquet. Chez nous, elle y retourne tout de suite
-  (`engine.ts:534-541`) : plusieurs joueurs peuvent donc avoir un bon venu de la même carte.
+  secondaire] : avancer jusqu'à Départ, à une rue ou à une gare, reculer de trois cases, aller en prison, en sortir,
+  payer des réparations par maison et par hôtel, et recevoir ou payer des sommes fixes, de 100 à 2 000 F à notre
+  échelle.
+- **Chez nous :** 15 « Événement de la vie » et 15 « Coutume » (`cards.ts:51-86`). Chaque paquet a sa carte « Camp Est »
+  et son bon de sortie, comme l'original.
+- **Ce qui manque :** aucune carte n'envoie directement à Tontouta. Une seule fait payer les bâtiments (250 F par
+  terrain bâti, 300 F au moins), sans compter les étages.
+- **Ce qu'on a ajouté :** un loyer offert, un chantier offert, des gains tirés aux dés, et des sommes qui dépendent du
+  plus riche ou du plus pauvre.
+- **Détail :** au Monopoly, une carte de prison gardée en main quitte le paquet. Chez nous, elle y retourne tout de
+  suite (`engine.ts:534-541`) : plusieurs joueurs peuvent donc avoir un bon venu de la même carte.
 - **Conseil :** garder. Les textes sont les nôtres, et ces cartes font parler la table.
 - **Effort :** aucun.
 
 ### 14. Taxes (différent)
 
-- **L'original :** deux cases. Impôt sur le revenu : 2 000 F ; taxe de luxe : 1 000 F [C]. Dans l'ancienne édition en francs,
-  l'impôt était de 10 % ou 2 000 F, au choix [F, source secondaire].
-- **Chez nous :** quatre cases (`engine.ts:514-530`, `board.ts:114-117`). TGC : 22 % du plus cher de ses biens, soit 1 030 F au
-  plus. Cafat : 150 F par bien, 300 F au moins. Taxe sur le sucre : 650 F. Ruamm : chacun donne 250 F au plus pauvre.
-- **En jeu :** on est taxé plus souvent. Les sommes suivent ce qu'on possède : peu pour un joueur pauvre, davantage pour un gros
-  propriétaire (1 500 F de Cafat avec dix biens).
+- **L'original :** deux cases. Impôt sur le revenu : 2 000 F ; taxe de luxe : 1 000 F [C]. Dans l'ancienne édition en
+  francs, l'impôt était de 10 % ou 2 000 F, au choix [F, source secondaire].
+- **Chez nous :** quatre cases (`engine.ts:514-530`, `board.ts:114-117`). TGC : 22 % du plus cher de ses biens, soit 1
+  030 F au plus. Cafat : 150 F par bien, 300 F au moins. Taxe sur le sucre : 650 F. Ruamm : chacun donne 250 F au plus
+  pauvre.
+- **En jeu :** on est taxé plus souvent. Les sommes suivent ce qu'on possède : peu pour un joueur pauvre, davantage pour
+  un gros propriétaire (1 500 F de Cafat avec dix biens).
 - **Conseil :** garder. Ce sont de bonnes blagues locales, et l'effet reste modéré.
 - **Effort :** aucun.
 
 ### 15. Compagnies d'eau et d'électricité (manquant)
 
-- **L'original :** deux compagnies à 1 500 F. Le loyer vaut 40 fois le total des dés, ou 100 fois si on a les deux, à notre
-  échelle [B, C].
+- **L'original :** deux compagnies à 1 500 F. Le loyer vaut 40 fois le total des dés, ou 100 fois si on a les deux, à
+  notre échelle [B, C].
 - **Chez nous :** rien d'équivalent (`board.ts:56-95`).
 - **En jeu :** deux biens de moins à acheter et à échanger.
 - **Conseil :** garder sans. Il faudrait deux cases de plus sur un plateau déjà dessiné.
@@ -203,12 +210,12 @@ qu'une partie « sent » le Monopoly.
 
 ### 16. Pénurie de maisons et d'hôtels (manquant)
 
-- **L'original :** 32 maisons et 12 hôtels. S'il n'y en a plus, on attend ; si plusieurs joueurs veulent les derniers, ils
-  sont vendus aux enchères [A, B, C].
+- **L'original :** 32 maisons et 12 hôtels. S'il n'y en a plus, on attend ; si plusieurs joueurs veulent les derniers,
+  ils sont vendus aux enchères [A, B, C].
 - **Chez nous :** aucune limite. `buildRefusal` ne regarde jamais un stock (`engine.ts:239-256`).
 - **En jeu :** au Monopoly, un joueur malin garde ses maisons sans passer à l'hôtel, pour en priver les autres.
-- **Conseil :** garder sans limite. Nos bâtiments se transforment sur place, et nos parties de robots n'atteignent qu'environ
-  28 étages bâtis à six joueurs : le stock manquerait rarement.
+- **Conseil :** garder sans limite. Nos bâtiments se transforment sur place, et nos parties de robots n'atteignent
+  qu'environ 28 étages bâtis à six joueurs : le stock manquerait rarement.
 - **Effort :** gros, à cause des enchères sur les bâtiments.
 
 ### 17. Faillite envers la banque (manquant)
@@ -221,20 +228,22 @@ qu'une partie « sent » le Monopoly.
 
 ### 18. Construire seulement à son tour (différent)
 
-- **L'original :** on peut acheter des maisons à tout moment, même entre les tours des autres [A, B, C]. La règle en francs
-  sans date dit au contraire « durant votre tour » [D].
-- **Chez nous :** seulement à son tour. On peut vendre un bâtiment ou mettre un bien en gage n'importe quand, sauf pendant une
-  enchère (`engine.ts:253` et `981-995`).
+- **L'original :** on peut acheter des maisons à tout moment, même entre les tours des autres [A, B, C]. La règle en
+  francs sans date dit au contraire « durant votre tour » [D].
+- **Chez nous :** seulement à son tour. On peut vendre un bâtiment ou mettre un bien en gage n'importe quand, sauf
+  pendant une enchère (`engine.ts:253` et `981-995`).
 - **En jeu :** on ne peut pas bâtir juste avant qu'un adversaire lance les dés près de chez soi.
 - **Conseil :** garder. Avec des amis à 300 ms, ce serait une course au clic injuste.
 - **Effort :** moyen.
 
 ### 19. Enchères (différent)
 
-- **L'original :** si on n'achète pas, la vente aux enchères est obligatoire, et tout le monde y participe, même celui qui a
-  refusé. Le prix de départ est libre en 1936 et 2001 [A, B] ; il est de 100 F, puis 10 F de plus au moins, en 2022 [C].
-- **Chez nous :** enchère automatique aussi, ouverte à tous. La première mise vaut 10 % du prix, chaque surenchère au moins 5 %,
-  avec 20 secondes au départ et 8 secondes au moins après chaque mise (`board.ts:127-132`, `engine.ts:692-721`).
+- **L'original :** si on n'achète pas, la vente aux enchères est obligatoire, et tout le monde y participe, même celui
+  qui a refusé. Le prix de départ est libre en 1936 et 2001 [A, B] ; il est de 100 F, puis 10 F de plus au moins, en
+  2022 [C].
+- **Chez nous :** enchère automatique aussi, ouverte à tous. La première mise vaut 10 % du prix, chaque surenchère au
+  moins 5 %, avec 20 secondes au départ et 8 secondes au moins après chaque mise (`board.ts:127-132`,
+  `engine.ts:692-721`).
 - **En jeu :** on ne peut pas emporter un terrain pour une bouchée de pain, et la vente reste courte.
 - **Réglable :** on peut couper les enchères, ce que la vraie règle ne permet pas. Le minimum et le temps sont fixes.
 - **Conseil :** garder. C'est la vraie règle, adaptée au jeu en ligne.
@@ -242,8 +251,8 @@ qu'une partie « sent » le Monopoly.
 
 ### 20. Échanger un bien hypothéqué (manquant)
 
-- **L'original :** le nouveau propriétaire paie tout de suite 10 % à la banque, ou lève l'hypothèque [C]. En 1936, un bien
-  hypothéqué ne pouvait pas se vendre ni s'échanger [A].
+- **L'original :** le nouveau propriétaire paie tout de suite 10 % à la banque, ou lève l'hypothèque [C]. En 1936, un
+  bien hypothéqué ne pouvait pas se vendre ni s'échanger [A].
 - **Chez nous :** il change de main sans frais et reste en gage (`engine.ts:855-869`).
 - **En jeu :** quelques centaines de francs, rarement.
 - **Conseil :** garder. Un frais surprise au moment d'accepter une offre serait mal compris.
@@ -259,12 +268,12 @@ qu'une partie « sent » le Monopoly.
 
 ### 22. Le plateau (différent)
 
-- **L'original :** 40 cases, 22 terrains en huit groupes de deux ou trois, quatre gares, deux compagnies, trois cases Chance et
-  trois Caisse de communauté [B, C, F].
-- **Chez nous :** 38 cases, 22 terrains en sept régions de deux, trois ou quatre, quatre tribus, deux cases de chaque paquet
-  (`board.ts:32-104`).
-- **En jeu :** La Brousse et Le Lagon demandent quatre terrains, donc plus d'échanges. Seules Les Baies n'en demandent que
-  deux. Tout acheter coûte 63 500 F contre 56 900 F.
+- **L'original :** 40 cases, 22 terrains en huit groupes de deux ou trois, quatre gares, deux compagnies, trois cases
+  Chance et trois Caisse de communauté [B, C, F].
+- **Chez nous :** 38 cases, 22 terrains en sept régions de deux, trois ou quatre, quatre tribus, deux cases de chaque
+  paquet (`board.ts:32-104`).
+- **En jeu :** La Brousse et Le Lagon demandent quatre terrains, donc plus d'échanges. Seules Les Baies n'en demandent
+  que deux. Tout acheter coûte 63 500 F contre 56 900 F.
 - **Conseil :** garder. C'est la carte du Caillou, et tu veux garder les noms.
 - **Effort :** gros.
 
@@ -274,10 +283,11 @@ Toutes à garder, sans effort.
 
 - **Réclamer son loyer :** au Monopoly, un loyer oublié est perdu [A, B, C]. Chez nous, il est pris tout seul
   (`engine.ts:503-512`).
-- **Qui commence :** au Monopoly, le plus haut lancer. Chez nous, l'ordre complet est tiré au sort (`engine.ts:159-160`).
+- **Qui commence :** au Monopoly, le plus haut lancer. Chez nous, l'ordre complet est tiré au sort
+  (`engine.ts:159-160`).
 - **Joueur absent :** son tour se joue tout seul, prudemment. C'est ajouté par nous et réglable (`settings.ts:19-26`).
-- **Compte final :** un bien en gage compte pour un quart de son prix chez nous (`engine.ts:342-346`), pour la moitié dans la
-  partie courte du Monopoly [A, B].
+- **Compte final :** un bien en gage compte pour un quart de son prix chez nous (`engine.ts:342-346`), pour la moitié
+  dans la partie courte du Monopoly [A, B].
 - **Abandonner :** face à une dette, on peut se déclarer en faillite même si on pourrait payer (`engine.ts:966-969`).
 
 ## Ce qui est identique
@@ -287,20 +297,21 @@ Toutes à garder, sans effort.
 - **Départ :** la prime tombe en passant comme en s'arrêtant, mais jamais en allant en prison.
 - **Achat :** au prix affiché, à la banque ; sinon, enchère ouverte à tous.
 - **Groupe complet :** obligatoire pour bâtir, et il double le loyer des terrains nus.
-- **Construction et vente :** uniformes, jamais plus d'un étage d'écart ; aucun chantier si un terrain du groupe est en gage.
-- **Hypothèque :** il faut d'abord vendre les bâtiments du groupe ; un bien en gage ne rapporte rien. Les autres terrains du
-  groupe gardent leur loyer doublé, comme en 2022 [C] ; les règles de 1936 et 2001 disaient non [A, B].
+- **Construction et vente :** uniformes, jamais plus d'un étage d'écart ; aucun chantier si un terrain du groupe est en
+  gage.
+- **Hypothèque :** il faut d'abord vendre les bâtiments du groupe ; un bien en gage ne rapporte rien. Les autres
+  terrains du groupe gardent leur loyer doublé, comme en 2022 [C] ; les règles de 1936 et 2001 disaient non [A, B].
 - **En prison :** on touche ses loyers, on construit, on échange et on enchérit ; la carte de sortie peut se vendre.
 - **Simple visite :** s'arrêter sur la case prison ne coûte rien.
-- **Échanges :** terrains sans bâtiment dans leur groupe, argent et cartes de prison, à tout moment comme en 2022 [C]. En
-  1936, il fallait attendre que la banque ait tout vendu [A].
+- **Échanges :** terrains sans bâtiment dans leur groupe, argent et cartes de prison, à tout moment comme en 2022 [C].
+  En 1936, il fallait attendre que la banque ait tout vendu [A].
 - **Dettes :** on vend et on hypothèque pour payer, et la faillite élimine.
 
 ## Prix et loyers de chaque case
 
-Les loyers du Monopoly viennent d'une table de l'édition américaine [G], dans l'ordre des cases. Les prix français [F] sont les
-mêmes. La notice de 2022 confirme trois rues sur 22 : Vaugirard, Courcelles et République. Pour les autres, c'est donc une source
-secondaire. Le loyer nu double si on a tout le groupe, dans les deux jeux.
+Les loyers du Monopoly viennent d'une table de l'édition américaine [G], dans l'ordre des cases. Les prix français [F]
+sont les mêmes. La notice de 2022 confirme trois rues sur 22 : Vaugirard, Courcelles et République. Pour les autres,
+c'est donc une source secondaire. Le loyer nu double si on a tout le groupe, dans les deux jeux.
 
 **Le Monopoly, montants multipliés par dix**
 
@@ -368,8 +379,8 @@ secondaire. Le loyer nu double si on a tout le groupe, dans les deux jeux.
 
 **Sources secondaires**
 
-- **[D] Règle en francs, sans date ni éditeur** : <https://cdn.1j1ju.com/medias/6a/06/1d-monopoly-regle.pdf>. Elle se dit
-  officielle, mais rien ne le prouve. C'est la seule à prévoir une cagnotte au Parc gratuit.
+- **[D] Règle en francs, sans date ni éditeur** : <https://cdn.1j1ju.com/medias/6a/06/1d-monopoly-regle.pdf>. Elle se
+  dit officielle, mais rien ne le prouve. C'est la seule à prévoir une cagnotte au Parc gratuit.
 - **[F] Plateau français, prix en francs** : <https://fr.wikipedia.org/wiki/Monopoly>
 - **[G] Table des loyers, édition américaine** : <https://www.falstad.com/monopoly.html>, identique à
   <https://en.wikibooks.org/wiki/Monopoly/Properties_reference>
@@ -377,5 +388,6 @@ secondaire. Le loyer nu double si on a tout le groupe, dans les deux jeux.
 
 **Pas trouvé :** une notice d'éditeur qui donne le texte des 32 cartes, et une qui donne tous les loyers français.
 
-**Côté jeu :** lu dans le code au commit `1e232a9`, dossier `packages/shared/src/games/monoflop/`. Les chiffres de parties de
-robots viennent de [`2026-12-22-monoflop-regles-classiques.md`](../playtests/2026-12-22-monoflop-regles-classiques.md).
+**Côté jeu :** lu dans le code au commit `1e232a9`, dossier `packages/shared/src/games/monoflop/`. Les chiffres de
+parties de robots viennent de
+[`2026-12-22-monoflop-regles-classiques.md`](../playtests/2026-12-22-monoflop-regles-classiques.md).
