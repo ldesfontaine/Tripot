@@ -24,7 +24,8 @@
 .stick-keys.gone { opacity: 0; translate: -50% 24px; }
 .stick-keys > div { display: flex; align-items: center; gap: var(--s1); transition: opacity 0.3s var(--ease); }
 .stick-keys > div span { margin-left: var(--s1); }
-.stick-keys > div.done { opacity: 0.35; }
+.stick-keys > div.done { opacity: 0.7; }
+.stick-keys > div.done span::after { content: " ✓"; }
 .stick-keys > p { flex-basis: 100%; text-align: center; font-size: var(--t-xs); color: var(--text-soft); }
 .stick kbd { display: inline-block; min-width: 1.9em; padding: 0.16em 0.45em 0.24em; border-radius: 5px; background: #fff6e6; box-shadow: 0 3px 0 #b9a8a0; color: #22142a; font: 800 1em/1.2 var(--font-display); text-align: center; text-shadow: none; }
 /* Rappel d'une touche, au-dessus de mon bonhomme, au moment où elle sert. */

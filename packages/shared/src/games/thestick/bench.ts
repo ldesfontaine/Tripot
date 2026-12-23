@@ -26,6 +26,11 @@ export interface Quality {
   /** Images où l'adversaire saute de plus de 24 px (trois fois la course) sans avoir été projeté, par minute. */
   jumps: number;
   hits: number;
+  /** Coups que l'écran de l'attaquant a montrés, et ceux que le serveur a comptés. */
+  seen: number;
+  counted: number;
+  /** Images où mon bonhomme bondit de plus de 90 px, projections comprises, par minute. */
+  leaps: number;
   /** Coups portés par chacun, et vainqueur (-1 : pas fini). */
   landed: [number, number];
   winner: number;
@@ -58,6 +63,11 @@ export function measure(link: Link | readonly [Link, Link], arena: string, secon
   let snaps = 0;
   let jumps = 0;
   let hits = 0;
+  const claims: number[][] = [[], []];
+  let [seenHits, counted, leaps] = [0, 0, 0];
+  /** Dernier échange de places au chapeau : ce bond-là est voulu. */
+  let swap = -99;
+  const drawn = [null, null] as ({ x: number; y: number } | null)[];
   const landed: [number, number] = [0, 0];
   for (let k = 0; k < seconds * 60 && !host.world.ended; k++) {
     now += TICK_MS;
@@ -71,6 +81,10 @@ export function measure(link: Link | readonly [Link, Link], arena: string, secon
         keys[i] = robotKeys(view, i, keys[i]!, minds[i]!);
         const mine = rs.fighters[i]!;
         const before = shown[i];
+        const from = drawn[i];
+        const far = from ? Math.hypot(mine.x - from.x, mine.y - from.y) : 0;
+        if (far > 90 && far < 900 && mine.act !== Act.Dead && k > swap + 60) leaps++;
+        drawn[i] = mine.act === Act.Dead ? null : { x: mine.x, y: mine.y };
         const calm = me.act !== Act.Stun && me.act !== Act.Dead && me.stop === 0 && me.inv === 0 && host.world.fighters[i]!.act !== Act.Stun;
         // Il pousse, il avance, et pourtant l'image recule de plus d'un pas de course : c'est le défaut qu'on traque.
         if (before && calm && before.stun === 0) {
@@ -89,8 +103,17 @@ export function measure(link: Link | readonly [Link, Link], arena: string, secon
       }
       const packet = c.tickInput(keys[i]!, now);
       post(i, () => host.input(players[i]!.id, packet));
+      // Toujours une touche par paquet : son numéro est celui de la dernière commande.
+      for (const _ of c.touches.splice(0)) claims[i]!.push((k + 1) & 0xffff), seenHits++;
     });
-    for (const e of host.step())
+    const events = host.step();
+    if (events.some((e) => e.e === "swap")) swap = k;
+    claims.forEach((list, i) => {
+      const done = host.world.fighters[i]!.lastSeq;
+      if (list.length && list[0]! <= done && events.some((e) => e.e === "hit" && e.a === i && e.v !== i)) list.shift(), counted++;
+      while (list.length && list[0]! < done - 3) list.shift();
+    });
+    for (const e of events)
       if (e.e === "hit") {
         hits++;
         if (e.a !== e.v) landed[e.a as 0 | 1]++;
@@ -110,5 +133,5 @@ export function measure(link: Link | readonly [Link, Link], arena: string, secon
   }
   errors.sort((a, b) => a - b);
   const at = (p: number) => errors[Math.min(errors.length - 1, Math.floor(errors.length * p))] ?? 0;
-  return { median: at(0.5), p95: at(0.95), worst: at(0.999), snaps: snaps / 2 / (seconds / 60), jumps: jumps / 2 / (seconds / 60), hits, landed, winner: host.world.ended?.winner ?? -1 };
+  return { median: at(0.5), p95: at(0.95), worst: at(0.999), snaps: snaps / 2 / (seconds / 60), jumps: jumps / 2 / (seconds / 60), hits, seen: seenHits, counted, leaps: leaps / 2 / (seconds / 60), landed, winner: host.world.ended?.winner ?? -1 };
 }

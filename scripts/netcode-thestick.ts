@@ -16,9 +16,13 @@ const LINKS: Link[] = [
 const f = (n: number, d = 1) => n.toFixed(d).replace(".", ",").padStart(7);
 console.log(`corrections en pixels, hors projections ; images qui reculent ou qui sautent, par minute (${SEC} s par arène et par ligne)`);
 for (const l of LINKS.slice(Number(process.argv[3] ?? 0), Number(process.argv[4] ?? 9))) {
-  console.log(`\naller-retour ${l.rtt} ms, gigue ${l.jitter} ms, pertes ${l.loss * 100} %\n  arène             médiane     p95    pire  reculs/min  sauts de l'autre/min`);
+  console.log(`\naller-retour ${l.rtt} ms, gigue ${l.jitter} ms, pertes ${l.loss * 100} %\n  arène             médiane     p95    pire  reculs/min  sauts de l'autre/min  mes bonds/min  coups vus et comptés`);
+  let [seen, counted] = [0, 0];
   for (const id of ARENA_IDS) {
     const q = measure(l, id, SEC, 3);
-    console.log(`  ${ARENAS[id]!.name.padEnd(16)} ${f(q.median)} ${f(q.p95)} ${f(q.worst)} ${f(q.snaps)}   ${f(q.jumps)}`);
+    console.log(`  ${ARENAS[id]!.name.padEnd(16)} ${f(q.median)} ${f(q.p95)} ${f(q.worst)} ${f(q.snaps)}   ${f(q.jumps)}   ${f(q.leaps)}   ${String(q.counted).padStart(4)} sur ${q.seen}`);
+    seen += q.seen;
+    counted += q.counted;
   }
+  console.log(`  coups vus à l'écran et comptés : ${Math.round((100 * counted) / Math.max(1, seen))} %`);
 }

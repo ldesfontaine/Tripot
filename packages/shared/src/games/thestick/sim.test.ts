@@ -225,9 +225,9 @@ describe("TheStick : compensation de latence (rewind)", () => {
     expect(b.dmg).toBe(0);
   });
 
-  it("plafonne le rewind à 400 ms", () => {
-    expect(MAX_REWIND_TICKS).toBeLessThanOrEqual(Math.round(0.4 * TICK_RATE));
-    // Le client prétend voir 55 ticks en arrière : on ne remonte que de 24, où B était déjà loin.
+  it("plafonne le rewind à 530 ms", () => {
+    expect(MAX_REWIND_TICKS).toBeLessThanOrEqual(Math.round(0.54 * TICK_RATE));
+    // Le client prétend voir 55 ticks en arrière : on ne remonte que de 32, où B était déjà loin.
     const w = duel(44);
     const [a, b] = w.fighters;
     for (let k = 0; k < 55; k++) {

@@ -209,6 +209,7 @@ describe("netcode : prédiction, réconciliation, interpolation (150 ms de RTT, 
 describe("ce que ressent le joueur, pertes comprises (combats de robots)", () => {
   // Mesures complètes : pnpm netcode:stick.
   it.each([[0, 0, 0], [80, 8, 0.01], [150, 15, 0.02], [250, 25, 0.02], [300, 20, 0.02]])("aller-retour %i ms, gigue %i, pertes %f : ni recul chez soi, ni saut chez l'autre", (rtt, jitter, loss) => {
+    let [seen, counted, leaps] = [0, 0, 0];
     for (const arena of ["toits", "roue", "cirque", "chantier", "hotel"]) {
       const q = measure({ rtt, jitter, loss }, arena, 25, 3);
       expect(q.hits).toBeGreaterThan(3);
@@ -217,6 +218,12 @@ describe("ce que ressent le joueur, pertes comprises (combats de robots)", () =>
       expect(q.snaps).toBeLessThanOrEqual(6);
       // Un paquet perdu à 300 ms laisse un trou de plus d'un tiers de seconde : l'autre finit par glisser.
       expect(q.jumps).toBeLessThanOrEqual(rtt >= 300 ? 18 : rtt > 200 ? 13 : 5);
+      seen += q.seen;
+      counted += q.counted;
+      leaps += q.leaps / 5;
     }
+    // Un coup que mon écran montre doit compter, sauf si l'autre m'avait touché avant ou si un paquet s'est perdu.
+    expect(counted / seen).toBeGreaterThan(rtt >= 300 ? 0.45 : rtt > 200 ? 0.5 : rtt > 100 ? 0.6 : 0.7);
+    expect(leaps).toBeLessThan(rtt > 200 ? 4 : 2);
   }, 120_000);
 });

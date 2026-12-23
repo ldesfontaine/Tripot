@@ -58,11 +58,11 @@ export const PLUNGE = 22;
 /** Arc : charge maximale (1,5 s). */
 export const BOW_MAX = 90;
 /**
- * Compensation de latence : on ne remonte jamais plus loin que 400 ms. C'est ce qu'il faut à 300 ms
- * d'aller-retour, affichage compris ; à 250 ms de plafond, un joueur lointain perdait neuf duels sur dix.
+ * Compensation de latence : on ne remonte jamais plus loin que 530 ms. À 300 ms d'aller-retour, l'affichage
+ * et la gigue comptés, il en faut autant ; à 400 ms, un coup vu à l'écran sur deux ne comptait pas.
  */
-export const MAX_REWIND_TICKS = 24;
-const HISTORY = 36;
+export const MAX_REWIND_TICKS = 32;
+const HISTORY = 64;
 
 export const Act = { Free: 0, Attack: 1, Charge: 2, Stun: 3, Dead: 4, Hang: 6 } as const;
 export type ActKind = (typeof Act)[keyof typeof Act];
@@ -227,7 +227,7 @@ export interface World {
   cracks: number[];
   rng: number;
   /** Positions passées (rewind des boîtes de coups). */
-  history: { tick: number; pos: { x: number; y: number; alive: boolean }[] }[];
+  history: { tick: number; pos: Past[] }[];
   ended: { winner: number; ranking: number[]; team: number } | null;
   endTick: number;
 }
@@ -704,14 +704,23 @@ function land(f: Fighter, y: number): void {
 }
 
 /** Note où les autres ont vu ce bonhomme au tick qui vient de passer (voir BrHost : trou de réseau). */
-export function notePast(w: World, f: { slot: number; x: number; y: number }): void {
+export function notePast(w: World, f: { slot: number; x: number; y: number; act: number; ground: boolean }): void {
   const h = w.history[(w.tick - 1) % HISTORY];
   const p = h?.tick === w.tick - 1 ? h.pos[f.slot] : undefined;
-  if (p) Object.assign(p, { x: f.x, y: f.y });
+  if (p) Object.assign(p, { x: f.x, y: f.y, act: f.act, ground: f.ground });
 }
 
-function pastPos(w: World, slot: number, back: number): { x: number; y: number; alive: boolean } | null {
-  const t = w.tick - back;
+interface Past {
+  x: number;
+  y: number;
+  alive: boolean;
+  act: number;
+  ground: boolean;
+}
+
+/** Un bonhomme tel que le montrait l'image du tick `w.tick - back` : elle est prise après le pas, notée au tick d'avant. */
+function pastPos(w: World, slot: number, back: number): Past | null {
+  const t = w.tick - back - 1;
   const h = w.history[((t % HISTORY) + HISTORY) % HISTORY];
   return h && h.tick === t ? (h.pos[slot] ?? null) : null;
 }
@@ -789,8 +798,8 @@ const friendly = (a: Fighter, b: Fighter) => a.team === b.team && a !== b;
  */
 export type Played = number | undefined | readonly number[];
 
-/** Un tick du monde. played[slot] : voir Played ; late[slot] : pas qu'il a encore de retard après ce tick. */
-export function stepWorld(w: World, played: Played[], late: readonly number[] = []): BrEvent[] {
+/** Un tick du monde. played[slot] : voir Played ; late[slot] : pas qu'il a encore de retard après ce tick ; views[slot] : pour chaque pas joué, le tick que montrait son écran. */
+export function stepWorld(w: World, played: Played[], late: readonly number[] = [], views: readonly (readonly number[])[] = []): BrEvent[] {
   // La manche gagnée, le monde continue de vivre le temps du mot de la fin : on ne fige rien.
   const ev: BrEvent[] = [];
   const arena = arenaOf(w);
@@ -809,6 +818,8 @@ export function stepWorld(w: World, played: Played[], late: readonly number[] = 
     const moved = w.fighters.filter((f) => {
       const b = plans[f.slot]![r - (rounds - plans[f.slot]!.length)];
       if (b === undefined) return false;
+      const view = views[f.slot]?.[r - (rounds - plans[f.slot]!.length)];
+      if (view !== undefined) f.viewTick = Math.min(w.tick, Math.max(w.tick - HISTORY + 4, view));
       if (f.act === Act.Dead) f.prevButtons = b;
       else {
         const back = rounds - 1 - r + (late[f.slot] ?? 0);
@@ -874,7 +885,7 @@ export function stepWorld(w: World, played: Played[], late: readonly number[] = 
   }
 
   // 6. Historique (rewind), puis fin de manche.
-  w.history[w.tick % HISTORY] = { tick: w.tick, pos: w.fighters.map((f) => ({ x: f.x, y: f.y, alive: f.act !== Act.Dead })) };
+  w.history[w.tick % HISTORY] = { tick: w.tick, pos: w.fighters.map((f) => ({ x: f.x, y: f.y, alive: f.act !== Act.Dead, act: f.act, ground: f.ground })) };
   if (clocked(arena)) w.wheel += wheelRate(w.hazard, w.tick);
   w.tick++;
   if (w.ended) return ev;
@@ -950,8 +961,8 @@ function melee(w: World, attackers: Fighter[], ev: BrEvent[]): void {
     const back = a.viewTick < 0 ? 0 : Math.max(0, Math.min(MAX_REWIND_TICKS, w.tick - a.viewTick));
     for (const v of w.fighters) {
       if (v === a || friendly(a, v) || v.act === Act.Dead || a.hitMask & (1 << v.slot)) continue;
-      const seen = (back > 0 ? pastPos(w, v.slot, back) : null) ?? { x: v.x, y: v.y, alive: true };
-      if (!seen.alive || !overlap(box, hurtRect({ ...v, x: seen.x, y: seen.y }))) continue;
+      const seen = (back > 0 ? pastPos(w, v.slot, back) : null) ?? { x: v.x, y: v.y, alive: true, act: v.act, ground: v.ground };
+      if (!seen.alive || !overlap(box, hurtRect(seen))) continue;
       a.hitMask |= 1 << v.slot;
       // Encore protégé après sa réapparition : le coup ne fait rien, et ça se voit.
       if (v.inv > 0) ev.push({ e: "clang", x: box.x + box.w / 2, y: box.y + box.h / 2 });

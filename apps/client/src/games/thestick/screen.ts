@@ -178,11 +178,16 @@ export class TheStickScreen implements GameScreen {
       this.flown = this.lain = 0;
       this.began = performance.now();
       this.word.hidden = true;
+      this.told = -1;
       this.whole.clear();
       Object.assign(this.moment, { length: 0, gone: true });
     }
-    this.renderScore(v);
-    if (v.last >= 0) this.lastWord(v);
+    // Le résultat arrive avant l'image du KO, montrée un peu en retard : c'est elle qui l'annonce.
+    if (v.last < 0 || !this.hud.childElementCount) this.renderScore(v);
+    if (v.last >= 0 && this.told !== v.round) {
+      clearTimeout(this.tellTimer);
+      this.tellTimer = window.setTimeout(() => this.conclude(), 700);
+    }
     this.renderEnd();
     // L'entraînement, sans salle, ne se fait pas passer pour le match auprès des robots.
     if (DEBUG && this.deps.client.state.room) {
@@ -711,6 +716,7 @@ export class TheStickScreen implements GameScreen {
         break;
       }
       case "end":
+        this.conclude();
         sfx.win();
         break;
       case "jump":
@@ -738,6 +744,18 @@ export class TheStickScreen implements GameScreen {
         return el;
       }),
     );
+  }
+
+  /** Manche dont le résultat est déjà affiché. */
+  private told = -1;
+  private tellTimer = 0;
+
+  private conclude(): void {
+    const v = this.view;
+    if (!v || v.last < 0 || this.told === v.round || this.destroyed) return;
+    this.told = v.round;
+    this.renderScore(v);
+    this.lastWord(v);
   }
 
   /** Un grand mot, à la couleur du gagnant ; la manche suivante arrive toute seule. */
@@ -833,6 +851,7 @@ export class TheStickScreen implements GameScreen {
     cancelAnimationFrame(this.raf);
     clearInterval(this.inputTimer);
     clearTimeout(this.endTimer);
+    clearTimeout(this.tellTimer);
     this.controls.destroy();
     for (const u of this.unsub) u();
     this.paint?.destroy();
