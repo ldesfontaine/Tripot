@@ -68,17 +68,27 @@ quatre. À quatre, la Cave et l'Hôtel vont au bout des 60 s dans 8 et 6 % des m
 
 ## Réseau
 
-Combats de robots à travers un réseau simulé, 60 s par lieu.
+Combats de robots à travers un réseau simulé, 60 s par lieu, onze lieux. Avant et après, même banc.
 
-| Aller-retour, gigue, pertes | Corrections de mon bonhomme, 95 % des cas | Reculs par minute | Sauts de l'autre par minute |
-|---|---:|---:|---:|
-| 80 ms, 8 ms, 1 % | 0,6 px au plus | 0 à 1,5 | 0 à 0,5 |
-| 150 ms, 15 ms, 2 % | 0,2 px au plus | 0 à 1 | 0 à 0,5 |
-| 250 ms, 25 ms, 2 % | 0,2 px au plus | 0 à 1,5 | 0 à 5 |
-| 300 ms, 20 ms, 2 % | 0,6 px au plus | 0 à 2 | 0,5 à 7,5 |
+| Aller-retour, gigue, pertes | Coups vus à l'écran et comptés | Mes bonds de plus de 90 px, par minute | Reculs par minute | Sauts de l'autre par minute |
+|---|---:|---:|---:|---:|
+| 0 ms | 79 %, puis 95 % | 0, puis 0 | 0 à 1,5 | 0 |
+| 80 ms, 8 ms, 1 % | 69 %, puis 83 % | 1,1, puis 0 | 0 à 0,5 | 0 à 0,5 |
+| 150 ms, 15 ms, 2 % | 56 %, puis 71 % | 1,5, puis 0,2 | 0 à 0,5 | 0 à 1,5 |
+| 250 ms, 25 ms, 2 % | 37 %, puis 65 % | 4,4, puis 0,9 | 0 à 1 | 0,5 à 3,5 |
+| 300 ms, 20 ms, 2 % | 32 %, puis 53 % | 5,1, puis 0,8 | 0 à 2,5 | 1,5 à 7 |
 
-Hors projections. La pire correction atteint 315 px à 300 ms : un coup reçu que je ne pouvais pas encore connaître.
-Ces relevés précèdent les tout derniers réglages du Parapluie et de la Cave. `pnpm netcode:stick`
+Un essayeur à 300 ms a vu son bonhomme tomber dans le vide, puis se retrouver debout sur la plateforme. Le banc ne
+le voyait pas : il laissait de côté les projections. Quatre causes, toutes corrigées :
+
+- l'écran jugeait un coup sur le bonhomme dessiné (retenu, lissé), le serveur sur sa vraie position ;
+- après un paquet perdu, le serveur jugeait plusieurs commandes au même instant ;
+- son historique avait un tick de décalage avec les images envoyées ;
+- il ne remontait que de 400 ms, trop peu à 300 ms d'aller-retour. C'est maintenant 530 ms : en échange, on peut
+  être touché un peu plus longtemps après s'être écarté d'un joueur lointain.
+
+À 300 ms, un coup vu sur deux ne compte toujours pas : l'autre avait frappé avant, venait de se relever, ou un paquet
+s'est perdu. Hors projections, 95 % des corrections restent sous 0,3 px. `pnpm netcode:stick`
 
 ## Coût par image
 
@@ -95,13 +105,19 @@ Cela ne dit pas combien d'images par seconde fera une vraie carte graphique. `pn
 
 ## Essayeurs
 
-Trois agents sans aucune consigne, sur des images de la partie : l'entraînement, un combat à 25 ms, un combat à 300 ms.
+Quatre agents sans aucune consigne, sur des images de la partie : l'entraînement, un combat à 25 ms, deux à 300 ms.
 
-- **Compris seuls** : bouger, sauter, frapper et ramasser. Premier coup donné après 2,4 s, 4,1 s et 3,4 s de jeu.
-- **À 300 ms** : aucun retard franc ressenti, un seul saut net du bonhomme en 11,6 s.
+- **Compris seuls** : bouger, sauter et frapper. Premier coup porté après 2,4 s, 4,1 s, 3,4 s et 12,7 s de jeu.
 - **Corrigé ensuite** : un personnage protégé disparaissait un instant, il pâlit ; les petits coups se voyaient peu ;
   deux corps au contact se confondaient ; les caisses brillaient comme des armes ; la consigne parlait d'un chiffre
   absent ; à l'entraînement, aucune arme ne tombait ; aux Toits et à la Cave, le décor vif avalait les joueurs.
-- **Reste** : ils trouvent les bonshommes petits, et n'ont pas vu à quoi sert Lancer sans objet.
+- **Corrigé après le dernier essai** : le bond et les coups sans effet (voir Réseau) ; le mot de la fin arrivait avant
+  l'image du KO ; les touches déjà essayées semblaient désactivées, elles sont cochées.
+- **Reste** : ils trouvent les bonshommes petits et se perdent encore parfois au corps à corps ; le dernier n'a jamais
+  compris comment ramasser et lancer, faute d'arme à portée.
 
-Ces corrections n'ont pas été revues par des agents neufs. Aucun humain n'a encore joué cette version.
+Les dernières corrections n'ont pas été rejouées par un agent neuf. Aucun humain n'a encore joué cette version.
+
+## Endurance
+
+22 matchs d'affilée sans recharger la page : mémoire, nœuds de page et écouteurs stables. `pnpm soak --jeux=thestick`

@@ -288,7 +288,7 @@ joueur et observateur son snapshot. Un match n'est pas persisté (redémarrage =
 - **Entre deux ticks** : mon bonhomme et les plateformes sont avancés jusqu'à l'instant de l'image. Rien ne
   garde la cadence de 60 Hz sur un écran à 144 Hz. Mesure : `pnpm objets:stick`.
 - **Rewind des boîtes de coups** : le serveur teste la victime là où l'attaquant la voyait
-  (tick d'affichage envoyé avec les inputs), plafonné à 400 ms : ce qu'il faut à 300 ms d'aller-retour.
+  (tick d'affichage envoyé avec les inputs), plafonné à 530 ms : ce qu'il faut à 300 ms d'aller-retour. L'écran juge ses coups sur les mêmes positions que lui.
 - Mesures (`pnpm netcode:stick`, combats de robots dans les six arènes, pertes comprises) :
 
   | Aller-retour, gigue, pertes | Correction médiane et 95e centile | Reculs chez soi | Sauts de l'autre |
