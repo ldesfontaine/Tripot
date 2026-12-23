@@ -289,11 +289,11 @@ const PARTS: Record<string, () => Promise<void>> = {
     // `seed` retrouve toujours le même combat ; `cues` : à quel tick, quel événement.
     const all: { name: string; arena: string; seed: number; seats?: number; ticks?: number; cues?: [number, number][]; gifts?: number[] }[] = [
       { name: "chantier", arena: "chantier", seed: 57 },
-      { name: "toits", arena: "toits", seed: 63 },
+      { name: "toits", arena: "toits", seed: 60 },
       { name: "usine", arena: "usine", seed: 4 },
       { name: "volcan", arena: "volcan", seed: 8 },
       { name: "roue", arena: "roue", seed: 30 },
-      { name: "cave", arena: "cave", seed: 57 },
+      { name: "cave", arena: "cave", seed: 17 },
       { name: "cirque", arena: "cirque", seed: 40 },
       { name: "train", arena: "train", seed: 30 },
       { name: "pistes", arena: "pistes", seed: 44 },

@@ -100,7 +100,7 @@ export function robotKeys(v: RobotView, slot: number, prev: number, mind: RobotM
 
   // 4. Le bon usage de chaque objet.
   if (me.item === Item.Arc) {
-    if (me.act === Act.Charge) return me.charge >= BOW_MAX * 0.8 && level ? face : Btn.Attack | (dist < 90 ? 0 : face);
+    if (me.act === Act.Charge) return me.charge >= BOW_MAX * 0.8 && (level || mind.random() < 0.02) ? face : Btn.Attack | (dist < 90 ? 0 : face);
     if (dist > 230 && level) return face | tap(Btn.Attack);
   } else if (me.item === Item.Canon || me.item === Item.Grappin || me.item === Item.Boomerang) {
     if (dist > 70 && dist < (me.item === Item.Canon ? 460 : 380) && level && foe.inv === 0 && mind.random() < 0.16) return face | tap(Btn.Attack);
@@ -120,6 +120,8 @@ export function robotKeys(v: RobotView, slot: number, prev: number, mind: RobotM
   if (dist < reach && level && foe.inv === 0 && !ledge && mind.random() < 0.55) return face | tap(Btn.Attack);
   if (dist < 46 && dy < -50 && dy > -150 && foe.inv === 0 && mind.random() < 0.5) return Btn.Up | tap(Btn.Attack);
   let keys = dist > reach * 0.7 ? face : 0;
+  // L'un au-dessus de l'autre : un pas de côté, sinon chacun attend l'autre.
+  if (dist < 30 && Math.abs(dy) > 70 && me.ground) keys |= ((v.tick >> 6) + slot) & 1 ? Btn.Left : Btn.Right;
   // Le saut reste tenu tant qu'il monte : relâché, il serait écourté.
   if (dy < -70 && (me.ground || me.vy > 0 || prev & Btn.Jump) && dist < 320) keys |= climb();
   else if (me.ground && mind.random() < 0.012) keys |= tap(Btn.Jump);
@@ -127,7 +129,7 @@ export function robotKeys(v: RobotView, slot: number, prev: number, mind: RobotM
   // Ne pas courir dans le vide en poursuivant quelqu'un.
   const ahead = me.x + Math.sign(dx) * 70;
   if (me.ground && keys & (Btn.Left | Btn.Right) && !solids.some((s) => top(s, ahead) && s.y >= me.y - 90)) {
-    const there = solids.some((s) => top(s, me.x + Math.sign(dx) * 260) && s.y > me.y - 190);
+    const there = solids.some((s) => [180, 260, 340].some((d) => top(s, me.x + Math.sign(dx) * d)) && s.y > me.y - 190);
     keys = there ? keys | climb() : 0;
   }
   return keys;

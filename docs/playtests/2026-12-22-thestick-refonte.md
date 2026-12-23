@@ -38,16 +38,70 @@ cas, 3,6 px à 99 %, 18 px au pire (`body.test.ts`).
 
 ## Équilibre
 
-EQUILIBRE
+Des robots, avec la vraie simulation, à la fin des réglages : 120 manches par lieu à deux, 80 à trois et à quatre.
+
+| Lieu | À deux | À trois | À quatre |
+|---|---:|---:|---:|
+| Le Chantier | 10 s | 13 s | 17 s |
+| Les Toits | 14 s | 17 s | 21 s |
+| L'Usine | 12 s | 12 s | 15 s |
+| Le Volcan | 11 s | 11 s | 17 s |
+| La Grande Roue | 10 s | 9 s | 15 s |
+| La Cave | 11 s | 21 s | 31 s |
+| Le Cirque | 11 s | 15 s | 15 s |
+| Le Train | 28 s | 24 s | 29 s |
+| Les Pistes | 14 s | 12 s | 16 s |
+| L'Hôtel | 14 s | 23 s | 27 s |
+| Les Nuages | 12 s | 12 s | 15 s |
+
+Durée médiane d'une manche. L'objectif était de 10 à 30 s : la Grande Roue est à 9 s à trois, la Cave à 31 s à
+quatre. À quatre, la Cave et l'Hôtel vont au bout des 60 s dans 8 et 6 % des manches.
+
+- **Objets** : à deux, qui a tenu un objet gagne entre 41 % (Poêle) et 60 % (Banane) des manches, pour 50 % au
+  hasard. Le Parapluie, à 66 %, a été affaibli : 55 %.
+- **Départs à quatre** : le plus souvent entre 15 et 38 % par place, pour 25 % au hasard ; 44 % pour une place de la Cave.
+- Deux robots se figeaient parfois face à face, jusqu'à 39 s. C'était le robot, pas le jeu : il ne savait ni sauter
+  un grand trou ni descendre de deux tonneaux. Corrigé avant ces mesures.
+- Les robots se battent surtout aux poings (environ la moitié des KO). Ils ne disent rien du plaisir ni du jeu d'un humain.
+
+`pnpm balance:stick`
 
 ## Réseau
 
-RESEAU
+Combats de robots à travers un réseau simulé, 60 s par lieu.
+
+| Aller-retour, gigue, pertes | Corrections de mon bonhomme, 95 % des cas | Reculs par minute | Sauts de l'autre par minute |
+|---|---:|---:|---:|
+| 80 ms, 8 ms, 1 % | 0,6 px au plus | 0 à 1,5 | 0 à 0,5 |
+| 150 ms, 15 ms, 2 % | 0,2 px au plus | 0 à 1 | 0 à 0,5 |
+| 250 ms, 25 ms, 2 % | 0,2 px au plus | 0 à 1,5 | 0 à 5 |
+| 300 ms, 20 ms, 2 % | 0,6 px au plus | 0 à 2 | 0,5 à 7,5 |
+
+Hors projections. La pire correction atteint 315 px à 300 ms : un coup reçu que je ne pouvais pas encore connaître.
+Ces relevés précèdent les tout derniers réglages du Parapluie et de la Cave. `pnpm netcode:stick`
 
 ## Coût par image
 
-COUT
+Vraie page, 1920 × 1080, quatre combattants, cran haut. Temps de calcul du fil principal, sans la carte graphique.
+
+| | Avant (trois lieux) | Maintenant (onze lieux) |
+|---|---:|---:|
+| Calcul par image | 2,0 à 2,3 ms | 1,1 à 1,4 ms |
+| Mémoire allouée par image | 990 à 1 080 Ko | 80 à 134 Ko |
+| Appels de dessin | 12 à 15 | 1 |
+| Textures envoyées | 44 Mo | aucune |
+
+Cela ne dit pas combien d'images par seconde fera une vraie carte graphique. `pnpm bench:stick`
 
 ## Essayeurs
 
-ESSAIS
+Trois agents sans aucune consigne, sur des images de la partie : l'entraînement, un combat à 25 ms, un combat à 300 ms.
+
+- **Compris seuls** : bouger, sauter, frapper et ramasser. Premier coup donné après 2,4 s, 4,1 s et 3,4 s de jeu.
+- **À 300 ms** : aucun retard franc ressenti, un seul saut net du bonhomme en 11,6 s.
+- **Corrigé ensuite** : un personnage protégé disparaissait un instant, il pâlit ; les petits coups se voyaient peu ;
+  deux corps au contact se confondaient ; les caisses brillaient comme des armes ; la consigne parlait d'un chiffre
+  absent ; à l'entraînement, aucune arme ne tombait ; aux Toits et à la Cave, le décor vif avalait les joueurs.
+- **Reste** : ils trouvent les bonshommes petits, et n'ont pas vu à quoi sert Lancer sans objet.
+
+Ces corrections n'ont pas été revues par des agents neufs. Aucun humain n'a encore joué cette version.
