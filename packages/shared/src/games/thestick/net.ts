@@ -408,6 +408,11 @@ export function decodeSnapshot(data: Uint8Array, baseOf: (id: number) => QF[] | 
 /** Trou de réseau couvert sans deviner (ticks, 430 ms : un paquet perdu puis renvoyé à 300 ms) ; au-delà, le bonhomme s'arrête et joue la suite. */
 const PATIENCE = 26;
 
+/** Au retour d'un trou de réseau, une rafale de vieux gestes peut encore arriver pendant ce temps (ticks). */
+const FRESH = 30;
+/** Un retard que rien ne rattrape pendant ce temps ne le sera jamais (ticks). */
+const OWED = 15;
+
 /** Temps du mot de la fin avant la manche suivante (ticks). */
 export const INTERVAL = 100;
 
@@ -418,8 +423,12 @@ interface Remote {
   views: number[];
   /** Pas en retard, à rattraper dès que les inputs arrivent. */
   late: number;
-  /** Pas joués sans lui après un long trou : autant d'inputs à ignorer. */
-  skip: number;
+  /** Sans nouvelles depuis trop longtemps : on joue sans lui. */
+  away: boolean;
+  /** Ticks pendant lesquels, à son retour, seuls ses derniers gestes comptent. */
+  fresh: number;
+  /** Ticks d'affilée où son retard ne s'est pas résorbé. */
+  owed: number;
   /** Ticks d'affilée sans rien recevoir. */
   silent: number;
   lastQueued: number;
@@ -458,7 +467,7 @@ export class BrHost {
     this.wins = players.map(() => 0);
     this.drawing = settings.terrains === undefined ? null : new Drawing((n) => this.random(n), Math.max(2, players.length), settings.terrains);
     this.world = createWorld(players, this.drawing ? { ...settings, arena: this.drawing.take() } : settings, seed);
-    players.forEach((p, slot) => this.remotes.set(p.id, { slot, queue: [], views: [], late: 0, skip: 0, silent: 0, lastQueued: 0, ackSnap: NO_BASE, started: false }));
+    players.forEach((p, slot) => this.remotes.set(p.id, { slot, queue: [], views: [], late: 0, away: false, fresh: 0, owed: 0, silent: 0, lastQueued: 0, ackSnap: NO_BASE, started: false }));
   }
 
   private random(n: number): number {
@@ -486,7 +495,7 @@ export class BrHost {
     this.world.fighters.forEach((f, k) => (f.kos = gone[k]!));
     for (const r of this.remotes.values()) {
       if (r.gone) this.retire(r.slot);
-      Object.assign(r, { queue: [], late: 0, skip: 0, silent: 0, lastQueued: 0, ackSnap: NO_BASE, started: false });
+      Object.assign(r, { queue: [], late: 0, away: false, fresh: 0, owed: 0, silent: 0, lastQueued: 0, ackSnap: NO_BASE, started: false });
     }
     this.history.clear();
     this.events = [];
@@ -511,9 +520,15 @@ export class BrHost {
     if (p.round !== (this.round & 0xff)) return true;
     const newest = p.inputs.at(-1)!.seq;
     if (p.ackSnap !== NO_BASE && this.history.has(p.ackSnap)) r.ackSnap = p.ackSnap;
-    else if (p.ackSnap === NO_BASE) r.ackSnap = NO_BASE;
+    else if (p.ackSnap === NO_BASE) {
+      r.ackSnap = NO_BASE;
+      // Page rouverte après une absence : rien de ce qu'on attendait n'arrivera, on repart du présent.
+      if (r.away) Object.assign(r, { queue: [], late: 0 });
+    }
     for (const i of p.inputs) {
       if (!r.started || seqNewer(i.seq, r.lastQueued)) {
+        // Connexion rétablie : les gestes du trou sont perdus, on ne les attend plus.
+        if (r.started) r.late = Math.max(0, r.late - ((i.seq - r.lastQueued - 1) & 0xffff));
         // Le paquet dit ce que l'écran montrait à sa dernière commande ; les précédentes, un tick plus tôt chacune.
         r.queue.push({ ...i, view: p.viewTick - ((newest - i.seq) & 0xffff) });
         r.lastQueued = i.seq;
@@ -542,23 +557,37 @@ export class BrHost {
   private feed(r: Remote): Played {
     r.views = [];
     if (!r.started) return 0;
-    const drop = Math.min(r.skip, r.queue.length);
-    r.queue.splice(0, drop);
-    r.skip -= drop;
-    r.silent = r.queue.length ? 0 : r.silent + 1;
     if (!r.queue.length) {
-      // Rien reçu : on attend un peu sans deviner ; trop longtemps, il lâche ses touches.
-      if (r.late < PATIENCE) {
+      r.silent++;
+      // Rien reçu : on attend un peu sans deviner.
+      if (r.late < PATIENCE && !r.away) {
         r.late++;
         return [];
       }
-      r.skip++;
+      // Trop longtemps : on joue sans lui, touches lâchées, et on ne lui réclame plus rien.
+      r.away = true;
+      r.late = 0;
       return 0;
+    }
+    r.silent = 0;
+    if (r.away) {
+      r.away = false;
+      r.fresh = FRESH;
+    }
+    // De retour : ses vieux gestes arrivent en paquet, ou jamais. On ne garde que les derniers, et il reprend
+    // la main tout de suite, qu'ils aient été retardés, perdus, ou jamais joués.
+    if (r.fresh > 0) {
+      r.fresh--;
+      r.queue.splice(0, Math.max(0, r.queue.length - 3));
     }
     // Un léger surplus se résorbe tout seul : sinon il deviendrait un retard permanent.
     const surplus = r.queue.length - r.late - 1 > 3 ? 1 : 0;
     const run = r.queue.splice(0, 1 + Math.min(r.late, r.queue.length - 1) + surplus);
     r.late = Math.max(0, r.late - (run.length - 1));
+    // Les paquets arrivent dans l'ordre : un retard que rien ne rattrape, ce sont des gestes jamais faits (onglet
+    // figé un instant). On l'oublie, sinon il resterait jusqu'à la fin de la manche.
+    r.owed = r.late && !r.queue.length ? r.owed + 1 : 0;
+    if (r.owed > OWED) r.late = r.owed = 0;
     this.world.fighters[r.slot]!.lastSeq = run.at(-1)!.seq;
     r.views = run.map((i) => i.view);
     return run.map((i) => i.buttons);
@@ -675,6 +704,8 @@ export class BrClient {
   private readonly buffer: Snapshot[] = [];
   private pending: InputFrame[] = [];
   private seq = 0;
+  /** Rien envoyé encore : le premier paquet le dit, même si un état est déjà arrivé (voir BrHost.input). */
+  private unheard = true;
   private lastSnapId = NO_BASE;
   private needFull = true;
   /** Dernier état connu du décor (événement, roue) ; tout tick voisin s'en déduit. */
@@ -903,6 +934,8 @@ export class BrClient {
     const q = s.fighters[this.slot];
     if (!q) return true;
     const before = this.local ? { x: this.local.x, y: this.local.y, act: this.local.act } : null;
+    // Page rouverte en pleine manche : le serveur a déjà joué des gestes de ce joueur, on numérote à leur suite.
+    if (!this.local && seqNewer(s.ackSeq, this.seq)) this.seq = s.ackSeq;
     const f = applyQF(this.local ? { ...this.local } : blankFighter(this.slot), q);
     this.pending = this.pending.filter((p) => seqNewer(p.seq, s.ackSeq));
     // Chaque input en attente sera joué par le serveur au tick suivant celui d'avant.
@@ -948,12 +981,14 @@ export class BrClient {
       this.prior.y = this.local.y;
       this.play(this.local, frame);
     }
-    return encodeInputPacket({
+    const pkt = encodeInputPacket({
       round: this.round,
-      ackSnap: this.needFull ? NO_BASE : this.lastSnapId,
+      ackSnap: this.needFull || this.unheard ? NO_BASE : this.lastSnapId,
       viewTick: this.seenAt,
       inputs: this.pending.slice(-4),
     });
+    this.unheard = false;
+    return pkt;
   }
 
   /** Lissage de la correction (à appeler à chaque image). */

@@ -415,7 +415,9 @@ describe("TheStick : contrôles", () => {
   it("marque un court arrêt à l'impact, puis éjecte", () => {
     const w = duel();
     const v = w.fighters[0]!;
-    while (!v.stop) stepWorld(w, [0, Btn.Attack]);
+    // Bornées : un coup qui ne vient pas doit faire échouer le test, pas le faire tourner sans fin.
+    for (let k = 0; k < 120 && !v.stop; k++) stepWorld(w, [0, Btn.Attack]);
+    expect(v.stop).toBeGreaterThan(0);
     const x = v.x;
     expect(v.stop).toBeGreaterThanOrEqual(3);
     run(w, v.stop);
@@ -432,7 +434,12 @@ describe("TheStick : contrôles", () => {
       Object.assign(v, { x: w.fighters[1]!.x - 40, y: 690, dmg: 0 });
       Object.assign(w.fighters[1]!, { act: Act.Free, cd: 0, stop: 0 });
       stepWorld(w, [0, 0]);
-      while (!stepWorld(w, [0, Btn.Attack]).some((e) => e.e === "hit")) Object.assign(v, { x: w.fighters[1]!.x - 40, y: 690 });
+      let struck = false;
+      for (let q = 0; q < 240 && !struck; q++) {
+        struck = stepWorld(w, [0, Btn.Attack]).some((e) => e.e === "hit");
+        if (!struck) Object.assign(v, { x: w.fighters[1]!.x - 40, y: 690 });
+      }
+      expect(struck).toBe(true);
       stuns.push(v.actT);
     }
     expect(stuns[1]).toBeGreaterThanOrEqual(stuns[0]! - 1);

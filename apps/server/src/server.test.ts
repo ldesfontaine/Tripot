@@ -299,11 +299,13 @@ describe("serveur WebSocket", () => {
     await a.hello();
     a.send({ t: "room.create", id: 1, game: "thestick" });
     const { room } = await a.next("room", (m) => m.room !== null);
+    // Un terrain fixe : ailleurs, courir à droite peut mener dans une porte ou dans le vide.
+    a.send({ t: "room.settings", id: 2, settings: { arena: "toits", events: "aucun" } });
     const b = peer("Bob 20");
     await b.hello({ salon: room!.salon });
     b.send({ t: "room.ready", id: 1, ready: true });
     await b.next("ack");
-    a.send({ t: "room.start", id: 2 });
+    a.send({ t: "room.start", id: 3 });
     await a.next("game");
     const snaps: Uint8Array[] = [];
     a.ws.on("message", (d, bin) => bin && snaps.push(new Uint8Array(d as Buffer)));
