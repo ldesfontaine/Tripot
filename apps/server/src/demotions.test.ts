@@ -103,4 +103,12 @@ describe("invite demote", () => {
     await vi.waitFor(() => expect(pendingDemotions(b.dir)).toEqual([]));
     expect(account("Hote").admin).toBe(true);
   });
+
+  it("annule aussi un lien de mot de passe d'avant, dont l'auteur est inconnu", () => {
+    member(b, "Adjoint", true);
+    member(b, "Ami");
+    const { token } = b.invites.create("Ami", "reset", account("Ami").id);
+    expect(b.invites.revokeLinksOf(account("Adjoint").id)).toBe(1);
+    expect(b.invites.verify(token)).toBeNull();
+  });
 });

@@ -177,12 +177,13 @@ export class InviteStore {
   }
 
   /**
-   * Retrait d'un rôle d'administrateur : annule les liens que ce compte a créés, et les liens d'administration
-   * dont on ignore l'auteur (faits par une version d'avant), qui pourraient être les siens. Rend leur nombre.
+   * Retrait d'un rôle d'administrateur : annule les liens que ce compte a créés, et les liens d'administration ou
+   * de mot de passe dont on ignore l'auteur (faits par une version d'avant), qui pourraient être les siens. Rend
+   * leur nombre.
    */
   revokeLinksOf(account: string): number {
     this.reload();
-    const his = (i: Invite) => i.by === account || (i.by === undefined && i.kind === "admin");
+    const his = (i: Invite) => i.by === account || (i.by === undefined && (i.kind === "admin" || i.kind === "reset"));
     const count = this.active().filter(his).length;
     this.revokeAll(his);
     return count;

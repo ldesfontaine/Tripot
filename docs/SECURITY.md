@@ -128,7 +128,7 @@ pour tout le monde, c'est Docker qui masque celles des clients devant le proxy :
 `pnpm invite demote <pseudo>` (en conteneur : `docker exec tripot-8790 /nodejs/bin/node apps/server/dist/invite-cli.js
 demote <pseudo>`). Serveur allumé, l'effet est immédiat : ses pages ouvertes se reconnectent sans l'administration, il ne
 mène plus aucune salle, et les liens en attente qu'il a créés (administration, invitation, mot de passe) sont annulés.
-Les liens d'administration créés par une version d'avant n'ont pas d'auteur connu : ils sont annulés aussi. Le journal
+Les liens d'administration et de mot de passe créés par une version d'avant n'ont pas d'auteur connu : ils sont annulés aussi. Le journal
 d'administration garde une ligne. L'hôte garde toujours son rôle. Les comptes qu'il a créés, administrateurs compris,
 restent : la commande liste les autres administrateurs, à retirer un par un.
 
