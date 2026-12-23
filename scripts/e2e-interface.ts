@@ -1,7 +1,7 @@
 /*
  * L'interface des plateaux, à trois tailles d'écran, de 2 à 6 joueurs aux noms de 16 lettres : rien ne
  * déborde ni ne se chevauche, ce qui sert est visible sans clic, le reste s'ouvre à la demande.
- *   pnpm build && pnpm e2e:interface
+ *   pnpm build && pnpm e2e:interface [morceau du nom d'un cas]
  */
 import type { Page } from "playwright-core";
 import { TILES, JourDePaie as Jdp, regionTiles, type GameId, type JourDePaie, type MonoFlop } from "../packages/shared/src/index.ts";
@@ -154,7 +154,7 @@ const CASES: Record<string, [(dir: string) => unknown, (page: Page) => Promise<v
       await act("Livret");
       await act("1 000");
       // Il reste ouvert, à jour, pour verser encore.
-      await page.locator(".actions", { hasText: /Livret : 1.000/ }).waitFor({ timeout: 5000 });
+      await page.locator(".actions", { hasText: /Livret\s:\s1\s000/ }).waitFor({ timeout: 5000 });
       await must(faultless(page), "le livret déborde");
     },
   ],
@@ -186,8 +186,8 @@ const run = (w: number, h: number) => ([tag, [seed, check]]: [string, (typeof CA
 let failed = 0;
 // Deux pages à la fois : au-delà, une machine partagée et sans carte graphique met trop longtemps à ouvrir les plateaux.
 for (const [w, h] of SIZES) {
-  const cases = Object.entries(CASES);
+  const cases = Object.entries(CASES).filter(([tag]) => tag.includes(process.argv[2] ?? ""));
   for (let k = 0; k < cases.length; k += 2) failed += (await Promise.all(cases.slice(k, k + 2).map(run(w, h)))).filter(Boolean).length;
 }
-console.log(failed ? `${failed} cas en échec` : `${SIZES.length * Object.keys(CASES).length} cas passés`);
+console.log(failed ? `${failed} cas en échec` : `${SIZES.length * Object.keys(CASES).filter((tag) => tag.includes(process.argv[2] ?? "")).length} cas passés`);
 process.exit(failed ? 1 : 0);
