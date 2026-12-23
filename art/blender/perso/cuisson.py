@@ -74,6 +74,32 @@ def masque(classe, pieces, sortie, dit, serre=True):
     np.savez(sortie / f"{classe}-masques.npz", **out)
 
 
+def sans_dessous(L, couvre):
+    """Retire d'une pièce ce qu'une autre recouvre en entier : `couvre` = {dessous: [dessus]}. Un rang de triangles reste au bord,
+    pour qu'aucun jour ne s'ouvre quand le corps plie. Le rangement de l'image ne change pas."""
+    par = {p["nom"]: p["bas"] for p in L}
+    ote = {}
+    for nom, dessus in couvre.items():
+        if nom not in par:
+            continue
+        b = par[nom]
+        S = [A.Surface(par[d]["pos"], par[d]["tri"], None) for d in dessus if d in par]
+        # Les sommets dédoublés par les coutures d'UV ne font qu'un.
+        _, un, inv = np.unique(np.round(b["pos"] * 1e5).astype(int), axis=0, return_index=True, return_inverse=True)
+        inv = inv.reshape(-1)
+        nor = np.zeros((len(un), 3))
+        np.add.at(nor, inv, b["nor"])
+        nor = A.unit(nor)
+        sous = np.array([any(s.rayon(p - n * 0.004, n, 0.045) for s in S) for p, n in zip(b["pos"][un], nor)])
+        t = inv[b["tri"]]
+        nu = np.zeros(len(un), bool)
+        nu[t[~sous[t].all(1)]] = True
+        garde = ~(~nu[t]).all(1)
+        ote[nom] = int((~garde).sum())
+        b["tri"] = b["tri"][garde]
+    return ote
+
+
 def reduit_modele(p, but):
     """Un modèle plus léger, UV et poids conservés : Blender retire des arêtes, les bords d'îlots restent."""
     if but >= len(p["tri"]):

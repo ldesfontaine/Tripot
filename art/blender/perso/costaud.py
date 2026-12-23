@@ -106,6 +106,7 @@ def habille(P, M, dit):
     gants_longs(P, M)
     casque(P, M)
     moustache(P, M)
+    P.dessous = {"chemise": ["flancs", "plastron", "bretelle_g", "bretelle_d", "epauliere_g", "epauliere_d", "manchette_g", "manchette_d", "ceinture"], "pantalon": ["chemise", "genou_g", "genou_d", "tige_g", "tige_d"], "tete": ["casque", "foulard"], "flancs": ["plastron"]}
     dit("équipement")
 
 

@@ -104,6 +104,7 @@ def habille(P, M, dit):
     brassard(P, M)
     casquette(P, M, P.crane)
     cheveux(P, M, P.crane)
+    P.dessous = {"veste": ["brassard", "ceinture", "col", "poignet_g", "poignet_d"], "pantalon": ["veste", "tige_g", "tige_d"], "tete": ["calotte", "col"], "brassard": ["bande"]}
     dit("cuirs, coiffe et cheveux")
 
 

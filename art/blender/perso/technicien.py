@@ -103,6 +103,7 @@ def habille(P, M, dit):
     col(P, M)
     foulard(P, M)
     tignasse(P, M)
+    P.dessous = {"pull": ["bavette", "ceinture", "foulard"], "salopette": ["pull", "ourlet_g", "ourlet_d"], "tete": ["foulard", "cheveux"], "main_g": ["pull", "manche_g", "bracelet"], "main_d": ["pull", "manche_d"]}
     dit("équipement")
 
 

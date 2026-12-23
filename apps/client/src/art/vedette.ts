@@ -73,7 +73,7 @@ export async function heroScene(el: HTMLElement, q: URLSearchParams): Promise<vo
   scene.add(wall);
 
   if (lamp) {
-    const l = new THREE.SpotLight(0xffc98c, 46, 7, 0.86, 0.55, 2);
+    const l = new THREE.SpotLight(0xffd6a8, 21, 7, 0.86, 0.55, 2);
     l.position.set(0, 2.08, 0);
     l.target.position.set(0, 0, 0);
     // Le disque de la lampe est large : on l'imite par une ombre floue.

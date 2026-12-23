@@ -153,6 +153,7 @@ def habille(P, M, dit):
     cape(P, M)
     capuche(P, M)
     echarpe(P, M)
+    P.dessous = {"tunique": ["cape", "ceinture"], "pantalon": ["tunique", "mollet_g", "mollet_d"], "tete": ["bonnet", "foulard"], "bonnet": ["capuche"]}
     dit("cape et capuche")
 
 
@@ -228,11 +229,8 @@ def cape(P, M):
     ki, kj = [0, 4, 9, 14], np.arange(0, 72, 3)
     b = A.bas_nappe(B[ki][:, kj] + N[ki][:, kj] * 0.002, N[ki][:, kj], ferme=True)
     p = b["pos"]
-    t = np.clip((np.abs(p[:, 1]) - 0.115) / 0.10, 0, 1)
-    w = os_poids(torse=1)[None] * (1 - 0.72 * t)[:, None]
-    for c, sg in COTES:
-        k = (p[:, 1] * sg > 0)[:, None]
-        w = w + k * (os_poids(**{f"epaule_{c}": 0.30, f"bras_{c}": 0.42})[None] * t[:, None])
+    # Exactement les poids de la tunique dessous : l'épaule ne la traverse jamais.
+    w = P.veste.poids(p, 10)
     b["w"] = w
     P.met("cape", [o, *fil], b, 0.020, avance=0.004)
     b2 = A.bas_nappe(B[ki][:, kj] - N[ki][:, kj] * 0.001, -N[ki][:, kj], ferme=True)
