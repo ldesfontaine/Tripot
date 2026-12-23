@@ -16,12 +16,17 @@ vec3 surfaceHere(vec3 base) {
   const vec3 LUMA = vec3(0.3, 0.55, 0.15);
   vec3 ng = normalize(vFacing);
   Matter m = matterAt(base, vKind, vPlace, ng, vLocal, vBare);
+  vec3 eye = normalize(cameraPosition - vPlace);
+  vec3 v = vec3(eye.x, -eye.z, eye.y);
+  vec3 flatN = vec3(ng.x, -ng.z, ng.y);
+  vec3 p = vec3(vPlace.x, -vPlace.z, vPlace.y);
+  vec4 q = hushAt(p + vec3(flatN.xy * ${reach}, flatN.z * 0.10));
   // Sol mouillé : l'eau remplit d'abord les creux, puis fait miroir. Elle assombrit la pierre et efface son relief.
   float wet = 0.0;
-  if (uWet.x > 0.0 && ng.y > 0.9) {
+  if (uWet.x > 0.0 && ng.y > 0.9 && q.a > 0.05) {
     float pool = noise3(vPlace * vec3(0.42, 1.0, 0.42)) * 0.72 + noise3(vPlace * vec3(1.7, 1.0, 1.7)) * 0.28;
     float low = 1.0 - clamp(m.color.g / max(base.g, 0.01), 0.0, 1.4) / 1.4;
-    wet = max(smoothstep(0.62 - 0.22 * uWet.x, 0.74 - 0.22 * uWet.x, pool + 0.22 * low), 0.55 * uWet.y);
+    wet = max(smoothstep(0.62 - 0.22 * uWet.x, 0.74 - 0.22 * uWet.x, pool + 0.22 * low), 0.62 * uWet.y) * smoothstep(0.15, 0.45, q.a);
     m.n = normalize(mix(m.n, ng, 0.94 * wet));
     m.color *= 1.0 - 0.45 * wet;
     m.rough = mix(m.rough, 0.09, wet);
@@ -29,11 +34,7 @@ vec3 surfaceHere(vec3 base) {
     m.a2 = mix(m.a2, r2 * r2, wet);
     m.f0 = mix(m.f0, vec3(0.035), wet);
   }
-  vec3 eye = normalize(cameraPosition - vPlace);
-  vec3 v = vec3(eye.x, -eye.z, eye.y);
   vec3 n = vec3(m.n.x, -m.n.z, m.n.y);
-  vec3 flatN = vec3(ng.x, -ng.z, ng.y);
-  vec3 p = vec3(vPlace.x, -vPlace.z, vPlace.y);
   vec4 e; vec4 d;
   lampsAt(p + vec3(flatN.xy * ${reach}, flatN.z * 0.14), e, d);
   if (flatN.z > 0.5) {
@@ -93,7 +94,6 @@ vec3 surfaceHere(vec3 base) {
   // La pénombre : ciel et tapis, un jour frisant, les alcôves plus profondes ; puis la lune et les veilleuses, chacune d'un côté.
   float up = 0.5 + 0.5 * n.z;
   float foot = p.z >= uGains.w ? p.z - uGains.w : p.z;
-  vec4 q = hushAt(p + vec3(flatN.xy * ${reach}, flatN.z * 0.10));
   float open = mix(0.34, 1.0, e.a) * mix(0.62, 1.10, q.b) * mix(1.0, mix(0.66, 1.0, smoothstep(0.0, 1.1, foot)), 1.0 - abs(n.z));
   vec3 dusk = (mix(uGround, uSky, up) + uFill * max(0.0, dot(n, uFillFrom))) * open;
   float dim = uGains.y * (1.0 + uGains.z * (1.0 - smoothstep(uNight.w * 0.35, uNight.w, distance(p, uNight.xyz))));

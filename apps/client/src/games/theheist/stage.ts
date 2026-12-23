@@ -48,6 +48,7 @@ const AUTO_KEY = "tripot.theheist.cran";
 const ROOMS: Partial<Record<MapDef["id"], { box: [number, number, number, number, number, number]; at: [number, number, number] }>> = {
   casino: { box: [12, 8, 0, 34, 28, 6.4], at: [20.4, 18.4, 2.4] },
   rue: { box: [0, 4, 0, 48, 13, 9], at: [22, 8.6, 2.6] },
+  metro: { box: [0.6, 6, 0, 55.4, 25, 8.2], at: [20, 13.4, 3] },
 };
 const CALM_AFTER = 1500;
 const CALM_FRAME = 1000 / 24;

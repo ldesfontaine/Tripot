@@ -105,12 +105,15 @@ let plasterNow: Kind = "platre";
 const PLASTER: Record<MapId, Kind> = { casino: "platre", rue: "enduit", metro: "beton" };
 
 /** De quoi est faite une face : son motif le dit, sinon sa peinture. */
-function skinKind(color: number, skin: Skin, along: 0 | 1 | 2): number {
+const COURSES = new Set<Kind>(["pave", "brique", "enduit", "beton", "faience"]);
+function skinKind(color: number, skin: Skin, along: 0 | 1 | 2, n?: THREE.Vector3): number {
   const of: Record<number, Kind> = { [Pat.Cobble]: "pave", [Pat.Tile]: "faience", [Pat.Terrazzo]: "beton", [Pat.Brick]: "brique", [Pat.Stripe]: "tissu", [Pat.Ballast]: "pave", [Pat.Carpet]: "moquette", [Pat.Marble]: "marbre", [Pat.Wood]: "noyer", [Pat.Stripes]: "noyer", [Pat.Metal]: "acier", [Pat.Glow]: "lueur" };
   const known = skin.kind ?? of[skin.pat];
-  if (known) return kindOf(known, known === "moquette" || known === "marbre" ? 0 : along);
+  // Une maçonnerie a ses rangs couchés, quelle que soit la forme du mur.
+  const flat = n && Math.abs(n.x) > Math.abs(n.z) ? 2 : 0;
+  if (known) return kindOf(known, known === "moquette" || known === "marbre" ? 0 : COURSES.has(known) ? flat : along);
   col.setHex(color);
-  return skin.pat === Pat.Plaster ? kindOf(plasterNow, 0) : kindOf(kindOfPaint(col.r, col.g, col.b), along);
+  return skin.pat === Pat.Plaster ? kindOf(plasterNow, flat) : kindOf(kindOfPaint(col.r, col.g, col.b), along);
 }
 
 /** Rassemble des volumes en une géométrie, par sommets non partagés. */
@@ -127,7 +130,7 @@ class Bag {
     // Le fil du bois suit le grand côté.
     const long = a.distanceToSquared(b) >= a.distanceToSquared(d) ? b : d;
     const [lx, ly, lz] = [Math.abs(long.x - a.x), Math.abs(long.y - a.y), Math.abs(long.z - a.z)];
-    const kind = skinKind(color, skin, lx >= ly && lx >= lz ? 0 : ly >= lz ? 1 : 2);
+    const kind = skinKind(color, skin, lx >= ly && lx >= lz ? 0 : ly >= lz ? 1 : 2, n);
     for (const p of [a, b, c, a, c, d]) {
       this.pos.push(p.x, p.y, p.z);
       this.nor.push(n.x, n.y, n.z);

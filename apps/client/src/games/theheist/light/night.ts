@@ -59,6 +59,15 @@ export const HUSH: Partial<Record<MapId, Hush>> = {
     grade: [0.45, 0.8], wet: 0.5,
     spots: [],
   },
+  // Sous terre, une pénombre froide et plate ; l'humidité fait briller le quai par plaques.
+  metro: {
+    sky: [0x86a0aa, 0.34], ground: [0x66747a, 0.25],
+    fill: { color: 0xa4c0ca, power: 0.32, from: [0.7, -0.55, 0.35] },
+    moon: null, pane: null,
+    lamp: { color: 0xffb45e, power: 0.8, reach: 3.2, cut: 0.75 },
+    grade: [0.5, 0.5], wet: 0.36,
+    spots: [],
+  },
 };
 const TO = { n: [0, 1], s: [0, -1], e: [1, 0], w: [-1, 0] } as const;
 const unit = ([x, y, z]: V3): V3 => {
@@ -147,7 +156,8 @@ function* night(def: MapDef, h: Hush): Generator<void, Uint8Array> {
       out[o + 1] = signed(warm[c * 2 + 1]!);
       out[o + 2] = Math.round(255 * Math.min(1, Math.max(0, (a[c]! - 0.25) / 0.7)));
       if (!p) {
-        out[o + 3] = h.moon ? sky![(k * plane + c) * 2 + 1]! : 0;
+        // 0 sous un toit, la moitié à ciel ouvert, tout au clair de lune.
+        out[o + 3] = solid[k * plane + c] || !h.wet || (h.moon && walls.blocks(x, y, z, x, y, 40)) ? 0 : h.moon && sky![(k * plane + c) * 2 + 1]! ? 255 : 128;
         continue;
       }
       const seen = !solid[k * plane + c] && Math.abs(x + mx * up - p.at[0]) < p.hw + 0.4 && Math.abs(y + my * up - p.at[1]) < p.hd + 0.4;
@@ -256,7 +266,7 @@ vec4 hushAt(vec3 p) {
 }
 /** Clair de lune à travers la verrière. */
 float silverAt(vec3 p, float seen) {
-  if (uPaneZ <= 0.0) return seen;
+  if (uPaneZ <= 0.0) return smoothstep(0.55, 0.95, seen);
   vec2 q = (p.xy + uSilverFrom.xy * ((uPaneZ - p.z) / uSilverFrom.z) - uPane.xy) * uPane.zw + 0.5;
   return smoothstep(0.15, 0.85, seen) * texture2D(uPaneMap, q).r;
 }
