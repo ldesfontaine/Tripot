@@ -19,7 +19,8 @@ afterAll(() => {
   globalThis.fetch = real;
 });
 
-const files = readdirSync(join(DIR, "models"), { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".glb") && !f.includes("animations")).map((f) => f.slice(0, -4));
+// Les objets vedettes ont leur chargeur et leur test (vedette.test.ts).
+const files = readdirSync(join(DIR, "models"), { recursive: true, encoding: "utf8" }).filter((f) => !f.startsWith("vedette")).filter((f) => f.endsWith(".glb") && !f.includes("animations")).map((f) => f.slice(0, -4));
 
 describe("modèles de l'atelier", () => {
   it.each(files)("%s : géométrie saine", async (f) => {

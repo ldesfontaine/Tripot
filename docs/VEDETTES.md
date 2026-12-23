@@ -31,3 +31,22 @@ sh art/blender/vedette.sh emballe
 ```
 
 Une passe tient en cinq minutes sur quatre cœurs ; `--lot` et `--part` découpent les plus longues.
+
+## Ce que pèse la table
+
+| | Actuelle | Laptop | Gros PC |
+|---|---:|---:|---:|
+| Triangles | 1 728 | 10 662 | 43 466 |
+| Images à télécharger | 0 | 0,70 Mo | 2,54 Mo |
+| Mémoire vidéo | 0 | 28 Mo | 113 Mo |
+
+Le modèle fait 1,0 Mo pour les deux tailles réunies. Le modèle détaillé, qui ne quitte pas l'atelier, a 3,85 millions de triangles. La fluidité n'est
+pas mesurée : cette machine n'a pas de carte graphique.
+
+## Ce que l'atelier ne sait pas encore faire
+
+- **Images compressées pour la carte graphique.** Le WebP se déplie en mémoire : 113 Mo pour une table, c'est trop pour en poser dix. Les
+  feuilles compressées de l'étude 3D diviseraient ce chiffre par quatre.
+- **Reflets du vrai lieu.** Le vernis et le laiton reflètent une salle simplifiée ; ils attendent les reflets propres à chaque lieu.
+- **Lumière du jeu.** `loadHero` rend une matière ordinaire de Three.js. Pour la poser dans une partie, il faut la passer par la
+  lumière du lieu, comme `placeMaterial` le fait pour les personnages.
