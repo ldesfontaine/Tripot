@@ -213,8 +213,8 @@ export const FAMILIES: Record<string, Family> = {
       const deep = d.chance(40);
       for (const [x, top] of [[inset, yl], [WIDTH - inset - w, yr]] as const) deep ? p.block(x, top, w, d.from(110, 170)) : p.mass(x, top, w);
       const [a, b] = [inset + w, WIDTH - inset - w];
-      const n = Math.round((b - a) / 118);
-      const pier = d.chance(60) && n > 5 ? Math.floor(n / 2) : -1;
+      const n = Math.round((b - a) / 150);
+      const pier = d.chance(70) && n > 4 ? Math.floor(n / 2) : -1;
       for (let k = 0; k < n; k++) {
         const q = Math.min(k, n - 1 - k);
         const l = Math.round(a + ((b - a) * k) / n);
@@ -228,9 +228,9 @@ export const FAMILIES: Record<string, Family> = {
       if (up === 0) p.thin(mid - 115, y - d.from(180, 210), 230);
       else if (up === 1) for (const q of [-1, 1]) p.thin(mid + q * d.from(200, 280) - 70, y - d.from(170, 200), 140);
       else for (let k = -2; k < 2; k++) p.tile(mid + k * 100 + 3, y - 190, 94);
-      if (pier < 0) p.block(mid - 130, y + 180, 260, 40);
-      else if (d.chance(50)) for (const q of [-1, 1]) p.block(mid + q * 210 - 60, y + 180, 120, 36);
-      p.start([inset + w * 0.3, yl], [WIDTH - inset - w * 0.3, yr], [inset + w * 0.75, yl], [WIDTH - inset - w * 0.75, yr], [inset + w * 0.52, yl], [WIDTH - inset - w * 0.52, yr]);
+      if (pier < 0) p.block(mid - 180, y + 170, 360, 40);
+      else if (d.chance(50)) for (const q of [-1, 1]) p.block(mid + q * 230 - 90, y + 170, 180, 36);
+      p.start([inset + w * 0.7, yl], [WIDTH - inset - w * 0.7, yr], [inset + w * 0.3, yl], [WIDTH - inset - w * 0.3, yr], [inset + w * 0.5, yl], [WIDTH - inset - w * 0.5, yr]);
       p.gifts([mid, y - 250], [inset + w * 0.5, yl - 60], [WIDTH - inset - w * 0.5, yr - 60]);
       return p;
     },
@@ -269,7 +269,8 @@ export const FAMILIES: Record<string, Family> = {
       }
       // Le fond a toujours un trou : au milieu, d'un côté, ou de part et d'autre d'un rocher.
       const inside = d.under(3);
-      const hole = d.from(110, 130);
+      // Plus on est nombreux, plus il est large : sinon la manche s'éternise.
+      const hole = (seats > 2 ? 60 : 10) + d.from(90, 110);
       if (inside === 0) {
         p.mass(mid - flat, bottom, flat - hole / 2).mass(mid + hole / 2, bottom, flat - hole / 2);
         p.thin(mid - 90, bottom - 160, 180);
@@ -337,7 +338,7 @@ export const FAMILIES: Record<string, Family> = {
         // Au pied de la falaise, un îlot d'où remonter.
         p.mass(edge + 90, foot - d.from(80, 140), 130).thin(edge + 60, top + 150, 120);
         p.thin(left + 210, foot - 260, 190);
-        p.start([left + 60, foot], [edge - 60, top], [left + 300, foot - 260], [edge + 155, foot - 110], [left + 420, foot], [edge - cap + 40, top]);
+        p.start([left + 300, foot - 260], [edge + 155, foot - 110], [left + 60, foot], [edge - 60, top], [left + 420, foot], [edge - cap + 40, top]);
         p.gifts([edge - cap / 2, top - 70], [left + 300, foot - 330], [mid, foot - 300]);
       } else {
         // Un cratère : deux crêtes, et le vide au milieu.
@@ -374,10 +375,9 @@ export const FAMILIES: Record<string, Family> = {
       const y = d.from(630, 670);
       const x0 = Math.round(mid - (n * w) / 2);
       const at = (k: number): [number, number] => [x0 + k * w + w / 2, y];
-      const sure = d.under(2) + 1;
-      const even = d.chance(60);
+      const sure = 2;
       for (let k = 0; k < n; k++) {
-        const solid = k === sure || k === n - 1 - sure || (even && k === Math.floor(n / 2));
+        const solid = k === sure || k === n - 1 - sure || k === Math.floor(n / 2);
         // À plat, en créneaux, ou en deux moitiés décalées.
         const level = kind === 1 ? (k % 2 ? 0 : -70) : kind === 2 ? (k < n / 2 ? 0 : -60) : 0;
         if (solid) p.block(x0 + k * w + 3, y + level, w - 6, 46);
@@ -390,7 +390,7 @@ export const FAMILIES: Record<string, Family> = {
       // Au-dessus, un seul perchoir, solide lui aussi.
       p.thin(mid - 110, y - d.from(200, 220), 220);
       const spot = (k: number): [number, number] => [at(k)[0], y2(k)];
-      p.start(spot(sure), spot(n - 1 - sure), spot(sure + 2), spot(n - 3 - sure), spot(0), spot(n - 1));
+      p.start(spot(sure), spot(n - 1 - sure), spot(Math.floor(n / 2)), [mid, y - 210], spot(0), spot(n - 1));
       p.gifts([mid, y - 280], [at(1)[0], y - 120], [at(n - 2)[0], y - 120]);
       return p;
     },
