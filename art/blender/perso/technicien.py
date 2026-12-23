@@ -153,15 +153,15 @@ def bavette(P, M):
     for s, sg in COTES:
         # Dans un plan qui passe par l'épaule, de la bavette au dos, où elles se croisent.
         pts = []
-        for t in np.linspace(math.radians(2), math.radians(222), 60):
-            y = np.interp(math.degrees(t), [0, 70, 110, 160, 222], [0.092, 0.098, 0.096, 0.060, -0.075]) * sg
+        for t in np.linspace(math.radians(2), math.radians(249), 70):
+            y = np.interp(math.degrees(t), [0, 70, 110, 160, 222, 249], [0.092, 0.098, 0.096, 0.060, -0.070, -0.100]) * sg
             c, d_ = np.array([-0.012, y, 1.275]), np.array([math.cos(t), 0, math.sin(t)])
             q = P.buste.rayon(c + d_ * 0.6, -d_, 0.6)
             if q:
                 pts.append(q[0] + q[1] * 0.004)
-        L = A.doux(A.reechantillonne(np.array(pts), 90)[0], 5, False)
+        L = A.doux(A.reechantillonne(np.array(pts), 96)[0], 5, False)
         N = A.doux(A.unit(np.array([P.buste.pres(x)[1] for x in L])), 6, False)
-        o, b = A.ruban("bretelle", L + N * 0.0045, N, 0.034, 0.0036, M["sombre"], bas=13, fil=M["fil_cuir"], marge=0.004)
+        o, b = A.ruban("bretelle", L + N * 0.0045, N, 0.034, 0.0036, M["sombre"], bas=17, fil=M["fil_cuir"], marge=0.004)
         k = 5
         m = U.repere(L[k] + N[k] * 0.0100, L[k + 1] - L[k], N[k])
         o.append(U.tube("boucle", np.array([m[:3, 3] + m[:3, 0] * x + m[:3, 1] * y for x, y in arrondi(np.array([(-0.018, -0.022), (0.018, -0.022), (0.018, 0.022), (-0.018, 0.022)]), 0.005)]), 0.0026, 8, M["laiton"], 0.05, ferme=True))

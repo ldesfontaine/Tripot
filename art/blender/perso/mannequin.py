@@ -423,7 +423,7 @@ def botte(a, M, s, sg, soulier, vs, corps, haut=0.400, lacets=True, cuir="cuir",
         p, at = anneau(z, n, 5)
         d_ = A.unit((p - at) * (1, 1, 0))
         k = (z - 0.082) / 0.318
-        gros = 0.0085 + 0.0055 * k + 0.0025 * np.exp(-(((z - 0.150) / 0.05) ** 2))
+        gros = 0.0085 + 0.0055 * k + 0.0025 * np.exp(-(((z - 0.150) / 0.05) ** 2)) + (0.007 * np.exp(-(((z - 0.085) / 0.035) ** 2)) if droit else 0)
         # Plis de marche, surtout devant et derrière la cheville, qui montent en s'effaçant.
         pli = 0.0042 * np.exp(-(((z - 0.150) / 0.045) ** 2)) + 0.0014
         h = np.sin(z * 330 + 1.6 * np.sin(th * 2 + 0.7) + 0.8 * np.sin(th * 5 + sg)) * pli * (0.55 + 0.45 * np.cos(2 * th))
