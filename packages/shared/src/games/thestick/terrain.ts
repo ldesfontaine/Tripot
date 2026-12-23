@@ -391,7 +391,7 @@ export const FAMILIES: Record<string, Family> = {
       // Au-dessus, un seul perchoir, solide lui aussi.
       p.thin(mid - 110, y - d.from(200, 220), 220);
       const spot = (k: number): [number, number] => [at(k)[0], y2(k)];
-      p.start(spot(sure), spot(n - 1 - sure), spot(Math.floor(n / 2)), [mid, y - 210], spot(0), spot(n - 1));
+      p.start(spot(sure), spot(n - 1 - sure), [mid, y - 210], spot(Math.floor(n / 2)), spot(0), spot(n - 1));
       p.gifts([mid, y - 280], [at(1)[0], y - 120], [at(n - 2)[0], y - 120]);
       return p;
     },
@@ -472,7 +472,7 @@ export const FAMILIES: Record<string, Family> = {
       let lift = 0;
       // Une bosse, une entaille, ou une marche : assez pour changer de place à prendre.
       if (shape === 1) p.block(a, y, w * 0.2, 90).slope(a + w * 0.2, y, w * 0.2, y - 50).mass(mid - w * 0.1, y - 50, w * 0.2).slope(mid + w * 0.1, y - 50, w * 0.2, y).block(b - w * 0.2, y, w * 0.2, 90);
-      else if (shape === 2) p.block(a - 45, y, w / 2 - 10, 110).block(mid + 55, y, w / 2 - 10, 110);
+      else if (shape === 2) p.block(a - 45, y, w / 2 - 10, 110).block(mid + 55, y, w / 2 - 10, 110).net(mid - 60, y + 190, 120);
       else {
         lift = 80;
         p.block(a, y, w * 0.55, 90).block(a + w * 0.55, y - lift, w * 0.45, 90 + lift);
@@ -509,8 +509,13 @@ export const FAMILIES: Record<string, Family> = {
         const half = d.from(440, 520) + extra;
         beam(mid, half, d.from(120, 150), 0);
         p.mass(mid - 26, y + 60, 52);
-        for (const q of [-1, 1]) p.thin(mid + q * d.from(210, 300) - 80, y - d.from(200, 220), 160);
-        p.start([mid - half * 0.7, y], [mid + half * 0.7, y], [mid - half * 0.35, y], [mid + half * 0.35, y], [mid - half * 0.52, y], [mid + half * 0.52, y]);
+        const over = d.under(3);
+        const up = y - d.from(210, 230);
+        if (over === 0) for (const q of [-1, 1]) p.thin(mid + q * d.from(210, 300) - 80, up, 160);
+        else if (over === 1) p.thin(mid - 150, up, 300);
+        else for (const q of [-1, 1]) p.mass(mid + q * (half + 130) - 65, y - d.from(60, 130), 130);
+        const perch: [number, number][] = over === 0 ? [[mid - 255, up], [mid + 255, up]] : over === 1 ? [[mid - 90, up], [mid + 90, up]] : [[mid - half - 130, y - 100], [mid + half + 130, y - 100]];
+        p.start([mid - half * 0.6, y], [mid + half * 0.6, y], perch[0]!, perch[1]!, [mid - half * 0.25, y], [mid + half * 0.25, y]);
         p.gifts([mid, y - 120], [mid - half * 0.5, y - 120], [mid + half * 0.5, y - 120]);
       } else if (kind === 1) {
         // Deux petites, qui ne penchent pas ensemble, et un poteau entre elles.
@@ -588,9 +593,11 @@ export const FAMILIES: Record<string, Family> = {
       const n = seats > 4 ? 7 : d.pick([5, 6]);
       const pitch = Math.floor(1300 / n);
       const spot: [number, number, number][] = [];
+      const fat = d.under(n);
       let y = d.from(560, 660);
       for (let k = 0; k < n; k++) {
-        const w = Math.min(pitch - 80, d.from(130, 180));
+        // L'un d'eux est large : c'est la place à prendre.
+        const w = Math.min(pitch - 60, k === fat ? 230 : d.from(120, 170));
         const x = Math.round(mid - (n * pitch) / 2 + k * pitch + (pitch - w) / 2);
         // Jamais plus d'un bon saut d'une colonne à l'autre, et jamais à plat.
         y = Math.max(420, Math.min(760, y + d.from(60, 130) * (y > 690 ? -1 : y < 500 ? 1 : d.chance(50) ? 1 : -1)));
@@ -599,6 +606,13 @@ export const FAMILIES: Record<string, Family> = {
       }
       const c = Math.floor(n / 2);
       p.thin(spot[c]![0] - 90, spot[c]![1] - d.from(180, 200), 180);
+      // Des planches relient deux colonnes : un raccourci qui casse.
+      for (const k of [d.under(2), n - 2 - d.under(2)]) {
+        const [a, b] = [spot[k]!, spot[k + 1]!];
+        const l = a[0] + a[2] / 2 + 4;
+        const w = b[0] - b[2] / 2 - 4 - l;
+        if (w > 50) p.tile(l, Math.round((a[1] + b[1]) / 2), w);
+      }
       const at = (k: number): [number, number] => [spot[k]![0], spot[k]![1]];
       p.start(at(0), at(n - 1), at(1), at(n - 2), at(2), n > 5 ? at(n - 3) : [spot[c]![0] + 60, spot[c]![1] - 200]);
       p.gifts([spot[c]![0], spot[c]![1] - 260], at(1), at(n - 2));
@@ -725,10 +739,10 @@ function settleIn(p: Plan, seats: number): void {
   for (const m of p.movers) if (m.kind === "lift") solid.push({ x: m.x, y: m.y - m.travel, w: m.w, h: 14, thin: true });
     else if (m.kind === "tilt") solid.push({ x: m.x - 20, y: m.y, w: m.w + 40, h: 36 });
   /** Le sol à cet endroit, au plus près de cette hauteur, avec la place de s'y tenir debout. */
-  const floor = (x: number, y: number): number | null => {
+  const floor = (x: number, y: number, frail: boolean): number | null => {
     let best: number | null = null;
-    for (const s of solid) {
-      if (s.bounce || s.w < 60 || x < s.x + 14 || x > s.x + s.w - 14 || s.y < 60 || s.y > 900) continue;
+    for (const [k, s] of solid.entries()) {
+      if (s.bounce || (!frail && p.fragile.includes(k)) || s.w < 60 || x < s.x + 14 || x > s.x + s.w - 14 || s.y < 60 || s.y > 900) continue;
       if (solid.some((o) => o !== s && !o.thin && x + 20 > o.x && x - 20 < o.x + o.w && o.y < s.y - 1 && o.y + o.h > s.y - 90)) continue;
       if (best === null || Math.abs(s.y - y) < Math.abs(best - y)) best = s.y;
     }
@@ -736,19 +750,28 @@ function settleIn(p: Plan, seats: number): void {
   };
   const lifted = p.movers.some((m) => m.kind === "lift" || m.kind === "tilt");
   p.spawns.forEach((s, k) => {
-    for (let q = 0; q < 24; q++) {
+    // D'abord du solide, tout près ; sur une planche qui casse seulement s'il n'y a rien d'autre.
+    for (let n = 0; n < 48; n++) {
+      const q = n % 24;
       const x = s.x + (q % 2 ? 1 : -1) * Math.ceil(q / 2) * 45;
-      const y = floor(x, s.y);
+      const y = floor(x, s.y, n >= 24);
       if (y === null || p.spawns.slice(0, k).some((o) => Math.abs(o.x - x) < 88 && Math.abs(o.y - y) < 100)) continue;
       Object.assign(s, { x, y: lifted ? y - 40 : y });
       return;
     }
   });
-  // Nombre impair : les paires d'abord, elles se valent ; puis, pour le dernier, la place la plus loin des autres.
-  if (seats % 2 === 0 || p.spawns.length <= seats) return;
+  // Nombre impair : les paires d'abord, elles se valent. Puis, pour le dernier, la place la plus loin des autres,
+  // sur du solide et loin d'un bord.
+  if (seats % 2 === 0) return;
   const pairs = p.spawns.slice(0, seats - 1);
-  const alone = (s: Spot): number => Math.min(...pairs.map((o) => (s.x - o.x) ** 2 + (s.y - o.y) ** 2));
-  const last = p.spawns.slice(seats - 1).reduce((a, b) => (alone(b) > alone(a) ? b : a));
+  let last = p.spawns[seats - 1] ?? pairs[0]!;
+  let far = 0;
+  for (const s of solid)
+    for (let x = Math.ceil(s.x) + 48; x <= s.x + s.w - 48; x += 40) {
+      if (s.w < 100 || floor(x, s.y, false) !== s.y) continue;
+      const gap = Math.min(...pairs.map((o) => (x - o.x) ** 2 + (s.y - o.y) ** 2));
+      if (gap > far) (far = gap), (last = { x, y: lifted ? s.y - 40 : s.y });
+    }
   p.spawns = [...pairs, last];
 }
 

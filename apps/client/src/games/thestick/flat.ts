@@ -465,15 +465,15 @@ export function stage(b: Brush, a: ArenaDef, env: Env, tick = 0, hz: Hazard | nu
       return;
     }
     if (s.bounce) {
-      // Une toile tendue sur deux pieds, ses ressorts dessous.
-      for (const x of [s.x + 14, s.x + s.w - 26]) b.rect(x, s.y + 6, 12, 300, t.body);
-      b.rect(s.x, s.y, s.w, 11, t.edge);
-      // Des flèches qui montent : ça renvoie.
-      for (let x = s.x + s.w / 2 - 44; x <= s.x + s.w / 2 + 45; x += 44) {
-        const up = wrap(tick / 26 + x / 90, 1);
-        b.move(x - 11, s.y - 8 - up * 26).line(x, s.y - 19 - up * 26).line(x + 11, s.y - 8 - up * 26).stroke(4.5, t.edge, 0.75 * (1 - up));
+      if (!a.family) for (const x of [s.x + 14, s.x + s.w - 26]) b.rect(x, s.y + 6, 12, 300, t.body);
+      // Un gros coussin clair, plein de flèches qui montent : ça renvoie, ça ne blesse pas.
+      b.box(s.x - 4, s.y, s.w + 8, 34, 14).fill(mixed(t.edge, 0xffffff, 0.35));
+      const n = Math.max(1, Math.floor(s.w / 48));
+      for (let q = 0; q < n; q++) {
+        const x = s.x + (s.w * (q + 0.5)) / n;
+        const up = Math.sin(tick / 11 - q * 0.6) * 2.5;
+        b.points([x, s.y + 7 + up, x + 13, s.y + 25 + up, x - 13, s.y + 25 + up]).fill(t.body);
       }
-      for (let x = s.x + 34; x < s.x + s.w - 30; x += 30) b.move(x, s.y + 12).line(x + 7, s.y + 20).line(x - 5, s.y + 28).line(x + 5, s.y + 36).stroke(2.6, t.body);
       return;
     }
     const f = a.fragile?.indexOf(k) ?? -1;

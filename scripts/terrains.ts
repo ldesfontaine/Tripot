@@ -58,7 +58,8 @@ if (mode === "silhouettes") {
   for (const id of only.length ? only : FAMILY_IDS) for (let k = 0; k < Number(count || 6); k++) cells.push(silhouette(terrainId(id, FAMILIES[id]!.places[0]!, Number(from) + k, seats), W, H));
   writeFileSync(out, sheet(cells, W, H, 6));
 } else {
-  const [W, H] = [640, 344];
+  const W = Number(process.env.LARGEUR ?? 640);
+  const H = Math.round(W * 0.5375);
   let dice = Number(from) * 7919 + 3;
   const random = (n: number) => (dice = (dice * 48271) % 2147483647) % n;
   const all = new Drawing(random, seats);

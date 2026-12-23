@@ -84,6 +84,7 @@ const code = await withTripot(
     await a.waitForFunction(() => window.__thestick.fighters().some((f) => f.dmg > 0), null, { timeout: 40_000 });
     await a.screenshot({ path: `${OUT}/stick-combat.png` });
     log("les coups portent");
+    for (const p of [a, b]) if (await p.evaluate(() => window.__thestick.swapped())) throw new Error("la page n'a pas construit le terrain du serveur");
     for (const p of [a, b]) await p.waitForSelector(".podium:not([hidden])", { timeout: 80_000 });
     const c = (await a.evaluate(() => window.__thestick.corrections())).sort((x, y) => x - y);
     log(`fin : ${await a.locator(".podium h1").textContent()}, correction médiane ${(c[Math.floor(c.length / 2)] ?? 0).toFixed(1)} px`);

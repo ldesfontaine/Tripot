@@ -1,4 +1,4 @@
-import { BrHost, HEAVY, Item, TICK_MS, loosen, type StickView } from "@tripot/shared";
+import { BrHost, HEAVY, Item, TICK_MS, arenaOf, loosen, sealOf, type StickView } from "@tripot/shared";
 import type { GameClient } from "../../net/client.js";
 import { TheStickScreen } from "./screen.js";
 
@@ -15,7 +15,8 @@ export function practice(me: { name: string; color: number }): { el: HTMLElement
   const [mine, dummy] = host.world.fighters;
   Object.assign(mine!, { x: 440, y: 700, face: 1 });
   Object.assign(dummy!, { x: 660, y: 700, face: -1 });
-  const view: StickView = { arena: "usine", mode: "ffa", roundSec: 3600, ended: null, round: 0, wins: [0, 0], goal: 1, last: -1, how: { by: -1, src: 0 }, players: host.world.fighters.map((f) => ({ id: f.id, slot: f.slot, name: f.name, color: f.color, team: f.team })) };
+  const ground = arenaOf(host.world);
+  const view: StickView = { arena: ground.id, seal: sealOf(ground), ground, mode: "ffa", roundSec: 3600, ended: null, round: 0, wins: [0, 0], goal: 1, last: -1, how: { by: -1, src: 0 }, players: host.world.fighters.map((f) => ({ id: f.id, slot: f.slot, name: f.name, color: f.color, team: f.team })) };
   let feed: (bytes: Uint8Array) => void = () => {};
   const client = {
     state: { playerId: "moi", room: null, game: { view } },

@@ -2,7 +2,7 @@ import { z } from "zod";
 import { defineGame, type RealtimeEngine } from "../types.js";
 import { GAME_TITLES } from "../titles.js";
 import { BrHost } from "./net.js";
-import { ARENAS, ARENA_IDS } from "./arenas.js";
+import { ARENAS, ARENA_IDS, arenaOf, sealOf, type ArenaDef } from "./arenas.js";
 import { HANDMADE } from "./drawing.js";
 import { FAMILIES, FAMILY_IDS } from "./terrain.js";
 import { TICK_RATE } from "./sim.js";
@@ -26,6 +26,9 @@ export type TheStickSettings = z.infer<typeof TheStickSettingsSchema>;
 
 export interface StickView {
   arena: string;
+  /** Empreinte du terrain, et son plan : la page construit le sien, et prend celui-ci si les deux diffèrent. */
+  seal: string;
+  ground: ArenaDef;
   mode: TheStickSettings["mode"];
   roundSec: number;
   players: { id: string; slot: number; name: string; color: number; team: number }[];
@@ -54,6 +57,8 @@ const realtime: RealtimeEngine<BrHost> = {
     const w = h.world;
     return {
       arena: w.arena,
+      seal: sealOf(arenaOf(w)),
+      ground: arenaOf(w),
       mode: w.settings.mode,
       roundSec: w.settings.roundSec,
       players: w.fighters.map((f) => ({ id: f.id, slot: f.slot, name: f.name, color: f.color, team: f.team })),

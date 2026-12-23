@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 // @ts-expect-error : le texte du fichier, tel quel.
 import source from "./terrain.ts?raw";
-import { ARENA_W, arenaOf } from "./arenas.js";
+import { ARENA_W, arenaOf, sealOf, trust, type ArenaDef } from "./arenas.js";
 import { Drawing } from "./drawing.js";
 import { inspectNow } from "./inspect.js";
 import { BrClient, BrHost } from "./net.js";
@@ -42,6 +42,32 @@ describe("terrains à la graine", () => {
     expect(buildTerrain(view.arena) ?? arenaOf(view)).toEqual(arenaOf(host.world));
   });
 
+  it("sur un match entier, l'empreinte annoncée est celle du terrain que la page construit", () => {
+    const host = new BrHost([0, 1].map((k) => ({ id: `p${k}`, name: "", color: k })), { mode: "ffa", lives: 1, roundSec: 600, items: false, arena: "hasard", terrains: "", rounds: 40 }, 4321);
+    const seen = new Set<string>();
+    for (let round = 0; round < 30; round++) {
+      const view = JSON.parse(JSON.stringify(theStickGame.realtime!.view(host, ""))) as { arena: string; seal: string; ground: ArenaDef };
+      expect(view.seal).toBe(sealOf(buildTerrain(view.arena) ?? arenaOf(view)));
+      expect(trust(view.ground, view.seal)).toBe(false);
+      seen.add(view.arena);
+      // La manche finit : l'un des deux sort.
+      Object.assign(host.world.fighters[round % 2]!, { x: 0, y: 5000 });
+      const at = host.round;
+      for (let k = 0; k < 200 && host.round === at; k++) host.step();
+      expect(host.round).toBe(at + 1);
+    }
+    expect(seen.size).toBe(30);
+  }, 60_000);
+
+  it("si les deux terrains diffèrent, la page prend celui du serveur", () => {
+    const id = terrainId("tour", "toits", 77, 2);
+    const ground = structuredClone(arenaOf({ arena: id }));
+    ground.solids[0]!.x += 1;
+    expect(trust(ground, sealOf(ground))).toBe(true);
+    expect(arenaOf({ arena: id }).solids[0]!.x).toBe(ground.solids[0]!.x);
+    expect(new BrClient(0, id).env(5).solids[0]!.x).toBe(ground.solids[0]!.x);
+  });
+
   it("deux graines donnent deux terrains, dans chaque famille", () => {
     for (const f of FAMILY_IDS) {
       const seen = new Set(Array.from({ length: 40 }, (_, k) => print(terrainId(f, FAMILIES[f]!.places[0]!, k + 1, 4)).toString()));
@@ -55,7 +81,7 @@ describe("terrains à la graine", () => {
 
   it("les mondes ne changent pas sans qu'on le veuille", () => {
     // Si ce test échoue après une retouche voulue d'une famille, recopier la nouvelle empreinte.
-    expect(mark(FAMILY_IDS.map((f) => print(terrainId(f, FAMILIES[f]!.places[0]!, 20261223, 4))).join())).toMatchInlineSnapshot(`"9yvhw8"`);
+    expect(mark(FAMILY_IDS.map((f) => print(terrainId(f, FAMILIES[f]!.places[0]!, 20261223, 4))).join())).toMatchInlineSnapshot(`"durq87"`);
   });
 });
 

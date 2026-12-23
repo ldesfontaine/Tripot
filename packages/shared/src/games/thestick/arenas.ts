@@ -221,11 +221,31 @@ const built = new Map<string, ArenaDef>();
 
 /** Le lieu : un des onze, ou un terrain à la graine (voir terrain.ts). */
 export function arenaOf(w: { arena: string }): ArenaDef {
-  const known = ARENAS[w.arena] ?? built.get(w.arena);
+  // `built` d'abord : le plan du serveur l'emporte sur le nôtre (voir trust).
+  const known = built.get(w.arena) ?? ARENAS[w.arena];
   if (known) return known;
   const made = buildTerrain(w.arena);
   if (!made) return ARENAS.toits!;
   if (built.size >= 64) built.delete(built.keys().next().value!);
   built.set(w.arena, made);
   return made;
+}
+
+/** Empreinte d'un lieu : deux machines qui ont la même jouent sur le même terrain, au pixel près. */
+export function sealOf(a: ArenaDef): string {
+  const text = JSON.stringify(a);
+  let [h, k] = [2166136261, 5381];
+  for (let i = 0; i < text.length; i++) {
+    h = Math.imul(h ^ text.charCodeAt(i), 16777619) >>> 0;
+    k = (Math.imul(k, 33) + text.charCodeAt(i)) >>> 0;
+  }
+  return `${h.toString(36)}-${k.toString(36)}`;
+}
+
+/** Le lieu tel que le serveur le décrit, s'il diffère du nôtre : c'est le sien qui compte. Renvoie vrai s'il a fallu le prendre. */
+export function trust(ground: ArenaDef, seal: string): boolean {
+  if (sealOf(arenaOf({ arena: ground.id })) === seal) return false;
+  built.delete(ground.id);
+  built.set(ground.id, ground);
+  return true;
 }

@@ -1,6 +1,6 @@
 import "pixi.js/unsafe-eval";
 import { Application, Container } from "pixi.js";
-import { Act, arenaOf, ARENA_H, ARENA_W, BrClient, HARD, HUGE, HAZARD_SRC, ITEMS, Item, RISING, Proj, TICK_MS, attackDef, hazardPhase, type BrEvent, type Env, type Hazard, type RenderFighter, type RenderState, type ShownItem, type StickView } from "@tripot/shared";
+import { Act, arenaOf, trust, ARENA_H, ARENA_W, BrClient, HARD, HUGE, HAZARD_SRC, ITEMS, Item, RISING, Proj, TICK_MS, attackDef, hazardPhase, type BrEvent, type Env, type Hazard, type RenderFighter, type RenderState, type ShownItem, type StickView } from "@tripot/shared";
 import type { ClientState } from "../../net/client.js";
 import { sfx } from "../../sound.js";
 import { reportFrame, stopReporting } from "../../perf.js";
@@ -167,6 +167,11 @@ export class TheStickScreen implements GameScreen {
   private onView(v: StickView): void {
     this.view = v;
     if (!this.net || this.round !== v.round) {
+      // Le même terrain que le serveur, ou rien : au moindre écart, on prend le sien.
+      if (trust(v.ground, v.seal)) {
+        this.swapped++;
+        console.error(`TheStick : terrain différent de celui du serveur, le sien est repris (${v.arena})`);
+      }
       // Nouvelle manche : autre arène, corps neufs, et l'on repart tout de suite.
       this.round = v.round;
       const { x, y } = frameFor(arenaOf(v));
@@ -215,6 +220,8 @@ export class TheStickScreen implements GameScreen {
         show: (view: StickView) => this.onView(view),
         /** Le terrain tel que cette page l'a construit, à comparer à celui du serveur. */
         terrain: () => JSON.stringify(arenaOf(this.view!)),
+        /** Combien de fois il a fallu prendre le terrain du serveur : toujours zéro, sinon il y a un défaut. */
+        swapped: () => this.swapped,
         /** Où regarde la caméra : pour suivre l'action de près dans un film. */
         camera: () => ({ ...this.cam, w: this.app?.screen.width ?? 0, h: this.app?.screen.height ?? 0 }),
         pending: () => this.net?.pendingCount ?? 0,
@@ -758,6 +765,7 @@ export class TheStickScreen implements GameScreen {
     );
   }
 
+  private swapped = 0;
   /** Manche dont le résultat est déjà affiché. */
   private told = -1;
   private tellTimer = 0;
