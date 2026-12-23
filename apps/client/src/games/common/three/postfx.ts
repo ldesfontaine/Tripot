@@ -96,6 +96,16 @@ void main() {
   gl_FragColor = vec4(sum / w, 1.0);
 }`;
 
+/** Étalonnage d'une couleur prête pour l'écran : contraste (x), teintes des ombres et des lumières (y). Aussi pour ce qui se dessine sans cette chaîne. */
+export const GRADE = /* glsl */ `
+vec3 graded(vec3 col, vec2 k, vec3 cool, vec3 warm) {
+  float grey = dot(col, vec3(0.3, 0.55, 0.15));
+  // Les ombres d'un côté, les lumières de l'autre ; le milieu et les noirs ne bougent pas.
+  col += (cool * (1.0 - smoothstep(0.05, 0.42, grey)) + warm * smoothstep(0.3, 0.85, grey)) * k.y * grey;
+  vec3 s = clamp(col, 0.0, 1.0);
+  return mix(col, s * s * (3.0 - 2.0 * s) * 0.55 + s * 0.45 + 0.35 * s * (1.0 - s) * (1.0 - s), k.x);
+}`;
+
 const FINAL_FRAG = /* glsl */ `
 varying vec2 vUv;
 uniform sampler2D tColor;
@@ -109,6 +119,7 @@ uniform vec3 shade;
 uniform float exposure;
 /** Étalonnage : contraste, force des teintes, grain. Zéro : rien. */
 uniform vec3 grade; uniform vec3 cool; uniform vec3 warm;
+${GRADE}
 ${DEPTH}
 float coc(float d) { return clamp((d - focus) / d * aperture, -1.0, 1.0) * maxBlur; }
 vec3 lit(vec2 uv) { float ao = texture2D(tAo, uv).x; return texture2D(tColor, uv).rgb * mix(shade, vec3(1.0), ao); }
@@ -152,14 +163,14 @@ void main() {
   vec2 q = vUv - 0.5;
   col *= 1.0 - dot(q, q) * 0.55;
   col = srgb(neutral(col * exposure));
-  float grey = dot(col, vec3(0.3, 0.55, 0.15));
-  // Les ombres d'un côté, les lumières de l'autre ; le milieu et les noirs ne bougent pas.
-  col += (cool * (1.0 - smoothstep(0.05, 0.42, grey)) + warm * smoothstep(0.3, 0.85, grey)) * grade.y * grey;
-  vec3 s = clamp(col, 0.0, 1.0);
-  col = mix(col, s * s * (3.0 - 2.0 * s) * 0.55 + s * 0.45 + 0.35 * s * (1.0 - s) * (1.0 - s), grade.x);
-  col += (grain(gl_FragCoord.xy + grade.z) - 0.5) * (1.0 / 255.0 + 0.022 * min(1.0, grade.z) * (1.0 - grey));
+  col = graded(col, grade.xy, cool, warm);
+  col += (grain(gl_FragCoord.xy + grade.z) - 0.5) * (1.0 / 255.0 + 0.022 * min(1.0, grade.z) * (1.0 - dot(col, vec3(0.3, 0.55, 0.15))));
   gl_FragColor = vec4(col, 1.0);
 }`;
+
+/** Teintes d'étalonnage : ombres un peu froides, lumières ambrées. */
+export const COOL = new THREE.Vector3(-0.01, 0, 0.05);
+export const WARM = new THREE.Vector3(0.1, 0.03, -0.08);
 
 type Uniforms = Record<string, THREE.IUniform>;
 
@@ -177,8 +188,8 @@ export class PostFx {
   readonly shade = new THREE.Vector3(0.3, 0.2, 0.3);
   /** Étalonnage : contraste, teintes, grain (le grain change avec ce nombre). */
   readonly grade = new THREE.Vector3(0, 0, 0);
-  readonly cool = new THREE.Vector3(-0.01, 0, 0.05);
-  readonly warm = new THREE.Vector3(0.1, 0.03, -0.08);
+  readonly cool = COOL.clone();
+  readonly warm = WARM.clone();
   /** Distance de mise au point et ouverture (0 = tout net). */
   focus = 10;
   aperture = 0;

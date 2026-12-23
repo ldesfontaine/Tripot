@@ -14,7 +14,7 @@ describe("pénombre travaillée du casino", () => {
     // Un mur qui fait face à une lampe, tout juste au seuil où un corps se voit (surface.ts), contre la même face dans ces lueurs.
     const t = (LIT - LIT * 0.45) / (LIT * 1.9 - LIT * 0.45);
     const seen = LIT * AMBIANCES.casino.night.lamps * 1.2 * (0.34 + 0.88 * t * t * (3 - 2 * t)) * 0.94;
-    for (const g of [h.moon, h.lamp]) expect((lum(g.color, g.power) * 0.66) / seen).toBeLessThan(0.6);
+    for (const g of [h.moon!, h.lamp]) expect((lum(g.color, g.power) * 0.66) / seen).toBeLessThan(0.6);
   });
   it("chaque veilleuse tient à un mur, hors des portes et des grilles", () => {
     for (const small of [true, false]) expect(nightLamps(loadMap("casino", small).def).length).toBeGreaterThan(h.spots.length * 0.8);

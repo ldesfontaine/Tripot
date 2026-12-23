@@ -25,8 +25,8 @@ Trois preuves, de la plus directe à la plus large.
    Aujourd'hui, le décor de TheHeist n'a **aucun reflet** : son matériau ne calcule que de la lumière diffuse.
 2. **Autre moteur, même image.** La troisième vignette sort de PlayCanvas, avec le même programme GLSL et les mêmes textures. L'image suit donc
    ce programme, pas le moteur ; les matières et les ombres d'origine de PlayCanvas n'ont pas été essayées.
-   Écart moyen entre les deux moteurs : **3,9 sur 255** aux lampes, 1,0 à la torche, un tiers de point sur le pixel médian. Il vient des halos et des
-   décalques, que je n'ai pas portés. Entre les deux premières vignettes, dans le même moteur : **13,8 sur 255**, et 6,7 sur le pixel médian.
+   Écart moyen entre les deux moteurs : **4,0 sur 255** aux lampes, 1,0 à la torche, un tiers de point sur le pixel médian. Il vient des halos et des
+   décalques, que je n'ai pas portés. Entre les deux premières vignettes, dans le même moteur : **15,3 sur 255**, et 10,3 sur le pixel médian.
 3. **Ailleurs, même moteur.** *Standing Rain*, le jeu de tir le plus proche du niveau que Lucas demande, tourne sur Three.js r188 en WebGL 2 :
    exactement notre version. *Claude of Duty* aussi est en Three.js et WebGL 2.
 

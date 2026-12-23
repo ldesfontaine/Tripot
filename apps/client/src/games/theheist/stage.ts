@@ -8,7 +8,7 @@ import { PostFx } from "../common/three/postfx.js";
 import { Moonbeams } from "./light/beams.js";
 import { Grounds } from "./light/grounds.js";
 import { HUSH, Nightfall } from "./light/night.js";
-import { fineMatter } from "./matters.js";
+import { SHEETS_OF, fineMatter } from "./matters.js";
 import { AMBIANCES } from "./ambiance.js";
 import { buildDetails, type DetailSet } from "./details.js";
 import { disposeBackdrop, loadBackdrop, type Backdrop } from "./fonds.js";
@@ -39,12 +39,16 @@ const LEVELS = [
   { name: "basse", post: false, ratio: 1, pixels: 1_300_000, rest: 6_000 },
 ] as const;
 const LOWEST = LEVELS.length - 1;
+/** La qualité automatique allège la matière avant de changer de cran : quatre pas par cran. */
+const TRIMS = 4;
 const LEVEL_OF = { auto: 0, haute: 0, moyenne: 1, basse: 2 } as const;
 const AUTO_KEY = "tripot.theheist.cran";
 
 /** Pour chaque lieu prêt : la boîte où se cherchent les reflets, et d'où on les prend. Repère des règles. */
 const ROOMS: Partial<Record<MapDef["id"], { box: [number, number, number, number, number, number]; at: [number, number, number] }>> = {
   casino: { box: [12, 8, 0, 34, 28, 6.4], at: [20.4, 18.4, 2.4] },
+  rue: { box: [0, 4, 0, 48, 13, 9], at: [22, 8.6, 2.6] },
+  metro: { box: [0.6, 6, 0, 55.4, 25, 8.2], at: [20, 13.4, 3] },
 };
 const CALM_AFTER = 1500;
 const CALM_FRAME = 1000 / 24;
@@ -107,7 +111,7 @@ export class Stage {
   private post: PostFx | null = null;
   private quality = 0;
   private pace: Pace | null = null;
-  private pending: { level: number; urgent: boolean; since: number } | null = null;
+  private pending: { level: number; step: number; urgent: boolean; since: number } | null = null;
   private activeAt = performance.now();
   private drawnAt = 0;
   private readonly ro: ResizeObserver;
@@ -192,14 +196,19 @@ export class Stage {
     if (this.beams) this.scene.remove(this.beams.mesh), this.beams.dispose();
     this.beams = null;
     if (ROOMS[def.id] && fineMatter.get() && !FAST) {
-      this.surface ??= new Surface(this.renderer);
+      // Chaque lieu a ses feuilles ; ce que la qualité a déjà allégé le reste.
+      if (this.surface && this.surface.names !== SHEETS_OF[def.id]) this.surface.dispose(), (this.surface = null);
+      if (!this.surface) (this.surface = new Surface(this.renderer, SHEETS_OF[def.id])), this.surface.trim((this.pace?.level ?? 0) % TRIMS);
       this.loadSheets();
       this.nightfall = new Nightfall(def, HUSH[def.id]!);
       light.surface = { ...this.surface.uniforms, ...this.nightfall.uniforms };
       this.grounds = new Grounds(def, fieldOf(def), { ...light.uniforms, ...this.nightfall.uniforms }, light.level);
-      this.beams = new Moonbeams({ ...light.uniforms, ...this.nightfall.uniforms }, 0.011);
-      this.beams.detail(LEVELS[this.quality]!.name);
-      this.scene.add(this.grounds.mesh, this.beams.mesh);
+      this.scene.add(this.grounds.mesh);
+      if (this.nightfall.h.pane) {
+        this.beams = new Moonbeams({ ...light.uniforms, ...this.nightfall.uniforms }, 0.011);
+        this.beams.detail(LEVELS[this.quality]!.name);
+        this.scene.add(this.beams.mesh);
+      }
       this.probeAt = 3;
     }
     this.objects = new Objects(light);
@@ -285,6 +294,8 @@ export class Stage {
     light.refresh();
     light.frame(this.renderer, this.camera, { lamps: new Uint8Array(s.map.lamps.length).fill(1), torches: [], flashes: [] }, { x: at[0], y: at[1], z: 0, night: 0 }, 0);
     const box: Room = { low: new THREE.Vector3(b[0], b[2], -b[4]), high: new THREE.Vector3(b[3], b[5], -b[1]), at: new THREE.Vector3(at[0], at[2], -at[1]) };
+    // La sonde garde la lumière telle quelle.
+    this.nightfall?.grade.set(0, 0);
     this.surface.look(this.scene, box);
     this.place.roofs.visible = roofs;
     for (const o of hidden) o.visible = true;
@@ -352,7 +363,8 @@ export class Stage {
       level = known !== null && Number(known) in LEVELS ? Number(known) : firstLevel(this.gpuName(), LOWEST);
     }
     if (FAST) level = LOWEST;
-    this.pace = q === "auto" && !FAST ? new Pace(level, LOWEST) : null;
+    this.pace = q === "auto" && !FAST ? new Pace(level * TRIMS, LEVELS.length * TRIMS - 1) : null;
+    this.surface?.trim(0);
     this.setLevel(level);
     this.wake();
   }
@@ -386,8 +398,14 @@ export class Stage {
     if (!this.pace || this.pending || dt > 400) return;
     const next = this.pace.frame(dt);
     if (!next) return;
-    this.pending = { ...next, since: now };
-    this.warmUp(next.level);
+    // Une machine à la peine, ou un lieu sans matière à alléger : on saute droit au cran suivant.
+    const down = next.level > this.pace.level;
+    const whole = next.urgent || !this.place?.light.surface;
+    const step = !whole ? next.level : down ? Math.min(LEVELS.length * TRIMS - 1, (this.quality + 1) * TRIMS) : Math.max(0, this.quality - 1) * TRIMS;
+    const level = Math.floor(step / TRIMS);
+    if (level === this.quality) return this.surface?.trim(step % TRIMS), this.pace.moved(step);
+    this.pending = { level, step, urgent: next.urgent, since: now };
+    this.warmUp(level);
   }
   /** Compile les programmes du cran voulu sans rien afficher : la carte s'en charge entre les images. */
   private warmUp(level: number): void {
@@ -415,7 +433,8 @@ export class Stage {
     live.after(still);
     void still.animate([{ opacity: 1 }, { opacity: 0 }], { duration: FADE_MS, easing: "ease-out" }).finished.finally(() => still.remove());
     this.setLevel(p.level);
-    this.pace.moved(p.level);
+    this.surface?.trim(p.step % TRIMS);
+    this.pace.moved(p.step);
     localStorage.setItem(AUTO_KEY, String(p.level));
   }
   wake(): void {
@@ -539,7 +558,8 @@ export class Stage {
       else if (this.probeAt === 1 && !this.post) this.warmProbe();
     }
     place.light.frame(this.renderer, this.camera, s.light, { x: me.x, y: me.y, z: me.z, night: CLASSES[me.cls]?.night ?? 0 }, sec);
-    this.nightfall?.frame(s.cut, sec);
+    this.nightfall?.frame(s.cut, s.map.event === "averse" && !!s.eventOn, sec);
+    this.surface?.frame(sec);
     this.beams?.frame(this.camera);
     this.render();
     // Les lieux des manches suivantes, un peu à chaque image : changer de map ne fige rien.
@@ -560,10 +580,12 @@ export class Stage {
   }
 
   private render(): void {
+    const { nightfall } = this;
+    if (nightfall) nightfall.grade.set(this.post ? 0 : nightfall.h.grade[0], this.post ? 0 : nightfall.h.grade[1]);
     if (this.post) {
       this.post.focus = 6;
       this.post.aperture = 0;
-      if (this.nightfall) this.post.grade.set(0.6, 1, CALM.matches ? 1 : 1 + ((this.time * 24) | 0) % 61);
+      if (nightfall) this.post.grade.set(nightfall.h.grade[0], nightfall.h.grade[1], CALM.matches ? 1 : 1 + ((this.time * 24) | 0) % 61);
       else this.post.grade.set(0, 0, 0);
       this.post.render(this.scene, this.camera);
     } else this.renderer.render(this.scene, this.camera);

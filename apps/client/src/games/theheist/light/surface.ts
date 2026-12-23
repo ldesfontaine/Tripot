@@ -18,9 +18,24 @@ vec3 surfaceHere(vec3 base) {
   Matter m = matterAt(base, vKind, vPlace, ng, vLocal, vBare);
   vec3 eye = normalize(cameraPosition - vPlace);
   vec3 v = vec3(eye.x, -eye.z, eye.y);
-  vec3 n = vec3(m.n.x, -m.n.z, m.n.y);
   vec3 flatN = vec3(ng.x, -ng.z, ng.y);
   vec3 p = vec3(vPlace.x, -vPlace.z, vPlace.y);
+  vec4 q = hushAt(p + vec3(flatN.xy * ${reach}, flatN.z * 0.10));
+  // Sol mouillé : l'eau remplit d'abord les creux, puis fait miroir. Elle fonce à peine la pierre et
+  // rend peu les lampes : une plaque d'eau ne doit passer ni pour une ombre, ni pour un endroit éclairé.
+  float wet = 0.0;
+  if (uWet.x > 0.0 && ng.y > 0.9 && q.a > 0.05) {
+    float pool = noise3(vPlace * vec3(0.42, 1.0, 0.42)) * 0.72 + noise3(vPlace * vec3(1.7, 1.0, 1.7)) * 0.28;
+    float low = 1.0 - clamp(m.color.g / max(base.g, 0.01), 0.0, 1.4) / 1.4;
+    wet = max(smoothstep(0.62 - 0.22 * uWet.x, 0.74 - 0.22 * uWet.x, pool + 0.22 * low), 0.62 * uWet.y) * smoothstep(0.15, 0.45, q.a);
+    m.n = normalize(mix(m.n, ng, 0.94 * wet));
+    m.color *= 1.0 - 0.24 * wet;
+    m.rough = mix(m.rough, 0.09, wet);
+    float r2 = m.rough * m.rough;
+    m.a2 = mix(m.a2, r2 * r2, wet);
+    m.f0 = mix(m.f0, vec3(0.035), wet);
+  }
+  vec3 n = vec3(m.n.x, -m.n.z, m.n.y);
   vec4 e; vec4 d;
   lampsAt(p + vec3(flatN.xy * ${reach}, flatN.z * 0.14), e, d);
   if (flatN.z > 0.5) {
@@ -40,7 +55,7 @@ vec3 surfaceHere(vec3 base) {
   float felt = lum;
   vec3 shine = vec3(0.0);
   // La grille sait d'où vient l'essentiel de la lumière : assez pour un éclat, plus large quand elle vient de partout.
-  if (straight > 0.05) shine += min(lamps, vec3(1.6)) * straight * glint(n, v, to / max(length(to), 1e-4), min(1.0, m.a2 + 0.004 + 0.25 * (1.0 - straight)), m.f0);
+  if (straight > 0.05) shine += min(lamps, vec3(1.2)) * straight * glint(n, v, to / max(length(to), 1e-4), min(1.0, m.a2 + 0.004 + 0.25 * (1.0 - straight)), m.f0);
   vec3 beams = vec3(0.0);
   for (int i = 0; i < ${TORCHES}; i++) {
     if (uTorchAt[i].w <= 0.0) continue;
@@ -65,10 +80,10 @@ vec3 surfaceHere(vec3 base) {
     float slope = clamp(1.0 + 1.9 * ((0.10 + 0.90 * max(0.0, dot(n, l))) / (0.10 + 0.90 * face) - 1.0), 0.15, 2.6);
     // À l'image : un cœur chaud qui laisse voir la matière, un bord plus roux, puis une couronne qui se perd.
     float ring = smoothstep(-1.1, 0.05, in1);
-    float body = c * (0.17 + 0.50 * max(0.0, in1)) + 0.03 * ring * ring * reach * reach * shade;
+    float body = c * (0.23 + 0.46 * max(0.0, in1)) + 0.03 * ring * ring * reach * reach * shade;
     vec3 tint = mix(vec3(1.12, 0.84, 0.58), vec3(1.04, 0.97, 0.88), smoothstep(-0.1, 0.65, in1));
     beams += uTorchGlow[i].rgb * tint * body * smoothstep(0.0, 0.1, face) * (0.42 + 0.58 * face) * slope;
-    shine += min(uTorchGlow[i].rgb, vec3(3.0)) * tint * c * glint(n, v, l, min(1.0, m.a2 + 0.0015), m.f0);
+    shine += min(uTorchGlow[i].rgb, vec3(3.0)) * tint * c * 0.4 * glint(n, v, l, min(1.0, m.a2 + 0.0015), m.f0);
     felt += c;
   }
   // Un îlot de lumière est franc ; juste sous le seuil où l'on se fait voir, il tombe vite.
@@ -80,7 +95,6 @@ vec3 surfaceHere(vec3 base) {
   // La pénombre : ciel et tapis, un jour frisant, les alcôves plus profondes ; puis la lune et les veilleuses, chacune d'un côté.
   float up = 0.5 + 0.5 * n.z;
   float foot = p.z >= uGains.w ? p.z - uGains.w : p.z;
-  vec4 q = hushAt(p + vec3(flatN.xy * ${reach}, flatN.z * 0.10));
   float open = mix(0.34, 1.0, e.a) * mix(0.62, 1.10, q.b) * mix(1.0, mix(0.66, 1.0, smoothstep(0.0, 1.1, foot)), 1.0 - abs(n.z));
   vec3 dusk = (mix(uGround, uSky, up) + uFill * max(0.0, dot(n, uFillFrom))) * open;
   float dim = uGains.y * (1.0 + uGains.z * (1.0 - smoothstep(uNight.w * 0.35, uNight.w, distance(p, uNight.xyz))));
@@ -99,6 +113,7 @@ vec3 surfaceHere(vec3 base) {
   float was = max(0.02, dot(base, LUMA));
   vec3 faint = mix(vec3(grey), m.color, 0.72) * 0.66 + 0.062 * clamp(grey / was, 0.4, 1.8);
   float wake = smoothstep(${(LIT * 0.4).toFixed(3)}, ${(LIT * 1.3).toFixed(3)}, felt);
+  shine *= 1.0 - 0.62 * wet;
   vec3 o = (mix(mix(vec3(grey), m.color, 0.55), m.color, wake) * light * 0.94 + light * 0.012 + faint * dusk) * (1.0 - 0.65 * m.metal * uProbeK.y);
   vec3 here = light + dusk;
   o += shine + mirror(m, vPlace, eye, dot(here, LUMA));
