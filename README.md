@@ -1,36 +1,54 @@
 # Tripot
 
-Plateforme privée de jeux multijoueur, sur invitation, **sur PC uniquement**. Trois jeux :
+Plateforme privée de jeux multijoueur, **sur PC uniquement**. Trois jeux, et un quatrième en bêta :
 
 - **MonoFlop** : le tour du Caillou, terrain par terrain. Plateau 3D, 2 à 6 joueurs.
 - **Jour de paie** : un mois de courrier, d'affaires et de tuiles sur la table de la cuisine. 2 à 6 joueurs.
 - **TheStick** : baston de bonshommes bâtons en temps réel. 2 à 4 joueurs.
+- **TheHeist** (bêta) : cambriolage en 3D, dans le noir. Des voleurs sortent une cible, des vigiles les cherchent
+  à la lampe torche. 1 à 6 joueurs.
 
 ## En images
 
-### La porte, le lobby, la salle
+Images de la version bêta (branche `beta`). Celles marquées « bientôt » montrent ce qui arrive ensuite.
 
-![La page de connexion : la porte du Tripot, et son judas](docs/showcase/porte.png)
+![L'accueil et ses quatre jeux](docs/vitrine/lobby.png)
 
-| Le lobby | La salle d'attente |
-|---|---|
-| ![Le lobby](docs/showcase/lobby.png) | ![La salle d'attente](docs/showcase/salle.png) |
+### TheHeist
+
+Des voleurs dans le noir, des vigiles avec une lampe, une cible à sortir. On ne voit que ce qui est éclairé.
+
+![Un voleur ouvre une grille d'aération, rampe sous la scène du casino, prend la caisse de jetons et repart](docs/vitrine/theheist-aeration.gif)
+
+![Un vigile balaie une ruelle sombre à la lampe, y surprend un voleur et l'assomme](docs/vitrine/theheist-torche.gif)
+
+**Bientôt** : hors des lampes, il fait vraiment noir. À gauche avant, au milieu le voleur, à droite le vigile.
+
+![La nouvelle lumière dans la rue, le casino et le métro](docs/vitrine/theheist-noir.jpg)
 
 ### MonoFlop
 
-![Un tour de MonoFlop](docs/showcase/monoflop.gif)
+![Le plateau de MonoFlop, sa mer et ses dauphins](docs/vitrine/monoflop-eau.gif)
 
-### Jour de paie
+**Bientôt** : de vraies cartes de propriété, qui se retournent à l'achat.
 
-![Un tour de Jour de paie](docs/showcase/jour-de-paie.gif)
+![L'achat d'un terrain : la carte arrive, se retourne et rejoint la main](docs/vitrine/monoflop-carte.gif)
+
+![Des cartes de propriété, recto et dos](docs/vitrine/monoflop-cartes.png)
 
 ### TheStick
 
-| La Grande Roue | La Cave |
+Une vie par manche, un terrain neuf à chaque fois, et on repart tout de suite.
+
+| Les terrains | Les objets | Les événements |
+|---|---|---|
+| ![Des terrains tirés à la suite](docs/vitrine/stick-terrains.gif) | ![Les objets](docs/vitrine/thestick-objets.gif) | ![Les événements](docs/vitrine/thestick-evenements.gif) |
+
+### Jour de paie
+
+| Un tour | La loterie |
 |---|---|
-| ![La Grande Roue](docs/showcase/thestick-roue.gif) | ![La Cave](docs/showcase/thestick-cave.gif) |
-| **Le Cirque** | **Les objets** |
-| ![Le Cirque](docs/showcase/thestick-cirque.gif) | ![Les objets](docs/showcase/thestick-objets.gif) |
+| ![Un tour de Jour de paie](docs/vitrine/jour-de-paie.gif) | ![La loterie](docs/vitrine/jour-de-paie-loterie.gif) |
 
 Toutes les captures : [`docs/showcase/`](docs/showcase/README.md).
 
