@@ -6,6 +6,7 @@ import { AMBIANCES, METRO, Pat, type Ambiance, type Skin } from "./ambiance.js";
 import { FRONTS, LUSTRES, WAGONS, furnish, lots, place as stand } from "./furnish.js";
 import { kindOf, kindOfPaint, type Kind } from "../common/matter/kinds.js";
 import { nightLamps } from "./light/night.js";
+import { GRADE } from "../common/three/postfx.js";
 import { surfaceOf } from "./light/surface.js";
 import { model } from "./objects.js";
 
@@ -79,6 +80,7 @@ export function placeMaterial(light: Light, o: { still?: boolean; bulbs?: boolea
         ${still && light.matter.gloss ? `#define GLOSS ${light.matter.gloss}` : ""}
         ${LIGHT_PARS}
         ${still ? `varying vec3 vAlt; varying float vPat; varying float vLit;\n${PATTERN}` : ""}${o.body ? "varying float vFade;" : ""}
+        ${fine ? `${GRADE}\nuniform vec2 uGrade; uniform vec3 uCool; uniform vec3 uWarm;` : ""}
         ${fine ? surfaceOf(still ? "0.3" : "0.12", still) : shadeOf(still ? "0.3" : "0.12")}`,
       )
       .replace("#include <color_fragment>", `${o.body ? "if (vFade < 0.99 && vFade <= fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715))))) discard;" : ""}
@@ -89,7 +91,8 @@ export function placeMaterial(light: Light, o: { still?: boolean; bulbs?: boolea
         ${still ? "if (abs(vPat - 12.0) < 0.5) outgoingLight = diffuseColor.rgb * mix(0.05, 1.5, vLit);" : `float edge = pow(1.0 - saturate(dot(normalize(vNormal), normalize(vViewPosition))), 3.0);
         outgoingLight += uRim * edge * 0.25;`}
         #include <opaque_fragment>`,
-      );
+      )
+      .replace("#include <dithering_fragment>", fine ? "if (uGrade.x > 0.0) gl_FragColor.rgb = graded(gl_FragColor.rgb, uGrade, uCool, uWarm);" : "");
   };
   m.customProgramCacheKey = () => `heist:${fine}:${still ? `${light.matter.relief}:${light.matter.gloss}` : ""}:${!!o.bulbs}:${!!o.body}`;
   return m;

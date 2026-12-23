@@ -102,6 +102,8 @@ try {
     const s = await st.open({ map: "casino", names: process.argv.includes("--grande") ? ["Ana", "Bo", "Cléo", "Dan"] : ["Ana", "Bo", "Cléo"], play: true, calm: true, quality: q as "haute", width: Number(arg("w", "1280")), height: Number(arg("h", "720")), learned: ["objet", "vitrine", "issue", "leurre", "tourne", "tir", "scanner", "fumee"] });
     for (const mode of arg("modes", "avant,nouvelles").split(",")) {
       await matter(s, mode);
+      // allege1 à allege3 : ce que coupe la qualité automatique, l'une après l'autre.
+      await s.page.evaluate((n) => (window as any).__heist.stage().surface?.trim(n), Number(/^allege(\d)$/.exec(mode)?.[1] ?? 0));
       for (const nom of arg("vues", Object.keys(VUES).join(",")).split(",")) for (const etat of arg("etats", "lampes").split(",")) {
         const v = VUES[nom]!;
         await s.page.evaluate(([v, coupe, fusee]) => {

@@ -11,6 +11,8 @@ uniform sampler2DArray uRelief; uniform sampler2DArray uGrain;
 uniform vec4 uKindA[${KINDS.length}]; uniform vec4 uKindB[${KINDS.length}]; uniform vec4 uKindLow[${KINDS.length}]; uniform vec3 uKindHigh[${KINDS.length}];
 /** Reflet du lieu : un cube pris une fois, sa place, et la boîte où il se cherche. x : niveaux du cube ; y : force. */
 uniform samplerCube uProbe; uniform vec3 uProbeAt; uniform vec3 uProbeLow; uniform vec3 uProbeHigh; uniform vec2 uProbeK;
+/** Ce que la qualité automatique garde, de 1 à 0 : relief, nuances lentes. À 0, rien n'est lu ni calculé. */
+uniform vec2 uKeep;
 
 struct Matter {
   vec3 color;
@@ -45,12 +47,12 @@ Matter matterAt(vec3 base, float kind, vec3 at, vec3 facing, vec3 local, vec3 ba
   int u = along != a ? along : (a + 1) % 3; int v = 3 - a - u;
   vec2 gx = vec2(lx[u], lx[v]) * A.yz; vec2 gy = vec2(ly[u], ly[v]) * A.yz;
   vec3 q = vec3(vec2(local[u], local[v]) * A.yz, A.x);
-  vec2 relief = textureGrad(uRelief, q, gx, gy).xy * 2.0 - 1.0;
+  vec2 relief = uKeep.x > 0.0 ? (textureGrad(uRelief, q, gx, gy).xy * 2.0 - 1.0) * uKeep.x : vec2(0.0);
   vec2 grain = textureGrad(uGrain, q, gx, gy).xy;
   Matter m;
   m.n = tiltBy(facing, px, py, gx, gy, relief * A.w);
   // Une tache lente, à l'échelle de la pièce : l'œil ne retrouve plus la tuile.
-  float slow = noise3(at * 1.7) * 0.65 + noise3(at * 5.3) * 0.35 - 0.5;
+  float slow = uKeep.y > 0.0 ? (noise3(at * 1.7) * 0.65 + noise3(at * 5.3) * 0.35 - 0.5) * uKeep.y : 0.0;
   // Le motif lui-même passe par endroits, comme une étoffe ou un papier qui a vieilli : la répétition se perd.
   float tone = mix(uKindLow[id].w, grain.y, clamp(0.85 + 0.9 * slow, 0.45, 1.1));
   m.color = base * mix(uKindLow[id].rgb, uKindHigh[id], tone) * (1.0 + 0.16 * slow);
@@ -76,6 +78,7 @@ vec3 glint(vec3 n, vec3 v, vec3 l, float a2, vec3 f0) {
  * Boîte : Lagarde, 2012. Rapport à la lumière reçue : Lazarov, 2013. Fresnel et rugosité sans table : Karis, 2014. at, n, v : repère de l'image.
  */
 vec3 mirror(Matter m, vec3 at, vec3 v, float here) {
+  if (uProbeK.y <= 0.0) return vec3(0.0);
   vec3 r = reflect(-v, m.n);
   vec3 k = max((uProbeLow - at) / r, (uProbeHigh - at) / r);
   r = at + r * max(0.0, min(k.x, min(k.y, k.z))) - uProbeAt;

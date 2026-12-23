@@ -18,6 +18,11 @@ export class Surface {
   readonly uniforms: Record<string, { value: unknown }>;
   private readonly cube: THREE.WebGLCubeRenderTarget;
   private readonly k = new THREE.Vector2(0, 0);
+  private readonly keep = new THREE.Vector2(1, 1);
+  private taken = false;
+  /** Part gardée : relief, sonde, nuances ; et ce qu'on a demandé. */
+  private readonly part = [1, 1, 1];
+  private cut = 0;
 
   constructor(private readonly renderer: THREE.WebGLRenderer, side = 128) {
     this.sheets = new Sheets(renderer);
@@ -27,7 +32,7 @@ export class Surface {
     const u = <T>(value: T): { value: T } => ({ value });
     this.uniforms = {
       uRelief: this.sheets.relief, uGrain: this.sheets.grain, uKindA: u(t.a), uKindB: u(t.b), uKindLow: u(t.low), uKindHigh: u(t.high),
-      uProbe: u(this.cube.texture), uProbeAt: u(new THREE.Vector3()), uProbeLow: u(new THREE.Vector3()), uProbeHigh: u(new THREE.Vector3(1, 1, 1)), uProbeK: u(this.k),
+      uProbe: u(this.cube.texture), uProbeAt: u(new THREE.Vector3()), uProbeLow: u(new THREE.Vector3()), uProbeHigh: u(new THREE.Vector3(1, 1, 1)), uProbeK: u(this.k), uKeep: u(this.keep),
     };
   }
 
@@ -49,7 +54,23 @@ export class Surface {
     eye.update(this.renderer, scene);
     scene.matrixWorldAutoUpdate = auto;
     uProbe!.value = this.cube.texture;
-    this.k.y = 1;
+    this.taken = true;
+    this.k.y = this.part[1]!;
+  }
+
+  /** Allège la matière : 1 sans relief, 2 sans reflet du lieu non plus, 3 sans nuances lentes. La teinte et le motif restent. */
+  trim(steps: number): void {
+    this.cut = steps;
+  }
+  /** Ce qui part ou revient le fait en un peu plus d'une seconde : l'œil n'y trouve pas de saut. */
+  frame(sec: number): void {
+    for (let i = 0; i < 3; i++) {
+      const to = i < this.cut ? 0 : 1;
+      const d = to - this.part[i]!;
+      this.part[i] = Math.abs(d) < 0.004 ? to : this.part[i]! + Math.sign(d) * Math.min(Math.abs(d), sec / 1.3);
+    }
+    this.keep.set(this.part[0]!, this.part[2]!);
+    if (this.taken) this.k.y = this.part[1]!;
   }
 
   dispose(): void {

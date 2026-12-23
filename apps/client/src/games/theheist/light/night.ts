@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { COOL, WARM } from "../../common/three/postfx.js";
 import { CELL, gridsOf, sliceZ, type MapDef, type MapId } from "@tripot/shared/theheist";
 
 /*
@@ -174,6 +175,8 @@ export class Nightfall {
   private readonly pane: THREE.DataTexture;
   private readonly glow = new THREE.Vector4();
   private on = 1;
+  /** Étalonnage posé par la matière, quand aucun post-traitement ne s'en charge (cran bas). */
+  readonly grade = new THREE.Vector2();
 
   constructor(def: MapDef, private readonly h: Hush) {
     bakeNight(def);
@@ -191,7 +194,7 @@ export class Nightfall {
     this.uniforms = {
       uSky: u(v3(h.sky)), uGround: u(v3(h.ground)), uFill: u(v3([h.fill.color, h.fill.power])), uFillFrom: u(new THREE.Vector3(...unit(h.fill.from))),
       uHush: u(this.map), uPaneMap: u(this.pane), uPane: u(new THREE.Vector4(h.pane.at[0], h.pane.at[1], 0.5 / h.pane.hw, 0.5 / h.pane.hd)), uPaneZ: u(h.pane.at[2]),
-      uSilver: u(v3([h.moon.color, h.moon.power])), uSilverFrom: u(new THREE.Vector3(...unit(h.moon.from))), uEmber: u(this.glow),
+      uSilver: u(v3([h.moon.color, h.moon.power])), uSilverFrom: u(new THREE.Vector3(...unit(h.moon.from))), uEmber: u(this.glow), uGrade: u(this.grade), uCool: u(COOL), uWarm: u(WARM),
     };
     this.frame(false, 9);
   }
