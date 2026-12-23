@@ -71,13 +71,13 @@ describe("modèles de l'atelier", () => {
     }
   });
 
-  it("une arme tenue pointe devant, main gauche dessus, à toutes les allures ; elle suit la visée", async () => {
-    const rig = await loadRig("theheist/animations");
+  it.each(["", "_vrai"])("une arme tenue pointe devant, main gauche dessus, à toutes les allures ; elle suit la visée %s", async (corps) => {
+    const rig = await loadRig(`theheist/animations${corps}`);
     const figs = new Figures(rig, 1);
     const [at, to, left] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
     const m = new THREE.Matrix4();
     for (const [who, hold, two] of [["tireur", "long", true], ["costaud", "court", true], ["technicien", "pistolet", false]] as const) {
-      const { points } = await loadModel(`theheist/${who}`);
+      const { points } = await loadModel(`theheist/${who}${corps}`);
       for (const [clip, speed] of [["tenu", 0], ["marche", 2.2], ["course", 5.6]] as const) for (const pitch of [0, -0.5]) {
         const a = new Animator(rig);
         a.lookPitch = pitch;
@@ -100,8 +100,8 @@ describe("modèles de l'atelier", () => {
     }
   });
 
-  it("assommé, on reste au sol ; relevé, on est debout", async () => {
-    const rig = await loadRig("theheist/animations");
+  it.each(["", "_vrai"])("assommé, on reste au sol ; relevé, on est debout %s", async (corps) => {
+    const rig = await loadRig(`theheist/animations${corps}`);
     const figs = new Figures(rig, 1);
     const m = new THREE.Matrix4();
     const y = (clip: string, t: number, bone: string) => {

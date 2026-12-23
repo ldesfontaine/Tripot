@@ -864,6 +864,15 @@ class Classe:
                     parts[n] = t // 2
                 else:
                     parts[n] = t
+            # Au-dessus du plafond, les vêtements cèdent d'abord, puis les pièces un peu riches.
+            trop = sum(parts.values()) - {"h": 11900, "m": 4970, "b": 2560}[cran]
+            for lot in (gros - {"tete"}, {n for n, t in parts.items() if t > 70} - gros):
+                lot = {n for n in lot if parts[n] > 0 and not n.startswith(("main_", "soulier_"))}
+                somme = sum(parts[n] for n in lot)
+                if trop > 0 and somme:
+                    k = max(0.6, 1 - trop / somme)
+                    trop -= somme - sum(int(parts[n] * k) for n in lot)
+                    parts |= {n: int(parts[n] * k) for n in lot}
             m = cuisson.modele(L, parts, but, bandes=cran == "b")
             g.maillage_image(self.nom + suite, m)
             a = cuisson.modele(Lf, {p["nom"]: 0 for p in Lf if cran not in p.get("crans", "hmb")}, but_arme)

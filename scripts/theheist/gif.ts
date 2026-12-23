@@ -2,7 +2,7 @@
 /*
  * GIF de TheHeist : le vrai écran du jeu branché sur le vrai moteur, dans la page, à horloge virtuelle. Chaque
  * scène est mise en place, puis jouée par des gestes de joueur ; vigiles et voleurs suivent les vraies règles.
- * Usage : tsx scripts/theheist/gif.ts [aeration|dos|torche|valise] [--essai=dossier] [--part=1/3 --images=dossier] [--assemble --images=dossier]
+ * Usage : tsx scripts/theheist/gif.ts [aeration|dos|torche|valise|franchir] [--essai=dossier] [--part=1/3 --images=dossier] [--assemble --images=dossier]
  */
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -130,6 +130,31 @@ const FILMS: Record<string, Film> = {
         look(1.35, 0.05);
         if (Math.hypot(f.x - b.x, f.y - b.y) > 0.4) return T.act(K.Move, T.dir(b, f));
         return T.act(K.Use, 1.57);
+      });
+    },
+  },
+  /** Pour la revue des personnages : un vigile enjambe un bac devant moi, puis je me hisse sur un caisson. */
+  franchir: {
+    map: "metro", round: 0, seconds: 6.5, calm: true, act: (w, B, T) => {
+      const K = B.Key;
+      const h = (window as any).__heist;
+      const me = w.actors[0];
+      const g = w.actors.find((a: any) => a.team === B.Team.Guard);
+      T.clear(7.3, 5, 6);
+      T.clear(32.8, 31.7, 5);
+      T.cls(g, B.Cls.Costaud);
+      T.cls(me, B.Cls.Technicien);
+      T.put(g, 3.9, 4, 0);
+      T.put(me, 7.6, 7.4, -1.57);
+      h.look.yaw = -1.57;
+      g.bot = { listen() {}, think: () => T.act(T.t() < 0.5 || g.body.x > 11.5 ? 0 : K.Move, 0) };
+      h.hold(true);
+      let there = false;
+      h.auto(() => {
+        if (T.t() < 3.2) return T.act(0, -1.57);
+        if (!there) (there = true), T.put(me, 30.1, 31.7, 0), (h.look.yaw = 0.35);
+        const x = me.body.x;
+        return T.act(x > 33 ? 0 : K.Move | (x > 31.2 && w.tick % 20 < 6 ? K.Jump : 0), 0, 0.35);
       });
     },
   },
@@ -272,7 +297,7 @@ const trial = opt("essai");
 const [part, parts] = (opt("part") ?? "1/1").split("/").map(Number) as [number, number];
 const store = opt("images");
 const wanted = process.argv.slice(2).filter((a) => !a.startsWith("--"));
-const names = wanted.length ? wanted : Object.keys(FILMS);
+const names = wanted.length ? wanted : Object.keys(FILMS).filter((n) => n !== "franchir");
 const file = (name: string, i: number): string => `${trial ?? store}/${name}-${String(i).padStart(3, "0")}.jpg`;
 if (trial ?? store) mkdirSync((trial ?? store)!, { recursive: true });
 if (process.argv.includes("--assemble")) {
