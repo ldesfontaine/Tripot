@@ -92,6 +92,8 @@ export interface TableOfficielle {
   paquet(pile: 'transactions' | 'courrier'): Carte[];
   /** La dernière carte de la pile, tout en dessous. */
   dessous(pile: 'transactions' | 'courrier'): Carte;
+  /** La transaction proposée à l'instant. */
+  proposee(): Carte;
   pretsEnBanque(): number;
   finie(): boolean;
   /** Joueurs du premier au dernier. */
@@ -119,7 +121,7 @@ export interface TableOfficielle {
   encherir(joueur: number, somme: number): void;
   /** Plus personne ne monte : l'enchère se conclut. */
   conclureEnchere(): void;
-  /** Le 31, il ne peut ou ne veut plus rien faire pour payer. */
+  /** Le 31, il ne lui reste qu'un coup de dé pour payer : il préfère se retirer. */
   abandonner(joueur: number): void;
   /** Étape 8 du jour de paye. */
   finirLeMois(joueur: number): void;

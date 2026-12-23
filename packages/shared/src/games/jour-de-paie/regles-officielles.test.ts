@@ -48,6 +48,12 @@ describe('Matériel et préparation', () => {
     expect(t.pretsEnBanque()).toBe(16);
   });
 
+  // 1996, p. 1 : « mélange les 80 cartes "COURRIER" »
+  it('mélange le courrier', () => {
+    const sortes = nouvelleTable().paquet('courrier').map((c) => c.sorte);
+    expect(sortes.filter((s, i) => i > 0 && s !== sortes[i - 1]).length).toBeGreaterThan(30);
+  });
+
   // 1996, p. 1 : « Il distribue à chacun des joueurs 6500 francs, un pion et un livret d'épargne. »
   it('donne à chacun une paye et un livret vide', () => {
     const t = nouvelleTable({ joueurs: 3 });
@@ -70,6 +76,11 @@ describe('Matériel et préparation', () => {
     t.lancer(A);
     t.finirLeMois(A);
     expect(t.joueur(A)).toMatchObject({ mois: 2, fini: false });
+    t.poser(A, { jour: 30 });
+    t.tourDe(A);
+    t.des(1);
+    t.lancer(A);
+    expect(t.joueur(A)).toMatchObject({ mois: 2, fini: true });
   });
 });
 
@@ -124,7 +135,7 @@ describe('Les cases', () => {
   });
 
   // 1996, p. 4 : « il saute cette case et tombe alors sur une case "TRANSACTIONS" »
-  // 2005 et 2014 : « revenez alors à la case Acquisition du 25 » : le changement d'heure est donc le 26.
+  // Choix : 1996 ne donne pas la date. 2005 et 2014, « revenez alors à la case Acquisition du 25 » : il est donc le 26.
   it('met une case Transactions juste avant le changement d’heure', () => {
     const cases = nouvelleTable().plateau();
     expect(cases.indexOf('changement-heure')).toBe(26);
@@ -135,6 +146,8 @@ describe('Les cases', () => {
   // transactions ou des ventes, et les cases uniques le restent.
   it('n’a que des cases de la notice', () => {
     const cases = nouvelleTable().plateau().slice(1);
+    const connues = ['courrier', 'transactions', 'ventes', 'dimanche', 'caisse-electorale', 'partie-de-de', 'changement-heure', 'loterie', 'jour-de-paye'];
+    for (const c of cases) expect(connues).toContain(c);
     for (const unique of ['caisse-electorale', 'partie-de-de', 'changement-heure', 'loterie', 'jour-de-paye'] as const)
       expect(cases.filter((c) => c === unique)).toHaveLength(1);
     for (const plusieurs of ['courrier', 'transactions', 'ventes'] as const)
@@ -152,6 +165,27 @@ describe('Les cases', () => {
     expect(t.joueur(A)).toMatchObject({ argent: PAYE, main: [], jour: 7 });
     t.lancer(B);
     expect(t.auTour()).toBe(A);
+  });
+});
+
+describe('Passer sans s’arrêter', () => {
+  // 1996, p. 3 : « dès qu'un joueur s'arrête sur cette case (le 8) », « si vous vous arrêtez sur le 10 », « quand un joueur
+  // tombe sur cette case ».
+  it('ne déclenche ni la caisse électorale, ni la partie de dé, ni le changement d’heure', () => {
+    const cases = nouvelleTable().plateau();
+    for (const jour of [8, 10, 26]) {
+      const t = nouvelleTable({ joueurs: 2 });
+      const arrivee = cases[jour + 1] === 'courrier' ? jour + 1 : jour + 2;
+      t.dessus('postale', 'postale', 'postale');
+      t.poser(A, { jour: jour - 1 });
+      t.poser(B, { jour: 5 });
+      t.tourDe(A);
+      t.des(arrivee - jour + 1);
+      t.lancer(A);
+      expect(t.joueur(A)).toMatchObject({ jour: arrivee, argent: PAYE });
+      expect(t.joueur(B)).toMatchObject({ jour: 5, argent: PAYE });
+      expect(t.pot()).toBe(0);
+    }
   });
 });
 
@@ -262,13 +296,20 @@ describe('Courrier', () => {
       t.des(1);
       t.lancer(A);
       expect(t.joueur(A).argent).toBe(2 * PAYE - dues);
-      // Choix : « annulent les honoraires », au pluriel : la carte reste en main et sert encore. 2005 : « annule tous vos
-      // honoraires de médecin ».
+      // Choix : la p. 6 dit aussi que les cartes « doivent être remises au banquier dès qu'elles ont été utilisées ». Mais
+      // elle parle des honoraires au pluriel et fait des assurances un bien qui se revend : la carte reste en main et sert
+      // encore. 2005 : « annule tous vos honoraires de médecin ».
       expect(t.joueur(A).main.map((c) => c.sorte)).toEqual([assurance]);
+      t.finirLeMois(A);
+      t.poser(A, { jour: 30, argent: PAYE, main: [assurance, couverte] });
+      t.tourDe(A);
+      t.des(1);
+      t.lancer(A);
+      expect(t.joueur(A).argent).toBe(2 * PAYE);
     }
   });
 
-  // 2005 et 2014 : « annule tous vos honoraires » : ceux déjà reçus ce mois-ci comptent aussi.
+  // 1996 n'en dit rien. Choix : 2005 et 2014, « annule tous vos honoraires » : ceux déjà reçus ce mois-ci comptent aussi.
   it('une assurance prise après la facture l’annule aussi', () => {
     const t = recevoir('assurance-garage', { main: ['garage'] });
     t.assurer(A, true);
@@ -312,7 +353,7 @@ describe('En cas de besoin', () => {
     }
   });
 
-  // 1996, p. 6 : « misez une somme inférieure à 2000 francs »
+  // 1996, p. 6 : « misez une somme inférieure à 2000 francs ». Choix : on ne mise que l'argent qu'on a en main.
   it('limite la mise', () => {
     const t = table();
     expect(() => t.miser(A, MISE_LIMITE)).toThrow();
@@ -398,9 +439,11 @@ describe('Transactions', () => {
   // 1996, p. 2 : « Sinon remettez la carte sous le paquet. »
   it('se refusent, et la carte retourne sous le paquet', () => {
     const t = arriver();
+    const carte = t.proposee();
+    expect(t.dessous('transactions')).not.toEqual(carte);
     t.refuser(A);
     expect(t.joueur(A)).toMatchObject({ argent: 6000, main: [] });
-    expect(t.dessous('transactions').sorte).toBe('transaction');
+    expect(t.dessous('transactions')).toEqual(carte);
     expect(t.auTour()).toBe(B);
   });
 
@@ -413,10 +456,14 @@ describe('Transactions', () => {
     t.emprunter(A);
     expect(t.joueur(A)).toMatchObject({ argent: 1500 - FRAIS_DE_RETRAIT + PRET, epargne: 0, prets: [1] });
     expect(t.decide()).toBe(A);
+    t.acheter(A);
+    const carte = t.joueur(A).main[0]!;
+    expect(t.joueur(A).argent).toBe(1500 - FRAIS_DE_RETRAIT + PRET - carte.achat!);
   });
 
   // 1996, p. 5 : « un "cheval de course" que vous avez payé 14000 francs, la Banque vous en donnera 28000 francs. Quant à la
   // commission (1400 francs) »
+  // Choix : la notice ne donne que cet exemple. On le généralise : la commission est 10 % du prix d'achat.
   it('sont de grosses affaires, avec 10 % de commission', () => {
     const cartes = nouvelleTable().paquet('transactions');
     expect(cartes).toContainEqual({ sorte: 'transaction', achat: 4200, valeur: 8400, commission: 420 });
@@ -447,6 +494,7 @@ describe('Faites vos ventes', () => {
     expect(t.joueur(A).main).toEqual([gardee]);
     expect(t.joueur(A).argent).toBe(PAYE + vendue!.valeur!);
     expect(t.dessous('transactions')).toEqual(vendue);
+    expect(() => t.vendre(A, 0)).toThrow();
     expect(t.auTour()).toBe(B);
   });
 
@@ -565,7 +613,7 @@ describe('Partie de dé', () => {
     expect(t.auTour()).toBe(B);
   });
 
-  // « Chacun à leur tour » : à partir de celui qui est tombé sur la case, dans le sens du jeu.
+  // 1996, p. 3 : « chacun à leur tour ». Choix : à partir de celui qui est tombé sur la case, dans le sens du jeu.
   it('commence par celui qui s’est arrêté sur la case', () => {
     const t = nouvelleTable({ joueurs: 3 });
     t.poser(B, { jour: 9 });
@@ -673,7 +721,7 @@ describe('Caisse électorale et pot', () => {
     expect([A, B, C].map((j) => t.joueur(j).argent)).toEqual([PAYE, PAYE + 900, PAYE + PARTIE_DE_DE]);
   });
 
-  // L'ordre des gestes : on fait 6, on ramasse, puis on avance sur la case.
+  // La notice ne donne pas l'ordre. Choix : on fait 6, on ramasse, puis on avance sur la case.
   it('le 6 qui mène à la caisse ramasse l’ancien pot, pas le nouveau', () => {
     const t = nouvelleTable({ joueurs: 2 });
     t.poserPot(900);
@@ -694,6 +742,8 @@ describe('Changement d’heure', () => {
     t.poser(B, { jour: 9 }); // recule sur la caisse électorale
     t.poser(C, { jour: 31 - 1, main: ['loterie'] }); // recule du 30 au 29 : son billet n'est pas payé
     t.poser(D, { jour: 8 }); // recule sur dimanche
+    expect(t.plateau()[29]).toBe('courrier');
+    const lettres = t.lettres(29);
     t.dessus('postale', 'postale', 'postale');
     t.tourDe(A);
     t.des(1);
@@ -704,6 +754,8 @@ describe('Changement d’heure', () => {
     t.refuser(A);
     expect([B, C, D].map((j) => t.joueur(j).jour)).toEqual([8, 29, 7]);
     expect(t.pot()).toBe(4 * CAISSE);
+    expect(t.joueur(C).argent).toBe(PAYE - CAISSE);
+    expect(t.joueur(C).main.map((c) => c.sorte)).toEqual(['loterie', ...Array<Sorte>(lettres).fill('postale')]);
     expect(t.joueur(D).argent).toBe(PAYE - CAISSE);
     expect(t.auTour()).toBe(B);
   });
@@ -739,8 +791,8 @@ describe('Changement d’heure', () => {
     expect(t.auTour()).toBe(B);
   });
 
-  // « tout le monde recule d'une case » : du 1er, on revient sur Départ, sans nouvelle paye : seul compte d'y être « à ce
-  // moment ».
+  // 1996, p. 3 : « Celui qui a la chance inespérée d'être sur la case DÉPART à ce moment ». Choix : il faut y être déjà ; celui
+  // qui y revient depuis le 1er ne touche rien.
   it('du 1er, on revient sur Départ sans paye', () => {
     const t = nouvelleTable({ joueurs: 2 });
     t.poser(A, { jour: 25 });
@@ -816,6 +868,17 @@ describe('Livret d’épargne', () => {
     }
   });
 
+  // Même phrase : l'argent placé avant garde ses intérêts.
+  it('distingue l’épargne d’avant le 23 de celle du 23', () => {
+    const t = table({ jour: 23, epargne: 1000 });
+    t.epargner(A, 500);
+    t.poser(A, { jour: 30 });
+    t.des(1);
+    t.lancer(A);
+    const { argent, epargne } = t.joueur(A);
+    expect(argent + epargne).toBe(2 * PAYE + 1000 + 100);
+  });
+
   // 1996, p. 7 : « Après le 23 du mois, il est en effet interdit de mettre de l'argent dans son livret. »
   it('n’accepte plus de dépôt après le 23', () => {
     for (const jour of [24, 27, 30]) expect(() => table({ jour }).epargner(A, 100)).toThrow();
@@ -831,8 +894,8 @@ describe('Livret d’épargne', () => {
     expect(() => table({ epargne: 1000 }).retirer(A, 1100)).toThrow();
   });
 
-  // 1996, p. 7 : « ce retrait [permet] par exemple acheter l'une des cartes "TRANSACTIONS" » : les frais peuvent se prendre sur
-  // l'argent retiré, mais il faut de quoi les payer.
+  // La notice ne dit pas d'où viennent les frais. Choix : ils peuvent se prendre sur l'argent retiré, mais il faut de quoi les
+  // payer.
   it('un retrait qui ne couvre pas ses frais est refusé à qui n’a rien', () => {
     expect(() => table({ argent: 0, epargne: 1000 }).retirer(A, 200)).toThrow();
     const t = table({ argent: 0, epargne: 1000 });
@@ -867,7 +930,8 @@ describe('Prêts', () => {
 
   // 1996, p. 6 et 7 : « Il ne saurait tolérer qu'un joueur, possédant des épargnes suffisantes pour payer ses dettes, se
   // permette d'emprunter. »
-  // Choix : les dettes sont les factures en main, les prêts en cours et le prix de la transaction proposée.
+  // Choix : les dettes sont les factures en main, les prêts en cours et le prix de la transaction proposée. Sans dette, la
+  // moindre épargne suffit : on la retire avant d'emprunter.
   it('refuse de prêter à qui a assez d’épargne pour ses dettes', () => {
     expect(() => table({ main: ['facture'], epargne: 9000 }).emprunter(A)).toThrow();
     expect(() => table({ epargne: 100 }).emprunter(A)).toThrow();
@@ -877,7 +941,7 @@ describe('Prêts', () => {
   });
 
   // 1996, p. 7 : « A la fin du mois, l'emprunteur paye les intérêts qui sont dus à la Banque. »
-  // Taux du prêt : la notice de 1996 ne le donne pas. 2005 et 2014 : « 10 % d'intérêts, calculés sur le solde encore dû ».
+  // Taux du prêt : la notice de 1996 ne le donne pas. Choix : 2005 et 2014 : « 10 % d'intérêts, calculés sur le solde encore dû ».
   // Elles en dispensent le premier mois ; 1996 non : on suit 1996.
   it('coûte 10 % à chaque fin de mois, dès la première', () => {
     const t = table({ jour: 30, prets: [1, 1] });
@@ -887,7 +951,7 @@ describe('Prêts', () => {
   });
 
   // 1996, p. 4, étape 5 : « Remboursez ou non tout ou partie de vos prêts. »
-  // Choix : on rend des prêts entiers, avec leur carte. 2005 et 2014 : « il faut le faire par tranche ».
+  // Choix : seulement ce jour-là, puisque c'est là que la notice en parle, et par prêts entiers, avec leur carte. 2005 et 2014 : « il faut le faire par tranche ».
   it('se remboursent le jour de paye, en entier ou en partie, ou pas du tout', () => {
     const t = table({ jour: 30, argent: 8000, prets: [1, 1, 1] });
     expect(() => t.rembourser(A, 1)).toThrow(); // pas avant le 31
@@ -915,6 +979,14 @@ describe('Prêts', () => {
     t.des(1);
     t.lancer(A);
     expect(t.joueur(A)).toMatchObject({ argent: 5000 + PAYE - INTERET_PRET - PRET, prets: [] });
+  });
+
+  // Même phrase : seul le prêt échu est repris d'office.
+  it('ne sont pas repris avant leur échéance', () => {
+    const t = table({ jour: 30, mois: 3, argent: 5000, prets: [1, 2, 3] });
+    t.des(1);
+    t.lancer(A);
+    expect(t.joueur(A)).toMatchObject({ argent: 5000 + PAYE - 3 * INTERET_PRET - PRET, prets: [2, 3] });
   });
 
   // 1996, p. 7 : « sans recourir évidemment à un autre emprunt à la Banque à ce moment-là ! »
@@ -980,7 +1052,8 @@ describe('Jour de Paye', () => {
   });
 
   // 1996, p. 4, étape 6 : « Retirez de l'argent de votre livret d'EPARGNE ou, au contraire, ajoutez-en... (ces opérations sont
-  // facultatives). » : le 31, le dépôt est permis malgré la règle du 23.
+  // facultatives). » Page 7, au contraire : « Après le 23 du mois, il est en effet interdit ». Choix : l'étape 6 est la règle
+  // propre au 31, elle l'emporte.
   it('permet d’ajouter à son livret, qui comptera pour le mois suivant', () => {
     const t = nouvelleTable({ joueurs: 2 });
     t.poser(A, { jour: 30, argent: 0 });
@@ -1075,6 +1148,11 @@ describe('Ne plus pouvoir payer, le 31', () => {
     t.conclureEnchere();
     expect(t.joueur(B).main.map((c) => c.sorte)).toEqual(['assurance-garage']);
     expect(t.joueur(A).retire).toBe(false);
+    t.poser(B, { jour: 30, main: ['assurance-garage', 'garage'] });
+    t.finirLeMois(A);
+    t.des(1);
+    t.lancer(B);
+    expect(t.joueur(B).argent).toBe(9000 - 1300 + PAYE);
   });
 
   // 1996, p. 6 : « Si personne n'en veut, il s'adresse à la Banque qui les lui paye à leur juste valeur. »
@@ -1121,16 +1199,60 @@ describe('Ne plus pouvoir payer, le 31', () => {
     expect(t.pretsEnBanque()).toBe(16);
   });
 
-  // Même phrase : tant qu'il a une solution, c'est à lui de la prendre. Il peut aussi jeter l'éponge.
-  it('laisse choisir tant qu’il reste une carte à vendre', () => {
-    const t = acculer(['transaction']);
+  // 1996, p. 6 : « Enfin, si malgré tout, il demeure insolvable » : pas avant d'avoir tout vendu.
+  it('ne laisse pas se retirer celui qui peut encore vendre', () => {
+    const t = acculer(['assurance-medecin', 'assurance-garage']);
+    expect(() => t.abandonner(A)).toThrow();
+    t.mettreAuxEncheres(A, 0);
+    t.conclureEnchere();
     expect(t.joueur(A).retire).toBe(false);
-    t.abandonner(A);
-    expect(t.joueur(A).retire).toBe(true);
+    expect(() => t.abandonner(A)).toThrow();
+    t.mettreAuxEncheres(A, 0);
+    t.conclureEnchere();
+    expect(t.joueur(A).retire).toBe(true); // Tout est vendu, et cela ne suffit pas.
     expect(t.auTour()).toBe(B);
   });
 
-  // 1996, p. 7 : seul le remboursement échu interdit d'emprunter. Pour des factures, le prêt reste un recours.
+  // 1996, p. 6 : « Cette carte peut être utilisée » : ce n'est pas une obligation. Choix : s'il ne reste que ce coup de dé, on peut
+  // le tenter ou se retirer.
+  it('n’oblige pas à jouer « En cas de besoin »', () => {
+    const t = acculer(['besoin']);
+    expect(t.joueur(A).retire).toBe(false);
+    t.abandonner(A);
+    expect(t.joueur(A).retire).toBe(true);
+  });
+
+  // 1996, p. 6 et 7 : « Il ne saurait tolérer qu'un joueur, possédant des épargnes suffisantes pour payer ses dettes, se permette
+  // d'emprunter. » : il puise d'abord dans son livret.
+  it('qui a assez d’épargne paye avec son livret', () => {
+    const t = nouvelleTable({ joueurs: 2 });
+    t.poser(A, { jour: 30, argent: 0, epargne: 9000, main: [...Array<Sorte>(12).fill('facture'), 'transaction'] });
+    const factures = somme(t.joueur(A).main);
+    t.tourDe(A);
+    t.des(1);
+    t.lancer(A);
+    const { argent } = t.joueur(A);
+    expect(argent).toBeLessThan(factures);
+    expect(() => t.emprunter(A)).toThrow();
+    expect(() => t.mettreAuxEncheres(A, 12)).toThrow();
+    t.retirer(A, 3000);
+    expect(t.joueur(A)).toMatchObject({ retire: false, prets: [], epargne: 6000, argent: argent + 3000 - FRAIS_DE_RETRAIT - factures });
+  });
+
+  // 1996, p. 7 : « sans recourir évidemment à un autre emprunt à la Banque à ce moment-là ! »
+  // Choix : le 31 où un prêt arrive à échéance, on n'emprunte pour rien du tout. Sinon, un prêt pris « pour les factures »
+  // rembourserait l'ancien.
+  it('à l’échéance d’un prêt, on n’emprunte pas non plus pour ses factures', () => {
+    const t = nouvelleTable({ joueurs: 2, mois: 6 });
+    t.poser(A, { jour: 30, mois: 3, argent: 0, prets: [1], main: ['transaction', ...Array<Sorte>(12).fill('facture')] });
+    t.tourDe(A);
+    t.des(1);
+    t.lancer(A);
+    expect(t.decide()).toBe(A);
+    expect(() => t.emprunter(A)).toThrow();
+  });
+
+  // 1996, p. 6 et 7 : emprunter est interdit à qui a assez d'épargne, et à l'échéance d'un prêt. Ici, ni l'un ni l'autre.
   // 2005 et 2014 : « Si vous n'avez pas assez d'argent, demandez un prêt ».
   it('des factures trop lourdes peuvent se payer avec un prêt', () => {
     const t = nouvelleTable({ joueurs: 2 });
@@ -1162,6 +1284,33 @@ describe('Les cartes utilisées', () => {
       t.refuser(A);
     }
     expect(t.paquet('transactions')).toHaveLength(16);
+  });
+
+  // 1996, p. 6 : « doivent être remises au banquier dès qu'elles ont été utilisées. Lorsque les talons sont épuisés, il les
+  // mélange » : après bien plus de 80 lettres, il y en a toujours.
+  it('le courrier utilisé revient aussi dans la pile', () => {
+    const t = nouvelleTable({ joueurs: 2, mois: 12 });
+    const jour = t.plateau().findIndex((c, i) => c === 'courrier' && t.lettres(i) === 3);
+    let recues = 0;
+    for (let mois = 1; mois < 12; mois++) {
+      for (let k = 0; k < 4; k++) {
+        t.poser(A, { jour: jour - 1, argent: 50_000 });
+        t.tourDe(A);
+        const avant = t.joueur(A).main.length;
+        t.des(1);
+        t.lancer(A);
+        let refus = 0;
+        for (; t.decide() === A; refus++) t.assurer(A, false);
+        recues += t.joueur(A).main.length - avant + refus;
+      }
+      t.poser(A, { jour: 30 });
+      t.tourDe(A);
+      t.des(1);
+      t.lancer(A);
+      t.finirLeMois(A);
+      expect(t.joueur(A).main.every((c) => c.sorte === 'besoin')).toBe(true);
+    }
+    expect(recues).toBe(11 * 4 * 3);
   });
 
   // 1996, p. 2 : « piochez la carte supérieure de la pile ». Choix : si toutes les transactions sont en main, la case ne
