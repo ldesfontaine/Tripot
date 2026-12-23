@@ -265,7 +265,8 @@ export const FAMILIES: Record<string, Family> = {
           else p.slope(mid + flat, bottom, steep, shelf + 60);
         }
         p.mass(at(flat + steep + half, lip), top, lip);
-        rims.push([mid + q * (flat + steep + half + lip / 2), top, q]);
+        // Du côté du creux : on part vers le combat, pas vers le vide.
+        rims.push([mid + q * (flat + steep + half + lip * 0.32), top, q]);
       }
       // Le fond a toujours un trou : au milieu, d'un côté, ou de part et d'autre d'un rocher.
       const inside = d.under(3);
@@ -419,7 +420,9 @@ export const FAMILIES: Record<string, Family> = {
       const [bx] = spot[1]!;
       p.thin(bx - 100, low - rise - d.from(180, 200), 200);
       p.thin(spot[Math.floor(n / 2)]![0] - 90, low - n * rise - d.from(40, 80), 180);
-      p.start(spot[1]!, spot[n - 2]!, spot[0]!, spot[n - 1]!, spot[2]!, spot[n - 3]!);
+      // Personne ne commence tout en haut, ni tout en bas : les deux passerelles servent aussi de départ.
+      const m = Math.floor(n / 2);
+      p.start(spot[1]!, spot[n - 2]!, [bx, low - rise - 190], [spot[m]![0], low - n * rise - 60], spot[0]!, spot[n - 1]!);
       p.gifts([spot[Math.floor(n / 2)]![0], spot[Math.floor(n / 2)]![1] - 60], [bx, low - rise - 260], [spot[n - 2]![0], spot[n - 2]![1] - 60]);
       p.without = [2, 8];
       return p;
@@ -741,19 +744,12 @@ function settleIn(p: Plan, seats: number): void {
       return;
     }
   });
-  // Nombre impair : on garde les départs les plus loin les uns des autres, pas les premiers venus.
+  // Nombre impair : les paires d'abord, elles se valent ; puis, pour le dernier, la place la plus loin des autres.
   if (seats % 2 === 0 || p.spawns.length <= seats) return;
-  const apart = (list: readonly Spot[]): number => {
-    let least = Infinity;
-    list.forEach((s, k) => list.slice(0, k).forEach((o) => (least = Math.min(least, (s.x - o.x) ** 2 + (s.y - o.y) ** 2))));
-    return least;
-  };
-  let best = p.spawns.slice(0, seats);
-  for (let mask = 0; mask < 1 << p.spawns.length; mask++) {
-    const list = p.spawns.filter((_, k) => (mask >> k) & 1);
-    if (list.length === seats && apart(list) > apart(best)) best = list;
-  }
-  p.spawns = best;
+  const pairs = p.spawns.slice(0, seats - 1);
+  const alone = (s: Spot): number => Math.min(...pairs.map((o) => (s.x - o.x) ** 2 + (s.y - o.y) ** 2));
+  const last = p.spawns.slice(seats - 1).reduce((a, b) => (alone(b) > alone(a) ? b : a));
+  p.spawns = [...pairs, last];
 }
 
 export const FAMILY_IDS = Object.keys(FAMILIES);

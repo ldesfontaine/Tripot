@@ -55,7 +55,7 @@ describe("terrains à la graine", () => {
 
   it("les mondes ne changent pas sans qu'on le veuille", () => {
     // Si ce test échoue après une retouche voulue d'une famille, recopier la nouvelle empreinte.
-    expect(mark(FAMILY_IDS.map((f) => print(terrainId(f, FAMILIES[f]!.places[0]!, 20261223, 4))).join())).toMatchInlineSnapshot(`"s7ttl6"`);
+    expect(mark(FAMILY_IDS.map((f) => print(terrainId(f, FAMILIES[f]!.places[0]!, 20261223, 4))).join())).toMatchInlineSnapshot(`"9yvhw8"`);
   });
 });
 
