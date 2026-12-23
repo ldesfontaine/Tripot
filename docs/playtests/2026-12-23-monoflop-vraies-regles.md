@@ -1,6 +1,6 @@
 # MonoFlop aux vraies règles : ce qui a changé, équilibre mesuré le 23 décembre 2026
 
-Réponse de Lucas à [l'étude](../etudes/regles-monoflop.md) : « on garde tout du vrai jeu, sauf le 7, on garde la tribu ».
+Réponse du propriétaire du projet à [l'étude](../etudes/regles-monoflop.md) : « on garde tout du vrai jeu, sauf le 7, on garde la tribu ».
 
 ## Méthode
 
@@ -52,9 +52,9 @@ repart de zéro.
 
 | Sujet | Chez nous | Pourquoi |
 |---|---|---|
-| Gares | Quatre tribus, 4 % de l'argent du visiteur par tribu | Choix de Lucas |
-| Compagnies | Aucune | Choix de Lucas : le plateau reste |
-| Plateau, prix d'achat, noms, taxes, effets des cartes | Les nôtres | Choix de Lucas |
+| Gares | Quatre tribus, 4 % de l'argent du visiteur par tribu | Choix du propriétaire |
+| Compagnies | Aucune | Choix du propriétaire : le plateau reste |
+| Plateau, prix d'achat, noms, taxes, effets des cartes | Les nôtres | Choix du propriétaire |
 | Fin | 40 tours par défaut, réglable | La notice prévoit une partie limitée |
 | Loyer | Réclamé tout seul | Un loyer oublié serait une dispute, pas un jeu |
 | Bâtir hors de son tour | Pas pendant un achat, une dette ou une enchère | Le serveur doit savoir ce qui se paie |

@@ -2,7 +2,7 @@
  * Plateau de MonoFlop : « Le Tour du Caillou », une boucle de 38 cases qui suit la vraie géographie
  * de la Nouvelle-Calédonie. On part de Tontouta, on remonte la côte ouest, on passe par les Îles,
  * on redescend par le Grand Sud et on finit par Nouméa et son lagon.
- * Lieux, tribus et prix viennent du projet d'origine de Lucas ; loyers, maisons, hôtels, hypothèques et amende sont ceux du
+ * Lieux, tribus et prix viennent du projet d'origine ; loyers, maisons, hôtels, hypothèques et amende sont ceux du
  * vrai jeu, en dixièmes d'anciens francs (docs/etudes/regles-monoflop.md).
  */
 
