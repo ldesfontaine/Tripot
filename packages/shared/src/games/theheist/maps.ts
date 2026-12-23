@@ -571,7 +571,7 @@ const PLANS: Record<MapId, { petite: Plan; grande: Plan; breaker: Spot }> = {
       target: { ...at(7.4, 20.2, S), two: true },
       where: "dans la bijouterie",
       exits: [way(20.6, 31.8, S, "dans la cour"), way(24.2, 3, N, "sous la galerie")],
-      thieves: [at(21.4, 29.4, S), at(24.75, 12.25, W), at(22.4, 25.4, W), at(20.75, 4.25, N)],
+      thieves: [at(21.4, 29.4, S), at(24.75, 12.25, W), at(22.25, 26.25, W), at(22.75, 4.25, N)],
       guards: [at(7.6, 15.2, N), at(3, 9, E), at(5, 25.4, E)],
       patrols: [[[3.4, 12.2], [22, 12.2], [13.2, 12.4], [13.2, 25.6], [22, 25.6], [3.4, 25.6], [13.2, 25.4]]],
       // Un chantier barre la rue, la ruelle et la cour à l'est.
@@ -581,7 +581,7 @@ const PLANS: Record<MapId, { petite: Plan; grande: Plan; breaker: Spot }> = {
       target: { ...at(7.4, 20.2, S), two: true },
       where: "dans la bijouterie",
       exits: [way(44.8, 29, S, "au fourgon", 1.8), way(31.4, 2.8, N, "sous la galerie")],
-      thieves: [at(41.75, 26.25, W), at(46, 26.6, W), at(44.6, 9, W), at(46, 14.5, S)],
+      thieves: [at(40.75, 26.75, W), at(46, 26.6, W), at(44.6, 9, W), at(46, 14.5, S)],
       guards: [at(7.6, 15.2, N), at(3, 9, E), at(5, 25.4, E)],
       patrols: [[[13.2, 12.2], [35, 12.2], [34.9, 25.6], [13.2, 25.6]], [[9, 28.8], [21, 30.6], [26, 30.4], [40.6, 28.8]]],
     },
@@ -616,7 +616,7 @@ const PLANS: Record<MapId, { petite: Plan; grande: Plan; breaker: Spot }> = {
       where: "à la consigne, dans la salle des billets",
       exits: [way(3, 9, E, "au bout du quai, côté ouest", 1.4, PLATFORM), way(53.2, 8, W, "au bout du quai, côté est", 1.4, PLATFORM)],
       thieves: [at(24, 23, W, PLATFORM), at(6.4, 11.6, E, PLATFORM), at(49.4, 11.6, W, PLATFORM), at(43, 19, W, PLATFORM)],
-      guards: [at(24, 4.4, N, PLATFORM), at(32.4, 4.6, N, PLATFORM), at(28, 8.4, N, PLATFORM)],
+      guards: [at(24, 4.4, N, PLATFORM), at(32.4, 4.6, N, PLATFORM), at(23.25, 8.25, N, PLATFORM)],
       patrols: [[[8, 8.2], [28, 8], [48, 8.2], [28, 12.6]]],
       // Le couloir de service est fermé.
       shut: (b) => {

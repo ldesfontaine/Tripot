@@ -67,9 +67,13 @@ export class Doors {
       this.group.add(both);
     }
   }
-  /** `wide` : les deux sont ouvertes. */
-  frame(exit: number, wide: boolean, time: number): void {
-    this.group.children.forEach((c, i) => (c.visible = exit >= 0 && (wide || i === exit)));
+  /** `wide` : les deux sont ouvertes. De tout près, l'enseigne couvrirait l'écran : elle s'efface. */
+  frame(exit: number, wide: boolean, time: number, eye: THREE.Vector3): void {
+    this.group.children.forEach((c, i) => {
+      c.visible = exit >= 0 && (wide || i === exit);
+      const sign = c.children[1]!;
+      sign.visible = sign.position.distanceTo(eye) > 3.5;
+    });
     this.mat.uniforms.time!.value = time;
   }
   dispose(): void {

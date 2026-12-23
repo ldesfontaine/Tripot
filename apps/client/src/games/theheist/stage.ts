@@ -549,7 +549,7 @@ export class Stage {
     this.passages?.frame(s.gates);
     this.details?.setLamps(s.light.lamps, !s.cut);
     this.trail(s, sec);
-    this.doors.frame(s.phase <= Phase.Play ? s.exit : -1, s.wide, CALM.matches ? 0 : this.time);
+    this.doors.frame(s.phase <= Phase.Play ? s.exit : -1, s.wide, CALM.matches ? 0 : this.time, this.camera.position);
     if (target) {
       const r = Math.max(PROPS[target.k]!.hw, PROPS[target.k]!.hd) + 0.16;
       this.mark.visible = true;

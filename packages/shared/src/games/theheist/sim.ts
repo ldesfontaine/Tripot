@@ -973,7 +973,7 @@ export function stepWorld(w: World): void {
   if (w.phase === Phase.Brief && w.tick >= w.phaseEnd) {
     w.phase = Phase.Play;
     w.phaseEnd = w.tick + w.settings.roundSec * TICK_RATE;
-    for (const a of w.actors) a.safe = 60;
+    for (const a of w.actors) a.safe = SAFE_TICKS;
     w.dirty = true;
   } else if (w.phase === Phase.Play) {
     if (w.tick >= w.phaseEnd) endRound(w, 1, How.Time);
