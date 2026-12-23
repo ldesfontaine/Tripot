@@ -54,6 +54,7 @@ interface Bodies {
   src: THREE.InstancedMesh;
   mesh: THREE.InstancedMesh;
   row: THREE.InstancedBufferAttribute;
+  shape: Outline;
 }
 /** Ce qu'une torche voit : sa scène à elle, pour que rien ne se réécrive d'une torche à l'autre. */
 interface View {
@@ -131,7 +132,7 @@ export class TorchMaps {
   /** Côté d'une carte, et objets simplifiés, selon le cran. */
   detail(side: number, light: boolean): void {
     if (side !== this.side) (this.side = side), this.map.setSize(side * TORCHES, side);
-    if (light !== this.light) (this.light = light), this.shape();
+    if (light !== this.light) (this.light = light), this.shape(), this.outlines();
   }
 
   /** Les modèles d'objets, dans l'ordre de PROPS. */
@@ -153,6 +154,11 @@ export class TorchMaps {
     }
   }
 
+  /** Au cran bas, une silhouette de carte d'ombres se contente du quart des triangles. */
+  private outlines(): void {
+    for (const v of this.views) for (const b of v.bodies) b.mesh.geometry.setIndex(this.light ? b.shape.thin : b.shape.full);
+  }
+
   bodies(figures: Figs): void {
     this.skin?.dispose();
     const mat = new THREE.MeshBasicMaterial({ colorWrite: false, polygonOffset: true, polygonOffsetFactor: 1.5, polygonOffsetUnits: 4 });
@@ -162,14 +168,18 @@ export class TorchMaps {
     };
     mat.customProgramCacheKey = () => "torche";
     this.skin = dressMaterial(mat, { skin: figures, paint: false });
+    const shapes = new Map<THREE.BufferGeometry, Outline>();
     for (const v of this.views) {
       for (const b of v.bodies) v.scene.remove(b.mesh), b.mesh.dispose();
       v.bodies = slim(figures).map(([src, geo]) => {
         const { mesh, row } = copy(geo, this.skin!, PEOPLE);
         v.scene.add(mesh);
-        return { src, mesh, row };
+        let shape = shapes.get(geo);
+        if (!shape) shapes.set(geo, (shape = outline(geo)));
+        return { src, mesh, row, shape };
       });
     }
+    this.outlines();
   }
 
   /** Un objet de cette image, hors champ compris. */
@@ -282,6 +292,37 @@ export function slim(figures: Figs): [src: THREE.InstancedMesh, geo: THREE.Buffe
     return low ? [[o, low.geometry]] : [];
   });
 }
+/**
+ * Les triangles d'une silhouette, bien moins nombreux : les sommets d'une même case, tenus par le même os, n'en font plus qu'un. Pour une ombre seulement :
+ * les sommets restent les mêmes, seule la liste change.
+ */
+export function thinned(geo: THREE.BufferGeometry, cell = 0.045): THREE.BufferAttribute {
+  const p = geo.getAttribute("position")!;
+  const bone = geo.getAttribute("skinIndex");
+  const first = new Map<string, number>();
+  const to = Uint32Array.from({ length: p.count }, (_, i) => {
+    const key = `${Math.round(p.getX(i) / cell)};${Math.round(p.getY(i) / cell)};${Math.round(p.getZ(i) / cell)};${bone ? bone.getX(i) : 0}`;
+    const f = first.get(key);
+    return f ?? (first.set(key, i), i);
+  });
+  const n = geo.index ? geo.index.count : p.count;
+  const out: number[] = [];
+  const done = new Set<string>();
+  for (let i = 0; i + 2 < n; i += 3) {
+    const [a, b, c] = [0, 1, 2].map((k) => to[geo.index ? geo.index.getX(i + k) : i + k]!) as [number, number, number];
+    if (a === b || b === c || a === c) continue;
+    const key = [a, b, c].sort((x, y) => x - y).join();
+    if (!done.has(key)) done.add(key), out.push(a, b, c);
+  }
+  return new THREE.BufferAttribute(p.count < 65536 ? Uint16Array.from(out) : Uint32Array.from(out), 1);
+}
+/** Les deux listes d'une silhouette, selon le cran. */
+export interface Outline {
+  full: THREE.BufferAttribute | null;
+  thin: THREE.BufferAttribute;
+}
+export const outline = (geo: THREE.BufferGeometry): Outline => ({ full: geo.index, thin: thinned(geo) });
+
 /** Un autre tirage du même maillage à squelette, avec ses propres places. */
 export function copy(src: THREE.BufferGeometry, mat: THREE.Material, most: number, more: readonly string[] = []): { mesh: THREE.InstancedMesh; row: THREE.InstancedBufferAttribute; own: Record<string, THREE.InstancedBufferAttribute> } {
   const geo = new THREE.BufferGeometry();
