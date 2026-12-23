@@ -123,4 +123,12 @@ Le banc a ses limites : la machine donnait 0,5 à 4 secondes de latence, et les 
 
 ## Ce qui reste faible
 
-FAIBLE
+- **Fluidité non mesurée.** Pas de carte graphique ici : temps de calcul, dessins et triangles tiennent dans les budgets, mais les images par
+  seconde ne se verront que sur les vraies machines (**F2**).
+- **Peu de joueurs neufs.** Des agents, sur un banc lent qui affichait 0,3 à 6 secondes de latence. Le métro n'a été joué par aucun d'eux.
+- **Les robots ne sont pas des gens.** L'équilibre et la discrétion viennent de robots ; de vrais amis joueront autrement, surtout à deux.
+- **Manches courtes.** Entre robots vifs, 35 à 100 secondes selon le lieu et l'effectif ; un joueur éliminé pour de bon regarde la fin.
+- **Se faire voir face à deux vigiles** reste la règle : 0 à 17 % des vols passent inaperçus.
+- **De dos et sans lampe, un vigile ressemble à un voleur** : un agent neuf a répondu juste, sûr à 55 % seulement.
+- **Repères demandés, refusés exprès.** Presque tous les joueurs neufs réclament des flèches ou des marqueurs vers la cible et les sorties. Le lieu
+  répond par des enseignes allumées, une lueur et des bruits.
