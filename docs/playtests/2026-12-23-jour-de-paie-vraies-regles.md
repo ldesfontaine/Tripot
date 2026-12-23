@@ -30,6 +30,13 @@ pendant une animation leur échappent, et l'attente est gonflée. La partie a du
 | 8 800 ¤ versés le 23, sans intérêts | 1 | L'avertissement est en couleur et conseille d'attendre le 31 |
 | Qui paie la commission ? | 1 | « La banque verse en plus une commission » |
 
+## L'attente
+
+Les trois la disent longue. Mesurée à la vraie cadence du jeu, à trois, contre des robots qui réfléchissent deux secondes, de mon
+dernier geste à mon lancer suivant : 32 s une fois sur deux, 46 s au plus neuf fois sur dix. Les lettres des autres s'envolaient
+et se lisaient une à une. Elles passent maintenant plus vite : **24 s** une fois sur deux, 36 s au plus neuf fois sur dix. En
+animations « normales » au lieu de « lentes », c'était déjà 22 s avant ce changement.
+
 ## Ce qui les a amusés
 
 « En cas de besoin » (« meilleur moment de la partie », deux fois), le cheval vendu 8 400 ¤, la caravane qui sent la soupe et
