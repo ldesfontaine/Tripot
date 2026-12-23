@@ -31,7 +31,7 @@ export const nameKey = (name: string): string => name.normalize("NFKD").replace(
 const FOLD: Record<string, string> = { ı: "i", ł: "l", ø: "o", đ: "d", ð: "d", ħ: "h", ŧ: "t", ŋ: "n", ĸ: "k", œ: "oe", æ: "ae", ß: "ss", þ: "p" };
 
 /**
- * Ce que l'œil retient d'un pseudo : « Iucas », « Lucas. » ou « L ucas » se lisent « Lucas ». Sert à refuser un
+ * Ce que l'œil retient d'un pseudo : « Iucio », « Lucio. » ou « L ucio » se lisent « Lucio ». Sert à refuser un
  * sosie à la création, pas à se connecter.
  */
 export const nameLook = (name: string): string =>

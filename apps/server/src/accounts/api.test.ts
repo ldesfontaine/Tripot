@@ -29,7 +29,7 @@ describe("créer son compte", () => {
     expect(made.body).toEqual({ name: "Bob", admin: false, color: null });
     const [session, device] = made.set;
     for (const c of [session!, device!]) expect(c).toMatch(/; Path=\/; HttpOnly; SameSite=Strict; Max-Age=\d+$/);
-    expect((await v.session()).body).toEqual({ me: { name: "Bob", admin: false, color: null }, empty: true });
+    expect((await v.session()).body).toEqual({ me: { name: "Bob", admin: false, color: null }, empty: true, guest: null });
     const p = await online(v);
     p.ws.close();
 

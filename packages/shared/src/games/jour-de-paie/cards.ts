@@ -3,7 +3,7 @@ import { named } from "./names.js";
 
 
 /*
- * Pack de cartes original de Lucas (cartes.json). `notes` et `regle` décrivent exactement ce que
+ * Pack de cartes original (cartes.json). `notes` et `regle` décrivent exactement ce que
  * fait le moteur : ce qui se jouait « en vrai » (chanter, négocier…) passe par des dés ou des votes.
  */
 

@@ -1,4 +1,4 @@
-import { ERROR_LABELS, type GameId, type Me } from "@tripot/shared";
+import { ERROR_LABELS, type GameId, type Me, type TableInfo } from "@tripot/shared";
 import type { GAME_SCREENS } from "../games/registry.js";
 import { isUnsupportedDevice } from "../device.js";
 import { AccountRefusal, ask, session } from "../net/account.js";
@@ -12,10 +12,13 @@ import { loadLag, mountLagPanel } from "./devlag.js";
 import { h } from "./dom.js";
 import { doorScreen, type Gate } from "./door.js";
 import { homeScreen } from "./home.js";
+import { ClaimCards, HostPanel, awaitingHost } from "./host.js";
 import { modal } from "./kit.js";
 import { PerfPanel } from "./perf-panel.js";
 import { roomScreen } from "./room.js";
 import type { Screen, Shell } from "./screen.js";
+import { tableDoorScreen } from "./table-door.js";
+import { waitScreen } from "./wait.js";
 
 /*
  * La coquille : barre du haut, écran courant, chat, administration, messages. Elle choisit l'écran
@@ -27,6 +30,10 @@ type Threshold =
   | Gate
   /** On demande au serveur qui on est. */
   | { k: "asking"; lost?: boolean }
+  /** Lien d'une salle, sans compte : un pseudo et on y est. */
+  | { k: "table"; token: string; table: TableInfo }
+  /** Ce lien ne mène plus nulle part, ou l'hôte a sorti la personne. */
+  | { k: "shut"; why: "room_closed" | "kicked" }
   /** Une invitation ouverte par quelqu'un qui a déjà un compte. */
   | { k: "spare"; me: Me };
 
@@ -40,6 +47,8 @@ export class App implements Shell {
   /** Écrans des jeux, chargés une fois la porte passée : la page de connexion reste légère. */
   private games: typeof GAME_SCREENS | null = null;
   private who: Me | null = null;
+  /** Entré comme invité, sans compte. */
+  private guest = false;
   /** null : la personne est entrée. */
   private gate: Threshold | null = { k: "asking" };
   private gateId = 0;
@@ -62,8 +71,13 @@ export class App implements Shell {
   private readonly tools = h("div", { class: "bar-tools" });
   private readonly admin = new AdminPanel(this);
   private readonly chat = new ChatDock(this);
+  private readonly host: HostPanel;
+  private readonly claims = new ClaimCards(this);
+  private readonly hostBtn = h("button", { class: "bar-btn", attrs: { hidden: true, title: "Lien, porte, expulsions" } }, "Salle");
 
   constructor(private readonly root: HTMLElement) {
+    this.host = new HostPanel(root, this);
+    this.hostBtn.addEventListener("click", () => this.host.open());
     const sound = () => (this.soundBtn.textContent = isMuted() ? "Son coupé" : "Son activé");
     this.soundBtn.addEventListener("click", () => {
       setMuted(!isMuted());
@@ -82,13 +96,14 @@ export class App implements Shell {
       if (room) this.act({ t: "room.pause", paused: !room.paused });
     });
     root.append(
-      h("header", { class: "bar" }, h("img", { attrs: { src: "/logo.svg", alt: "", width: 26, height: 26 } }), h("span", { class: "brand" }, "Tripot"), h("nav", {}, this.tools, this.accountBtn, this.adminBtn, this.pauseBtn, this.soundBtn, this.ping)),
+      h("header", { class: "bar" }, h("img", { attrs: { src: "/logo.svg", alt: "", width: 26, height: 26 } }), h("span", { class: "brand" }, "Tripot"), h("nav", {}, this.tools, this.accountBtn, this.adminBtn, this.hostBtn, this.pauseBtn, this.soundBtn, this.ping)),
       this.banner,
       this.main,
       this.pauseVeil,
       this.chat.el,
       this.admin.el,
       new PerfPanel().el,
+      this.claims.el,
       this.toasts,
     );
     if (import.meta.env.DEV) mountLagPanel(root, (lag) => this.client?.setLag(lag));
@@ -107,7 +122,9 @@ export class App implements Shell {
 
   me() {
     const s = this.client?.state;
-    return s?.room?.players.find((p) => p.id === s.playerId) ?? null;
+    const is = (p: { id: string }) => p.id === s?.playerId;
+    const waiting = s?.room?.waiting.find(is);
+    return s?.room?.players.find(is) ?? (waiting ? { ...waiting, ready: false } : null);
   }
 
   act(a: Parameters<GameClient["act"]>[0]): void {
@@ -138,7 +155,7 @@ export class App implements Shell {
         "ol",
         { class: "steps" },
         h("li", {}, "Choisis une affiche et ouvre une salle."),
-        h("li", {}, "Copie son lien et envoie-le : tes potes arrivent directement à table."),
+        h("li", {}, "Copie son lien et envoie-le : tes potes choisissent un pseudo et sont à table, sans compte."),
         h("li", {}, "Règle la partie, puis lance quand tout le monde est prêt."),
       ),
       h("p", { class: "muted" }, "En jeu, « Règles » explique tout."),
@@ -180,7 +197,7 @@ export class App implements Shell {
   }
 
   private async threshold(notice: string): Promise<Threshold | null> {
-    const { me, empty } = await session();
+    const { me, empty, guest } = await session();
     const token = store.link();
     if (token) {
       try {
@@ -198,6 +215,24 @@ export class App implements Shell {
       this.enter(me);
       return null;
     }
+    const salon = store.salon();
+    if (salon) {
+      try {
+        const table = await ask("table", { token: salon });
+        if (table.seat === null) return { k: "table", token: salon, table };
+        this.enterAsGuest();
+        return null;
+      } catch (e) {
+        if (!(e instanceof AccountRefusal) || (e.code !== "room_closed" && e.code !== "kicked")) throw e;
+        store.dropSalon();
+        // Le lien a été changé, mais ce navigateur a gardé sa place.
+        if (!guest || e.code === "kicked") return { k: "shut", why: e.code };
+      }
+    }
+    if (guest) {
+      this.enterAsGuest();
+      return null;
+    }
     // Avant les comptes, l'accès tenait à une invitation gardée par le navigateur : elle sert une dernière fois.
     for (const old of store.oldLinks()) {
       const link = await ask("link", { token: old }).catch((e) => {
@@ -209,7 +244,14 @@ export class App implements Shell {
     return { k: "login", notice, empty };
   }
 
+  private enterAsGuest(): void {
+    this.guest = true;
+    void this.loadGames();
+    this.connect();
+  }
+
   private enter(me: Me): void {
+    this.guest = false;
     this.who = me;
     store.dropLink();
     store.dropOld();
@@ -231,7 +273,7 @@ export class App implements Shell {
 
   private connect(): void {
     if (this.client) return this.client.restart();
-    this.client = new GameClient(wsUrl(), { get: store.salon, drop: store.dropSalon }, import.meta.env.DEV ? loadLag() : undefined);
+    this.client = new GameClient(wsUrl(), { get: store.salon, drop: () => this.guest || store.dropSalon() }, import.meta.env.DEV ? loadLag() : undefined);
     this.client.subscribe(() => this.render());
     this.client.onAdmin((data) => this.admin.render(data));
     this.client.onLink((l) => this.admin.showLink(l));
@@ -247,7 +289,9 @@ export class App implements Shell {
     this.client?.stop();
     this.client = null;
     this.who = null;
+    this.guest = false;
     this.admin.close();
+    this.host.close();
     this.closeAccount?.();
   }
 
@@ -274,11 +318,13 @@ export class App implements Shell {
 
   private keyOf(s: ClientState | null): string {
     if (isUnsupportedDevice()) return "mobile";
-    if (this.gate) return `${this.gate.k === "asking" ? (this.gate.lost ? "lost" : "connecting") : this.gate.k === "spare" ? "spare" : "door"}:${this.gateId}`;
+    if (this.gate) return `${this.gate.k === "asking" ? (this.gate.lost ? "lost" : "connecting") : this.gate.k === "spare" || this.gate.k === "shut" ? this.gate.k : this.gate.k === "table" ? "tabledoor" : "door"}:${this.gateId}`;
     if (!s || (s.playerId === null && s.status !== "closed")) return "connecting";
     if (s.fatal === "replaced") return "replaced";
     if (s.fatal === "bad_version") return "version";
-    if (!s.room) return "home";
+    // Un invité n'a pas d'accueil : hors de sa salle, il est sur le point d'être reconduit.
+    if (!s.room) return s.guest ? "connecting" : s.admin ? "home" : "lounge";
+    if (s.room.waiting.some((p) => p.id === s.playerId && (s.room!.phase === "playing" || !p.host))) return "waiting";
     if (s.room.phase === "playing" && !this.games) return "connecting";
     return s.room.phase === "lobby" ? "room" : `game:${s.room.code}:${s.room.game}:${s.room.match}`;
   }
@@ -286,15 +332,29 @@ export class App implements Shell {
   private render(): void {
     let s = this.state();
     if (s?.fatal === "unauthorized") {
+      const guest = this.guest;
       this.out();
       s = null;
       if (!this.leaving) {
         // Coupé deux fois de suite alors que le cookie semble bon : on s'arrête à la porte.
         const again = Date.now() - this.lastCut < 3000;
         this.lastCut = Date.now();
+        if (guest && !again) return void this.arrive();
         if (again) this.gate = { k: "login", notice: "Tu as été déconnecté." };
         else return void this.arrive("Tu as été déconnecté.");
       }
+    }
+
+    // Un invité sort de la salle : la porte, ou ce qui vient de se passer.
+    if (s?.fatal === "left" || s?.fatal === "room_full") {
+      this.out();
+      return void this.arrive();
+    }
+    if (s?.fatal === "kicked" || s?.fatal === "room_closed") {
+      const why = s.fatal;
+      this.out();
+      store.dropSalon();
+      return this.stand({ k: "shut", why });
     }
 
     const key = this.keyOf(s);
@@ -310,6 +370,8 @@ export class App implements Shell {
     this.renderBar(s);
     this.renderPause(s);
     this.chat.update(s);
+    this.host.update(s?.room ?? null);
+    this.claims.update(s?.room ?? null);
     if (!s?.room) return this.joinPending(s);
     if (this.pendingName && this.me()?.host) {
       // On efface avant d'envoyer : act() redéclenche render() immédiatement.
@@ -321,7 +383,7 @@ export class App implements Shell {
 
   /** Lien #room=CODE : on rejoint dès que la connexion est là. */
   private joinPending(s: ClientState | null): void {
-    if (s?.status !== "online") return;
+    if (s?.status !== "online" || s.guest) return;
     const code = store.takeRoom();
     if (code) this.act({ t: "room.join", code });
   }
@@ -339,22 +401,26 @@ export class App implements Shell {
     this.ping.dataset.level = rtt == null || rtt < 120 ? "" : rtt < 240 ? "mid" : "bad";
   }
 
-  /** Pause, commune aux trois jeux : bouton pour l'hôte, voile pour tout le monde. */
+  /** Pause, commune à tous les jeux : bouton pour l'hôte, voile pour tout le monde. */
   private renderPause(s: ClientState | null): void {
     const room = s?.room;
     const playing = room?.phase === "playing";
     const host = this.me()?.host ?? false;
-    this.pauseBtn.hidden = !(playing && host);
+    this.pauseBtn.hidden = this.hostBtn.hidden = !(playing && host);
     this.pauseBtn.textContent = room?.paused ? "Reprendre" : "Pause";
     // L'hôte peut être connu après la pause (reprise du serveur) : son bouton doit alors apparaître.
-    const key = playing && room.paused ? `pause:${host}` : "";
+    // Qui attend la partie suivante a son propre écran.
+    const outside = !host && !!room?.waiting.some((p) => p.id === s?.playerId);
+    const away = room ? awaitingHost(room, "La partie reprendra") : "";
+    const key = playing && room.paused && !outside ? `pause:${host}:${away}` : "";
     if (key === this.pauseKey) return;
     this.pauseKey = key;
     this.pauseVeil.hidden = !key;
     this.pauseVeil.replaceChildren(
       h("h1", {}, "Partie en pause"),
       h("p", {}, "Tout est sauvegardé."),
-      host ? h("button", { class: "btn primary big", on: { click: () => this.act({ t: "room.pause", paused: false }) } }, "Reprendre la partie") : h("p", { class: "muted" }, "L'hôte relancera la partie."),
+      host ? h("button", { class: "btn primary big", on: { click: () => this.act({ t: "room.pause", paused: false }) } }, "Reprendre la partie") : h("p", { class: "muted" }, away || "L'hôte relancera la partie."),
+      ...(away && !host ? [h("p", { class: "muted" }, "Tu peux fermer cette page : ta place t'attend, dans ce navigateur."), h("button", { class: "link", on: { click: () => this.confirm("Quitter la partie ?", "Tu perds ta place dans cette partie.", "Quitter", () => this.act({ t: "room.leave" })) } }, "Quitter la partie")] : []),
     );
   }
 
@@ -375,6 +441,31 @@ export class App implements Shell {
             this.stand({ k: "login" });
           },
         });
+      case "tabledoor": {
+        const { token, table } = this.gate as Extract<Threshold, { k: "table" }>;
+        return tableDoorScreen({
+          token,
+          table,
+          entered: () => {
+            this.enterAsGuest();
+            this.stand(null);
+          },
+          lost: (e) => {
+            store.dropSalon();
+            this.stand({ k: "shut", why: e.code === "kicked" ? "kicked" : "room_closed" });
+          },
+          toLogin: () => this.stand({ k: "login" }),
+        });
+      }
+      case "shut": {
+        const kicked = (this.gate as Extract<Threshold, { k: "shut" }>).why === "kicked";
+        const login = { label: "J'ai un compte", run: () => this.stand({ k: "login" }) };
+        return kicked ? this.message("Tu as été retiré de la salle", "C'est une décision de l'hôte. Vois avec lui.", login) : this.message("Cette salle est fermée", "Demande un nouveau lien.", login);
+      }
+      case "lounge":
+        return this.message("Demande un lien à un admin", "Les salles sont ouvertes par les administrateurs. Avec leur lien, tu arrives directement à table.");
+      case "waiting":
+        return waitScreen(this);
       case "spare": {
         const { me } = this.gate as Extract<Threshold, { k: "spare" }>;
         return this.message("Tu as déjà un compte", `Cette invitation sert à en créer un, et tu es connecté sous le nom de ${me.name}.`, { label: "Continuer", run: () => (this.enter(me), this.stand(null)) }, { label: "Créer un autre compte", run: () => void this.leave(false) });
@@ -384,7 +475,7 @@ export class App implements Shell {
       case "connecting":
         return this.message("Connexion…", "");
       case "replaced":
-        return this.message("Tu joues ailleurs", "Tripot est ouvert avec ton compte dans un autre onglet ou sur un autre PC.", { label: "Jouer ici", run: () => this.client?.restart() });
+        return this.message("Tu joues ailleurs", "Tripot est ouvert à ta place dans un autre onglet ou sur un autre PC.", { label: "Jouer ici", run: () => this.client?.restart() });
       case "version":
         return this.message("Tripot a été mis à jour", "", { label: "Recharger la page", run: () => location.reload() });
       case "home":

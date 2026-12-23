@@ -1,18 +1,18 @@
 # Sécurité
 
-Modèle : quelques amis, chacun son compte, un site privé derrière un VPN, un serveur autoritaire. Le client
-n'est jamais cru. Le VPN est la première barrière, le compte la seconde : elle doit tenir même si quelqu'un
-entre dans le VPN. Relecture complète faite pour la 0.6.0 ; comptes et sessions soumis à une revue
+Modèle : un ou deux administrateurs qui ont un compte, des amis qui entrent par le lien d'une salle, un site privé
+derrière un VPN, un serveur autoritaire. Le client n'est jamais cru. Le VPN est la première barrière ; derrière, le
+compte garde l'administration, et le lien d'une salle n'ouvre que cette salle. Relecture complète faite pour la 0.6.0 ; comptes et sessions soumis à une revue
 indépendante avant la 0.7.3 (voir plus bas). La colonne « Vérifié par » dit comment.
 
 ## Comptes et sessions
 
 | Surface | Mesure | Vérifié par |
 |---|---|---|
-| Entrée | Aucune inscription libre. Un compte se crée avec un lien à usage unique (256 bits, 7 jours), dans le fragment d'URL, effacé de l'adresse et de l'historique dès l'arrivée. Le serveur n'en garde que le SHA-256. Un lien de salle ne donne accès à rien sans compte. | `accounts/api.test.ts` (lien réutilisé, expiré, annulé, trois demandes simultanées), `pnpm e2e:comptes` |
+| Entrée | Aucune inscription libre. Un compte se crée avec un lien à usage unique (256 bits, 7 jours), dans le fragment d'URL, effacé de l'adresse et de l'historique dès l'arrivée. Le serveur n'en garde que le SHA-256. Un lien de salle ne crée pas de compte. | `accounts/api.test.ts` (lien réutilisé, expiré, annulé, trois demandes simultanées), `pnpm e2e:comptes` |
 | Mot de passe | scrypt (N = 2¹⁵, r = 8, p = 3 : réglage OWASP à 32 Mo), sel unique, réglages inscrits dans l'empreinte et mis à jour à la connexion. 10 caractères au moins ; refus de 17 000 mots de passe et mots courants, français compris, des suites de touches, du pseudo et du nom du site. Liste locale, aucun service extérieur. | `accounts/units.test.ts` |
 | Calcul | Dans un fil à part, un à la fois, file bornée : les parties ne l'attendent pas. La file sert chaque compte et chaque adresse à son tour, et un navigateur inconnu après deux connus au plus : même un vrai compte qui insiste ne prive personne. | `accounts/units.test.ts` (retard de la boucle mesuré), `accounts/revue.test.ts` (connexion d'un ami pendant l'acharnement) |
-| Pseudo | Lettres latines, chiffres et `- _ ' .` : ni autre alphabet, ni lettre invisible. Un pseudo qui se lit comme un autre (« Iucas », « Lucas. ») est refusé à la création. | `accounts/revue.test.ts` |
+| Pseudo | Lettres latines, chiffres et `- _ ' .` : ni autre alphabet, ni lettre invisible. Un pseudo qui se lit comme un autre (« Iucio », « Lucio. ») est refusé à la création. | `accounts/revue.test.ts` |
 | Liens en attente | Changer son mot de passe ou se déconnecter partout annule les liens de mot de passe déjà envoyés. Dès qu'un administrateur existe, plus aucun lien d'hôte ne marche. | `accounts/revue.test.ts` |
 | Session | Jeton de 256 bits, haché sur disque, neuf à chaque connexion. Cookie `HttpOnly`, `SameSite=Strict`, `Secure` et préfixe `__Host-` en HTTPS, un nom par port. « Rester connecté » : 30 jours sans visite, 180 au plus ; sinon 12 heures et 7 jours. | `accounts/*.test.ts` (fixation, attributs, expiration) |
 | Vol de cookie | Le jeton change chaque jour. Un ancien jeton présenté après coup coupe toute la session, celle du voleur comme celle du joueur, et s'inscrit au journal. | `accounts/sessions.test.ts` |
@@ -21,6 +21,47 @@ indépendante avant la 0.7.3 (voir plus bas). La colonne « Vérifié par » dit
 | Essais répétés | Ralentir sans fermer : voir plus bas. Même réponse et même durée que le pseudo existe ou non. | `accounts/units.test.ts`, `accounts/api.test.ts` (durées comparées) |
 | Administration | Réservée aux comptes administrateurs, confirmée à l'écran, journalisée (`data/audit.log`). Les liens créés ne vont qu'à la personne qui les demande. Un administrateur ne peut toucher à un autre qu'en console. | `accounts/sessions.test.ts` (chaque action essayée par un compte normal) |
 | Secrets | Ni mot de passe ni jeton dans les journaux, les fichiers ou les URL. Un pseudo inconnu n'est pas journalisé : on y tape parfois son mot de passe. | `accounts/api.test.ts` (recherche dans tous les fichiers et journaux) |
+
+## Invités : jouer avec le lien d'une salle
+
+Qui a le lien peut entrer : il se partage comme une clé. Il n'ouvre qu'une salle, et le cookie posé à l'entrée ne vaut
+que là.
+
+| Surface | Mesure | Vérifié par |
+|---|---|---|
+| Lien | 192 bits au hasard, dans le fragment d'URL (ni envoyé au serveur, ni dans le `Referer`), effacé de l'adresse dès l'arrivée, jamais journalisé. Il vit autant que la salle. L'hôte le change quand il veut. Inconnu, remplacé ou d'une salle fermée : la même réponse, « Cette salle est fermée ». | `accounts/guests.test.ts` (réponses comparées, fichiers et journaux fouillés) |
+| Droits | Un invité choisit sa couleur, se dit prêt, joue, discute et part. Tout le reste est refusé par le serveur, à un seul endroit (`Lobby.leads`) ; un compte ordinaire n'a pas plus de droits. L'hôte est toujours un administrateur : le rôle ne passe jamais à un invité. | `guests.test.ts` (les 25 actions d'administrateur essayées une à une, en attente et en partie) |
+| Cookie | À part de celui des comptes, mêmes protections (`HttpOnly`, `SameSite=Strict`, `Secure` et `__Host-` en HTTPS). Jeton de 256 bits, haché sur disque. Un jeton inconnu du serveur n'est jamais adopté. Il meurt avec la salle, au départ, à l'expulsion, ou quand la place passe à un autre navigateur. | `accounts/guests.test.ts` |
+| Reprendre sa place | D'un autre navigateur, il faut l'accord de l'hôte, et que l'absent le soit vraiment. Son retour annule la demande. L'écran demande à l'hôte de vérifier qui parle : le serveur ne peut pas le savoir. | `guests.test.ts`, `accounts/guests.test.ts`, `pnpm e2e:invites` |
+| Pseudo | Mêmes lettres que pour un compte. Celui d'un compte, d'un présent, ou un sosie, est refusé. Les invités sont marqués « invité » dans la salle. | `guests.test.ts` |
+| Secret du jeu | Qui arrive en pleine partie attend sans la voir : une seconde fenêtre ne renseigne pas un joueur. | `accounts/guests.test.ts` |
+| Débit | Par adresse : et par salle, 15 entrées d'affilée puis une toutes les dix secondes, 20 pseudos essayés puis un toutes les cinq secondes ; 24 invités présents en tout. Par salle : autant de personnes que de chaises, 40 fiches ; une place prise sans que la page se connecte est rendue en vingt secondes ; 6 demandes de reprise par adresse puis une toutes les vingt secondes, 12 en attente. Des amis derrière la même box entrent ensemble, et un invité déjà assis a son propre compte. | `accounts/guests.test.ts` |
+| Connexions | Tant qu'une page ne s'est pas présentée, son WebSocket compte à part : 12 par adresse et 50 en tout pour les inconnus, 3 par invité connu et 24 par adresse. La première connexion de qui tient une place passe toujours : ni un inconnu, ni un voisin de box n'empêchent un joueur coupé de revenir. Un cinquième des connexions reste réservé aux comptes. Une page congédiée est coupée au bout de deux secondes. | `accounts/guests.test.ts` |
+| Journal | Changer le lien, ouvrir ou fermer la porte, expulser, répondre à une demande, fermer la salle : inscrits au journal d'administration. | `accounts/guests.test.ts` |
+
+**Ce qu'une expulsion n'empêche pas.** Elle vise un navigateur. Avec le lien, la même personne peut revenir d'un autre
+navigateur, d'une fenêtre privée ou après avoir effacé ses cookies, sous un autre pseudo. Pour l'empêcher : expulser, puis
+changer le lien (ou fermer la porte). Le nouveau lien ne va qu'aux administrateurs ; ceux qui sont déjà là restent, et
+reviennent sans lien.
+
+Un compte expulsé, lui, ne peut pas revenir comme invité tant qu'il est connecté dans ce navigateur. Le code court d'une
+salle ne sert qu'aux administrateurs : il se devine mieux qu'un lien, et ne change pas avec lui.
+
+### Relecture indépendante du 23 décembre 2026
+
+Faite par un relecteur neuf, scripts à l'appui, avant la mise en service. Huit points, tous corrigés avec un test
+(`guests.test.ts`, `accounts/guests.test.ts`) :
+
+| N° | Point | Correction |
+|---|---|---|
+| 1 | Une demande de reprise survivait à l'arrivée de son auteur : acceptée, elle donnait deux places, effaçait une expulsion et pouvait bloquer la salle après un redémarrage | Demande retirée dès que son auteur a une place ou est expulsé, vérifiée encore à l'accord ; places sans joueur écartées au redémarrage |
+| 2 | Des cookies d'invité accumulés prenaient toutes les connexions, administrateurs compris | Deux files bornées, inconnus et invités assis, et une réserve pour les comptes |
+| 3 | Des places prises sans jamais se connecter remplissaient la salle | Rendues en vingt secondes |
+| 4 | Un voisin de box pouvait freiner un invité | Compteurs par salle, et à part pour un navigateur connu |
+| 5 | Le code court faisait entrer un compte ordinaire malgré un nouveau lien | Réservé aux administrateurs |
+| 6 | Un compte expulsé revenait comme invité dans le même navigateur | Refusé |
+| 7 | Trois adresses suffisaient à remplir la file des demandes | La plus gourmande cède sa place |
+| 8 | Un compte pouvait être créé sous le pseudo d'un invité présent | L'invité reçoit un numéro |
 
 ### Essais de mot de passe
 
@@ -138,7 +179,23 @@ du relecteur rejoués ensuite :
 - **Pseudos pris** : le porteur d'une invitation peut apprendre qu'un pseudo existe, un essai par seconde.
 - **Attaque pendant une première connexion** : sur un PC neuf, à la même adresse qu'un acharné qui vise ce
   pseudo précis, un joueur peut attendre son tour. Un lien de mot de passe de l'hôte passe outre.
-- **Session d'administrateur volée** : elle permet d'inviter, de désactiver et de créer des liens de mot de passe,
+- **Lien de salle partagé** : n'importe qui l'ayant peut entrer tant qu'il y a une chaise, occuper les places libres et
+  lire le chat. L'hôte le voit, expulse et change le lien.
+- **Porte fermée et nouveau lien** ne visent que les nouveaux. Un invité déjà venu, même parti depuis longtemps, revient
+  avec son navigateur tant que la salle existe : c'est ce qui évite à un ami coupé de redemander un lien. L'hôte le voit
+  arriver et peut l'expulser ; pour écarter tout le monde, il ferme la salle.
+- **Table remplie par une seule personne** : avec le lien et plusieurs navigateurs, on peut occuper toutes les chaises,
+  comme le feraient des amis derrière la même box. L'hôte expulse et change le lien.
+- **Voisin de box acharné** : à la même adresse et avec le lien, il peut faire attendre quelques secondes un nouvel ami,
+  ou retarder de vingt secondes une demande de reprise depuis un autre navigateur.
+  Ceux qui sont assis ne sentent rien.
+- **Adresses des invités** : elles ne sont pas écrites sur le disque ; après un redémarrage, le plafond par adresse ne
+  recompte chacun qu'à son retour.
+- **Pseudos de comptes** : un invité qui essaie des pseudos peut apprendre que l'un d'eux est réservé, un essai toutes les
+  cinq secondes.
+- **Cookie d'invité** : il ne change pas chaque jour comme celui des comptes. Copié, il donne la place dans cette salle,
+  jusqu'à sa fermeture ; le dernier navigateur ouvert prend la main et l'autre le voit.
+- **Session d'administrateur volée** : elle permet d'inviter, y compris de nouveaux administrateurs, de désactiver et de créer des liens de mot de passe,
   donc de prendre n'importe quel compte ordinaire, sans redemander le mot de passe. Elle ne peut rien contre un
   autre administrateur.
 - Pas de second facteur, ni d'alerte lors d'une connexion depuis un nouvel appareil.

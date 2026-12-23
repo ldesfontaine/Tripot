@@ -39,15 +39,15 @@ describe("serveur WebSocket", () => {
   });
 
   it("coupe un client qui parle avant de se présenter", async () => {
-    const p = peer("Ana 4");
+    const p = peer("Ana 4", true);
     await p.open();
     p.send({ t: "room.create", id: 1, game: "monoflop" });
     expect(await p.closed).toBe(4001);
   });
 
   it("joue un aller-retour lobby complet entre deux joueurs", async () => {
-    const a = peer("Ana 5");
-    const b = peer("Bob 5");
+    const a = peer("Ana 5", true);
+    const b = peer("Bob 5", true);
     await a.hello();
     await b.hello();
     a.send({ t: "room.create", id: 1, game: "monoflop" });
@@ -64,7 +64,7 @@ describe("serveur WebSocket", () => {
   });
 
   it("reprend la session après coupure, sans rejouer une action déjà traitée", async () => {
-    const a = peer("Ana 6");
+    const a = peer("Ana 6", true);
     const w = await a.hello();
     a.send({ t: "room.create", id: 1, game: "jour-de-paie" });
     await a.next("ack");
@@ -72,7 +72,7 @@ describe("serveur WebSocket", () => {
     a.ws.terminate();
     await a.closed;
 
-    const a2 = peer("Ana 6");
+    const a2 = peer("Ana 6", true);
     const w2 = await a2.hello();
     expect(w2.playerId).toBe(w.playerId);
     expect(w2.lastAck).toBe(1);
@@ -86,9 +86,9 @@ describe("serveur WebSocket", () => {
   });
 
   it("remplace l'ancienne connexion si la session est reprise ailleurs", async () => {
-    const a = peer("Ana 7");
+    const a = peer("Ana 7", true);
     await a.hello();
-    const a2 = peer("Ana 7");
+    const a2 = peer("Ana 7", true);
     await a2.hello();
     expect(await a.next("bye")).toEqual({ t: "bye", reason: "replaced" });
     expect(await a.closed).toBe(4004);
@@ -112,7 +112,7 @@ describe("serveur WebSocket", () => {
   });
 
   it("fait entrer un invité par le lien du salon, puis lance une partie de MonoFlop", async () => {
-    const a = peer("Ana 11");
+    const a = peer("Ana 11", true);
     await a.hello();
     a.send({ t: "room.create", id: 1, game: "monoflop" });
     const { room } = await a.next("room", (m) => m.room !== null);
@@ -133,13 +133,13 @@ describe("serveur WebSocket", () => {
   it("annonce un lien de salon inconnu sans déconnecter la personne", async () => {
     const p = peer("Perdu");
     await p.hello({ salon: "z".repeat(32) });
-    expect(await p.next("error")).toEqual({ t: "error", code: "room_not_found" });
+    expect(await p.next("error")).toEqual({ t: "error", code: "room_closed" });
     expect((await p.next("room")).room).toBeNull();
     p.ws.close();
   });
 
   it("retrouve la partie en cours depuis un autre navigateur, et prévient l'ancien", async () => {
-    const a = peer("Nomade");
+    const a = peer("Nomade", true);
     const w = await a.hello({ client: "onglet-du-bureau-01" });
     a.send({ t: "room.create", id: 1, game: "monoflop" });
     const { room } = await a.next("room", (m) => m.room !== null);
@@ -150,7 +150,7 @@ describe("serveur WebSocket", () => {
     a.send({ t: "room.start", id: 2 });
     await a.next("game");
     // Une autre session du même compte, avec un autre cookie : même place, mais actions reprises à zéro.
-    const a2 = peer("Nomade");
+    const a2 = peer("Nomade", true);
     const w2 = await a2.hello({ client: "onglet-du-salon-001" });
     expect(w2).toMatchObject({ playerId: w.playerId, resumed: false, lastAck: 2 });
     // L'ordre du tour est tiré au sort : on cherche le joueur, pas sa position.
@@ -161,7 +161,7 @@ describe("serveur WebSocket", () => {
   });
 
   it("reprend une partie en cours après redémarrage du serveur", async () => {
-    const a = peer("Ana 13");
+    const a = peer("Ana 13", true);
     const w = await a.hello();
     a.send({ t: "room.create", id: 1, game: "monoflop" });
     const { room } = await a.next("room", (m) => m.room !== null);
@@ -174,7 +174,7 @@ describe("serveur WebSocket", () => {
     a.ws.close();
     b.ws.close();
     await b0.restart();
-    const a2 = peer("Ana 13");
+    const a2 = peer("Ana 13", true);
     const w2 = await a2.hello();
     expect(w2.playerId).toBe(w.playerId);
     const after = await a2.next("game");
@@ -198,23 +198,24 @@ describe("serveur WebSocket", () => {
   });
 
   it("refuse l'ancien lien après régénération, mais laisse revenir un invité déjà admis", async () => {
-    const a = peer("Ana 15");
+    const a = peer("Ana 15", true);
     await a.hello();
     a.send({ t: "room.create", id: 1, game: "monoflop" });
     const { room } = await a.next("room", (m) => m.room !== null);
     const g = peer("Gus 15");
     const wg = await g.hello({ salon: room!.salon });
     a.send({ t: "room.relink", id: 2 });
-    const fresh = await a.next("room", (m) => m.room !== null && m.room.salon !== room!.salon);
+    await a.next("room", (m) => m.room !== null && m.room.salon !== room!.salon);
     g.ws.terminate();
     const late = peer("Retardataire");
     await late.hello({ salon: room!.salon });
-    expect(await late.next("error")).toEqual({ t: "error", code: "room_not_found" });
+    expect(await late.next("error")).toEqual({ t: "error", code: "room_closed" });
     late.ws.close();
     const back = peer("Gus 15");
     const wb = await back.hello();
     expect(wb.playerId).toBe(wg.playerId);
-    expect((await back.next("room")).room?.salon).toBe(fresh.room!.salon);
+    // Il retrouve la salle ; le lien, lui, ne va qu'à qui peut la mener.
+    expect((await back.next("room")).room).toMatchObject({ code: room!.code, salon: "" });
     a.ws.close();
     back.ws.close();
   });
@@ -257,7 +258,7 @@ describe("serveur WebSocket", () => {
     await back.hello({ salon: room!.salon });
     expect(await back.next("error")).toEqual({ t: "error", code: "kicked" });
     back.send({ t: "room.join", id: 5, code: room!.code });
-    expect(await back.next("ack")).toMatchObject({ ok: false, code: "kicked" });
+    expect(await back.next("ack")).toMatchObject({ ok: false, code: "not_admin" });
     a.ws.close();
     back.ws.close();
   });
@@ -295,7 +296,7 @@ describe("serveur WebSocket", () => {
 
   it("joue un match TheStick : inputs binaires en entrée, snapshots delta en sortie", async () => {
     const { encodeInputPacket, decodeSnapshot, Btn } = await import("@tripot/shared");
-    const a = peer("Ana 20");
+    const a = peer("Ana 20", true);
     await a.hello();
     a.send({ t: "room.create", id: 1, game: "thestick" });
     const { room } = await a.next("room", (m) => m.room !== null);
@@ -327,7 +328,7 @@ describe("serveur WebSocket", () => {
   });
 
   it("refuse de lancer un 2 contre 2 à deux joueurs", async () => {
-    const a = peer("Ana 21");
+    const a = peer("Ana 21", true);
     await a.hello();
     a.send({ t: "room.create", id: 1, game: "thestick" });
     const { room } = await a.next("room", (m) => m.room !== null);

@@ -57,9 +57,17 @@ export const GOOD = "trois petits cagous";
 export const OTHER = "quatre grands notous";
 
 export const cookieName = (at: { url: string } | Visitor): string => `tripot-${new URL("origin" in at ? at.origin : at.url).port}`;
-export const invitation = (b: Bench, label = "invité"): string => inviteLink(b.url, b.invites.create(label).token);
+export const invitation = (b: Bench, label = "invité", admin = false): string => inviteLink(b.url, b.invites.create(label, admin ? "admin" : "player").token);
 /** Compte créé par la vraie porte, avec le mot de passe GOOD. */
-export const newcomer = (b: Bench, name: string): Promise<Visitor> => signup(invitation(b), name, GOOD);
+export const newcomer = (b: Bench, name: string, admin = false): Promise<Visitor> => signup(invitation(b, undefined, admin), name, GOOD);
+
+/** Un administrateur en ligne, dans la salle qu'il vient d'ouvrir. */
+export async function openRoom(b: Bench, name: string, game = "monoflop") {
+  const host = await online(member(b, name, true));
+  host.send({ t: "room.create", id: 1, game });
+  const room = (await host.next("room", (m) => m.room !== null)).room!;
+  return { host, room };
+}
 
 export async function online(v: Visitor): Promise<Peer> {
   const p = new Peer(v);

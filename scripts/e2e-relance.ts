@@ -53,7 +53,7 @@ const CASES: [GameId, GameId, Settings?][] = [
 const codes = await Promise.all(
   CASES.map(([from, to, settings]) =>
     withTripot(`e2e:relance ${from} → ${to}`, async ({ join, invite, hostLink, base, log }) => {
-      const host = await BotClient.join(await invite("Ana"), "Ana", Infinity);
+      const host = await BotClient.join(await invite("Ana", { admin: true }), "Ana", Infinity);
       const must = async (a: Parameters<BotClient["act"]>[0]) => {
         const refusal = await host.act(a);
         if (refusal) throw new Error(`${a.t} refusé : ${refusal}`);

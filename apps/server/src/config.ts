@@ -29,6 +29,8 @@ export interface ServerConfig {
     maxSockets: number;
     maxSocketsPerIp: number;
     maxRooms: number;
+    /** Invités présents venus d'une même adresse, toutes salles confondues. */
+    maxGuestsPerIp: number;
     connectionsPerMinutePerIp: number;
   };
 }
@@ -96,6 +98,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, cwd = REPO_ROOT
       maxSockets: num(env.TRIPOT_MAX_SOCKETS, 800, 10, 100_000),
       maxSocketsPerIp: num(env.TRIPOT_MAX_SOCKETS_PER_IP, 600, 10, 100_000),
       maxRooms: num(env.TRIPOT_MAX_ROOMS, 50, 1, 10_000),
+      maxGuestsPerIp: num(env.TRIPOT_MAX_GUESTS_PER_IP, 24, 1, 1000),
       connectionsPerMinutePerIp: num(env.TRIPOT_CONNECTIONS_PER_MINUTE_PER_IP, 90, 1, 10_000),
     },
   };

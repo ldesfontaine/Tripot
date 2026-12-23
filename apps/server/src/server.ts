@@ -21,12 +21,13 @@ import type { ServerConfig } from "./config.js";
 import { createHttpHandler } from "./http.js";
 import { AccountStore, type Account } from "./accounts/accounts.js";
 import { createApi } from "./accounts/api.js";
+import { createGuests } from "./accounts/guests.js";
 import { readCookies } from "./accounts/cookies.js";
 import { LoginStore, type Login } from "./accounts/logins.js";
 import { PasswordHasher } from "./accounts/password.js";
 import { LoginThrottle } from "./accounts/throttle.js";
 import { keepCopy, securePrivateDir } from "./files.js";
-import { inviteLink, type InviteStore } from "./invites.js";
+import { hashToken, inviteLink, type InviteStore } from "./invites.js";
 import { Lobby, cleanRoomName, type Rejection, type Room, type Session } from "./lobby.js";
 import { StateFile } from "./persist.js";
 import { AuditLog } from "./audit.js";
@@ -46,11 +47,19 @@ export const CLOSE_CODES: Record<ByeReason, number> = {
   replaced: 4004,
   timeout: 4005,
   server_full: 4006,
+  left: 4007,
+  kicked: 4008,
+  room_closed: 4009,
+  room_full: 4010,
 };
 
 /** Infractions tolérées d'affilée ; une est oubliée toutes les 30 s. */
 const MAX_STRIKES = 5;
 const HEARTBEAT_MS = 15_000;
+/** Connexions ouvertes et encore muettes, par invité assis. */
+const MAX_MUTE_PER_SEAT = 3;
+/** Après un au revoir, le temps laissé à la page pour raccrocher elle-même. */
+const BYE_MS = 2_000;
 const MAX_BUFFERED = 512 * 1024;
 
 interface Conn {
@@ -58,8 +67,10 @@ interface Conn {
   ip: string;
   /** Session de connexion lue dans le cookie à l'ouverture ; null : page pas (ou plus) connectée. */
   login: Login | null;
-  /** Ouverte par une page connectée. */
-  member: boolean;
+  /** Cookie d'invité (haché) de qui n'a pas de session : relu au moment de se présenter. */
+  guest: string | null;
+  /** Le même, s'il était connu d'une salle à l'ouverture. */
+  seat: string | null;
   /** Compteur de connexions : par compte, ou par adresse pour un inconnu. */
   key: string;
   /** Adresse du site vue par ce navigateur, pour composer les liens qu'il demande. */
@@ -122,7 +133,9 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, o
   // scripts donnent par défaut.
   const publicName = config.publicUrlGiven ? new URL(config.publicUrl).hostname : null;
   const publicHost = publicName && publicName !== "localhost" && !isLoopback(publicName) ? publicName : null;
+  const guests = createGuests({ lobby: () => lobby, throttle, journal, maxPerAddress: config.limits.maxGuestsPerIp });
   const api = createApi({
+    guests,
     accounts,
     logins,
     invites,
@@ -134,6 +147,7 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, o
     secureOnly,
     journal,
     created(a, seat) {
+      lobby.yieldName(a.name);
       if (seat && lobby.claim(seat, a.id, a.name)) log(`${a.name} retrouve sa place dans la partie en cours`);
     },
     recolored: (a) => lobby.recolor(a.id, a.color),
@@ -197,7 +211,7 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, o
         return { id: a.id, name: a.name, admin: a.admin, disabled: a.disabled, online: lobby.find(a.id)?.connected ?? false, sessions: mine.length, seenAt: mine.length ? Math.max(...mine.map((l) => l.seenAt)) : null };
       }),
       unsaved: [...unsaved],
-      invites: invites.active().map((i) => ({ id: i.id, label: i.label, kind: i.account ? "password" : "account", createdAt: i.createdAt, expiresAt: i.expiresAt })),
+      invites: invites.active().map((i) => ({ id: i.id, label: i.label, kind: i.account ? "password" : i.kind === "admin" ? "admin" : "account", createdAt: i.createdAt, expiresAt: i.expiresAt })),
       audit: audit.last(50),
     };
   }
@@ -221,8 +235,8 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, o
     let res: { ok: boolean; target: string };
     if (a.t === "admin.invite") {
       const label = cleanRoomName(a.label) ?? "invité";
-      if (c) sendLink(c, invites.create(label), "account");
-      res = { ok: !!c, target: `invitation « ${label} »` };
+      if (c) sendLink(c, invites.create(label, a.admin ? "admin" : "player"), a.admin ? "admin" : "account");
+      res = { ok: !!c, target: `invitation ${a.admin ? "d'administrateur " : ""}« ${label} »` };
     } else if (a.t === "admin.revoke") {
       const inv = invites.active().find((i) => i.id === a.invite);
       res = { ok: !!inv && invites.revoke(a.invite), target: inv ? `lien « ${inv.label} »` : a.invite };
@@ -233,17 +247,7 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, o
       res = { ok: !!who && manage(a, who, c), target: who ? `compte ${who.name}` : a.account };
     } else {
       const kind = a.t === "admin.pause" ? (a.paused ? "pause" : "resume") : (a.t.slice(6) as "end" | "delete" | "kick" | "relink");
-      const kickedConn = a.t === "admin.kick" ? connBySession.get(a.player) : undefined;
-      const target = a.t === "admin.delete" ? lobby.rooms.get(a.code) : undefined;
-      const members = target ? [...target.players, ...target.spectators] : [];
-      res = lobby.admin(kind, a.code, a.t === "admin.kick" ? a.player : undefined);
-      if (res.ok) {
-        if (kickedConn) send(kickedConn, { t: "error", code: "kicked" });
-        for (const id of members) {
-          const mc = connBySession.get(id);
-          if (mc && id !== s.id) send(mc, { t: "error", code: "kicked" });
-        }
-      }
+      res = lobby.admin(kind, a.code, a.t === "admin.kick" ? a.player : undefined, s.id);
     }
     audit.add({ admin: s.name, action: a.t, target: res.target, ok: res.ok });
     log(`admin ${s.name} : ${a.t} ${res.target} → ${res.ok ? "ok" : "refusé"}`);
@@ -275,7 +279,7 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, o
   }
 
   /** Lien à usage unique, envoyé au seul administrateur qui l'a demandé. */
-  function sendLink(c: Conn, made: ReturnType<InviteStore["create"]>, kind: "account" | "password"): void {
+  function sendLink(c: Conn, made: ReturnType<InviteStore["create"]>, kind: "account" | "admin" | "password"): void {
     const url = inviteLink(config.publicUrlGiven ? config.publicUrl : c.origin, made.token);
     send(c, { t: "link", kind, name: made.invite.label, url, expiresAt: made.invite.expiresAt! });
   }
@@ -304,7 +308,8 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, o
   /** Chaque joueur reçoit sa propre vue (le moteur y retire les informations cachées). */
   function sendGame(c: Conn, room: Room, events: unknown[]): void {
     const def = getGame(room.game);
-    if (room.state === null || !c.session) return;
+    // Qui attend la partie suivante ne voit pas celle-ci : il pourrait renseigner un joueur.
+    if (room.state === null || !c.session || room.waiting.has(c.session.id)) return;
     send(c, { t: "game", seq: room.seq, state: (def.engine ?? def.realtime).view(room.state, c.session.id), events });
   }
 
@@ -355,11 +360,25 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, o
         }
       },
       roomChanged(room) {
-        const view = lobby.view(room);
-        for (const id of [...room.players, ...room.spectators]) {
+        for (const id of [...room.players, ...room.waiting, ...room.spectators]) {
           const c = connBySession.get(id);
-          if (c) send(c, { t: "room", room: view });
+          if (c?.session) send(c, { t: "room", room: lobby.view(room, c.session) });
         }
+      },
+      guestOut(sessionId, why) {
+        const c = connBySession.get(sessionId);
+        if (!c) return;
+        connBySession.delete(sessionId);
+        c.session = null;
+        bye(c, why);
+      },
+      told(sessionId, code) {
+        const c = connBySession.get(sessionId);
+        if (c) send(c, { t: "error", code });
+      },
+      audit(s, action, target, ok) {
+        audit.add({ admin: s.name, action, target, ok });
+        log(`hôte ${s.name} : ${action} ${target} → ${ok ? "ok" : "refusé"}`);
       },
       leftRoom(sessionId) {
         const c = connBySession.get(sessionId);
@@ -369,7 +388,7 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, o
         journal.trouble(where, error);
       },
     },
-    { maxRooms: config.limits.maxRooms, rng: (n) => randomInt(n), adminHandler: (s, a) => handleAdmin(s, a), canWatch: (s) => isAdmin(s) },
+    { maxRooms: config.limits.maxRooms, rng: (n) => randomInt(n), adminHandler: (s, a) => handleAdmin(s, a), isAdmin: (s) => isAdmin(s), reserved: (name) => accounts.lookalike(name) !== undefined },
   );
   const saved = stateFile.load(log);
   // Rien n'a encore été réécrit : la copie est bien celle d'avant.
@@ -418,7 +437,10 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, o
     if (c.closing) return;
     c.closing = true;
     send(c, { t: "bye", reason });
-    c.outLag.push(() => c.ws.close(CLOSE_CODES[reason], reason));
+    c.outLag.push(() => {
+      c.ws.close(CLOSE_CODES[reason], reason);
+      setTimeout(() => c.ws.terminate(), BYE_MS).unref();
+    });
   }
 
   function strike(c: Conn, code: ErrorCode): void {
@@ -426,12 +448,19 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, o
     else send(c, { t: "error", code });
   }
 
-  function onHello(c: Conn, msg: Hello): void {
+  /** Le joueur de cette connexion : son compte, ou la place d'invité que tient son navigateur. */
+  function whoIs(c: Conn, salon: string | undefined): Session | ByeReason {
     // Relu maintenant : la session a pu être coupée depuis l'ouverture de la connexion.
-    const login = c.login && logins.get(c.login.id);
+    if (!c.login) return c.guest ? lobby.resume(c.guest, networkOf(c.ip), salon) : "unauthorized";
+    const login = logins.get(c.login.id);
     const account = login && accounts.get(login.account);
-    if (!account || account.disabled) return bye(c, "unauthorized");
-    const session = lobby.sessionOf(account.id, account.name, account.color);
+    return !account || account.disabled ? "unauthorized" : lobby.sessionOf(account.id, account.name, account.color);
+  }
+
+  function onHello(c: Conn, msg: Hello): void {
+    const session = whoIs(c, msg.salon);
+    if (typeof session === "string") return bye(c, session);
+    const free = lobby.mayMove(session);
     // Une place par compte : ouvrir Tripot ailleurs prend la main, l'ancienne page est prévenue.
     const old = connBySession.get(session.id);
     if (old && old !== c) {
@@ -453,18 +482,25 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, o
       resumed,
       lastAck: session.lastActionId,
       serverTime: Date.now(),
-      admin: account.admin,
+      admin: isAdmin(session),
+      guest: session.guest !== null,
     });
+    if (session.guest !== null) {
+      const room = lobby.rooms.get(session.roomCode!)!;
+      send(c, { t: "room", room: lobby.view(room, session) });
+      return sendGame(c, room, []);
+    }
     const salonRoom = msg.salon ? lobby.roomBySalon(msg.salon) : undefined;
-    if (msg.salon && !salonRoom) send(c, { t: "error", code: "room_not_found" });
+    if (msg.salon && !salonRoom) send(c, { t: "error", code: "room_closed" });
     let room = session.roomCode ? lobby.rooms.get(session.roomCode) : undefined;
     // Arrivée par un lien de salon : on y entre directement, sauf si l'on est déjà à une table.
     if (salonRoom && salonRoom !== room) {
+      if (free) lobby.leave(session, "absent");
       const err = lobby.join(session, salonRoom.code);
       if (err) send(c, { t: "error", code: err.code });
       room = session.roomCode ? lobby.rooms.get(session.roomCode) : undefined;
     }
-    send(c, { t: "room", room: room ? lobby.view(room) : null });
+    send(c, { t: "room", room: room ? lobby.view(room, session) : null });
     if (room) sendGame(c, room, []);
   }
 
@@ -508,8 +544,20 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, o
     socket.end(`HTTP/1.1 ${status} ${text}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
   }
 
-  /** WebSocket ouverts par des pages qui n'ont pas (encore) de session. */
-  const strangers = () => [...conns].filter((c) => !c.member).length;
+  /**
+   * WebSocket de pages sans compte qui ne se sont pas (encore) présentées. Deux files qui ne se gênent pas : les
+   * inconnus, et les invités déjà venus, pour qu'aucun inconnu n'empêche un joueur coupé de revenir.
+   */
+  function crowded(net: string, seat: string | null): boolean {
+    if (conns.size >= config.limits.maxConnections * 0.8) return true; // Le reste est réservé aux comptes.
+    const mute = [...conns].filter((c) => !c.login && !c.session && (c.seat !== null) === (seat !== null));
+    const near = mute.filter((c) => networkOf(c.ip) === net).length;
+    if (seat === null) return mute.length >= config.limits.maxStrangers || near >= config.limits.maxConnectionsPerIp;
+    const own = mute.filter((c) => c.seat === seat).length;
+    // La première connexion de qui tient une place passe toujours : ses voisins de box ne peuvent rien y prendre.
+    if (own === 0 && lobby.hasSeat(seat)) return false;
+    return own >= MAX_MUTE_PER_SEAT || near >= config.limits.maxGuestsPerIp;
+  }
 
   http.on("upgrade", (req, socket: Socket, head) => {
     try {
@@ -529,21 +577,24 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, o
       journal.noisy(networkOf(ip), `origine refusée : ${quote(req.headers.origin)} depuis ${ip}`);
       return reject(socket, 403, "Forbidden");
     }
-    const login = logins.find(readCookies(req.headers.cookie, req.headers.host, secureOnly).session);
+    const jar = readCookies(req.headers.cookie, req.headers.host, secureOnly);
+    const login = logins.find(jar.session);
+    const guest = !login && jar.guest ? hashToken(jar.guest) : null;
+    const seat = guest !== null && lobby.guestOf(guest) !== null ? guest : null;
     // Une adresse peut être partagée (VPN, proxy) : un joueur connecté est compté par compte, et seuls les
     // inconnus le sont par adresse. Ils ont aussi leur propre plafond, pour ne jamais prendre la place des joueurs.
-    const key = login ? `compte:${login.account}` : networkOf(ip);
+    const key = login ? `compte:${login.account}` : seat ? `invité:${seat}` : networkOf(ip);
     const full = conns.size >= config.limits.maxConnections || (perKey.get(key) ?? 0) >= config.limits.maxConnectionsPerIp;
-    if (full || (!login && strangers() >= config.limits.maxStrangers)) return reject(socket, 503, "Service Unavailable");
+    if (full || (!login && crowded(networkOf(ip), seat))) return reject(socket, 503, "Service Unavailable");
     if (connectRate.count(key) >= config.limits.connectionsPerMinutePerIp) return reject(socket, 429, "Too Many Requests");
     connectRate.add(key);
     wss.handleUpgrade(req, socket, head, (ws) => {
       sockets.mark(socket, "ws");
-      onConnection(ws, { ip, key, login, member: login !== null, origin: new URL(req.headers.origin!).origin });
+      onConnection(ws, { ip, key, login, guest, seat, origin: new URL(req.headers.origin!).origin });
     });
   }
 
-  function onConnection(ws: WebSocket, who: Pick<Conn, "ip" | "key" | "login" | "member" | "origin">): void {
+  function onConnection(ws: WebSocket, who: Pick<Conn, "ip" | "key" | "login" | "guest" | "seat" | "origin">): void {
     const { key } = who;
     const c: Conn = {
       ws,
@@ -591,6 +642,7 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, o
     safely("ménage des salons", () => lobby.sweep());
     connectRate.sweep();
     throttle.sweep();
+    guests.sweep();
     sockets.sweep();
     journal.sweep();
     // Une page ouverte compte comme une visite ; une session arrivée au bout est coupée, page ouverte ou non.

@@ -286,7 +286,7 @@ const PARTS: Record<string, () => Promise<void>> = {
   /** La porte (connexion, invitation), « mon compte » et l'administration des comptes. */
   async porte() {
     const code = await withTripot("porte", async ({ browser, join, invite, hostLink, base, log }) => {
-      const a = await join("Lucas", hostLink, { viewport: VIEW });
+      const a = await join("Lucio", hostLink, { viewport: VIEW });
       for (const n of ["Bob", "Cleo"]) await join(n, base, { query: "fast" });
       const door = await (await browser.newContext({ viewport: VIEW })).newPage();
       const shot = async (page: Page, name: string) => {
@@ -302,12 +302,13 @@ const PARTS: Record<string, () => Promise<void>> = {
       await door.locator("text=On t'attendait").waitFor();
       await door.fill("#mot-de-passe", "un mot de passe");
       await shot(door, "porte-invitation");
-      await click(a, ".bar-btn:has-text('Lucas')");
+      await click(a, ".bar-btn:has-text('Lucio')");
       await shot(a, "compte");
       await click(a, ".account header button");
       await click(a, ".bar-btn:has-text('Administration')");
       await a.fill(".admin form input", "Eve");
       await a.keyboard.press("Enter");
+      await a.locator(".modal-card .btn.danger", { hasText: "Créer le lien" }).click();
       await a.locator(".admin-link input").waitFor();
       await shot(a, "comptes-admin");
     });

@@ -43,30 +43,30 @@ const door = withTripot("e2e:comptes", async (bench) => {
   const { hostLink, invite, base, log } = bench;
 
   // 1. L'hôte, au clavier seulement.
-  const lucas = await visit(bench, "Lucas", hostLink);
-  await says(lucas, "À toi d'ouvrir");
-  must(!(await lucas.evaluate(() => location.href)).includes("invite"), "le jeton reste dans l'adresse");
-  await lucas.keyboard.type("Lucas");
-  await lucas.keyboard.press("Tab");
-  await lucas.keyboard.type("motdepasse123");
-  must(await lucas.locator(".judas.shut").count(), "le judas regarde pendant qu'on tape le mot de passe");
-  await lucas.keyboard.press("Enter");
-  await says(lucas, "Trop facile à deviner");
-  must(await lucas.evaluate(() => document.activeElement.id === "mot-de-passe"), "le champ fautif n'a pas le focus");
-  await lucas.keyboard.type(PASSWORD);
-  await lucas.keyboard.press("Enter");
-  await lucas.locator(".den .counter").waitFor();
+  const lucio = await visit(bench, "Lucio", hostLink);
+  await says(lucio, "À toi d'ouvrir");
+  must(!(await lucio.evaluate(() => location.href)).includes("invite"), "le jeton reste dans l'adresse");
+  await lucio.keyboard.type("Lucio");
+  await lucio.keyboard.press("Tab");
+  await lucio.keyboard.type("motdepasse123");
+  must(await lucio.locator(".judas.shut").count(), "le judas regarde pendant qu'on tape le mot de passe");
+  await lucio.keyboard.press("Enter");
+  await says(lucio, "Trop facile à deviner");
+  must(await lucio.evaluate(() => document.activeElement.id === "mot-de-passe"), "le champ fautif n'a pas le focus");
+  await lucio.keyboard.type(PASSWORD);
+  await lucio.keyboard.press("Enter");
+  await lucio.locator(".den .counter").waitFor();
   const token = /invite=([\w-]+)/.exec(hostLink)[1];
-  const kept = await lucas.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }, document.cookie]));
+  const kept = await lucio.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }, document.cookie]));
   must(!kept.includes(token) && kept.endsWith(',""]'), `la page garde un secret : ${kept}`);
-  await lucas.reload();
-  await lucas.locator(".den .counter").waitFor();
+  await lucio.reload();
+  await lucio.locator(".den .counter").waitFor();
   log("compte d'hôte créé au clavier, et retrouvé après un rechargement");
 
-  // 2. Un lien de salle sans compte, puis l'invitation dans le même onglet : on arrive à table.
-  const table = await createRoom(lucas, "monoflop", "Chez Lucas");
+  // 2. Un lien de salle sans compte (la place d'invité est dans e2e:invites), puis l'invitation dans le même onglet : on arrive à table.
+  const table = await createRoom(lucio, "monoflop", "Chez Lucio");
   const bob = await visit(bench, "Bob", table);
-  await says(bob, "Une table t'attend");
+  await says(bob, "t'attend pour MonoFlop");
   const once = await invite("Bob");
   await bob.goto(fast(once));
   await says(bob, "On t'attendait");
@@ -84,7 +84,7 @@ const door = withTripot("e2e:comptes", async (bench) => {
 
   // 3. En partie, depuis un autre navigateur : pseudo, mot de passe, et la même place.
   await ready(bob);
-  await start(lucas);
+  await start(lucio);
   await bob.locator(".seat").nth(1).waitFor();
   const elsewhere = await visit(bench, "Bob ailleurs", `${base}/?fast`);
   await says(elsewhere, "Qui va là ?");
@@ -97,23 +97,23 @@ const door = withTripot("e2e:comptes", async (bench) => {
   log("la partie en cours suit le compte d'un navigateur à l'autre");
 
   // 4. L'hôte coupe Bob : ses deux pages reviennent à la porte sans attendre.
-  await click(lucas, ".bar-btn:has-text('Administration')");
-  await adminOf(lucas, "Bob").locator("button", { hasText: "Déconnecter" }).click();
-  await lucas.locator(".modal-card button", { hasText: "Déconnecter" }).click();
+  await click(lucio, ".bar-btn:has-text('Administration')");
+  await adminOf(lucio, "Bob").locator("button", { hasText: "Déconnecter" }).click();
+  await lucio.locator(".modal-card button", { hasText: "Déconnecter" }).click();
   await says(bob, "Tu as été déconnecté.");
   must(!(await bob.locator(".seat").count()), "la partie reste affichée après la coupure");
 
   // 5. Mot de passe oublié : un lien, un nouveau mot de passe, et la partie est toujours là.
-  await adminOf(lucas, "Bob").locator("button", { hasText: "Mot de passe" }).click();
-  const link = await lucas.locator(".admin-link input").inputValue();
+  await adminOf(lucio, "Bob").locator("button", { hasText: "Mot de passe" }).click();
+  const link = await lucio.locator(".admin-link input").inputValue();
   await bob.goto(fast(link));
   await says(bob, "Pour le compte de Bob");
   must(await bob.evaluate(() => document.querySelector("form input[autocomplete=username]").value === "Bob"), "le gestionnaire de mots de passe ne sait pas pour qui");
   await bob.fill("#mot-de-passe", "quatre grands notous");
   await bob.keyboard.press("Enter");
   await bob.locator(".seat.me").waitFor();
-  await adminOf(lucas, "Bob").locator("button", { hasText: "Désactiver" }).click();
-  await lucas.locator(".modal-card button", { hasText: "Désactiver" }).click();
+  await adminOf(lucio, "Bob").locator("button", { hasText: "Désactiver" }).click();
+  await lucio.locator(".modal-card button", { hasText: "Désactiver" }).click();
   await says(bob, "Tu as été déconnecté.");
   await login(bob, "Bob", "quatre grands notous");
   await says(bob, "Ce compte est désactivé");
@@ -129,14 +129,15 @@ const door = withTripot("e2e:comptes", async (bench) => {
   });
   await unlucky.fill("#mot-de-passe", PASSWORD);
   await unlucky.keyboard.press("Enter");
-  await unlucky.locator(".den .counter").waitFor();
+  // Un compte ordinaire n'ouvre pas de salle : son accueil le lui dit.
+  await says(unlucky, "Demande un lien à un admin");
   must(lost === 2, `${lost} demandes au lieu de deux`);
   bench.errors.splice(0, bench.errors.length, ...bench.errors.filter((e) => !/\[Dan\] Failed to load resource: net::ERR_FAILED/.test(e)));
   log("réponse perdue à la création du compte : entrée quand même");
 
   // 7. Mon compte, puis la sortie.
-  await click(lucas, ".admin header button");
-  const cleo = await visit(bench, "Cleo", await invite("Cleo"));
+  await click(lucio, ".admin header button");
+  const cleo = await visit(bench, "Cleo", await invite("Cleo", { admin: true }));
   await cleo.fill("#mot-de-passe", PASSWORD);
   await cleo.keyboard.press("Enter");
   await cleo.locator(".bar-btn", { hasText: "Cleo" }).click();
@@ -155,20 +156,20 @@ const door = withTripot("e2e:comptes", async (bench) => {
 });
 
 /** Navigateur d'avant les comptes : une invitation et un pseudo dans sa mémoire, rien d'autre. */
-const old = "ancienne-invitation-de-lucas-0001";
+const old = "ancienne-invitation-de-lucio-0001";
 const migration = withTripot(
   "e2e:migration",
   async (bench) => {
-    const page = await visit(bench, "Lucas", `${bench.base}/`, (p) =>
+    const page = await visit(bench, "Lucio", `${bench.base}/`, (p) =>
       p.addInitScript((t) => {
         if (sessionStorage.getItem("vu")) return;
         sessionStorage.setItem("vu", "1");
         localStorage.setItem("tripot.invite", t);
-        localStorage.setItem("tripot.name", "Lucas");
+        localStorage.setItem("tripot.name", "Lucio");
       }, old),
     );
     await says(page, "Le Tripot a maintenant des comptes");
-    must((await page.inputValue("#pseudo")) === "Lucas", "l'ancien pseudo n'est pas proposé");
+    must((await page.inputValue("#pseudo")) === "Lucio", "l'ancien pseudo n'est pas proposé");
     await page.fill("#mot-de-passe", PASSWORD);
     await page.keyboard.press("Enter");
     await page.locator(".bar-btn", { hasText: "Administration" }).waitFor();

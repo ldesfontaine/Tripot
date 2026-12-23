@@ -28,7 +28,7 @@ describe("1. le disque refuse d'écrire", () => {
 
   it("le serveur et les parties continuent, les sauvegardes d'avant restent lisibles, tout s'écrit ensuite", async () => {
     b = await bench();
-    const ana = await newcomer(b, "Ana");
+    const ana = await newcomer(b, "Ana", true);
     const p = await online(ana);
     p.send({ t: "room.create", id: 1, game: "monoflop" });
     const { room } = await p.next("room", (m) => m.room !== null);
@@ -199,11 +199,11 @@ describe("4. proxy devant le serveur", () => {
 describe("5. pseudos sosies", () => {
   it("refuse les autres alphabets, les lettres invisibles et ce qui se lit pareil, pas les vrais prénoms", async () => {
     b = await bench();
-    await newcomer(b, "Lucas");
+    await newcomer(b, "Lucio");
     const token = linkToken(invitation(b));
     const why = async (name: string) => (await new Visitor(b.url).post("signup", { token, name, password: GOOD, keep: false })).body.error;
-    for (const name of ["Luc\u0430s", "Lucas\u3164", "\u3164\u3164\u3164", "Lucas\u200b", "Luca\u017f", "..."]) expect(await why(name), name).toBe("name_invalid");
-    for (const name of ["Iucas", "1ucas", "Lucas.", "L ucas", "Lücas", "LUCAS"]) expect(await why(name), name).toBe("name_taken");
+    for (const name of ["Luci\u043e", "Lucio\u3164", "\u3164\u3164\u3164", "Lucio\u200b", "Lucio\u017f", "..."]) expect(await why(name), name).toBe("name_invalid");
+    for (const name of ["Iucio", "1ucio", "Lucio.", "L ucio", "Lücio", "LUCIO"]) expect(await why(name), name).toBe("name_taken");
     for (const name of ["Zoé", "Łukasz", "Nguyễn", "Jean-Rémi", "D'Artagnan", "Bob 2"]) expect((await newcomer(b, name)).jar.size, name).toBe(2);
   });
 });
@@ -230,7 +230,7 @@ describe("7. ancien lien d'hôte", () => {
     await b.restart(() => writeFileSync(join(b.dir, "invites.json"), JSON.stringify({ invites: [{ id: "vieux", label: "hôte", hash: hashToken(old), createdAt: "2026-01-01T00:00:00.000Z", revoked: false }] })));
     const v = new Visitor(b.url);
     expect((await v.post("link", { token: old })).body.host).toBe(true);
-    await v.must("signup", { token: b.invites.create("Lucas", "admin").token, name: "Lucas", password: GOOD, keep: true });
+    await v.must("signup", { token: b.invites.create("Lucio", "admin").token, name: "Lucio", password: GOOD, keep: true });
     expect((await new Visitor(b.url).post("signup", { token: old, name: "Autre", password: GOOD, keep: false })).body).toEqual({ error: "link" });
     // Et un lien d'hôte créé après coup, par erreur, non plus.
     expect((await new Visitor(b.url).post("link", { token: b.invites.create("hôte", "host").token })).status).toBe(410);

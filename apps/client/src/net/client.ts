@@ -19,7 +19,7 @@ import {
  */
 
 export type Status = "connecting" | "online" | "reconnecting" | "closed";
-export type FatalReason = "unauthorized" | "bad_version" | "replaced";
+export type FatalReason = "unauthorized" | "bad_version" | "replaced" | "left" | "kicked" | "room_closed" | "room_full";
 
 export interface PendingAction {
   id: number;
@@ -42,6 +42,8 @@ export interface ClientState {
   pending: PendingAction[];
   /** Accès au panneau d'administration. */
   admin: boolean;
+  /** Entré par le lien d'une salle, sans compte. */
+  guest: boolean;
   /** Partie en cours (vue serveur). */
   game: { seq: number; view: unknown } | null;
 }
@@ -50,6 +52,10 @@ const FATAL_CODES: Record<number, FatalReason> = {
   4001: "unauthorized",
   4002: "bad_version",
   4004: "replaced",
+  4007: "left",
+  4008: "kicked",
+  4009: "room_closed",
+  4010: "room_full",
 };
 
 /** Cet onglet : un numéro au hasard, et le prochain numéro d'action. Gardés pour survivre à un rechargement. */
@@ -86,6 +92,7 @@ export class GameClient {
     pending: [],
     game: null,
     admin: false,
+    guest: false,
   };
 
   private ws: WebSocket | null = null;
@@ -265,7 +272,7 @@ export class GameClient {
           this.outbox = this.outbox.map((p) => ({ ...p, id: this.tab.nextId++ }));
         }
         this.persist();
-        this.emit({ status: "online", fatal: null, playerId: msg.playerId, name: msg.name, admin: msg.admin });
+        this.emit({ status: "online", fatal: null, playerId: msg.playerId, name: msg.name, admin: msg.admin, guest: msg.guest });
         for (const p of this.outbox) this.rawSend({ ...p.action, id: p.id });
         this.startPing();
         break;

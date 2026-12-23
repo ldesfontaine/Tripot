@@ -6,7 +6,7 @@ import { modal } from "./kit.js";
 
 /* « Mon compte » : la couleur préférée, le mot de passe, la sortie. Rien d'autre. */
 
-const COLOR_NAMES = ["Orange", "Mauve", "Ambre", "Rose", "Bleu", "Crème", "Framboise", "Violet"];
+export const COLOR_NAMES = ["Orange", "Mauve", "Ambre", "Rose", "Bleu", "Crème", "Framboise", "Violet"];
 
 export function accountPanel(root: HTMLElement, me: Me, o: { changed: (me: Me) => void; toast: (t: string) => void; leave: (everywhere: boolean) => void }): () => void {
   let color = me.color;

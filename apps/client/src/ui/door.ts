@@ -156,12 +156,9 @@ export function doorScreen(o: DoorOptions): Screen {
     else if (password.input.getAttribute("aria-invalid") === "true" && e.key === "CapsLock") password.say("");
   });
 
-  const judas = h("div", { class: "judas shut", attrs: { "aria-hidden": "true" } }, h("img", { attrs: { src: "/art/judas.webp", alt: "", draggable: "false" } }));
-  const look = () => judas.classList.toggle("shut", document.activeElement === password.input && password.input.type === "password");
-  const opening = window.setTimeout(look, 500);
   const form = h(
     "form",
-    { class: "door-form", attrs: { method: "post", novalidate: true, "aria-labelledby": "porte" }, on: { submit, focusin: look, focusout: () => setTimeout(look, 0) } },
+    { class: "door-form", attrs: { method: "post", novalidate: true, "aria-labelledby": "porte" }, on: { submit } },
     h("p", { class: "door-sign" }, h("img", { attrs: { src: "/logo.svg", alt: "", width: 30, height: 30 } }), "Tripot"),
     h("h1", { attrs: { id: "porte" } }, text.title),
     text.body ? h("p", { class: "door-body" }, text.body) : null,
@@ -176,7 +173,18 @@ export function doorScreen(o: DoorOptions): Screen {
         ? h("p", { class: "door-help" }, h("button", { class: "link", attrs: { type: "button" }, on: { click: o.toLogin } }, "J'ai déjà un compte"))
         : null,
   );
+  const view = doorView(form, () => document.activeElement === password.input && password.input.type === "password");
   queueMicrotask(() => (gate.k === "password" || (gate.k === "signup" && name.input.value) ? password.input : name.input).focus({ preventScroll: true }));
+  return view;
+}
+
+/** Le décor autour d'un formulaire. Le judas regarde, sauf quand `shy` le lui interdit. */
+export function doorView(form: HTMLFormElement, shy: () => boolean): { el: HTMLElement; destroy: () => void } {
+  const judas = h("div", { class: "judas shut", attrs: { "aria-hidden": "true" } }, h("img", { attrs: { src: "/art/judas.webp", alt: "", draggable: "false" } }));
+  const look = () => judas.classList.toggle("shut", shy());
+  const opening = window.setTimeout(look, 500);
+  form.addEventListener("focusin", look);
+  form.addEventListener("focusout", () => setTimeout(look, 0));
 
   return {
     el: h("section", { class: "door" }, h("div", { class: "door-view" }, h("img", { class: "door-art", attrs: { src: "/art/porte.webp", alt: "", draggable: "false" } }), judas, form)),

@@ -37,7 +37,7 @@ try {
   // L'hôte crée son compte avec le lien affiché, puis invite les autres depuis l'administration.
   const boss = await BotClient.join(link, "Patronne", Infinity);
   const doors: string[] = [];
-  for (let k = 0; k < 15; k++) doors.push(await boss.invite(`Robot ${k}`));
+  for (let k = 0; k < 15; k++) doors.push(await boss.invite(`Robot ${k}`, k % 3 === 0));
   boss.close();
 
   const table = async (k: number, games: GameId[]) => {
