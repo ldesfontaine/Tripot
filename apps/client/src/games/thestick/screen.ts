@@ -763,6 +763,8 @@ export class TheStickScreen implements GameScreen {
       h("ul", { class: "stick-objets" }, ...Object.values(ITEMS).map((d) => h("li", {}, h("strong", {}, d.name), ` ${d.tip}`))),
       h("div", { class: "row end" }, h("button", { class: "btn primary", on: { click: () => close() } }, "C'est bon")),
     ]);
+    // Plus haute que l'écran, elle s'ouvrirait sur son bouton : on commence par le titre.
+    this.el.querySelector(".veil .modal-card")?.scrollTo(0, 0);
   }
 
   private showDisplay(): void {
