@@ -392,8 +392,9 @@ export function stepFighter(f: Fighter, buttons: number, env: Env): StepOut {
   if (f.act === Act.Stun) {
     if (f.ground) f.vx *= 0.94 ** env.pace;
     else {
-      // L'air freine d'autant plus qu'on va vite.
-      const hold = 1 / (1 + BRAKE * Math.hypot(f.vx, f.vy) * dt);
+      // L'air freine d'autant plus qu'on va vite, mais jamais au point de retenir qui doit sortir.
+      const v = Math.hypot(f.vx, f.vy);
+      const hold = 1 / (1 + (BRAKE * v * dt) / (1 + v / EASE));
       f.vx *= hold;
       if (f.vy < 0) f.vy *= hold;
     }
@@ -774,7 +775,8 @@ export const stopFor = (kb: number): number => Math.round(Math.max(6, Math.min(1
 
 /** Projeté, on part bien plus vite que la force ne le dit, puis l'air freine : même distance, tout autre départ. */
 const BURST = 1.6;
-const BRAKE = 0.0025;
+const BRAKE = 0.0036;
+const EASE = 2200;
 
 /** Sous cette force, un coup faible ; au-dessus de la seconde, un coup qui éjecte. */
 export const HARD = 760;

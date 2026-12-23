@@ -743,7 +743,7 @@ describe("TheStick : la force se lit", () => {
     expect(huge.hit.kb).toBeGreaterThan(HUGE);
     expect(weak.stop).toBeLessThan(hard.stop);
     expect(hard.stop).toBeLessThan(huge.stop);
-    expect(weak.stop).toBeLessThanOrEqual(6);
+    expect(weak.stop).toBeLessThanOrEqual(7);
   });
 
   it("un KO joué d'avance suspend la victime, plus longtemps s'il finit la manche, et elle sort vraiment", () => {

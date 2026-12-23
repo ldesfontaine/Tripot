@@ -3,7 +3,7 @@ import { Btn } from "../../binary.js";
 import "./flat-ground.js";
 import { BrClient, BrHost, SNAPSHOT_EVERY, TICK_MS, decodeInputPacket, decodeSnapshot, encodeInputPacket, encodeSnapshot, quantize, type QF } from "./net.js";
 import { measure } from "./bench.js";
-import { MAX_REWIND_TICKS, createWorld } from "./sim.js";
+import { MAX_REWIND_TICKS, createWorld, stopFor } from "./sim.js";
 
 const PLAYERS = [
   { id: "a", name: "Ana", color: 1 },
@@ -208,6 +208,45 @@ describe("netcode : prédiction, réconciliation, interpolation (150 ms de RTT, 
     }
     const avg = sizes.reduce((a, s) => a + s, 0) / sizes.length;
     expect(avg).toBeLessThan(60);
+  });
+});
+
+describe("un coup vu n'est pas un coup compté", () => {
+  /** Le premier est au contact du second et frappe ; `refuse` : le serveur, lui, sait l'autre protégé. */
+  const blow = (refuse: boolean) => {
+    const b = bench(40, 0);
+    b.openGround();
+    b.run(100);
+    const [a, v] = b.host.world.fighters;
+    Object.assign(a!, { x: 700, vx: 0, face: 1, inv: 0 });
+    Object.assign(v!, { x: 745, vx: 0, inv: 0, dmg: 90 });
+    b.run(60);
+    if (refuse) v!.inv = 200;
+    b.buttons[0] = Btn.Attack;
+    const me = b.clients[0]!;
+    let [seen, granted, wait] = [0, 0, 0];
+    for (let k = 0; k < 40; k++) {
+      b.run(1);
+      // L'écran consomme les deux listes à chaque image.
+      me.render(b.now());
+      if (me.touches.splice(0).length) seen = k + 1;
+      const ok = me.granted.splice(0);
+      if (ok.length) (granted += ok.length), (wait = k + 1 - seen);
+    }
+    return { seen, granted, wait };
+  };
+
+  it("accordé : la nouvelle arrive pendant que les deux sont encore figés", () => {
+    const r = blow(false);
+    expect(r.seen).toBeGreaterThan(0);
+    expect(r.granted).toBe(1);
+    expect(r.wait).toBeLessThan(stopFor(1300));
+  });
+
+  it("refusé : l'écran a montré le contact, mais rien n'autorise le grand effet", () => {
+    const r = blow(true);
+    expect(r.seen).toBeGreaterThan(0);
+    expect(r.granted).toBe(0);
   });
 });
 

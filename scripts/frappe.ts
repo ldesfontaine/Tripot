@@ -22,6 +22,7 @@ const CASES: Case[] = [
   { name: "poing haut, 40 %", dmg: 40, item: 0, keys: Btn.Attack | Btn.Up, gap: 6 },
   { name: "épée, 0 %", dmg: 0, item: Item.Epee, keys: Btn.Attack, gap: 60 },
   { name: "épée, 60 %", dmg: 60, item: Item.Epee, keys: Btn.Attack, gap: 60 },
+  { name: "épée, 160 %", dmg: 160, item: Item.Epee, keys: Btn.Attack, gap: 60 },
 ];
 const out = process.argv[2];
 const cells: Uint8Array[] = [];
