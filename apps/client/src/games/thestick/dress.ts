@@ -37,7 +37,7 @@ export interface Frame {
 }
 
 /** De l'air autour du terrain : de quoi voir un saut, une chute, un rattrapage. Au-delà, une pastille au bord dit où l'on est. */
-const AIR = { side: 120, above: 165, below: 85 };
+const AIR = { side: 100, above: 160, below: 80 };
 
 /** Tout ce qui se foule, plates-formes mobiles comprises. */
 function frameOf(a: ArenaDef): Frame {

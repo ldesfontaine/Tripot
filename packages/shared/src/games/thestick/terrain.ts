@@ -708,7 +708,7 @@ function accident(p: Plan, d: Dice, family: string): void {
 
 /** Plus large ou plus ramassé, plus haut ou plus plat, et une fois sur deux retourné. */
 function shape(p: Plan, d: Dice): void {
-  const wide = d.pick([83, 87, 91, 95]);
+  const wide = d.pick([90, 93, 96, 100]);
   const high = d.pick([90, 95, 100, 106]);
   const flip = d.chance(50);
   const X = (x: number, w = 0) => {
