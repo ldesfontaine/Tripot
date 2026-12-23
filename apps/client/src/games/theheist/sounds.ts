@@ -1,5 +1,5 @@
 import { Cls, type GameEvent } from "@tripot/shared/theheist";
-import { noise, tone } from "../../sound.js";
+import { inFamily, noise, tone } from "../../sound.js";
 
 /*
  * Tout est synthétisé. Les pas et les armes d'abord : ce sont eux qui renseignent. Puis un battement qui
@@ -37,16 +37,23 @@ const ACTS: Partial<Record<string, () => void>> = {
 export const say = {
   act: (e: string, cls: number): void => (e === "fire" ? gun(cls) : void ACTS[e]?.()),
   step: (run: boolean, gain = 1, delay = 0) => noise(0.025, (run ? 0.055 : 0.022) * gain, delay, run ? 700 + r() * 200 : 520),
-  tick: () => tone(980, 0.05, { type: "square", gain: 0.03 }),
-  go: () => beep([523, 784], 0.1, 0.2, 0.08),
-  win: () => beep([392, 523, 659, 784, 1047], 0.11, 0.22, 0.075),
-  lose: () => beep([392, 349, 311, 262], 0.16, 0.26, 0.07),
+  tick: () => inFamily("annonces", () => tone(980, 0.05, { type: "square", gain: 0.03 })),
+  go: () => inFamily("annonces", () => beep([523, 784], 0.1, 0.2, 0.08)),
+  win: () => inFamily("annonces", () => beep([392, 523, 659, 784, 1047], 0.11, 0.22, 0.075)),
+  lose: () => inFamily("annonces", () => beep([392, 349, 311, 262], 0.16, 0.26, 0.07)),
 };
 
 const coin = (gain: number): void => [0, 0.09, 0.15, 0.19].forEach((d, i) => tone(3100 - i * 160, 0.1, { type: "sine", gain: gain / (i + 1), delay: d }));
 
+/** Ce qui raconte la manche plutôt que le lieu : réglé avec les annonces, pas avec les bruits. */
+const NEWS: ReadonlySet<GameEvent["e"]> = new Set(["stolen", "taken", "dropped", "home", "back", "wide", "event"]);
+
 /** Bruits du monde ; `near` : 1 à côté, 0 au loin. `mine` : c'est moi. */
 export function hear(e: GameEvent, near: number, mine: boolean): void {
+  inFamily(NEWS.has(e.e) ? "annonces" : "jeu", () => world(e, near, mine));
+}
+
+function world(e: GameEvent, near: number, mine: boolean): void {
   const g = mine ? 1 : near * near;
   switch (e.e) {
     case "fire":
@@ -124,7 +131,9 @@ export class Pulse {
   tick(now: number, danger: number): void {
     if (danger < 0.25 || now < this.at) return;
     this.at = now + 980 - danger * 560;
-    tone(58, 0.12, { type: "sine", gain: 0.07 + danger * 0.07, slide: 0.7 });
-    tone(50, 0.12, { type: "sine", gain: 0.05 + danger * 0.05, slide: 0.7, delay: 0.16 });
+    inFamily("coeur", () => {
+      tone(58, 0.12, { type: "sine", gain: 0.07 + danger * 0.07, slide: 0.7 });
+      tone(50, 0.12, { type: "sine", gain: 0.05 + danger * 0.05, slide: 0.7, delay: 0.16 });
+    });
   }
 }

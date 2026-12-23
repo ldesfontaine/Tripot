@@ -1,26 +1,157 @@
 /*
- * Sons courts synthétisés à la volée (WebAudio) : aucun fichier, aucune licence.
- * Coupables d'un clic (bouton haut-parleur), préférence mémorisée.
+ * Sons courts synthétisés à la volée (WebAudio) : aucun fichier, aucune licence. Ici vit le seul mélangeur
+ * de la page : chaque son entre dans une famille, les familles dans le volume général, puis un écrêteur doux
+ * avant la sortie. Rien d'autre ne touche à la sortie (un test l'interdit), et seul le son de cet onglet change.
  */
 
-const KEY = "tripot.muted";
-let ctx: AudioContext | null = null;
-let muted = localStorage.getItem(KEY) === "1";
+export const FAMILIES = ["jeu", "annonces", "coeur", "tour"] as const;
+export type Family = (typeof FAMILIES)[number];
 
-export function isMuted(): boolean {
-  return muted;
+export interface SoundSettings {
+  /** Volume général, de 0 à 100. */
+  master: number;
+  /** Coupé par le bouton : le volume reste en mémoire. */
+  muted: boolean;
+  families: Record<Family, number>;
+  /** Onglet caché : tout se tait sauf « à toi de jouer ». */
+  quietHidden: boolean;
 }
 
-export function setMuted(m: boolean): void {
-  muted = m;
-  localStorage.setItem(KEY, m ? "1" : "0");
+const KEY = "tripot.son";
+/** Avant le mélangeur : seulement « coupé » ou non. */
+const OLD_MUTED = "tripot.muted";
+/** Volume d'origine de chaque curseur : les sons tels qu'ils ont été équilibrés. Aucun curseur ne les amplifie. */
+export const DEFAULT_VOLUME = 100;
+
+const defaults = (): SoundSettings => ({ master: DEFAULT_VOLUME, muted: false, families: { jeu: 100, annonces: 100, coeur: 100, tour: 100 }, quietHidden: true });
+const percent = (v: unknown, fallback: number): number => (typeof v === "number" && Number.isFinite(v) ? Math.min(100, Math.max(0, Math.round(v))) : fallback);
+
+export function loadSettings(store: Pick<Storage, "getItem" | "setItem" | "removeItem">): SoundSettings {
+  const s = defaults();
+  const raw = store.getItem(KEY);
+  if (raw === null) {
+    s.muted = store.getItem(OLD_MUTED) === "1";
+    if (store.getItem(OLD_MUTED) !== null) {
+      store.setItem(KEY, JSON.stringify(s));
+      store.removeItem(OLD_MUTED);
+    }
+    return s;
+  }
+  try {
+    const v = JSON.parse(raw) as Partial<SoundSettings> | null;
+    s.master = percent(v?.master, s.master);
+    s.muted = v?.muted === true;
+    for (const f of FAMILIES) s.families[f] = percent(v?.families?.[f], s.families[f]);
+    s.quietHidden = v?.quietHidden !== false;
+  } catch {
+    // Préférence illisible : réglages d'origine.
+  }
+  return s;
+}
+
+/** L'oreille entend en rapport, pas en différence : le carré du curseur donne une descente régulière. */
+export const loudness = (volume: number): number => (volume / 100) ** 2;
+
+/** Sous ce niveau, le signal passe tel quel ; au-dessus, il s'arrondit sans jamais dépasser 1. */
+export const KNEE = 0.8;
+export function soften(x: number): number {
+  const a = Math.abs(x);
+  return a <= KNEE ? x : Math.sign(x) * (KNEE + (1 - KNEE) * Math.tanh((a - KNEE) / (1 - KNEE)));
+}
+/** La courbe d'un WaveShaper s'arrête à ±1 : on divise avant, pour arrondir aussi les sommes bien plus fortes. */
+const HEADROOM = 4;
+
+let settings = loadSettings(localStorage);
+let ctx: AudioContext | null = null;
+let mixer: { buses: Record<Family, GainNode>; master: GainNode; out: AudioNode } | null = null;
+let family: Family = "jeu";
+const listeners = new Set<() => void>();
+
+export const soundSettings = (): SoundSettings => settings;
+export const isMuted = (): boolean => settings.muted || settings.master === 0;
+
+export function onSoundChange(f: () => void): void {
+  listeners.add(f);
+}
+
+const masterGain = (): number => (settings.muted ? 0 : loudness(settings.master));
+const familyGain = (f: Family): number => (settings.quietHidden && f !== "tour" && document.hidden ? 0 : loudness(settings.families[f]));
+
+/** Glisse vers le nouveau volume : un saut net ferait un craquement. */
+function apply(): void {
+  if (!ctx || !mixer) return;
+  const t = ctx.currentTime;
+  const glide = (p: AudioParam, v: number) => (p.cancelScheduledValues(t), p.setTargetAtTime(v, t, 0.015));
+  glide(mixer.master.gain, masterGain());
+  for (const f of FAMILIES) glide(mixer.buses[f].gain, familyGain(f));
+}
+
+function change(next: Partial<SoundSettings>): void {
+  settings = { ...settings, ...next };
+  localStorage.setItem(KEY, JSON.stringify(settings));
+  apply();
+  for (const f of listeners) f();
+}
+
+/** Toucher au volume général rend le son. */
+export const setMaster = (v: number): void => change({ master: percent(v, settings.master), muted: false });
+export const setFamily = (f: Family, v: number): void => change({ families: { ...settings.families, [f]: percent(v, settings.families[f]) } });
+export const setQuietHidden = (quietHidden: boolean): void => change({ quietHidden });
+/** Couper, ou remettre le volume d'avant ; un curseur resté à zéro repart du volume d'origine. */
+export const toggleMute = (): void => change(isMuted() ? { muted: false, master: settings.master || DEFAULT_VOLUME } : { muted: true });
+
+document.addEventListener("visibilitychange", apply);
+
+function mix(a: AudioContext): NonNullable<typeof mixer> {
+  const master = a.createGain();
+  master.gain.value = masterGain();
+  const down = a.createGain();
+  down.gain.value = 1 / HEADROOM;
+  const clip = a.createWaveShaper();
+  clip.curve = Float32Array.from({ length: 4097 }, (_, i) => soften((i / 2048 - 1) * HEADROOM));
+  master.connect(down).connect(clip).connect(a.destination);
+  const buses = Object.fromEntries(
+    FAMILIES.map((f) => {
+      const g = a.createGain();
+      g.gain.value = familyGain(f);
+      g.connect(master);
+      return [f, g];
+    }),
+  ) as Record<Family, GainNode>;
+  return { buses, master, out: clip };
 }
 
 function ac(): AudioContext | null {
-  if (muted) return null;
-  ctx ??= new AudioContext();
+  if (isMuted()) return null;
+  if (!ctx) {
+    ctx = new AudioContext();
+    mixer = mix(ctx);
+  }
   if (ctx.state === "suspended") void ctx.resume();
   return ctx;
+}
+
+/** Les sons lancés par `play` vont dans cette famille. */
+export function inFamily(f: Family, play: () => void): void {
+  const before = family;
+  family = f;
+  try {
+    play();
+  } finally {
+    family = before;
+  }
+}
+
+/** Mesure du niveau réel en sortie, pour les essais (?debug). */
+export function meter(): AnalyserNode | null {
+  if (!ctx) {
+    ctx = new AudioContext();
+    mixer = mix(ctx);
+  }
+  const n = ctx.createAnalyser();
+  n.fftSize = 2048;
+  mixer!.out.connect(n);
+  return n;
 }
 
 export function tone(freq: number, dur: number, opts: { type?: OscillatorType; gain?: number; slide?: number; delay?: number; attack?: number } = {}): void {
@@ -35,7 +166,7 @@ export function tone(freq: number, dur: number, opts: { type?: OscillatorType; g
   g.gain.setValueAtTime(0.0001, t0);
   g.gain.exponentialRampToValueAtTime(opts.gain ?? 0.12, t0 + (opts.attack ?? 0.01));
   g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-  o.connect(g).connect(a.destination);
+  o.connect(g).connect(mixer!.buses[family]);
   o.start(t0);
   o.stop(t0 + dur + 0.02);
 }
@@ -60,7 +191,7 @@ export function noise(dur: number, gain = 0.08, delay = 0, pitch = 1800): void {
   src.buffer = grain;
   g.gain.setValueAtTime(gain, t0);
   g.gain.linearRampToValueAtTime(0, t0 + dur);
-  src.connect(f).connect(g).connect(a.destination);
+  src.connect(f).connect(g).connect(mixer!.buses[family]);
   src.start(t0, Math.random() * 1.2, dur);
 }
 
@@ -87,12 +218,16 @@ export const sfx = {
   },
   card: () => noise(0.18, 0.05),
   jail: () => tone(440, 0.5, { type: "sawtooth", gain: 0.05, slide: 0.4 }),
-  turn: () => tone(660, 0.12, { gain: 0.06 }),
-  bankrupt: () => tone(300, 0.9, { type: "sawtooth", gain: 0.06, slide: 0.25 }),
+  turn: () => inFamily("tour", () => tone(660, 0.12, { gain: 0.06 })),
+  /** La même note, pour une nouvelle qui n'attend rien de moi. */
+  notice: () => inFamily("annonces", () => tone(660, 0.12, { gain: 0.06 })),
+  bankrupt: () => inFamily("annonces", () => tone(300, 0.9, { type: "sawtooth", gain: 0.06, slide: 0.25 })),
   /** Trois accords de guinguette, le dernier tenu. */
   win: () =>
-    [[294, 440], [370, 494], [330, 554, 740]].forEach((chord, i) => chord.forEach((f) => tone(f, i === 2 ? 0.9 : 0.22, { type: "triangle", gain: 0.05, delay: [0, 0.2, 0.46][i]! }))),
-  error: () => tone(180, 0.15, { type: "square", gain: 0.04 }),
+    inFamily("annonces", () =>
+      [[294, 440], [370, 494], [330, 554, 740]].forEach((chord, i) => chord.forEach((f) => tone(f, i === 2 ? 0.9 : 0.22, { type: "triangle", gain: 0.05, delay: [0, 0.2, 0.46][i]! }))),
+    ),
+  error: () => inFamily("annonces", () => tone(180, 0.15, { type: "square", gain: 0.04 })),
   // TheStick
   /** Coup porté : 0 un claquement sec, 1 un choc sourd, 2 une masse qui part. Le grave monte avec la force. */
   punch: (level: 0 | 1 | 2) => {
@@ -152,5 +287,5 @@ export const sfx = {
   swap: () => [520, 780, 1170].forEach((f, k) => tone(f, 0.12, { type: "triangle", gain: 0.05, delay: k * 0.05 })),
   bounce: () => tone(210, 0.2, { type: "sine", gain: 0.09, slide: 2.3 }),
   /** Un événement approche : trois petits coups de bois, comme au théâtre. */
-  alert: () => [0, 0.16, 0.32].forEach((d) => (tone(240, 0.07, { type: "triangle", gain: 0.1, delay: d }), noise(0.03, 0.05, d, 900))),
+  alert: () => inFamily("annonces", () => [0, 0.16, 0.32].forEach((d) => (tone(240, 0.07, { type: "triangle", gain: 0.1, delay: d }), noise(0.03, 0.05, d, 900)))),
 };

@@ -3,7 +3,7 @@ import type { GAME_SCREENS } from "../games/registry.js";
 import { isUnsupportedDevice } from "../device.js";
 import { AccountRefusal, ask, session } from "../net/account.js";
 import { GameClient, wsUrl, type ClientState } from "../net/client.js";
-import { isMuted, setMuted, sfx } from "../sound.js";
+import { sfx } from "../sound.js";
 import { consumeHash, store } from "../storage.js";
 import { accountPanel } from "./account.js";
 import { AdminPanel } from "./admin.js";
@@ -16,6 +16,7 @@ import { modal } from "./kit.js";
 import { PerfPanel } from "./perf-panel.js";
 import { roomScreen } from "./room.js";
 import type { Screen, Shell } from "./screen.js";
+import { SoundPanel } from "./sound-panel.js";
 
 /*
  * La coquille : barre du haut, écran courant, chat, administration, messages. Elle choisit l'écran
@@ -58,21 +59,12 @@ export class App implements Shell {
   private readonly pauseVeil = h("div", { class: "pause-veil", attrs: { hidden: true } });
   private readonly accountBtn = h("button", { class: "bar-btn", attrs: { hidden: true, title: "Mon compte" } });
   private readonly adminBtn = h("button", { class: "bar-btn", attrs: { hidden: true } }, "Administration");
-  private readonly soundBtn = h("button", { class: "bar-btn", attrs: { title: "Touche M" } });
+  private readonly sound = new SoundPanel();
   private readonly tools = h("div", { class: "bar-tools" });
   private readonly admin = new AdminPanel(this);
   private readonly chat = new ChatDock(this);
 
   constructor(private readonly root: HTMLElement) {
-    const sound = () => (this.soundBtn.textContent = isMuted() ? "Son coupé" : "Son activé");
-    this.soundBtn.addEventListener("click", () => {
-      setMuted(!isMuted());
-      sound();
-    });
-    sound();
-    window.addEventListener("keydown", (e) => {
-      if (e.key.toLowerCase() === "m" && !(e.target instanceof HTMLInputElement)) this.soundBtn.click();
-    });
     // Lien collé dans l'onglet déjà ouvert : seul le fragment change, la page ne se recharge pas d'elle-même.
     window.addEventListener("hashchange", () => consumeHash() && location.reload());
     this.adminBtn.addEventListener("click", () => this.admin.toggle());
@@ -82,11 +74,12 @@ export class App implements Shell {
       if (room) this.act({ t: "room.pause", paused: !room.paused });
     });
     root.append(
-      h("header", { class: "bar" }, h("img", { attrs: { src: "/logo.svg", alt: "", width: 26, height: 26 } }), h("span", { class: "brand" }, "Tripot"), this.banner, h("nav", {}, this.tools, this.accountBtn, this.adminBtn, this.pauseBtn, this.soundBtn, this.ping)),
+      h("header", { class: "bar" }, h("img", { attrs: { src: "/logo.svg", alt: "", width: 26, height: 26 } }), h("span", { class: "brand" }, "Tripot"), this.banner, h("nav", {}, this.tools, this.accountBtn, this.adminBtn, this.pauseBtn, this.sound.button, this.ping)),
       this.main,
       this.pauseVeil,
       this.chat.el,
       this.admin.el,
+      this.sound.el,
       new PerfPanel().el,
       this.toasts,
     );
