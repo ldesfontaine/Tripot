@@ -17,7 +17,14 @@ import { Table, offer } from "./table.js";
  * Noms : prison = Camp Est, « Allez en prison » = Gendarmerie Nationale, Départ = Aéroport Tontouta, Parc gratuit = Place des
  * Cocotiers. Deux terrains forment le groupe « Les Baies », comme les Champs-Élysées et la Rue de la Paix.
  *
- * Absents exprès, choix de Lucas : gares et compagnies (nos tribus), montants des impôts, textes des cartes.
+ * Quand les éditions se contredisent :
+ *   - loyer doublé malgré une hypothèque dans le groupe, échanges à tout moment, bien hypothéqué échangeable, hôtel vendu seul :
+ *     on suit [C], la plus récente ; [A] ou [B] disaient non.
+ *   - mise à prix des enchères : libre, comme [A] et [B], choix de Lucas ; [C] part de 10 €.
+ *   - dernière maison comme dernier hôtel aux enchères, en partant du prix du titre : [A] et [B] ; [C] ne parle que de l'hôtel.
+ *
+ * Absents exprès, choix de Lucas : gares et compagnies (nos tribus), prix d'achat, montants des impôts, textes des cartes.
+ * Variantes des notices non reprises : deux titres distribués au départ, partie rapide à trois maisons.
  */
 
 const START = 15_000;
@@ -272,6 +279,21 @@ describe("cases et cartes", () => {
   });
 });
 
+describe("case atteinte par une carte", () => {
+  // [A] p. 2 « Lorsqu'un joueur est amené (aussi bien en jetant les dés qu'en tirant une carte) sur une propriété n'appartenant à personne, il a
+  // l'option d'acheter » ; « Quand un joueur arrive sur une propriété appartenant à un autre joueur (que ce soit en jetant les dés ou en tirant une
+  // carte), le propriétaire reçoit un loyer ».
+  it("on y achète, ou on y paie, comme avec les dés", () => {
+    const free = new Table();
+    free.stack("event", "Balade dans le Sud");
+    expect(free.land("a", "Événement de la vie").stage).toBe("buy");
+    const taken = new Table().give("b", "Yaté");
+    taken.stack("event", "Balade dans le Sud");
+    taken.land("a", "Événement de la vie");
+    expect([taken.at("a"), taken.cash("a"), taken.cash("b")]).toEqual(["Yaté", START - 160, START + 160]);
+  });
+});
+
 describe("prison", () => {
   // [A] p. 2 « S'il arrive sur la case marquée “ Allez en Prison ” » ; [C] p. 2 « Ne recevez pas 200 pour être passé par la case DÉPART. Votre tour est ensuite terminé. »
   it("« Allez en prison » y envoie toujours, sans salaire, et finit le tour", () => {
@@ -364,7 +386,8 @@ describe("prison", () => {
     const t = new Table().give("b", ...BAIES, "Koné").jail("b").land("a", "Baie des Citrons");
     expect(t.cash("b")).toBe(START + 1000);
     t.play("b", { k: "build", tile: Table.i("Anse Vata") }).play("b", { k: "pledge", tile: Table.i("Koné") });
-    t.play("b", { k: "propose", to: "a", give: offer({ tiles: ["Koné"] }), get: offer({ cash: 900 }) });
+    t.play("b", { k: "propose", to: "a", give: offer({ tiles: ["Koné"] }), get: offer({ cash: 900 }) }).play("a", { k: "accept", trade: t.s.trades[0]!.id });
+    expect(t.owner("Koné")).toBe("a");
     t.play("a", { k: "end" }).until("c").land("c", "Tomo").play("c", { k: "decline" }).play("b", { k: "bid", amount: 50 });
   });
 });
@@ -412,6 +435,8 @@ describe("maisons et hôtels", () => {
   it("une hypothèque dans le groupe bloque les chantiers", () => {
     const t = new Table().give("a", ...BAIES).put("Anse Vata", { owner: "a", mortgaged: true });
     expect(t.try("a", { k: "build", tile: Table.i("Baie des Citrons") })).not.toBeNull();
+    // [B] p. 1 « Quand il n'y a plus d'hypothèque sur aucun des terrains d'un groupe, le propriétaire peut recommencer à construire ».
+    t.play("a", { k: "redeem", tile: Table.i("Anse Vata") }).play("a", { k: "build", tile: Table.i("Baie des Citrons") });
   });
 
   // [C] p. 1 « Une fois que vous avez 4 maisons sur toutes les rues d'un groupe de couleur, vous pouvez payer pour les transformer en hôtel. »
@@ -481,6 +506,18 @@ describe("pénurie", () => {
     const t = lastHouse().play("a", { k: "build", tile: Table.i("Anse Vata") }).passAll("a");
     expect(t.houses("Anse Vata")).toBe(1);
     expect(t.cash("a")).toBe(START - 2000);
+  });
+
+  // [C] p. 1 « Si plusieurs joueurs veulent le dernier hôtel, le banquier doit le mettre aux enchères. […] Le paiement va à la banque. »
+  it("le dernier hôtel, voulu par deux joueurs, va au plus offrant", () => {
+    const t = new Table().give("c", ...BROUSSE, ...LAGON, ...ILES).give("a", ...BAIES).give("b", ...VKP);
+    for (const n of [...BROUSSE, ...LAGON, ...ILES]) t.put(n, { hotel: true });
+    for (const n of [...BAIES, ...VKP]) t.put(n, { houses: 4 });
+    expect(t.built.hotels).toBe(11);
+    t.play("a", { k: "build", tile: Table.i("Anse Vata") });
+    expect(t.stage).toBe("auction");
+    t.play("b", { k: "bid", amount: 3000 }).passAll("b");
+    expect([t.built.hotels, t.hotel("Anse Vata"), t.cash("a"), t.cash("b")]).toEqual([12, false, START, START - 3000]);
   });
 
   // [B] p. 1 « quand vous vendez des hôtels, vous ne pouvez pas les remplacer par des maisons dans le cas où il n'en resterait plus » ;
@@ -581,6 +618,7 @@ describe("échanges", () => {
     expect(before - t.cash("b")).toBe(935);
   });
 
+  // Aucune notice n'interdit le don mot pour mot : c'est la lecture de Lucas, une offre doit avoir une contrepartie.
   // [B] p. 1 « Aucun joueur ne peut prêter de l'argent ni emprunter à un autre joueur. » ; [C] p. 1 « Ne prêtez pas d'argent aux autres joueurs ».
   it("ni prêt ni don : chaque côté apporte quelque chose, et pas seulement de l'argent contre de l'argent", () => {
     const t = new Table().give("a", "Koné");
@@ -630,8 +668,23 @@ describe("dettes et faillite", () => {
     t.cash("a", 0);
     t.land("a", "Baie des Citrons").play("a", { k: "bankrupt" });
     expect([t.owner("Koné"), t.mortgaged("Koné"), t.cash("b")]).toEqual(["b", true, START - 85]);
+    const later = structuredClone(t.s);
     t.play("b", { k: "redeem", tile: Table.i("Koné") });
     expect(t.cash("b")).toBe(START - 935);
+    // [A] p. 4 « si, par la suite, il lève l'hypothèque, il paye de nouveau les 10 % ».
+    t.s = later;
+    t.until("c").play("b", { k: "redeem", tile: Table.i("Koné") });
+    expect(t.cash("b")).toBe(START - 85 - 935);
+  });
+
+  // [A] p. 4 « Le joueur qui fait faillite, c'est-à-dire celui qui doit plus qu'il ne peut payer » ; [C] p. 1 « Si vous êtes encore endetté » après
+  // avoir vendu et hypothéqué.
+  it("on ne fait pas faillite tant qu'on peut payer", () => {
+    const t = new Table().give("a", "Koné", "Voh").give("b", ...BAIES);
+    t.cash("a", 100);
+    t.land("a", "Baie des Citrons");
+    expect(t.try("a", { k: "bankrupt" })).not.toBeNull();
+    t.play("a", { k: "pledge", tile: Table.i("Koné") }).play("a", { k: "pledge", tile: Table.i("Voh") }).play("a", { k: "pay" });
   });
 
   // [C] p. 1 « Donnez toutes vos propriétés à la banque. Les hypothèques sont annulées. Toutes vos propriétés doivent être immédiatement mises
