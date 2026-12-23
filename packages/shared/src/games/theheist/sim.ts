@@ -207,7 +207,7 @@ const ODDS: Record<string, Odds> = {
   "3:3": { lives: 12, thief: 4, guard: 12 },
 };
 /** Ce que le lieu coûte aux voleurs, de deux à six joueurs : distances, recoins, lampes. */
-const HARD: Record<MapId, readonly number[]> = { rue: [-0.9, -1.25, -0.7, -1.4, -0.8], casino: [-0.3, -0.2, 0, -1.2, 0.8], metro: [1.4, 1, 0.6, -0.8, -0.4] };
+const HARD: Record<MapId, readonly number[]> = { rue: [-1.02, -1.25, -0.7, -1.4, -0.8], casino: [-0.3, -0.2, 0, -1.2, 0.8], metro: [1.4, 1, 0.6, -0.8, -0.4] };
 const odds = (w: World): Required<Odds> => {
   const n = [0, 0];
   for (const a of w.actors) if (!a.patrol && !a.gone) n[a.team]!++;
