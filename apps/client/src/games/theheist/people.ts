@@ -215,13 +215,13 @@ export class People {
   }
 
   /** `hide` : à ne pas dessiner (ma tête quand la caméra entre dedans). */
-  draw(actors: readonly ActorPose[], dt: number, over: { won: number } | null, hide: number, look: { yaw: number; pitch: number } | null, near: (x: number, y: number, z: number) => boolean): void {
+  draw(actors: readonly ActorPose[], dt: number, over: { won: number } | null, hide: number, look: { yaw: number; pitch: number } | null, near: (x: number, y: number, z: number) => boolean, blur: Uint8Array): void {
     this.figures.begin();
     const eye = actors.find((p) => p.local);
     for (const p of actors) {
       const mem = this.memory[p.slot]!;
       this.cls[p.slot] = p.cls;
-      const shown = p.seen && p.k < 0;
+      const shown = p.seen && p.k < 0 && !blur[p.slot];
       if (!shown) {
         mem.seen = false;
         continue;

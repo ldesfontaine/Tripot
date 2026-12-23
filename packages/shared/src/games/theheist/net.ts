@@ -828,7 +828,7 @@ export class HeistClient {
       jobs: [{ ...def.target, full: thief && g[8] === Prize.Home }, { ...def.breaker, full: thief ? !cut && g[19] === 1 : cut }, ...def.switches.map((s) => ({ ...s, full: !cut })), ...gateTasks(def, this.gates, thief)],
       gates: def.gates,
       gateSt: this.gates,
-      frozen: g[0]! >= Phase.Score || (g[0] === Phase.Brief && !thief),
+      frozen: g[0] !== Phase.Play,
       peace: g[0] !== Phase.Play,
       emit,
     };

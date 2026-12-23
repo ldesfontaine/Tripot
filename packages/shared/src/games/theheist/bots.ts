@@ -4,7 +4,7 @@ import { Gate, blocks, boxOf } from "./gates.js";
 import { LIT } from "./light.js";
 import { PLATFORM, TRACK, before, fieldOf, type Spot } from "./maps.js";
 import type { Rng } from "./rng.js";
-import { BRIEF_TICKS, Phase, Prize, To, canSee, emit, exitsOf, type Actor, type World } from "./sim.js";
+import { Phase, Prize, To, canSee, emit, exitsOf, type Actor, type World } from "./sim.js";
 
 /*
  * Les robots. Ils appuient sur les mêmes touches que les joueurs et voient par la même règle (`canSee`) : lumière,
@@ -455,10 +455,6 @@ export class Brain {
     if (a.bag) return this.head(w, a, this.wayOut(w, b), b.cdSlide === 0 && watched ? Key.Duck : 0, danger) ?? this.press(0, b.face);
     if (p.st === Prize.Ground) return this.head(w, a, p) ?? this.press(0, b.face);
     if (p.st === Prize.Carried) return this.head(w, a, w.actors[p.by]!.body, 0, danger) ?? this.press(0, b.face);
-    if (w.phase === Phase.Brief) {
-      const wait = this.post ?? (this.post = this.around(w, before(w.def.target), 16));
-      return w.phaseEnd - w.tick > BRIEF_TICKS * 0.7 ? this.press(0, b.face) : (this.head(w, a, wait, Key.Walk) ?? this.press(0, b.face));
-    }
     // Faire le noir d'abord : l'interrupteur de la pièce, ou ses lampes, une par une.
     const zone = w.def.zones.findIndex((z) => inBox(w.def.target, z.box));
     if (this.dark && zone >= 0 && w.zoneOn[zone] && !w.cut && b.st !== St.Search && !fresh) {
@@ -520,8 +516,6 @@ export class Brain {
 
   private sneak(w: World, a: Actor): Input {
     const b = a.body;
-    // On compte à partir de sa sortie : la préparation ne lui donne pas d'avance.
-    if (w.phase === Phase.Brief) return this.press(0, b.face);
     if (!this.tastes.length) this.tastes = Array.from({ length: 5 }, () => w.nav.nodes[this.rng.pick(w.nav.open)]!);
     this.beams(w, b);
     const guards = [...this.seen].filter(([, s]) => w.tick - s.tick < 260).map(([slot, s]) => ({ s, face: w.actors[slot]!.body.face, now: w.tick - s.tick < 8 }));

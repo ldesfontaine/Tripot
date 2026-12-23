@@ -71,6 +71,22 @@ try {
       await page.context().close();
       return;
     }
+    if (process.argv.includes("--alentours")) {
+      // Ce que le joueur a autour de lui paraît-il aussi clair que l'écran le lui dit ? Par tranche de lumière reçue, selon les règles.
+      const pts = await page.evaluate(([s, n]) => (window as any).__lumiere.around(s, n) as { x: number; y: number; z: number; rule: number; seen: number }[], [Number(arg("pas", "3")), Number(arg("vision", "13"))] as const);
+      const mid = (l: number[]) => [...l].sort((a, b) => a - b)[l.length >> 1] ?? 0;
+      const lit = mid(pts.filter((p) => p.rule >= 0.25).map((p) => p.seen));
+      console.log(`${id} ${q}, alentours : ${pts.length} places, clarté médiane quand on est éclairé : ${lit.toFixed(3)}`);
+      const steps = [0, 0.02, 0.05, 0.09, 0.13, 0.18, 0.25, 0.4, 9];
+      for (let i = 0; i + 1 < steps.length; i++) {
+        const l = pts.filter((p) => p.rule >= steps[i]! && p.rule < steps[i + 1]!);
+        console.log(`  lumière ${steps[i]} à ${steps[i + 1]} : ${l.length} places, clarté ${mid(l.map((p) => p.seen)).toFixed(3)}, dont ${l.filter((p) => p.seen >= lit).length} aussi claires qu'une place éclairée`);
+      }
+      const bad = pts.filter((p) => p.rule < 0.09 && p.seen >= lit).sort((a, b) => b.seen - a.seen);
+      console.log(`  « Dans l'ombre » en un lieu clair : ${bad.length} sur ${pts.filter((p) => p.rule < 0.09).length} ; ${bad.slice(0, 12).map((p) => `${p.x.toFixed(1)};${p.y.toFixed(1)}=${p.seen.toFixed(2)}/${p.rule.toFixed(2)}`).join("  ")}`);
+      await page.context().close();
+      return;
+    }
     for (const v of arg("vue", "0").split(",").map(Number))
       for (const e of arg("etat", ETATS).split(",")) {
         const shot = VIEWS[id as "casino"][v]!(e);
@@ -108,7 +124,7 @@ try {
       }
     await page.context().close();
   })));
-  if (process.argv.includes("--sols")) process.exitCode = 0;
+  if (process.argv.includes("--sols") || process.argv.includes("--alentours")) process.exitCode = 0;
   else await sheet();
 } finally {
   await browser.close();
