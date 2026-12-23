@@ -86,8 +86,8 @@ vec3 surfaceHere(vec3 base) {
     shine += min(uTorchGlow[i].rgb, vec3(3.0)) * tint * c * 0.4 * glint(n, v, l, min(1.0, m.a2 + 0.0015), m.f0);
     felt += c;
   }
-  // Un îlot de lumière est franc ; juste sous le seuil où l'on se fait voir, il tombe vite.
-  light = light * mix(0.34, 1.22, smoothstep(${LIT.toFixed(3)} * 0.45, ${LIT.toFixed(3)} * 1.9, felt)) + beams;
+  // Le bord d'un îlot est celui des règles : la lumière tombe des deux tiers entre le seuil où l'on se fait voir et un peu en dessous.
+  light = light * mix(0.30, 1.0, smoothstep(${(LIT * 0.62).toFixed(3)}, ${(LIT * 1.08).toFixed(3)}, felt)) * mix(1.0, 1.22, smoothstep(${(LIT * 1.08).toFixed(3)}, ${(LIT * 2).toFixed(3)}, felt)) + beams;
   // Plafond un peu plus bas que celui des matières d'avant : au-dessus, la courbe de tons mangerait motif et relief.
   float most = 0.66 / max(0.08, dot(base, LUMA));
   float top = max(light.r, max(light.g, light.b));
@@ -113,7 +113,8 @@ vec3 surfaceHere(vec3 base) {
   float was = max(0.02, dot(base, LUMA));
   vec3 faint = mix(vec3(grey), m.color, 0.72) * 0.66 + 0.062 * clamp(grey / was, 0.4, 1.8);
   float wake = smoothstep(${(LIT * 0.4).toFixed(3)}, ${(LIT * 1.3).toFixed(3)}, felt);
-  shine *= 1.0 - 0.62 * wet;
+  // Dans l'ombre des règles, une flaque ne renvoie presque plus les lampes : son reflet prolongerait la lumière.
+  shine *= 1.0 - wet * mix(0.94, 0.55, wake);
   vec3 o = (mix(mix(vec3(grey), m.color, 0.55), m.color, wake) * light * 0.94 + light * 0.012 + faint * dusk) * (1.0 - 0.65 * m.metal * uProbeK.y);
   vec3 here = light + dusk;
   o += shine + mirror(m, vPlace, eye, dot(here, LUMA));
