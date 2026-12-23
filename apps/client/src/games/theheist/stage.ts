@@ -8,7 +8,7 @@ import { PostFx } from "../common/three/postfx.js";
 import { Moonbeams } from "./light/beams.js";
 import { Grounds } from "./light/grounds.js";
 import { HUSH, Nightfall } from "./light/night.js";
-import { SHEETS_OF, fineMatter } from "./matters.js";
+import { ROOMS, SHEETS_OF, fineMatter } from "./matters.js";
 import { AMBIANCES } from "./ambiance.js";
 import { buildDetails, type DetailSet } from "./details.js";
 import { disposeBackdrop, loadBackdrop, type Backdrop } from "./fonds.js";
@@ -44,12 +44,6 @@ const TRIMS = 4;
 const LEVEL_OF = { auto: 0, haute: 0, moyenne: 1, basse: 2 } as const;
 const AUTO_KEY = "tripot.theheist.cran";
 
-/** Pour chaque lieu prêt : la boîte où se cherchent les reflets, et d'où on les prend. Repère des règles. */
-const ROOMS: Partial<Record<MapDef["id"], { box: [number, number, number, number, number, number]; at: [number, number, number] }>> = {
-  casino: { box: [12, 8, 0, 34, 28, 6.4], at: [20.4, 18.4, 2.4] },
-  rue: { box: [0, 4, 0, 48, 13, 9], at: [22, 8.6, 2.6] },
-  metro: { box: [0.6, 6, 0, 55.4, 25, 8.2], at: [20, 13.4, 3] },
-};
 const CALM_AFTER = 1500;
 const CALM_FRAME = 1000 / 24;
 const HOLD_MS = 4000;

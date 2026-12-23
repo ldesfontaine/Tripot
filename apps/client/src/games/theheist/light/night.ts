@@ -34,7 +34,7 @@ export const HUSH: Partial<Record<MapId, Hush>> = {
   casino: {
     sky: [0x9297a8, 0.31], ground: [0x8a6a62, 0.27],
     fill: { color: 0xa2a9c2, power: 0.4, from: [0.75, -0.5, 0.35] },
-    moon: { color: 0xb6c4e2, power: 0.6, from: [0.44, -0.4, 0.8] },
+    moon: { color: 0xb6c4e2, power: 0.45, from: [0.44, -0.4, 0.8] },
     pane: { at: [23, 18.31, 6.75], hw: 10.3, hd: 6.7, cols: 6, rows: 4 },
     lamp: { color: 0xff9c4a, power: 0.95, reach: 3.4, cut: 0.75 },
     grade: [0.6, 1], wet: 0,
@@ -53,7 +53,7 @@ export const HUSH: Partial<Record<MapId, Hush>> = {
   rue: {
     sky: [0x7d95c4, 0.36], ground: [0x7a7470, 0.2],
     fill: { color: 0x93a9d6, power: 0.26, from: [0.8, -0.45, 0.3] },
-    moon: { color: 0xadc2ee, power: 0.62, from: [0.5, 0.42, 0.76] },
+    moon: { color: 0xadc2ee, power: 0.36, from: [0.5, 0.42, 0.76] },
     pane: null,
     lamp: { color: 0xffb066, power: 0.7, reach: 3, cut: 0.75 },
     grade: [0.45, 0.8], wet: 0.5,

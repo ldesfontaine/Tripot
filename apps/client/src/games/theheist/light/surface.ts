@@ -100,14 +100,15 @@ vec3 surfaceHere(vec3 base) {
   float dim = uGains.y * (1.0 + uGains.z * (1.0 - smoothstep(uNight.w * 0.35, uNight.w, distance(p, uNight.xyz))));
   // Un corps en prend moins que la pièce : au clair de lune, on est caché, et cela doit se lire.
   vec3 silver = uSilver * silverAt(p, q.a) * ${still ? "1.0" : "0.45"};
-  dusk += silver * max(0.0, dot(n, uSilverFrom));
+  vec3 glow = silver * max(0.0, dot(n, uSilverFrom));
   vec2 way = (q.rg * 255.0 - 127.0) / 127.0;
   float near = length(way);
   vec3 low = normalize(vec3(way / max(near, 1e-3), clamp(0.8 * (0.35 - foot), -0.8, 0.35)));
   vec3 ember = uEmber.rgb * near;
-  dusk += ember * (0.30 + 0.70 * max(0.0, dot(n, low)));
-  dusk *= dim;
-  shine += (silver * glint(n, v, uSilverFrom, min(1.0, m.a2 + 0.01), m.f0) + ember * glint(n, v, low, min(1.0, m.a2 + 0.05), m.f0)) * dim;
+  glow += ember * (0.30 + 0.70 * max(0.0, dot(n, low)));
+  // La vision de nuit d'un voleur éclaircit la pénombre, pas la lune ni les veilleuses : un sol à l'ombre passerait pour éclairé.
+  dusk = dusk * dim + glow * uGains.y;
+  shine += (silver * glint(n, v, uSilverFrom, min(1.0, m.a2 + 0.01), m.f0) + ember * glint(n, v, low, min(1.0, m.a2 + 0.05), m.f0)) * uGains.y;
   float grey = dot(m.color, LUMA);
   // Une matière noire garde un corps, et son motif avec : sans cela, un tapis sombre avale la pénombre.
   float was = max(0.02, dot(base, LUMA));
