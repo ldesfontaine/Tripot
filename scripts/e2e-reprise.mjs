@@ -50,7 +50,7 @@ const GAMES = {
       await setToLimit(host, "Vies par manche", "plus");
       await setToLimit(host, "Durée d'une manche, au plus", "plus");
       await host.locator(".field", { hasText: "Événements" }).locator("button", { hasText: "Aucun" }).dispatchEvent("click");
-      await click(host, ".seg", { hasText: "L'Usine" });
+      await click(host, ".seg", { hasText: "Le couloir" });
     },
     inGame: (p) => p.waitForFunction(() => !!window.__thestick?.local?.(), null, { timeout: 40_000 }),
     before: (guest) => guest.waitForTimeout(6000), // assez de gestes envoyés pour que la numérotation compte
