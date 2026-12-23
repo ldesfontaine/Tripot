@@ -51,6 +51,42 @@ export async function persoImages(path: string, q: PersoQuality): Promise<{ map:
   return orm ? { map, normalMap, orm } : { map, normalMap };
 }
 
+/** Part de la hauteur de l'image commune prise par le corps ; l'arme est dessous, deux fois plus petite. */
+const CORPS = 2 / 3;
+const pairs = new Map<string, Promise<{ map: THREE.Texture; normalMap: THREE.Texture }>>();
+/** Au plus léger, un corps et son arme partagent leurs images : un seul dessin pour les deux. Leurs UV passent par `pairUv`. */
+export function persoPair(body: string, gun: string): Promise<{ map: THREE.Texture; normalMap: THREE.Texture }> {
+  let p = pairs.get(body);
+  if (!p) {
+    p = Promise.all([persoImages(body, "bas"), persoImages(gun, "bas")]).then(([a, c]) => {
+      const one = (of: "map" | "normalMap"): THREE.Texture => {
+        const [up, down] = [a[of].image as HTMLImageElement, c[of].image as HTMLImageElement];
+        const board = document.createElement("canvas");
+        board.width = up.width;
+        board.height = Math.round(up.height / CORPS);
+        const g = board.getContext("2d")!;
+        g.drawImage(up, 0, 0);
+        g.drawImage(down, 0, up.height, up.width / 2, board.height - up.height);
+        const x = new THREE.CanvasTexture(board);
+        x.flipY = false;
+        x.colorSpace = a[of].colorSpace;
+        x.anisotropy = 4;
+        return x;
+      };
+      return { map: one("map"), normalMap: one("normalMap") };
+    });
+    p.catch(() => pairs.delete(body));
+    pairs.set(body, p);
+  }
+  return p;
+}
+/** Place les UV d'une copie dans l'image commune. */
+export function pairUv(geo: THREE.BufferGeometry, gun: boolean): THREE.BufferGeometry {
+  const uv = geo.getAttribute("uv")!;
+  for (let i = 0; i < uv.count; i++) gun ? uv.setXY(i, uv.getX(i) / 2, CORPS + uv.getY(i) * (1 - CORPS)) : uv.setY(i, uv.getY(i) * CORPS);
+  return geo;
+}
+
 /** Matière d'un personnage sous des lampes ordinaires. En `bas`, une matière mate sans reflet : la moins chère. */
 export async function persoMaterial(path: string, q: PersoQuality, skin: SkinSource): Promise<THREE.Material> {
   const { orm, ...x } = await persoImages(path, q);

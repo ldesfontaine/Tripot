@@ -5,7 +5,7 @@ import { Animator, Figures } from "../common/models/figures.js";
 import { loadModel, loadRig, type Anchor } from "../common/models/glb.js";
 import { dressMaterial } from "../common/models/material.js";
 import { climb, letGo, vault } from "../common/models/passages.js";
-import { fetchPerso, persoImages, persoNode, type PersoQuality } from "../common/models/perso.js";
+import { fetchPerso, pairUv, persoImages, persoNode, persoPair, type PersoQuality } from "../common/models/perso.js";
 import { pose } from "./objects.js";
 import { placeMaterial, type Light } from "./place.js";
 
@@ -163,6 +163,7 @@ export class People {
   private async dress(q: PersoQuality): Promise<boolean> {
     let news = false;
     if (!this.dressed.has(q)) {
+      if (q === "bas") return this.dressLow();
       const ids = Object.values(LOOKS).flatMap((l) => [l.id, l.gun]);
       const images = await Promise.all(ids.map((id) => persoImages(`theheist/${id}`, q)));
       if (this.gone || this.dressed.has(q)) return false;
@@ -179,6 +180,22 @@ export class People {
     }
     if (this.wanted === q) this.fine = q;
     return news;
+  }
+  /** Au cran bas, un corps et son arme font un seul dessin, avec des images communes. */
+  private async dressLow(): Promise<boolean> {
+    const looks = Object.values(LOOKS);
+    const images = await Promise.all(looks.map((l) => persoPair(`theheist/${l.id}`, `theheist/${l.gun}`)));
+    if (this.gone || this.dressed.has("bas")) return false;
+    this.dressed.add("bas");
+    looks.forEach((l, i) => {
+      const mat = dressMaterial(placeMaterial(this.light, { body: true, images: images[i]! }), { skin: this.figures, allume: true });
+      const body = pairUv(bare(this.parts!.get(persoNode(l.id, "bas"))!), false);
+      this.figures.add(l.low, body, mat);
+      this.figures.add(`arme:${l.low}`, mergeGeometries([bare(body), pairUv(bare(this.parts!.get(persoNode(l.gun, "bas"))!), true)]), mat);
+      this.figures.armed.add(l.low);
+    });
+    if (this.wanted === "bas") this.fine = "bas";
+    return true;
   }
   private gone = false;
   tint(slot: number, color: number): void {
@@ -281,8 +298,8 @@ export class People {
       const lit = !guard || (p.lamp && p.st !== St.Down) ? 1 : 0;
       const gun = (p.st !== St.Search || p.cls !== Cls.Tireur) && !mem.over && a.playing !== "rampe";
       const fine = this.fine === "haut" && eye && Math.hypot(p.x - eye.x, p.y - eye.y) > FAR ? "moyen" : this.fine;
-      const both = gun && !fine && this.low && this.figures.armed.has(mine.low);
-      this.figures.show(fine ? persoNode(mine.id, fine) : both ? `arme:${mine.low}` : this.low ? mine.low : mine.id, p.slot, this.m, c, lit, p.vis);
+      const both = gun && (fine ? fine === "bas" : this.low) && this.figures.armed.has(mine.low);
+      this.figures.show(both ? `arme:${mine.low}` : fine ? persoNode(mine.id, fine) : this.low ? mine.low : mine.id, p.slot, this.m, c, lit, p.vis);
       if (gun && !both) this.figures.show(fine ? persoNode(mine.gun, fine) : mine.gun, p.slot, this.m, c, lit, p.vis);
     }
     this.figures.end();

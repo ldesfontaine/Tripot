@@ -278,7 +278,7 @@ export function slim(figures: Figs): [src: THREE.InstancedMesh, geo: THREE.Buffe
   const own = all.some((o) => o.name.endsWith("_ombre"));
   return all.flatMap((o): [THREE.InstancedMesh, THREE.BufferGeometry][] => {
     if (own) {
-      const shade = o.name.endsWith("_ombre") ? undefined : named.get(`${o.name.replace(/_(haut|bas)$/, "")}_ombre`);
+      const shade = o.name.endsWith("_ombre") ? undefined : named.get(`${o.name.replace(/^arme:|_(haut|bas)$/g, "")}_ombre`);
       return shade ? [[o, shade.geometry]] : [];
     }
     // Un corps et son arme d'un seul tenant (people.ts) : l'ombre reste celle du corps.
