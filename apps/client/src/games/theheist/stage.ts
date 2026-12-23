@@ -164,6 +164,7 @@ export class Stage {
 
   // --- Lieu ----------------------------------------------------------------------------------------------
 
+  private hung: Hung[] = [];
   private open(def: MapDef): void {
     this.building++;
     this.place?.dispose();
@@ -179,6 +180,10 @@ export class Stage {
     this.map = def;
     const { space } = loadMap(def.id, def.small);
     this.space = space;
+    this.hung = [
+      ...def.signs.map((g): Hung => [g.x, g.y, g.z, Math.abs(Math.sin(g.dir)) > 0.5 ? g.w / 2 : 0.06, Math.abs(Math.sin(g.dir)) > 0.5 ? 0.06 : g.w / 2, g.w / 8]),
+      ...(def.id === "casino" ? [CLOCK] : []),
+    ];
     const amb = AMBIANCES[def.id];
     const light = new Light(def);
     this.lit = false;
@@ -665,7 +670,8 @@ export class Stage {
       const side = Math.min(this.side + Math.max(0, 1.5 - this.dist) * 0.4, Math.max(0, space.ray(ax, ay, az, ax + sy * 1, ay - cy * 1, az, false) - 0.22));
       const bx = ax + sy * side;
       const by = ay - cy * side;
-      const free = space.ray(bx, by, az, bx - cy * cp * (wantDist + 0.3), by - sy * cp * (wantDist + 0.3), az - sp * (wantDist + 0.3), false) - 0.28;
+      let free = space.ray(bx, by, az, bx - cy * cp * (wantDist + 0.3), by - sy * cp * (wantDist + 0.3), az - sp * (wantDist + 0.3), false) - 0.28;
+      for (const o of this.hung) free = Math.min(free, reach(o, bx, by, az, [-cy * cp, -sy * cp, -sp], 0.16) - 0.06);
       // Un montant de porte ou un pilier tout près du regard mangerait la moitié de l'image : on passe devant, en glissant.
       let open = free;
       for (const k of WHISKERS) {
@@ -872,4 +878,26 @@ export class Stage {
 const HEARD = new Set<GameEvent["e"]>(["fire", "swing", "pulse", "hit", "down", "slip"]);
 /** Écarts de part et d'autre du regard où rien ne doit s'interposer (m). */
 const WHISKERS = [0.34, -0.34];
+/** Ce qui pend au-dessus des têtes, hors des collisions : enseignes, horloge du casino. Centre, puis demi-tailles. */
+type Hung = readonly [x: number, y: number, z: number, hw: number, hd: number, hh: number];
+const CLOCK: Hung = [23, 18, 3.2, 0.74, 0.74, 0.56];
+/** Distance, le long d'un rayon de direction unitaire, jusqu'à ce volume grossi de `pad`. */
+function reach(b: Hung, x: number, y: number, z: number, u: readonly [number, number, number], pad: number): number {
+  let near = 0;
+  let far = Infinity;
+  const from = [x, y, z];
+  for (let k = 0; k < 3; k++) {
+    const h = b[k + 3]! + pad;
+    const d = b[k]! - from[k]!;
+    if (Math.abs(u[k]!) < 1e-6) {
+      if (Math.abs(d) > h) return Infinity;
+      continue;
+    }
+    const [p, q] = [(d - h) / u[k]!, (d + h) / u[k]!];
+    near = Math.max(near, Math.min(p, q));
+    far = Math.min(far, Math.max(p, q));
+  }
+  // Déjà dedans : c'est au recul de choisir, pas à ce rayon.
+  return near > far || near === 0 ? Infinity : near;
+}
 const RAIN = new THREE.Color(0x1f2936);

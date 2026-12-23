@@ -168,7 +168,7 @@ export interface World {
 export const HIST = 64;
 const HW = 10;
 /** Un tir ne remonte pas plus loin : on ne tombe pas longtemps après s'être mis à l'abri. */
-export const REWIND = 24;
+export const REWIND = 40;
 export const BRIEF_TICKS = 9 * TICK_RATE;
 export const SCORE_TICKS = 7 * TICK_RATE;
 const SAFE_TICKS = 2.5 * TICK_RATE;
@@ -632,7 +632,7 @@ function strike(w: World, a: Actor): void {
   const u = aimOf(a.aim);
   const yaw = Math.atan2(u.y, u.x);
   let best: Actor | null = null;
-  let near = g.range + (w.tick - Math.max(a.view, w.tick - REWIND)) * 0.012;
+  let near = g.range + Math.min(24, w.tick - a.view) * 0.012;
   let behind = false;
   for (const o of w.actors) {
     if (o.team === a.team || o.gone || o.safe > 0 || o.body.st === St.Down) continue;
@@ -1005,7 +1005,7 @@ export function leave(w: World, a: Actor): void {
 // --- Trop calme ---------------------------------------------------------------------------------------------------
 
 /** Personne ne s'est croisé pendant `after` : les lampes autour de la cible clignotent, puis lâchent. */
-export const FADE = { after: 45 * TICK_RATE, warn: 150, dark: 12 * TICK_RATE, r: 9 } as const;
+export const FADE = { after: 35 * TICK_RATE, warn: 150, dark: 12 * TICK_RATE, r: 9 } as const;
 function calm(w: World): void {
   if (w.tick % 15 === 0 && w.actors.some((g) => g.team === Team.Guard && g.body.st !== St.Down && !g.gone && w.actors.some((o) => o.team === Team.Thief && o.body.k < 0 && canSee(w, g, o)))) w.met = w.tick;
   if (w.prize.st !== Prize.Home) w.met = w.tick;

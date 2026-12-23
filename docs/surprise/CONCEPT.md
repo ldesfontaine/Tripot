@@ -57,7 +57,7 @@ bruit, quelques secondes de recherche, et un coup de sifflet plutôt qu'un tir j
 
 `scripts/theheist/discretion.ts` mesure tout cela : routes distinctes, et part des voleurs qui prennent la cible sans avoir été vus.
 
-**Quand rien ne se passe** : après 45 secondes sans qu'un vigile ait vu un voleur, les lampes autour de la cible clignotent, puis lâchent
+**Quand rien ne se passe** : après 35 secondes sans qu'un vigile ait vu un voleur, les lampes autour de la cible clignotent, puis lâchent
 douze secondes. Les deux camps l'apprennent ensemble : l'un a une occasion, l'autre une raison d'y retourner.
 
 ## Quatre classes

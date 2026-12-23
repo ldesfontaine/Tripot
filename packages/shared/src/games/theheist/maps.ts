@@ -590,7 +590,7 @@ const PLANS: Record<MapId, { petite: Plan; grande: Plan; breaker: Spot }> = {
     breaker: at(34.17, 26.6, E),
     petite: {
       target: { ...at(23, 13.6, S), two: true },
-      where: "au salon central, sous l'horloge",
+      where: "au salon central, sous l'enseigne CAISSE",
       exits: [way(1.9, 26.4, E, "côté machines"), way(44, 26.2, W, "côté bar")],
       thieves: [at(3, 9.6, E), at(10.6, 9.4, S), at(43.4, 10, W), at(36, 9.6, W)],
       guards: [at(20, 22, S), at(26, 22, S), at(23, 10, N)],
