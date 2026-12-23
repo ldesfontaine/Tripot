@@ -108,7 +108,7 @@ export async function persoScene(el: HTMLElement, q: URLSearchParams): Promise<v
     const day = l === "jour";
     scene.background = new THREE.Color(day ? 0xb9b2aa : l === "contre" ? 0x8f8474 : 0x14161c);
     scene.environmentIntensity = day ? 0.75 : l === "contre" ? 0.3 : 0.08;
-    hemi.intensity = day ? 0.9 : l === "contre" ? 0.35 : 0.12;
+    hemi.intensity = day ? 1.7 : l === "contre" ? 0.35 : 0.12;
     key.intensity = day ? 2.6 : l === "contre" ? 3.6 : 0;
     const a = l === "contre" ? yaw + Math.PI - 0.5 : yaw - 0.85;
     key.position.set(Math.sin(a) * 5, l === "contre" ? 3.6 : 6, Math.cos(a) * 5);

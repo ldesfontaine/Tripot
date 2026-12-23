@@ -342,7 +342,7 @@ class Matiere:
             else:
                 p.inputs[k].default_value = v
         rm = self.n("CombineColor", {0: 1.0, 1: rugosite, 2: metal})
-        self.sorties = {"apercu": p.outputs[0], "relief": p.outputs[0], "ombre": p.outputs[0], "couleur": self.n("Emission", {0: couleur}), "rm": self.n("Emission", {0: rm})}
+        self.sorties = {"apercu": p.outputs[0], "relief": p.outputs[0], "ombre": self.n("BsdfDiffuse"), "couleur": self.n("Emission", {0: couleur}), "rm": self.n("Emission", {0: rm})}
         self.passe("apercu")
         # Une passe se lit par émission : sans cela, Cycles traite chaque triangle comme une lampe et n'en finit pas.
         self.mat.cycles.emission_sampling = "NONE"

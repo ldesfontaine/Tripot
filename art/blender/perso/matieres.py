@@ -87,7 +87,7 @@ class Penderie(dict):
         k = porte(m, "meche")
         c = m.mele(k, *cheveux)
         c = m.mele(m.fois(m.seuil(m.creux(0.010), 0.35, 0.95), 0.8), c, 0x150C08)
-        M["cheveux"] = m.fin(c, m.plus(0.50, m.fois(k, 0.10)), 0.0, m.bosses(m.bruit(lieu, 500.0, 3.0), 0.3, 0.0005))
+        M["cheveux"] = m.fin(c, m.plus(0.64, m.fois(k, 0.12)), 0.0)
 
     def tissu(self, nom, base, use, sombre, rug=0.86, trame=700.0, plis=1.0):
         """Toile serrée : foncée dans les creux, pâlie sur les arêtes et le long des coutures."""

@@ -28,6 +28,28 @@ def os_poids(**k):
     return w
 
 
+def endroit(o, bas):
+    """Tourne les faces d'un objet détaillé vers le dehors : la cuisson lit le sens de ses normales."""
+    if o.get("endroit"):
+        return
+    o["endroit"] = True
+    v, t = U.lit(o)
+    a = np.sort(np.concatenate([t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]]), 1)
+    ferme = (np.unique(a, axis=0, return_counts=True)[1] == 2).all()
+    n = np.cross(v[t[:, 1]] - v[t[:, 0]], v[t[:, 2]] - v[t[:, 0]])
+    if ferme:
+        # Un volume clos : le signe de son volume suffit.
+        c = v[t].mean(1) - v.mean(0)
+        s = (n * c).sum()
+    else:
+        k = np.linspace(0, len(t) - 1, min(len(t), 700)).astype(int)
+        c = v[t[k]].mean(1)
+        j = np.argmin(((c[:, None] - bas["pos"][None]) ** 2).sum(2), 1)
+        s = (n[k] * bas["nor"][j]).sum()
+    if s < 0:
+        o.data.flip_normals()
+
+
 class Atelier:
     """Rassemble les pièces : ce qui est détaillé, ce qui est léger, et comment l'un se cuit sur l'autre."""
 
@@ -41,6 +63,8 @@ class Atelier:
             bas["w"] = np.tile(poids, (n, 1)) if poids is not None else surface.poids(bas["pos"]) if surface is not None else bas["w"]
             bas["teinte"] = np.full(n, teinte)
             bas["densite"] = densite
+            for o in hauts:
+                endroit(o, bas)
         self.pieces.append(dict(nom=nom, hauts=hauts, bas=bas, ecart=ecart, crans=crans))
 
 
@@ -269,7 +293,7 @@ class Perso(Atelier):
     def bas(self, nom="pantalon", mat="sombre", fil="fil_sombre", bottes=0.355, taille=0.995, genoux="sombre", poches=((0.03, 0.19, 0.735, 0.115, 0.150),)):
         v, f, w, f0, n0 = self.tissu(nom)
         M = self.M
-        f = [x for x in f if v[x][:, 2].max() < taille]
+        entier, f = f, [x for x in f if v[x][:, 2].max() < taille]
         jambe = np.zeros(len(v))
         for s, sg in COTES:
             k = np.sign(v[:, 1]) == sg
@@ -298,7 +322,7 @@ class Perso(Atelier):
             objs += A.poche("poche_cuisse", fin, (x, y, z), (1, 0, 0), l, h_, M[mat], M[fil], ventre=0.009)
         z = v[f0][:, :, 2]
         zone = (v[:n0, 1] > 0) * 2 + (g[:n0] > 0)
-        return objs, self.aplat(v, f, w, f0, n0, zone, (z.min(1) > bottes) & (z.max(1) < taille + 0.005))
+        return objs, self.aplat(v, entier, w, f0, n0, zone, (z.min(1) > bottes) & (z.max(1) < taille + 0.045))
 
 
 def fige(o, niveau):
@@ -395,8 +419,8 @@ def botte(a, M, s, sg, soulier, vs, corps, haut=0.400, lacets=True, cuir="cuir",
     b["w"] = (os_poids(**{f"tibia_{s}": 1})[None] * (1 - t) + os_poids(**{f"pied_{s}": 1})[None] * t)
     a.met(f"tige_{s}", objs, b, 0.011, densite=0.9)
     # Le bord du haut, vu de dessus : un revers sombre, sans quoi la botte serait creuse.
-    q = np.stack([R[-1][kj] , R[-1][kj] - N[-1][kj] * 0.016 - (0, 0, 0.012)])
-    h_ = A.nappe("revers", np.stack([R[-1] + (0, 0, 0.001), R[-1] - N[-1] * 0.016 - (0, 0, 0.012)]), M[cuir], ferme=True)
+    q = np.stack([R[-1][kj], R[-1][kj] - N[-1][kj] * 0.026 - (0, 0, 0.030)])
+    h_ = A.nappe("revers", np.stack([R[-1] + (0, 0, 0.001), R[-1] - N[-1] * 0.026 - (0, 0, 0.030)]), M[cuir], ferme=True)
     a.met(f"revers_{s}", [h_], A.bas_nappe(q, np.repeat(np.array([[[0, 0, 1.0]]]), 2, 0).repeat(len(kj), 1), ferme=True), 0.004, poids=os_poids(**{f"tibia_{s}": 1}), densite=0.5)
 
 
@@ -752,6 +776,10 @@ class Classe:
         for o in {o for p in P.pieces for o in p["hauts"]}:
             o.data.calc_loop_triangles()
             n += len(o.data.loop_triangles)
+        for p in P.pieces:
+            b = p["bas"]
+            if b and (not np.isfinite(b["pos"]).all() or not np.isfinite(b["nor"]).all() or (np.linalg.norm(b["nor"], axis=1) < 0.5).any() or not np.isfinite(b["w"]).all() or (b["w"].sum(1) < 0.5).any()):
+                dit("À REVOIR", p["nom"], "normales", int((np.linalg.norm(b["nor"], axis=1) < 0.5).sum()), "poids", int((~(b["w"].sum(1) >= 0.5)).sum()))
         L = {p["nom"]: len(p["bas"]["tri"]) for p in P.pieces if p["bas"]}
         dit("détail :", n, "triangles ; léger :", L, "total", sum(L.values()))
         apercu(opt | {"classe": self.nom}, sortie, dit, self.vues)
