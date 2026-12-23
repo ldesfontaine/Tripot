@@ -20,6 +20,8 @@ import type { Look, Stage } from "./stage.js";
  */
 
 const SPEED = "tripot.theheist.souris";
+/** En dessous du seuil où l'on se fait voir, mais assez de lumière pour que le lieu paraisse clair : l'écran le dit autrement que « l'ombre ». */
+const DIM = 0.09;
 const MAP_NAMES = { rue: "Rue marchande", casino: "Casino", metro: "Station de métro" } as const;
 const EVENT_ON = { averse: "Averse : les pas ne s'entendent plus.", jackpot: "Jackpot : le vacarme couvre les pas.", rame: "" } as const;
 /** Ce qu'on vole, par lieu. */
@@ -363,13 +365,12 @@ export class TheHeistScreen implements GameScreen {
     const thief = me.team === Team.Thief;
     switch (e.e) {
       case "hit":
-        if (e.h === me.slot) this.hurtAt = now;
+        if (e.h === me.slot) (this.hurtAt = now), e.n >= 0 && this.tell(`Touché ${this.side(me.face)}.`, 1700, "hot");
         else if (e.n === me.slot) (this.hitAt = now), this.hitmark.classList.remove("ko");
         break;
       case "down":
         if (e.h === me.slot) {
-          const side = norm(this.from - me.face);
-          this.downBy = e.n >= 0 ? `${name(e.n)}, ${Math.abs(side) < 0.8 ? "de face" : Math.abs(side) > 2.3 ? "dans le dos" : side > 0 ? "par la gauche" : "par la droite"}` : "";
+          this.downBy = e.n >= 0 ? `${name(e.n)}, ${this.side(me.face)}` : "";
         }
         else if (e.n === me.slot) (this.hitAt = now), this.hitmark.classList.add("ko"), this.tell(`${name(e.h)} est assommé.${this.view?.players[e.h]?.patrol ? "" : " +1 point."}`, 1800, "good");
         else if (mine || (e.h >= 0 && s.actors[e.h]?.team === me.team)) this.tell(`${name(e.h)} est assommé.`, 1600);
@@ -492,7 +493,7 @@ export class TheHeistScreen implements GameScreen {
     // L'éclair d'un tir ou un coup de lampe ne dure qu'un instant : l'alerte, elle, reste le temps d'être lue.
     if (now - this.hurtAt < 1600 || (this.watched(s, me) && (me.bag || m.lit >= 0.25))) this.seenAt = now;
     if (m.lit >= 0.25) this.litAt = now;
-    const lit = me.team === Team.Thief && me.k < 0 ? (now - this.seenAt < 900 ? "On te voit" : me.bag ? (now - this.litAt < 700 ? "En pleine lumière, et la cible luit" : "Dans l'ombre, mais la cible luit") : now - this.litAt < 700 ? "Dans la lumière" : "Dans l'ombre") : me.k >= 0 ? `Déguisé : ${PROPS[me.k]!.name.toLowerCase()}${me.speed > 0.6 ? ", tu bouges" : ""}` : "";
+    const lit = me.team === Team.Thief && me.k < 0 ? (now - this.seenAt < 900 ? "On te voit" : me.bag ? (now - this.litAt < 700 ? "En pleine lumière, et la cible luit" : "Dans l'ombre, mais la cible luit") : now - this.litAt < 700 ? "Dans la lumière" : m.lit >= DIM ? "Dans la pénombre" : "Dans l'ombre") : me.k >= 0 ? `Déguisé : ${PROPS[me.k]!.name.toLowerCase()}${me.speed > 0.6 ? ", tu bouges" : ""}` : "";
     const key = `${m.hp}|${max}|${lit}`;
     if (key === this.bodyKey) return;
     this.bodyKey = key;
@@ -500,7 +501,7 @@ export class TheHeistScreen implements GameScreen {
     bar.style.transform = `scaleX(${Math.max(0, m.hp / max).toFixed(3)})`;
     this.body.classList.toggle("low", m.hp < max * 0.35);
     text.textContent = lit;
-    text.className = lit === "Dans l'ombre" || (me.k >= 0 && me.speed <= 0.6) ? "dark" : lit === "On te voit" ? "hot" : "lit";
+    text.className = lit === "Dans l'ombre" || lit === "Dans la pénombre" || (me.k >= 0 && me.speed <= 0.6) ? "dark" : lit === "On te voit" ? "hot" : "lit";
   }
 
   /** Un vigile que je vois est tourné vers moi, sans rien entre nous. */
@@ -596,6 +597,12 @@ export class TheHeistScreen implements GameScreen {
       const text = { porte: "Porte ouverte", grille: "Grille déplacée", volet: st === Gate.Broken ? "Volet cassé" : "Volet ouvert", fenetre: "Vitrine cassée" }[g.kind];
       this.sounds.push({ x: g.x, y: g.y, z: g.z0 + 1.2, until: now + 2600, text });
     });
+  }
+
+  /** De quel côté est venu le dernier coup, vu par celui qui le reçoit. */
+  private side(face: number): string {
+    const a = norm(this.from - face);
+    return Math.abs(a) < 0.8 ? "de face" : Math.abs(a) > 2.3 ? "dans le dos" : a > 0 ? "par la gauche" : "par la droite";
   }
 
   /** Le nom des équipiers, et les bruits entendus. Rien d'autre : on se repère par le lieu. */
