@@ -19,7 +19,7 @@ const NAME = "tripot-endurance";
 const THINK = 80;
 const docker = (...a: string[]) => execFileSync("docker", a, { encoding: "utf8" }).trim();
 
-docker("build", "-q", "-t", IMAGE, ".");
+docker("build", "--pull", "-q", "-t", IMAGE, ".");
 docker("run", "-d", "--rm", "--name", NAME, "--init", "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--memory", memory, "--memory-swap", memory, "--pids-limit", "64", "--tmpfs", "/data:uid=65532,gid=65532", "-p", `127.0.0.1:${PORT}:8787`, "-e", `TRIPOT_PUBLIC_URL=http://127.0.0.1:${PORT}`, IMAGE);
 
 const rows: { min: number; mo: number; cpu: string }[] = [];

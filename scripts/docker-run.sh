@@ -9,7 +9,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 PORT="${TRIPOT_PORT:-8790}"
-docker build -q -t tripot:local . >/dev/null
+docker build --pull -q -t tripot:local . >/dev/null
 exec docker run --rm --name "tripot-$PORT" --init \
   --read-only --cap-drop ALL --security-opt no-new-privileges \
   --memory "${TRIPOT_MEMORY:-160m}" --pids-limit 64 \

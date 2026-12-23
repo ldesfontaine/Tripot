@@ -39,7 +39,7 @@ const until = async <T>(what: string, get: () => T | Promise<T>): Promise<NonNul
 };
 
 mkdirSync("e2e-out", { recursive: true });
-docker("build", "-q", "-t", "tripot:e2e-proxy", ".");
+docker("build", "--pull", "-q", "-t", "tripot:e2e-proxy", ".");
 
 interface Setup {
   tag: string;

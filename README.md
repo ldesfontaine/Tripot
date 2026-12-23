@@ -53,7 +53,8 @@ Toutes les captures : [`docs/showcase/`](docs/showcase/README.md).
 
 ## Lancer
 
-Node ≥ 20.11 et pnpm 9 (`corepack enable pnpm`).
+Node 24 et pnpm 9 (`corepack enable pnpm`). C'est la version de l'image de production, reconstruite avec
+`docker build --pull` pour prendre les correctifs. Node 20.11 reste le minimum accepté, mais Node 20 n'est plus maintenu.
 
 ```sh
 pnpm install && pnpm build

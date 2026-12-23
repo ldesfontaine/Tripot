@@ -1,5 +1,5 @@
 # Image de production de Tripot : le serveur assemblé, le client construit, rien d'autre.
-FROM node:20-bookworm-slim AS build
+FROM node:24-bookworm-slim AS build
 WORKDIR /src
 RUN corepack enable pnpm
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
@@ -11,7 +11,7 @@ COPY apps apps
 COPY packages packages
 RUN pnpm build && pnpm --filter @tripot/server deploy --prod /out && rm -rf /out/src /out/dist/*.map
 
-FROM gcr.io/distroless/nodejs20-debian12:nonroot
+FROM gcr.io/distroless/nodejs24-debian13:nonroot
 WORKDIR /tripot
 COPY --from=build --chown=nonroot:nonroot /out/dist apps/server/dist
 COPY --from=build --chown=nonroot:nonroot /out/node_modules/ws node_modules/ws

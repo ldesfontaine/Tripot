@@ -21,7 +21,7 @@ Règles, cartes, plateaux, personnages, textes, sons et visuels sont propres à 
 |---|---|---|
 | Dépôt | pnpm workspaces (`packages/shared`, `apps/server`, `apps/client`) | Règles, types et protocole partagés à la source. |
 | Langage | TypeScript strict | Mêmes types des deux côtés. |
-| Serveur | Node 20, `ws`, zod 4, esbuild | Pur JavaScript, schémas stricts, un seul fichier à lancer. |
+| Serveur | Node 24, `ws`, zod 4, esbuild | Pur JavaScript, schémas stricts, un seul fichier à lancer. |
 | Client | Vite, Three.js (plateaux, TheHeist), PixiJS 8 (TheStick), DOM sans framework | Chargés à l'entrée en partie ; aucun `eval`, compatibles avec la CSP. |
 | Tests | Vitest, Chromium piloté par Playwright | |
 
