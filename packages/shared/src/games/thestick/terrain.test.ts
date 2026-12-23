@@ -104,7 +104,8 @@ describe("le tirage", () => {
     }
     // Un lieu fait à la main par tour de sac ; en secours, presque jamais.
     expect(spare).toBeLessThanOrEqual(6);
-    expect(kinds.size).toBeGreaterThanOrEqual(FAMILY_IDS.length);
+    expect(kinds.size).toBeGreaterThanOrEqual(FAMILY_IDS.filter((f) => FAMILIES[f]!.notFor !== seats).length);
+    if (seats === 3) expect(kinds.has("dalles")).toBe(false);
   }, 60_000);
 
   it("l'inspection repère un terrain injuste", () => {

@@ -40,7 +40,7 @@ export class Drawing {
     if (this.only) return this.only;
     if (!this.bag.length) {
       if (this.hand < 0) this.hand = this.random(HANDMADE.length);
-      this.bag = [...FAMILY_IDS, HANDMADE[this.hand++ % HANDMADE.length]!];
+      this.bag = [...FAMILY_IDS.filter((f) => FAMILIES[f]!.notFor !== this.seats), HANDMADE[this.hand++ % HANDMADE.length]!];
       for (let k = this.bag.length - 1; k > 0; k--) {
         const j = this.random(k + 1);
         [this.bag[k], this.bag[j]] = [this.bag[j]!, this.bag[k]!];

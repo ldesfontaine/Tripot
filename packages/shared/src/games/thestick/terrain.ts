@@ -98,6 +98,8 @@ export interface Family {
   id: string;
   name: string;
   hint: string;
+  /** Nombre de joueurs pour lequel le hasard ne la tire pas : la manche y serait trop courte (mesuré). */
+  notFor?: number;
   /** Ambiances qui lui vont. */
   places: readonly string[];
   build(d: Dice, seats: number): Plan;
@@ -367,6 +369,7 @@ export const FAMILIES: Record<string, Family> = {
     id: "dalles",
     name: "Les dalles",
     hint: "Le sol casse sous les pas. Bouge.",
+    notFor: 3,
     places: ["volcan", "toits", "usine", "hotel"],
     build(d, seats) {
       const p = new Plan();

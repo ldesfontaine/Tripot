@@ -293,7 +293,7 @@ const PARTS: Record<string, () => Promise<void>> = {
     // `seed` retrouve toujours le même combat ; `cues` : à quel tick, quel événement.
     const all: { name: string; arena: string; seed: number; seats?: number; ticks?: number; cues?: [number, number][]; gifts?: number[] }[] = [
       ...["tour", "couloir", "pont", "colline", "balance", "moitie"].map((f, k) => ({ name: f, arena: new Drawing(dice(k * 31 + 5), 4, f).take(), seed: 11 + k })),
-      { name: "terrains", arena: "", seed: 3, ticks: 900 },
+      { name: "terrains", arena: "", seed: 3, ticks: 760 },
       { name: "objets", arena: "usine", seed: 12, ticks: 560, gifts: [Item.Canon, Item.Grappin, Item.Boomerang, Item.Poisson, Item.Bombe, Item.Gant, Item.Pogo, Item.Epee, Item.Arc, Item.Parapluie, Item.Poele, Item.Chapeau] },
       { name: "evenements", arena: "chantier", seed: 13, ticks: 660, cues: [[4, Hz.Traverse], [180, Hz.Noir], [360, Hz.Rebond], [510, Hz.Averse]] },
     ];
