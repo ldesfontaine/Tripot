@@ -235,11 +235,11 @@ export class Stage {
       place.group.add(f.group);
       place.roofs.add(f.roofs);
     });
-    void People.load(this.place.light).then((p) => {
+    void People.load(this.place.light, this.quality).then((p) => {
       if (id !== this.building) return p.dispose();
       this.people = p;
       p.at(def, space);
-      p.setLow(this.quality === LOWEST);
+      p.setLevel(this.quality);
       this.scene.add(p.group);
     });
     this.wake();
@@ -371,7 +371,7 @@ export class Stage {
     this.beams?.detail(l.name);
     if (this.place?.light.surface) this.loadSheets();
     this.fx.sparse = level === LOWEST;
-    this.people?.setLow(level === LOWEST);
+    this.people?.setLevel(level);
     this.details?.setLow(level === LOWEST);
     this.dressing?.setLow(level === LOWEST);
     this.backdrop?.setLow?.(level === LOWEST);

@@ -271,7 +271,7 @@ export function slim(figures: Figs): [src: THREE.InstancedMesh, geo: THREE.Buffe
   const all = figures.group.children as THREE.InstancedMesh[];
   const named = new Map(all.map((o) => [o.name, o]));
   return all.flatMap((o): [THREE.InstancedMesh, THREE.BufferGeometry][] => {
-    const low = named.get(o.name.endsWith("_bas") ? o.name : `${o.name}_bas`);
+    const low = named.get(o.name.endsWith("_bas") ? o.name : `${o.name.replace(/_haut$/, "")}_bas`);
     return low ? [[o, low.geometry]] : [];
   });
 }

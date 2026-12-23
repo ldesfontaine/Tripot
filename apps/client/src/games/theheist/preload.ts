@@ -8,6 +8,7 @@ import { gearModels } from "./gear.js";
 import { lampModels } from "./lamps.js";
 import { fineMatter } from "./matters.js";
 import { passageModels } from "./passages.js";
+import { peopleModels } from "./people.js";
 import { bakeSome } from "./place.js";
 
 /*
@@ -19,7 +20,7 @@ export async function preload(): Promise<void> {
   if (done) return;
   done = true;
   void import("./stage.js").catch(() => {});
-  const names = ["animations", "tireur", "costaud", "ombre", "technicien", ...gearModels(), ...lampModels(), ...passageModels(), ...PROPS.map((p) => p.id), "wagon", ...MAP_IDS.flatMap((id) => lots(mapDef(id)).map((l) => l.model)), ...backdropModels(), ...detailModels()];
+  const names = [...peopleModels(), ...gearModels(), ...lampModels(), ...passageModels(), ...PROPS.map((p) => p.id), "wagon", ...MAP_IDS.flatMap((id) => lots(mapDef(id)).map((l) => l.model)), ...backdropModels(), ...detailModels()];
   const list = [...new Set(names)].filter((n) => n !== "voiture");
   const next = async (): Promise<void> => {
     for (let n = list.shift(); n; n = list.shift()) await fetchModel(`theheist/${n}`).catch(() => {});

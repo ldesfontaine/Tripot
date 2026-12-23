@@ -4,6 +4,7 @@ import { Animator, Figures } from "../common/models/figures.js";
 import { loadModel, loadRig, type Anchor } from "../common/models/glb.js";
 import { dressMaterial } from "../common/models/material.js";
 import { climb, letGo, vault } from "../common/models/passages.js";
+import { persoImages, persoNode, type PersoQuality } from "../common/models/perso.js";
 import { pose } from "./objects.js";
 import { placeMaterial, type Light } from "./place.js";
 
@@ -32,6 +33,20 @@ const LOOKS: Record<number, Look> = {
   [Cls.Technicien]: { id: "technicien", low: "technicien_bas", gun: "pistolet", hold: hold("pistolet"), fire: "pistolet_tir", reload: "pistolet_recharge" },
 };
 const RELOAD = 1.4;
+
+/**
+ * Personnages réalistes : les quatre ensemble, ou aucun. Le choix vaut pour cet appareil ; `?persos=vrais` ou `?persos=avant`
+ * dans l'adresse l'emporte, pour les essais.
+ */
+const KEY = "tripot.theheist.persos";
+export const realPeople = {
+  get: (): boolean => (new URLSearchParams(location.search).get("persos") ?? localStorage.getItem(KEY)) === "vrais",
+  set: (on: boolean): void => (on ? localStorage.setItem(KEY, "vrais") : localStorage.removeItem(KEY)),
+};
+/** Du plus fin au plus léger, comme les crans du lieu. */
+const FINE: readonly PersoQuality[] = ["haut", "moyen", "bas"];
+/** Fichiers à précharger. */
+export const peopleModels = (): string[] => (realPeople.get() ? ["animations_vrai", ...Object.values(LOOKS).map((l) => `${l.id}_vrai`)] : ["animations", ...Object.values(LOOKS).map((l) => l.id)]);
 
 interface Memory {
   st: number;
@@ -76,30 +91,67 @@ export class People {
   private readonly cls = new Uint8Array(MAX);
   private readonly m = new THREE.Matrix4();
   private low = false;
+  /** Finesse montrée des personnages réalistes, et celles dont les images sont là. */
+  private fine: PersoQuality | null = null;
+  private wanted: PersoQuality = "haut";
+  private readonly dressed = new Set<PersoQuality>();
 
   private constructor(
     private readonly figures: Figures,
     /** Points d'attache, par classe. */
     private readonly points: Map<string, Anchor>[],
     private readonly material: THREE.Material,
+    private readonly light: Light,
+    /** Corps et armes réalistes, par nœud. */
+    private readonly parts: Map<string, THREE.BufferGeometry> | null,
   ) {
     this.group.add(figures.group);
   }
 
-  static async load(light: Light): Promise<People> {
-    const [rig, ...bodies] = await Promise.all([loadRig("theheist/animations"), ...CLASSES.map((c) => loadModel(`theheist/${LOOKS[c.id]!.id}`))]);
+  /** `level` : cran du lieu, 0 le plus fin. */
+  static async load(light: Light, level = 0): Promise<People> {
+    const real = realPeople.get();
+    const more = real ? "_vrai" : "";
+    const [rig, ...bodies] = await Promise.all([loadRig(`theheist/animations${more}`), ...CLASSES.map((c) => loadModel(`theheist/${LOOKS[c.id]!.id}${more}`))]);
     const figures = new Figures(rig, MAX);
     const mat = dressMaterial(placeMaterial(light, { body: true }), { skin: figures, allume: true });
-    for (const b of bodies) for (const [name, geo] of b.parts) figures.add(name, geo, mat);
-    light.bodies(figures);
-    const p = new People(figures, bodies.map((b) => b.points), mat);
+    if (!real) for (const b of bodies) for (const [name, geo] of b.parts) figures.add(name, geo, mat);
+    // Les plus légers servent aussi à toutes les ombres.
+    else for (const b of bodies) for (const [name, geo] of b.parts) if (name.endsWith("_bas")) figures.add(name, geo, mat);
+    const p = new People(figures, bodies.map((b) => b.points), mat, light, real ? new Map(bodies.flatMap((b) => [...b.parts])) : null);
     for (let i = 0; i < MAX; i++) p.animators.push(new Animator(rig));
+    p.wanted = FINE[level] ?? "bas";
+    p.low = p.wanted === "bas";
+    if (real) await p.dress(p.wanted);
+    light.bodies(figures);
     return p;
   }
 
-  setLow(low: boolean): void {
-    this.low = low;
+  setLevel(level: number): void {
+    this.wanted = FINE[level] ?? "bas";
+    this.low = this.wanted === "bas";
+    if (this.parts) void this.dress(this.wanted).then((news) => news && this.light.bodies(this.figures));
   }
+  /** Habille les personnages réalistes à cette finesse ; d'ici là, on garde celle d'avant. Rend vrai s'il y a de nouveaux maillages. */
+  private async dress(q: PersoQuality): Promise<boolean> {
+    let news = false;
+    if (!this.dressed.has(q)) {
+      const ids = Object.values(LOOKS).flatMap((l) => [l.id, l.gun]);
+      const images = await Promise.all(ids.map((id) => persoImages(`theheist/${id}`, q)));
+      if (this.gone || this.dressed.has(q)) return false;
+      this.dressed.add(q);
+      ids.forEach((id, i) => {
+        const node = persoNode(id, q);
+        const mat = dressMaterial(placeMaterial(this.light, { body: true, images: images[i]! }), { skin: this.figures, allume: true });
+        const there = this.figures.group.children.find((o) => o.name === node) as THREE.InstancedMesh | undefined;
+        if (there) there.material = mat;
+        else this.figures.add(node, this.parts!.get(node)!, mat), (news = true);
+      });
+    }
+    if (this.wanted === q) this.fine = q;
+    return news;
+  }
+  private gone = false;
   tint(slot: number, color: number): void {
     this.tints[slot]!.setHex(color);
   }
@@ -197,8 +249,8 @@ export class People {
       const c = this.tints[p.slot];
       // La lampe d'un vigile éteinte, ou à terre, ne luit plus.
       const lit = !guard || (p.lamp && p.st !== St.Down) ? 1 : 0;
-      this.figures.show(this.low ? mine.low : mine.id, p.slot, this.m, c, lit, p.vis);
-      if ((p.st !== St.Search || p.cls !== Cls.Tireur) && !mem.over && a.playing !== "rampe") this.figures.show(mine.gun, p.slot, this.m, c, lit, p.vis);
+      this.figures.show(this.fine ? persoNode(mine.id, this.fine) : this.low ? mine.low : mine.id, p.slot, this.m, c, lit, p.vis);
+      if ((p.st !== St.Search || p.cls !== Cls.Tireur) && !mem.over && a.playing !== "rampe") this.figures.show(this.fine ? persoNode(mine.gun, this.fine) : mine.gun, p.slot, this.m, c, lit, p.vis);
     }
     this.figures.end();
   }
@@ -220,6 +272,8 @@ export class People {
   }
 
   dispose(): void {
+    this.gone = true;
+    if (this.parts) for (const o of this.figures.group.children) ((o as THREE.InstancedMesh).material as THREE.Material).dispose();
     this.figures.dispose();
     this.material.dispose();
   }
