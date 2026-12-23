@@ -580,3 +580,4 @@ Sécurité : [`SECURITY.md`](SECURITY.md). Versions : SemVer, en 0.x tant que ce
 | 0.8.0-beta.2 | Le même avec les comptes, la qualité automatique et le repos de la 0.7.3, début de partie allégé. |
 | 0.8.0-beta.3 | TheHeist remplace la première version du quatrième jeu : deux équipes à la troisième personne, une cible, la lumière décide de qui se voit ; trois lieux, modèles de l'atelier. Animations et pièces de MonoFlop et Jour de paie refaites, construction classique à MonoFlop, noms d'époque à Jour de paie. |
 | 0.8.0-beta.4 | TheStick : coups plus lourds (arrêt à l'impact, projection vive puis freinée) et bonshommes plus grands à l'écran. Protocole 8. |
+| 0.8.0-beta.5 | Jour de paie : règles, plateau et montants de la grande boîte en euros, loterie comprise ; règles de 1996 retirées. Protocole 9. |
