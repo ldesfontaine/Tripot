@@ -84,10 +84,10 @@ if (process.argv.includes("--ecran")) {
         const w = (window as any).__world;
         const [me, o] = [w.actors[0], w.actors.find((a: any) => a.team !== w.actors[0].team)];
         for (const t of w.things) if (t.y > 4 && t.y < 13) t.k = -1;
-        Object.assign(me.body, { x: 13, y: 11, z: 0, cls, ammo: 4, reload: 0, cdMain: 0, vx: 0, vy: 0, lamp: 1 });
-        Object.assign(o.body, { x: 13 + d!, y: 11 + side! * 0.5, z: 0, vx: 0, vy: 0, k: -1, st: 0 });
+        Object.assign(me.body, { x: 13, y: 12.35, z: 0, cls, ammo: 4, reload: 0, cdMain: 0, vx: 0, vy: 0, lamp: 1 });
+        Object.assign(o.body, { x: 13 + d!, y: 12.35 + side! * 0.2, z: 0, vx: 0, vy: 0, k: -1, st: 0 });
         o.hp = 1e6, (o.safe = me.safe = 0);
-        Object.assign((window as any).__heist.look, { yaw: Math.atan2(side! * 0.5, d!), pitch: -0.1 });
+        Object.assign((window as any).__heist.look, { yaw: Math.atan2(side! * 0.2, d!), pitch: -0.1 });
       }, [d, side, cls]);
       await s.run(900);
       // On amène le corps, tel qu'on le voit, sous le viseur.
@@ -110,7 +110,7 @@ if (process.argv.includes("--ecran")) {
       const after = await s.world((w) => w.actors.find((a: any) => a.team !== w.actors[0].team).hp);
       n++;
       if (after < before) ok++;
-      console.log(`${cls ? "Costaud" : "Tireur"}, ${d} m, décalé de ${side * 0.5} m : ${after < before ? "touché" : "RATÉ"}`);
+      console.log(`${cls ? "Costaud" : "Tireur"}, ${d} m, décalé de ${(side * 0.2).toFixed(1)} m : ${after < before ? "touché" : "RATÉ"}`);
       await s.run(1200);
     }
   await st.close();
