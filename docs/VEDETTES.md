@@ -1,7 +1,8 @@
 # Objets vedettes
 
 Un objet vedette est un modèle très détaillé, cuit dans Blender vers un modèle léger et trois images. Le premier : la table
-de roulette. Elle ne remplace pas `theheist/table_roulette.glb`.
+de roulette. Au casino, elle remplace `theheist/table_roulette.glb` aux crans haut et moyen (`games/theheist/heroes.ts`), en version légère et
+avec les images laptop ; au cran bas, la table simple reste.
 
 ## Brancher la table
 
@@ -48,5 +49,3 @@ pas mesurée : cette machine n'a pas de carte graphique.
 - **Images compressées pour la carte graphique.** Le WebP se déplie en mémoire : 113 Mo pour une table, c'est trop pour en poser dix. Les
   feuilles compressées de l'étude 3D diviseraient ce chiffre par quatre.
 - **Reflets du vrai lieu.** Le vernis et le laiton reflètent une salle simplifiée ; ils attendent les reflets propres à chaque lieu.
-- **Lumière du jeu.** `loadHero` rend une matière ordinaire de Three.js. Pour la poser dans une partie, il faut la passer par la
-  lumière du lieu, comme `placeMaterial` le fait pour les personnages.
