@@ -12,7 +12,7 @@ Fichiers, dans `apps/client/public/models/vedette/` :
 |---|---|
 | `roulette.glb` | Nœuds `haut` et `bas` ; `haut_rotor` et `bas_rotor` tournent sur l'axe vertical de la table. Trois matières : `cylindre`, `plateau`, `pied`. Aucune image dedans. Au sol, avant vers +Z, en mètres. |
 | `roulette-<matière>-couleur-<qualité>.webp` | Couleur, en sRGB. |
-| `roulette-<matière>-relief-<qualité>.webp` | Relief tangent, vert vers le haut (OpenGL). |
+| `roulette-<matière>-relief-<qualité>.webp` | Relief tangent, vert vers le haut (OpenGL) ; `normalScale` : `RELIEF_CUIT`. |
 | `roulette-<matière>-orm-<qualité>.webp` | Occlusion en rouge, rugosité en vert, métal en bleu. |
 | `grain-drap.webp`, `grain-cuir.webp` | Grain fin répété, commun à tous les objets, gros PC seulement. |
 

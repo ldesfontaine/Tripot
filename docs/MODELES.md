@@ -195,6 +195,11 @@ sh art/blender/perso.sh tireur cuire couleur         # puis masques, relief, rm,
 sh art/blender/perso.sh tireur emballe
 ```
 
+Le relief est cuit vert vers le haut, avec des UV de glTF et sans tangentes : three.js veut alors `RELIEF_CUIT` (common/models/glb.ts)
+comme `normalScale`, sinon les pentes s'éclairent à l'envers.
+
+Au cran bas, un corps et son arme font un seul dessin : `persoPair` réunit leurs images au chargement.
+
 En jeu, ils sont allumés d'office. `?persos=anciens` dans l'adresse ramène les précédents sur cet appareil, `?persos=vrais` les
 réalistes. Les quatre changent ensemble. Au cran haut, un corps à plus de cinq mètres prend le maillage moyen, avec les mêmes images.
 `<classe>_ombre` (760 triangles, arme comprise) sert à toutes les ombres.
