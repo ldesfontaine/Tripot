@@ -212,8 +212,8 @@ describe("mon compte", () => {
     const p = await online(v);
     p.send({ t: "room.create", id: 1, game: "monoflop" });
     await p.next("room", (m) => m.room !== null);
-    expect((await v.post("color", { color: 0x9a6bff })).body).toEqual({ name: "Coloree", admin: true, color: 0x9a6bff });
-    expect((await p.next("room", (m) => m.room?.players[0]?.color === 0x9a6bff)).room).not.toBeNull();
+    expect((await v.post("color", { color: 0xa58cfb })).body).toEqual({ name: "Coloree", admin: true, color: 0xa58cfb });
+    expect((await p.next("room", (m) => m.room?.players[0]?.color === 0xa58cfb)).room).not.toBeNull();
     expect((await v.post("color", { color: 0x00ff00 })).status).toBe(403);
     expect((await new Visitor(b.url).post("color", { color: null })).body).toEqual({ error: "signed_out" });
     p.ws.close();

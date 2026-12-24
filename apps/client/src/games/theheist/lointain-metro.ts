@@ -1,3 +1,4 @@
+import { CALM } from "../common/calm.js";
 import * as THREE from "three";
 
 /*
@@ -19,7 +20,6 @@ export interface MetroLointain {
   dispose(): void;
 }
 
-const CALM = typeof matchMedia === "function" ? matchMedia("(prefers-reduced-motion: reduce)") : null;
 const gentle = (): boolean => !!CALM?.matches;
 
 /** Coordonnées jeu (x est, y nord, z haut) → Three.js (x, z, -y). */
@@ -379,7 +379,8 @@ function makeTunnelPortalMaterial(
 
         // Lueur douce de la station suivante au bout de la courbe (t = 28..42 m)
         float nextDist = smoothstep(22.0, 41.0, tHit);
-        float curveGlow = exp(-pow((pHit.x - curv * 180.0) * 0.55, 2.0)) * smoothstep(0.0, 1.2, pHit.y);
+        float aside = (pHit.x - curv * 180.0) * 0.55;
+        float curveGlow = exp(-aside * aside) * smoothstep(0.0, 1.2, pHit.y);
         vec3 stationGlow = vec3(0.11, 0.20, 0.25) * nextDist * (0.55 + 0.45 * curveGlow);
 
         // Rame lointaine qui s'éloigne (cran haut uniquement, coupée au cran bas et si calme)

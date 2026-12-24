@@ -139,7 +139,7 @@ export function createApi(d: ApiDeps) {
     const stored = a.password;
     try {
       const fresh = await hasher.hash(password, { account: a.id });
-      if (a.password === stored) accounts.update(a, { password: fresh });
+      if (a.password === stored && accounts.get(a.id) === a) accounts.update(a, { password: fresh });
     } catch (e) {
       if (!(e instanceof Busy)) d.journal.trouble("empreinte à refaire", e);
     }
@@ -170,7 +170,7 @@ export function createApi(d: ApiDeps) {
       const stored = known?.password ?? null;
       const right = await hasher.verify(b.password, stored, proven ? { account: proven } : { stranger: networkOf(c.ip) });
       // Le compte a pu changer pendant le calcul : on juge sur ce qu'il est maintenant.
-      if (!right || !known || known.password !== stored) {
+      if (!right || !known || accounts.get(known.id) !== known || known.password !== stored) {
         attempt.bad();
         // Jamais le pseudo tapé : on y écrit parfois son mot de passe par mégarde.
         d.journal.noisy(networkOf(c.ip), `connexion refusée depuis ${c.ip}${known ? ` pour ${known.name}` : ""}`);

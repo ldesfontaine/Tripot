@@ -7,9 +7,13 @@
 .stick-score { position: absolute; display: flex; align-items: baseline; gap: 0.45em; font-size: var(--t-s); opacity: 0.92; }
 .stick-score strong { font: 800 1.9rem/1 var(--font-display); font-variant-numeric: tabular-nums; }
 .stick-score em { font-style: normal; font-weight: 600; }
+.stick-score.away { opacity: 0.5; }
+.stick-score small { font-size: var(--t-xs); font-weight: 600; }
 .stick-score.won strong { animation: stick-won 0.45s var(--ease); }
-.corner-0 { left: 26px; top: 20px; }
-.corner-1 { right: 26px; top: 20px; flex-direction: row-reverse; }
+.corner-0 { left: calc(var(--corner) + var(--s3)); top: 14px; }
+.corner-1 { right: 26px; top: 14px; flex-direction: row-reverse; }
+/* Le score du premier joueur touche le logo : l'état du réseau passe dessous. */
+#app:has(.stick) .corner-alert { position: absolute; left: 0; top: calc(var(--corner) - var(--s1)); }
 .corner-2 { left: 26px; bottom: 74px; }
 .corner-3 { right: 26px; bottom: 22px; flex-direction: row-reverse; }
 @keyframes stick-won { 0% { scale: 1; } 30% { scale: 1.8; } 100% { scale: 1; } }
@@ -18,10 +22,11 @@
 .stick-word { position: absolute; left: 50%; top: 27%; translate: -50% -50%; max-width: 92%; text-align: center; white-space: nowrap; font: 800 10vw/0.92 var(--font-display); letter-spacing: -0.035em; pointer-events: none; animation: stick-word 0.22s cubic-bezier(0.2, 0.9, 0.3, 1); }
 .stick-word[hidden], .stick-timer[hidden] { display: none; }
 @keyframes stick-word { from { scale: 0.25; } 70% { scale: 1.06; } to { scale: 1; } }
-@media (prefers-reduced-motion: reduce) { .stick-word, .stick-score.won strong { animation: none; } }
-/* Carte des touches : en bas, le temps de les essayer. Une touche essayée pâlit ; toutes essayées, elle s'en va. */
-.stick-keys { position: absolute; left: 50%; bottom: var(--s4); translate: -50% 0; width: max-content; max-width: calc(100% - 200px); padding: var(--s3) var(--s5); display: flex; flex-wrap: wrap; justify-content: center; gap: var(--s2) var(--s5); border-radius: var(--r-ctl); background: rgb(24 19 31 / 0.9); font-size: var(--t-m); color: var(--text); transition: opacity 0.45s var(--ease), translate 0.45s var(--ease); pointer-events: none; }
-.stick-keys.gone { opacity: 0; translate: -50% 24px; }
+.calm :is(.stick-word, .stick-score.won strong) { animation: none; }
+/* Carte des touches : en haut, sous le chrono, le temps de les essayer. Une touche essayée pâlit ; toutes essayées, elle s'en va. */
+.stick-keys { position: absolute; left: 50%; top: 66px; translate: -50% 0; width: max-content; max-width: calc(100% - 260px); padding: var(--s3) var(--s5); display: flex; flex-wrap: wrap; justify-content: center; gap: var(--s2) var(--s5); border-radius: var(--r-ctl); background: rgb(24 19 31 / 0.9); font-size: var(--t-m); color: var(--text); transition: opacity 0.45s var(--ease), translate 0.45s var(--ease); pointer-events: none; }
+.stick-keys.gone { opacity: 0; translate: -50% -24px; }
+.stick-keys.under { opacity: 0; }
 .stick-keys > div { display: flex; align-items: center; gap: var(--s1); transition: opacity 0.3s var(--ease); }
 .stick-keys > div span { margin-left: var(--s1); }
 .stick-keys > div.done { opacity: 0.7; }
@@ -46,9 +51,3 @@
 .stick-objets { margin: var(--s2) 0 0; padding: 0; list-style: none; columns: 2; column-gap: var(--s6); font-size: var(--t-s); color: var(--text-soft); }
 .stick-objets li { break-inside: avoid; margin-bottom: var(--s2); }
 .stick-objets strong { color: var(--text); }
-.keymap { width: 100%; border-collapse: collapse; font-size: var(--t-s); }
-.keymap th { text-align: left; font-weight: 500; color: var(--muted); font-size: var(--t-xs); padding: var(--s1) var(--s2); }
-.keymap td { padding: 3px var(--s2); }
-.key { min-width: 104px; padding: var(--s1) var(--s3); border: 1px solid var(--line-strong); border-radius: var(--r-ctl); background: none; font-family: var(--font-mono); font-size: var(--t-xs); cursor: pointer; }
-.key:hover { background: var(--ink-high); }
-.key.wait { border-color: var(--orange-hover); color: var(--orange-hover); }

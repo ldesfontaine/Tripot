@@ -38,6 +38,15 @@ describe("serveur WebSocket", () => {
     expect(await p.closed).toBe(4002);
   });
 
+  it("retire sa salle à une page d'avant la mise à jour, pour qu'aucun voile ne reste sur le message", async () => {
+    const p = new Peer(new Visitor(b0.url));
+    await p.open();
+    p.send({ t: "hello", v: 3, client: "onglet-d-avant-0001" });
+    expect(await p.closed).toBe(4002);
+    expect(p.inbox.map((m) => m.t)).toEqual(["room", "bye"]);
+    expect(p.inbox[0]).toEqual({ t: "room", room: null });
+  });
+
   it("coupe un client qui parle avant de se présenter", async () => {
     const p = peer("Ana 4", true);
     await p.open();
@@ -109,6 +118,29 @@ describe("serveur WebSocket", () => {
     for (let k = 0; k < 400; k++) a.ws.send(Buffer.from([1, 2, 3]));
     expect(await a.next("error", (m) => m.code === "rate_limited")).toBeTruthy();
     a.ws.close();
+  });
+
+  it("en partie temps réel, l'avalanche d'un gel de vingt secondes n'expulse personne ; une inondation, si", async () => {
+    const a = peer("Ana 9g", true);
+    await a.hello();
+    a.send({ t: "room.create", id: 1, game: "thestick" });
+    const { room } = await a.next("room", (m) => m.room !== null);
+    const b = peer("Bob 9g");
+    await b.hello({ salon: room!.salon });
+    b.send({ t: "room.ready", id: 1, ready: true });
+    await b.next("ack");
+    a.send({ t: "room.start", id: 2 });
+    await a.next("game");
+    const { encodeInputPacket } = await import("@tripot/shared");
+    const flood = (n: number) => {
+      for (let k = 1; k <= n; k++) a.ws.send(encodeInputPacket({ ackSnap: 0xffff, viewTick: 0, inputs: [{ seq: k & 0xffff, buttons: 0 }] }));
+    };
+    flood(1200);
+    a.send({ t: "ping", n: 77 });
+    expect(await a.next("pong", (m) => m.n === 77)).toBeTruthy();
+    flood(4000);
+    expect(await a.closed).toBe(4003);
+    b.ws.close();
   });
 
   it("fait entrer un invité par le lien du salon, puis lance une partie de MonoFlop", async () => {

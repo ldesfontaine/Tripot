@@ -1,4 +1,4 @@
-import { MAP_IDS, PROPS, loadMap, mapDef } from "@tripot/shared/theheist";
+import { MAP_IDS, PROPS, loadMap, mapDef, type MapId } from "@tripot/shared/theheist";
 import { qualityPref } from "../common/prefs.js";
 import { fetchSheets } from "../common/matter/sheets.js";
 import { fetchModel } from "../common/models/glb.js";
@@ -11,15 +11,26 @@ import { SHEETS_OF, fineMatter } from "./matters.js";
 import { passageModels } from "./passages.js";
 import { peopleModels, preloadPeople } from "./people.js";
 import { bakeSome } from "./place.js";
+import { newRoom } from "./salle/plan.js";
+import { fetchSalle } from "./salle/salle.js";
 
 /*
  * Pendant l'attente en salle : le code 3D et les modèles arrivent dans le cache du navigateur. La partie s'ouvre
  * alors meublée, même loin du serveur.
  */
-let done = false;
-export async function preload(): Promise<void> {
-  if (done) return;
-  done = true;
+let done: Promise<void> | null = null;
+const kept = new Set<MapId>();
+/** `map` : le lieu choisi dans la salle. Tiré au sort, on ne prend que les modèles de chacun : ses images viendront avec la manche. */
+export async function preload(map: MapId | "hasard"): Promise<void> {
+  await (done ??= common());
+  for (const id of map === "hasard" ? MAP_IDS : [map]) {
+    if (kept.has(id) || !newRoom(id)) continue;
+    if (map !== "hasard") kept.add(id);
+    await fetchSalle(id, map === "hasard" ? null : 512);
+  }
+}
+
+async function common(): Promise<void> {
   void import("./stage.js").catch(() => {});
   const names = [...peopleModels(), ...gearModels(), ...lampModels(), ...passageModels(), ...PROPS.map((p) => p.id), "wagon", ...MAP_IDS.flatMap((id) => lots(mapDef(id)).map((l) => l.model)), ...backdropModels(), ...detailModels()];
   const list = [...new Set(names)].filter((n) => n !== "voiture");

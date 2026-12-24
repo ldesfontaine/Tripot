@@ -5,7 +5,7 @@
  */
 import type { Page } from "playwright-core";
 import { TILES, JourDePaie as Jdp, regionTiles, type GameId, type JourDePaie, type MonoFlop } from "../packages/shared/src/index.ts";
-import { withTripot } from "./lib/harness.mjs";
+import { menu, withTripot } from "./lib/harness.mjs";
 import { faults } from "./lib/lisible.ts";
 import { jourDePaieStep, monoflopStep } from "./lib/robots.ts";
 import { beJoueur, playScene, writeScene, type Scene } from "./lib/stage.ts";
@@ -13,7 +13,8 @@ import { installBlinds } from "./lib/tape.mjs";
 
 const NAMES = ["Maximilienne-Ana", "Bob", "Jean-Christophe2", "Wolfgang Mozart.", "Eve", "Frederic le Gran"];
 const ME = NAMES[0]!;
-const SIZES = [[1366, 768], [1440, 900], [1920, 1080]] as const;
+/** Largeur, hauteur, taille du texte (Réglages). Le plus grand texte se juge au pire : six joueurs, le plus petit écran. */
+const SIZES = [[1366, 768, 100], [1440, 900, 100], [1920, 1080, 100], [1366, 768, 125]] as const;
 type State = MonoFlop.MState | JourDePaie.JState;
 
 /** Une enchère dure vingt secondes, moins que l'ouverture d'un plateau sur une machine chargée : elle attend. */
@@ -96,7 +97,7 @@ const CASES: Record<string, [(dir: string) => unknown, (page: Page) => Promise<v
       await page.keyboard.press("Tab");
       await must(page.locator(".seat:has(:focus-visible) .dossier").first().isVisible(), "le clavier n'ouvre pas le dossier");
       await page.evaluate(() => (document.activeElement as HTMLElement).blur());
-      await page.locator(".bar-tools button", { hasText: "Journal" }).click();
+      await menu(page, "Journal");
       await must(visible(page, ".journal-panel li"), "le journal ne s'ouvre pas");
       const open = await faults(page);
       if (open.length) throw new Error(`journal ouvert, ${open.join(" ; ")}`);
@@ -165,12 +166,13 @@ const CASES: Record<string, [(dir: string) => unknown, (page: Page) => Promise<v
   "Jour de paie à 6, enchère": [auctioned(6), async (page) => must((await visible(page, ".play .turn-clock")) && (await page.locator(".bids .btn").count()) === 3, "l'enchère ne se comprend pas")],
 };
 
-const run = (w: number, h: number) => ([tag, [seed, check]]: [string, (typeof CASES)[string]]) =>
-  withTripot(`e2e:interface ${w} ${tag}`, async ({ browser, base, errors }) => {
+const run = (w: number, h: number, text: number) => ([tag, [seed, check]]: [string, (typeof CASES)[string]]) =>
+  withTripot(`e2e:interface ${w}${text === 100 ? "" : ` texte ${text} %`} ${tag}`, async ({ browser, base, errors }) => {
     const page = await (await browser.newContext({ viewport: { width: w, height: h } })).newPage();
     page.setDefaultTimeout(90_000);
     page.on("pageerror", (e) => errors.push(e.message));
     await page.addInitScript("globalThis.__name ??= (f) => f");
+    await page.addInitScript((t) => void (location.protocol.startsWith("http") && localStorage.setItem("tripot.taille", String(t))), text);
     await installBlinds(page);
     await beJoueur(page, base, 0);
     await page.goto(`${base}/?fast`);
@@ -185,9 +187,11 @@ const run = (w: number, h: number) => ([tag, [seed, check]]: [string, (typeof CA
 
 let failed = 0;
 // Deux pages à la fois : au-delà, une machine partagée et sans carte graphique met trop longtemps à ouvrir les plateaux.
-for (const [w, h] of SIZES) {
-  const cases = Object.entries(CASES).filter(([tag]) => tag.includes(process.argv[2] ?? ""));
-  for (let k = 0; k < cases.length; k += 2) failed += (await Promise.all(cases.slice(k, k + 2).map(run(w, h)))).filter(Boolean).length;
+let count = 0;
+for (const [w, h, text] of SIZES) {
+  const cases = Object.entries(CASES).filter(([tag]) => tag.includes(process.argv[2] ?? "") && (text === 100 || tag.includes("à 6")));
+  count += cases.length;
+  for (let k = 0; k < cases.length; k += 2) failed += (await Promise.all(cases.slice(k, k + 2).map(run(w, h, text)))).filter(Boolean).length;
 }
-console.log(failed ? `${failed} cas en échec` : `${SIZES.length * Object.keys(CASES).filter((tag) => tag.includes(process.argv[2] ?? "")).length} cas passés`);
+console.log(failed ? `${failed} cas en échec` : `${count} cas passés`);
 process.exit(failed ? 1 : 0);

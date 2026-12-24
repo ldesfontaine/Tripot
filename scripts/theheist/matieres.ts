@@ -80,7 +80,7 @@ async function matter(s: Awaited<ReturnType<typeof st.open>>, mode: string): Pro
 }
 if (film) {
   mkdirSync(film, { recursive: true });
-  const s = await st.open({ map: lieu, names: ["Ana", "Bo", "Cléo"], play: true, calm: true, quality: arg("q", "haute") as "haute", width: 640, height: 360, learned: ["objet", "vitrine", "issue", "leurre", "tourne", "tir", "scanner", "fumee"] });
+  const s = await st.open({ map: lieu, names: ["Ana", "Bo", "Cléo"], play: true, calm: true, quality: arg("q", "haute") as "haute", width: 640, height: 360 });
   const [x0, y0, cap] = arg("de", "21.6,23.2,2.45").split(",").map(Number) as [number, number, number];
   for (const mode of arg("mode", "avant,nouvelles").split(",")) {
     await matter(s, mode);
@@ -115,7 +115,7 @@ if (film) {
 }
 try {
   for (const q of arg("q", "haute").split(",")) {
-    const s = await st.open({ map: lieu, names: process.argv.includes("--grande") ? ["Ana", "Bo", "Cléo", "Dan"] : ["Ana", "Bo", "Cléo"], play: true, calm: true, quality: q as "haute", width: Number(arg("w", "1280")), height: Number(arg("h", "720")), learned: ["objet", "vitrine", "issue", "leurre", "tourne", "tir", "scanner", "fumee"] });
+    const s = await st.open({ map: lieu, names: process.argv.includes("--grande") ? ["Ana", "Bo", "Cléo", "Dan"] : ["Ana", "Bo", "Cléo"], play: true, calm: true, quality: q as "haute", width: Number(arg("w", "1280")), height: Number(arg("h", "720")) });
     for (const mode of arg("modes", "avant,nouvelles").split(",")) {
       await matter(s, mode);
       // allege1 à allege3 : ce que coupe la qualité automatique, l'une après l'autre.

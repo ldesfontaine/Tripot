@@ -216,6 +216,11 @@ export class LoginStore {
     return mine.length;
   }
 
+  /** Restes d'un compte supprimé : ils n'ouvrent plus rien, mais n'ont plus rien à faire là. */
+  endOrphans(exists: (account: string) => boolean): void {
+    for (const id of new Set([...this.byId.values(), ...this.devices].map((x) => x.account))) if (!exists(id)) this.endAccount(id);
+  }
+
   sweep(): void {
     const dead = [...this.byId.values()].filter((l) => this.expired(l));
     for (const l of dead) this.drop(l);

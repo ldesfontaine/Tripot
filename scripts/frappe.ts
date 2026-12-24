@@ -7,11 +7,11 @@
 import { writeFileSync } from "node:fs";
 import { Body, Pt } from "../apps/client/src/games/thestick/body.ts";
 import { Brush } from "../apps/client/src/games/thestick/brush.ts";
-import { bright, drawStickman, drawTrails } from "../apps/client/src/games/thestick/figures.ts";
+import { drawStickman, drawTrails } from "../apps/client/src/games/thestick/figures.ts";
 import { stage, toneOf } from "../apps/client/src/games/thestick/flat.ts";
 import { Effects } from "../apps/client/src/games/thestick/fx.ts";
 import { Raster, sheet } from "./lib/raster.ts";
-import { Act, Btn, HARD, HUGE, Item, createWorld, envAt, arenaOf, stepWorld, type World } from "../packages/shared/src/index.ts";
+import { Act, Btn, HARD, HUGE, Item, PLAYER_COLORS, createWorld, envAt, arenaOf, stepWorld, type World } from "../packages/shared/src/index.ts";
 import "../packages/shared/src/games/thestick/flat-ground.ts";
 
 interface Case { name: string; dmg: number; item: number; keys: number; gap: number }
@@ -54,8 +54,8 @@ for (const c of CASES) {
     b.begin();
     const cam = { x: 780, y: 610 };
     stage(b, arenaOf(w), env(), 0, null, []);
-    w.fighters.forEach((o, k) => drawTrails(b, { ...o, local: false }, bodies[k]!, bright(k ? 0xa58cd8 : 0xd96542)));
-    w.fighters.forEach((o, k) => drawStickman(b, { ...o, local: false }, bodies[k]!, bright(k ? 0xa58cd8 : 0xd96542), 0));
+    w.fighters.forEach((o, k) => drawTrails(b, { ...o, local: false }, bodies[k]!, PLAYER_COLORS[k]!));
+    w.fighters.forEach((o, k) => drawStickman(b, { ...o, local: false }, bodies[k]!, PLAYER_COLORS[k]!, 0));
     fx.draw(b, 1000 / 60);
     const r = new Raster(W, H, 2);
     r.paint(b, { ...cam, z: 0.95 }, toneOf("usine").sky);
@@ -67,7 +67,7 @@ for (const c of CASES) {
       contact = t;
       bodies[1]!.struck(Math.sign(v.vx) * Math.abs(v.vx), v.vy, Math.min(1, hit.kb / 1300), hit.y);
       const l = Math.hypot(v.vx, v.vy) || 1;
-      fx.hit(hit.x, hit.y, v.vx / l, v.vy / l, hit.kb >= HUGE ? 2 : hit.kb >= HARD ? 1 : 0, bright(0xa58cd8));
+      fx.hit(hit.x, hit.y, v.vx / l, v.vy / l, hit.kb >= HUGE ? 2 : hit.kb >= HARD ? 1 : 0, PLAYER_COLORS[1]);
     }
     show();
     if (out) draw(t);

@@ -501,6 +501,55 @@ describe("pénurie", () => {
     expect([t.turn, t.stage]).toEqual(["a", "roll"]);
   });
 
+  // [A] p. 3, la même phrase : « plus de maisons que la Banque n'en possède ». Ce qu'un joueur « veut » : ce qu'il peut poser et
+  // payer tout de suite, un bâtiment par terrain. a en placerait deux, b trois : la vente vaut dès qu'il en reste moins de cinq.
+  const left = (n: number) => {
+    const t = lastHouse().put("Port Ouenghi", { houses: 4 });
+    // 32 posées ; c en rend n, en partant de ses terrains les plus hauts.
+    const owned = [...BROUSSE, ...LAGON];
+    for (let k = 0; k < n; k++) t.put(owned[k]!, { houses: 3 });
+    expect(t.built.houses).toBe(32 - n);
+    return t;
+  };
+
+  it("les dernières maisons, plus demandées qu'il n'en reste, partent une à une aux enchères", () => {
+    for (const n of [2, 3, 4]) expect(left(n).play("a", { k: "build", tile: Table.i("Anse Vata") }).stage).toBe("auction");
+    const t = left(2).play("a", { k: "build", tile: Table.i("Anse Vata") });
+    t.play("b", { k: "bid", amount: 2500, tile: Table.i("Koné") }).passAll("b");
+    expect([t.houses("Koné"), t.houses("Anse Vata"), t.cash("b")]).toEqual([1, 0, START - 2500]);
+    // Il en reste une, toujours disputée : la suivante se vend aussi.
+    expect(t.play("a", { k: "build", tile: Table.i("Anse Vata") }).stage).toBe("auction");
+  });
+
+  it("assez de maisons pour toute la demande : on achète au prix du titre, sans vente", () => {
+    const t = left(5).play("a", { k: "build", tile: Table.i("Anse Vata") });
+    expect([t.stage, t.houses("Anse Vata"), t.cash("a")]).toEqual(["roll", 1, START - 2000]);
+  });
+
+  it("un seul joueur en veut plus qu'il n'en reste : pas de vente", () => {
+    const t = left(1);
+    t.cash("b", 0);
+    expect(t.play("a", { k: "build", tile: Table.i("Anse Vata") }).stage).toBe("roll");
+  });
+
+  it("la demande se compte à ce que chacun peut payer", () => {
+    const t = left(3);
+    // b n'a de quoi poser qu'une maison, a aussi : deux demandes pour trois maisons.
+    t.cash("a", 2000);
+    t.cash("b", 2100);
+    expect(t.play("a", { k: "build", tile: Table.i("Anse Vata") }).stage).toBe("roll");
+  });
+
+  it("les derniers hôtels, de même", () => {
+    const t = new Table().give("c", ...BROUSSE, ...ILES, "Îlot Canard", "Îlot Maître", "Îlot Amédée").give("a", ...BAIES).give("b", ...VKP);
+    for (const n of [...BROUSSE, ...ILES]) t.put(n, { hotel: true });
+    for (const n of ["Îlot Canard", "Îlot Maître", "Îlot Amédée"]) t.put(n, { hotel: true });
+    for (const n of [...BAIES, ...VKP]) t.put(n, { houses: 4 });
+    // Deux hôtels à la banque, cinq demandés.
+    expect(t.built.hotels).toBe(10);
+    expect(t.play("a", { k: "build", tile: Table.i("Anse Vata") }).stage).toBe("auction");
+  });
+
   // Même règle : si l'autre n'en veut pas, il n'y a pas « deux ou plusieurs joueurs », et le prix est celui du titre.
   it("la dernière maison, voulue par un seul, se paie au prix du titre", () => {
     const t = lastHouse().play("a", { k: "build", tile: Table.i("Anse Vata") }).passAll("a");

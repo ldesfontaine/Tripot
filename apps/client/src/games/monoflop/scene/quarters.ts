@@ -80,7 +80,7 @@ export function thinOut(country: THREE.Group, low: boolean): void {
 /** Ce qui flotte partage un matériau à part, qui le fait danser sur l'eau. */
 const FLOATS = ["boat", "dinghy", "buoy"];
 
-export function plantCountry(): { group: THREE.Group; live(t: number): void } {
+export function plantCountry(): { group: THREE.Group; /** Bateaux et bouées au mouillage. */ floating: THREE.Object3D[]; live(t: number): void } {
   const plots = Object.fromEntries(Object.keys(PROPS).map((k) => [k, [] as Spot[]])) as Record<PropName, Spot[]>;
   const taken: { x: number; z: number; r: number }[] = [];
   const put = (name: PropName, p: Omit<Spot, "y"> & { y?: number }): boolean => {
@@ -176,5 +176,5 @@ export function plantCountry(): { group: THREE.Group; live(t: number): void } {
     m.name = name;
     group.add(m);
   }
-  return { group, live: floating.live };
+  return { group, floating: group.children.filter((m) => FLOATS.includes(m.name)), live: floating.live };
 }

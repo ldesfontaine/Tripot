@@ -2,11 +2,6 @@
  * Codec binaire du canal temps réel (TheStick). Little-endian, quantifié.
  */
 
-export const BinOp = {
-  Input: 1,
-  Snapshot: 2,
-} as const;
-
 export class ByteWriter {
   private buf: Uint8Array;
   private view: DataView;

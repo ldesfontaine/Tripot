@@ -31,7 +31,7 @@ try {
         Object.assign(a.body, { x: g[0], y: g[1], z: 0, vx: 0, vy: 0, vz: 0, yaw: g[2], face: g[2], pitch: g[5] ?? 0, cls: g[3], st: g[4] ?? 0, k: -1, lamp: 1, t: 999999 });
         a.gone = false;
       });
-      Object.assign(w.prize, prise >= 0 ? { st: B.Prize.Carried, by: prise } : { st: B.Prize.Home, by: -1 });
+      Object.assign(w.prizes[0], prise >= 0 ? { st: B.Prize.Carried, by: prise } : { st: B.Prize.Home, by: -1 });
       w.exit = sortie;
       w.cut = coupe;
     }, [c.gens, c.prise ?? -1, c.sortie ?? -1, !!c.coupe] as const);

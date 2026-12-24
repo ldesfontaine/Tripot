@@ -41,7 +41,7 @@ export class Surface {
   }
 
   /** Prend la sonde. Le cube ne peut pas se lire pendant qu'on l'écrit : une image vide tient sa place. */
-  look(scene: THREE.Scene, room: Room): void {
+  look(scene: THREE.Scene, room: Room, face?: (eye: THREE.Camera) => void): void {
     const { uProbe, uProbeAt, uProbeLow, uProbeHigh } = this.uniforms as Record<string, { value: any }>;
     uProbeAt!.value.copy(room.at);
     uProbeLow!.value.copy(room.low);
@@ -51,7 +51,10 @@ export class Surface {
     const eye = new THREE.CubeCamera(0.05, 60, this.cube);
     eye.position.copy(room.at);
     const auto = scene.matrixWorldAutoUpdate;
+    const before = scene.onBeforeRender;
+    if (face) scene.onBeforeRender = (_r, _s, cam) => face(cam);
     eye.update(this.renderer, scene);
+    scene.onBeforeRender = before;
     scene.matrixWorldAutoUpdate = auto;
     uProbe!.value = this.cube.texture;
     this.taken = true;

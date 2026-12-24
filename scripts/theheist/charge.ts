@@ -11,7 +11,8 @@ import { studio } from "./plateau.ts";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const arg = (k: string, d: string): string => process.argv.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3) ?? d;
 const cran = arg("cran", "basse") as "basse" | "moyenne" | "haute";
-const most = cran === "basse" ? { calls: 100, triangles: 200_000 } : { calls: 130, triangles: 280_000 };
+/** La grande salle du casino, d'un seul tenant, a son propre plafond de triangles ; les dessins, eux, ne montent pas. */
+const mostOf = (map: string): { calls: number; triangles: number } => (cran === "basse" ? { calls: 100, triangles: map === "casino" ? 260_000 : 200_000 } : { calls: 130, triangles: map === "casino" ? 400_000 : 280_000 });
 const names = ["Ana", "Bo", "Cléo", "Dan", "Eve", "Fred"].slice(0, Number(arg("joueurs", "6")));
 interface View { x: number; y: number; z: number; yaw: number; calls: number; triangles: number }
 
@@ -19,6 +20,7 @@ const st = await studio();
 let bad = false;
 try {
   for (const map of arg("lieu", "casino,rue,metro").split(",") as ("casino" | "rue" | "metro")[]) {
+    const most = mostOf(map);
     const s = await st.open({ map, names, play: true, calm: true, quality: cran, width: 640, height: 360 });
     if (process.argv.includes("--avant")) await s.page.evaluate(() => (localStorage.setItem("tripot.theheist.matieres", "avant"), (window as any).__heist.stage().applyMatter()));
     // Les modèles du lieu arrivent en temps réel.
@@ -96,7 +98,7 @@ try {
       stage.scene.traverseVisible((m: any) => {
         if (!m.isMesh || (m.frustumCulled && !view.intersectsObject(m))) return;
         const g = m.geometry;
-        const one = (g.index ? g.index.count : g.attributes.position.count) / 3;
+        const one = Math.min(g.drawRange.count, g.index ? g.index.count : g.attributes.position.count) / 3;
         const n = m.isInstancedMesh ? m.count : Number.isFinite(g.instanceCount) ? g.instanceCount : 1;
         const k = stage.objects.batches.findIndex((b: any) => b.mesh === m);
         list.push([Math.round(one * n), `${k >= 0 ? `objet ${(window as any).__B.PROPS[k].id}` : m.name || m.parent?.name || m.parent?.parent?.name || "décor"} ${Math.round(one)} × ${n}`]);

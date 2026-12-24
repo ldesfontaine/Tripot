@@ -850,7 +850,7 @@ class Classe:
             p["bas"]["pos"] = p["bas"]["pos"] + p["bas"]["nor"] * p["avance"]
         dit("dessous retirés :", cuisson.sans_dessous(L, getattr(P, "dessous", {})))
         gros = {p["nom"] for p in L if len(p["bas"]["tri"]) > 1000}
-        for suite, cran, but, but_arme, chair in (("_haut", "h", 11000, 1500, (2400, 680, 420, 1.0)), ("", "m", 4500, 500, (780, 190, 125, 0.35)), ("_bas", "b", 2100, 400, (330, 70, 50, 0.16))):
+        for suite, cran, but, but_arme, chair in (("_haut", "h", 11000, 2600, (2400, 680, 420, 1.0)), ("", "m", 4500, 900, (780, 190, 125, 0.35)), ("_bas", "b", 2100, 640, (330, 70, 50, 0.16))):
             # Le visage, les mains et les souliers ont leur part ; les grands vêtements, une fraction ; les petites pièces restent entières.
             parts = {}
             for p in L:

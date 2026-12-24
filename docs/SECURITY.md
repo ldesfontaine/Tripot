@@ -16,10 +16,11 @@ indépendante avant la 0.7.3 (voir plus bas). La colonne « Vérifié par » dit
 | Liens en attente | Changer son mot de passe ou se déconnecter partout annule les liens de mot de passe déjà envoyés. Dès qu'un administrateur existe, plus aucun lien d'hôte ne marche. | `accounts/revue.test.ts` |
 | Session | Jeton de 256 bits, haché sur disque, neuf à chaque connexion. Cookie `HttpOnly`, `SameSite=Strict`, `Secure` et préfixe `__Host-` en HTTPS, un nom par port. « Rester connecté » : 30 jours sans visite, 180 au plus ; sinon 12 heures et 7 jours. | `accounts/*.test.ts` (fixation, attributs, expiration) |
 | Vol de cookie | Le jeton change chaque jour. Un ancien jeton présenté après coup coupe toute la session, celle du voleur comme celle du joueur, et s'inscrit au journal. | `accounts/sessions.test.ts` |
-| Coupure | Déconnexion, mot de passe changé, compte désactivé, session expirée : les WebSocket ouverts tombent aussitôt, y compris ceux qui ne se sont pas encore présentés. | `accounts/sessions.test.ts`, `pnpm e2e:comptes` |
+| Coupure | Déconnexion, mot de passe changé, compte désactivé ou supprimé, session expirée : les WebSocket ouverts tombent aussitôt, y compris ceux qui ne se sont pas encore présentés. | `accounts/sessions.test.ts`, `pnpm e2e:comptes` |
 | Autre site | `Origin` exigé et comparé à l'hôte (ou à une liste) sur chaque demande HTTP qui change quelque chose et sur le WebSocket ; JSON obligatoire ; `Sec-Fetch-Site` vérifié. Si `TRIPOT_PUBLIC_URL` est donnée, un autre nom de domaine est refusé ; une adresse IP reste admise. | `accounts/api.test.ts`, `server.test.ts` |
 | Essais répétés | Ralentir sans fermer : voir plus bas. Même réponse et même durée que le pseudo existe ou non. | `accounts/units.test.ts`, `accounts/api.test.ts` (durées comparées) |
-| Administration | Réservée aux comptes administrateurs, confirmée à l'écran, journalisée (`data/audit.log`). Les liens créés ne vont qu'à la personne qui les demande. Un administrateur ne peut toucher à un autre qu'en console. | `accounts/sessions.test.ts` (chaque action essayée par un compte normal) |
+| Administration | Réservée aux comptes administrateurs, confirmée à l'écran, journalisée (`data/audit.log`). Les liens créés ne vont qu'à la personne qui les demande. Un administrateur ne peut toucher à un autre qu'en console ; seul l'hôte du site peut supprimer le compte d'un autre administrateur. | `accounts/sessions.test.ts` (chaque action essayée par un compte normal) |
+| Suppression | « Supprimer », dans la liste des comptes, est définitif : voir plus bas. Jamais son propre compte, ni celui de l'hôte : il reste donc toujours un administrateur. | `accounts/erase.test.ts` |
 | Secrets | Ni mot de passe ni jeton dans les journaux, les fichiers ou les URL. Un pseudo inconnu n'est pas journalisé : on y tape parfois son mot de passe. | `accounts/api.test.ts` (recherche dans tous les fichiers et journaux) |
 
 ## Invités : jouer avec le lien d'une salle
@@ -93,12 +94,30 @@ compte reviendrait à offrir ce blocage à n'importe qui.
 | XSS | Aucun `innerHTML` ; tout texte passe par `textContent`. | Relecture, `dom.ts` est le seul point d'écriture |
 | Triche | Hasard, règles, tours et temps côté serveur. L'ordre des paquets et les choix secrets ne quittent jamais le serveur. En temps réel, seuls des boutons sont reçus. Une place par compte. | Tests des moteurs, `lobby.test.ts` |
 | Données | Dossier en 0700, fichiers en 0600, écriture atomique, verrou entre le serveur et la console. Un fichier de comptes abîmé empêche le démarrage au lieu de repartir de zéro. Une panne de moteur reste confinée à sa salle. | `accounts/units.test.ts`, `lobby.test.ts` |
-| Disque plein | Le serveur et les parties continuent. Chaque écriture passe par un fichier temporaire : la sauvegarde d'avant reste entière, et tout s'écrit dès que la place revient. Une inscription impossible le dit et ne consomme pas le lien ; désactiver un compte prend effet quand même. L'administration affiche l'alerte. | `accounts/revue.test.ts`, vrai disque plein avec partie en cours et coupure nette |
+| Disque plein | Le serveur et les parties continuent. Chaque écriture passe par un fichier temporaire : la sauvegarde d'avant reste entière, et tout s'écrit dès que la place revient. Une inscription impossible le dit et ne consomme pas le lien ; désactiver ou supprimer un compte prend effet quand même. L'administration affiche l'alerte. | `accounts/revue.test.ts`, vrai disque plein avec partie en cours et coupure nette |
 | Journal | Lignes courtes ; celles qu'un visiteur peut provoquer sont limitées à dix par minute et par source, soixante en tout, le reste est résumé. Journal d'administration : deux fichiers de 2 Mo. Journal du conteneur : deux fichiers de 5 Mo. | `sockets.test.ts`, `accounts/revue.test.ts` |
 | Exposition | Écoute sur 127.0.0.1 ; refus de démarrer en clair sur une adresse publique. Conteneur sans privilège, en lecture seule, port publié sur 127.0.0.1 seulement. 384 Mo de mémoire, relance par Docker si le serveur tombe. | `net.test.ts`, `scripts/docker-run.sh` |
 
 Les robots, les parcours et le client texte créent de vrais comptes avec de vraies invitations : il n'existe
 ni option, ni variable d'environnement, ni compte d'essai qui saute la connexion.
+
+## Partie portée par un joueur
+
+Éteint par défaut. Allumé, l'hôte d'une salle peut confier la partie au navigateur d'un joueur. Celui-ci a alors tout pouvoir **sur cette partie** (score, hasard, ce que le jeu cache)
+et aucun ailleurs. Son résultat est marqué par le serveur, à l'écran et dans le chat.
+
+| Surface | Mesure | Vérifié par |
+|---|---|---|
+| Qui porte | Le serveur seul le dit, et numérote chaque passage. Une copie ou un canal d'un autre numéro, ou d'un autre joueur, ne compte pas. Un joueur qui prétend ne plus entendre le porteur ne prend pas sa place : si le porteur vit encore, vu du serveur, la partie revient au serveur ; s'il est coupé du serveur, il faut que tous le disent, ou que trois secondes passent. À deux joueurs, l'autre est seul témoin : à la moindre coupure du porteur, il peut hériter de la partie. | `carry.test.ts` |
+| Droits | Porter ne donne aucune action de plus. Comptes, salle, chat, pseudos, couleurs, équipes et réglages restent au serveur. | `carry.test.ts`, `carry-server.test.ts` |
+| Copie envoyée au serveur | Acceptée du porteur seulement, 128 Ko au plus, 384 Ko dépliée, relue par un schéma strict au moment de reprendre ou d'enregistrer. Illisible : la partie repart de la copie d'avant, sinon du moment où elle a été confiée, avec une phrase dans le chat. Elle ne peut ni gêner l'enregistrement des autres salles, ni rendre un joueur muet. | `carry.test.ts`, `carry-board.test.ts`, `games/*/carry.test.ts` (chaque valeur remplacée) |
+| Ce que reçoit un joueur | Trois sortes de trames, bornées en taille et en débit. Chaque nombre d'un instantané est vérifié, et l'heure du jeu ne peut pas bondir. La vue est refaite avec ce que sait la salle : ni texte, ni adresse, ni terrain ne viennent du porteur. Après douze refus, la page demande le retour au serveur. | `games/*/carry.test.ts` |
+| Ce que reçoit le porteur | Les gestes des autres, avec la lecture et le débit du serveur, dans un ouvrier. Un coup de plateau : vingt d'affilée, puis cinq par seconde ; seul le remplaçant confirme une copie. | `games/*/carry.test.ts`, `carry/board.test.ts` |
+| Mise en relation | Entre joueurs d'une même salle qui ont dit oui, 4 Ko au plus, 24 messages puis 3 par seconde de l'un à l'autre ; un voisin bavard ne fait pas couper celui qui lui répond. Une description qui parle d'autre chose que de données est refusée ; les adresses proposées sont filtrées (UDP, port 1024 et plus, 24 au plus). | `carry.test.ts` |
+| Adresses IP | Chacun l'apprend et accepte avant : les joueurs reliés voient l'adresse des autres. Le serveur STUN, et le relais s'il est configuré, voient celle de qui a dit oui. | `pnpm ami:essai eteint` (aucun paquet) |
+
+**Ce qui reste possible** : un porteur ou son remplaçant peut tricher, lire les secrets du jeu, faire ramer ou arrêter la partie ; un joueur relié peut envoyer du trafic inutile à l'adresse
+d'un autre ; un joueur qui ment sur ses liaisons peut faire revenir la partie au serveur.
 
 ## Derrière un proxy HTTPS
 
@@ -131,6 +150,20 @@ mène plus aucune salle, et les liens en attente qu'il a créés (administration
 Les liens d'administration et de mot de passe créés par une version d'avant n'ont pas d'auteur connu : ils sont annulés aussi. Le journal
 d'administration garde une ligne. L'hôte garde toujours son rôle. Les comptes qu'il a créés, administrateurs compris,
 restent : la commande liste les autres administrateurs, à retirer un par un.
+
+## Supprimer un compte
+
+Tout de suite : ses pages se ferment, ses sessions, son mot de passe et les liens qu'il a créés ne valent plus rien, une
+connexion en cours de vérification échoue. Son pseudo redevient libre et ne rend rien à qui le reprend. Il sort de sa salle ;
+celle qu'il menait passe à un autre administrateur présent dedans, sinon elle ferme. Une partie en cours continue avec « Compte
+supprimé » à sa place.
+
+Il ne reste ni son pseudo ni son identifiant dans le dossier de données : comptes, sessions, liens, salles, messages, journal
+d'administration et copies mises de côté sont nettoyés. Le journal note qu'un compte a été supprimé, et par qui, pas lequel. Si le
+disque est plein, le nettoyage recommence jusqu'à réussir.
+
+Hors de portée du serveur : le journal du conteneur (deux fichiers de 5 Mo qui tournent, où figurent pseudos et adresses de
+connexion ; `docker rm` les efface) et tes propres sauvegardes du dossier de données.
 
 ## Accès perdu
 
@@ -205,8 +238,8 @@ du relecteur rejoués ensuite :
 - **Cookie d'invité** : il ne change pas chaque jour comme celui des comptes. Copié, il donne la place dans cette salle,
   jusqu'à sa fermeture ; le dernier navigateur ouvert prend la main et l'autre le voit.
 - **Session d'administrateur volée** : elle permet d'inviter, y compris de nouveaux administrateurs, de désactiver et de créer des liens de mot de passe,
-  donc de prendre n'importe quel compte ordinaire, sans redemander le mot de passe. Elle ne peut rien contre un
-  autre administrateur.
+  donc de prendre n'importe quel compte ordinaire, sans redemander le mot de passe. Elle peut aussi supprimer des comptes
+  ordinaires, pour de bon. Contre un autre administrateur, seule celle de l'hôte du site peut quelque chose : le supprimer.
 - Pas de second facteur, ni d'alerte lors d'une connexion depuis un nouvel appareil.
 - Pas de protection contre un déni de service venu d'Internet : rester derrière le VPN ou un proxy TLS.
 - `pnpm audit` au 22 décembre 2026 : aucune vulnérabilité connue, outils de développement compris. À relancer

@@ -25,21 +25,23 @@ export interface Tone {
 }
 
 export const TONES: Record<string, Tone> = {
-  chantier: { sky: 0x4b4740, far: 0x545047, mid: 0x3f3b34, near: 0x322f29, haze: 0x6a6457, body: 0x12110f, edge: 0x2f74f2, mark: 0x2b2824 },
-  toits: { sky: 0x3b415a, far: 0x444a66, mid: 0x32374d, near: 0x272b3d, haze: 0x5f5f86, body: 0x0f111a, edge: 0xc93f2e, mark: 0x232739 },
-  usine: { sky: 0x574e3e, far: 0x625846, mid: 0x4a4234, near: 0x3a3429, haze: 0x796c54, body: 0x14110c, edge: 0xf0dcae, mark: 0x2d271e },
-  volcan: { sky: 0x3a3130, far: 0x443a38, mid: 0x2f2827, near: 0x241e1e, haze: 0x6e3a2e, body: 0x0f0c0c, edge: 0xf0371f, mark: 0x2a2221 },
-  roue: { sky: 0x7a6144, far: 0x866b4c, mid: 0x68523a, near: 0x54422f, haze: 0xa58457, body: 0x17110b, edge: 0x5a45e0, mark: 0x33281c },
-  cave: { sky: 0x413f3b, far: 0x4a4743, mid: 0x343230, near: 0x282624, haze: 0x6d5f47, body: 0x100f0e, edge: 0xb3223f, mark: 0x292724 },
-  cirque: { sky: 0x47344e, far: 0x523d5a, mid: 0x3a2a40, near: 0x2d2032, haze: 0x6f5480, body: 0x130c15, edge: 0xf7efe0, mark: 0x2a1e2e },
-  train: { sky: 0x84683f, far: 0x907347, mid: 0x6f5735, near: 0x59462c, haze: 0xb0905a, body: 0x18110a, edge: 0xc92a1b, mark: 0x35281a },
-  pistes: { sky: 0x546b82, far: 0x60788f, mid: 0x485d72, near: 0x3b4e61, haze: 0x7f9ab0, body: 0x111a24, edge: 0xffffff, mark: 0x263443 },
-  hotel: { sky: 0x655240, far: 0x705c48, mid: 0x554534, near: 0x433629, haze: 0x9a7a50, body: 0x15100b, edge: 0x8436b5, mark: 0x30261c },
-  nuages: { sky: 0x7a564d, far: 0x866056, mid: 0x6b4a42, near: 0x593d37, haze: 0xa47a6a, body: 0x1f1416, edge: 0x2746c8, mark: 0x3a2829 },
+  chantier: { sky: 0x423e36, far: 0x4a463c, mid: 0x37332c, near: 0x2b2822, haze: 0x5d574a, body: 0x12110f, edge: 0x2f74f2, mark: 0x2b2824 },
+  toits: { sky: 0x333953, far: 0x3b415e, mid: 0x2b3047, near: 0x212538, haze: 0x505078, body: 0x0f111a, edge: 0xc93f2e, mark: 0x232739 },
+  usine: { sky: 0x4a4030, far: 0x534936, mid: 0x3e3628, near: 0x302a1f, haze: 0x685b42, body: 0x14110c, edge: 0xf0dcae, mark: 0x2d271e },
+  volcan: { sky: 0x3c3231, far: 0x463c39, mid: 0x312928, near: 0x251f1f, haze: 0x6d372a, body: 0x0f0c0c, edge: 0xf0371f, mark: 0x2a2221 },
+  roue: { sky: 0x5c3a15, far: 0x65411a, mid: 0x4e3013, near: 0x3e260f, haze: 0x845619, body: 0x17110b, edge: 0x5a45e0, mark: 0x33281c },
+  cave: { sky: 0x464440, far: 0x504d48, mid: 0x383634, near: 0x2c2927, haze: 0x706148, body: 0x100f0e, edge: 0xb3223f, mark: 0x292724 },
+  cirque: { sky: 0x45314c, far: 0x4f3958, mid: 0x38273e, near: 0x2b1e31, haze: 0x634774, body: 0x130c15, edge: 0xf7efe0, mark: 0x2a1e2e },
+  train: { sky: 0x683e03, far: 0x724607, mid: 0x573305, near: 0x452908, haze: 0x8f5d11, body: 0x18110a, edge: 0xc92a1b, mark: 0x35281a },
+  pistes: { sky: 0x2f4151, far: 0x374a5a, mid: 0x273847, near: 0x1f2e3c, haze: 0x3c5160, body: 0x111a24, edge: 0xffffff, mark: 0x263443 },
+  hotel: { sky: 0x513e2c, far: 0x5a4632, mid: 0x443422, near: 0x35281b, haze: 0x7c5c30, body: 0x15100b, edge: 0x8436b5, mark: 0x30261c },
+  nuages: { sky: 0x5e3131, far: 0x673837, mid: 0x522929, near: 0x442122, haze: 0x854e47, body: 0x1f1416, edge: 0x2746c8, mark: 0x3a2829 },
 };
 export const toneOf = (id: string): Tone => TONES[id] ?? TONES.chantier!;
 /** Les couleurs d'un terrain, à l'heure où on le joue. */
 export const toneFor = (a: ArenaDef): Tone => lookOf(a, toneOf(a.place ?? a.id)).tone;
+/** Rangs des solides où l'on ne marche pas : plafonds, murs. */
+export const bareOf = (a: ArenaDef): ReadonlySet<number> => lookOf(a, toneOf(a.place ?? a.id)).bare;
 /** Où regarder ce terrain, dans une fenêtre de cette taille. */
 export const viewOf = (a: ArenaDef, width: number, height: number): { x: number; y: number; z: number } => aimAt(lookOf(a, toneOf(a.place ?? a.id)).frame, width, height);
 
@@ -355,12 +357,14 @@ const PROPS: Record<string, (b: Brush, t: Tone, tick: number, env: Env) => void>
   },
   hotel(b, t, tick) {
     // Deux grands rideaux, et les portes : ce qui sort par l'une rentre par l'autre.
+    // Un peu moins vifs que les tranches : un joueur bleu passe devant.
+    const drape = mixed(t.edge, t.near, 0.35);
     for (const s of [-1, 1]) {
       const x = 800 + s * 640;
       const w = Math.sin(tick / 60 + s) * 4;
-      b.start().line(x + s * 40, TOP).line(x - s * 110, TOP).line(x - s * 100, 200).line(x - s * 60 + w, 380).line(x + s * 40, 440).close().fill(t.edge);
+      b.start().line(x + s * 40, TOP).line(x - s * 110, TOP).line(x - s * 100, 200).line(x - s * 60 + w, 380).line(x + s * 40, 440).close().fill(drape);
       const d = s < 0 ? 40 : 1500;
-      b.rect(d, 490, 60, 212, mixed(t.edge, 0xffffff, 0.25)).halo(d + 30, 596, 120, t.edge, 0.7).rect(d - 8, 482, 76, 12, t.edge);
+      b.rect(d, 490, 60, 212, mixed(t.edge, t.near, 0.15)).halo(d + 30, 596, 120, t.edge, 0.4).rect(d - 8, 482, 76, 12, t.edge);
     }
   },
   nuages(b, t, _tick, env) {
@@ -370,8 +374,10 @@ const PROPS: Record<string, (b: Brush, t: Tone, tick: number, env: Env) => void>
       if (!s) continue;
       const x = s.x + s.w / 2;
       for (const d of [-80, 80]) b.move(x + d, s.y).line(x + d * 0.9, s.y - 190).stroke(3, t.body);
-      b.oval(x, s.y - 300, 128, 144, t.edge).points([x - 104, s.y - 220, x + 104, s.y - 220, x + 40, s.y - 130, x - 40, s.y - 130]).fill(t.edge);
-      b.oval(x, s.y - 300, 42, 143, mixed(t.edge, 0xffffff, 0.18));
+      // Un peu moins vif que les tranches : un joueur bleu passe devant.
+      const cloth = mixed(t.edge, t.near, 0.3);
+      b.oval(x, s.y - 300, 128, 144, cloth).points([x - 104, s.y - 220, x + 104, s.y - 220, x + 40, s.y - 130, x - 40, s.y - 130]).fill(cloth);
+      b.oval(x, s.y - 300, 42, 143, mixed(cloth, 0xffffff, 0.08));
     }
     for (const x of [560, 800, 1040]) b.move(x, 672).line(800 + (x - 800) * 1.3, TOP).stroke(4, t.body);
   },

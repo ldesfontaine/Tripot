@@ -1,4 +1,6 @@
+import { CALM } from "../common/calm.js";
 import * as THREE from "three";
+import { newRoom } from "./salle/plan.js";
 
 /*
  * Lointain nocturne du Casino (hors jeu, zéro collision, 100 % conforme CSP) :
@@ -20,7 +22,6 @@ export interface CasinoLointain {
   dispose(): void;
 }
 
-const CALM = typeof matchMedia === "function" ? matchMedia("(prefers-reduced-motion: reduce)") : null;
 const gentle = (): boolean => !!CALM?.matches;
 
 /** Coordonnées jeu (x est, y nord, z haut) → Three.js (x, z, -y). */
@@ -397,7 +398,8 @@ export async function buildCasinoLointain(low: boolean): Promise<CasinoLointain>
   const verMesh = new THREE.Mesh(verGeo, verMat);
   verMesh.position.set(23, 6.792, -(0.6 + 5.06 * 3.5));
   verMesh.name = "casino-lointain-verriere";
-  roofs.add(verMesh);
+  // La nouvelle salle a des vitraux à cette place.
+  if (!newRoom("casino")) roofs.add(verMesh);
   disposables.push(verGeo, verMat);
 
   // 3. Quatre portes vitrées de salons privés VIP (1 appel, masquées au cran bas pour tenir ≤ 2 appels)

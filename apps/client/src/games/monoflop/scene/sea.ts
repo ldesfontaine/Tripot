@@ -109,7 +109,7 @@ normal = normalize(normal + (viewMatrix * vec4(
   0.04 * cos(seaAt.y * 1.3 - seaAt.x * 0.35 + uSea * 0.45), 0.0)).xyz);`;
 
 export interface Sea {
-  mesh: THREE.Mesh;
+  mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshPhysicalMaterial>;
   /** Un corps retombe dans l'eau, ou en sort. */
   splash(x: number, z: number, t: number): void;
   /** `t` en secondes, à l'horloge du décor : quand elle s'arrête, tout se fige sans saut. */

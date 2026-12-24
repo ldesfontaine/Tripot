@@ -3,20 +3,22 @@
  * virtuelle. Le rendu logiciel de cette machine est lent, l'image garde sa vraie cadence. Sert aux photos,
  * aux GIF et à l'affiche. PERSOS=anciens : avec les personnages d'avant.
  */
-import { rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { Browser, Page } from "playwright-core";
+import { PLAYER_COLORS } from "../../packages/shared/src/constants.ts";
 import { launchBrowser } from "../lib/harness.mjs";
 import { blind, freeze, installBlinds, installClock, step } from "../lib/tape.mjs";
+import { viteCache } from "../lib/cache.ts";
 
 export interface Setup {
   map: "rue" | "casino" | "metro";
   names?: string[];
   round?: number;
   seed?: number;
-  learned?: string[];
+  /** Montre les conseils de jeu, coupés sinon. */
+  advice?: boolean;
   quality?: "haute" | "moyenne" | "basse";
   width?: number;
   height?: number;
@@ -24,6 +26,8 @@ export interface Setup {
   set?: (w: any, B: any) => void;
   /** Passe le briefing. */
   play?: boolean;
+  /** Luminosité réglée par le joueur. */
+  bright?: number;
   /** Personne d'autre que les joueurs n'agit. */
   calm?: boolean;
 }
@@ -44,10 +48,10 @@ export interface Set_ {
   photo(file: string): Promise<void>;
 }
 
-export async function studio(): Promise<Studio> {
+/** `init` : à exécuter dans chaque page avant tout le reste. */
+export async function studio(o: { init?: () => void } = {}): Promise<Studio> {
   const { createServer } = await import(pathToFileURL(createRequire(resolve("apps/client/package.json")).resolve("vite")).href);
-  const cache = `/tmp/vite-heist-${process.pid}`;
-  const vite = await createServer({ root: "apps/client", configFile: false, server: { port: 0, host: "127.0.0.1", hmr: false, watch: null, fs: { allow: ["../.."] } }, cacheDir: cache, logLevel: "error" });
+  const vite = await createServer({ root: "apps/client", configFile: false, server: { port: 0, host: "127.0.0.1", hmr: false, watch: null, fs: { allow: ["../.."] } }, cacheDir: viteCache("heist"), logLevel: "error" });
   await vite.listen();
   const base = vite.resolvedUrls!.local[0]!;
   const browser = await launchBrowser();
@@ -57,27 +61,28 @@ export async function studio(): Promise<Studio> {
       const page = await (await browser.newContext({ viewport: { width: s.width ?? 1280, height: s.height ?? 720 } })).newPage();
       page.on("pageerror", (e) => console.error("page :", e.message));
       page.on("console", (m) => m.type() === "error" && console.error("page :", m.text()));
+      if (o.init) await page.addInitScript({ content: `globalThis.__name ??= (f) => f; (${o.init.toString()})();` });
       await installBlinds(page);
       await installClock(page);
-      await page.addInitScript(([learned, quality, persos]) => {
+      await page.addInitScript(([advice, quality, persos, bright]) => {
         (globalThis as any).__name ??= (f: unknown) => f;
         localStorage.setItem("tripot.qualite", quality as string);
+        if (bright) localStorage.setItem("tripot.theheist.luminosite", String(bright));
         if (persos) localStorage.setItem("tripot.theheist.persos", persos as string);
-        localStorage.setItem("tripot.theheist.appris", JSON.stringify(learned));
+        if (!advice) localStorage.setItem("tripot.conseils", "non");
         Object.defineProperty(navigator, "language", { get: () => "fr-FR" });
         Object.defineProperty(navigator, "keyboard", { get: () => undefined });
-      }, [s.learned ?? [], s.quality ?? "moyenne", process.env.PERSOS ?? ""] as const);
+      }, [!!s.advice, s.quality ?? "moyenne", process.env.PERSOS ?? "", s.bright ?? 0] as const);
       await page.goto(`${base}art.html?debug`);
-      await page.waitForFunction(() => (window as any).__ready, null, { timeout: 60_000 });
-      await page.evaluate(async ([names, map, seed, round, root, calm]) => {
+      await page.waitForFunction(() => (window as any).__ready, null, { timeout: 150_000 });
+      await page.evaluate(async ([names, map, seed, round, root, calm, colors]) => {
         const load = (p: string) => import(/* @vite-ignore */ p);
         for (const css of ["base", "platform", "table", "stick"]) await load(`/src/styles/${css}.css`);
         const B = await load(`/@fs${root}/packages/shared/src/games/theheist/index.ts`);
         const D = await load(`/@fs${root}/packages/shared/src/games/theheist/definition.ts`);
         const { TheHeistScreen } = await load("/src/games/theheist/screen.ts");
-        const colors = [0xd96542, 0x4f8fd6, 0xe8b04a, 0x8fb85a, 0xc77dd0, 0xf2e6d8];
         const ids = (names as string[]).map((_, i) => `p${i}`);
-        const host = new B.HeistHost(ids.map((id, i) => ({ id, name: (names as string[])[i], color: colors[i] })), { maxPlayers: 6, map, rounds: 4, roundSec: 180, robots: "aucun" }, seed);
+        const host = new B.HeistHost(ids.map((id, i) => ({ id, name: (names as string[])[i], color: colors[i] })), { maxPlayers: 6, map, rounds: 4, roundSec: 180 }, seed);
         const w = host.world;
         if (round) B.startRound(w, round);
         if (calm) w.actors.forEach((a: any) => a.bot && (a.bot = { think: () => ({ b: 0, dir: 0, yaw: 0, pitch: 0 }), listen() {} }));
@@ -107,7 +112,7 @@ export async function studio(): Promise<Studio> {
           }
         }, 8);
         Object.assign(window, { __world: w, __B: B, __hostOf: host });
-      }, [s.names ?? ["Ana"], s.map, s.seed ?? 7, s.round ?? 0, resolve("."), !!s.calm] as const);
+      }, [s.names ?? ["Ana"], s.map, s.seed ?? 7, s.round ?? 0, resolve("."), !!s.calm, PLAYER_COLORS] as const);
       await page.waitForFunction(() => !!(window as any).__heist?.scene(), null, { timeout: 60_000 });
       // Modèles et lumière se chargent en temps réel, avant de figer l'horloge.
       await blind(page, true);
@@ -136,8 +141,6 @@ export async function studio(): Promise<Studio> {
     async close() {
       await browser.close();
       await vite.close();
-      // /tmp est en mémoire vive ici : rien ne reste après un essai.
-      rmSync(cache, { recursive: true, force: true });
     },
   };
 }

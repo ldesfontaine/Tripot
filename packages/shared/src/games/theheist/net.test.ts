@@ -1,14 +1,17 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { bareStreet, behind, peeker, postedAt, runBench, sniper } from "./bench.js";
+import { bareStreet, behind, chaser, peeker, postedAt, runBench, runner, sniper, type Player } from "./bench.js";
 import { Key, Team, newBody, toTurn, type Input } from "./body.js";
 import { Brain } from "./bots.js";
 import { Cls } from "./classes.js";
-import { AT_ACTORS, AT_THINGS, AT_TORCHES, HeistClient, HeistHost, SLOTS, decodeInput, decodeSnapshot, encodeInput } from "./net.js";
+import { Gate } from "./gates.js";
+import { AT_ACTORS, AT_PRIZES, AT_THINGS, AT_TORCHES, HeistClient, HeistHost, SLOTS, decodeInput, decodeSnapshot, encodeInput } from "./net.js";
+import { LIT } from "./light.js";
 import { propIndex } from "./props.js";
+import { SHAPE } from "./reveal.js";
 import { Rng } from "./rng.js";
-import { Phase, To, canSee, hurt, leadOf, type GameEvent, type HeistSettings, type World } from "./sim.js";
+import { Phase, To, canSee, hurt, leadOf, startRound, type GameEvent, type HeistSettings, type World } from "./sim.js";
 
-const SET: HeistSettings = { maxPlayers: 6, map: "casino", rounds: 4, roundSec: 180, robots: "aucun" };
+const SET: HeistSettings = { maxPlayers: 6, map: "casino", rounds: 4, roundSec: 180 };
 
 /** Deux joueurs : le premier est vigile, le second voleur. */
 function duel(seed = 9, thief: number = Cls.Ombre): { host: HeistHost; w: World } {
@@ -160,10 +163,38 @@ describe("ce qu'apprend le client d'un vigile", () => {
         expect(fake && !real, "objet du voleur").toBe(false);
       }
       for (const e of s.events) expect(e.h === 1 && !((e.e === "hit" || e.e === "down") && e.n === 0), `événement ${e.e}`).toBe(false);
-      if (w.prize.st === 1) expect([s.rows[0]![13], s.rows[0]![14], s.rows[0]![16]], "place de la cible portée").toEqual([0, 0, 0]);
+      if (w.prizes[0]!.st === 1) expect(s.rows[AT_PRIZES]!.slice(2, 6), "place de la cible portée").toEqual([0, 0, 0, 0]);
     }
     expect(hidden).toBeGreaterThan(200);
   }, 60_000);
+});
+
+describe("la trappe, vue de chaque joueur", () => {
+  it("son état vient du serveur : le vigile loin de là ne l'apprend pas, celui qui s'en approche, oui", () => {
+    const { host, w } = duel();
+    const i = w.def.gates.findIndex((g) => g.kind === "trappe");
+    const g = w.def.gates[i]!;
+    const l = w.def.ladders.find((q) => Math.hypot(q.x - g.x, q.y - g.y) < 1)!;
+    w.things.forEach((t) => (t.k = -1));
+    const net = new HeistClient(0, 1);
+    let now = 0;
+    const knows = (): number => {
+      for (let t = 0; t < 12; t++) {
+        now += 1000 / 60;
+        host.step();
+        if (host.fresh) net.onSnapshot(host.snapshotFor("g")!, now);
+      }
+      return net.scene(now, 1)!.gates[i]!;
+    };
+    place(w, 0, 23, 22);
+    place(w, 1, l.x + Math.cos(l.dir) * 1.1, l.y, { z: g.z1, ground: 1 });
+    expect(knows()).toBe(Gate.Shut);
+    for (let t = 1; t <= 60; t++) feed(host, "v", t, { b: Key.Use }), host.step();
+    expect(w.gates[i], "le voleur l'a ouverte").toBe(Gate.Open);
+    expect(knows(), "de la grande salle, rien ne le dit").toBe(Gate.Shut);
+    place(w, 0, l.x - Math.cos(l.dir) * 1.2, l.y, { z: 0 });
+    expect(knows(), "dessous, on la voit ouverte").toBe(Gate.Open);
+  });
 });
 
 describe("ce qui ne se voit pas ne se devine pas dans les messages", () => {
@@ -272,14 +303,99 @@ describe("ce qui ne se voit pas ne se devine pas dans les messages", () => {
   });
 });
 
+describe("à l'écran, un adversaire ne surgit pas", () => {
+  it("sa silhouette se forme dès qu'on l'apprend, jamais avant, là où il est ; ses couleurs attendent l'heure de l'écran", () => {
+    const { host, w } = duel(4, Cls.Technicien);
+    lamps(w, true);
+    w.things.forEach((t) => (t.k = -1));
+    place(w, 0, 14.5, 8.8);
+    place(w, 1, 8, 17.6);
+    const net = new HeistClient(0, 1);
+    let now = 0;
+    let told = -1;
+    const turn = (): { tick: number; seen: boolean; vis: number; x: number } => {
+      host.step();
+      if (host.fresh) net.onSnapshot(host.snapshotFor("g")!, now);
+      if (told < 0 && net.received(1)[1]) told = w.tick;
+      const s = net.scene(now, 1)!;
+      now += 1000 / 60;
+      const { seen, vis, x } = s?.actors[1] ?? { seen: false, vis: 0, x: 0 };
+      return { tick: s?.tick ?? 0, seen, vis, x };
+    };
+    for (let t = 0; t < 60; t++) expect(turn().seen).toBe(false);
+    expect(told).toBe(-1);
+    place(w, 1, 18, 8.8);
+    const film = Array.from({ length: 40 }, () => ({ ...turn(), told }));
+    expect(film.filter((f) => f.told < 0).every((f) => !f.seen), "rien avant de l'apprendre").toBe(true);
+    // Un instantané se montre à mi-chemin du précédent : un tick et demi plus tôt que son heure.
+    const early = film.filter((f) => f.seen && f.tick < f.told - 2);
+    expect(early.length, "il se forme en avance").toBeGreaterThan(0);
+    expect(Math.max(...early.map((f) => f.vis))).toBeLessThanOrEqual(SHAPE);
+    expect(film.filter((f) => f.seen).every((f) => Math.abs(f.x - 18) < 0.05), "à la place reçue").toBe(true);
+    expect(film.at(-1)!.vis).toBeGreaterThan(SHAPE);
+  });
+});
+
+describe("suis-je caché ?", () => {
+  it("la mesure envoyée au joueur tombe du même côté du seuil que celle du serveur", () => {
+    const { host, w } = duel();
+    const client = new HeistClient(1, 1);
+    for (const lit of [0, 0.244, 0.2451, 0.2499, 0.25, 0.2501, 0.6, 1.7]) {
+      do host.step();
+      while (!host.fresh);
+      w.actors[1]!.lit = lit;
+      expect(client.onSnapshot(host.snapshotFor("v")!, w.tick * 16)).toBe(true);
+      expect(client.self.lit >= LIT, `${lit}`).toBe(lit >= LIT);
+    }
+  });
+});
+
 describe("codec", () => {
   it("rend les gestes tels quels et refuse le reste", () => {
     const p = { page: 7, ack: 12, view: 4000, seq: 65535, input: { b: 4095, dir: 200, yaw: 4095, pitch: 17 } };
     expect(decodeInput(encodeInput(p))).toEqual(p);
     expect(decodeInput(new Uint8Array([1, 2, 3]))).toBeNull();
     expect(decodeInput(encodeInput({ ...p, input: { ...p.input, yaw: 5000 } }))).toBeNull();
-    expect(decodeInput(encodeInput({ ...p, input: { ...p.input, b: 4096 } }))).toBeNull();
+    expect(decodeInput(encodeInput({ ...p, input: { ...p.input, b: 8192 } }))).toBeNull();
   });
+});
+
+const mean = (list: number[]): number => list.reduce((n, x) => n + x, 0) / list.length;
+/** Une perte infime : les mêmes tirages au sort qu'avec 2 %, donc les mêmes parties, sans une seule perte. */
+const NO_LOSS = 1e-12;
+
+describe("les mêmes parties sans perte : la prédiction calcule comme le serveur", () => {
+  beforeAll(bareStreet);
+  const play = (rtt: number, seeds: number[], players?: Player[]) => {
+    const link = { rtt, jitter: 20, loss: NO_LOSS };
+    return seeds.flatMap((seed) => runBench([link, link], { seconds: 30, seed: rtt + seed, setup: (h) => open(h.world), ...(players ? { players } : {}) }).reports);
+  };
+  for (const rtt of [150, 300, 400])
+    it(`${rtt} ms : presque aucun bond, et aucun petit écart qui s'accumule`, () => {
+      const all = play(rtt, [1, 2, 3, 4]);
+      for (const r of all) {
+        expect(r.jolts).toBeLessThan(0.02);
+        expect(r.astray).toBeLessThan(0.05);
+      }
+      expect(mean(all.map((r) => r.jolts))).toBeLessThanOrEqual(0.004);
+    }, 60_000);
+
+  it("une règle oubliée chez le joueur se voit, même si chaque correction est trop petite pour être un bond", () => {
+    /** Il joue comme d'habitude, mais son écran ignore qu'un coup reçu le ralentit. */
+    const forgetful = (play: Player): Player => {
+      let done = false;
+      return (s, net, t) => {
+        const { rules } = (net as unknown as { net: { rules: { predict(me: { slow: number }, ...o: unknown[]): void } } }).net;
+        const predict = rules.predict;
+        if (!done) (done = true), (rules.predict = (me, ...o) => ((me.slow = 0), predict(me, ...o)));
+        return play(s, net, t);
+      };
+    };
+    const [, thief] = play(400, [1], [chaser(), forgetful(runner(41))]);
+    expect(thief!.taken).toBeGreaterThan(0);
+    expect(thief!.jolts).toBeLessThan(0.02);
+    expect(thief!.astray).toBeGreaterThan(0.1);
+  }, 30_000);
 });
 
 describe("à 0, 150, 300 et 400 ms, gigue 20 ms et 2 % de perte", () => {
@@ -294,6 +410,7 @@ describe("à 0, 150, 300 et 400 ms, gigue 20 ms et 2 % de perte", () => {
         expect(r.jolts).toBeLessThan(0.06);
         expect(r.down).toBeLessThan(12_000);
       }
+      expect(mean(all.flat().map((r) => r.jolts))).toBeLessThanOrEqual(0.045);
       // Jusqu'à 300 ms, un tir droit à l'écran touche presque toujours. Et à toute distance, on ne tombe jamais
       // une fois à l'abri depuis plus d'un quart de seconde, trajet mis à part.
       const sum = (f: (r: (typeof all)[0][0]) => number): number => all.flat().reduce((n, r) => n + f(r), 0);
@@ -305,6 +422,26 @@ describe("à 0, 150, 300 et 400 ms, gigue 20 ms et 2 % de perte", () => {
 });
 describe("se recacher au dernier moment", () => {
   beforeAll(bareStreet);
+  it("une épaule qui dépasse d'un pilier se voit ; le corps rentré, non ; un robot attend le milieu du corps", () => {
+    const seen = (out: number, robot = false): boolean =>
+      behind("pilier", () => {
+        const host = new HeistHost([{ id: "g", name: "G", color: 0 }, { id: "v", name: "V", color: 0 }], { ...SET, map: "rue" }, 9);
+        const w = host.world;
+        w.phase = Phase.Play;
+        const [g, v] = [w.actors[0]!, w.actors[1]!];
+        place(w, 0, 14, 11.5);
+        place(w, 1, 23.5, 11.5 + out);
+        g.aim = { b: 0, dir: 0, yaw: 0, pitch: 0 };
+        g.view = w.tick;
+        v.lit = 1;
+        if (robot) g.bot = new Brain(new Rng(1), "vif", 0);
+        return canSee(w, g, v);
+      });
+    expect(seen(0.1)).toBe(false);
+    expect(seen(0.3)).toBe(true);
+    expect(seen(0.3, true)).toBe(false);
+    expect(seen(0.9, true)).toBe(true);
+  });
   for (const cover of ["muret", "pilier"] as const)
     for (const [rtt, loss] of [[0, 0], [150, 0], [300, 0], [300, 0.02]] as const)
       it(`${cover}, ${rtt} ms${loss ? ", 2 % de perte" : ""} : on est touché quand on se montre, jamais une fois recaché`, () => {
@@ -334,3 +471,60 @@ function open(w: World): void {
   Object.assign(w.actors[0]!.body, { x: 14, y: 11 });
   Object.assign(w.actors[1]!.body, { x: 20, y: 8.6 });
 }
+
+describe("choisir son personnage : un appui unique, jamais perdu", () => {
+  const TICK = 1000 / 60;
+  /** `press` : tick de l'appui ; `road` : le lien laisse-t-il passer à ce tick, dans ce sens ? */
+  const chosen = (press: number, road: (t: number, up: boolean) => boolean): boolean => {
+    const host = new HeistHost([{ id: "a", name: "A", color: 0 }, { id: "b", name: "B", color: 1 }], { maxPlayers: 6, map: "rue", rounds: 2, roundSec: 180 }, 5);
+    const net = new HeistClient(0, 1);
+    const me = host.world.actors[0]!;
+    const was = me.body.cls;
+    const other = me.team === Team.Thief ? (was === 2 ? Key.Two : Key.One) : was === 0 ? Key.Two : Key.One;
+    let [up, down]: [Uint8Array[], Uint8Array[]] = [[], []];
+    for (let t = 1; t < 300; t++) {
+      const bytes = net.tickInput({ b: t === press ? other : 0, dir: 0, yaw: 0, pitch: 0 }, t * TICK);
+      if (bytes) up.push(bytes);
+      if (road(t, true)) up.forEach((b) => host.input("a", b)), (up = []);
+      host.step();
+      const snap = host.snapshotFor("a");
+      if (snap) down.push(snap);
+      if (road(t, false)) down.forEach((b) => net.onSnapshot(b, t * TICK)), (down = []);
+    }
+    return me.body.cls !== was;
+  };
+  it("premiers gestes arrivés d'un bloc, pendant le chargement", () => {
+    for (let press = 8; press < 28; press++) expect(chosen(press, (t, up) => !up || t > 28), `tick ${press}`).toBe(true);
+  });
+  it("appui fait pendant l'arrêt affiché", () => {
+    for (let press = 60; press < 130; press += 3) expect(chosen(press, (t) => t < 60 || t > 130), `tick ${press}`).toBe(true);
+  });
+});
+
+describe("nouvelle manche", () => {
+  it("l'écran ne montre personne là où il était dans l'ancienne", () => {
+    const ids = ["a", "b", "c", "d"];
+    const host = new HeistHost(ids.map((id) => ({ id, name: id, color: 0 })), { maxPlayers: 6, map: "rue", rounds: 4, roundSec: 180 }, 5);
+    const w = host.world;
+    const net = new HeistClient(0, 1);
+    const road: { at: number; go: () => void }[] = [];
+    let checked = 0;
+    let started = 0;
+    for (let t = 1; t < 400; t++) {
+      if (t === 200) startRound(w, w.round + 1);
+      const now = t * (1000 / 60);
+      host.step();
+      const bytes = host.snapshotFor("a");
+      if (bytes) road.push({ at: t + 6, go: () => net.onSnapshot(bytes, now + 100) });
+      while (road[0] && road[0].at <= t) road.shift()!.go();
+      const up = net.tickInput({ b: 0, dir: 0, yaw: 0, pitch: 0 }, now);
+      if (up) host.input("a", up);
+      const s = net.scene(now, 1);
+      if (!s || s.round !== 1) continue;
+      started ||= t;
+      if (t > started + 20) break;
+      for (const p of s.actors) if (p.seen) checked++, expect(Math.hypot(p.x - w.actors[p.slot]!.body.x, p.y - w.actors[p.slot]!.body.y), `place ${p.slot}, tick ${t}`).toBeLessThan(1.5);
+    }
+    expect(checked).toBeGreaterThan(20);
+  });
+});

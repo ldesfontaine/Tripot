@@ -8,8 +8,8 @@ export type Deck = "event" | "custom";
 export const DECK_NAMES: Record<Deck, string> = { event: "Événement de la vie", custom: "Coutume" };
 
 /** Bons gardés jusqu'à leur usage : sortie du Camp Est, prochain loyer, prochain chantier. */
-export type Voucher = "exit" | "rent" | "build";
-export const VOUCHER_NAMES: Record<Voucher, string> = { exit: "bon de sortie", rent: "loyer offert", build: "chantier offert" };
+export type Voucher = "exit";
+export const VOUCHER_NAMES: Record<Voucher, string> = { exit: "bon de sortie" };
 
 export type CardEffect =
   | { k: "camp" }
@@ -76,8 +76,6 @@ export const CARDS: Record<Deck, readonly Card[]> = {
     card("Bon anniversaire", "Le plus fortuné de la table insiste pour vous inviter.", "Le joueur qui a le plus d'argent liquide vous donne 600.", { k: "fromRichest", amount: 600 }),
     card("Coup de pouce", "Toute la table a vu votre compte en banque. Silence gêné.", "Recevez 1 200 si personne n'a moins d'argent liquide que vous, 250 sinon.", { k: "pity", poorest: 1200, other: 250 }),
     card("Distributeur généreux", "Le distributeur de la rue déraille, et vous étiez devant.", "Lancez les dés : recevez 100 par point.", { k: "dice", mult: 100 }),
-    card("Bonne bouteille", "Vous offrez la bouteille à votre futur propriétaire. Il s'en souviendra.", "Gardez ce bon : votre prochain loyer est offert.", { k: "voucher", v: "rent" }),
-    card("Diplôme en poche", "Vos parents sont si fiers qu'ils paient les travaux.", "Gardez ce bon : votre prochaine construction est offerte.", { k: "voucher", v: "build" }),
     card("Vide-grenier", "Tout doit disparaître, y compris le canapé de tatie.", "Recevez 150 par bien possédé (300 au minimum).", { k: "perTile", amount: 150, min: 300 }),
     card("La maison de famille", "Les cousins débarquent un dimanche avec des outils et de la bière.", "Un niveau offert là où vous pouvez construire, sur le terrain le moins cher. Sinon, recevez 600.", { k: "familyHouse", amount: 600 }),
     card("Tonton est passé", "Il a laissé une enveloppe et un conseil. Gardez surtout l'enveloppe.", "Recevez 550.", { k: "cash", amount: 550 }),

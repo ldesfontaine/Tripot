@@ -1,4 +1,5 @@
 import { KINDS } from "./kinds.js";
+import { SANE } from "./sane.glsl.js";
 
 /*
  * Ce qu'est une surface, avant toute lumière : sa teinte, son relief, sa rugosité ; et comment elle renvoie un éclat ou un reflet. Du GLSL
@@ -6,6 +7,7 @@ import { KINDS } from "./kinds.js";
  * Pas de coordonnées à préparer : la feuille se lit sur le plan qui regarde la face, dans le repère de la pièce, en mètres.
  */
 export const MATTER_PARS = /* glsl */ `
+${SANE}
 precision highp sampler2DArray;
 uniform sampler2DArray uRelief; uniform sampler2DArray uGrain;
 uniform vec4 uKindA[${KINDS.length}]; uniform vec4 uKindB[${KINDS.length}]; uniform vec4 uKindLow[${KINDS.length}]; uniform vec4 uKindHigh[${KINDS.length}];
@@ -67,11 +69,12 @@ Matter matterAt(vec3 base, float kind, vec3 at, vec3 facing, vec3 local, vec3 ba
 }
 /** Éclat d'une source : GGX, visibilité de Smith approchée, Fresnel de Schlick. Même unité que la lumière diffuse. */
 vec3 glint(vec3 n, vec3 v, vec3 l, float a2, vec3 f0) {
-  vec3 h = normalize(v + l);
+  // La source juste derrière la surface, face à l'œil : v + l est nul, et n'a pas de direction.
+  vec3 h = v + l; h *= inversesqrt(max(dot(h, h), 1e-8));
   float nl = max(0.0, dot(n, l)); float nh = max(0.0, dot(n, h)); float vh = max(0.0, dot(v, h)); float nv = max(1e-3, dot(n, v));
   float d = nh * nh * (a2 - 1.0) + 1.0;
   float vis = 0.5 / max(1e-4, mix(2.0 * nl * nv, nl + nv, sqrt(a2)));
-  return (f0 + (1.0 - f0) * pow(1.0 - vh, 5.0)) * (a2 / (d * d)) * vis * nl;
+  return (f0 + (1.0 - f0) * pow(max(0.0, 1.0 - vh), 5.0)) * (a2 / (d * d)) * vis * nl;
 }
 /**
  * Reflet du lieu, ramené à la lumière reçue ici (here) : dans le noir il s'éteint avec elle, et ne dit donc rien de plus que les règles.
@@ -84,8 +87,8 @@ vec3 mirror(Matter m, vec3 at, vec3 v, float here) {
   r = at + r * max(0.0, min(k.x, min(k.y, k.z))) - uProbeAt;
   float rs = sqrt(sqrt(m.a2));
   const vec3 LUM = vec3(0.3, 0.55, 0.15);
-  vec3 seen = textureLod(uProbe, r, rs * uProbeK.x).rgb;
-  float usual = max(0.05, dot(textureLod(uProbe, m.n, uProbeK.x).rgb, LUM));
+  vec3 seen = sane(textureLod(uProbe, r, rs * uProbeK.x).rgb);
+  float usual = max(0.05, dot(sane(textureLod(uProbe, m.n, uProbeK.x).rgb), LUM));
   // Un tapis rouge teinte ce qui l'entoure, il ne le repeint pas.
   seen = min(mix(vec3(dot(seen, LUM)), seen, 0.55) / usual, vec3(4.0));
   float nv = max(0.0, dot(m.n, v));

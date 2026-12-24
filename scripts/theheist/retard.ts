@@ -27,7 +27,7 @@ try {
       const { map, actors, light } = scene;
       const { space } = B.loadMap(map.id, map.small);
       const { sight } = stage;
-      const OPAQUE = new Set(["mur", "salon", "coulisse", "cloison", "dalle", "podium", "paravent", "ilot", "facade", "boutique", "edicule", "conteneur", "quai", "tunnel", "carrelage", "technique", "panneau"]);
+      const OPAQUE = new Set(["mur", "salon", "coulisse", "cloison", "dalle", "podium", "paravent", "ilot", "facade", "boutique", "hotel", "cabane", "pigeonnier", "conteneur", "quai", "tunnel", "carrelage", "technique", "panneau"]);
       const walls = new B.Walls(map.w, map.d, map.solids.filter((q: any) => OPAQUE.has(q.look) && !q.clear && !q.soft));
       const rng = new B.Rng(11);
       const guard = B.CLASSES[0].torch;
@@ -81,6 +81,8 @@ try {
         };
         const check = (i: any, kind: string, name: string): void => { if (i.shown || !seen(pointsOf(i))) running.delete(i); else note(i, kind, name); };
         for (const f of sight.fixed) f.items.forEach((i: any, n: number) => check(i, "décor", `${f.mesh.name || `mobilier de ${Math.round((f.mesh.geometry.index?.count ?? f.mesh.geometry.attributes.position.count) / 3)} triangles`} n° ${n} en (${i.ball.center.x.toFixed(1)} ; ${(-i.ball.center.z).toFixed(1)})`));
+        for (const t of sight.tiled) t.items.forEach((i: any, n: number) => { /* Vu mais trop fin d'ici pour partir (THIN) : ce n'est pas un retard. */ if (t.sent[n] || (i.shown && !t.cells[n].n[0]) || !seen(i.pts)) running.delete(i); else note(i, "décor", `${t.mesh.name}, carreau ${n} en (${i.ball.center.x.toFixed(1)} ; ${(-i.ball.center.z).toFixed(1)} ; ${i.ball.center.y.toFixed(1)})`); });
+        for (const i of sight.places) check(i, "décor", "bouche d'aération");
         for (const p of sight.parts) if (p.item.shown || !seen(p.item.pts)) running.delete(p.item); else note(p.item, "décor", "pan d'habillage");
         sight.things.forEach((i: any, key: string) => { if (key[0] === "a" && !(actors[Number(key.slice(1))]?.k >= 0)) return; if (i.shown || !seen(pointsOf(i))) running.delete(key); else note(key, key[0] === "a" ? "joueur déguisé" : "objet", `${B.PROPS[i.k].id} ${key}`); });
         // Personnages, torches, fusée : dessinés à l'image même où ils se voient ?

@@ -1,7 +1,8 @@
 import * as THREE from "three";
-import { GATES, PLATFORM, POSTS, TRACK, type MapDef, type Solid } from "@tripot/shared/theheist";
+import { GATES, LADDER, PLATFORM, POSTS, TRACK, bacKind, bacTurn, carTurn, type Bac, type MapDef, type Solid } from "@tripot/shared/theheist";
 import { assemble, box, rod } from "../common/three/shapes.js";
 import { model, part } from "./objects.js";
+import { covered, newRoom } from "./salle/plan.js";
 
 /*
  * Mobilier fixe : les pièces de l'atelier posées aux places que fixe la map. Chaque modèle est instancié,
@@ -44,6 +45,18 @@ function run(s: Solid, size: number, height: number, tall: number): Piece[] {
   });
 }
 
+/** Les gaines et galeries du lieu, en éléments de deux mètres étirés pour tomber juste. */
+const ducts = (def: MapDef): Piece[] =>
+  (def.ducts ?? []).flatMap(([x0, y0, x1, y1]) => {
+    const along = x1 - x0 > y1 - y0;
+    const len = along ? x1 - x0 : y1 - y0;
+    const n = Math.max(1, Math.round(len / 2));
+    return Array.from({ length: n }, (_, i): Piece => {
+      const at = (len * (i + 0.5)) / n;
+      return { x: along ? x0 + at : (x0 + x1) / 2, y: along ? (y0 + y1) / 2 : y0 + at, z: 0, rot: along ? E : 0, scale: [1, 1, len / n / 2] };
+    });
+  });
+
 /** Façades de la rue : numéro du modèle, position le long du mur, mur. */
 export const FRONTS: { kind: 1 | 2 | 3; x: number; y: number; rot: number }[] = [
   ...([[1, 3], [2, 7], [3, 11], [2, 37], [1, 41], [3, 45]] as const).map(([kind, x]) => ({ kind, x, y: 3.72, rot: N })),
@@ -54,49 +67,60 @@ export const FRONTS: { kind: 1 | 2 | 3; x: number; y: number; rot: number }[] = 
 const CARS = [0x4d7a5e, 0xa8483c, 0xcfa042, 0x5c7f96];
 
 export function lots(def: MapDef): Lot[] {
-  const of = (look: string): Solid[] => def.solids.filter((s) => s.look === look);
+  const room = newRoom(def.id);
+  const of = (look: string): Solid[] => def.solids.filter((s) => s.look === look && !(room && covered(s, def.id)));
   // Les rideaux de fer, baissés ou à demi : les lames du passe-plat, à la taille du passage.
   const shutters: Lot = { model: "passe_plat", node: "ferme", look: "rideau", pieces: of("rideau").map((s) => ({ x: s.x, y: s.y, z: s.z0, rot: long(s) ? 0 : E, scale: [(Math.max(s.hw, s.hd) * 2) / 1.4, s.z1 - s.z0, 1], color: { rue: 0x6f7a80, casino: 0x9a3441, metro: 0x41729a }[def.id] })) };
-  if (def.id === "rue")
-    return [
+  // Une échelle dans chaque trou de plancher, fixée à son bord, l'avant vers celui qui monte. Trop haute de peu, son pied s'enfonce dans le sol.
+  const ladders: Lot = {
+    model: "echelle", node: "h360", look: "echelle",
+    pieces: def.ladders.map((l) => ({ x: l.x + Math.cos(l.dir) * LADDER.edge, y: l.y + Math.sin(l.dir) * LADDER.edge, z: l.z1 - 3.6, rot: l.dir - Math.PI / 2 })),
+  };
+  if (def.id === "rue") {
+    const street: Lot[] = [
+      ladders,
       ...(shutters.pieces.length ? [shutters] : []),
       { model: "fourgon", look: "fourgon", pieces: of("fourgon").map((s) => ({ x: s.x, y: s.y, z: 0, rot: 0 })) },
-      { model: "voiture", look: "voiture", pieces: of("voiture").map((s, i) => ({ x: s.x, y: s.y, z: 0, rot: i % 2 ? N : 0, color: CARS[i % CARS.length]! })) },
+      { model: "voiture", look: "voiture", pieces: of("voiture").map((s, i) => ({ x: s.x, y: s.y, z: 0, rot: carTurn(i) * E, color: CARS[i % CARS.length]! })) },
       { model: "auvent", look: "auvent", pieces: of("auvent").flatMap((s) => run({ ...s, z0: 2.5 }, 3, 1, 1).map((p) => ({ ...p, y: 12.42 }))) },
       ...([["l16", 1.6, 0, 1.9], ["l20", 2, 1.9, 2.3], ["l28", 2.8, 2.3, 9]] as const).map(([node, size, from, to]) => ({
         model: "palissade", node, look: "palissade",
         pieces: of("palissade").filter((s) => Math.max(s.hw, s.hd) * 2 >= from && Math.max(s.hw, s.hd) * 2 < to).map((s, i): Piece => ({ x: s.x, y: s.y, z: 0, rot: (long(s) ? 0 : E) + (i % 2 ? N : 0), scale: [(Math.max(s.hw, s.hd) * 2) / size, 1, 1] })),
       })),
-      { model: "planche", look: "planche", pieces: of("planche").map((s) => ({ x: s.x, y: s.y, z: s.z0, rot: 0 })) },
+      { model: "planche", look: "planche", pieces: of("planche").map((s) => ({ x: s.x, y: s.y, z: s.z0, rot: 0, scale: [(s.hw * 2) / 3.3, 1, 1] })) },
       { model: "echafaudage", node: "rue", look: "echafaud", pieces: [{ x: 18.175, y: 23.7, z: 0, rot: 0 }] },
       { model: "lampadaire", look: "lampadaire", pieces: POSTS.map(([x, y]) => ({ x, y, z: 0, rot: 0 })) },
-      ...([1, 2, 3] as const).map((k) => ({ model: `facade_${k}`, look: `front${k}`, pieces: FRONTS.filter((f) => f.kind === k).map((f) => ({ ...f, z: 0 })) })),
+      // Les façades refaites n'ont plus besoin de leurs modules.
+      ...(room ? [] : ([1, 2, 3] as const)).map((k) => ({ model: `facade_${k}`, look: `front${k}`, pieces: FRONTS.filter((f) => f.kind === k).map((f) => ({ ...f, z: 0 })) })),
     ];
+    return room ? street.filter((l) => l.pieces.length) : street;
+  }
   if (def.id === "casino")
     return [
+      ladders,
       ...(shutters.pieces.length ? [shutters] : []),
+      // Dans la salle refaite, un coffrage de boiserie : dedans comme dehors, le modèle le dessine.
+      ...(room ? [] : [{ model: "conduit", node: "droit", light: "droit_bas", pieces: ducts(def) }]),
       { model: "table_roulette", look: "roulette", pieces: of("roulette").map((s, i) => ({ x: s.x, y: s.y, z: 0, rot: i * 2.1 })) },
       { model: "table_cartes", look: "tapis", pieces: of("tapis").map((s, i) => ({ x: s.x, y: s.y, z: 0, rot: long(s) ? (i % 2 ? N : 0) : E })) },
       { model: "rampe", node: "rampe", light: "rampe_basse", look: "rail", pieces: of("rail").flatMap((s) => run(s, 2.4, 1, 0.9)) },
       // Deux ordres superposés : une colonne par étage, comme la salle.
       { model: "colonne", look: "colonne", pieces: of("colonne").flatMap((s): Piece[] => (s.z0 > 0 ? [{ x: s.x, y: s.y, z: s.z0, rot: 0, scale: [1.4, (s.z1 - s.z0) / 3.2, 1.4] }] : [0, 3.6].map((z) => ({ x: s.x, y: s.y, z, rot: 0, scale: [0.9, 3.6 / 3.2, 0.9] })))) },
-      // La trappe des combles, relevée : elle donne derrière la cible.
-      { model: "trappe", node: "ouverte", pieces: [{ x: 27, y: 38.4, z: 3.6, rot: 0 }] },
-      { model: "lustre", pieces: LUSTRES.map(([x, y, z, k]) => ({ x, y, z, rot: x, scale: [k, k, k] })) },
+      { model: "lustre", pieces: room ? [] : LUSTRES.map(([x, y, z, k]) => ({ x, y, z, rot: x, scale: [k, k, k] })) },
     ];
   const bacs = of("bac");
-  const bacKind = (s: Solid): "banc_plein" | "armoire_quai" | "caisse_chantier" =>
-    s.y > 28 || (s.y > 21 && s.x > 34) ? "caisse_chantier" : (s.y < 6 && s.x > 20 && s.x < 36) || (s.y > 6 && s.y < 14 && s.x < 25) ? "armoire_quai" : "banc_plein";
-  const bacRot = (s: Solid): number => (!long(s) ? (s.x < 28 ? E : W) : s.y < 6 ? 0 : s.y < 14 ? N : s.y < 25 ? 0 : N);
-  const bacBase: Record<"banc_plein" | "armoire_quai" | "caisse_chantier", number> = { banc_plein: 1.6, armoire_quai: 1.4, caisse_chantier: 1.5 };
+  const bacBase: Record<Bac, number> = { banc_plein: 1.6, armoire_quai: 1.4, caisse_chantier: 1.5 };
   const panneaux = of("panneau");
   const caissons = of("caisson");
-  return [
+  const all: Lot[] = [
     ...(shutters.pieces.length ? [shutters] : []),
+    ladders,
+    // Les galeries sous les quais : de la tôle, tronçon par tronçon ; les coudes restent en béton.
+    { model: "conduit", node: "droit", light: "droit_bas", pieces: ducts(def) },
     { model: "portique", look: "portique", pieces: GATES.flatMap((x) => [0, 1, 2].map((k) => ({ x: x + k * 1.6, y: 6.15, z: PLATFORM, rot: 0, scale: [1.46, 1, 1] as [number, number, number] }))) },
     ...(["banc_plein", "armoire_quai", "caisse_chantier"] as const).map((node) => ({
       model: "mobilier_metro", node, look: "bac",
-      pieces: bacs.filter((s) => bacKind(s) === node).map((s): Piece => ({ x: s.x, y: s.y, z: s.z0, rot: bacRot(s), scale: [(Math.max(s.hw, s.hd) * 2) / bacBase[node], s.z1 - s.z0, (Math.min(s.hw, s.hd) * 2) / 0.6] })),
+      pieces: bacs.filter((s) => bacKind(s) === node).map((s): Piece => ({ x: s.x, y: s.y, z: s.z0, rot: bacTurn(s) * E, scale: [(Math.max(s.hw, s.hd) * 2) / bacBase[node], s.z1 - s.z0, (Math.min(s.hw, s.hd) * 2) / 0.6] })),
     })),
     {
       model: "mobilier_metro", node: "etabli_tech", look: "caisson",
@@ -123,6 +147,8 @@ export function lots(def: MapDef): Lot[] {
       pieces: panneaux.filter((s) => s.z0 <= PLATFORM + 0.5 && s.y <= 25 && Math.max(s.hw, s.hd) * 2 >= 2.2).map((s): Piece => ({ x: s.x, y: s.y, z: s.z0, rot: long(s) ? 0 : E, scale: [(Math.max(s.hw, s.hd) * 2) / 2.8, (s.z1 - s.z0) / 2.1, 1] })),
     },
   ];
+  // La station refaite apporte ses galeries, ses portillons et ses meubles.
+  return room ? all.filter((l) => l.pieces.length && l.model !== "conduit" && l.model !== "portique") : all;
 }
 /** Lustres du casino : x, y, bas, taille. */
 export const LUSTRES: readonly [number, number, number, number][] = [[23, 14.4, 4.6, 1.5], [23, 21.6, 4.6, 1.5], [17.2, 14.2, 4.4, 1], [29.2, 20.8, 4.4, 1], [17.2, 21, 4.4, 1], [29.2, 14.8, 4.4, 1]];
@@ -131,7 +157,7 @@ export const LUSTRES: readonly [number, number, number, number][] = [[23, 14.4, 
 export const WAGONS: Piece[] = [0, 1, 2].map((k) => ({ x: TRACK.x0 + 9 + k * 16, y: 15.5, z: PLATFORM - 0.42, rot: k === 2 ? 0 : N }));
 
 /** Berline compacte : 4,20 × 1,80 × 1,40 m, avant vers +X. La carrosserie prend la couleur de l'instance. */
-function car(): THREE.BufferGeometry {
+export function car(): THREE.BufferGeometry {
   const body = new THREE.Shape();
   body.moveTo(-2.06, 0.34).lineTo(-2.08, 0.74).quadraticCurveTo(-2.06, 0.86, -1.9, 0.88).lineTo(0.96, 0.88).quadraticCurveTo(1.9, 0.82, 2.04, 0.66).lineTo(2.07, 0.34);
   // Passages de roues.

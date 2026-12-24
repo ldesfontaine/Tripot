@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, renameSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
+import { currentColor } from "@tripot/shared";
 import { writePrivate } from "./files.js";
 import type { LobbySnapshot } from "./lobby.js";
 
@@ -17,7 +18,7 @@ const Common = {
   lastActionId: z.number(),
   recentAcks: z.array(z.tuple([z.number(), z.unknown()])),
 };
-const SessionSchema = z.looseObject({ ...Common, account: z.string().nullable(), client: z.string().nullable(), color: z.number().nullable() });
+const SessionSchema = z.looseObject({ ...Common, account: z.string().nullable(), client: z.string().nullable(), color: z.number().transform(currentColor).nullable() });
 /** Avant les comptes (0.7.2 et avant) : une place tenait à une invitation et à un jeton de reprise. */
 const OldSessionSchema = z.object({ ...Common, resumeHash: z.string().regex(/^[a-f0-9]{64}$/), inviteId: z.string().min(1) });
 

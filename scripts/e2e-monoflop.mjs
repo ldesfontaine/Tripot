@@ -6,7 +6,7 @@
  * Prérequis : pnpm build. Usage : pnpm e2e
  */
 import { MONOFLOP, playMany } from "./lib/bots.mjs";
-import { OUT, click, createRoom, ready, setToLimit, start, withTripot } from "./lib/harness.mjs";
+import { click, createRoom, OUT, ready, reconnecting, setToLimit, start, withTripot } from "./lib/harness.mjs";
 import { installBlinds } from "./lib/tape.mjs";
 
 const code = await withTripot("e2e", async ({ join, hostLink, log, restartServer }) => {
@@ -37,7 +37,7 @@ const code = await withTripot("e2e", async ({ join, hostLink, log, restartServer
   // Coupure du serveur : cinq secondes, puis retour. Personne ne recharge sa page.
   await restartServer(5000);
   await host.waitForSelector(".pause-veil:not([hidden]) button", { timeout: 20_000 });
-  for (const p of pages) await p.waitForSelector(".banner", { state: "hidden", timeout: 20_000 });
+  for (const p of pages) await reconnecting(p).waitFor({ state: "hidden", timeout: 20_000 });
   await click(host, ".pause-veil button");
   log("serveur coupé 5 s : tout le monde est revenu à sa place");
 

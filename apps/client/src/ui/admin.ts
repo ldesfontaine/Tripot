@@ -14,8 +14,10 @@ const ACTIONS: Record<string, string> = {
   "admin.invite": "invitation créée",
   "admin.revoke": "lien annulé",
   "admin.disable": "accès changé",
+  "admin.erase": "compte supprimé",
   "admin.reset": "lien de mot de passe",
   "admin.logout": "déconnexion partout",
+  "admin.site": "réglage du site",
   "room.relink": "nouveau lien de salle (hôte)",
   "room.door": "porte de la salle (hôte)",
   "room.kick": "joueur expulsé (hôte)",
@@ -31,8 +33,11 @@ export class AdminPanel {
   private readonly rooms = h("div");
   private readonly accounts = h("ul", { class: "admin-list" });
   private readonly link = h("div", { class: "admin-link", attrs: { role: "status", hidden: true } });
+  /** Pour le mot de passe de qui, si c'en est un. */
+  private linkFor: string | null = null;
   private readonly invites = h("ul", { class: "admin-list" });
   private readonly audit = h("ol", { class: "admin-audit" });
+  private readonly carry = h("button", { class: "switch", attrs: { role: "switch", "aria-label": "Laisser les joueurs héberger" } });
 
   constructor(private readonly shell: Shell) {
     const name = h("input", { attrs: { placeholder: "Prénom ou pseudo", maxlength: 16, autocomplete: "off", "aria-label": "Qui veux-tu inviter ?" } });
@@ -49,6 +54,10 @@ export class AdminPanel {
       if (ordinary.checked) return create(false);
       shell.confirm(`Donner l'administration à ${label || "cette personne"} ?`, "Un administrateur ouvre et mène les salles, gère les comptes et peut inviter d'autres administrateurs. Cela ne se retire ensuite que depuis la console du serveur.", "Créer le lien", () => create(true));
     };
+    this.carry.addEventListener("click", () => {
+      const on = this.carry.getAttribute("aria-checked") !== "true";
+      this.shell.act({ t: "admin.site", carry: on });
+    });
     append(this.el, [
       h("header", {}, h("h1", {}, "Administration"), h("button", { class: "link", on: { click: () => (this.el.hidden = true) } }, "Fermer")),
       this.alarm,
@@ -61,6 +70,7 @@ export class AdminPanel {
       h("h2", {}, "Comptes"),
       this.accounts,
       h("h2", {}, "Salles"),
+      h("div", { class: "field" }, h("div", {}, h("span", { class: "field-label" }, "Laisser les joueurs héberger"), h("p", { class: "muted small" }, "Permet de confier une partie à l'ordinateur d'un joueur, au lieu du serveur. Le choix se fait ensuite dans la salle, partie par partie : « Qui héberge la partie ».")), this.carry),
       this.rooms,
       h("h2", {}, "Journal"),
       this.audit,
@@ -85,6 +95,7 @@ export class AdminPanel {
 
   /** Lien à usage unique tout juste créé : montré ici seulement, à copier maintenant. */
   showLink(l: SentLink): void {
+    this.linkFor = l.kind === "password" ? l.name : null;
     const url = h("input", { class: "salon-link", attrs: { readonly: true, "aria-label": "Lien à envoyer" } });
     url.value = l.url;
     const copy = h("button", { class: "btn primary" }, "Copier le lien");
@@ -129,20 +140,27 @@ export class AdminPanel {
 
   private account(a: AdminView["accounts"][number]): HTMLElement {
     const state = a.disabled ? "désactivé" : a.online ? "en ligne" : a.seenAt ? `vu le ${when(a.seenAt)}` : "déconnecté";
+    const erase = a.erasable
+      ? this.ask("Supprimer", `Supprimer le compte de ${a.name} ?`, `C'est définitif. ${a.name} est déconnecté tout de suite et son nom disparaît du site : compte, mot de passe, messages, journal.${a.admin ? " Ses salles passent à un autre administrateur présent dedans, ou se ferment." : ""} Pour revenir, il faudra une nouvelle invitation.`, "Supprimer définitivement", { t: "admin.erase", account: a.id }, true)
+      : null;
     const actions = a.admin
-      ? [h("span", { class: "muted" }, "administration")]
+      ? [h("span", { class: "muted" }, "administration"), erase]
       : a.disabled
-        ? [this.ask("Réactiver", "Réactiver ce compte ?", `${a.name} pourra de nouveau se connecter, avec le même mot de passe.`, "Réactiver", { t: "admin.disable", account: a.id, disabled: false })]
+        ? [this.ask("Réactiver", "Réactiver ce compte ?", `${a.name} pourra de nouveau se connecter, avec le même mot de passe.`, "Réactiver", { t: "admin.disable", account: a.id, disabled: false }), erase]
         : [
             h("button", { class: "link", attrs: { title: "Lien à usage unique ; l'ancien mot de passe marche jusque-là." }, on: { click: () => this.shell.act({ t: "admin.reset", account: a.id }) } }, "Mot de passe"),
             a.sessions ? this.ask("Déconnecter", "Déconnecter partout ?", `${a.name} devra retaper son mot de passe sur chaque appareil. Sa place en partie est gardée.`, "Déconnecter", { t: "admin.logout", account: a.id }) : null,
             this.ask("Désactiver", "Désactiver ce compte ?", `${a.name} est déconnecté tout de suite, quitte sa partie et ne peut plus entrer. Tu pourras le réactiver.`, "Désactiver", { t: "admin.disable", account: a.id, disabled: true }, true),
+            erase,
           ];
     return h("li", { class: a.disabled ? "off" : "" }, h("span", {}, a.name), h("span", { class: a.online ? "ok" : "muted" }, state), h("span", { class: "admin-actions" }, ...actions));
   }
 
   render(data: AdminView): void {
     if (this.el.hidden) return;
+    // Compte supprimé ou désactivé : le lien de mot de passe affiché ne vaut plus rien.
+    if (this.linkFor !== null && !data.accounts.some((a) => a.name === this.linkFor && !a.disabled)) (this.link.hidden = true), this.link.replaceChildren(), (this.linkFor = null);
+    this.carry.setAttribute("aria-checked", String(data.site.carry));
     this.alarm.hidden = data.unsaved.length === 0;
     this.alarm.textContent = !data.unsaved.length ? "" : `Le serveur n'arrive plus à enregistrer (${data.unsaved.join(", ")}). Les parties continuent, mais un redémarrage les ferait revenir en arrière. Son disque est sans doute plein.`;
     this.invites.replaceChildren(
@@ -154,7 +172,7 @@ export class AdminPanel {
     this.rooms.replaceChildren(data.rooms.length ? h("ul", { class: "admin-rooms" }, ...data.rooms.map((r) => this.room(r))) : h("p", { class: "muted" }, "Aucune salle ouverte."));
     this.audit.replaceChildren(
       ...(data.audit.length
-        ? data.audit.map((e) => h("li", { class: e.ok ? "" : "ko" }, h("time", {}, when(e.at)), h("span", {}, `${ACTIONS[e.action] ?? e.action}, ${e.target}${e.ok ? "" : ", refusé"}`), h("span", { class: "muted" }, e.admin.split(" (")[0]!)))
+        ? data.audit.map((e) => h("li", { class: e.ok ? "" : "ko" }, h("time", {}, when(e.at)), h("span", {}, [ACTIONS[e.action] ?? e.action, e.target, e.ok ? "" : "refusé"].filter(Boolean).join(", ")), h("span", { class: "muted" }, e.admin.split(" (")[0]!)))
         : [h("li", { class: "muted" }, "Rien pour l'instant.")]),
     );
   }

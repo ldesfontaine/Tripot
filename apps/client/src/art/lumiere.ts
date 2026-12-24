@@ -4,7 +4,8 @@ import { Animator, Figures } from "../games/common/models/figures.js";
 import { loadModel, loadRig } from "../games/common/models/glb.js";
 import { dressMaterial } from "../games/common/models/material.js";
 import { persoImages, persoNode, type PersoQuality } from "../games/common/models/perso.js";
-import { PostFx } from "../games/common/three/postfx.js";
+import { PostFx, VERT } from "../games/common/three/postfx.js";
+import { hazeMaterial } from "../games/theheist/light/haze.js";
 import { AMBIANCES, type Night } from "../games/theheist/ambiance.js";
 import { disposeBackdrop, loadBackdrop, type Backdrop } from "../games/theheist/fonds.js";
 import { Objects, pose } from "../games/theheist/objects.js";
@@ -12,7 +13,9 @@ import { Surface } from "../games/common/matter/surface.js";
 import { HUSH, Nightfall } from "../games/theheist/light/night.js";
 import { ROOMS, SHEETS_OF } from "../games/theheist/matters.js";
 import { LIGHT_PARS, TORCHES } from "../games/theheist/light/shader.js";
-import { Light, bakeSome, buildPlace, placeMaterial } from "../games/theheist/place.js";
+import { Light, MINE, MINE_LIT, bakeSome, buildPlace, placeMaterial } from "../games/theheist/place.js";
+import { newRoom } from "../games/theheist/salle/plan.js";
+import { Salle } from "../games/theheist/salle/salle.js";
 
 /*
  * Studio de lumière (lumiere.html, absente du site) : un lieu, ses objets et des personnages, sans partie ni réseau. Il sert à
@@ -55,6 +58,8 @@ export interface Shot {
   flashes?: Flash[];
   bodies?: Body[];
   night?: number;
+  /** Le premier corps est le mien ; le serveur me juge éclairé (1) ou non (0). */
+  mine?: number;
 }
 
 export async function lightStudio(el: HTMLElement): Promise<void> {
@@ -76,6 +81,7 @@ export async function lightStudio(el: HTMLElement): Promise<void> {
   let low = false;
   let surface: Surface | null = null;
   let nightfall: Nightfall | null = null;
+  let salle: Salle | null = null;
   let props: Thing[] = [];
   /** Les objets du lieu, à redonner à chaque image à la carte d'ombres. */
   const casting = (): void => props.forEach((o) => light.cast(o.k, pose(m, o.x, o.y, o.z, o.dir)));
@@ -90,7 +96,7 @@ export async function lightStudio(el: HTMLElement): Promise<void> {
 
   const api = {
     /** Ouvre un lieu. `night` remplace des réglages d'ambiance.ts, le temps de l'essai. */
-    async open(id: MapId, small: boolean, quality: "haute" | "moyenne" | "basse", night: Partial<Night> = {}, matter: Light["matter"] = {}, seed = 7): Promise<number> {
+    async open(id: MapId, small: boolean, quality: "haute" | "moyenne" | "basse", night: Partial<Night> = {}, matter: Light["matter"] & { torch?: number; sight?: Light["sight"] } = {}, seed = 7): Promise<number> {
       if (back) disposeBackdrop(back), (back = null);
       scene.clear();
       Object.assign(AMBIANCES[id].night, night);
@@ -100,6 +106,8 @@ export async function lightStudio(el: HTMLElement): Promise<void> {
       bakeSome(id, Infinity, small);
       light = new Light(def);
       light.matter = matter;
+      light.torch = matter.torch ?? 0;
+      if (matter.sight) light.sight = matter.sight;
       // Les matières du jeu, sauf si on demande celles d'avant (?anciennes).
       surface?.dispose();
       nightfall?.dispose();
@@ -114,7 +122,17 @@ export async function lightStudio(el: HTMLElement): Promise<void> {
       const ready = performance.now() - t;
       const amb = AMBIANCES[id];
       const objects = new Objects(light);
-      lieu = buildPlace(def, place.space, light, objects.material).group;
+      const built = buildPlace(def, place.space, light, objects.material);
+      lieu = built.group;
+      salle?.dispose();
+      salle = null;
+      if (light.surface && newRoom(id)) {
+        salle = new Salle(renderer, light);
+        salle.setLow(quality === "basse");
+        await salle.load(scene, camera, quality === "haute" ? 1024 : 512);
+        lieu.add(salle.group, salle.roof, ...(salle.crown ? [salle.crown] : []));
+        built.roomReady(salle.train);
+      }
       things = objects.group;
       scene.add(lieu, things);
       scene.background = new THREE.Color(amb.back);
@@ -152,6 +170,9 @@ export async function lightStudio(el: HTMLElement): Promise<void> {
       post?.dispose();
       post = low ? null : new PostFx(renderer);
       if (post) post.setSize(W, H), post.shade.set(...amb.shade);
+      const inPost = !!post && light.torch > 0;
+      light.air.slices = !inPost;
+      if (inPost) post!.air = hazeMaterial(light.uniforms, amb.night.haze * 1.1, VERT);
       const room = ROOMS[id];
       if (surface && room) {
         // La sonde du jeu : lampes allumées, sans objets ni personnages.
@@ -185,6 +206,8 @@ export async function lightStudio(el: HTMLElement): Promise<void> {
         const k = Math.max(0.3, space.ray(ax, ay, az, ...from, false) - 0.25) / d;
         if (k < 1) for (let i = 0; i < 3; i++) from[i] = s.anchor[i]! + (from[i]! - s.anchor[i]!) * k;
       }
+      MINE.value.x = s.mine === undefined ? -1 : 0;
+      MINE_LIT.value = s.mine ?? -1;
       camera.position.set(from[0], from[2], -from[1]);
       camera.fov = s.fov ?? 60;
       camera.updateProjectionMatrix();
@@ -528,7 +551,98 @@ export async function lightStudio(el: HTMLElement): Promise<void> {
       }
     return out;
   };
-  Object.assign(api, { gap, options, cost, paint, floors, around });
+  /** Combien de fois les tranches des faisceaux repassent sur un pixel, en moyenne sur l'image. Rien ne les cache : c'est ce que la carte calcule au pire. */
+  const layers = (s: Shot): number => {
+    api.shoot(s);
+    const slices = light.air.group.children[0] as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
+    const was = slices.material;
+    const target = new THREE.WebGLRenderTarget(W, H, { type: THREE.FloatType });
+    const one = was.clone();
+    one.uniforms = was.uniforms;
+    one.depthTest = false;
+    one.fragmentShader = "out vec4 o; void main() { o = vec4(1.0); }";
+    const alone = new THREE.Scene();
+    const parent = slices.parent!;
+    const shown = slices.visible;
+    slices.material = one;
+    slices.visible = true;
+    alone.add(slices);
+    renderer.setRenderTarget(target);
+    renderer.setClearColor(0, 0);
+    renderer.clear();
+    renderer.render(alone, camera);
+    const px = new Float32Array(W * H * 4);
+    renderer.readRenderTargetPixels(target, 0, 0, W, H, px);
+    renderer.setRenderTarget(null);
+    slices.material = was;
+    slices.visible = shown;
+    parent.children.unshift(slices);
+    slices.parent = parent as THREE.Group;
+    one.dispose();
+    target.dispose();
+    let sum = 0;
+    for (let i = 0; i < px.length; i += 4) sum += px[i]!;
+    return sum / (W * H);
+  };
+  /**
+   * Ce qui se lit sur un portable ordinaire dans une pièce au jour : 250 nits au plus, et 6,4 nits de reflets sur le noir (500 lux, 4 % renvoyés). Part des
+   * carreaux de 40 pixels où deux tons se distinguent, part de l'image fondue dans le noir, médiane en nits.
+   */
+  const daylight = (): { relief: number; black: number; median: number } => {
+    const px = new Uint8Array(W * H * 4);
+    const gl = renderer.getContext();
+    gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    const lin = (v: number): number => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+    const nits = Float32Array.from({ length: W * H }, (_, i) => 6.4 + 250 * (0.2126 * lin(px[i * 4]!) + 0.7152 * lin(px[i * 4 + 1]!) + 0.0722 * lin(px[i * 4 + 2]!)));
+    let [tiles, clear] = [0, 0];
+    const T = 40;
+    for (let y = 0; y + T <= H; y += T) for (let x = 0; x + T <= W; x += T) {
+      const v: number[] = [];
+      for (let j = 0; j < T; j += 2) for (let i = 0; i < T; i += 2) v.push(nits[(y + j) * W + x + i]!);
+      v.sort((a, b) => a - b);
+      tiles++;
+      if (v[Math.floor(v.length * 0.95)]! / v[Math.floor(v.length * 0.05)]! > 1.08) clear++;
+    }
+    const all = nits.slice().sort();
+    return { relief: clear / tiles, black: all.filter((v) => v < 6.4 * 1.08).length / all.length, median: all[all.length >> 1]! };
+  };
+  /**
+   * Le sol autour d'une torche ment-il ? Chaque point du sol à l'écran : sa clarté, et si un joueur debout là se verrait pour les règles. Rend les clartés des
+   * endroits cachés, puis éclairés.
+   */
+  const truth = (s: Shot): { hidden: number[]; lit: number[] } => {
+    things.visible = false;
+    api.shoot({ ...s, bodies: [] });
+    api.shoot({ ...s, bodies: [] });
+    things.visible = true;
+    const px = new Uint8Array(W * H * 4);
+    const gl = renderer.getContext();
+    gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    const lin = (v: number): number => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+    const state: LightState = { lamps: new Uint8Array(def.lamps.length).fill(s.lamps === "toutes" ? 1 : 0), torches: s.torches ?? [], flashes: [] };
+    const field = fieldOf(def);
+    const ray = new THREE.Vector3();
+    const [ex, ey, ez] = [camera.position.x, -camera.position.z, camera.position.y];
+    const floor = space.groundAt(s.anchor?.[0] ?? s.to[0], s.anchor?.[1] ?? s.to[1], (s.anchor?.[2] ?? s.to[2]) - 1.3, 0.1);
+    const out = { hidden: [] as number[], lit: [] as number[] };
+    const N = 8;
+    for (let j = N; j + N < H; j += N) for (let i = N; i + N < W; i += N) {
+      ray.set((i / W) * 2 - 1, (j / H) * 2 - 1, 0.5).unproject(camera).sub(camera.position).normalize();
+      const [ux, uy, uz] = [ray.x, -ray.z, ray.y];
+      if (uz > -0.05) continue;
+      const d = (floor + 0.02 - ez) / uz;
+      const [x, y] = [ex + ux * d, ey + uy * d];
+      if (d > 14 || space.ray(ex, ey, ez, x, y, floor + 0.02, false) < d - 0.05) continue;
+      let sum = 0;
+      for (let b = -3; b <= 3; b++) for (let a = -3; a <= 3; a++) {
+        const k = ((j + b) * W + i + a) * 4;
+        sum += 0.2126 * lin(px[k]!) + 0.7152 * lin(px[k + 1]!) + 0.0722 * lin(px[k + 2]!);
+      }
+      (Math.max(field.at(x, y, floor + 1.36, state), field.at(x, y, floor + 0.6, state)) >= LIT ? out.lit : out.hidden).push(sum / 49);
+    }
+    return out;
+  };
+  Object.assign(api, { gap, options, cost, paint, floors, around, layers, daylight, truth });
   (window as unknown as { __lumiere: typeof api }).__lumiere = api;
 }
 

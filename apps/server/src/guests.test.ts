@@ -99,8 +99,8 @@ describe("ce qu'un invité peut faire", () => {
   it("il choisit sa couleur, se dit prêt, discute, joue et part", () => {
     const { lobby, act, room, host, guest, start } = setup();
     const gus = guest("Gus");
-    expect(act(gus, { t: "room.color", color: 0x9a6bff })).toBeNull();
-    expect(room.colors.get(gus.id)).toBe(0x9a6bff);
+    expect(act(gus, { t: "room.color", color: 0xa58cfb })).toBeNull();
+    expect(room.colors.get(gus.id)).toBe(0xa58cfb);
     expect(act(gus, { t: "room.color", color: room.colors.get(host.id)! })).toBe("move_invalid");
     expect(act(gus, { t: "room.color", color: 0x00ff00 })).toBe("bad_message");
     expect(act(gus, { t: "room.chat", text: "salut" })).toBeNull();
@@ -294,6 +294,15 @@ describe("relecture indépendante", () => {
     room.claims.set("z", { id: "z", hash: "h-Alba", seat: bruno.id, net: "n", refused: false, seenAt: 0 });
     expect(act(host, { t: "room.admit", claim: "z", ok: true })).toBe("move_invalid");
     expect(lobby.table(room, "h-Alba")).toBe("kicked");
+  });
+
+  it("une salle sauvegardée avec l'ancienne règle d'objets et les robots de TheHeist rouvre avec son lieu et ses manches ; trois minutes n'existent plus, elle prend la durée d'aujourd'hui", () => {
+    const { lobby, room } = setup();
+    const saved = JSON.parse(JSON.stringify(lobby.snapshot()));
+    Object.assign(saved.rooms[0], { game: "theheist", settings: { maxPlayers: 4, map: "metro", rounds: 2, roundSec: 180, robots: "peu", objets: "vrai" } });
+    const next = new Lobby({ roomChanged() {}, leftRoom() {}, gameChanged() {} }, { maxRooms: 3, rng: () => 0, isAdmin: () => true });
+    next.restore(saved);
+    expect(next.rooms.get(room.code)!.settings).toEqual({ maxPlayers: 4, map: "metro", rounds: 2, roundSec: 600 });
   });
 
   it("1 bis. une sauvegarde où il manque un joueur ne laisse pas de fantôme à table", () => {

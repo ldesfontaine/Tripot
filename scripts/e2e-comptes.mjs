@@ -119,6 +119,20 @@ const door = withTripot("e2e:comptes", async (bench) => {
   await says(bob, "Ce compte est désactivé");
   log("déconnexion, nouveau mot de passe et désactivation : immédiats");
 
+  // Suppression : la confirmation dit que c'est définitif, et il ne reste rien de lui à l'écran. L'hôte ne se supprime pas lui-même.
+  must(!(await adminOf(lucio, "Lucio").locator("button", { hasText: "Supprimer" }).count()), "l'hôte peut supprimer son propre compte");
+  await adminOf(lucio, "Bob").locator("button", { hasText: "Supprimer" }).click();
+  await lucio.locator(".modal-card", { hasText: "C'est définitif." }).waitFor();
+  await lucio.waitForTimeout(400);
+  await lucio.screenshot({ path: "e2e-out/comptes-supprimer.png" });
+  await lucio.locator(".modal-card button", { hasText: "Supprimer définitivement" }).click();
+  await adminOf(lucio, "Bob").first().waitFor({ state: "detached" });
+  await lucio.locator(".admin-audit li", { hasText: "compte supprimé" }).first().waitFor();
+  must(!(await lucio.locator(".admin").innerText()).includes("Bob"), "l'administration parle encore de Bob");
+  await login(bob, "Bob", "quatre grands notous");
+  await says(bob, "Pseudo ou mot de passe incorrect.");
+  log("compte supprimé : plus de trace, plus d'entrée");
+
   // 6. Le réseau tombe pile quand le serveur répond « compte créé » : la personne entre quand même.
   const unlucky = await visit(bench, "Dan", await invite("Dan"));
   let lost = 0;
@@ -147,7 +161,7 @@ const door = withTripot("e2e:comptes", async (bench) => {
   await cleo.keyboard.press("Enter");
   await says(cleo, "Mot de passe changé");
   await createRoom(cleo, "jour-de-paie");
-  must((await cleo.locator(".players .swatch").first().evaluate((e) => getComputedStyle(e).backgroundColor)) === "rgb(154, 107, 255)", "la couleur préférée n'est pas prise");
+  must((await cleo.locator(".players .swatch").first().evaluate((e) => getComputedStyle(e).backgroundColor)) === "rgb(165, 140, 251)", "la couleur préférée n'est pas prise");
   await cleo.locator(".bar-btn", { hasText: "Cleo" }).click();
   await cleo.locator("button", { hasText: "Se déconnecter partout" }).click();
   await says(cleo, "Qui va là ?");

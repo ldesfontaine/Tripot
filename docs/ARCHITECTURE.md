@@ -10,7 +10,7 @@ répartis dans le monde (150 à 300 ms d'aller-retour, gigue, pertes).
 | `monoflop` | **MonoFlop** | « Le Tour du Caillou » : une boucle de 38 cases autour d'une île. On achète, on bâtit, on enchérit, on négocie, on fait la coutume dans les tribus. | Plateau 3D |
 | `jour-de-paie` | **Jour de paie** | Un bloc-calendrier sur la table de la cuisine : trente et un jours de courrier, d'acquisitions et de ventes, puis la paye. | Plateau 3D |
 | `thestick` | **TheStick** | Baston de stickmen en manches éclair. | Temps réel 2D |
-| `theheist` | **TheHeist** | Des voleurs dans le noir, des vigiles avec une lampe, une seule cible à sortir. Quatre classes, trois lieux. | Temps réel 3D |
+| `theheist` | **TheHeist** | Des voleurs dans le noir, des vigiles avec une lampe, un seul objet à sortir. Quatre classes, trois lieux. | Temps réel 3D |
 
 Règles, cartes, plateaux, personnages, textes, sons et visuels sont propres à Tripot : voir
 [`CREDITS.md`](CREDITS.md). Seules les mécaniques générales des genres sont reprises.
@@ -30,6 +30,7 @@ Règles, cartes, plateaux, personnages, textes, sons et visuels sont propres à 
 ```
 packages/shared/src/
   protocol.ts, binary.ts, lag.ts, names.ts   protocole, codec binaire, réseau dégradé simulé
+  carry/              partie portée par un joueur : boucle, copie, trames, contrôle (§ 6 bis)
   games/<jeu>/        règles pures : board, cards, settings, moves, engine, journal, definition
   games/titles.ts     noms affichés des jeux, à un seul endroit
   games/registry.ts   catalogue ; games.ts en est la façade
@@ -40,10 +41,11 @@ apps/server/src/
                       password, throttle, cookies
   invites.ts          liens à usage unique ; invite-cli.ts, la commande en console
   sockets.ts          prises réseau, partagées entre adresses ; journal.ts, le journal borné
+  carry.ts            qui porte la partie (§ 6 bis) ; site.ts, réglages du site ; ice.ts, STUN et relais
   files.ts, persist.ts, audit.ts, http.ts, net.ts, rateLimit.ts, realtime.ts, config.ts
 apps/client/src/
   net/                client (reconnexion, file d'actions fiable, ping), account (demandes de compte)
-  ui/                 app (coquille), door (la porte), table-door (la porte sans compte), account,
+  ui/                 app (coquille), menu (Échap), settings, rows et keymap (les réglages), pointer (souris, plein écran), corner (le logo), ping, door (la porte), table-door (la porte sans compte), account,
                       home, room, wait (en attendant la partie suivante), host (outils de l'hôte), admin, chat, fields, kit, perf-panel
   games/common/       board-screen (écran de plateau), three/ (studio, caméra, post-traitement,
                       dés, pions, cartes, billets, modelage, textures)
@@ -68,7 +70,7 @@ Ensuite, un seul WebSocket (`/ws`), deux canaux :
 - **Contrôle** (lobby, jeux de plateau) : JSON texte, validé par zod. Peu de messages, lisibles, faciles à déboguer.
 - **Temps réel** (TheStick, TheHeist) : trames **binaires** (`binary.ts`), quantifiées, en delta. Ignorées hors d'un match.
 
-### Messages (`PROTOCOL_VERSION = 9`)
+### Messages (`PROTOCOL_VERSION = 16`)
 
 Client → serveur :
 
@@ -85,6 +87,8 @@ Client → serveur :
 | `room.color` | `id`, `color` | Ma couleur dans la salle, si elle est libre. |
 | `room.chat` | `id`, `text` | Chat du salon (300 caractères, nettoyé). |
 | `room.watch` | `id`, `code` | Observer une partie sans jouer (administrateurs). |
+| `room.carrier` / `room.measure` / `room.link` | `id`, … | Partie portée par un joueur (§ 6 bis) : choisir qui (hôte), mesurer les pings entre joueurs (hôte), répondre à la demande (chacun). |
+| `signal` / `links` | … | Sans numéro : mise en relation de deux joueurs, que le serveur ne fait que transmettre ; ce que chacun sait de ses liaisons. |
 | `admin.*` | `id`, … | Salles : `list`, `pause`, `end`, `delete`, `kick`, `relink`. Comptes : `invite`, `revoke`, `disable`, `reset`, `logout`. Administrateurs seulement, journalisés. |
 | `game.move` | `id`, `move` | Coup de jeu (voir `moves.ts` de chaque jeu). |
 
@@ -137,7 +141,7 @@ ignore un état plus ancien que celui affiché. Pas de delta côté plateau : pl
   que possible.
 - **Administrateur** = le compte de l'hôte, et ceux invités comme tels. Bouton
   « Administration » : inviter (lien à usage unique), comptes (nouveau mot de passe, déconnexion partout,
-  désactivation), salons et parties en cours (pause, arrêt, suppression, expulsion, nouveau lien,
+  désactivation, suppression : `scrub.ts` efface le pseudo de tous les fichiers), salons et parties en cours (pause, arrêt, suppression, expulsion, nouveau lien,
   observer) et journal. Ce qui coupe quelqu'un est
   confirmé côté client et tout est journalisé côté serveur dans `data/audit.log` (JSON par ligne, 0600).
 - **Quitter** à tout moment (salle ou partie), avec confirmation. En partie, selon l'option du
@@ -153,7 +157,52 @@ ignore un état plus ancien que celui affiché. Pas de delta côté plateau : pl
 - **Playtests par agents** : client CLI `pnpm playtest` sur le vrai protocole, voir [`PLAYTEST.md`](PLAYTEST.md).
 - **Essayer une version taguée** sans toucher au dossier de développement : `scripts/try-tag.sh [v0.3.0]`.
 
-## 7. MonoFlop
+## 6 bis. Une partie portée par un joueur
+
+Pour des amis loin du serveur mais proches entre eux : le navigateur de l'un d'eux fait tourner le jeu, les autres lui parlent directement. Éteint par défaut pour tout
+le site (`data/site.json`, bouton dans l'administration). Plan et choix : [`etudes/ami-hote-plan.md`](etudes/ami-hote-plan.md) ; mesures :
+[`etudes/ami-hote-mesures.md`](etudes/ami-hote-mesures.md). L'**hôte** mène la salle ; le **porteur** fait tourner la partie.
+
+- **Le serveur arbitre** (`apps/server/src/carry.ts`) : il crée toujours la partie, la confie, garde une copie, dit qui porte et sous quel numéro (`term`). Quand le porteur se tait, il
+  désigne la suite : le joueur d'accord, relié à tous et le plus proche ; sinon lui-même.
+- **Ce que chaque jeu fournit** (`games/<jeu>/carry.ts`, type `Carriable`) : `save`, `restore`, `view`, `sane`. Tout ce qui vient d'un ami y est relu et borné.
+- **La boucle du porteur** (`packages/shared/src/carry/carrier.ts`) tourne dans un ouvrier (`apps/client/src/net/direct/carrier.worker.ts`), qui possède les canaux des autres joueurs.
+- **Dans la page** (`apps/client/src/net/direct/`) : `mesh.ts` tient un lien WebRTC par paire de joueurs ; `index.ts` détourne les trames du jeu (`GameClient.reroute`). Un écran de jeu repart
+  d'un réseau neuf quand `client.term` change, et vérifie ce qu'il reçoit avec `client.guard()`.
+- **Un plateau** (`carry/board.ts`, `BoardCarrier`) : un coup n'est annoncé qu'une fois sa copie chez le remplaçant, donc un coup vu ne disparaît pas avec le porteur. Le numéro du
+  dernier coup de chacun voyage avec la partie (`room.done`) : à chaque passage, la page renvoie ceux qui manquent. Au redémarrage du serveur, un plateau reste chez celui qui le porte.
+- **Le choix** (`ui/hosting.ts`) : « Qui héberge la partie », le même tableau dans la salle et en partie, avec le ping de chacun et celui du groupe selon qui héberge. Éteint, il ne
+  montre que le serveur, et à un administrateur de quoi l'allumer.
+- Le reste n'est pas chargé tant que l'option est éteinte.
+- `TRIPOT_STUN` : adresses STUN, séparées par des virgules (`stun:stun.cloudflare.com:3478` par défaut, vide : aucune). `TRIPOT_TURN_KEY_ID` et `TRIPOT_TURN_KEY_TOKEN` allument le relais de
+  Cloudflare ; sans elles il n'est jamais appelé.
+- Essais : `pnpm ami:essai <scénario>` (vrais navigateurs, chacun derrière sa box simulée), `pnpm ami:charge` (coût pour celui qui porte).
+
+## 7. Une partie à l'écran
+
+Hors partie, une barre de navigation. En partie, elle s'efface et le jeu prend toute la hauteur (`--bar` tombe à zéro) :
+
+- **Le menu Échap** (`ui/menu.ts`), le même dans les quatre jeux : reprendre, réglages, commandes, règles, ce qu'ajoute le jeu (`MenuGame.tools`), puis salle,
+  pause et administration pour qui y a droit, et quitter (`MenuGame.leaving` dit ce qu'on perd). À côté, les joueurs, leur ping et le lien. Il tient à gauche :
+  la partie reste visible, et un réglage se juge en la regardant. Échap referme d'abord ce que le jeu a ouvert (`GameScreen.escape`), recule d'un cran, reprend.
+- **Un logo dans le coin** (`ui/corner.ts`), sur un carré de 52 px (`--corner`) que chaque jeu laisse libre, ouvre le même menu. Il disparaît quand le jeu
+  tient la souris.
+- **La souris et le plein écran** (`ui/pointer.ts`). Le navigateur garde Échap pour libérer la souris : la page ne voit que le changement de capture, et ouvre le
+  menu. Chrome refuse ensuite de la rendre pendant 1,25 s ; en reprenant, le jeu suit donc déjà la souris, curseur caché, et la capture arrive seule ou à
+  la première touche. Toute libération voulue par la page passe par `freePointer()`, sans quoi elle passerait pour Échap. En plein écran, `keyboard.lock` donne
+  Échap à la page là où il existe (Chrome, Edge, en HTTPS).
+- **Les réglages** (`ui/settings.ts`, `ui/rows.ts`, `ui/keymap.ts`) : cinq onglets, une ligne par réglage, trois formes de contrôle. `only(jeux, …)` dit où une
+  ligne agit : en partie, les autres ne sont pas là. Une valeur changée s'annonce (`told()`), et la partie ouverte la relit (`onSetting`). Étude et sources :
+  [`etudes/reglages-et-menu.md`](etudes/reglages-et-menu.md).
+- **Le son** (`sound.ts`, seul mélangeur) : volume général, puis effets, ambiance, interface, battement de cœur et « à toi de jouer ». Fenêtre qui n'est plus devant : rien,
+  mon tour seulement, ou tout. Le fond d'un lieu (`ambience`) s'arrête dès qu'il ne s'entend pas.
+- **Touches communes** : T ouvre le chat, N les réglages du son, M coupe et remet.
+- **Le réseau ne se montre que s'il gêne** : reconnexion, lien instable, ou ping mauvais. `ui/ping.ts` le compare au meilleur ping de la séance (1,6 fois, et
+  240 ms au moins, pendant trois secondes) : qui vit à 280 ms ne voit rien.
+
+Le menu et chaque onglet, en images : [`apercus/menu/`](apercus/menu). Machine sans carte graphique.
+
+## 7 bis. MonoFlop
 
 **Plateau** (`board.ts`) : 38 cases qui suivent la géographie calédonienne, sept régions, quatre tribus, quatre taxes,
 Gendarmerie, Camp Est, Place des Cocotiers. Les prix sont les nôtres. Les loyers sont les 22 titres du vrai jeu, du moins
@@ -175,8 +224,12 @@ complète : [`etudes/regles-monoflop.md`](etudes/regles-monoflop.md).
   un (`estate`), en 12 s chacun, avec « Passer toute la vente ».
 - **Gage reçu** : 10 % tout de suite, et `paid` évite de les payer deux fois si on le lève pendant le même tour.
 - **Enchères** : première mise libre, pas de 10 F, 20 s puis 8 s au moins après chaque offre.
-- **Fin** : 40 tours par défaut, au patrimoine (un bien en gage pour la moitié de son prix), ou le dernier debout. À la limite de
-  temps, la dette ou l'enchère en cours se règle d'abord.
+- **Fin** : le dernier debout, par défaut. Une limite de tours ou de temps, en option, désigne le plus gros patrimoine (un bien
+  en gage pour la moitié de son prix) ; à la limite de temps, la dette ou l'enchère en cours se règle d'abord.
+- **Banque** : 32 maisons et 12 hôtels (`stock`). La caisse est celle d'une boîte par défaut (`BOX_MONEY`), réglable ou illimitée : `bank` dans
+  l'état, et tout ce qu'elle verse passe par `draft`.
+- **Cartes en main** : `games/common/flip-card.ts` (recto verso et arrivée en CSS 3D, commun) et `games/monoflop/deed.ts`
+  (le titre). Rien n'anime une carte posée.
 - **Ancienne partie** (`upgradeState`) : elle reprend au même tour avec les nouvelles règles ; argent, biens, gages et réglages
   restent, un hôtel reste un hôtel, les offres d'échange tombent et le journal repart de zéro.
 
@@ -300,7 +353,7 @@ de sa manche. L'ancienne manche à plusieurs vies reste en réglage. Chacun pour
   distinctes. KO joué d'avance : décor assombri, gros plan léger, puis départ. Aucun texte pendant l'action ;
   un grand mot à la fin de la manche. Mon coup fait son effet dès qu'il touche ce que je vois ; le serveur
   décide du reste.
-- **Qualité** : haute, moyenne, basse ou automatique (`pace.ts`). Le cran bas plafonne les pixels et allège les
+- **Qualité** : haute, moyenne, basse ou automatique (`common/quality/`, voir § 11). Le cran bas plafonne les pixels et allège les
   particules. « Animations réduites » du système : ni culbute, ni secousse, ni gros plan.
 - `controls.ts` : touches repérées par leur place (AZERTY et QWERTY), modifiables, souris, manette standard.
 - `guide.ts` : la carte des touches au début, puis chaque touche rappelée au-dessus du personnage quand elle
@@ -309,25 +362,19 @@ de sa manche. L'ancienne manche à plusieurs vies reste en réglage. Chacun pour
 
 **Plateforme** : interface `RealtimeEngine` (créer, input binaire, pas de simulation, snapshot
 par joueur, vue JSON, abandon). Le serveur fait tourner les matchs à pas fixe (boucle à
-accumulateur), reçoit les inputs binaires avec un seau dédié (240, +150/s) et envoie à chaque
+accumulateur), reçoit les inputs binaires avec un seau dédié (240, +150/s ; le surplus d'un gel de 30 s se jette sans expulser) et envoie à chaque
 joueur et observateur son snapshot. Un match n'est pas persisté (redémarrage = retour au salon).
 
-**Netcode** (`net.ts`), conçu pour 150-300 ms de RTT :
+**Netcode** : le module commun `packages/shared/src/net/`, partagé avec TheHeist. Ce qu'il fait et pourquoi :
+[l'étude anti-lag](etudes/anti-lag.md). `net.ts` n'ajoute que ce qui est propre au jeu :
 
-- **Inputs** : 60 paquets/s d'environ 12 octets, échantillonnés sur une minuterie dédiée
-  (indépendante de la fréquence d'affichage), chacun répétant les 4 derniers inputs.
-  Le serveur consomme un input par tick et par joueur.
-- **Paquet perdu** : le serveur ne devine pas. Il attend jusqu'à 430 ms, puis rejoue tous les pas en retard,
-  chacun avec le décor et les coups de son propre tick : le joueur obtient ce que son écran lui a montré.
-  Après une vraie coupure, les gestes perdus ne sont plus attendus : il rejoue dès son retour, page neuve comprise.
-  Pendant ce temps, les autres voient la suite probable de son geste, et c'est là qu'on peut le toucher.
-- **Snapshots** : 30 Hz, binaires, en **delta par rapport au dernier snapshot acquitté par ce
-  client** (groupes de champs masqués, positions au 1/8 px). Mesuré : ~50 octets par snapshot
-  à 2 joueurs en mouvement (moins de 2 ko/s).
-- **Prédiction** du bonhomme local avec la même fonction que le serveur (`stepFighter`) : il
-  réagit à l'image même de l'appui. **Réconciliation** à chaque snapshot (état serveur au
-  dernier input traité + rejeu des inputs en attente), petites corrections lissées.
-- **Interpolation** des autres dans le passé, tampon adaptatif à la gigue mesurée.
+- **Touches** : un octet par tick. Une commande arrivée plus d'une demi-seconde trop tard ne frappe plus personne, le déplacement reste.
+- **Trou de réseau** : le serveur ne devine pas, il attend, puis rejoue quatre pas par tick, chacun avec le décor et les coups de son
+  propre tick. Pendant ce temps le bonhomme est arrêté, et on peut le toucher.
+- **Table** : bonshommes en entiers (positions au 1/8 px), objets, événement de l'arène, dalles fissurées, retard du destinataire.
+- **Manches** : un réseau neuf à chacune ; un octet en tête de message dit laquelle.
+- **Coups** : `touches` au contact, prédit, petit effet ; `granted` quand le serveur l'accorde, grand effet. Refusé, `granted` n'arrive
+  jamais. Sans nouvelles depuis 0,15 s, l'écran ne montre plus de contact.
 - **Objets et projectiles** (`objects.ts`) : une chute et un vol se calculent. Le client les rejoue avec les
   fonctions du serveur (`fallItem`, `fly`) et les montre à l'instant exact de l'image ; les états reçus
   servent à vérifier. Ramasser et lancer sont prédits : l'objet part à l'image suivante, puis le vrai prend
@@ -335,17 +382,8 @@ joueur et observateur son snapshot. Un match n'est pas persisté (redémarrage =
 - **Entre deux ticks** : mon bonhomme et les plateformes sont avancés jusqu'à l'instant de l'image. Rien ne
   garde la cadence de 60 Hz sur un écran à 144 Hz. Mesure : `pnpm objets:stick`.
 - **Rewind des boîtes de coups** : le serveur teste la victime là où l'attaquant la voyait
-  (tick d'affichage envoyé avec les inputs), plafonné à 530 ms : ce qu'il faut à 300 ms d'aller-retour. L'écran juge ses coups sur les mêmes positions que lui.
-- Mesures (`pnpm netcode:stick`, combats de robots dans les six arènes, pertes comprises) :
-
-  | Aller-retour, gigue, pertes | Correction médiane et 95e centile | Reculs chez soi | Sauts de l'autre |
-  |---|---:|---:|---:|
-  | 0 ms | 0,1 et 0,1 px | 0 | 0 |
-  | 80 ms, 8 ms, 1 % | 0,1 et 0,2 px | 0 | 0 |
-  | 150 ms, 15 ms, 2 % | 0,1 et 0,2 px | 0 à 0,5 par min | 0 |
-  | 250 ms, 25 ms, 2 % | 0,1 et 0,2 px | 0 à 2 par min | 1 à 6,5 par min |
-
-  Avant la 0.7.1, à 250 ms : 95e centile de 25 à 50 px et 16 à 26 reculs par minute.
+  (tick d'affichage envoyé avec les inputs), plafonné à 40 ticks. L'écran juge ses coups sur les mêmes positions que lui.
+- Mesures : `pnpm netcode:stick` (pertes régulières) et `pnpm antilag stick` (pics). Résultats dans l'étude, § 10.
 - **Rollback (GGPO) évalué, non retenu** : il exige une simulation strictement déterministe sur
   tous les clients et rejoue N images à chaque input tardif ; à 300 ms de RTT il devient
   visuellement chaotique à 4 joueurs. Le modèle serveur autoritaire + rewind garde aussi
@@ -364,12 +402,26 @@ Règles et choix : [`surprise/CONCEPT.md`](surprise/CONCEPT.md). Code commun : `
 | `maps.ts` | Les trois lieux en volumes simples ; `PLANS` (cible, sorties, départs, rondes, petite et grande zone), `ZONES` et lampes ; `dress` les meuble. |
 | `light.ts` | Quelle lumière reçoit un point : lampes, torches, éclairs, murs compris. Le même calcul décide qui se voit et éclaire l'image. |
 | `light.ts` | Quelle lumière reçoit un point : lampes, torches, éclairs, murs. La même réponse pour les règles et pour l'image. |
-| `gates.ts` | Portes, grilles, volets, vitrine : ce qui arrête un corps, un regard, et ce qu'on peut y faire à la main. |
+| `gates.ts` | Portes, grilles, volets, vitrine : ce qui arrête un corps, un regard, et ce qu'on peut y faire à la main. Le treuil du lustre en partage le geste. |
 | `space.ts` | Collisions, rayons, regards ; chemins des robots (`Nav`), jamais calculés chez un joueur. |
+| `volumes.ts` | La forme des meubles et des objets pour les tirs, les regards et la lumière : quelques tranches qui suivent le dessin. Les corps gardent la boîte simple. `volumes.test.ts`, côté écran, compare chaque meuble à son modèle : un modèle changé ou ajouté demande de revoir ses tranches. |
 | `body.ts` | Un pas de temps d'un corps, fonction commune au serveur et à la prédiction : course, glissade, arme, pouvoir, tâches. |
-| `sim.ts` | Manches, équipes, cible, sorties, lampes, armes, retours, points ; `canSee`, la règle de visibilité. |
+| `rythme.ts` | Tout ce qui fait la durée d'une manche : montre, pièces et objets, avance des vigiles, minute pour disparaître, serrures et badge, distances où l'on devine un voleur, coup dans le dos, attentes, taille du lieu. Chaque chiffre a, en commentaire, la valeur qui coupe sa règle. `rythme.test.ts` les essaie une par une. |
+| `outside.ts` | Le dehors : la rue d'où viennent les voleurs, les entrées à sens unique, les postes des vigiles. Il s'étend au-delà des murs, en coordonnées négatives s'il le faut ; `def.out` donne ses bornes, `w` et `d` restent les murs. |
+| `rooms.ts` | Les pièces, telles qu'on les nomme : le tirage et le plan ne connaissent qu'elles. |
+| `locks.ts` | Les serrures des vitrines et des sorties : trois voyants, le travail des voleurs, le badge des vigiles. |
+| `exits.ts` | Les trois sorties : quand elles se forcent, laquelle est ouverte, ce que chacun en sait. |
+| `sim.ts` | Manches, équipes, cible, lampes, armes, retours, points ; `canSee`, la règle de visibilité. |
 | `bots.ts` | Adversaire quand on joue seul, ronde, et joueur vif pour les mesures. Ils voient par `canSee`, comme tout le monde. |
-| `net.ts` | Codec, hôte et client ; `bench.ts` : banc réseau à temps virtuel. |
+| `net.ts` | Le jeu sur le module réseau commun (`packages/shared/src/net`) ; `table.ts` : ce que chacun a le droit de savoir ; `scene.ts` : l'image ; `bench.ts` : banc réseau à temps virtuel. |
+
+**Un lieu se juge par la mesure.** `scripts/theheist/critique.ts` compte, pour chaque vitrine, les routes qui ne se touchent pas et les places d'où un vigile immobile ferme
+tout ; il échoue s'il en trouve. `emplacements.ts` propose des places, `usage.ts` dit quels passages les robots empruntent. Les galeries et gaines sont dans `def.ducts`, la lampe à
+soi d'un lieu dans `def.own`, les détours des robots dans `def.byways`.
+
+**La bonne vitrine ne part pas vers les voleurs** : la même ligne pour les trois, jusqu'à ce que l'un d'eux en ait une sous les yeux. Celui qui porte la partie, lui, l'a dans sa mémoire, comme la place de chacun : l'administrateur en est prévenu.
+
+**Dedans ou dehors, jamais les deux** : `stage.ts` ne dessine que le côté où est la caméra (`outdoors.ts`), sauf le temps qu'une entrée batte. Le dehors n'entre pas dans la lumière calculée.
 
 **Secret** : la table envoyée à un joueur est construite pour lui, à chaque instantané, sans rien garder du précédent. Un adversaire qu'il ne
 voit pas n'y a ni place, ni classe, ni geste ; un voleur déguisé et éclairé y est une ligne d'objet ordinaire, à une place tirée au sort.
@@ -382,12 +434,18 @@ voit pas n'y a ni place, ni classe, ni geste ; un voleur déguisé et éclairé 
 | Faisceau dont le porteur est caché | Il commence à son premier point visible |
 | Éclair d'un tir, place de la cible portée | Seulement en vue directe |
 | Tourner sur soi pour additionner les points de vue | La caméra ne voit que devant elle, et rien ne se cumule |
+| Une épaule qui dépasse d'un coin | Le joueur est envoyé, 26 cm avant son milieu ; un robot attend le milieu |
 
 Reste une limite : deux directions d'un même faisceau, recoupées, situent son porteur.
 
 **Réseau** : gestes à 60 Hz rejoués à crédit après une perte, instantanés à 20 Hz en delta. Mon personnage est prédit, arme et rechargement
 compris. Un tir se juge au tick que montrait l'écran du tireur, 40 ticks en arrière au plus, et ne porte plus sur qui est à l'abri depuis
-14 ticks. Un adversaire est annoncé avec une avance égale au retard réel du joueur, 0,16 s au plus ; le fondu se fait à l'écran.
+14 ticks. Un adversaire est annoncé avec une avance égale au retard réel du joueur, 0,16 s au plus. À l'écran (`reveal.ts`), il apparaît en
+silhouette dès que la nouvelle arrive, puis prend ses couleurs à l'heure du décor, vite en pleine lumière, lentement dans la pénombre.
+`scripts/theheist/apparitions.ts` mesure ce qui surgit.
+
+**Caméra** (`camera.ts`) : une seule, pour l'écran et pour le serveur, qui la retrouve à partir de la visée reçue. Ce qu'elle montre par-dessus un
+couvert, le joueur le voit. Près d'un mur, seul son recul change : sa hauteur ne bouge pas. `scripts/theheist/camera.ts trajet` le mesure.
 
 **Pertes** : le jeu passe par TCP, une perte retient tous les paquets suivants ; répéter les touches ne servirait à rien. Garder le coup en
 suspens jusqu'à leur arrivée a été essayé et retiré : les coups mérités tombaient alors une fois à l'abri (8 sur 108, contre 2 sur 111 sans).
@@ -452,22 +510,21 @@ rugosité ; chaque lieu ne charge que les siennes (`matters.ts`, `SHEETS_OF`).
 
 Un lieu s'y met quand sa boîte figure dans `ROOMS` (`stage.ts`) et sa pénombre dans `HUSH` (`night.ts`). Le menu « Matières » remet celles d'avant.
 
-En qualité automatique, une machine à la peine perd d'abord le relief, puis le reflet du lieu, puis les nuances lentes, en fondu d'une seconde ; ensuite seulement le cran
-change. Teintes, motifs et lumière des règles ne bougent pas. `scripts/theheist/matieres.ts`
+En qualité automatique, une carte trop faible pour le cran bas perd encore le relief, puis le reflet du lieu, puis les nuances lentes, en fondu d'une seconde. Teintes, motifs et lumière des règles ne bougent pas. `scripts/theheist/matieres.ts`
 photographie les deux ; `scripts/theheist/pannes.ts` vérifie les cas où quelque chose manque. L'étude : [ETUDE-3D.md](ETUDE-3D.md).
 
 **Écran** (`apps/client/src/games/theheist/`) : le lieu est fondu en quelques maillages par carrés de 13 m, avec des motifs
 calculés dans le shader. Objets et mobilier sont des instances, un appel de dessin par modèle ; un voleur déguisé passe par le même
 chemin que le décor. Un modèle qui n'est pas arrivé est remplacé par une forme simple de la même taille, et redemandé.
 
-**Ce qu'un mur cache** (`sight.ts`) n'est pas dessiné : mobilier, objets et habillage ont des points d'essai, revus depuis la caméra. Rien ne
+**Ce qu'un mur cache** (`sight.ts`) n'est pas dessiné : mobilier, objets, grilles et habillage ont des points d'essai, revus depuis la caméra. Rien ne
 doit sortir en retard : les personnages, les torches, les tirs et les fusées n'y passent jamais ; un objet caché est revu à chaque image, le décor une sur deux, et ce qui entre dans
 le champ aussitôt. On regarde aussi d'où l'œil sera dans un quart de seconde, et les bords libres des murs reculent de 20 cm pour ce calcul. `scripts/theheist/retard.ts` mesure ce
 retard image par image, à 60 images par seconde (rotation vive, course, adversaire qui sort) : zéro pour les joueurs et les objets, deux au plus pour le décor. Seuls
 comptent les volumes pleins ; une vitre ou une grille ne cachent rien. Un vrai objet et un joueur déguisé passent par le même essai. `scripts/theheist/charge.ts` cherche la vue la
 plus lourde d'un lieu, place par place et dans huit directions, à six joueurs et trois torches ; il échoue si elle dépasse le budget.
 
-**Qualité** : trois crans et le régulateur des plateaux (`pace.ts`), avec un cran gardé à part. Au cran bas : pixels plafonnés, pas de
+**Qualité** : trois crans et la qualité automatique commune (`common/quality/`, voir § 11), avec son propre souvenir. Au cran bas : pas de
 post-traitement, ombres de torche moins fines, faisceaux en moins de tranches, silhouettes allégées. Les informations de jeu restent les
 mêmes. En pause et en fin de partie, le jeu ralentit puis cesse de dessiner.
 
@@ -479,22 +536,50 @@ mêmes. En pause et en fin de partie, le jeu ralentit puis cesse de dessiner.
   bâtiments, billets, pièces) et ne fait plus que les montrer, les cacher, les déplacer.
 - **Tout se rend à la fermeture** : géométries, matériaux, textures, cibles de rendu, contexte WebGL,
   minuteries, écouteurs, abonnements réseau.
-- **Qualité** (`stage3d.ts`, `pace.ts`), choisie dans Affichage ou automatique. L'automatique part du
-  haut sur une vraie carte graphique, du bas sur une puce intégrée, puis suit le temps réel entre deux
-  images : deux secondes lentes et il descend d'un cran ; vingt-cinq secondes fluides et il tente mieux,
-  à un moment calme. Une remontée ratée rend la suivante trois fois plus rare, la seconde est la dernière.
-  Le changement est compilé à l'avance et fondu ; le cran trouvé est gardé pour la partie suivante.
-- **Cran bas**, pour un laptop : 1,3 million de pixels au plus, ni post-traitement ni vernis, sol deux fois
+- **Qualité automatique** (`common/quality/`), la même pour les quatre jeux. Elle vise la **moitié du temps d'une image** sur la carte graphique, à la
+  limite d'images choisie : le reste est le silence du portable et la marge d'une scène chargée. `governor.ts`, sans navigateur, tient une seule grandeur, des
+  pixels pesés par le coût de leur cran, et en tire le plus beau cran qui garde assez de pixels, puis leur nombre. Au départ, quelques sauts francs, une ou deux
+  secondes ; ensuite rien ne bouge entre 38 et 66 % du temps, descendre demande deux mesures, monter cinq secondes de calme, et une montée regrettée triple l'attente.
+  `auto.ts` lit le choix du joueur, compile le cran suivant à l'avance, change à un moment calme sous un court fondu, et garde le résultat pour la fois
+  suivante. Un jeu donne ses crans (`weight`, `floor`, `blind`) et une fonction qui en prend un.
+  Le navigateur ne dit pas le temps de la carte, ou il ment : on revient à la cadence des images (`pace.ts`), cran par cran, avec moins de pixels. Aucune carte :
+  le plus léger. Un processeur occupé à plus de 70 % prend un cran de moins : il a moins à dessiner. Étude et chiffres : [`etudes/qualite-automatique.md`](etudes/qualite-automatique.md).
+- **De la scène à l'écran** (`three/display.ts`) : la scène se dessine sur une image à part, à la taille choisie, puis s'agrandit une fois, proprement, à la
+  pleine finesse de la dalle ; au cran bas, le navigateur l'étire. Dans un shader, la place d'un pixel (`gl_FragCoord`) se rapporte donc à `sceneSize(renderer, …)`,
+  jamais à `getDrawingBufferSize`. Les textes et les menus sont en HTML, toujours à la pleine finesse.
+- **Cran bas**, pour une petite puce : 1,3 million de pixels au plus quand on le choisit soi-même, ni post-traitement ni vernis, sol deux fois
   plus grossier, végétation éclaircie, ombres des seuls pions, dés, cartes et bâtiments.
 - **Au repos** : la boucle s'arrête. Jour de paie, dont le décor ne bouge pas, une seconde après la dernière
-  action ; MonoFlop laisse vivre son eau à 30 images/s, puis l'apaise et l'arrête (45, 30 ou 10 s selon le cran, tout de suite en pause).
+  action ; MonoFlop laisse vivre son eau à 24 images/s, puis l'apaise et l'arrête après six secondes, tout de suite en pause.
+  Une souris qui passe la réveille, à cette cadence lente.
+- **Décor gardé** (`backdrop.ts`) : quand plus rien ne se joue et que la caméra est posée, tout ce qui est immobile est photographié, couleur et
+  profondeur, et seul ce qui vit se redessine : l'eau et ce qu'elle porte. Un plateau dit ce qui vit chez lui (`living`) ; tout ce qui le réveille (`wake`)
+  jette la photo. Ce qui touche l'image entière (balancement, lanterne, palmes) suit une horloge à part (`slow`), qui s'arrête la première.
+- **Pas plus d'images que l'œil n'en voit** : la caméra finit de se poser à 24 images/s dès que l'image glisse de moins d'un pixel d'une fois sur l'autre
+  (`CameraRig.glide`) ; pas de flou de profondeur en vue d'ensemble, où il était invisible. Mesures et idées écartées :
+  [`etudes/decor-garde.md`](etudes/decor-garde.md).
   Onglet caché, plus d'images et animations terminées d'un coup.
+- **Chat** (`ui/chat.ts`), le même pour les quatre jeux : un bouton dans la salle ; en partie, rien à l'écran, T l'ouvre et Entrée rend la main au jeu. Un signe discret dit qui vient d'écrire, puis se réduit à un point tant que ce n'est pas lu. Essai : `pnpm e2e:chat`.
+- **Conseils en jeu** (`games/common/lessons.ts`) : ce que ce navigateur sait déjà, un conseil appris ne revient plus. Un seul réglage les coupe dans tous les jeux. TheStick et TheHeist ont chacun leur `guide.ts`.
+- **Cadence** (`cadence.ts`, `rate.ts`), la même pour les quatre jeux : 60 images par seconde par défaut, de 30 à « sans limite », toujours à intervalle égal : le rythme régulier le plus proche, un quart au-dessus au plus (une limite de 60 donne 72 sur 144 Hz, 55 sur 165 Hz, 75 sur 75 Hz). L'écran se
+  mesure tout seul, et se réapprend quand la fenêtre passe sur un autre ; 12 sans focus ; aucune onglet caché ; 30, cran bas et un million de pixels en « Mode économie ».
 - **Ombres** (`shadows.ts`) : celles du décor sont calculées une fois et gardées ; en mouvement, on repart de
   cette copie et on n'y ajoute que les pièces qui bougent. La caméra seule n'en recalcule aucune.
 - **« Réduire les animations »** du système : caméra immobile, ni vol, ni rebond, ni confettis ; on montre le résultat.
 - **Le temps, pas les images** : tout avance selon l'horloge, à 30, 60, 120 ou 144 Hz.
 - **Tout est borné** : journal (120 lignes à l'écran, 200 dans l'état), chat (50 messages), file
   d'animation (8 états), messages d'erreur, tampons réseau, journal d'administration (2 Mo).
+
+Ce que chaque jeu consomme (`scripts/economie.ts`, écran simulé à 144 Hz, sans carte graphique ; processeur : part d'un cœur, relevée machine
+chargée, donc à lire en proportion), avant puis après le plafond :
+
+| Jeu | On joue : images/s, processeur | Sans focus | Au repos |
+|---|---|---|---|
+| MonoFlop | 163, 18 % → 60, 9 % | 161, 12 % → 12, 3 % | 33 → 0 image/s |
+| Jour de paie | 163, 28 % → 59, 15 % | 166, 24 % → 6, 2 % | 0 → 0 |
+| TheStick | 162, 13 à 20 % → 60, 9 à 19 % | 161, 16 % → 12, 6 à 13 % | sans objet |
+| TheHeist | 135, 95 % → 58, 58 à 81 % | 159, 77 % → 12, 11 à 29 % | sans objet |
+| TheHeist, « Mode économie » | 29, 49 % | 12, 7 % | sans objet |
 
 Budgets par image, mesurés sur la build de production :
 
@@ -525,10 +610,11 @@ les images par seconde se vérifient sur un vrai PC avec **F2**.
 
 ## 12. Outils de mesure
 
-- **Ping dans l'UI** (coin haut droit) : RTT lissé, coloré seulement quand il gêne, bandeau « connexion perdue » ou « instable ».
-- **F2** : mesures de rendu (images/s, temps CPU par image, appels de dessin, triangles, objets GPU, tas, DOM).
+- **Ping dans l'UI** (coin haut droit) : RTT lissé, coloré seulement quand il gêne, deux points après 0,4 s sans réponse, message après 1 s (`net/link.ts`, commun à tous les jeux ; essai : `pnpm e2e:gel`).
+- **F2** : images vraiment dessinées, plafond et sa raison, temps du processeur et de la carte graphique par image, appels de dessin, triangles, objets GPU, tas, DOM. « Copier le relevé » en fait un texte à envoyer.
 - **F8 (dev)** : panneau de simulation côté client — latence aller, gigue, perte, préréglages (40 / 150 / 300 ms, « wifi pourri »). La perte est modélisée en retransmission TCP (retard ordonné), pas en suppression.
 - **Côté serveur** : `TRIPOT_LAG_MS`, `TRIPOT_JITTER_MS`, `TRIPOT_LOSS` (utile pour tester avec plusieurs vrais clients).
+- **Pics de lag** : `pnpm antilag` fait passer les deux jeux temps réel par les mêmes gels, coupures et rafales, à graine. Étude et chiffres : [`etudes/anti-lag.md`](etudes/anti-lag.md).
 
 ## 13. Tests
 
@@ -537,7 +623,7 @@ les images par seconde se vérifient sur un vrai PC avec **F2**.
 - `pnpm e2e`, `pnpm e2e:jdp`, `pnpm e2e:thestick` : parties jouées par l'interface jusqu'au
   classement, avec coupure du serveur de cinq secondes, échange, et latence simulée.
 - `pnpm e2e:theheist` : seul (touches, menu, classes, vol, rechargement de page), à deux avec latence et secret de la lumière,
-  les comptes (autre navigateur, lien de salle, observateur, expulsion), une partie entière jusqu'à « Rejouer », et la qualité
+  les comptes (autre navigateur, lien de salle, observateur, expulsion), une partie entière jusqu'à la suivante, et la qualité
   automatique avec le repos.
 - `pnpm e2e:comptes` : la porte, par la vraie page : invitation, connexion au clavier, lien de salle sans
   compte, changement de navigateur en pleine partie, coupure par l'hôte, ancienne invitation.
@@ -547,6 +633,10 @@ les images par seconde se vérifient sur un vrai PC avec **F2**.
   En durée réelle et détaché de la session : `scripts/soak/detached.sh`. La première ligne du relevé dit
   « En cours », « Terminé » ou « Planté », avec la cause. La mémoire du serveur y est suivie à part, sans
   forcer de nettoyage : total et tas après nettoyage, et s'ils plafonnent.
+- `pnpm e2e:panneau` : dans les quatre jeux, plus de barre ; le menu Échap, à la souris et au clavier, chaque entrée, chaque onglet, une seule pression même
+  souris capturée, la reprise ; le ping qui sort quand il devient mauvais et rentre ensuite, un joueur coupé, la reconnexion, puis Quitter.
+- `pnpm e2e:hebergement` : l'hôte voit « Qui héberge la partie » dans la salle des quatre jeux, l'autorise, lit les pings, choisit un joueur, puis
+  reprend la main en pleine partie.
 - `pnpm e2e:interface` : les plateaux à trois tailles d'écran, de 2 à 6 joueurs aux noms longs ; rien ne
   déborde ni ne se chevauche, le détail s'ouvre au survol et au clavier.
 - `pnpm e2e:animations` : à 300 ms du serveur, une décision n'attend aucune animation ; onglet caché, rafale,
@@ -554,9 +644,10 @@ les images par seconde se vérifient sur un vrai PC avec **F2**.
 - `pnpm lisibilite` : à 1366 × 768 et 1920 × 1080, crans haut et bas, mesure la taille et le contraste de tout ce qui se lit
   sur les deux plateaux.
 - `pnpm planches` : rejoue un événement à horloge virtuelle et range ses images dans une planche.
-  `pnpm mesures:plateaux` : ce que coûtent les plateaux pendant leurs animations.
+  `pnpm mesures:plateaux` : ce que coûtent les plateaux pendant leurs animations. `pnpm mesures:decor` : combien d'images après un coup, avant le silence.
 - `pnpm e2e:qualite` : images ralenties exprès, la qualité descend ; fluide, elle remonte ; immobile, le
   plateau cesse de dessiner.
+- `pnpm e2e:decor` : le même instant de MonoFlop, dessiné en entier et à décor gardé, pixels calculés : la même image, aux crans haut et bas.
 - `pnpm e2e:relance` : un observateur coupé pendant que la table change de partie.
   `pnpm soak:server` : le serveur seul, dans son image Docker, sous limite mémoire.
 - `pnpm balance`, `pnpm balance:jdp`, `pnpm balance:stick` : équilibrage mesuré sur des parties de robots.
@@ -582,3 +673,4 @@ Sécurité : [`SECURITY.md`](SECURITY.md). Versions : SemVer, en 0.x tant que ce
 | 0.8.0-beta.4 | TheStick : coups plus lourds (arrêt à l'impact, projection vive puis freinée) et bonshommes plus grands à l'écran. Protocole 8. |
 | 0.8.0-beta.5 | Jour de paie : règles, plateau et montants de la grande boîte en euros, loterie comprise ; règles de 1996 retirées. Protocole 9. |
 | 0.8.0-beta.6 | Prêt pour Internet : Node 24, image utilisable sur un volume neuf, 384 Mo et relance automatique, « invite demote », une exception à la réception ne coupe que la connexion fautive. |
+| À venir | Réseau commun à TheHeist et TheStick : un pic de connexion ne fait plus sauter les autres, un signe puis un message préviennent, un gel n'expulse plus. Protocole 11. |

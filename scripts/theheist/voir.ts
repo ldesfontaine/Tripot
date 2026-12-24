@@ -1,20 +1,22 @@
 #!/usr/bin/env tsx
 /*
- * Regarder TheHeist dans la vraie page : une partie seul contre des robots, des captures à la demande.
+ * Regarder TheHeist dans la vraie page : une partie à deux, l'autre immobile, des captures à la demande.
  *   pnpm build && tsx scripts/theheist/voir.ts [--map=rue] [--q=moyenne] [--out=/tmp/th] [--w=1280 --h=720] [--at="x,y,yaw,pitch[,objet]" …] [--dessus]
  * `--at` pose le joueur (le serveur de cet essai obéit à une aide de mise en place, absente du jeu).
  */
 import { mkdirSync } from "node:fs";
+import { BotClient } from "../lib/bot-client.ts";
 import { click, createRoom, start, withTripot } from "../lib/harness.mjs";
 
 const arg = (k: string, d: string) => process.argv.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3) ?? d;
 const out = arg("out", "/tmp/th");
 mkdirSync(out, { recursive: true });
-const code = await withTripot("theheist", async ({ join, hostLink, log }) => {
+const code = await withTripot("theheist", async ({ join, invite, hostLink, log }) => {
   const page = await join("Ana", hostLink, { query: "debug", viewport: { width: Number(arg("w", "1280")), height: Number(arg("h", "720")) }, before: (p) => p.addInitScript((v) => localStorage.setItem("tripot.qualite", v), arg("q", "moyenne")) });
-  await createRoom(page, "theheist");
+  const link = await createRoom(page, "theheist");
   const names = { rue: "Rue", casino: "Casino", metro: "Métro", hasard: "Au hasard" } as Record<string, string>;
   await click(page, `.seg:text-is("${names[arg("map", "rue")]}")`);
+  (await BotClient.join(await invite("Max"), "Max", 0, link)).still = true;
   await start(page);
   await page.waitForFunction(() => !!(window as any).__heist?.local(), null, { timeout: 60_000 });
   await page.waitForTimeout(3500);

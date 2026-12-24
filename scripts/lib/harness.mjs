@@ -16,7 +16,7 @@ export const OUT = "e2e-out";
 /** Mot de passe des comptes d'essai, créés dans un dossier de données jetable. */
 export const PASSWORD = "trois petits cagous";
 
-function findChromium() {
+export function findChromium() {
   if (process.env.CHROMIUM_PATH) return process.env.CHROMIUM_PATH;
   const root = join(homedir(), ".cache", "ms-playwright");
   if (!existsSync(root)) return undefined;
@@ -101,7 +101,8 @@ export async function withTripot(tag, run, { root = ".", env = {}, nodeArgs = []
   try {
     const hostLink = await new Promise((ok, ko) => {
       let buf = "";
-      const t = setTimeout(() => ko(new Error("le serveur n'a pas donné de lien d'hôte")), 15_000);
+      // Au démarrage, il prépare les lieux : cinq à huit secondes de calcul, bien plus sur une machine partagée.
+      const t = setTimeout(() => ko(new Error("le serveur n'a pas donné de lien d'hôte")), 60_000);
       server.stdout.on("data", (d) => {
         buf += d;
         const m = /(http:\/\/\S+#invite=[\w-]+)/.exec(buf);
@@ -138,6 +139,9 @@ export async function withTripot(tag, run, { root = ".", env = {}, nodeArgs = []
       page.on("console", (m) => m.type() === "error" && !m.text().includes("ERR_NETWORK_CHANGED") && errors.push(`[${name}] ${m.text()}`));
       // tsx nomme les fonctions qu'on envoie dans la page avec cette aide : elle doit y exister.
       await page.addInitScript("globalThis.__name ??= (f) => f");
+      // Sans carte graphique ici : l'avis du jeu est tenu pour lu, les images restent celles du jeu.
+      // Une page vide (about:blank, entre deux visites) n'a pas de mémoire, et y toucher est une erreur.
+      await page.addInitScript(() => void (location.protocol.startsWith("http") && localStorage.setItem("tripot.avis.carte", "1")));
       await before?.(page);
       await page.goto(door.replace(`${base}/`, `${via}/${query ? `?${query}` : ""}`) + (table ? `&${table}` : ""));
       await page.fill("#pseudo", name);
@@ -181,6 +185,26 @@ export async function withTripot(tag, run, { root = ".", env = {}, nodeArgs = []
 
 /** Clic direct : en rendu logiciel, les contrôles d'actionnabilité de Playwright attendent trop. */
 export const click = (page, sel, opts) => page.locator(sel, opts).first().dispatchEvent("click");
+
+/** En partie, tout est dans le menu : on l'ouvre, et on choisit. Une page (Salle, Réglages) reste ouverte ; le reste referme le menu. */
+export async function menu(page, label) {
+  if (!(await page.locator(".menu-list").isVisible())) await click(page, ".corner-logo");
+  const item = page.locator(".menu-item", { hasText: label }).first();
+  await item.waitFor();
+  await item.dispatchEvent("click");
+  await page.locator(".menu-list").waitFor({ state: "hidden" });
+}
+/** Referme le menu, où qu'on y soit : une pression, puis on attend son effet. Sur une machine chargée, une pression de trop le rouvrirait. */
+export async function closeMenu(page) {
+  const where = () => page.evaluate(() => document.querySelector(".menu-pane")?.dataset.page ?? "");
+  for (let was = await where(); was; was = await where()) {
+    await page.keyboard.press("Escape");
+    await page.waitForFunction((w) => (document.querySelector(".menu-pane")?.dataset.page ?? "") !== w, was, { timeout: 15_000 });
+  }
+}
+
+/** En partie, la coupure se dit à côté du logo. */
+export const reconnecting = (page) => page.locator(".corner-alert", { hasText: "Reconnexion en cours" });
 
 /** L'hôte crée une salle pour ce jeu (identifiant) et retourne le lien d'invitation. */
 export async function createRoom(host, game, roomName) {

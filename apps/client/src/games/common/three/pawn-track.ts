@@ -312,6 +312,11 @@ export class PawnTrack {
     this.restack();
   }
 
+  /** Le cercle du tour, qui respire avec le décor. */
+  get breath(): THREE.Object3D {
+    return this.halo;
+  }
+
   /** Ressorts, rangement, ombres et cercle du tour. Rend vrai tant que quelque chose bouge. */
   update(dt: number, clock: number, life: number): boolean {
     let busy = false;

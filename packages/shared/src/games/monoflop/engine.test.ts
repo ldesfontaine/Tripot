@@ -144,17 +144,14 @@ describe("loyers et coutume", () => {
     expect(rentFor(s, i, 50)).toBe(100);
   });
 
-  it("un bien en gage ne rapporte rien, et le bon « loyer offert » sert tout seul", () => {
+  it("un bien en gage ne rapporte rien, et un bien libéré rapporte de nouveau", () => {
     const i = T("Goro");
     const s = game();
     own(s, "b", i);
     s.tiles[i]!.pledged = true;
     expect(cash(landOn(s, i))).toEqual([0, 0, 0]);
     s.tiles[i]!.pledged = false;
-    P(s, "a").vouchers.rent = 1;
-    const after = landOn(s, i);
-    expect(cash(after)).toEqual([0, 0, 0]);
-    expect(P(after, "a").vouchers.rent).toBe(0);
+    expect(cash(landOn(s, i))[0]).toBeLessThan(0);
   });
 });
 
@@ -216,6 +213,23 @@ describe("cases spéciales", () => {
     expect(cash(landOn(structuredClone(s), T("TGC 22 %")))[0]).toBe(-540);
     expect(cash(landOn(game(), T("TGC 22 %")))[0]).toBe(0);
     expect(cash(landOn(game(), T("Cotisation Cafat")))[0]).toBe(-300);
+  });
+
+  it("une TGC à 0 F se dit, au journal et au joueur : sinon on arrive et il ne se passe rien", () => {
+    const s = game();
+    P(s, "a").pos = (T("TGC 22 %") - 3 + SIZE) % SIZE;
+    const r = applyMove(s, "a", { k: "roll" }, dice(1, 2));
+    if (!r.ok) throw new Error(r.error);
+    const exempt = r.events.find((e) => e.e === "exempt");
+    expect(exempt).toEqual({ e: "exempt", p: "a", why: "TGC 22 %" });
+    expect(describeEvent(exempt!, toView(r.state))).toBe("Ana n'a rien à payer (TGC 22 %) : pas de terrain");
+    // Avec un terrain, on paie comme avant, sans ce message.
+    const rich = game();
+    own(rich, "a", T("Goro"));
+    P(rich, "a").pos = (T("TGC 22 %") - 3 + SIZE) % SIZE;
+    const paid = applyMove(rich, "a", { k: "roll" }, dice(1, 2));
+    if (!paid.ok) throw new Error(paid.error);
+    expect(paid.events.some((e) => e.e === "exempt")).toBe(false);
   });
 
   it("Ruamm : chacun cotise pour le plus pauvre", () => {
@@ -310,14 +324,7 @@ describe("cartes", () => {
     expect(cash(drawCard("event", "Moteur en panne", (s) => own(s, "a", T("Îlot Maître"))))[0]).toBe(0);
   });
 
-  it("bons : un chantier offert suit les règles d'un chantier payé", () => {
-    let s = drawCard("custom", "Diplôme en poche", (x) => own(x, "a", T("Koné")));
-    expect(fail(s, "a", { k: "build", tile: T("Koné") })).toBe("Il te manque Pouembout et Voh.");
-    own(s, "a", ...regionTiles(1));
-    P(s, "a").cash = 0;
-    s = play(s, "a", { k: "build", tile: T("Koné") });
-    expect(s.tiles[T("Koné")]!.level).toBe(1);
-    expect(P(s, "a")).toMatchObject({ cash: 0, vouchers: { build: 0 } });
+  it("maison de famille : un étage offert, aux règles d'un chantier payé", () => {
     // Maison de famille : le moins cher des terrains constructibles, sinon l'argent.
     const f = drawCard("custom", "La maison de famille", (x) => own(x, "a", T("Tomo"), ...regionTiles(1)));
     expect(f.tiles[T("Tomo")]!.level).toBe(0);
@@ -409,7 +416,7 @@ describe("construction et gages", () => {
     own(old, "b", ...regionTiles(6));
     for (const i of regionTiles(6)) old.tiles[i]!.level = 4;
     let s = upgradeState(JSON.parse(JSON.stringify(old)) as MState)!;
-    expect(s).toMatchObject({ v: 3, stage: { k: "done" }, trades: [], doubles: 0, estate: [] });
+    expect(s).toMatchObject({ v: 4, stage: { k: "done" }, trades: [], doubles: 0, estate: [] });
     // Un hôtel reste un hôtel, une villa devient trois maisons.
     expect(regionTiles(6).map((i) => s.tiles[i]!.level)).toEqual([MAX_LEVEL, MAX_LEVEL]);
     expect(upgradeState(s)).toBe(s);
@@ -474,29 +481,6 @@ describe("enchères", () => {
     expect(out.tiles[T("Koné")]!.owner).toBeNull();
   });
 
-  it("un bon de chantier règle la dernière maison, tant que personne ne surenchérit", () => {
-    const last = () => {
-      const s = game();
-      own(s, "c", ...regionTiles(0), ...regionTiles(5));
-      for (const i of [...regionTiles(0), ...regionTiles(5)]) s.tiles[i]!.level = 4;
-      s.tiles[T("Port Ouenghi")]!.level = 3;
-      P(s, "c").cash = 0;
-      own(s, "a", ...regionTiles(6));
-      own(s, "b", ...regionTiles(1));
-      P(s, "a").vouchers.build = 1;
-      return play(s, "a", { k: "build", tile: T("Anse Vata") });
-    };
-    const won = play(last(), "b", { k: "pass" });
-    expect(P(won, "a")).toMatchObject({ cash: CASH, vouchers: { build: 0 } });
-    expect(won.tiles[T("Anse Vata")]!.level).toBe(1);
-    const paid = play(play(play(last(), "b", { k: "bid", amount: 2100 }), "a", { k: "bid", amount: 2200 }), "b", { k: "pass" });
-    expect(P(paid, "a")).toMatchObject({ cash: CASH - 2200, vouchers: { build: 1 } });
-    expect(fail(last(), "b", { k: "bid", amount: 2100, tile: T("Tomo") })).toMatch(/pas à toi/);
-    // Celui qui la voulait s'en va : personne ne l'emporte pour dix francs.
-    const gone = forfeit(play(last(), "b", { k: "bid", amount: 2100 }), "b", dice())!.state;
-    expect(gone.stage).toMatchObject({ k: "auction", lot: "estate" });
-    expect(stock(gone).houses).toBe(1);
-  });
 
   it("se clôt sans preneur, et sans enchère si l'option est coupée", () => {
     let s = auction();
@@ -831,5 +815,20 @@ describe("tour automatique et secrets", () => {
     expect(MonoFlopMoveSchema.safeParse({ k: "propose", to: "b", give: offer({ tiles: [1, 1] }), get: offer() }).success).toBe(false);
     expect(MonoFlopMoveSchema.safeParse({ k: "bid", amount: 1.5 }).success).toBe(false);
     for (const k of ["bus", "stay"]) expect(MonoFlopMoveSchema.safeParse({ k, tile: 1 }).success).toBe(false);
+  });
+
+  it("partie d'avant le retrait des bons de loyer et de chantier : elle reprend sans eux, paquet compris", () => {
+    const old = game() as unknown as { v: number; players: { vouchers: Record<string, number> }[]; decks: { custom: number[] }; log: unknown[] };
+    old.v = 3;
+    old.players[0]!.vouchers = { exit: 1, rent: 1, build: 2 };
+    // Quinze cartes alors : la 9e et la 10e étaient les bons, la 13e « Tonton est passé ».
+    old.decks.custom = [9, 13, 0, 10, 14, 1, 2, 3, 4, 5, 6, 7, 8, 11, 12];
+    old.log = [{ e: "card", p: "a", deck: "custom", card: 9 }, { e: "voucher", p: "a", v: "rent", used: false }, { e: "card", p: "a", deck: "custom", card: 13 }];
+    const s = upgradeState(JSON.parse(JSON.stringify(old)) as MState)!;
+    expect(s.v).toBe(4);
+    expect(s.players[0]!.vouchers).toEqual({ exit: 1 });
+    expect([...s.decks.custom].sort((x, y) => x - y)).toEqual(CARDS.custom.map((_, i) => i));
+    expect(CARDS.custom[s.decks.custom[0]!]!.title).toBe("Tonton est passé");
+    expect(s.log).toEqual([{ e: "card", p: "a", deck: "custom", card: CARDS.custom.findIndex((c) => c.title === "Tonton est passé") }]);
   });
 });

@@ -15,6 +15,7 @@ export {
   type Deck, type MEvent, type MonoFlopMove, type MonoFlopSettings, type MPlayer, type MState, type MView, type Offer, type Tile, type Trade, type Voucher,
 } from "./games/monoflop/index.js";
 export * from "./games/types.js";
+export type { Snapshot as NetSnapshot } from "./net/wire.js";
 export { GAME_TITLES } from "./games/titles.js";
 export { GAME_DEFS, type GameDef } from "./games/registry.js";
 export * from "./games/thestick/index.js";

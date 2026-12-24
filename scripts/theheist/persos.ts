@@ -3,12 +3,13 @@
  * Les personnages réalistes sous la lumière du jeu, à côté des actuels, sans partie.
  *   tsx scripts/theheist/persos.ts [--out=/tmp/persos] [--lieu=metro] [--cran=haut] [--w=1280 --h=720]
  */
-import { mkdirSync, rmSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { Body, Shot } from "../../apps/client/src/art/lumiere.ts";
 import { launchBrowser } from "../lib/harness.mjs";
+import { viteCache } from "../lib/cache.ts";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const arg = (k: string, d: string) => process.argv.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3) ?? d;
@@ -28,7 +29,7 @@ const SHOTS: Record<string, Shot> = {
   contre: { from: [X + 3.6, Y, Z + 1.5], to: [X, Y, Z + 1.0], fov: 50, lamps: "aucune", torches: [{ ...torch, power: 1.6 }], bodies: duo(-10) },
 };
 const { createServer } = await import(pathToFileURL(createRequire(resolve("apps/client/package.json")).resolve("vite")).href);
-const vite = await createServer({ root: "apps/client", configFile: false, server: { port: 0, host: "127.0.0.1", hmr: false, watch: null, fs: { allow: ["../.."] } }, optimizeDeps: { entries: ["src/art/lumiere.ts"] }, cacheDir: `/tmp/vite-persos-${process.pid}`, logLevel: "error" });
+const vite = await createServer({ root: "apps/client", configFile: false, server: { port: 0, host: "127.0.0.1", hmr: false, watch: null, fs: { allow: ["../.."] } }, optimizeDeps: { entries: ["src/art/lumiere.ts"] }, cacheDir: viteCache("persos"), logLevel: "error" });
 await vite.listen();
 const browser = await launchBrowser();
 try {
@@ -46,5 +47,4 @@ try {
 } finally {
   await browser.close();
   await vite.close();
-  rmSync(vite.config.cacheDir, { recursive: true, force: true });
 }

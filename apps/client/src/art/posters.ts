@@ -1,13 +1,14 @@
 import * as THREE from "three";
 import { Application, Container } from "pixi.js";
 import "pixi.js/unsafe-eval";
-import { ARENAS, Act, Item, envAt, type JView, type MView, type RenderFighter } from "@tripot/shared";
+import { ARENAS, Act, Item, PLAYER_COLORS, envAt, type JView, type MView, type RenderFighter } from "@tripot/shared";
 import type { CameraRig } from "../games/common/three/camera-rig.js";
 import { JDP_PAWNS, MONOFLOP_BUILDINGS, MONOFLOP_PAWNS, loadPieces } from "../games/common/three/pieces.js";
 import type { Stage3D } from "../games/common/three/stage3d.js";
 import { Body } from "../games/thestick/body.js";
 import { BrushMesh } from "../games/thestick/brush-mesh.js";
-import { bright, drawStickman, drawTrails } from "../games/thestick/figures.js";
+import { stickColor } from "../games/thestick/colors.js";
+import { drawStickman, drawTrails } from "../games/thestick/figures.js";
 import { backdrop, stage } from "../games/thestick/flat.js";
 import { Effects } from "../games/thestick/fx.js";
 
@@ -50,14 +51,14 @@ export async function posterTheStick(host: HTMLElement): Promise<void> {
   stage(b, arena, env);
   const base = { slot: 0, vx: 0, vy: 0, face: 1, ground: false, act: Act.Free, actT: 0, actDir: 0, dmg: 0, lives: 3, item: 0, uses: 5, charge: 0, inv: 0, stop: 0, jumps: 1, prevButtons: 0, cd: 0, local: false };
   const cast: [Partial<RenderFighter>, number][] = [
-    [{ slot: 0, x: 742, y: 710, face: 1, ground: true, act: Act.Attack, actT: 9, item: Item.Poele }, 0xd96542],
-    [{ slot: 1, x: 900, y: 610, face: -1, act: Act.Stun, actT: 30, vx: 620, vy: -430 }, 0x8c9cff],
+    [{ slot: 0, x: 742, y: 710, face: 1, ground: true, act: Act.Attack, actT: 9, item: Item.Poele }, stickColor(PLAYER_COLORS[0])],
+    [{ slot: 1, x: 900, y: 610, face: -1, act: Act.Stun, actT: 30, vx: 620, vy: -430 }, stickColor(PLAYER_COLORS[1])],
   ];
   const bodies = cast.map(([f, color]) => {
     const fighter = { ...base, ...f } as unknown as RenderFighter;
     const p = new Body();
     for (let k = 0; k < 16; k++) p.update({ ...fighter, x: fighter.x - (15 - k) * fighter.vx * 0.012, y: fighter.y - (15 - k) * fighter.vy * 0.012 }, 12, { edge: 0, gap: 0, outcome: 0, solids: env.solids });
-    return { fighter, p, color: bright(color) };
+    return { fighter, p, color };
   });
   for (const { fighter, p, color } of bodies) drawTrails(b, fighter, p, color);
   for (const { fighter, p, color } of bodies) drawStickman(b, fighter, p, color, 400);

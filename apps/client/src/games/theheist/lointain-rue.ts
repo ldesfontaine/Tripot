@@ -1,3 +1,4 @@
+import { CALM } from "../common/calm.js";
 import * as THREE from "three";
 import { AMBIANCES } from "./ambiance.js";
 
@@ -32,7 +33,6 @@ export interface RueLointain {
   dispose(): void;
 }
 
-const CALM = typeof matchMedia === "function" ? matchMedia("(prefers-reduced-motion: reduce)") : null;
 const gentle = (): boolean => !!CALM?.matches;
 
 /** Coordonnées jeu (x est, y nord, z haut) → Three.js (x, z, -y). */
@@ -287,7 +287,7 @@ function makeNightSkylineMaterial(warmVariant: boolean): THREE.ShaderMaterial {
         float ndl = max(dot(n, uMoonDir), 0.0);
         float skyAmt = 0.5 + 0.5 * n.y;
         // Préserve les couleurs architecturales des volets/pierres au 1er rang tout en restant nocturne
-        vec3 base = mix(vec3(dot(vCol, vec3(0.3, 0.55, 0.15))), vCol, 0.84);
+        vec3 base = mix(vec3(dot(vCol, vec3(0.3, 0.55, 0.15))), vCol, 0.62);
         vec3 lit = base * (mix(vec3(0.14, 0.17, 0.24), vec3(0.26, 0.34, 0.52), skyAmt) + vec3(0.42, 0.52, 0.72) * ndl);
         // Reflet spéculaire bleuté de la lune sur les toits en zinc / ardoise / verrières
         vec3 H = normalize(uMoonDir + V);
@@ -299,7 +299,8 @@ function makeNightSkylineMaterial(warmVariant: boolean): THREE.ShaderMaterial {
         float lowGlow = exp(-max(vWorld.y - 6.0, 0.0) * 0.18) * (1.0 - max(n.y, 0.0)) * streetNear;
         lit += base * vec3(0.95, 0.64, 0.34) * lowGlow * uBounce;
         // Brume aérienne stratifiée qui sépare le 1er rang des repères mi-distance (grue, clocher)
-        float fogD = smoothstep(28.0, 102.0, dist);
+        // Il commence avant les premières façades : la ville reste un fond, moins net que la rue où l'on joue.
+        float fogD = 0.22 + 0.78 * smoothstep(20.0, 90.0, dist);
         float hBand = exp(-max(vWorld.y - 4.0, 0.0) * 0.065);
         vec3 fogTint = mix(uFogCol, uWarmHorizon, hBand * 0.42);
         vec3 outCol = mix(lit, fogTint, fogD * 0.86);
@@ -452,7 +453,7 @@ function makeInteriorWindowMaterial(timeU: { value: number }): THREE.ShaderMater
         col = mix(col, vec3(0.05, 0.06, 0.08), clamp(mullV + mullH + border, 0.0, 1.0));
 
         float dist = length(vWorld - cameraPosition);
-        col = mix(col, uFogCol, smoothstep(28.0, 102.0, dist) * 0.82);
+        col = mix(col, uFogCol, (0.18 + 0.82 * smoothstep(20.0, 90.0, dist)) * 0.86);
 
         gl_FragColor = vec4(col, 1.0);
         #include <tonemapping_fragment>
@@ -733,10 +734,11 @@ function buildDetailedFirstRingAndLandmarks(includeFar3D: boolean): { solid: THR
   const anchors: LiveAnchors = { chimneys: [], craneTip: [12, 56, 32], craneMast: [12, 56, 36] };
 
   // Palettes architecturales riches (calquées sur l'harmonie fond_immeuble_a/b/c : pierre craie, ocre, brique, bleu-gris atelier)
-  const wallPal = [0x9e9588, 0x988269, 0x7c574b, 0x6b7c86, 0x8d7b6b, 0x82848c];
+  const wallPal = [0x9e9588, 0x988269, 0x7c574b, 0x77767a, 0x8d7b6b, 0x82848c];
   const roofPal = [0x3c485a, 0x2c3442, 0x643c32];
-  const shutterPal = [0x4c6858, 0x2b4f68, 0x454d58, 0x6e433a];
-  const trimCol = 0xb4ab9e;
+  // Ni vert, ni bleu canard : du brun, du gris et de la lie-de-vin, comme les devantures d'en bas.
+  const shutterPal = [0x64574a, 0x4a4e5a, 0x454a54, 0x5e3f3a];
+  const trimCol = 0x948c80;
   const gutterCol = 0x5c6674;
   const ironCol = 0x22262e;
   const chimCol = 0x6d473d;
@@ -927,11 +929,11 @@ function buildDetailedFirstRingAndLandmarks(includeFar3D: boolean): { solid: THR
 
   // Arbres organiques à silhouettes découpées dans le square au nord (troncs effilés + houppiers polylobés, zéro cube vert)
   for (const [ax, ay, sc, tint] of [
-    [18.0, 40.5, 1.05, 0x263f33],
-    [23.8, 43.0, 1.30, 0x2e4a3b],
-    [29.6, 41.0, 0.95, 0x22382e],
-    [21.2, 47.8, 1.18, 0x294336],
-    [27.2, 47.2, 1.10, 0x314d3d],
+    [18.0, 40.5, 1.05, 0x2d302b],
+    [23.8, 43.0, 1.30, 0x34372f],
+    [29.6, 41.0, 0.95, 0x282b27],
+    [21.2, 47.8, 1.18, 0x2f322c],
+    [27.2, 47.2, 1.10, 0x383a32],
   ] as const) {
     bag.spire(ax, ay, 0, 0.32 * sc, 5.2 * sc, 6, 0x3d2e26, 0);
     bag.crown(ax, ay, 4.9 * sc, 2.0 * sc, 1.9 * sc, 1.75 * sc, tint, ax * 0.7);

@@ -7,7 +7,7 @@ import { BARRIER, WIDEN, place } from "./caledonie.js";
 import { DECK_SPOTS, WATER } from "./layout.js";
 import { makeRoad } from "./road.js";
 import { plantCountry, thinOut } from "./quarters.js";
-import { fleet, makeSea, swimmers } from "./sea.js";
+import { fleet, makeSea, swimmers, type Sea } from "./sea.js";
 import { groundMesh, heightAt, mix, shallowAt, type Rgb } from "./relief.js";
 
 /*
@@ -176,6 +176,9 @@ function sandbank(at: THREE.Vector3): THREE.Mesh {
 
 export interface Island {
   group: THREE.Group;
+  /** Ce qui vit tout seul : l'eau, et ce qui flotte dessus. */
+  sea: Sea["mesh"];
+  afloat: THREE.Object3D[];
   /** L'eau, les voiliers et les animaux : à appeler à chaque image. `life` : 0 quand la mer s'arrête. */
   live(now: number, life: number): void;
   /** Cran bas : sol plus grossier, décor clairsemé et sans ombre. */
@@ -188,11 +191,13 @@ export function makeIsland(anisotropy: number): Island {
   const boats = fleet();
   const wild = swimmers(sea.splash);
   const land = terrain();
-  const { group: country, live: float } = plantCountry();
+  const { group: country, floating, live: float } = plantCountry();
   group.add(tray(), sea.mesh, boats.group, wild.group, land.group, makeRoad(anisotropy), country, amedee(), sandbank(DECK_SPOTS.event), sandbank(DECK_SPOTS.custom));
 
   return {
     group,
+    sea: sea.mesh,
+    afloat: [...floating, boats.group, wild.group],
     detail(low) {
       land.detail(low);
       thinOut(country, low);

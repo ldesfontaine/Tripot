@@ -27,6 +27,23 @@ function duel(gap = 40, opts: Partial<BrSettings> = {}, n = 2): World {
   return w;
 }
 
+describe("TheStick : protection après un retour en jeu", () => {
+  it("dure autant pour qui se tait ou joue par à-coups", () => {
+    const w = world({}, 3);
+    run(w, 90);
+    for (const f of w.fighters) f.inv = 60;
+    for (let t = 0; t < 59; t++) stepWorld(w, [0, [], t % 4 === 3 ? [0, 0, 0, 0] : []]);
+    expect(w.fighters.map((f) => f.inv)).toEqual([1, 1, 1]);
+  });
+  it("en plein rattrapage, elle ne lâche pas avant la fin", () => {
+    for (let off = 5; off < 24; off++) {
+      const w = duel();
+      w.fighters[1]!.inv = 24;
+      for (let t = 1; t < 24; t++) expect(stepWorld(w, [t === off ? Btn.Attack : 0, t % 4 ? [] : [0, 0, 0, 0]]).some((e) => e.e === "hit")).toBe(false);
+    }
+  });
+});
+
 describe("TheStick : déplacements", () => {
   it("tombe et se pose sur le toit", () => {
     const w = world();

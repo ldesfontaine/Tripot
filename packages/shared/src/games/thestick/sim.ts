@@ -732,13 +732,6 @@ function land(f: Fighter, y: number): void {
   }
 }
 
-/** Note où les autres ont vu ce bonhomme au tick qui vient de passer (voir BrHost : trou de réseau). */
-export function notePast(w: World, f: { slot: number; x: number; y: number; act: number; ground: boolean }): void {
-  const h = w.history[(w.tick - 1) % HISTORY];
-  const p = h?.tick === w.tick - 1 ? h.pos[f.slot] : undefined;
-  if (p) Object.assign(p, { x: f.x, y: f.y, act: f.act, ground: f.ground });
-}
-
 interface Past {
   x: number;
   y: number;
@@ -851,6 +844,13 @@ export function stepWorld(w: World, played: Played[], late: readonly number[] = 
     return typeof b === "object" ? b : [b ?? f.prevButtons];
   });
   const rounds = Math.max(1, ...plans.map((p) => p.length));
+  // La protection dure un temps, pas un nombre de pas : se taire ne la prolonge pas, rattraper ne la raccourcit pas.
+  const safe = new Map(w.fighters.map((f) => [f, f.inv]));
+  const shield = (f: Fighter): void => {
+    const was = safe.get(f)!;
+    if (was && f.inv <= was) f.inv = was - (env.beat ? 1 : 0);
+  };
+  for (const f of w.fighters) if (!plans[f.slot]!.length) shield(f);
   for (let r = 0; r < rounds; r++) {
     const moved = w.fighters.filter((f) => {
       const b = plans[f.slot]![r - (rounds - plans[f.slot]!.length)];
@@ -861,6 +861,7 @@ export function stepWorld(w: World, played: Played[], late: readonly number[] = 
       else {
         const back = rounds - 1 - r + (late[f.slot] ?? 0);
         control(w, f, b, back ? envAt(arena, w.hazard, w.tick - back, clocked(arena) ? wheelAt(w.hazard, w.tick, w.wheel, w.tick - back) : 0, w.cracks) : env, ev);
+        if (plans[f.slot]!.length > 1) shield(f);
       }
       return true;
     });

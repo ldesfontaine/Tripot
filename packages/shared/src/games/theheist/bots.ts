@@ -1,15 +1,16 @@
-import { Job, Key, St, Team, disguiseFrom, eyeOf, heightOf, nearJob, toTurn, type Input } from "./body.js";
+import { Job, Key, RADIUS, St, TICK_RATE, Team, disguiseFrom, eyeOf, heightOf, nearJob, toTurn, type Input } from "./body.js";
 import { CLASSES, Cls } from "./classes.js";
-import { Gate, blocks, boxOf } from "./gates.js";
+import { Gate, blocks, boxOf, shutOf } from "./gates.js";
 import { LIT } from "./light.js";
 import { PLATFORM, TRACK, before, fieldOf, type Spot } from "./maps.js";
+import { STEP, ladderAt } from "./space.js";
 import type { Rng } from "./rng.js";
-import { Phase, Prize, To, canSee, emit, exitsOf, type Actor, type World } from "./sim.js";
+import { exitsOf, yields } from "./exits.js";
+import { Phase, Prize, canSee, ownAhead, type Actor, type World } from "./sim.js";
 
 /*
- * Les robots. Ils appuient sur les mêmes touches que les joueurs et voient par la même règle (`canSee`) : lumière,
- * vue directe, vision de nuit. Trois rôles : adversaire quand on joue seul, joueur vif pour les mesures, et ronde,
- * lente et prévisible, qui gêne les voleurs sans les poursuivre à travers la map.
+ * Des robots pour mesurer le jeu et l'essayer sans personne : aucune vraie partie n'en a. Ils appuient sur les mêmes touches que les joueurs et
+ * voient par la même règle (`canSee`) : lumière, vue directe, vision de nuit.
  */
 
 const wrap = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
@@ -36,6 +37,9 @@ function paned(w: World, k: number): number {
 }
 
 /** Suit un chemin jusqu'à un lieu, saute quand il faut, se dégage s'il coince. */
+/** Moins de place que cela autour d'un point (m) : un passage, pas une pièce. */
+const TIGHT = 0.5;
+
 class Walker {
   private path: number[] = [];
   private at = 0;
@@ -45,6 +49,8 @@ class Walker {
   private from = { x: 0, y: 0 };
   private side = 0;
   private sideTicks = 0;
+  /** Hauteur du prochain point du chemin. */
+  height = 0;
 
   constructor(private readonly rng: Rng) {}
 
@@ -53,6 +59,20 @@ class Walker {
     const nav = w.nav;
     const n = nav.at(goal.x, goal.y, goal.z);
     if (n < 0) return null;
+    // Sur une échelle, une seule question : monter ou descendre. On n'y saute pas, on n'y change pas d'avis.
+    const rung = b.ground ? undefined : ladderAt(w.def.ladders, b);
+    if (rung) {
+      const then = nav.nodes[this.path[this.at] ?? n]!;
+      this.height = then.z;
+      this.stuck = 0;
+      this.from = { x: b.x, y: b.y };
+      // Revenu à son pied : il la quitte de côté, sinon il la reprendrait aussitôt.
+      if (then.z < rung.z0 + 0.6 && b.z < rung.z0 + 0.4) {
+        const aside = Math.sin(Math.atan2(then.y - b.y, then.x - b.x) - rung.dir) >= 0 ? 1 : -1;
+        return { dir: rung.dir + aside * 1.7, hop: false, low: false, left: 9 };
+      }
+      return { dir: then.z > (rung.z0 + rung.z1) / 2 ? rung.dir : rung.dir + Math.PI, hop: false, low: false, left: 9 };
+    }
     if (n !== this.to || --this.again <= 0 || this.at >= this.path.length) {
       const here = nav.at(b.x, b.y, b.z);
       const p = here < 0 ? null : nav.path(here, n, (k) => w.heavy[k]! + paned(w, k) + (nav.nodes[k]!.low && a.team === Team.Guard ? 1e4 : 0) + (danger ? danger(k) : 0) + (w.eventOn && w.def.event === "rame" && onRail(nav.nodes[k]!) ? 40 : 0));
@@ -62,14 +82,24 @@ class Walker {
       this.to = n;
       this.again = 110 + this.rng.int(80);
     }
-    while (this.at < this.path.length - 1 && Math.hypot(nav.nodes[this.path[this.at]!]!.x - b.x, nav.nodes[this.path[this.at]!]!.y - b.y) < 0.55) this.at++;
+    // Passer dessous n'est pas y être : sous une dalle, le point du dessus attend qu'on y soit monté. Avant un rebord ou un passage étroit, on se
+    // place juste devant : couper l'angle, c'est buter contre le montant.
+    // Monté sur un meuble, on est encore au-dessus de sa case ; sur un vrai plancher, non.
+    const deep = Math.abs(w.space.groundAt(b.x, b.y, b.z, RADIUS) - b.z) < 0.1 ? 0.8 : 1.5;
+    for (; this.at < this.path.length - 1; this.at++) {
+      const q = nav.nodes[this.path[this.at]!]!;
+      const then = nav.nodes[this.path[this.at + 1]!]!;
+      if (q.z - b.z > 0.8 || b.z - q.z > deep || Math.hypot(q.x - b.x, q.y - b.y) > (then.z - q.z > STEP || q.room < TIGHT || then.room < TIGHT ? 0.28 : 0.55)) break;
+    }
     const next = nav.nodes[this.path[this.at]!]!;
     const last = nav.nodes[this.path[this.path.length - 1]!]!;
-    // On vise un peu plus loin quand c'est tout droit : la marche est plus naturelle.
+    this.height = next.z;
+    // On vise un peu plus loin quand c'est tout droit : la marche est plus naturelle. Dans un conduit, point par point : viser au-delà d'un coude, c'est
+    // pousser contre sa paroi.
     let aim = next;
-    for (let k = this.at + 1; k < Math.min(this.path.length, this.at + 5); k++) {
+    if (next.room >= TIGHT && !next.low) for (let k = this.at + 1; k < Math.min(this.path.length, this.at + 5); k++) {
       const q = nav.nodes[this.path[k]!]!;
-      if (Math.abs(q.z - b.z) > 0.3 || w.heavy[this.path[k]!]! > 0 || q.room < 0.5) break;
+      if (Math.abs(q.z - b.z) > 0.3 || w.heavy[this.path[k]!]! > 0 || q.room < TIGHT || q.low) break;
       aim = q;
     }
     let dir = Math.atan2(aim.y - b.y, aim.x - b.x);
@@ -122,12 +152,15 @@ interface Skill {
   /** Chance d'utiliser un pouvoir quand il sert. */
   wit: number;
 }
-const SKILLS: Record<"ronde" | "normal" | "vif" | "prudent", Skill> = {
-  ronde: { react: 48, wobble: 0.09, turn: 0.05, wit: 0 },
+const SKILLS: Record<"normal" | "vif" | "prudent" | "discret" | "debutant", Skill> = {
   normal: { react: 24, wobble: 0.05, turn: 0.11, wit: 0.5 },
   vif: { react: 11, wobble: 0.012, turn: 0.24, wit: 1 },
   // Un voleur qui ne cherche qu'à ne pas être vu : pour mesurer ce que les lieux permettent.
   prudent: { react: 11, wobble: 0.012, turn: 0.24, wit: 1 },
+  // Un joueur qui s'approche sans être vu ni entendu, puis court avec l'objet : pour comparer se cacher et foncer.
+  discret: { react: 11, wobble: 0.012, turn: 0.24, wit: 1 },
+  // Une première partie : deux tiers de seconde pour réagir, une visée qui tremble, des pouvoirs presque oubliés.
+  debutant: { react: 40, wobble: 0.085, turn: 0.07, wit: 0.15 },
 };
 /** Un voleur prudent décide toutes les quatre images ; ses attentes se comptent en images. */
 const PACE = 4;
@@ -154,8 +187,6 @@ export class Brain {
   private hint: (P3 & { tick: number }) | null = null;
   private post: P3 | null = null;
   private until = 0;
-  private leg = 0;
-  private chase = 0;
   private flee: P3 | null = null;
   private drift = 0;
   /** Ce voleur-là commence par éteindre. */
@@ -174,17 +205,30 @@ export class Brain {
     this.dark = rng.chance(0.6);
   }
 
+  /** Prudent, il se cache jusqu'au bout. Discret, tant que rien n'est volé et que personne n'est tout près. */
+  private sneaks(w: World, a: Actor): boolean {
+    if (a.team !== Team.Thief || (this.role !== "prudent" && this.role !== "discret")) return false;
+    if (this.role === "prudent") return true;
+    if (w.fled || a.bag) return false;
+    if (a.hp < 100) this.spotted = w.tick;
+    // Un vigile à quelques pas : il le frappe dans le dos s'il le peut, ou il file. Ramper ne sert plus à rien.
+    const f = this.foe(w, a, 30);
+    if (f && f.d < 7) return false;
+    return w.tick - this.spotted > 5 * TICK_RATE;
+  }
+  private spotted = -1e9;
+
   listen(x: number, y: number, z: number, tick: number): void {
     // Un bruit donne un endroit, à un pas près.
     this.hint = { x: x + this.rng.range(-0.9, 0.9), y: y + this.rng.range(-0.9, 0.9), z, tick };
   }
 
   think(w: World, a: Actor): Input {
-    if (this.started !== w.round) (this.started = w.round), this.seen.clear(), this.marks.clear(), (this.search = 0), (this.post = this.flee = this.hint = null), (this.yaw = a.body.face), (this.chase = this.patience = this.waited = 0), (this.tastes = []), (this.until = 0), this.walker.reset();
+    if (this.started !== w.round) (this.started = w.round), this.seen.clear(), this.marks.clear(), (this.post = this.flee = this.hint = null), (this.yaw = a.body.face), (this.patience = this.waited = 0), (this.tastes = []), (this.until = 0), this.walker.reset();
     const b = a.body;
     if (b.st === St.Down || b.st === St.Stun) return this.press(0, b.face);
     this.watch(w, a);
-    const i = this.role === "ronde" ? this.round(w, a) : this.role === "prudent" && a.team === Team.Thief ? ((w.tick + a.slot) % PACE && this.kept ? this.kept : (this.kept = this.sneak(w, a))) : a.team === Team.Guard ? this.guard(w, a) : this.thief(w, a);
+    const i = this.sneaks(w, a) ? ((w.tick + a.slot) % PACE && this.kept ? this.kept : (this.kept = this.sneak(w, a))) : a.team === Team.Guard ? this.guard(w, a) : this.thief(w, a);
     // Une touche brève n'agit qu'à l'appui : le robot relâche un tick sur deux.
     const pulses = Key.Alt | Key.Jump | Key.Drop | (b.st === St.Search ? 0 : Key.Use);
     const out = { ...i, b: i.b & ~(this.was & pulses) };
@@ -216,6 +260,12 @@ export class Brain {
     for (let i = 0; i < w.def.gates.length; i++) {
       const g = w.def.gates[i]!;
       const d = Math.hypot(g.x - b.x, g.y - b.y);
+      if (g.kind === "trappe") {
+        // Dessous, sur l'échelle, il monte ; dessus, il descend : dans les deux cas elle doit s'ouvrir d'abord.
+        const through = b.z < g.z0 - 0.3 ? this.walker.height > b.z + 0.5 : this.walker.height < b.z - 0.5;
+        if (d < 1.1 && through && shutOf(w.gates[i]!) && nearJob(b, { jobs: w.jobs[a.team as 0 | 1] }) === from + i) return from + i;
+        continue;
+      }
       if (d > 1.4 || Math.abs(g.z0 - b.z) > 1.2 || !blocks(g, w.gates[i]!, a.team === Team.Thief, false) || (d > 0.6 && Math.cos(wrap(Math.atan2(g.y - b.y, g.x - b.x) - dir)) < 0.4)) continue;
       if (nearJob(b, { jobs: w.jobs[a.team as 0 | 1] }) === from + i) return from + i;
     }
@@ -264,7 +314,9 @@ export class Brain {
   /** Vise et tire ; rend vrai quand le coup part. */
   private fire(w: World, a: Actor, o: Actor, s: Sight, d: number): boolean {
     const b = a.body;
-    const g = CLASSES[b.cls]!.weapon;
+    const def = CLASSES[b.cls]!;
+    // De près, l'Ombre : elle vient toujours au contact.
+    const g = def.club ?? def.weapon;
     const ez = eyeOf(b);
     if (w.tick % 20 === 0) this.drift = this.rng.range(-1, 1) * this.skill.wobble;
     const z = s.z + heightOf(o.body) * 0.55;
@@ -277,62 +329,13 @@ export class Brain {
   // --- Ronde --------------------------------------------------------------------------------------------------
 
   /** Fin de la recherche en cours, et direction autour de laquelle la tête balaie. */
-  private search = 0;
-  private front = 0;
-  private called = -1e9;
-  /**
-   * Un garde qui gêne sans gagner la manche : une ronde connue, des arrêts où la tête balaie avant le corps, un détour vers
-   * un bruit ou une grille ouverte, quelques secondes de recherche. Il appelle à l'aide ; il ne tire qu'à bout portant.
-   */
-  private round(w: World, a: Actor): Input {
-    const route = w.def.patrols[this.index % w.def.patrols.length]!;
-    this.traces(w, a);
-    const f = this.foe(w, a, 90);
-    if (f && !f.o.body.st && this.chase < 180) {
-      this.chase++;
-      if (w.tick - f.s.since > 24 && w.tick - this.called > 420) {
-        this.called = w.tick;
-        emit(w, "alert", a.slot, f.o.slot, f.s, To.Guards);
-        emit(w, "alert", -1, 1, a.body, To.Thieves);
-      }
-      const shot = this.fire(w, a, f.o, f.s, f.d) && f.d < 2.6;
-      const i = f.d > 1.6 ? this.walk(w, a, f.s) : null;
-      return { ...(i ?? this.press(0, this.yaw)), yaw: toTurn(this.yaw), pitch: toTurn(this.pitch), b: (i?.b ?? 0) | (shot ? Key.Main : 0) };
-    }
-    if (this.chase > 0 && !f) this.chase = Math.max(0, this.chase - 0.25);
-    const sweep = (): Input => {
-      this.look(this.front + Math.sin((w.tick + this.wall) * 0.032) * 1.15, -0.06);
-      return this.press(0, a.body.face);
-    };
-    if (w.tick < this.search) return sweep();
-    if (this.hint && w.tick - this.hint.tick < 420 && flat(this.hint, a.body) < 16 && Math.abs(this.hint.z - a.body.z) < 1.5) {
-      if (flat(a.body, this.hint) > 1.6) {
-        const i = this.head(w, a, this.hint);
-        if (i) return i;
-      }
-      this.hint = null;
-      this.front = this.yaw;
-      this.search = w.tick + 200;
-      return sweep();
-    }
-    const [x, y] = route[this.leg % route.length]!;
-    const to = { x, y, z: w.def.id === "metro" ? PLATFORM : 0 };
-    if (flat(a.body, to) < 1.1) {
-      this.leg++;
-      this.front = this.yaw;
-      this.until = w.tick + 110;
-    }
-    if (w.tick < this.until) return sweep();
-    return this.head(w, a, to, Key.Walk) ?? (this.leg++, this.press(0, a.body.face));
-  }
-
   /** Une porte ouverte, une grille déplacée, un volet cassé : il l'a sous les yeux, il va voir. */
   private readonly marks = new Map<number, number>();
   private traces(w: World, a: Actor): void {
     if ((w.tick + a.slot * 7) % 20 || !w.def.gates.length) return;
     const b = a.body;
     w.def.gates.forEach((g, i) => {
-      if ((this.marks.get(i) ?? 0) === w.gates[i]) return;
+      if (g.kind === "treuil" || (this.marks.get(i) ?? 0) === w.gates[i]) return;
       const d = Math.hypot(g.x - b.x, g.y - b.y);
       const side = g.along === "x" ? { x: g.x, y: g.y + Math.sign(b.y - g.y) * 0.4 } : { x: g.x + Math.sign(b.x - g.x) * 0.4, y: g.y };
       if (d > 12 || Math.abs(g.z0 - b.z) > 2 || Math.cos(wrap(Math.atan2(g.y - b.y, g.x - b.x) - this.yaw)) < 0.3 || !w.space.sees(b.x, b.y, eyeOf(b), side.x, side.y, g.z0 + 0.6)) return;
@@ -347,7 +350,6 @@ export class Brain {
   private guard(w: World, a: Actor): Input {
     const b = a.body;
     const def = CLASSES[b.cls]!;
-    const p = w.prize;
     this.traces(w, a);
     const f = this.foe(w, a, 150);
     if (f) {
@@ -365,18 +367,37 @@ export class Brain {
       if (i) return { ...i, b: i.b | keys, yaw: toTurn(this.yaw), pitch: toTurn(this.pitch) };
       return this.press(keys, b.face);
     }
-    if (p.st === Prize.Ground) return this.head(w, a, p) ?? this.press(0, b.face);
+    const fallen = this.nearest(b, w.prizes.filter((p) => p.st === Prize.Ground));
+    if (fallen) return this.head(w, a, fallen) ?? this.press(0, b.face);
     // Cible volée : on tient la sortie ouverte, ou l'endroit d'où vient un bruit.
-    if (p.st === Prize.Carried && w.exit >= 0) return this.hold(w, a, w.def.exits[w.wide && a.slot % 2 ? 1 - w.exit : w.exit]!, 4);
+    if (w.exit >= 0 && w.prizes.some((p) => p.st === Prize.Carried)) return this.hold(w, a, w.def.exits[w.exit]!, 4);
     if (w.cut && this.index === 0) return this.job(w, a, Job.Breaker, w.def.breaker);
-    const zone = w.def.zones.findIndex((z) => inBox(w.def.target, z.box));
+    const home = this.beat(w, a);
+    const zone = w.def.zones.findIndex((z) => inBox(home, z.box));
     const lever = zone >= 0 && !w.zoneOn[zone] && !w.cut ? w.def.switches.findIndex((s) => s.zone === zone) : -1;
     if (lever >= 0) return this.job(w, a, Job.Switch + lever, w.def.switches[lever]!);
-    if (this.hint && w.tick - this.hint.tick < 260 && flat(this.hint, w.def.target) < 18) {
+    if (this.hint && w.tick - this.hint.tick < 260 && w.prizes.some((p) => p.st === Prize.Home && !p.bare && flat(this.hint!, p) < 18)) {
       if (flat(b, this.hint) < 1.5) this.hint = null;
       else return this.head(w, a, this.hint) ?? this.press(0, b.face);
     }
-    return this.hold(w, a, w.def.target, 7);
+    return this.hold(w, a, home, 7);
+  }
+
+  private nearest<T extends P3>(b: P3, list: readonly T[]): T | null {
+    return list.length ? list.reduce((p, q) => (flat(b, q) < flat(b, p) ? q : p)) : null;
+  }
+  /** La vitrine que ce vigile surveille en ce moment : chacun la sienne, et on change de temps en temps. */
+  private stake = -1;
+  private watchUntil = 0;
+  private beat(w: World, a: Actor): P3 {
+    const list = w.prizes.filter((p) => p.st === Prize.Home && !p.bare);
+    if (!list.length) return w.def.target;
+    if (list.length === 1) return list[0]!;
+    const mates = w.actors.filter((g) => g.team === Team.Guard && !g.gone);
+    if (this.stake < 0) this.stake = mates.indexOf(a);
+    else if (w.tick > this.watchUntil) this.stake += mates.length > 1 && list.length > mates.length ? mates.length : 1;
+    if (w.tick > this.watchUntil) this.watchUntil = w.tick + 700 + this.rng.int(500);
+    return list[this.stake % list.length]!;
   }
 
   /** Tourne autour d'un point à garder, sans jamais s'y planter. */
@@ -406,7 +427,8 @@ export class Brain {
     const b = a.body;
     const to = before(at);
     if (b.st === St.Search) return this.press(Key.Use, b.face);
-    if (nearJob(b, { jobs: w.jobs[a.team as 0 | 1] }) === n && flat(b, to) < 0.9) return this.press(Key.Use, b.face);
+    // À portée de main suffit : un bac ou un banc peut occuper la place juste devant.
+    if (nearJob(b, { jobs: w.jobs[a.team as 0 | 1] }) === n && flat(b, to) < 1.4) return this.press(Key.Use, b.face);
     return this.head(w, a, to) ?? this.press(0, b.face);
   }
 
@@ -415,7 +437,6 @@ export class Brain {
   private thief(w: World, a: Actor): Input {
     const b = a.body;
     const def = CLASSES[b.cls]!;
-    const p = w.prize;
     const f = this.foe(w, a, 200);
     const fresh = f && w.tick - f.s.tick < 6 ? f : null;
     // Regardé : un vigile tourné vers moi, assez près pour que ça compte.
@@ -451,19 +472,27 @@ export class Brain {
       }
     }
 
+    if (!fresh) {
+      const i = this.darken(w, a);
+      if (i) return i;
+    }
     // La cible : la prendre, la ramasser, la sortir, ou couvrir celui qui la porte.
+    if (a.bag && w.exit < 0 && yields(w)) return this.unlock(w, a);
     if (a.bag) return this.head(w, a, this.wayOut(w, b), b.cdSlide === 0 && watched ? Key.Duck : 0, danger) ?? this.press(0, b.face);
-    if (p.st === Prize.Ground) return this.head(w, a, p) ?? this.press(0, b.face);
-    if (p.st === Prize.Carried) return this.head(w, a, w.actors[p.by]!.body, 0, danger) ?? this.press(0, b.face);
+    const fallen = this.nearest(b, w.prizes.filter((p) => p.st === Prize.Ground));
+    if (fallen) return this.head(w, a, fallen) ?? this.press(0, b.face);
+    const held = w.prizes.find((p) => p.st === Prize.Carried);
+    if (held) return this.head(w, a, w.actors[held.by]!.body, 0, danger) ?? this.press(0, b.face);
+    const spot = this.goal(w, b);
     // Faire le noir d'abord : l'interrupteur de la pièce, ou ses lampes, une par une.
-    const zone = w.def.zones.findIndex((z) => inBox(w.def.target, z.box));
+    const zone = w.def.zones.findIndex((z) => inBox(spot, z.box));
     if (this.dark && zone >= 0 && w.zoneOn[zone] && !w.cut && b.st !== St.Search && !fresh) {
       const lever = w.def.switches.findIndex((s) => s.zone === zone);
       if (lever >= 0 && w.nav.at(w.def.switches[lever]!.x, w.def.switches[lever]!.y, w.def.switches[lever]!.z) >= 0 && this.patience++ < 1500) return this.job(w, a, Job.Switch + lever, w.def.switches[lever]!);
     }
-    if (b.st === St.Search && b.loot >= Job.Breaker) return this.press(Key.Use, b.face);
+    if (b.st === St.Search && w.jobs[a.team as 0 | 1][b.loot]?.loot === undefined) return this.press(Key.Use, b.face);
     if (def.id === Cls.Technicien && b.cdMain === 0 && b.ammo > 2 && b.st !== St.Search && !fresh && this.skill.wit > 0.4) {
-      const lamp = w.def.lamps.findIndex((l, i) => !l.solid && w.light.lamps[i] && flat(l, w.def.target) < 8 && flat(l, b) < 12 && w.space.sees(b.x, b.y, eyeOf(b), l.x, l.y, l.z));
+      const lamp = w.def.lamps.findIndex((l, i) => !l.solid && w.light.lamps[i] && flat(l, spot) < 8 && flat(l, b) < 12 && w.space.sees(b.x, b.y, eyeOf(b), l.x, l.y, l.z));
       if (lamp >= 0) {
         const l = w.def.lamps[lamp]!;
         const [yaw, pitch] = [dirTo(b, l), Math.atan2(l.z - eyeOf(b), flat(b, l))];
@@ -471,10 +500,19 @@ export class Brain {
         return this.press(Math.abs(wrap(yaw - this.yaw)) < 0.03 && Math.abs(pitch - this.pitch) < 0.03 ? Key.Main : 0, b.face);
       }
     }
-    if (def.id === Cls.Technicien && b.cdAlt === 0 && flat(b, w.def.target) < 7 && b.st !== St.Search && this.rng.chance(0.04 * this.skill.wit)) return this.press(Key.Alt, b.face);
+    if (def.id === Cls.Technicien && b.cdAlt === 0 && flat(b, spot) < 7 && b.st !== St.Search && this.rng.chance(0.04 * this.skill.wit)) return this.press(Key.Alt, b.face);
     if (b.st === St.Search) return this.press(Key.Use, b.face);
-    const to = sidesOf(w.def.target).reduce((p, q) => (flat(b, q) < flat(b, p) ? q : p));
+    const to = sidesOf(spot).reduce((p, q) => (flat(b, q) < flat(b, p) ? q : p));
     if (flat(b, to) < 0.9 && Math.abs(b.z - to.z) < 1) return this.press(Key.Use, b.face);
+    // Au treuil, il lâche le lustre : fracas et noir au milieu de la salle.
+    const winch = w.def.gates.findIndex((g, k) => g.kind === "treuil" && w.gates[k] === Gate.Shut && Math.hypot(g.x - b.x, g.y - b.y) < 1.3 && Math.abs(g.z0 - b.z) < 0.5);
+    if (winch >= 0 && nearJob(b, { jobs: w.jobs[a.team as 0 | 1] }) === Job.Switch + w.def.switches.length + winch) return this.press(Key.Use, b.face);
+    const by = this.byway(w, a, to);
+    if (by) {
+      const i = this.head(w, a, by, 0, danger);
+      if (i) return i;
+      this.by = null;
+    }
     // Doucement quand on approche : les pas s'entendent.
     return this.head(w, a, to, flat(b, to) < 9 && !this.rng.chance(0.3) ? Key.Walk : 0, danger) ?? this.press(0, b.face);
   }
@@ -545,15 +583,17 @@ export class Brain {
     if (CLASSES[b.cls]!.id === Cls.Ombre && b.cdAlt === 0 && !a.bag && b.st === St.Free && near.some((g) => flat(g.s, b) > 2 && this.faced(w, g.s, g.face, b, 14)) && disguiseFrom(b, this.press(0, b.face), { space: w.space, things: w.things }) >= 0) return this.press(Key.Alt, b.face);
     if (b.st === St.Search) {
       // Le travail fait reste fait : on lâche dès qu'un regard approche, on revient après.
-      if (b.loot >= Job.Breaker) return this.press(Key.Use, b.face);
+      if (w.jobs[a.team as 0 | 1][b.loot]?.loot === undefined) return this.press(Key.Use, b.face);
       const coming = near.some((g) => flat(g.s, b) < 13 && Math.abs(wrap(dirTo(g.s, b) - g.face)) < 1.5 && w.space.sees(g.s.x, g.s.y, g.s.z + 1.55, b.x, b.y, b.z + 1));
-      return this.press(coming ? 0 : Key.Use, b.face);
+      return this.press(coming ? 0 : Key.Use | (this.role === "discret" ? Key.Walk : 0), b.face);
     }
-    const sides = a.bag ? [this.wayOut(w, b)] : sidesOf(w.def.target);
+    // Un joueur n'attend pas trente secondes derrière une caisse.
+    const calm = this.role === "discret" ? 700 : 1800;
+    const sides = a.bag ? [this.wayOut(w, b)] : sidesOf(this.goal(w, b));
     // À plusieurs, l'un va couper le courant : le vigile qui le rétablit laisse la cible.
     const mates = w.actors.filter((o) => o.team === Team.Thief && !o.gone).length;
     const ready = mates > 1 && !w.cut && w.tick >= w.cutAt;
-    const errand = ready && a.slot === w.actors.find((o) => o.team === Team.Thief && !o.gone && o.body.st !== St.Down)?.slot && !a.bag && this.patience < 2400;
+    const errand = ready && a.slot === w.actors.find((o) => o.team === Team.Thief && !o.gone && o.body.st !== St.Down)?.slot && !a.bag && this.patience < (this.role === "discret" ? 900 : 2400);
     if (errand) this.patience += PACE;
     const goal = errand ? before(w.def.breaker) : sides.reduce((p, q) => (flat(b, q) + (bare(q) ? 12 : 0) < flat(b, p) + (bare(p) ? 12 : 0) ? q : p));
     const hide = (): Input | null => {
@@ -572,7 +612,7 @@ export class Brain {
       if (i) return i;
     }
     // Le complice est au tableau : on attend le noir, à couvert, pas trop loin.
-    if (ready && !errand && !a.bag && this.waited < 1500 && flat(b, goal) < 11) {
+    if (ready && !errand && !a.bag && this.waited < Math.min(1500, calm) && flat(b, goal) < 11) {
       (this.waited += PACE);
       const i = hide();
       if (i) return i;
@@ -583,7 +623,7 @@ export class Brain {
       if (i) return i;
     }
     // Tout près du but, on guette le bon moment ; au bout d'une demi-minute, on tente.
-    if (!a.bag && flat(b, goal) < 8 && bare(goal) && this.waited < 1800) {
+    if (!a.bag && flat(b, goal) < 8 && bare(goal) && this.waited < calm) {
       (this.waited += PACE);
       // Un vigile garde l'endroit : un jeton de l'autre côté, et on attend qu'il aille voir.
       const g = near.find((q) => flat(q.s, goal) < 9 && !this.faced(w, q.s, q.face, b));
@@ -596,14 +636,14 @@ export class Brain {
       const i = hide();
       if (i) return i;
     }
-    if (!a.bag && flat(b, goal) < 0.9 && Math.abs(b.z - goal.z) < 1) return this.press(Key.Use, b.face);
+    if (!a.bag && flat(b, goal) < 0.9 && Math.abs(b.z - goal.z) < 1) return this.press(Key.Use | (this.role === "discret" ? Key.Walk : 0), b.face);
     const i = this.head(w, a, goal, 0, danger);
     if (!i) return this.press(0, b.face);
     const dir = (i.dir / 256) * 2 * Math.PI;
     const ahead = { x: b.x + Math.cos(dir) * 1.6, y: b.y + Math.sin(dir) * 1.6, z: b.z };
     // Rester hors de vue, même d'un vigile de dos : il se retourne en une demi-seconde. À découvert, on file au couvert.
     const naked = (q: P3): boolean => guards.some((g) => flat(g.s, q) < 11 && Math.abs(g.s.z - q.z) < 2.6 && (flat(g.s, q) < 4.5 || w.space.sees(g.s.x, g.s.y, g.s.z + 1.55, q.x, q.y, q.z + 0.8)));
-    if (this.waited < 1800 && flat(b, goal) > 1.5) {
+    if (this.waited < calm && flat(b, goal) > 1.5) {
       if (naked(b)) {
         const h = hide();
         if (h) return (this.waited += PACE), h;
@@ -631,10 +671,76 @@ export class Brain {
     return best;
   }
 
+  /** L'objet visé : près, et loin des vigiles aperçus. On n'en change pas à chaque pas. Entamée, une vitrine se finit. */
+  private want = -1;
+  private wantUntil = 0;
+  private goal(w: World, b: P3): Spot {
+    const { pool } = w.def;
+    const now = w.prizes[this.want];
+    if (now?.st !== Prize.Home || (now.seen && now.bare) || w.tick > this.wantUntil) {
+      let best = -1;
+      let low = Infinity;
+      w.prizes.forEach((p, i) => {
+        // Vide, il ne le sait qu'après l'avoir vue.
+        if (p.st !== Prize.Home || (p.seen && p.bare)) return;
+        const eyes = [...this.seen.values()].some((s) => w.tick - s.tick < 400 && flat(s, p) < 9);
+        const cost = flat(b, p) * (0.8 + this.whim[i]!) + (eyes ? 16 : 0) - p.work * 14 - (i === this.want ? 5 : 0);
+        if (cost < low) (low = cost), (best = i);
+      });
+      this.want = best;
+      this.wantUntil = w.tick + 260;
+    }
+    return pool[w.prizes[this.want]?.at ?? 0]!;
+  }
+  private get whim(): readonly number[] {
+    return (this.whims ??= [0, 1, 2, 3].map(() => this.rng.range(0, 0.6)));
+  }
+  private whims: number[] | null = null;
+
   /** La sortie ouverte la plus proche, en évitant celle où l'on vient de voir quelqu'un. */
   private wayOut(w: World, b: P3): P3 {
     const cost = (e: P3): number => flat(b, e) + ([...this.seen.values()].some((s) => w.tick - s.tick < 400 && flat(s, e) < 9) ? 25 : 0);
-    return exitsOf(w).map((i) => w.def.exits[i]!).reduce((p, q) => (cost(q) < cost(p) - 3 ? q : p));
+    // Aucune n'est ouverte : il reste où il est.
+    const open = exitsOf(w).map((i) => w.def.exits[i]!);
+    return open.length ? open.reduce((p, q) => (cost(q) < cost(p) - 3 ? q : p)) : b;
+  }
+
+  /** Aucune sortie n'est ouverte : il force la plus proche, sans vigile en vue. */
+  private unlock(w: World, a: Actor): Input {
+    const b = a.body;
+    const cost = (e: P3): number => flat(b, e) + ([...this.seen.values()].some((s) => w.tick - s.tick < 400 && flat(s, e) < 9) ? 25 : 0);
+    const n = w.def.exits.reduce((p, e, i, l) => (cost(e) < cost(l[p]!) ? i : p), 0);
+    const e = w.def.exits[n]!;
+    return this.job(w, a, w.jobs[Team.Thief].findIndex((t) => t.exit === n), { ...e, two: true });
+  }
+
+  /** Un voleur sur deux ne va pas au plus court : il passe par un toit ou une galerie, s'ils ne l'éloignent pas trop. Tiré à chaque retour. */
+  private by: P3 | null = null;
+  private byFor = "";
+  private byUntil = 0;
+  private byway(w: World, a: Actor, to: P3): P3 | null {
+    const b = a.body;
+    const now = `${w.round}:${a.tally.fell}`;
+    if (this.byFor !== now) {
+      this.byFor = now;
+      const list = w.def.byways.filter((v) => flat(b, v) > 3 && flat(v, to) > 3 && flat(b, v) + flat(v, to) < flat(b, to) * 1.5 + 6);
+      this.by = list.length && this.rng.chance(0.55) ? this.rng.pick(list) : null;
+      this.byUntil = w.tick + 25 * TICK_RATE;
+    }
+    if (this.by && (w.tick > this.byUntil || (flat(b, this.by) < 1.2 && Math.abs(this.by.z - b.z) < 0.6))) this.by = null;
+    return this.by;
+  }
+
+  /** L'enseigne m'éclaire, et elle est à portée de jeton : on l'éteint. */
+  private darken(w: World, a: Actor): Input | null {
+    const o = w.def.own;
+    const b = a.body;
+    if (o?.kind !== "enseigne" || !this.dark || b.cdToss > 0 || a.bag || b.k >= 0 || b.st !== St.Free || !w.light.lamps[o.lamps[0]!] || flat(b, o) > 12) return null;
+    if (fieldOf(w.def).lampAt(o.lamps[0]!, b.x, b.y, b.z + 1.2) < 0.1) return null;
+    const [yaw, pitch] = [dirTo(b, o), Math.atan2(o.z - eyeOf(b), flat(b, o))];
+    if (!ownAhead(w.def, w.space, b, { x: Math.cos(yaw) * Math.cos(pitch), y: Math.sin(yaw) * Math.cos(pitch), z: Math.sin(pitch) })) return null;
+    this.look(yaw, pitch);
+    return this.press(Math.abs(wrap(yaw - this.yaw)) < 0.03 && Math.abs(pitch - this.pitch) < 0.03 ? Key.Drop : 0, b.face);
   }
 
   /** Contourne pour frapper dans le dos, puis frappe. */

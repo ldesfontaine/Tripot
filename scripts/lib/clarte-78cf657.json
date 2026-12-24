@@ -1,0 +1,266 @@
+{
+ "chantier": {
+  "centre": 49.5,
+  "sol": 22.4
+ },
+ "toits": {
+  "centre": 48.8,
+  "sol": 15.9
+ },
+ "usine": {
+  "centre": 54.7,
+  "sol": 23.6
+ },
+ "volcan": {
+  "centre": 40,
+  "sol": 17.8
+ },
+ "roue": {
+  "centre": 65,
+  "sol": 32.4
+ },
+ "cave": {
+  "centre": 39.6,
+  "sol": 18.3
+ },
+ "cirque": {
+  "centre": 46.1,
+  "sol": 18.3
+ },
+ "train": {
+  "centre": 67.6,
+  "sol": 33.9
+ },
+ "pistes": {
+  "centre": 66.9,
+  "sol": 23.3
+ },
+ "hotel": {
+  "centre": 48.6,
+  "sol": 26.5
+ },
+ "nuages": {
+  "centre": 62.9,
+  "sol": 29
+ },
+ "tour.toits.1.4": {
+  "centre": 49.2,
+  "sol": 15.1
+ },
+ "tour.toits.2.4": {
+  "centre": 58,
+  "sol": 22
+ },
+ "tour.toits.7.4": {
+  "centre": 33.7,
+  "sol": 9.7
+ },
+ "tour.toits.13.4": {
+  "centre": 44.7,
+  "sol": 14.3
+ },
+ "tour.toits.21.4": {
+  "centre": 53.1,
+  "sol": 19.9
+ },
+ "tour.chantier.1.4": {
+  "centre": 39.3,
+  "sol": 20.3
+ },
+ "tour.chantier.2.4": {
+  "centre": 53,
+  "sol": 29
+ },
+ "tour.chantier.3.4": {
+  "centre": 33.9,
+  "sol": 15.2
+ },
+ "tour.chantier.4.4": {
+  "centre": 46.9,
+  "sol": 27.1
+ },
+ "tour.chantier.8.4": {
+  "centre": 45.5,
+  "sol": 17.2
+ },
+ "tour.volcan.1.4": {
+  "centre": 36.1,
+  "sol": 17.7
+ },
+ "tour.volcan.4.4": {
+  "centre": 38.9,
+  "sol": 17.4
+ },
+ "tour.volcan.5.4": {
+  "centre": 43.9,
+  "sol": 23.8
+ },
+ "tour.volcan.7.4": {
+  "centre": 32,
+  "sol": 12.6
+ },
+ "tour.volcan.12.4": {
+  "centre": 45.6,
+  "sol": 24
+ },
+ "tour.cirque.1.4": {
+  "centre": 46.1,
+  "sol": 26.8
+ },
+ "tour.cirque.3.4": {
+  "centre": 45.8,
+  "sol": 28.2
+ },
+ "tour.cirque.5.4": {
+  "centre": 31.3,
+  "sol": 14.6
+ },
+ "tour.cirque.10.4": {
+  "centre": 44.4,
+  "sol": 21.7
+ },
+ "tour.cirque.21.4": {
+  "centre": 36.8,
+  "sol": 20.1
+ },
+ "couloir.cave.1.4": {
+  "centre": 37,
+  "sol": 17.4
+ },
+ "couloir.cave.2.4": {
+  "centre": 46.2,
+  "sol": 25.5
+ },
+ "couloir.cave.3.4": {
+  "centre": 44.3,
+  "sol": 23.2
+ },
+ "couloir.cave.5.4": {
+  "centre": 31.5,
+  "sol": 13.4
+ },
+ "couloir.cave.14.4": {
+  "centre": 39.6,
+  "sol": 21.6
+ },
+ "couloir.usine.1.4": {
+  "centre": 36.8,
+  "sol": 13.5
+ },
+ "couloir.usine.2.4": {
+  "centre": 53,
+  "sol": 23.7
+ },
+ "couloir.usine.4.4": {
+  "centre": 49.7,
+  "sol": 23.7
+ },
+ "couloir.usine.7.4": {
+  "centre": 46.4,
+  "sol": 17.2
+ },
+ "couloir.usine.23.4": {
+  "centre": 57,
+  "sol": 23.6
+ },
+ "couloir.hotel.1.4": {
+  "centre": 51.7,
+  "sol": 26.8
+ },
+ "couloir.hotel.3.4": {
+  "centre": 48.6,
+  "sol": 22.2
+ },
+ "couloir.hotel.4.4": {
+  "centre": 37.8,
+  "sol": 17.7
+ },
+ "couloir.hotel.5.4": {
+  "centre": 54,
+  "sol": 29.6
+ },
+ "couloir.hotel.11.4": {
+  "centre": 43.6,
+  "sol": 19.8
+ },
+ "pont.nuages.1.4": {
+  "centre": 56.5,
+  "sol": 21.1
+ },
+ "pont.nuages.2.4": {
+  "centre": 46.9,
+  "sol": 12.5
+ },
+ "pont.nuages.3.4": {
+  "centre": 66.3,
+  "sol": 24.5
+ },
+ "pont.nuages.4.4": {
+  "centre": 65.5,
+  "sol": 29
+ },
+ "pont.nuages.5.4": {
+  "centre": 50.2,
+  "sol": 18.5
+ },
+ "pont.pistes.1.4": {
+  "centre": 48.7,
+  "sol": 13.4
+ },
+ "pont.pistes.2.4": {
+  "centre": 63.8,
+  "sol": 20.9
+ },
+ "pont.pistes.3.4": {
+  "centre": 60.3,
+  "sol": 23.8
+ },
+ "pont.pistes.4.4": {
+  "centre": 60.1,
+  "sol": 26.3
+ },
+ "cuvette.pistes.1.4": {
+  "centre": 54.7,
+  "sol": 18
+ },
+ "cuvette.roue.1.4": {
+  "centre": 52.3,
+  "sol": 21
+ },
+ "cuvette.roue.2.4": {
+  "centre": 44.4,
+  "sol": 18.9
+ },
+ "cuvette.roue.3.4": {
+  "centre": 56.8,
+  "sol": 23.9
+ },
+ "cuvette.roue.5.4": {
+  "centre": 68.5,
+  "sol": 27.5
+ },
+ "cuvette.roue.15.4": {
+  "centre": 67.8,
+  "sol": 36.6
+ },
+ "colline.train.1.4": {
+  "centre": 65.2,
+  "sol": 26.8
+ },
+ "colline.train.2.4": {
+  "centre": 49.2,
+  "sol": 15.3
+ },
+ "colline.train.3.4": {
+  "centre": 68,
+  "sol": 25.9
+ },
+ "colline.train.4.4": {
+  "centre": 62.6,
+  "sol": 21.9
+ },
+ "colline.train.10.4": {
+  "centre": 57.3,
+  "sol": 20
+ }
+}

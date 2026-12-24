@@ -7,7 +7,8 @@ import { Pt, type Body } from "./body.js";
  * claire. Ni contour, ni détail. Chacun est dessiné autour de son milieu, couché le long de l'axe x.
  */
 
-const DARK = 0x0c1119;
+/** Presque noir : un objet doit peser sur n'importe quel fond. */
+export const DARK = 0x020305;
 const PALE = 0xf4efe2;
 /** La touche claire de chacun. */
 const MARK: Record<number, number> = { 1: PALE, 2: PALE, 3: PALE, 4: 0xff6b5e, 5: 0xffdc4a, 6: 0xff6b5e, 7: 0xff8fb0, 8: 0xffb84a, 9: 0x9ec7f0, 10: 0xff9a5c, 11: 0xffb84a, 12: 0xc9a2ff, 13: PALE, 14: 0xffdc4a, 20: 0xffdc4a, 21: 0xd9b98a, 22: 0xd9b98a };

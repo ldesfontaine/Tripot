@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import type { LightField, MapDef, Space } from "@tripot/shared/theheist";
 import { dressMaterial, type SkinSource } from "../../common/models/material.js";
+import { sceneSize } from "../../common/three/display.js";
 import { LIGHT_PARS } from "./shader.js";
 import { copy, outline, slim, type Outline } from "./torches.js";
 
@@ -57,8 +58,8 @@ void main() {
   lampsAt(p, e, d);
   float all = dot(e.rgb, vec3(0.3, 0.55, 0.15));
   float own = maskAt(p.xy * uGrid.x - vMask.xy, floor(sliceOf(p.z) + 0.5));
-  float dusk = dot(uSky, vec3(0.33)) * uGains.y * 0.8;
-  float part = clamp(own * uGains.x / (all * uGains.x + dusk), 0.0, 1.0);
+  float dusk = dot(uSky, vec3(0.33)) * uGains.y * uDeep.x;
+  float part = clamp(own * uGains.x / max(all * uGains.x + dusk, 1e-4), 0.0, 1.0);
   float soft = 1.0 - smoothstep(vFoot.w * 0.55, vFoot.w, distance(q, vFoot.xyz));
   gl_FragColor = vec4(vec3(0.004, 0.003, 0.008), part * soft * 0.92 * vSpan.w);
   if (gl_FragColor.a < 0.02) discard;
@@ -130,7 +131,7 @@ export class Shadows {
 
   frame(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera, level: Float32Array): void {
     if (!this.copies.length) return;
-    renderer.getDrawingBufferSize(this.view.value);
+    sceneSize(renderer, this.view.value);
     this.front.value.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     this.back.value.copy(this.front.value).invert();
     for (const c of this.copies) {
@@ -169,7 +170,8 @@ export class Shadows {
       if (l.z < z + 1.9 || (k && eb < ea * 0.5)) continue;
       const far = Math.hypot(x - l.x, y - l.y);
       const [ux, uy] = far > 0.05 ? [(x - l.x) / far, (y - l.y) / far] : [0, 0];
-      const vis = (row % 1) * 1.0101 * level[i]!;
+      // Une silhouette entière porte déjà toute son ombre.
+      const vis = Math.min(1, (row % 1) * 2.0202) * level[i]!;
       if (n < MOST) this.put(c, n++, from, o, row, i, 0, 1, 0, floor, x, floor, -y, this.reach(x, y, floor, ux, uy), vis);
       // Le mur derrière lui, à hauteur de buste.
       if (!k && far > 0.8 && n < MOST) {

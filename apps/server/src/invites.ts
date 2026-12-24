@@ -189,6 +189,16 @@ export class InviteStore {
     return count;
   }
 
+  /**
+   * Compte supprimé : ses liens et ceux qu'il a créés disparaissent du fichier, et avec eux l'invitation finie qui portait son nom. Une invitation
+   * encore ouverte à ce nom est pour quelqu'un d'autre : elle reste.
+   */
+  forget(account: string, named: (label: string) => boolean): void {
+    this.reload();
+    const his = (i: Invite) => i.account === account || i.by === account || (!this.usable(i) && named(i.label));
+    if (this.invites.some(his)) this.edit(() => void (this.invites = this.invites.filter((i) => !his(i))));
+  }
+
   verify(t: string): Invite | null {
     const h = Buffer.from(hashToken(t), "hex");
     let found: Invite | null = null;

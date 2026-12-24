@@ -1,5 +1,8 @@
 # Tripot en images
 
+Les images du README sont dans [`accueil/`](accueil) : `pnpm showcase accueil-lieux accueil-plateaux accueil-combat`, après `pnpm build`. Aucune
+vidéo dans le dépôt, et les GIF neufs tiennent en 2 Mo.
+
 ## 0.8.0 : TheStick, redessiné
 
 De vrais stickmen : une tête ronde et des traits, sur un corps physique qui bascule, s'enroule et retombe.
@@ -128,14 +131,10 @@ reçue) ou à la demande (dossier d'un joueur, journal, règles). La caméra se 
 
 Le plateau d'avant la 0.6.0 : [`monoflop-avant.png`](monoflop-avant.png).
 
-Film en meilleure qualité : [`monoflop.webm`](monoflop.webm).
-
 ![Les dés](monoflop-des.png)
 ![Le pion avance, la caméra suit](monoflop-pion.png)
 
 ## Jour de paie
-
-Film en meilleure qualité : [`jour-de-paie.webm`](jour-de-paie.webm).
 
 ![Un tour de jeu](jour-de-paie.gif)
 

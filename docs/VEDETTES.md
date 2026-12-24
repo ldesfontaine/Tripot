@@ -31,7 +31,7 @@ sh art/blender/vedette.sh cuire plateau couleur --lot=0 --part=1/3
 sh art/blender/vedette.sh emballe
 ```
 
-Une passe tient en cinq minutes sur quatre cœurs ; `--lot` et `--part` découpent les plus longues.
+Une passe tient en cinq minutes ; `--lot` et `--part` découpent les plus longues.
 
 ## Ce que pèse la table
 

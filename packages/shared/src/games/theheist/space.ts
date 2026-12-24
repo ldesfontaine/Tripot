@@ -1,4 +1,5 @@
 import { PROPS } from "./props.js";
+import { PROP_PARTS, stopsOf, type PropPart } from "./volumes.js";
 
 /*
  * L'espace d'une map : des boîtes droites, certaines en rampe, et un sol à z = 0. Tout le reste s'en
@@ -15,8 +16,11 @@ export interface Solid {
   z1: number;
   /** Rampe montant vers +x (1), +y (2), -x (3), -y (4). */
   ramp?: 1 | 2 | 3 | 4;
-  /** On voit au travers (vitre, garde-corps), sans passer. */
-  clear?: boolean;
+  /**
+   * On voit au travers (vitre, barreaux, garde-corps) : le regard, la lumière et les tirs passent, pas les corps. « verre » arrête aussi ce qu'on lance.
+   * Un seul champ pour les deux : une forme d'objet de plus, et chaque rayon coûte moitié plus.
+   */
+  clear?: boolean | "verre";
   /** N'arrête que le regard et la lumière, pas les corps. */
   soft?: boolean;
   /** Ce que c'est, pour l'habiller. */
@@ -30,6 +34,20 @@ export interface Thing {
   z: number;
   dir: number;
 }
+
+/** Une échelle, sous un trou de plancher : l'axe du corps qui y monte, ses pieds en bas et en haut, et vers où il regarde en montant. */
+export interface Ladder {
+  x: number;
+  y: number;
+  z0: number;
+  z1: number;
+  dir: number;
+}
+/** De l'axe du corps au bord du trou, où l'échelle est fixée ; à portée de main : on la tient. */
+export const LADDER = { edge: 0.355, grip: 0.5 } as const;
+/** L'échelle que tient, ou pourrait tenir, un corps à cette place. */
+export const ladderAt = (ladders: readonly Ladder[], b: { x: number; y: number; z: number }): Ladder | undefined =>
+  ladders.find((l) => Math.abs(b.x - l.x) < LADDER.grip && Math.abs(b.y - l.y) < LADDER.grip && b.z > l.z0 - 0.1 && b.z < l.z1 + 0.06);
 
 export const STEP = 0.42;
 const CELL = 2;
@@ -52,6 +70,10 @@ export class Space {
   private readonly cols: number;
   private readonly rows: number;
   private readonly cells: number[][];
+  /** Ce qui arrête regards, lumière et tirs : les mêmes meubles, découpés selon leur dessin (volumes.ts). Les corps gardent leurs boîtes. */
+  private readonly stops: readonly Solid[];
+  private readonly stopCells: number[][];
+  private readonly stopStamp: Uint32Array;
   /** Décor qui va et vient (la rame à quai). */
   extra: readonly Solid[] = [];
   private stamp: Uint32Array;
@@ -61,21 +83,33 @@ export class Space {
     readonly w: number,
     readonly d: number,
     readonly solids: readonly Solid[],
+    /** Où commence le lieu : sous zéro, un dehors s'étend à l'ouest et au sud des murs. */
+    readonly x0 = 0,
+    readonly y0 = 0,
   ) {
-    this.cols = Math.ceil(w / CELL) + 1;
-    this.rows = Math.ceil(d / CELL) + 1;
-    this.cells = Array.from({ length: this.cols * this.rows }, () => []);
+    this.cols = Math.ceil((w - x0) / CELL) + 1;
+    this.rows = Math.ceil((d - y0) / CELL) + 1;
+    this.cells = this.sorted(solids);
     this.stamp = new Uint32Array(solids.length);
+    this.stops = stopsOf(solids).list;
+    this.stopCells = this.sorted(this.stops);
+    this.stopStamp = new Uint32Array(this.stops.length);
+  }
+
+  /** Les volumes de chaque case du lieu. */
+  private sorted(solids: readonly Solid[]): number[][] {
+    const cells: number[][] = Array.from({ length: this.cols * this.rows }, () => []);
     solids.forEach((s, i) => {
-      for (let cx = this.col(s.x - s.hw); cx <= this.col(s.x + s.hw); cx++) for (let cy = this.row(s.y - s.hd); cy <= this.row(s.y + s.hd); cy++) this.cells[cy * this.cols + cx]!.push(i);
+      for (let cx = this.col(s.x - s.hw); cx <= this.col(s.x + s.hw); cx++) for (let cy = this.row(s.y - s.hd); cy <= this.row(s.y + s.hd); cy++) cells[cy * this.cols + cx]!.push(i);
     });
+    return cells;
   }
 
   private col(x: number): number {
-    return clamp(Math.floor(x / CELL), 0, this.cols - 1);
+    return clamp(Math.floor((x - this.x0) / CELL), 0, this.cols - 1);
   }
   private row(y: number): number {
-    return clamp(Math.floor(y / CELL), 0, this.rows - 1);
+    return clamp(Math.floor((y - this.y0) / CELL), 0, this.rows - 1);
   }
 
   /** Décor à moins de `r` mètres (sur le plan). */
@@ -123,7 +157,7 @@ export class Space {
    * Premier obstacle d'un rayon, en distance ; `max` si rien. `sight` : les vitres laissent passer.
    * Balayage cellule par cellule : seules les boîtes traversées sont testées.
    */
-  ray(ax: number, ay: number, az: number, bx: number, by: number, bz: number, sight: boolean): number {
+  ray(ax: number, ay: number, az: number, bx: number, by: number, bz: number, sight: boolean | "jet"): number {
     const dx = bx - ax;
     const dy = by - ay;
     const dz = bz - az;
@@ -132,7 +166,7 @@ export class Space {
     // Le sol.
     if (bz < 0 && az > 0) best = Math.min(best, az / (az - bz));
     const test = (s: Solid): void => {
-      if (sight && s.clear) return;
+      if (sight && s.clear && (sight === true || s.clear === true)) return;
       let t0 = 0;
       let t1 = best;
       const z1 = s.ramp ? Math.max(s.z0, s.z1) : s.z1;
@@ -153,32 +187,30 @@ export class Space {
         if (t0 > t1) return;
       }
       if (s.ramp) {
-        // La boîte englobante est touchée : on avance dedans jusqu'à passer sous la pente.
-        for (let k = 0; k <= 8; k++) {
-          const t = t0 + ((t1 - t0) * k) / 8;
-          if (az + dz * t <= topAt(s, ax + dx * t, ay + dy * t)) {
-            best = Math.min(best, t);
-            return;
-          }
-        }
+        // Dans la boîte, la hauteur au-dessus de la pente varie en ligne droite : on tombe pile où elle s'annule.
+        const over = (t: number): number => az + dz * t - topAt(s, ax + dx * t, ay + dy * t);
+        const [a, b] = [over(t0), over(t1)];
+        if (a <= 0) best = Math.min(best, t0);
+        else if (b <= 0) best = Math.min(best, t0 + ((t1 - t0) * a) / (a - b));
         return;
       }
       if (t0 < best) best = t0;
     };
     const run = ++this.run;
+    const [solids, cells, stamp] = sight ? [this.stops, this.stopCells, this.stopStamp] : [this.solids, this.cells, this.stamp];
     let cx = this.col(ax);
     let cy = this.row(ay);
     const ex = this.col(bx);
     const ey = this.row(by);
     const sx = Math.sign(dx);
     const sy = Math.sign(dy);
-    let tx = dx ? ((sx > 0 ? cx + 1 : cx) * CELL - ax) / dx : Infinity;
-    let ty = dy ? ((sy > 0 ? cy + 1 : cy) * CELL - ay) / dy : Infinity;
+    let tx = dx ? (this.x0 + (sx > 0 ? cx + 1 : cx) * CELL - ax) / dx : Infinity;
+    let ty = dy ? (this.y0 + (sy > 0 ? cy + 1 : cy) * CELL - ay) / dy : Infinity;
     for (let guard = 0; guard < 200; guard++) {
-      for (const i of this.cells[cy * this.cols + cx]!) {
-        if (this.stamp[i] === run) continue;
-        this.stamp[i] = run;
-        test(this.solids[i]!);
+      for (const i of cells[cy * this.cols + cx]!) {
+        if (stamp[i] === run) continue;
+        stamp[i] = run;
+        test(solids[i]!);
       }
       if ((cx === ex && cy === ey) || Math.min(tx, ty) > best) break;
       if (tx < ty) (cx += sx), (tx += Math.abs(CELL / dx));
@@ -207,6 +239,15 @@ export function thingGap(t: Thing, x: number, y: number): number {
   const l = Math.abs(-dx * s + dy * c) - def.hw;
   return f > 0 && l > 0 ? Math.hypot(f, l) : Math.max(f, l);
 }
+
+/** Précision des places et des angles envoyés aux joueurs. */
+export const LOW = 64;
+export const ANG = 128 / Math.PI;
+/** L'objet, posé où les joueurs le verront : le serveur et leur prédiction butent sur le même. */
+export const onGrid = (t: Thing): Thing => {
+  const at = (v: number): number => Math.round(v * LOW) / LOW;
+  return { ...t, x: at(t.x), y: at(t.y), z: at(t.z), dir: Math.round(Math.atan2(Math.sin(t.dir), Math.cos(t.dir)) * ANG) / ANG };
+};
 
 /** Pousse un cercle hors d'un objet. Vrai s'il le touchait. */
 export function pushFromThing(t: Thing, p: { x: number; y: number }, r: number): boolean {
@@ -245,29 +286,46 @@ export function pushFromThing(t: Thing, p: { x: number; y: number }, r: number):
 /** Entrée d'un rayon dans un objet, en distance ; Infinity s'il passe à côté. `fat` : tolérance de visée. */
 export function rayThing(t: Thing, ax: number, ay: number, az: number, ux: number, uy: number, uz: number, fat: number): number {
   const def = PROPS[t.k]!;
-  const c = def.round ? 1 : Math.cos(t.dir);
-  const s = def.round ? 0 : Math.sin(t.dir);
-  const px = ax - t.x;
-  const py = ay - t.y;
-  const o = [px * c + py * s, -px * s + py * c, az - t.z];
-  const v = [ux * c + uy * s, -ux * s + uy * c, uz];
-  const lo = [-(def.round ? def.hw : def.hd) - fat, -def.hw - fat, -fat];
-  const hi = [(def.round ? def.hw : def.hd) + fat, def.hw + fat, def.h + fat];
+  const [px, py, pz] = [ax - t.x, ay - t.y, az - t.z];
+  // Trop loin de la ligne : le plus gros objet tient dans 1,20 m autour de son pied.
+  if (Math.abs(px * uy - py * ux) > (1.2 + fat) * Math.hypot(ux, uy)) return Infinity;
+  // Repère de l'objet : largeur en travers de `dir`, l'avant vers les y négatifs, comme son modèle.
+  const c = Math.cos(t.dir);
+  const s = Math.sin(t.dir);
+  const o = [py * c - px * s, -px * c - py * s, pz];
+  const v = [uy * c - ux * s, -ux * c - uy * s, uz];
+  let best = Infinity;
+  for (const p of PROP_PARTS[def.id] ?? [def.round ? ([def.hw, 0, def.h] as const) : ([-def.hw, def.hw, -def.hd, def.hd, 0, def.h] as const)]) best = Math.min(best, rayPart(p, o, v, fat));
+  return best;
+}
+/** Un rayon contre une boîte droite, ou un cylindre debout. */
+function rayPart(p: PropPart, o: readonly number[], v: readonly number[], fat: number): number {
   let t0 = 0;
   let t1 = Infinity;
-  for (let a = 0; a < 3; a++) {
-    if (Math.abs(v[a]!) < 1e-9) {
-      if (o[a]! < lo[a]! || o[a]! > hi[a]!) return Infinity;
-      continue;
-    }
-    let u = (lo[a]! - o[a]!) / v[a]!;
-    let w = (hi[a]! - o[a]!) / v[a]!;
-    if (u > w) [u, w] = [w, u];
-    t0 = Math.max(t0, u);
-    t1 = Math.min(t1, w);
-    if (t0 > t1) return Infinity;
+  const slab = (a: number, lo: number, hi: number): void => {
+    if (Math.abs(v[a]!) < 1e-9) return void (o[a]! < lo || o[a]! > hi ? (t1 = -1) : 0);
+    const u = (lo - o[a]!) / v[a]!;
+    const w = (hi - o[a]!) / v[a]!;
+    t0 = Math.max(t0, Math.min(u, w));
+    t1 = Math.min(t1, Math.max(u, w));
+  };
+  if (p.length === 6) {
+    slab(0, p[0] - fat, p[1] + fat);
+    slab(1, p[2] - fat, p[3] + fat);
+    slab(2, p[4] - fat, p[5] + fat);
+  } else {
+    slab(2, p[1] - fat, p[2] + fat);
+    const r = p[0] + fat;
+    const a = v[0]! ** 2 + v[1]! ** 2;
+    const b = o[0]! * v[0]! + o[1]! * v[1]!;
+    const k = o[0]! ** 2 + o[1]! ** 2 - r * r;
+    if (a < 1e-12) return k > 0 || t0 > t1 ? Infinity : t0;
+    const d = b * b - a * k;
+    if (d < 0) return Infinity;
+    t0 = Math.max(t0, (-b - Math.sqrt(d)) / a);
+    t1 = Math.min(t1, (-b + Math.sqrt(d)) / a);
   }
-  return t0;
+  return t0 > t1 ? Infinity : t0;
 }
 
 // --- Chemins des robots ------------------------------------------------------------------------------
@@ -291,6 +349,8 @@ export interface NavNode {
   /** On n'y tient qu'à plat ventre : conduit, dessous de scène. Les vigiles n'y vont pas. */
   low: boolean;
 }
+/** Un corps baissé, en montant sur un rebord. */
+const CROUCH = 1.1;
 
 /** Graphe de marche : cases de 50 cm, sur tous les étages. Tableaux plats : une recherche n'alloue presque rien. */
 export class Nav {
@@ -313,18 +373,19 @@ export class Nav {
   /** Nœuds reliés au reste de la map. */
   readonly open: number[] = [];
 
-  constructor(readonly space: Space, start: { x: number; y: number; z: number }) {
-    this.cols = Math.ceil(space.w / NAV);
-    this.rows = Math.ceil(space.d / NAV);
+  /** `ways` : portes qu'on ne passe que dans un sens, leur ouverture étant murée dans `space`. */
+  constructor(readonly space: Space, start: { x: number; y: number; z: number }, ladders: readonly Ladder[] = [], ways: readonly { x: number; y: number; z0: number; dir?: number }[] = []) {
+    this.cols = Math.ceil((space.w - space.x0) / NAV);
+    this.rows = Math.ceil((space.d - space.y0) / NAV);
     this.byCell = new Int32Array(this.cols * this.rows).fill(-1);
     for (let cy = 0; cy < this.rows; cy++)
       for (let cx = 0; cx < this.cols; cx++) {
-        const x = (cx + 0.5) * NAV;
-        const y = (cy + 0.5) * NAV;
+        const x = space.x0 + (cx + 0.5) * NAV;
+        const y = space.y0 + (cy + 0.5) * NAV;
         const tops = [0];
         space.near(x, y, 0.05, (s) => {
-          // On ne marche pas sur la tranche d'une cloison.
-          if (Math.min(s.hw, s.hd) < 0.2) return;
+          // On ne marche pas sur la tranche d'une cloison, et l'on ne grimpe pas sur une vitrine.
+          if (Math.min(s.hw, s.hd) < 0.2 || s.look === "vitrine") return;
           const t = Math.round(topAt(s, x, y) * 100) / 100;
           if (!tops.includes(t)) tops.push(t);
         });
@@ -337,14 +398,21 @@ export class Nav {
         }
       }
     const count = this.nodes.length;
+    // Une échelle relie une case au pied et une case au-delà du bord : en les visant, on marche vers elle, puis on s'en éloigne.
+    const rungs = ladders
+      .map((l) => [this.at(l.x - Math.cos(l.dir) * 0.75, l.y - Math.sin(l.dir) * 0.75, l.z0), this.at(l.x + Math.cos(l.dir) * 0.95, l.y + Math.sin(l.dir) * 0.95, l.z1)] as const)
+      .filter(([low, high]) => low >= 0 && high >= 0);
+    const doors = ways
+      .map((g) => [-1, 1].map((k) => this.at(g.x + k * Math.round(Math.cos(g.dir ?? 0)), g.y + k * Math.round(Math.sin(g.dir ?? 0)), g.z0)) as [number, number])
+      .filter(([out, inn]) => out >= 0 && inn >= 0);
     this.first = new Int32Array(count + 1);
     const to: number[] = [];
     const toll: number[] = [];
     for (let i = 0; i < count; i++) {
       this.first[i] = to.length;
       const n = this.nodes[i]!;
-      const cx = Math.floor(n.x / NAV);
-      const cy = Math.floor(n.y / NAV);
+      const cx = Math.floor((n.x - space.x0) / NAV);
+      const cy = Math.floor((n.y - space.y0) / NAV);
       for (let dx = -1; dx <= 1; dx++)
         for (let dy = -1; dy <= 1; dy++) {
           if ((!dx && !dy) || cx + dx < 0 || cx + dx >= this.cols || cy + dy < 0 || cy + dy >= this.rows) continue;
@@ -362,9 +430,17 @@ export class Nav {
           if (m.low || Math.abs(up) <= STEP || up > CLIMB || up < -DROP) continue;
           const z = Math.max(n.z, m.z) + STEP + 0.05;
           if (space.ray(n.x, n.y, z, m.x, m.y, z, false) < 0.99 || space.ray(n.x, n.y, z + 1, m.x, m.y, z + 1, false) < 0.99) continue;
-          to.push(j), toll.push(1 + (up > HOP ? 4 : up > 0 ? 1.5 : 0.6));
+          if (!this.shaft(n, m)) continue;
+          to.push(j), toll.push(1 + (up > HOP ? 4 : up > 0 ? 1.5 : 0.6) + this.under(n, m, up));
         }
       }
+      for (const [low, high] of rungs) {
+        // Trois mètres soixante d'échelle, ou une trappe de visite d'un mètre.
+        const tall = this.nodes[high]!.z - this.nodes[low]!.z;
+        if (i === low) to.push(high), toll.push(1 + tall * 2);
+        if (i === high) to.push(low), toll.push(1 + tall * 1.4);
+      }
+      for (const [out, inn] of doors) if (i === out) to.push(inn), toll.push(2);
     }
     this.first[count] = to.length;
     this.to = Int32Array.from(to);
@@ -385,7 +461,7 @@ export class Nav {
 
   /** Un corps de cette taille tient-il là ? */
   private free(x: number, y: number, z: number, r: number, h = TALL): boolean {
-    if (x < r || y < r || x > this.space.w - r || y > this.space.d - r) return false;
+    if (x < this.space.x0 + r || y < this.space.y0 + r || x > this.space.w - r || y > this.space.d - r) return false;
     let ok = true;
     this.space.near(x, y, r, (s) => {
       if (!ok || s.z0 >= z + h || s.z1 <= z + STEP) return;
@@ -396,22 +472,33 @@ export class Nav {
     return ok;
   }
 
+  /** Rien au-dessus du plus bas des deux, jusqu'à la tête d'un corps baissé à la hauteur de l'autre : on ne tombe pas à travers un plancher, on ne saute pas sous une planche. */
+  private shaft(a: NavNode, b: NavNode): boolean {
+    const [low, high] = a.z < b.z ? [a, b] : [b, a];
+    return this.space.ray(low.x, low.y, low.z + STEP, low.x, low.y, high.z + CROUCH, false) >= high.z - low.z + CROUCH - STEP - 0.01;
+  }
+  /** Monter sur une dalle sous laquelle on rampe : on y file dessous plus souvent qu'on n'y grimpe. La rampe ou l'échelle d'à côté vaut mieux. */
+  private under(a: NavNode, b: NavNode, up: number): number {
+    return up > STEP && this.free(b.x, b.y, a.z, WIDE, FLAT) ? 5 : 0;
+  }
   private link(a: NavNode, b: NavNode, diagonal: boolean): number {
     const up = b.z - a.z;
     if (up > HOP || up < -DROP || (diagonal && Math.abs(up) > STEP)) return 0;
     // Un pas de côté à mi-chemin ne doit pas couper un angle.
     if (diagonal && !this.free((a.x + b.x) / 2, (a.y + b.y) / 2, Math.max(a.z, b.z), WIDE - 0.04, a.low || b.low ? FLAT : TALL)) return 0;
     if ((a.low || b.low) && Math.abs(up) > STEP) return 0;
-    return Math.hypot(b.x - a.x, b.y - a.y) + (up > STEP ? 1.5 : up < -STEP ? 0.6 : 0) + (b.low ? 0.6 : 0);
+    if (Math.abs(up) > STEP && !this.shaft(a, b)) return 0;
+    return Math.hypot(b.x - a.x, b.y - a.y) + (up > STEP ? 1.5 : up < -STEP ? 0.6 : 0) + (b.low ? 0.6 : 0) + this.under(a, b, up);
   }
 
   /** Nœud le plus proche d'un point. */
   at(x: number, y: number, z: number): number {
     let best = -1;
     let score = Infinity;
-    const cx = Math.floor(x / NAV);
-    const cy = Math.floor(y / NAV);
-    for (let r = 0; r <= 6 && best < 0; r++)
+    const cx = Math.floor((x - this.space.x0) / NAV);
+    const cy = Math.floor((y - this.space.y0) / NAV);
+    // Une case de l'étage du dessous, juste sous les pieds, ne vaut pas sa voisine du bon étage.
+    for (let r = 0; r <= 6 && (best < 0 || (r < 3 && Math.abs(this.nodes[best]!.z - z) > 0.95)); r++)
       for (let dx = -r; dx <= r; dx++)
         for (let dy = -r; dy <= r; dy++) {
           if (Math.max(Math.abs(dx), Math.abs(dy)) !== r || cx + dx < 0 || cy + dy < 0 || cx + dx >= this.cols || cy + dy >= this.rows) continue;

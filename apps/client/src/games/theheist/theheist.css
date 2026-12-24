@@ -4,16 +4,33 @@
 .heist-stage canvas { display: block; }
 .heist-hud { position: absolute; inset: 0; pointer-events: none; text-shadow: 0 1px 2px rgb(20 12 24 / 0.9), 0 0 14px rgb(20 12 24 / 0.75); }
 .heist-hud.quiet > :not(.heist-top) { visibility: hidden; }
+/* Suis-je caché ? Seuls les bords le disent : sombres dans le noir, dégagés dans la lumière, chauds quand un vigile regarde. */
+.heist-gloom { position: absolute; inset: 0; pointer-events: none; opacity: 0; box-shadow: inset 0 0 24vh 7vh #04060f; transition: opacity 0.45s var(--ease), box-shadow 0.45s var(--ease); }
+.heist-gloom[data-state="ombre"] { opacity: 0.95; }
+.heist-gloom[data-state="penombre"] { opacity: 0.6; }
+.heist-gloom[data-state="juste"] { opacity: 0.28; }
+.heist-gloom[data-state="vu"] { opacity: 0.7; box-shadow: inset 0 0 16vh 3vh #e08a3c; transition-duration: 0.15s; }
 .heist-veil { position: absolute; inset: 0; pointer-events: none; opacity: 0; box-shadow: inset 0 0 150px 20px #e5473c; transition: opacity 0.2s var(--ease); }
 
 /* Un voile sombre sous chaque texte : un mur clair peut passer derrière. */
-.heist-top::before, .heist-role::before, .heist-crew::before, .heist-tip::before, .heist-body::before, .heist-acts::before { content: ""; position: absolute; z-index: -1; inset: -26px -54px; background: radial-gradient(closest-side, rgb(24 16 30 / 0.82), rgb(24 16 30 / 0.62) 58%, rgb(24 16 30 / 0)); }
-.heist-top, .heist-role, .heist-crew, .heist-tip, .heist-body, .heist-acts { isolation: isolate; }
+.heist-top::before, .heist-role::before, .heist-crew::before, .heist-tip::before, .heist-body::before, .heist-acts::before, .heist-lesson::before { content: ""; position: absolute; z-index: -1; inset: -26px -54px; background: radial-gradient(closest-side, rgb(24 16 30 / 0.82), rgb(24 16 30 / 0.62) 58%, rgb(24 16 30 / 0)); }
+.heist-top, .heist-role, .heist-crew, .heist-tip, .heist-body, .heist-acts, .heist-lesson { isolation: isolate; }
+/* Ce qui n'a rien à dire s'efface, sans bouger le reste. */
+.heist-role, .heist-pips, .heist-acts, .heist-act { transition: opacity 0.4s var(--ease); }
+.heist-hud .off { opacity: 0; }
+/* Le plan ouvert : rien par-dessus. */
+.heist-hud.reading :is(.heist-cross, .heist-mark, .heist-prompt, .heist-crew) { visibility: hidden; }
 
 .heist-top { position: absolute; left: 50%; top: var(--s3); translate: -50% 0; display: flex; flex-direction: column; align-items: center; gap: var(--s2); }
-.heist-top strong { font-family: var(--font-display); font-weight: 800; font-size: 2.4rem; line-height: 1; font-variant-numeric: tabular-nums; }
-.heist-top strong.late { color: #ffb27a; animation: heist-beat 1s infinite var(--ease); }
+.heist-top strong { font-family: var(--font-display); font-weight: 800; font-size: 1.5rem; line-height: 1; opacity: 0.85; font-variant-numeric: tabular-nums; }
+.heist-top strong.late { font-size: 2.4rem; opacity: 1; color: #ffb27a; animation: heist-beat 1s infinite var(--ease); }
 @keyframes heist-beat { 0% { transform: scale(1.14); } 60% { transform: scale(1); } }
+/* Ce qu'une chute retire : à côté de l'horloge, sans rien pousser. */
+.heist-top strong.cut { opacity: 1; color: #ffb27a; animation: heist-beat 0.6s var(--ease); }
+.heist-top em { position: absolute; left: calc(50% + 2.6rem); top: 0.1rem; font-style: normal; font-family: var(--font-display); font-weight: 800; font-size: 1.25rem; line-height: 1.2; white-space: nowrap; opacity: 0; transition: opacity 0.4s var(--ease); }
+.heist-top em.on { opacity: 1; transition-duration: 0.1s; }
+.heist-top em.bad { color: #ffb27a; }
+.heist-top em.good { color: #ffe2a8; }
 .heist-pips { display: flex; gap: 7px; align-items: center; font-weight: 700; }
 .heist-pips > i { width: 15px; height: 15px; border-radius: 4px; border: 2px solid rgb(253 247 238 / 0.65); box-shadow: 0 0 6px rgb(20 12 24 / 0.7); }
 .heist-pips > i.on { background: var(--amber); border-color: var(--amber); }
@@ -21,25 +38,33 @@
 .heist-pips b { width: 140px; height: 7px; border-radius: 4px; background: rgb(253 247 238 / 0.24); overflow: hidden; }
 .heist-pips b i { display: block; height: 100%; background: var(--amber); transform-origin: left; transition: transform 0.4s var(--ease); }
 
-.heist-role { position: absolute; left: var(--s5); top: var(--s4); max-width: calc(50% - 130px); text-wrap: balance; display: flex; flex-direction: column; font-size: var(--t-s); }
-.heist-role strong { font-family: var(--font-display); font-weight: 800; font-size: 1.7rem; line-height: 1.1; }
-.heist-role strong.thief { color: #ffb58f; }
-.heist-role strong.guard { color: #a9cdf5; }
-.heist-role .muted { color: #d9cfdc; font-size: var(--t-xs); }
+/* Sous le temps, au milieu : le coin en haut à gauche reste libre. */
+.heist-role { position: absolute; left: 50%; top: 84px; translate: -50% 0; width: max-content; max-width: min(560px, 60%); text-align: center; text-wrap: balance; font-size: var(--t-m); font-weight: 600; }
 
-.heist-crew { position: absolute; right: var(--s5); top: var(--s4); margin: 0; padding: 0; list-style: none; font-size: var(--t-xs); display: flex; flex-direction: column; gap: 1px; }
-.heist-crew li { display: grid; grid-template-columns: 14px 1fr 24px; gap: var(--s2); align-items: center; }
-.heist-crew li.guard { color: #a9cdf5; }
-.heist-crew b { text-align: right; font-variant-numeric: tabular-nums; }
-.heist-crew li.away { opacity: 0.55; }
+.heist-crew { position: absolute; right: var(--s5); top: var(--s4); margin: 0; padding: 0; list-style: none; font-size: var(--t-xs); font-weight: 600; display: flex; flex-direction: column; gap: 3px; }
+.heist-crew:empty::before { display: none; }
+.heist-crew li { display: flex; gap: var(--s2); align-items: center; justify-content: flex-end; animation: rise 0.3s var(--ease); }
 
 .heist-cross { position: absolute; left: 50%; top: 50%; translate: -50% -50%; }
 .heist-cross i { display: block; width: 7px; height: 7px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1.5px rgb(20 12 24 / 0.65); transition: scale 0.12s var(--ease), background 0.12s; }
 .heist-cross.on i { background: var(--amber); scale: 1.7; }
 .heist-cross.hot i { background: #ff6a55; scale: 2; }
+/* L'anneau d'action : 32 px, collé au viseur ; un filet sombre dessous pour rester lisible sur un mur clair. */
+.heist-cross svg { position: absolute; left: 50%; top: 50%; width: 40px; height: 40px; margin: -20px 0 0 -20px; rotate: -90deg; overflow: visible; display: none; }
+.heist-cross circle { fill: none; stroke-width: 4; }
+.heist-cross .back { stroke: rgb(20 12 24 / 0.72); stroke-width: 6.5; }
+.heist-cross .part { stroke: #fffaf0; stroke-dasharray: 1; stroke-dashoffset: 1; transition: stroke-dashoffset 0.1s linear; }
+.heist-cross .cuts { stroke: rgb(20 12 24 / 0.9); stroke-width: 6.5; stroke-dasharray: 0.07 0.93; stroke-dashoffset: 0.035; display: none; }
+.heist-cross.lock .cuts { display: block; }
+.heist-cross:is(.busy, .aim) svg { display: block; }
+/* Un objet à imiter, dans le viseur : l'anneau seul, fin et clair. */
+.heist-cross.aim .part { display: none; }
+.heist-cross.aim .back { stroke: rgb(255 255 255 / 0.85); stroke-width: 1.5; }
 .heist-prompt { position: absolute; left: 50%; top: calc(50% + 34px); translate: -50% 0; font-weight: 700; white-space: nowrap; }
 
 .heist-tip { position: absolute; left: 50%; bottom: 128px; translate: -50% 0; width: max-content; max-width: min(620px, calc(100% - 80px)); text-align: center; text-wrap: balance; font-family: var(--font-display); font-weight: 700; font-size: 1.35rem; line-height: 1.25; animation: rise 0.3s var(--ease); }
+/* Un conseil : plus petit qu'une nouvelle, à la même place. */
+.heist-lesson { position: absolute; left: 50%; bottom: 128px; translate: -50% 0; width: max-content; max-width: min(560px, calc(100% - 80px)); text-align: center; text-wrap: balance; font-size: var(--t-m); font-weight: 600; animation: rise 0.3s var(--ease); }
 .heist-tip.warn { color: #ffd071; }
 .heist-tip.hot { color: #ff9b8a; }
 .heist-tip.good { color: #ffd9a0; }
@@ -58,8 +83,6 @@
 .heist-big.low { top: auto; bottom: 190px; }
 .heist-big h2 { font-size: 2.3rem; font-weight: 800; }
 .heist-big p { font-size: var(--t-m); }
-.heist-work { width: 240px; height: 10px; border-radius: 5px; background: rgb(24 16 30 / 0.6); overflow: hidden; }
-.heist-work i { display: block; height: 100%; background: var(--amber); transform-origin: left; }
 
 .heist-mark { position: absolute; left: 0; top: 0; width: 0; height: 0; font-size: var(--t-xs); font-weight: 700; white-space: nowrap; will-change: transform; }
 .heist-mark span { position: absolute; translate: -50% 8px; }
@@ -71,19 +94,22 @@
 .heist-mark.mate span { translate: -50% 5px; }
 
 .heist-grab { position: absolute; left: 50%; top: 58%; translate: -50% 0; }
+.heist-big .heist-grab { position: static; translate: none; pointer-events: auto; text-shadow: none; }
+.heist-rank small { margin-left: var(--s2); color: var(--muted); font-size: var(--t-xs); font-weight: 400; }
 
-/* Santé et lumière, au-dessus des commandes. */
+/* Santé, quand elle a baissé, et déguisement : au-dessus des commandes. */
 .heist-body { position: absolute; left: 50%; bottom: 66px; translate: -50% 0; display: grid; justify-items: center; gap: 5px; font-size: var(--t-xs); font-weight: 700; }
 .heist-body small { font-size: 0.68rem; opacity: 0.85; }
 .heist-body b { width: 190px; height: 7px; border-radius: 4px; background: rgb(253 247 238 / 0.22); overflow: hidden; box-shadow: 0 0 6px rgb(20 12 24 / 0.6); }
 .heist-body b i { display: block; height: 100%; background: #fdf7ee; transform-origin: left; transition: transform 0.15s var(--ease); }
 .heist-body.low b i { background: #ff7a66; }
-.heist-body span.lit { color: #ffd071; }
-.heist-body span.hot { color: #ff9a86; }
-.heist-body span.dark { color: #a9c0e8; }
+.heist-body.bare :is(small, b) { display: none; }
 /* D'où vient le coup : un arc rouge autour du viseur. */
 .heist-from { position: absolute; left: 50%; top: 50%; width: 0; height: 0; opacity: 0; }
-.heist-from i { position: absolute; left: -30vh; top: -30vh; width: 60vh; height: 60vh; border-radius: 50%; border: max(12px, 1.7vh) solid transparent; border-top-color: #ff5a45; filter: drop-shadow(0 0 3px rgb(20 8 12 / 0.9)); mask: conic-gradient(from -32deg, transparent, #000 32deg, transparent 64deg); }
+/* Clair au dedans, rouge au dehors : il tranche sur un mur blanc, dans le noir, et sur le voile rouge du coup. */
+.heist-from i { position: absolute; left: -35vh; top: -35vh; width: 70vh; height: 70vh; border-radius: 50%; border: max(14px, 2.1vh) solid transparent; border-top-color: #f0402c; mask: conic-gradient(from -34deg, transparent, #000 14deg, #000 54deg, transparent 68deg); }
+.heist-from i::after { content: ""; position: absolute; inset: 0; border-radius: 50%; border: max(6px, 0.9vh) solid transparent; border-top-color: #fff1df; }
+.heist-from { filter: drop-shadow(0 0 4px rgb(20 8 12 / 0.95)); }
 .heist-hit { position: absolute; left: 50%; top: 50%; width: 26px; height: 26px; translate: -50% -50%; rotate: 45deg; opacity: 0; background: linear-gradient(#fff 0 0) 50% 0 / 2.5px 8px, linear-gradient(#fff 0 0) 50% 100% / 2.5px 8px, linear-gradient(#fff 0 0) 0 50% / 8px 2.5px, linear-gradient(#fff 0 0) 100% 50% / 8px 2.5px; background-repeat: no-repeat; }
 .heist-hit.ko { filter: sepia(1) saturate(9) hue-rotate(-18deg); scale: 1.35; }
 .heist-classes { display: flex; gap: var(--s4); justify-content: center; margin: var(--s4) 0; }
@@ -98,13 +124,36 @@
 .heist-rank { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s2); }
 .heist-rank li { display: grid; grid-template-columns: 14px 1fr auto; gap: 0 var(--s3); align-items: center; }
 .heist-rank b { font-family: var(--font-display); font-size: var(--t-l); font-variant-numeric: tabular-nums; }
-.heist-rank span:last-child { grid-column: 2; color: var(--muted); font-size: var(--t-s); }
-.heist-rank .me strong { color: var(--orange-hover); }
-/* « Reprendre » reste en vue quand la fenêtre défile. */
-.heist .modal-card > .row.end:last-child { position: sticky; bottom: calc(-1 * var(--s5)); padding-block: var(--s3); background: inherit; }
-.heist-how { margin: 0; padding-left: 1.1em; display: flex; flex-direction: column; gap: var(--s1); font-size: var(--t-s); color: var(--text-soft); }
-.heist-speed { display: flex; align-items: center; gap: var(--s3); font-size: var(--t-s); }
-.heist-speed input { flex: 1; max-width: 260px; accent-color: var(--orange); }
+.heist-rank li > span:last-child { grid-column: 2; color: var(--muted); font-size: var(--t-s); }
 
-@media (max-height: 700px) { .heist-tip { font-size: 1.15rem; bottom: 120px; } .heist-big h2 { font-size: 1.8rem; } }
-@media (prefers-reduced-motion: reduce) { .heist-top strong.late, .heist-tip, .heist-mark.noise i { animation: none; } }
+@media (max-height: 700px) { .heist-tip { font-size: 1.15rem; bottom: 120px; } .heist-lesson { bottom: 120px; } .heist-big h2 { font-size: 1.8rem; } }
+.calm :is(.heist-top strong.late, .heist-tip, .heist-lesson, .heist-crew li, .heist-mark.noise i) { animation: none; }
+/* La souris revient au jeu : le navigateur la tient encore, le curseur s'efface déjà. */
+.heist-stage.aiming { cursor: none; }
+#app:has(.heist-stage.aiming) .corner-logo { display: none; }
+/* Le plan du lieu : à la préparation, au-dessus des classes ; en jeu, tant qu'on tient la touche. */
+.heist-plan { display: block; width: 100%; background: rgb(24 16 30 / 0.93); border-radius: var(--r-float); }
+.heist-big.brief { top: max(84px, 12%); display: flex; flex-direction: column; align-items: center; gap: var(--s2); }
+.heist-big.brief .heist-plan { width: min(600px, 58vw, 46vh / var(--tall, 0.87)); }
+.heist-big.brief .heist-classes { margin: var(--s1) 0; }
+.heist-big.brief p { font-size: var(--t-s); }
+.heist-held { position: absolute; left: 50%; top: 50%; translate: -50% -50%; display: grid; grid-template-columns: min(640px, 56vw, 70vh) 250px; gap: var(--s4); align-items: stretch; pointer-events: none; }
+.heist-held[hidden] { display: none; }
+.heist-sheet { padding: var(--s4); border-radius: var(--r-float); background: rgb(24 16 30 / 0.93); box-shadow: 0 12px 50px rgb(0 0 0 / 0.5); display: flex; flex-direction: column; gap: var(--s3); font-size: var(--t-s); }
+.heist-sheet h2 { font-size: 1.5rem; font-weight: 800; }
+.heist-sheet .line { margin-top: calc(var(--s2) * -1); color: #d9cfdc; }
+.heist-sheet .thief { color: #ffb58f; }
+.heist-sheet .guard { color: #a9cdf5; }
+.heist-sheet ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--s1); }
+.heist-can li { display: grid; grid-template-columns: auto 1fr; gap: var(--s2); align-items: baseline; }
+.heist-team li { display: grid; grid-template-columns: 14px 1fr auto; gap: var(--s2); align-items: center; }
+.heist-team li.away { opacity: 0.55; }
+.heist-sheet .muted { margin-top: auto; font-size: var(--t-xs); color: #d9cfdc; }
+.heist-held .heist-plan { box-shadow: 0 0 0 1px rgb(255 226 168 / 0.25), 0 12px 50px rgb(0 0 0 / 0.5); }
+@media (max-height: 700px) { .heist-big.brief { top: 78px; } .heist-big.brief .heist-plan { width: min(600px, 44vh); } .heist-big.brief .heist-classes > div { padding: var(--s2) var(--s3); } }
+/* S'entraîner : tout l'écran. Rôle et lieu en haut, là où la souris va quand elle est libre. */
+.heist-practice { position: fixed; inset: 0; z-index: 42; --bar: 0px; background: #0d090f; }
+.heist-practice .heist { height: 100%; min-height: 0; }
+.heist-practice .heist-top, .heist-practice .heist-role { display: none; }
+.heist-try { position: absolute; top: var(--s3); right: var(--s4); display: flex; gap: var(--s3); align-items: center; padding: var(--s2); border-radius: var(--r-ctl); background: rgb(24 16 28 / 0.86); }
+.heist-practice.playing .heist-try { display: none; }

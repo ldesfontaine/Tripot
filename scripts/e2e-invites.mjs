@@ -7,7 +7,7 @@
  */
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { PASSWORD, click, createRoom, ready, start, withTripot } from "./lib/harness.mjs";
+import { PASSWORD, click, createRoom, closeMenu, menu, ready, start, withTripot } from "./lib/harness.mjs";
 import { installBlinds } from "./lib/tape.mjs";
 
 const OUT = process.argv[2];
@@ -62,9 +62,13 @@ const code = await withTripot("e2e:invites", async ({ browser, errors, hostLink,
   await bob.locator(".room").waitFor();
   must(!(await bob.evaluate(() => document.cookie)), "la page lit un cookie");
   must((await bob.locator(".room-invite, .door-tools, button:has-text('Expulser'), button:has-text('Lancer la partie')").evaluateAll((l) => l.filter((e) => e.checkVisibility()).length)) === 0, "l'invité voit des commandes d'hôte");
-  await bob.locator(".room .colors input[aria-label=Violet]").check({ force: true });
+  const violet = bob.locator(".room .colors input[aria-label=Violet]");
+  // La teinte telle que Bob la voit : la palette peut changer, l'hôte doit voir la même.
+  const shade = await violet.evaluate((e) => getComputedStyle(e.nextElementSibling).backgroundColor);
+  must(!(await lucio.locator(".players .swatch").evaluateAll((all, c) => all.some((e) => getComputedStyle(e).backgroundColor === c), shade)), "Bob avait déjà cette couleur, l'essai ne prouve rien");
+  await violet.check({ force: true });
   await lucio.locator(".players li", { hasText: "Bob" }).locator(".tag", { hasText: "invité" }).waitFor();
-  await lucio.waitForFunction(() => [...document.querySelectorAll(".players .swatch")].some((e) => getComputedStyle(e).backgroundColor === "rgb(154, 107, 255)"));
+  await lucio.waitForFunction((c) => [...document.querySelectorAll(".players .swatch")].some((e) => getComputedStyle(e).backgroundColor === c), shade);
   await shot(lucio, "2-salle-hote");
   await lucio.setViewportSize({ width: 1280, height: 720 });
   must(await lucio.evaluate(() => [...document.querySelectorAll(".players .pname")].every((e) => e.scrollWidth <= e.clientWidth)), "à 1280 px, un nom de joueur est coupé dans la salle");
@@ -109,18 +113,18 @@ const code = await withTripot("e2e:invites", async ({ browser, errors, hostLink,
   await says(far, "Lucio doit accepter");
   await says(lucio, "demande la place de Bob");
   await shot(lucio, "5-demande-hote");
-  // Volet du son ouvert, les deux réponses restent sous la souris, même sur un petit écran.
-  await click(lucio, ".bar-btn:has-text('Son')");
+  // Réglages du son ouverts, les deux réponses restent sous la souris, même sur un petit écran.
+  await lucio.keyboard.press("n");
   for (const width of [1000, 1440]) {
     await lucio.setViewportSize({ width, height: 900 });
     const free = () => [...document.querySelectorAll(".claim button")].every((b) => {
       const r = b.getBoundingClientRect();
       return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === b;
     });
-    must(await lucio.locator(".son").isVisible(), "le volet du son ne s'ouvre pas");
-    must(await lucio.evaluate(free), `à ${width} px, le volet du son recouvre la demande de place`);
+    must(await lucio.locator('[data-tab="son"][aria-selected="true"]').isVisible(), "la touche N n'ouvre pas les réglages du son");
+    must(await lucio.evaluate(free), `à ${width} px, les réglages recouvrent la demande de place`);
   }
-  await click(lucio, ".son header button");
+  await closeMenu(lucio);
   await shot(far, "6-demande-invite");
   await click(lucio, ".claim button:has-text('Refuser')");
   await says(far, "n'a pas accepté");
@@ -138,7 +142,7 @@ const code = await withTripot("e2e:invites", async ({ browser, errors, hostLink,
   await seat(lucio);
   await click(lucio, "button:has-text('Reprendre la partie')");
   await far.locator(".pause-veil").waitFor({ state: "hidden" });
-  await click(lucio, ".bar-btn:has-text('Pause')");
+  await menu(lucio, "Pause");
   const host = lucio.context();
   await lucio.close();
   await says(far, "Lucio est absent");
@@ -148,7 +152,7 @@ const code = await withTripot("e2e:invites", async ({ browser, errors, hostLink,
   log("redémarrage en pleine partie, puis hôte absent pendant une pause : chacun retrouve sa place et sait quoi attendre");
 
   // 6. Expulser, changer le lien, fermer la porte, depuis la partie.
-  await click(lucio2, ".bar-btn:has-text('Salle')");
+  await menu(lucio2, "Salle");
   await shot(lucio2, "8-panneau-hote");
   await lucio2.locator(".host-panel li", { hasText: "Cleo" }).locator("button", { hasText: "Expulser" }).click();
   await confirm(lucio2, "Expulser");

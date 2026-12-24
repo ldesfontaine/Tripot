@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { kindsOf } from "../common/matter/kinds.js";
 import { fineMatter } from "./matters.js";
 import { split } from "./sight.js";
+import { newRoom } from "./salle/plan.js";
 import { gentle } from "../common/prefs.js";
 
 /*
@@ -1064,6 +1065,8 @@ function wallSwitch(core: MeshBag, glow: MeshBag, spans: GlowSpan[], x: number, 
 export function buildCasinoDetails(material: THREE.Material): MapDetails {
   const core = new MeshBag();
   const rich = new MeshBag();
+  /** La nouvelle salle porte déjà son habillage : ici, seulement ce qui l'entoure. */
+  const neuve = newRoom("casino");
   const glow = new MeshBag();
   const decals = new DecalBag(4, 4);
   const wear = new DecalBag(4, 2);
@@ -1079,6 +1082,7 @@ export function buildCasinoDetails(material: THREE.Material): MapDetails {
   // 1. GRANDE SALLE CENTRALE (x = 12..34, y = 8..28) — calé sur le plan fixé 0751cd4
   // =================================================================================================
 
+  if (!neuve) {
   doorFrameX(core, 20, 26, 8, 0, 2.8);
   doorFrameY(core, 11, 14, 12, 0, 2.8);
   doorFrameY(core, 22.25, 23.85, 12, 0, 2.4); // Porte verrouillable ouest (1,60 m)
@@ -1155,13 +1159,14 @@ export function buildCasinoDetails(material: THREE.Material): MapDetails {
     wear.quad(cx, cy - 0.85, 0.014, 1.8, 1.0, "U", 0, 0);
   });
 
+  }
   frame(core, decals, 12.16, 17.8, 2.15, 1.3, 0.95, "E", 2, 1);
   frame(core, decals, 33.84, 18.85, 2.15, 1.1, 0.9, "W", 3, 1);
   frame(core, decals, 15.6, 8.16, 2.0, 1.15, 1.35, "N", 0, 0);
   frame(core, decals, 29.5, 8.16, 2.0, 1.15, 1.35, "N", 0, 1);
   frame(core, decals, 19.6, 27.84, 2.0, 1.15, 1.35, "S", 1, 1);
   frame(core, decals, 26.4, 27.84, 2.0, 1.15, 1.35, "S", 0, 0);
-  for (const [sx, sy, face] of [[12.16, 15.8, "E"], [12.16, 20.0, "E"], [33.84, 16.0, "W"], [33.84, 21.45, "W"]] as const) {
+  if (!neuve) for (const [sx, sy, face] of [[12.16, 15.8, "E"], [12.16, 20.0, "E"], [33.84, 16.0, "W"], [33.84, 21.45, "W"]] as const) {
     sconce(core, glow, spans, sx, sy, 2.15, face, 0, 0);
   }
   wallSwitch(core, glow, spans, 12.16, 14.8, 1.35, "E", 0);
@@ -1172,6 +1177,7 @@ export function buildCasinoDetails(material: THREE.Material): MapDetails {
   // =================================================================================================
 
   const dressParavent = (x0: number, y0: number, x1: number, y1: number, tuftMode: "domed" | "smooth" | "none"): void => {
+    if (neuve) return;
     const alongX = x1 - x0 > y1 - y0;
     const len = alongX ? x1 - x0 : y1 - y0;
     const halfT = (alongX ? y1 - y0 : x1 - x0) * 0.5; // 0.08 m
@@ -1260,6 +1266,7 @@ export function buildCasinoDetails(material: THREE.Material): MapDetails {
 
   // Panneau (1,12..2,10 m) au-dessus des deux vitrines cibles (bbf85f4) : traverse haute biseautée + chant laiton + capitonnage lissé
   for (const ty of [13.6, 37.0]) {
+    if (neuve) continue;
     core.box(23.0, ty, 2.095, 1.36, 0.21, 0.055, C.walnut);
     core.box(23.0, ty, 2.126, 1.38, 0.216, 0.014, C.brass);
     core.box(23.0, ty, 1.135, 1.34, 0.20, 0.04, C.walnut);
@@ -1279,6 +1286,7 @@ export function buildCasinoDetails(material: THREE.Material): MapDetails {
 
   // Habillage des 4 îlots (1,75 m) : plinthe en retrait, corniche biseautée, panneaux moulurés sur grandes faces, chants de laiton
   const dressCabinet = (x0: number, y0: number, x1: number, y1: number, h: number, withUrns: boolean): void => {
+    if (neuve) return;
     const cx = (x0 + x1) * 0.5, cy = (y0 + y1) * 0.5;
     const dx = x1 - x0, dy = y1 - y0;
     const isTall = h > 1.4;
@@ -1360,6 +1368,7 @@ export function buildCasinoDetails(material: THREE.Material): MapDetails {
     [18.4, 32.6, 20.2, 33.4], [25.8, 32.6, 27.6, 33.4], [30.6, 32.4, 32.6, 33.1],
   ];
   bacs.forEach(([x0, y0, x1, y1], bi) => {
+    if (neuve) return;
     dressCabinet(x0, y0, x1, y1, 1.0, false);
     const cx = (x0 + x1) * 0.5, cy = (y0 + y1) * 0.5;
     const dx = x1 - x0, dy = y1 - y0;
@@ -1400,7 +1409,7 @@ export function buildCasinoDetails(material: THREE.Material): MapDetails {
     [11.96, 9, 12.04, 14], [11.96, 17, 12.04, 22], [33.96, 13, 34.04, 18], [33.96, 21, 34.04, 26],
     [15, 7.96, 20, 8.04], [26, 7.96, 31, 8.04], [15, 27.96, 20, 28.04], [26, 27.96, 31, 28.04],
   ];
-  for (const [x0, y0, x1, y1] of tentures) {
+  if (!neuve) for (const [x0, y0, x1, y1] of tentures) {
     const alongX = x1 - x0 > y1 - y0;
     const len = alongX ? x1 - x0 : y1 - y0;
     const halfT = (alongX ? y1 - y0 : x1 - x0) * 0.5;
@@ -1423,20 +1432,24 @@ export function buildCasinoDetails(material: THREE.Material): MapDetails {
   // =================================================================================================
 
   // Cimaises laiton & plinthes découpées autour des portes et bouches d'aération (0751cd4)
-  core.box(0.62, 18.0, 0.98, 0.05, 19.2, 0.06, C.brass);
-  core.box(0.62, 18.0, 3.24, 0.07, 19.2, 0.1, C.walnut);
-  core.box(11.83, 15.7, 0.98, 0.05, 2.6, 0.06, C.brass);
-  core.box(11.83, 20.2, 0.98, 0.05, 3.4, 0.06, C.brass);
-  core.box(2.9, 27.83, 0.98, 3.4, 0.05, 0.06, C.brass);
-  core.box(10.85, 27.83, 0.98, 1.5, 0.05, 0.06, C.brass);
+  if (!neuve) {
+    core.box(0.62, 18.0, 0.98, 0.05, 19.2, 0.06, C.brass);
+    core.box(0.62, 18.0, 3.24, 0.07, 19.2, 0.1, C.walnut);
+    core.box(11.83, 15.7, 0.98, 0.05, 2.6, 0.06, C.brass);
+    core.box(11.83, 20.2, 0.98, 0.05, 3.4, 0.06, C.brass);
+    core.box(2.9, 27.83, 0.98, 3.4, 0.05, 0.06, C.brass);
+    core.box(10.85, 27.83, 0.98, 1.5, 0.05, 0.06, C.brass);
+  }
 
   const bankYs = [12, 16.4, 20.8, 25] as const;
   bankYs.forEach((by, i) => {
     core.box(6.1, by, 1.36, 4.9, 0.08, 0.04, C.brass);
     for (const px of [3.8, 6.1, 8.4]) core.cyl(px, by, 1.33, 0.025, 0.025, 0.08, 6, C.brassDark);
-    core.cyl(8.45, by, 1.68, 0.022, 0.022, 0.72, 6, C.brass);
-    core.box(8.45, by, 2.06, 0.075, 0.48, 0.36, C.brass);
-    core.box(8.45, by, 2.06, 0.095, 0.4, 0.28, C.emerald);
+    if (!neuve) {
+      core.cyl(8.45, by, 1.68, 0.022, 0.022, 0.72, 6, C.brass);
+      core.box(8.45, by, 2.06, 0.075, 0.48, 0.36, C.brass);
+      core.box(8.45, by, 2.06, 0.095, 0.4, 0.28, C.emerald);
+    }
     addGlow(1, i < 2 ? 6 : 7, C.warmBulb, C.offBulb, 0.6, () => {
       glow.box(6.1, by, 1.32, 4.6, 0.14, 0.025, C.warmBulb, 0, 0.6);
     });
@@ -1454,13 +1467,14 @@ export function buildCasinoDetails(material: THREE.Material): MapDetails {
   knockedStool(core, 4.6, 14.3); // Tabouret renversé dans l'allée des machines
   wear.quad(5.1, 14.3, 0.015, 1.1, 1.1, "U", 1, 0, 0.4); // Jetons & cartes tombés à côté
 
-  for (const wy of [11.5, 16.5, 21.5]) {
+  // Le dernier laisse la place à l'entrée de l'ouest.
+  for (const wy of [11.5, 16.5, 23.6]) {
     frame(core, decals, 0.61, wy, 2.05, 1.25, 1.4, "E", wy === 16.5 ? 2 : 0, wy === 16.5 ? 0 : 1);
     sconce(core, glow, spans, 0.61, wy + 2.3, 2.15, "E", 1, wy < 18 ? 6 : 7);
     outlet(rich, 0.62, wy - 1.1, "E");
   }
   wear.quad(11.82, 19.2, 1.95, 1.1, 1.2, "W", 3, 0); // Trace de cadre sur mur est des machines
-  frame(core, decals, 6.2, 8.16, 2.05, 1.5, 1.2, "N", 2, 0);
+  frame(core, decals, 7.9, 8.16, 2.05, 1.5, 1.2, "N", 2, 0);
   frame(core, decals, 7.6, 27.84, 2.05, 1.4, 1.1, "S", 2, 1);
   wallSwitch(core, glow, spans, 11.84, 14.8, 1.35, "W", 1);
 
@@ -1475,14 +1489,16 @@ export function buildCasinoDetails(material: THREE.Material): MapDetails {
   // =================================================================================================
 
   // Cimaises laiton & corniche découpées autour des bouches d'aération et du passe-plat (0751cd4)
-  core.box(34.17, 15.6, 0.98, 0.05, 2.8, 0.06, C.brass);
-  core.box(35.45, 27.83, 0.98, 1.9, 0.05, 0.06, C.brass);
-  core.box(43.4, 27.83, 0.98, 2.8, 0.05, 0.06, C.brass);
-  core.box(45.36, 23.8, 0.98, 0.05, 6.4, 0.06, C.brass);
+  if (!neuve) {
+    core.box(34.17, 15.6, 0.98, 0.05, 2.8, 0.06, C.brass);
+    core.box(35.45, 27.83, 0.98, 1.9, 0.05, 0.06, C.brass);
+    core.box(43.4, 27.83, 0.98, 2.8, 0.05, 0.06, C.brass);
+    core.box(45.36, 23.8, 0.98, 0.05, 6.4, 0.06, C.brass);
+  }
   outlet(rich, 34.17, 16.5, "E");
   outlet(rich, 45.38, 21.2, "W");
 
-  core.cyl(42.26, 18.0, 0.14, 0.022, 0.022, 11.4, 8, C.brass, 0, Math.PI / 2);
+  if (!neuve) core.cyl(42.26, 18.0, 0.14, 0.022, 0.022, 11.4, 8, C.brass, 0, Math.PI / 2);
   core.box(42.75, 17.5, 1.13, 0.44, 0.26, 0.06, C.brassDark);
   core.cyl(42.75, 17.5, 1.36, 0.055, 0.045, 0.42, 8, C.brass);
   for (const dy of [-0.1, 0, 0.1]) {
@@ -1550,9 +1566,8 @@ export function buildCasinoDetails(material: THREE.Material): MapDetails {
   }
 
   frame(core, decals, 45.38, 22.4, 2.05, 1.35, 1.45, "W", 1, 0);
-  frame(core, decals, 45.38, 10.2, 2.05, 1.2, 1.35, "W", 1, 1);
-  frame(core, decals, 39.5, 8.16, 2.05, 1.3, 1.1, "N", 3, 1);
-  frame(core, decals, 39.5, 27.84, 2.05, 1.4, 1.2, "S", 0, 1);
+  frame(core, decals, 38.35, 8.16, 2.05, 1.3, 1.1, "N", 3, 1);
+  frame(core, decals, 38.85, 27.84, 2.05, 1.4, 1.2, "S", 0, 1);
   wear.quad(36.2, 27.83, 1.95, 1.1, 1.2, "S", 3, 0); // Trace de cadre sur mur nord du bar
   sconce(core, glow, spans, 34.16, 18.85, 2.2, "E", 2, 10);
   sconce(core, glow, spans, 45.38, 24.4, 2.15, "W", 2, 9);
@@ -1593,7 +1608,7 @@ export function buildCasinoDetails(material: THREE.Material): MapDetails {
   frame(core, decals, 0.62, 16.0, 5.45, 1.35, 1.45, "E", 0, 1);
   frame(core, decals, 45.38, 18.6, 5.45, 1.35, 1.45, "W", 1, 1);
   frame(core, decals, 23.7, 30.94, 5.45, 1.6, 1.15, "S", 0, 2);
-  for (const [cx, cy] of [[6.2, 11.88], [6.2, 19.88], [40.0, 15.88], [40.0, 22.88]] as const) {
+  if (!neuve) for (const [cx, cy] of [[6.2, 11.88], [6.2, 19.88], [40.0, 15.88], [40.0, 22.88]] as const) {
     core.box(cx, cy, 4.9, 3.6, 0.04, 0.06, C.brass);
     core.box(cx, cy, 5.72, 4.2, 0.06, 0.08, C.brass);
   }
@@ -1608,21 +1623,26 @@ export function buildCasinoDetails(material: THREE.Material): MapDetails {
   // =================================================================================================
 
   decals.quad(23.0, 6.9, 0.016, 3.4, 1.5, "U", 1, 3);
-  decals.quad(23.0, 1.6, 0.016, 3.2, 1.4, "U", 1, 3);
-  // Cimaises laiton d'entrée découpées autour des cloisons (12,9 et 32,94) et bouches d'aération (9,75 ; 17,25 ; 36,75)
-  core.box(7.85, 7.83, 0.98, 2.1, 0.05, 0.06, C.brass);
-  core.box(11.6, 7.83, 0.98, 2.0, 0.05, 0.06, C.brass);
-  core.box(14.9, 7.83, 0.98, 3.0, 0.05, 0.06, C.brass);
-  core.box(18.85, 7.83, 0.98, 1.5, 0.05, 0.06, C.brass);
-  core.box(29.5, 7.83, 0.98, 6.2, 0.05, 0.06, C.brass);
-  core.box(34.65, 7.83, 0.98, 2.5, 0.05, 0.06, C.brass);
-  core.box(38.4, 7.83, 0.98, 1.6, 0.05, 0.06, C.brass);
+  if (!neuve) decals.quad(23.0, 1.6, 0.016, 3.2, 1.4, "U", 1, 3);
+  // Le nouveau modèle a ses boiseries, ses comptoirs garnis et sa vasque ; il reste au code la lueur des lampes, les tableaux et les sorties.
+  if (!neuve) {
+    // Cimaises laiton d'entrée découpées autour des cloisons (12,9 et 32,94) et bouches d'aération (9,75 ; 17,25 ; 36,75)
+    core.box(7.85, 7.83, 0.98, 2.1, 0.05, 0.06, C.brass);
+    core.box(11.6, 7.83, 0.98, 2.0, 0.05, 0.06, C.brass);
+    core.box(14.9, 7.83, 0.98, 3.0, 0.05, 0.06, C.brass);
+    core.box(18.85, 7.83, 0.98, 1.5, 0.05, 0.06, C.brass);
+    core.box(29.5, 7.83, 0.98, 6.2, 0.05, 0.06, C.brass);
+    core.box(34.65, 7.83, 0.98, 2.5, 0.05, 0.06, C.brass);
+    core.box(38.4, 7.83, 0.98, 1.6, 0.05, 0.06, C.brass);
+  }
   for (const rx of [16.0, 30.0]) {
-    core.box(rx - 0.85, 3.0, 1.13, 0.42, 0.32, 0.05, C.walnut);
-    core.box(rx - 0.85, 3.0, 1.16, 0.36, 0.26, 0.015, C.card);
-    core.cyl(rx + 0.15, 2.85, 1.14, 0.06, 0.045, 0.07, 10, C.brass);
-    core.cyl(rx + 1.05, 3.05, 1.26, 0.055, 0.045, 0.32, 8, C.brass);
-    core.cyl(rx + 1.05, 3.05, 1.44, 0.15, 0.09, 0.14, 10, C.emerald);
+    if (!neuve) {
+      core.box(rx - 0.85, 3.0, 1.13, 0.42, 0.32, 0.05, C.walnut);
+      core.box(rx - 0.85, 3.0, 1.16, 0.36, 0.26, 0.015, C.card);
+      core.cyl(rx + 0.15, 2.85, 1.14, 0.06, 0.045, 0.07, 10, C.brass);
+      core.cyl(rx + 1.05, 3.05, 1.26, 0.055, 0.045, 0.32, 8, C.brass);
+      core.cyl(rx + 1.05, 3.05, 1.44, 0.15, 0.09, 0.14, 10, C.emerald);
+    }
     addGlow(4, 16, C.warmBulb, C.offBulb, 0.8, () => {
       glow.ball(rx + 1.05, 3.05, 1.39, 0.05, 8, C.warmBulb, 0.8);
     });
@@ -1630,9 +1650,11 @@ export function buildCasinoDetails(material: THREE.Material): MapDetails {
   }
   frame(core, decals, 15.8, 7.84, 2.0, 1.3, 1.45, "S", 0, 0);
   frame(core, decals, 30.2, 7.84, 2.0, 1.3, 1.45, "S", 0, 1);
-  frame(core, decals, 23.0, 0.62, 2.15, 1.1, 1.1, "N", 3, 0, C.gold);
-  for (const py of [3.62, 4.98]) core.box(23.0, py, 0.59, 2.04, 0.05, 0.05, C.brass);
-  for (const px of [22.02, 23.98]) core.box(px, 4.3, 0.59, 0.05, 1.44, 0.05, C.brass);
+  if (!neuve) {
+    frame(core, decals, 23.0, 0.62, 2.15, 1.1, 1.1, "N", 3, 0, C.gold);
+    for (const py of [3.62, 4.98]) core.box(23.0, py, 0.59, 2.04, 0.05, 0.05, C.brass);
+    for (const px of [22.02, 23.98]) core.box(px, 4.3, 0.59, 0.05, 1.44, 0.05, C.brass);
+  }
   for (const [ex, lIdx] of [[9.4, 17], [36.8, 18]] as const) {
     frame(core, decals, ex, 0.62, 2.65, 0.9, 0.32, "N", 0, 3, C.emerald);
     addGlow(4, lIdx, C.exitGlow, C.exitOff, 0.85, () => {
@@ -1652,9 +1674,11 @@ export function buildCasinoDetails(material: THREE.Material): MapDetails {
   // Volants de vannes rouges sur les tuyaux de coulisse
   for (const vx of [10.0, 24.5, 38.0]) core.cyl(vx, 28.45, 3.04, 0.09, 0.09, 0.03, 10, C.redLed);
 
-  doorFrameX(core, 7, 8.6, 31, 0, 2.4);
-  doorFrameX(core, 22, 24, 31, 0, 2.4);
-  doorFrameX(core, 36, 37.6, 31, 0, 2.4);
+  if (!neuve) {
+    doorFrameX(core, 7, 8.6, 31, 0, 2.4);
+    doorFrameX(core, 22, 24, 31, 0, 2.4);
+    doorFrameX(core, 36, 37.6, 31, 0, 2.4);
+  }
 
   // Casiers vestiaires & planning mural décalés hors des 4 chicanes du couloir de service (x = 11.4, 17.8, 27.8, 34.6)
   lockerBank(core, 16.5, 28.16, "N");
@@ -1663,8 +1687,7 @@ export function buildCasinoDetails(material: THREE.Material): MapDetails {
   frame(core, decals, 29.4, 30.84, 1.85, 1.4, 1.0, "S", 1, 2, C.steel);
   frame(core, decals, 25.0, 30.84, 2.0, 0.9, 0.72, "S", 3, 2, C.steelDark);
   for (const vx of [10.4, 20.5, 33.5, 42.0]) {
-    frame(core, decals, vx, 28.16, 2.65, 0.65, 0.42, "N", 3, 3, C.steelDark);
-    decals.quad(vx + 1.5, 29.5, 0.012, 0.45, 0.45, "U", 3, 3);
+    // Ni fausse bouche au mur, ni fausse trappe au sol : une grille dessinée se prend pour un passage.
     wear.quad(vx, 30.83, 0.55, 1.3, 1.0, "S", 2, 0); // Taches d'humidité coulisse
   }
   for (const ax of [15.5, 30.5]) core.box(ax, 28.2, 1.42, 0.14, 0.08, 0.18, C.redLed);
@@ -1675,9 +1698,9 @@ export function buildCasinoDetails(material: THREE.Material): MapDetails {
   wallSwitch(core, glow, spans, 21.4, 30.84, 1.35, "S", 5);
 
   // Salle du coffre (y = 31..39.4) : zébra, renforts acier, chariot & sacs dégagés de la cloison (y=37) et de la grille (17, 38.25)
-  for (let k = 0; k < 8; k++) decals.quad(18.35 + k * 1.32, 34.45, 0.014, 1.32, 0.48, "U", 2, 3);
-  for (const px of [19.4, 26.6]) core.box(px, 39.32, 1.7, 0.28, 0.14, 3.3, C.steelDark);
-  core.box(23.0, 39.32, 3.15, 7.6, 0.16, 0.24, C.steelDark);
+  if (!neuve) for (let k = 0; k < 8; k++) decals.quad(18.35 + k * 1.32, 34.45, 0.014, 1.32, 0.48, "U", 2, 3);
+  if (!neuve) for (const px of [19.4, 26.6]) core.box(px, 39.32, 1.7, 0.28, 0.14, 3.3, C.steelDark);
+  if (!neuve) core.box(23.0, 39.32, 3.15, 7.6, 0.16, 0.24, C.steelDark);
   frame(core, decals, 18.2, 39.35, 2.0, 0.95, 0.8, "S", 3, 2, C.steelDark);
   frame(core, decals, 27.8, 39.35, 2.0, 0.95, 0.8, "S", 3, 2, C.steelDark);
   wear.quad(23.0, 35.8, 0.015, 2.4, 1.4, "U", 0, 0);

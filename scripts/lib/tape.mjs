@@ -88,6 +88,8 @@ export async function step(page, ms) {
   await page.evaluate((dt) => {
     window.__cssNow += dt;
     for (const a of document.getAnimations()) {
+      // Finie et déjà soldée (elle garde sa dernière image) : la reprendre la rejouerait depuis le début.
+      if (!window.__css.has(a) && a.playState === "finished") continue;
       if (!window.__css.has(a)) {
         a.pause();
         window.__css.set(a, window.__cssNow - dt);

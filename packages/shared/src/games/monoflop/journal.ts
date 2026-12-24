@@ -76,6 +76,8 @@ export function describeEvent(e: MEvent, s: Pick<MState, "players">): string | n
       return `${n(e.p)} arrive à ${t(e.to)}`;
     case "pay":
       return `${n(e.from)} → ${e.pot && !e.to ? "la cagnotte" : n(e.to)} : ${money(e.amount)} (${e.why})`;
+    case "dry":
+      return `La banque est à court : ${n(e.p)} reçoit ${money(e.paid)} au lieu de ${money(e.due)} (${e.why})`;
     case "buy":
       return `${n(e.p)} achète ${t(e.tile)} (${money(e.price)})`;
     case "card": {
@@ -83,7 +85,9 @@ export function describeEvent(e: MEvent, s: Pick<MState, "players">): string | n
       return `${DECK_NAMES[e.deck]} pour ${n(e.p)} : « ${c.title} ». ${c.rule}`;
     }
     case "voucher":
-      return `${n(e.p)} ${e.used ? "utilise" : "garde"} un bon « ${VOUCHER_NAMES[e.v]} »`;
+      return `${n(e.p)} ${e.used ? "utilise" : "garde"} un « ${VOUCHER_NAMES[e.v]} »`;
+    case "exempt":
+      return `${n(e.p)} n'a rien à payer (${e.why}) : pas de terrain`;
     case "camp":
       return `${n(e.p)} dort au Camp Est${e.doubles ? " : trois doubles de suite" : ""}`;
     case "free":

@@ -38,6 +38,27 @@ describe("qualité automatique", () => {
     expect(play(p, 10, () => 16.7)).toEqual([0]);
   });
 
+  it("à trente images par seconde demandées, trente images suffisent", () => {
+    const p = new Pace(0, 2);
+    for (let t = 0; t < 600_000; t += 33.3) expect(p.frame(33.3, 1000 / 30)).toBeNull();
+  });
+
+  it("fluide mais à bout de souffle : elle allège, et ne remonte que si la machine se repose", () => {
+    const load = (l: number): number => [0.95, 0.8, 0.5][l]!;
+    const run = (p: Pace, sec: number, of: (l: number) => number): number[] => {
+      const moves: number[] = [];
+      for (let t = 0; t < sec * 1000; t += 16.7) {
+        const next = p.frame(16.7, 1000 / 60, of(p.level));
+        if (next) p.moved(next.level), moves.push(next.level);
+      }
+      return moves;
+    };
+    const p = new Pace(0, 2);
+    expect(run(p, 15, load)).toEqual([1, 2]);
+    expect(run(p, 600, load)).toEqual([]);
+    expect(run(p, 35, () => 0.2)).toEqual([1]);
+  });
+
   it("un accroc isolé ne change rien", () => {
     const p = new Pace(0, 2);
     let k = 0;

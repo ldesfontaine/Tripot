@@ -4,7 +4,7 @@
  * avant la sortie. Rien d'autre ne touche à la sortie (un test l'interdit), et seul le son de cet onglet change.
  */
 
-export const FAMILIES = ["jeu", "annonces", "coeur", "tour"] as const;
+export const FAMILIES = ["jeu", "ambiance", "annonces", "coeur", "tour"] as const;
 export type Family = (typeof FAMILIES)[number];
 
 export interface SoundSettings {
@@ -13,9 +13,11 @@ export interface SoundSettings {
   /** Coupé par le bouton : le volume reste en mémoire. */
   muted: boolean;
   families: Record<Family, number>;
-  /** Onglet caché : tout se tait sauf « à toi de jouer ». */
-  quietHidden: boolean;
+  /** Fenêtre qui n'est plus au premier plan : rien, seulement « à toi de jouer », ou tout. */
+  away: Away;
 }
+export const AWAY = ["rien", "tour", "tout"] as const;
+export type Away = (typeof AWAY)[number];
 
 const KEY = "tripot.son";
 /** Avant le mélangeur : seulement « coupé » ou non. */
@@ -23,7 +25,7 @@ const OLD_MUTED = "tripot.muted";
 /** Volume d'origine de chaque curseur : les sons tels qu'ils ont été équilibrés. Aucun curseur ne les amplifie. */
 export const DEFAULT_VOLUME = 100;
 
-const defaults = (): SoundSettings => ({ master: DEFAULT_VOLUME, muted: false, families: { jeu: 100, annonces: 100, coeur: 100, tour: 100 }, quietHidden: true });
+const defaults = (): SoundSettings => ({ master: DEFAULT_VOLUME, muted: false, families: { jeu: 100, ambiance: 100, annonces: 100, coeur: 100, tour: 100 }, away: "tour" });
 const percent = (v: unknown, fallback: number): number => (typeof v === "number" && Number.isFinite(v) ? Math.min(100, Math.max(0, Math.round(v))) : fallback);
 
 export function loadSettings(store: Pick<Storage, "getItem" | "setItem" | "removeItem">): SoundSettings {
@@ -38,11 +40,12 @@ export function loadSettings(store: Pick<Storage, "getItem" | "setItem" | "remov
     return s;
   }
   try {
-    const v = JSON.parse(raw) as Partial<SoundSettings> | null;
+    const v = JSON.parse(raw) as (Partial<SoundSettings> & { quietHidden?: unknown }) | null;
     s.master = percent(v?.master, s.master);
     s.muted = v?.muted === true;
     for (const f of FAMILIES) s.families[f] = percent(v?.families?.[f], s.families[f]);
-    s.quietHidden = v?.quietHidden !== false;
+    // Avant : une seule case, « couper quand l'onglet est caché ».
+    s.away = AWAY.includes(v?.away as Away) ? (v!.away as Away) : v?.quietHidden === false ? "tout" : "tour";
   } catch {
     // Préférence illisible : réglages d'origine.
   }
@@ -70,20 +73,25 @@ const listeners = new Set<() => void>();
 export const soundSettings = (): SoundSettings => settings;
 export const isMuted = (): boolean => settings.muted || settings.master === 0;
 
-export function onSoundChange(f: () => void): void {
+export function onSoundChange(f: () => void): () => void {
   listeners.add(f);
+  return () => void listeners.delete(f);
 }
 
 const masterGain = (): number => (settings.muted ? 0 : loudness(settings.master));
-const familyGain = (f: Family): number => (settings.quietHidden && f !== "tour" && document.hidden ? 0 : loudness(settings.families[f]));
+/** Onglet caché, ou autre fenêtre devant. */
+const away = (): boolean => document.hidden || !(document.hasFocus?.() ?? true);
+const familyGain = (f: Family): number => (away() && (settings.away === "rien" || (settings.away === "tour" && f !== "tour")) ? 0 : loudness(settings.families[f]));
 
 /** Glisse vers le nouveau volume : un saut net ferait un craquement. */
 function apply(): void {
-  if (!ctx || !mixer) return;
-  const t = ctx.currentTime;
-  const glide = (p: AudioParam, v: number) => (p.cancelScheduledValues(t), p.setTargetAtTime(v, t, 0.015));
-  glide(mixer.master.gain, masterGain());
-  for (const f of FAMILIES) glide(mixer.buses[f].gain, familyGain(f));
+  if (ctx && mixer) {
+    const t = ctx.currentTime;
+    const glide = (p: AudioParam, v: number) => (p.cancelScheduledValues(t), p.setTargetAtTime(v, t, 0.015));
+    glide(mixer.master.gain, masterGain());
+    for (const f of FAMILIES) glide(mixer.buses[f].gain, familyGain(f));
+  }
+  keepBed();
 }
 
 function change(next: Partial<SoundSettings>): void {
@@ -96,11 +104,14 @@ function change(next: Partial<SoundSettings>): void {
 /** Toucher au volume général rend le son. */
 export const setMaster = (v: number): void => change({ master: percent(v, settings.master), muted: false });
 export const setFamily = (f: Family, v: number): void => change({ families: { ...settings.families, [f]: percent(v, settings.families[f]) } });
-export const setQuietHidden = (quietHidden: boolean): void => change({ quietHidden });
+export const setAway = (v: Away): void => change({ away: v });
+/** Valeurs d'origine, sans toucher à « coupé ». */
+export const resetSound = (): void => change({ ...defaults(), muted: settings.muted });
 /** Couper, ou remettre le volume d'avant ; un curseur resté à zéro repart du volume d'origine. */
 export const toggleMute = (): void => change(isMuted() ? { muted: false, master: settings.master || DEFAULT_VOLUME } : { muted: true });
 
 document.addEventListener("visibilitychange", apply);
+for (const e of ["focus", "blur"]) globalThis.addEventListener?.(e, apply);
 
 function mix(a: AudioContext): NonNullable<typeof mixer> {
   const master = a.createGain();
@@ -173,26 +184,90 @@ export function tone(freq: number, dur: number, opts: { type?: OscillatorType; g
 
 /** Un seul tampon de bruit pour toute la page, relu à une position au hasard. */
 let grain: AudioBuffer | null = null;
+function grainOf(a: AudioContext): AudioBuffer {
+  if (grain) return grain;
+  grain = a.createBuffer(1, a.sampleRate * 2, a.sampleRate);
+  const d = grain.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  return grain;
+}
 
 export function noise(dur: number, gain = 0.08, delay = 0, pitch = 1800): void {
   const a = ac();
   if (!a) return;
-  if (!grain) {
-    grain = a.createBuffer(1, a.sampleRate * 2, a.sampleRate);
-    const d = grain.getChannelData(0);
-    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-  }
   const t0 = a.currentTime + delay;
   const src = a.createBufferSource();
   const g = a.createGain();
   const f = a.createBiquadFilter();
   f.type = "bandpass";
   f.frequency.value = pitch;
-  src.buffer = grain;
+  src.buffer = grainOf(a);
   g.gain.setValueAtTime(gain, t0);
   g.gain.linearRampToValueAtTime(0, t0 + dur);
   src.connect(f).connect(g).connect(mixer!.buses[family]);
   src.start(t0, Math.random() * 1.2, dur);
+}
+
+/** Un fond continu : du bruit filtré, qui respire lentement. */
+export interface Layer {
+  type: "lowpass" | "bandpass";
+  pitch: number;
+  gain: number;
+  /** Respirations par seconde, et leur part du volume. */
+  sway?: number;
+  depth?: number;
+}
+let bedWanted: readonly Layer[] | null = null;
+let bed: { layers: readonly Layer[]; stop: () => void } | null = null;
+
+/** Le fond du lieu où l'on est ; null : plus aucun. */
+export function ambience(layers: readonly Layer[] | null): void {
+  bedWanted = layers;
+  keepBed();
+}
+
+/** Le fond ne tourne que s'il s'entend : coupé, à zéro ou fenêtre quittée, il s'arrête et ne coûte rien. */
+function keepBed(): void {
+  const wanted = bedWanted && !isMuted() && familyGain("ambiance") > 0 ? bedWanted : null;
+  if (bed?.layers === wanted || (!bed && !wanted)) return;
+  bed?.stop();
+  bed = null;
+  const a = wanted && ac();
+  if (!wanted || !a) return;
+  const t = a.currentTime;
+  const out = a.createGain();
+  out.gain.setValueAtTime(0.0001, t);
+  out.gain.exponentialRampToValueAtTime(1, t + 2);
+  out.connect(mixer!.buses.ambiance);
+  const running: AudioScheduledSourceNode[] = [];
+  for (const l of wanted) {
+    const src = a.createBufferSource();
+    src.buffer = grainOf(a);
+    src.loop = true;
+    const f = a.createBiquadFilter();
+    f.type = l.type;
+    f.frequency.value = l.pitch;
+    const g = a.createGain();
+    g.gain.value = l.gain;
+    src.connect(f).connect(g).connect(out);
+    src.start(t, Math.random());
+    running.push(src);
+    if (!l.sway) continue;
+    const slow = a.createOscillator();
+    slow.frequency.value = l.sway;
+    const part = a.createGain();
+    part.gain.value = l.gain * (l.depth ?? 0.4);
+    slow.connect(part).connect(g.gain);
+    slow.start(t);
+    running.push(slow);
+  }
+  const stop = (): void => {
+    const now = a.currentTime;
+    out.gain.cancelScheduledValues(now);
+    out.gain.setTargetAtTime(0, now, 0.15);
+    for (const n of running) n.stop(now + 0.8);
+  };
+  bed = { layers: wanted, stop };
 }
 
 export const sfx = {
@@ -268,17 +343,18 @@ export const sfx = {
   /** Un objet empoigné. */
   pick: () => (tone(310, 0.06, { type: "triangle", gain: 0.12, slide: 1.6, attack: 0.002 }), noise(0.03, 0.09, 0, 2100)),
   /** Un événement s'annonce, ou arrive (`on`) : un son par numéro, voir hazards.ts. */
-  omen: (kind: number, on: boolean) => {
-    if (kind === 1) return noise(on ? 1.6 : 0.9, on ? 0.2 : 0.07, 0, on ? 620 : 420);
-    if (kind === 2) return on ? (tone(60, 0.5, { gain: 0.4, slide: 0.5, attack: 0.004 }), noise(0.5, 0.3, 0, 300)) : [0, 0.14, 0.3, 0.42, 0.6].forEach((d) => noise(0.06, 0.12, d, 500));
-    if (kind === 3) return [0, 0.1, 0.24].forEach((d) => tone(90 - d * 60, 0.12, { type: "triangle", gain: 0.14, delay: d }));
-    if (kind === 4) return on ? (tone(150, 0.5, { type: "square", gain: 0.06, slide: 0.3 }), noise(0.05, 0.25, 0, 2600)) : [0, 0.3, 0.42].forEach((d) => noise(0.03, 0.14, d, 2600));
-    if (kind === 5) return tone(180, on ? 1 : 0.6, { gain: 0.1, slide: 2.6 });
-    if (kind === 6) return [2300, 2900, 3500].forEach((f, k) => tone(f, 0.25, { type: "triangle", gain: 0.03, delay: k * 0.07 }));
-    if (kind === 7) return [0, 0.12, 0.24].forEach((d, k) => tone(160 + k * 60, 0.14, { gain: 0.14, slide: 1.9, delay: d }));
-    if (kind === 8) return on ? noise(1.4, 0.14, 0, 240) : [0, 0.12, 0.26, 0.4].forEach((d) => tone(420 + (d * 700) % 160, 0.05, { type: "square", gain: 0.05, delay: d }));
-    return tone(on ? 240 : 320, on ? 1.1 : 0.7, { gain: 0.14, slide: 0.35 });
-  },
+  omen: (kind: number, on: boolean) =>
+    inFamily("ambiance", () => {
+      if (kind === 1) return noise(on ? 1.6 : 0.9, on ? 0.2 : 0.07, 0, on ? 620 : 420);
+      if (kind === 2) return on ? (tone(60, 0.5, { gain: 0.4, slide: 0.5, attack: 0.004 }), noise(0.5, 0.3, 0, 300)) : [0, 0.14, 0.3, 0.42, 0.6].forEach((d) => noise(0.06, 0.12, d, 500));
+      if (kind === 3) return [0, 0.1, 0.24].forEach((d) => tone(90 - d * 60, 0.12, { type: "triangle", gain: 0.14, delay: d }));
+      if (kind === 4) return on ? (tone(150, 0.5, { type: "square", gain: 0.06, slide: 0.3 }), noise(0.05, 0.25, 0, 2600)) : [0, 0.3, 0.42].forEach((d) => noise(0.03, 0.14, d, 2600));
+      if (kind === 5) return tone(180, on ? 1 : 0.6, { gain: 0.1, slide: 2.6 });
+      if (kind === 6) return [2300, 2900, 3500].forEach((f, k) => tone(f, 0.25, { type: "triangle", gain: 0.03, delay: k * 0.07 }));
+      if (kind === 7) return [0, 0.12, 0.24].forEach((d, k) => tone(160 + k * 60, 0.14, { gain: 0.14, slide: 1.9, delay: d }));
+      if (kind === 8) return on ? noise(1.4, 0.14, 0, 240) : [0, 0.12, 0.26, 0.4].forEach((d) => tone(420 + (d * 700) % 160, 0.05, { type: "square", gain: 0.05, delay: d }));
+      return tone(on ? 240 : 320, on ? 1.1 : 0.7, { gain: 0.14, slide: 0.35 });
+    }),
   /** Une dalle qui cède. */
   shatter: () => {
     noise(0.12, 0.3, 0, 3400);

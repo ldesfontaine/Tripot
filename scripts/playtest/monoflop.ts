@@ -83,16 +83,15 @@ export function monoState(v: MView, me: string | null, head: string): string {
     v.ended ? `Tour ${v.round}, partie terminée` : `Tour ${v.round}${S.maxRounds ? ` sur ${S.maxRounds}` : ""} · à ${cur.name}${cur.id === me ? " (TOI)" : ""} · étape : ${stageText(v)}`,
     `Gagne : ${goal} (patrimoine = argent + prix des biens + bâtiments ; un bien en gage compte pour la moitié de son prix) · ${S.jackpot ? `cagnotte de la Place des Cocotiers : ${money(v.pot)}` : "pas de cagnotte"}`,
     `Règles : enchères ${S.auctions ? "oui" : "non"} · construire : région complète, sans gage, un étage d'écart au plus, à tout moment · double : on relance, au 3e Camp Est · retour à Tontouta +${S.lapBonus}`,
-    `Banque : ${stock(v).houses} maisons, ${stock(v).hotels} hôtels`,
+    `Banque : ${stock(v).houses} maisons, ${stock(v).hotels} hôtels${v.bank === undefined ? "" : `, ${money(v.bank)} en caisse`}`,
   ];
-  const rank = [...v.players].filter((p) => !p.bankrupt).sort((a, b) => netWorth(v, b) - netWorth(v, a));
   for (const p of v.players) {
-    const bons = Object.entries(p.vouchers).filter(([, n]) => n > 0).map(([k, n]) => `${n} bon ${{ exit: "sortie", rent: "loyer", build: "chantier" }[k]}`);
+    const bons = Object.entries(p.vouchers).filter(([, n]) => n > 0).map(([k, n]) => `${n} bon de ${{ exit: "sortie" }[k]}`);
     const biens = ownedBy(v, p.id).map((i) => `${i}:${T(i)}${v.tiles[i]!.level ? `[${LEVEL_NAMES[v.tiles[i]!.level]}]` : ""}${v.tiles[i]!.pledged ? "(gage)" : ""}`);
     lines.push(
       p.bankrupt
         ? `- ${p.name} : FAILLITE`
-        : `- ${rank.indexOf(p) + 1}. ${p.name}${p.id === me ? " (toi)" : ""} : ${money(p.cash)} · patrimoine ${money(netWorth(v, p))} · case ${p.pos} ${T(p.pos)}${p.held ? ` · AU CAMP EST (essai ${p.nights + 1} sur ${NIGHTS} : un double libère ; sinon ${FINE}${p.nights === NIGHTS - 1 ? ", dernier essai" : ""})` : ""}${bons.length ? ` · ${bons.join(", ")}` : ""}${biens.length ? ` · biens : ${biens.join(", ")}` : ""}`,
+        : `- ${p.name}${p.id === me ? " (toi)" : ""} : ${money(p.cash)} · patrimoine ${money(netWorth(v, p))} · case ${p.pos} ${T(p.pos)}${p.held ? ` · AU CAMP EST (essai ${p.nights + 1} sur ${NIGHTS} : un double libère ; sinon ${FINE}${p.nights === NIGHTS - 1 ? ", dernier essai" : ""})` : ""}${bons.length ? ` · ${bons.join(", ")}` : ""}${biens.length ? ` · biens : ${biens.join(", ")}` : ""}`,
     );
   }
   if (v.stage.k === "buy" || v.stage.k === "auction") lines.push(tileSheet(v, v.stage.tile));
@@ -133,7 +132,7 @@ export function monoActions(v: MView, meId: string, host: boolean): string {
   const sites = busy ? [] : ownedBy(v, me.id).filter((i) => !buildRefusal(v, me.id, i));
   const blocked = busy ? [] : REGIONS.flatMap((_, r) => regionTiles(r).filter((i) => v.tiles[i]!.owner === me.id).slice(0, 1)).filter((i) => buildRefusal(v, me.id, i));
   if (blocked.length) out.push(`pas encore constructible : ${blocked.map((i) => `${REGIONS[TILES[i]!.region!]!.name} (${buildRefusal(v, me.id, i)})`).join(" · ")}`);
-  if (sites.length) out.push(`chantiers possibles : ${sites.map((i) => `jouer construire ${i} (${T(i)}, ${LEVEL_NAMES[v.tiles[i]!.level + 1]}, ${me.vouchers.build ? "offert" : levelCost(TILES[i]!, v.tiles[i]!.level + 1)})`).join(" · ")}`);
+  if (sites.length) out.push(`chantiers possibles : ${sites.map((i) => `jouer construire ${i} (${T(i)}, ${LEVEL_NAMES[v.tiles[i]!.level + 1]}, ${levelCost(TILES[i]!, v.tiles[i]!.level + 1)})`).join(" · ")}`);
   const mine = ownedBy(v, me.id);
   if (st.k !== "auction" && mine.some((i) => v.tiles[i]!.level)) out.push(`revendre : ${mine.filter((i) => !sellRefusal(v, i)).map((i) => `jouer vendre ${i}`).join(" · ") || mine.filter((i) => razeGain(v, i)).slice(0, 1).map((i) => `jouer raser ${i} (toute la région, +${razeGain(v, i)})`).join("")}`);
   if (!busy && mine.some((i) => v.tiles[i]!.pledged)) out.push(`racheter un gage : ${mine.filter((i) => v.tiles[i]!.pledged).map((i) => `jouer racheter ${i} (${liftCost(v, i)})`).join(" · ")}`);

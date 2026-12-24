@@ -4,7 +4,7 @@
  * coule que pendant les gestes ; entre deux, la partie est en pause et l'agent regarde la capture. Il ne voit
  * que l'écran : ni l'état du serveur, ni le code, ni les réponses.
  *
- *   tsx scripts/theheist/playtest.ts serve <nom> [--lieu=Casino] [--manches=2] [--duree=180] [--robots=Peu]
+ *   tsx scripts/theheist/playtest.ts serve <nom> [--lieu=Casino] [--manches=2] [--duree=180]
  *   tsx scripts/theheist/playtest.ts do <nom> "Z 800 ; souris 40 -5 ; Z+D 400 90 ; E 300 ; clic ; attends 500"
  *   tsx scripts/theheist/playtest.ts stop <nom>
  *
@@ -13,8 +13,8 @@
  * coule quand les deux ont donné leurs gestes (ou après une minute et demie : l'autre joue seul).
  *
  * Un geste : des touches jointes par +, une durée en millisecondes (120 par défaut), puis, au besoin, les degrés
- * dont le regard tourne pendant ce temps (positif : à droite). `souris droite haut` tourne le regard sur place, en
- * degrés. `clic` et `clicdroit` acceptent une durée. `molette 1` ou `molette -1`. Au plus 8 s par commande.
+ * dont le regard tourne pendant ce temps (positif : à droite). `souris 40 -5` tourne le regard sur place, en degrés :
+ * à droite, puis vers le haut. `plan` garde le plan ouvert jusqu'au geste suivant. `clic` et `clicdroit` acceptent une durée. `molette 1` ou `molette -1`. Au plus 8 s par commande.
  */
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -61,7 +61,7 @@ async function serve(): Promise<void> {
         await host.waitForTimeout(40);
       }
     }
-    for (const v of [opt("lieu", "Casino"), opt("robots", "Peu")]) await click(host, `.seg:text-is("${v}")`);
+    await click(host, `.seg:text-is("${opt("lieu", "Casino")}")`);
     const seats: Seat[] = [{ name, page: host, shots: 0, waiting: null }];
     let relay: { close: () => void } | null = null;
     // Le premier invité joue de loin ; les suivants, sans latence ajoutée.
@@ -97,7 +97,7 @@ async function serve(): Promise<void> {
       const png = path(folder(s.name), `${String(++s.shots).padStart(3, "0")}.png`);
       await s.page.screenshot({ path: png, timeout: 150_000 });
       await blind(s.page, true);
-      const text = await s.page.evaluate(() => [...document.querySelectorAll(".heist-role, .heist-top, .heist-body:not([hidden]), .heist-crew, .heist-big:not([hidden]), .heist-tip:not([hidden]), .heist-prompt:not([hidden]), .heist-acts:not([hidden]), .heist-mark:not([hidden]) span, .heist-board:not([hidden]) .heist-card, .toast")].filter((e) => (e as HTMLElement).offsetParent !== null || e.className === "toast").map((e) => (e as HTMLElement).innerText.replace(/\s*\n+\s*/g, " | ")).filter(Boolean).join("\n"));
+      const text = await s.page.evaluate(() => [...document.querySelectorAll(".heist-role:not(.off), .heist-lesson:not([hidden]), .heist-held:not([hidden]) .heist-sheet, .chat-toggle:not([hidden]), .heist-top, .heist-body:not([hidden]), .heist-crew, .heist-big:not([hidden]), .heist-tip:not([hidden]), .heist-prompt:not([hidden]), .heist-acts:not([hidden]) .heist-act:not(.off), .heist-mark:not([hidden]) span, .heist-board:not([hidden]) .heist-card, .toast")].filter((e) => (e as HTMLElement).offsetParent !== null || e.className === "toast").map((e) => (e as HTMLElement).innerText.replace(/\s*\n+\s*/g, " | ")).filter(Boolean).join("\n"));
       return `${text}\ncapture : ${png}`;
     };
     /** Tourne le regard en douceur, comme une main sur la souris. */
@@ -114,13 +114,22 @@ async function serve(): Promise<void> {
     const play = async (p: Page, line: string): Promise<string | null> => {
       let budget = 8000;
       const key = (type: "keydown" | "keyup", codes: string[]) => p.evaluate(([t, list]) => (list as string[]).forEach((c) => window.dispatchEvent(new KeyboardEvent(t as string, { code: c }))), [type, codes] as const);
+      // Le plan reste ouvert pour la capture ; il se ferme au geste suivant.
+      await key("keyup", ["Tab"]);
       for (const step of line.split(";").map((x) => x.trim()).filter(Boolean)) {
         const [what = "", ...args] = step.toLowerCase().split(/\s+/);
         if (what === "souris" || what === "molette") {
           const [dx = 0, dy = 0] = args.map(Number);
+          if (!Number.isFinite(dx) || !Number.isFinite(dy)) return `« ${step} » : deux nombres, en degrés ; « souris 40 -5 » regarde à droite et vers le bas.`;
           if (what === "molette") await p.evaluate((d) => void document.querySelector(".heist-stage")!.dispatchEvent(new WheelEvent("wheel", { deltaY: d as number, bubbles: true, cancelable: true })), dx);
           else await turn(p, dx, dy, 120);
           budget -= 120;
+          continue;
+        }
+        if (what === "plan") {
+          await key("keydown", ["Tab"]);
+          await p.waitForTimeout(200);
+          budget -= 200;
           continue;
         }
         const ms = Math.max(30, Math.min(budget, Number(args[0] ?? 120)));
@@ -133,7 +142,7 @@ async function serve(): Promise<void> {
         const mouse = parts.filter((k) => k === "clic" || k === "clicdroit").map((k) => (k === "clic" ? "main" : "alt"));
         const codes = parts.filter((k) => k !== "clic" && k !== "clicdroit").map((k) => CODES[k]);
         const press = (down: boolean) => p.evaluate(([list, d]) => (list as string[]).forEach((a) => (window as any).__heist.press(a, d)), [mouse, down] as const);
-        if (codes.some((c) => !c)) return `Touche inconnue dans « ${step} ». Connues : ${Object.keys(CODES).join(", ")}, clic, clicdroit, attends.`;
+        if (codes.some((c) => !c)) return `Touche inconnue dans « ${step} ». Connues : ${Object.keys(CODES).join(", ")}, clic, clicdroit, attends, plan.`;
         await key("keydown", codes as string[]);
         await press(true);
         if (args[1]) await turn(p, Number(args[1]), 0, ms);

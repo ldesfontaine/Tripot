@@ -1,4 +1,6 @@
 import * as THREE from "three";
+import type { Backdrop } from "./backdrop.js";
+import { SANE } from "../matter/sane.glsl.js";
 
 /*
  * Chaîne de post-traitement, volontairement courte :
@@ -6,9 +8,11 @@ import * as THREE from "three";
  *   → halo discret des hautes lumières (quart de résolution)
  *   → image finale : occlusion, profondeur de champ légère, halo, tone mapping neutre, vignette.
  * Le tone mapping « neutre » garde les couleurs des joueurs et des quartiers fidèles à l'interface.
+ * Un pixel qui n'est pas un nombre (sane.glsl.ts) n'entre ni dans le halo ni dans l'image finale : seul, il ferait une tache.
+ * Décor gardé (backdrop.ts) : la scène se réduit à ce qui vit, et l'occlusion ne se refait que dans la zone de l'eau.
  */
 
-const VERT = /* glsl */ `
+export const VERT = /* glsl */ `
 varying vec2 vUv;
 void main() { vUv = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
 
@@ -93,14 +97,32 @@ varying vec2 vUv;
 uniform sampler2D tColor;
 uniform vec2 dir;
 uniform float threshold;
+${SANE}
 void main() {
   vec3 sum = vec3(0.0);
   float w = 0.0;
   for (int i = -6; i <= 6; i++) {
     float k = exp(-float(i * i) / 14.0);
-    vec3 c = min(texture2D(tColor, vUv + dir * float(i)).rgb, vec3(12.0));
+    vec3 c = min(sane(texture2D(tColor, vUv + dir * float(i)).rgb), vec3(12.0));
     sum += max(c - threshold, 0.0) * k;
     w += k;
+  }
+  gl_FragColor = vec4(sum / w, 1.0);
+}`;
+
+/** La lumière dans l'air, tirée à un pas près d'un pixel à l'autre : seize voisins lui rendent sa douceur, sans passer d'un premier plan au fond. */
+const AIR_BLUR_FRAG = /* glsl */ `
+varying vec2 vUv;
+uniform sampler2D tAir;
+uniform vec2 size;
+${DEPTH}
+void main() {
+  float c = viewDepth(vUv);
+  vec3 sum = vec3(0.0); float w = 0.0;
+  for (int x = 0; x < 4; x++) for (int y = 0; y < 4; y++) {
+    vec2 uv = vUv + (vec2(float(x), float(y)) - 1.5) / size;
+    float k = 0.02 + exp(-abs(viewDepth(uv) - c) * 1.5);
+    sum += texture2D(tAir, uv).rgb * k; w += k;
   }
   gl_FragColor = vec4(sum / w, 1.0);
 }`;
@@ -120,6 +142,8 @@ varying vec2 vUv;
 uniform sampler2D tColor;
 uniform sampler2D tAo;
 uniform sampler2D tBloom;
+uniform sampler2D tAir;
+uniform float airOn;
 uniform vec2 size;
 uniform float focus;
 uniform float aperture;
@@ -127,11 +151,23 @@ uniform float maxBlur;
 uniform vec3 shade;
 uniform float exposure;
 /** Étalonnage : contraste, force des teintes, grain. Zéro : rien. */
-uniform vec3 grade; uniform vec3 cool; uniform vec3 warm;
+uniform vec3 grade; uniform vec3 cool; uniform vec3 warm; uniform float grained;
 ${GRADE}
 ${DEPTH}
+${SANE}
 float coc(float d) { return clamp((d - focus) / d * aperture, -1.0, 1.0) * maxBlur; }
-vec3 lit(vec2 uv) { float ao = texture2D(tAo, uv).x; return texture2D(tColor, uv).rgb * mix(shade, vec3(1.0), ao); }
+/** La couleur ici ; un pixel fautif prend celle de ses voisins sains. */
+vec3 colorAt(vec2 uv) {
+  vec3 c = texture2D(tColor, uv).rgb;
+  if (!sick(c)) return c;
+  vec3 sum = vec3(0.0); float w = 0.0;
+  for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) {
+    vec3 b = texture2D(tColor, uv + vec2(float(x), float(y)) / size).rgb;
+    if (!sick(b)) { sum += b; w += 1.0; }
+  }
+  return sum / max(w, 1.0);
+}
+vec3 lit(vec2 uv) { float ao = texture2D(tAo, uv).x; return colorAt(uv) * mix(shade, vec3(1.0), ao); }
 // Khronos PBR Neutral : compresse les hautes lumières sans décaler les teintes.
 vec3 neutral(vec3 c) {
   float x = min(c.r, min(c.g, c.b));
@@ -168,18 +204,32 @@ void main() {
     }
     col = sum / w;
   }
+  if (airOn > 0.5) col += texture2D(tAir, vUv).rgb;
   col += texture2D(tBloom, vUv).rgb * 0.35;
   vec2 q = vUv - 0.5;
   col *= 1.0 - dot(q, q) * 0.55;
   col = srgb(neutral(col * exposure));
   col = graded(col, grade.xy, cool, warm);
-  col += (grain(gl_FragCoord.xy + grade.z) - 0.5) * (1.0 / 255.0 + 0.022 * min(1.0, grade.z) * (1.0 - dot(col, vec3(0.3, 0.55, 0.15))));
+  col += grained * (grain(gl_FragCoord.xy + grade.z) - 0.5) * (1.0 / 255.0 + 0.022 * min(1.0, grade.z) * (1.0 - dot(col, vec3(0.3, 0.55, 0.15))));
   gl_FragColor = vec4(col, 1.0);
 }`;
+
+/** Copie d'une image avec sa profondeur. */
+const KEEP_FRAG = /* glsl */ `
+varying vec2 vUv;
+uniform sampler2D tColor;
+uniform sampler2D tDepth;
+void main() { gl_FragColor = texture2D(tColor, vUv); gl_FragDepth = texture2D(tDepth, vUv).x; }`;
 
 /** Teintes d'étalonnage : ombres un peu froides, lumières ambrées. */
 export const COOL = new THREE.Vector3(-0.01, 0, 0.05);
 export const WARM = new THREE.Vector3(0.1, 0.03, -0.08);
+
+/**
+ * Ouverture en dessous de laquelle tout est net. En vue d'ensemble (0,1), le flou calculé ne dépassait pas un quart de pixel : invisible, et c'était
+ * pourtant plus de la moitié des lectures d'image de la carte graphique.
+ */
+const SHARP = 0.11;
 
 type Uniforms = Record<string, THREE.IUniform>;
 
@@ -189,9 +239,14 @@ export class PostFx {
   private readonly aoBlur: THREE.WebGLRenderTarget;
   private readonly bloomA: THREE.WebGLRenderTarget;
   private readonly bloomB: THREE.WebGLRenderTarget;
+  /** La lumière dans l'air, à moitié de la taille ; un pixel tant que personne n'en donne. */
+  private readonly airA: THREE.WebGLRenderTarget;
+  private readonly airB: THREE.WebGLRenderTarget;
+  /** Ce qui la dessine (theheist/light/haze.ts), ou rien. Attend `tDepth`, `uUnproject`, `uEye`. */
+  air: THREE.ShaderMaterial | null = null;
   private readonly quad: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
   private readonly ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
-  private readonly mats: Record<"ao" | "aoBlur" | "bloom" | "final", THREE.ShaderMaterial>;
+  private readonly mats: Record<"ao" | "aoBlur" | "bloom" | "final" | "keep" | "airBlur", THREE.ShaderMaterial>;
   private readonly size = new THREE.Vector2(1, 1);
   /** Teinte des creux (occlusion) : prune par défaut, à changer selon le lieu. */
   readonly shade = new THREE.Vector3(0.3, 0.2, 0.3);
@@ -202,6 +257,8 @@ export class PostFx {
   /** Distance de mise au point et ouverture (0 = tout net). */
   focus = 10;
   aperture = 0;
+  /** Où poser l'image finie : l'écran (null), ou une image qu'on agrandira. Le grain se pose alors à l'agrandissement. */
+  out: THREE.WebGLRenderTarget | null = null;
 
   constructor(private readonly renderer: THREE.WebGLRenderer) {
     const depth = new THREE.DepthTexture(1, 1, THREE.UnsignedIntType);
@@ -211,18 +268,23 @@ export class PostFx {
     this.aoBlur = plain(THREE.UnsignedByteType);
     this.bloomA = plain(THREE.HalfFloatType);
     this.bloomB = plain(THREE.HalfFloatType);
+    this.airA = plain(THREE.HalfFloatType);
+    this.airB = plain(THREE.HalfFloatType);
     const mat = (fragmentShader: string, uniforms: Uniforms) =>
       new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader, uniforms, depthTest: false, depthWrite: false, toneMapped: false });
     const depthU = (): Uniforms => ({ tDepth: { value: depth }, near: { value: 0.1 }, far: { value: 100 } });
     this.mats = {
       ao: mat(AO_FRAG, { ...depthU(), size: { value: new THREE.Vector2() }, proj: { value: new THREE.Vector4() } }),
       aoBlur: mat(AO_BLUR_FRAG, { ...depthU(), tAo: { value: this.ao.texture }, size: { value: new THREE.Vector2() } }),
+      airBlur: mat(AIR_BLUR_FRAG, { ...depthU(), tAir: { value: this.airA.texture }, size: { value: new THREE.Vector2() } }),
       bloom: mat(BLOOM_FRAG, { tColor: { value: null }, dir: { value: new THREE.Vector2() }, threshold: { value: 1 } }),
       final: mat(FINAL_FRAG, {
         ...depthU(),
         tColor: { value: this.scenePass.texture },
         tAo: { value: this.aoBlur.texture },
         tBloom: { value: this.bloomB.texture },
+        tAir: { value: this.airB.texture },
+        airOn: { value: 0 },
         size: { value: new THREE.Vector2() },
         focus: { value: 10 },
         aperture: { value: 0 },
@@ -230,9 +292,11 @@ export class PostFx {
         shade: { value: this.shade },
         exposure: { value: 1 },
         grade: { value: this.grade },
+        grained: { value: 1 },
         cool: { value: this.cool },
         warm: { value: this.warm },
       }),
+      keep: new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: KEEP_FRAG, uniforms: { tColor: { value: this.scenePass.texture }, tDepth: { value: depth } }, depthFunc: THREE.AlwaysDepth, blending: THREE.NoBlending, toneMapped: false }),
     };
     // Un seul triangle qui couvre l'écran.
     const geo = new THREE.BufferGeometry();
@@ -262,9 +326,56 @@ export class PostFx {
   }
 
   render(scene: THREE.Scene, camera: THREE.PerspectiveCamera): void {
-    const r = this.renderer;
-    r.setRenderTarget(this.scenePass);
-    r.render(scene, camera);
+    this.shoot(scene, camera);
+    this.occlude(camera);
+    this.breathe(camera);
+    this.finish();
+  }
+
+  private breathe(camera: THREE.PerspectiveCamera): void {
+    const { air, airA, airB } = this;
+    this.mats.final.uniforms.airOn!.value = air ? 1 : 0;
+    if (!air) return;
+    const [w, h] = [Math.ceil(this.size.x / 2), Math.ceil(this.size.y / 2)];
+    if (airA.width !== w || airA.height !== h) airA.setSize(w, h), airB.setSize(w, h);
+    const b = this.mats.airBlur.uniforms;
+    b.size!.value.set(w, h);
+    b.near!.value = camera.near;
+    b.far!.value = camera.far;
+    air.uniforms.tDepth!.value = this.scenePass.depthTexture;
+    air.uniforms.uUnproject!.value.multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse);
+    air.uniforms.uEye!.value.setFromMatrixPosition(camera.matrixWorld);
+    this.pass(air, airA);
+    this.pass(this.mats.airBlur, airB);
+  }
+
+  /** Photographie le décor, occlusion comprise ; `renderKept` s'en sert ensuite. */
+  capture(scene: THREE.Scene, camera: THREE.PerspectiveCamera, backdrop: Backdrop): void {
+    backdrop.capture(camera, this.size.x, this.size.y, false, (film) => {
+      this.shoot(scene, camera);
+      this.pass(this.mats.keep, film);
+    });
+    this.occlude(camera);
+  }
+
+  /** L'image, décor gardé : seul ce qui vit se redessine. */
+  renderKept(scene: THREE.Scene, camera: THREE.PerspectiveCamera, backdrop: Backdrop): void {
+    backdrop.live(camera, () => this.shoot(scene, camera));
+    this.occlude(camera, backdrop.area);
+    this.finish();
+  }
+
+  private shoot(scene: THREE.Scene, camera: THREE.PerspectiveCamera): void {
+    this.renderer.setRenderTarget(this.scenePass);
+    this.renderer.render(scene, camera);
+  }
+
+  /** `area` : la seule partie de l'image à refaire ; le reste garde l'occlusion d'avant. */
+  private occlude(camera: THREE.PerspectiveCamera, area?: THREE.Vector4): void {
+    for (const t of [this.ao, this.aoBlur]) {
+      t.scissorTest = !!area;
+      if (area) t.scissor.set(Math.floor(area.x * t.width), Math.floor(area.y * t.height), Math.ceil(area.z * t.width), Math.ceil(area.w * t.height));
+    }
     for (const m of [this.mats.ao, this.mats.aoBlur, this.mats.final]) {
       m.uniforms.near!.value = camera.near;
       m.uniforms.far!.value = camera.far;
@@ -273,6 +384,9 @@ export class PostFx {
     this.mats.ao.uniforms.proj!.value.set(e[0], e[5], e[8], e[9]);
     this.pass(this.mats.ao, this.ao);
     this.pass(this.mats.aoBlur, this.aoBlur);
+  }
+
+  private finish(): void {
     const b = this.mats.bloom.uniforms;
     b.tColor!.value = this.scenePass.texture;
     b.threshold!.value = 1.1;
@@ -283,15 +397,16 @@ export class PostFx {
     b.dir!.value.set(0, 4 / this.size.y);
     this.pass(this.mats.bloom, this.bloomB);
     const f = this.mats.final.uniforms;
-    f.exposure!.value = r.toneMappingExposure;
+    f.exposure!.value = this.renderer.toneMappingExposure;
     f.focus!.value = this.focus;
     f.aperture!.value = this.aperture;
-    f.maxBlur!.value = this.aperture > 0.01 ? this.size.y / 150 : 0;
-    this.pass(this.mats.final, null);
+    f.maxBlur!.value = this.aperture > SHARP ? this.size.y / 150 : 0;
+    f.grained!.value = this.out ? 0 : 1;
+    this.pass(this.mats.final, this.out);
   }
 
   dispose(): void {
-    for (const t of [this.scenePass, this.ao, this.aoBlur, this.bloomA, this.bloomB]) t.dispose();
+    for (const t of [this.scenePass, this.ao, this.aoBlur, this.bloomA, this.bloomB, this.airA, this.airB]) t.dispose();
     this.scenePass.depthTexture?.dispose();
     for (const m of Object.values(this.mats)) m.dispose();
     this.quad.geometry.dispose();

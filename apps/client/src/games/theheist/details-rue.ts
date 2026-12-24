@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { kindsOf } from "../common/matter/kinds.js";
 import { gentle } from "../common/prefs.js";
 import type { MapDetails } from "./details-casino.js";
+import { newRoom } from "./salle/plan.js";
 import { split } from "./sight.js";
 
 /*
@@ -767,6 +768,9 @@ function jewelBust(b: MeshBag, x: number, y: number, z: number, velvet: number):
 export function buildRueDetails(material: THREE.Material): MapDetails {
   const core = new MeshBag();
   const rich = new MeshBag();
+  /** Menuiseries, plinthes, descentes d'eau et taches de l'ancienne rue : la nouvelle porte les siennes, elles vont dans un sac qu'on ne vide pas. */
+  const neuve = newRoom("rue");
+  const trim = neuve ? new MeshBag() : core;
   const glow = new MeshBag();
   const decals = new DecalBag(4, 4);
   const wear = new DecalBag(4, 2);
@@ -794,13 +798,13 @@ export function buildRueDetails(material: THREE.Material): MapDetails {
     });
   }
 
-  for (const dx of [0.68, 13.9, 34.1, 47.32]) {
-    core.cyl(dx, 4.08, 3.25, 0.045, 0.045, 6.5, 8, C.zinc);
-    for (const bz of [1.2, 3.4, 5.6]) core.box(dx, 4.06, bz, 0.12, 0.1, 0.05, C.zincDark);
-    wear.quad(dx, 4.03, 0.48, 0.65, 0.95, "N", 2, 0); // Trace d'humidité sous gouttière
+  for (const [dx, wet] of [[0.68, 0], [13.9, -0.24], [34.1, 0.24], [47.32, 0]] as const) {
+    trim.cyl(dx, 4.08, 3.25, 0.045, 0.045, 6.5, 8, C.zinc);
+    for (const bz of [1.2, 3.4, 5.6]) trim.box(dx, 4.06, bz, 0.12, 0.1, 0.05, C.zincDark);
+    wear.quad(dx + wet, 4.03, 0.48, 0.65, 0.95, "N", 2, 0); // Trace d'humidité sous gouttière
   }
   for (const bx of [3.08, 11.92, 14.58, 22.92, 25.58, 33.92, 36.08, 44.92]) {
-    core.cyl(bx, 12.94, 1.6, 0.036, 0.036, 3.2, 6, C.zinc);
+    trim.cyl(bx, 12.94, 1.6, 0.036, 0.036, 3.2, 6, C.zinc);
   }
 
   frame(core, decals, 1.8, 4.02, 3.1, 0.72, 0.42, "N", 0, 0, C.cream);
@@ -834,8 +838,8 @@ export function buildRueDetails(material: THREE.Material): MapDetails {
     frame(core, decals, kx + dx, 8.5, 0.5, 0.75, 0.65, "E", 1, 1, C.iron);
   }
   for (const wx of [4.35, 9.85, 18.15, 23.65, 29.15, 38.15, 43.65]) {
-    rich.box(wx, 4.14, 4.66, 0.92, 0.22, 0.16, C.terracotta);
-    rich.box(wx, 4.15, 4.78, 0.84, 0.18, 0.12, C.green);
+    trim.box(wx, 4.14, 4.66, 0.92, 0.22, 0.16, C.terracotta);
+    trim.box(wx, 4.15, 4.78, 0.84, 0.18, 0.12, C.green);
   }
   wallSwitch(core, glow, spans, 13.4, 4.02, 1.35, "N", 0);
 
@@ -844,12 +848,12 @@ export function buildRueDetails(material: THREE.Material): MapDetails {
   // =================================================================================================
 
   for (let x = 15; x <= 33; x += 4.5) {
-    core.box(x, 3.7, 3.18, 0.6, 0.6, 0.14, C.cream);
-    core.box(x, 3.7, 0.12, 0.58, 0.58, 0.22, C.zincDark);
+    trim.box(x, 3.7, 3.18, 0.6, 0.6, 0.14, C.cream);
+    trim.box(x, 3.7, 0.12, 0.58, 0.58, 0.22, C.zincDark);
   }
   // Cimaise et plinthe sur tout le mur du fond de la galerie (y = 1.82)
-  core.box(24.0, 1.82, 1.02, 19.8, 0.05, 0.06, C.wood);
-  core.box(24.0, 1.82, 0.09, 19.8, 0.04, 0.18, C.zincDark);
+  trim.box(24.0, 1.82, 1.02, 19.8, 0.05, 0.06, C.wood);
+  trim.box(24.0, 1.82, 0.09, 19.8, 0.04, 0.18, C.zincDark);
   frame(core, decals, 17.5, 1.82, 1.95, 1.15, 1.35, "N", 1, 1, C.iron);
   frame(core, decals, 20.4, 1.82, 1.95, 1.15, 1.35, "N", 0, 1, C.iron);
   frame(core, decals, 27.6, 1.82, 1.95, 1.15, 1.35, "N", 1, 1, C.iron);
@@ -868,23 +872,23 @@ export function buildRueDetails(material: THREE.Material): MapDetails {
   // =================================================================================================
 
   // Encadrements bois & laiton sur les 2 portes (masquent les fentes verticales du linteau sans trait sombre)
-  shopDoorFrame(core, 9.4, 11.2, 13.15, C.woodDark, C.brass, 0xe4d8c4);
-  shopDoorFrame(core, 4.0, 5.8, 22.85, C.woodDark, C.brass, 0xe4d8c4);
+  shopDoorFrame(trim, 9.4, 11.2, 13.15, C.woodDark, C.brass, 0xe4d8c4);
+  shopDoorFrame(trim, 4.0, 5.8, 22.85, C.woodDark, C.brass, 0xe4d8c4);
 
   // Lambris, cimaises dorées, plinthes & corniche (découpés autour de la grille d'aération x=11.85, y=18.75..19.75)
-  core.box(3.32, 18.0, 1.02, 0.05, 9.4, 0.06, C.brass);
-  core.box(3.32, 18.0, 3.12, 0.08, 9.4, 0.1, C.woodDark);
-  core.box(3.32, 18.0, 0.1, 0.04, 9.4, 0.2, C.woodDark);
-  core.box(11.68, 15.95, 1.02, 0.05, 5.1, 0.06, C.brass);
-  core.box(11.68, 21.3, 1.02, 0.05, 2.6, 0.06, C.brass);
-  core.box(11.68, 18.0, 3.12, 0.08, 9.4, 0.1, C.woodDark);
-  core.box(11.68, 15.95, 0.1, 0.04, 5.1, 0.2, C.woodDark);
-  core.box(11.68, 21.3, 0.1, 0.04, 2.6, 0.2, C.woodDark);
+  trim.box(3.32, 18.0, 1.02, 0.05, 9.4, 0.06, C.brass);
+  trim.box(3.32, 18.0, 3.12, 0.08, 9.4, 0.1, C.woodDark);
+  trim.box(3.32, 18.0, 0.1, 0.04, 9.4, 0.2, C.woodDark);
+  trim.box(11.68, 15.95, 1.02, 0.05, 5.1, 0.06, C.brass);
+  trim.box(11.68, 21.3, 1.02, 0.05, 2.6, 0.06, C.brass);
+  trim.box(11.68, 18.0, 3.12, 0.08, 9.4, 0.1, C.woodDark);
+  trim.box(11.68, 15.95, 0.1, 0.04, 5.1, 0.2, C.woodDark);
+  trim.box(11.68, 21.3, 0.1, 0.04, 2.6, 0.2, C.woodDark);
   // Habillage des paravents encadrant la nouvelle cible double-face (7,4 ; 20,2) et du panneau au-dessus (bbf85f4)
   for (const [x0, x1] of [[4.8, 6.78], [8.02, 9.3]] as const) {
     const cx = (x0 + x1) * 0.5, len = x1 - x0;
-    core.box(cx, 20.2, 0.06, len + 0.02, 0.20, 0.12, C.woodDark);
-    core.box(cx, 20.2, 2.115, len + 0.04, 0.22, 0.045, C.brass);
+    trim.box(cx, 20.2, 0.06, len + 0.02, 0.20, 0.12, C.woodDark);
+    trim.box(cx, 20.2, 2.115, len + 0.04, 0.22, 0.045, C.brass);
   }
   core.box(7.4, 20.2, 2.115, 1.38, 0.22, 0.045, C.brass);
   core.box(7.4, 20.2, 1.13, 1.34, 0.20, 0.035, C.brass);
@@ -894,9 +898,9 @@ export function buildRueDetails(material: THREE.Material): MapDetails {
   core.box(9.36, 21.6, 3.42, 0.08, 1.2, 0.04, C.iron);
   core.box(10.64, 21.6, 3.42, 0.08, 1.2, 0.04, C.iron);
   // Mur nord (y = 22.68) : section est de la porte (5.8..11.7)
-  core.box(8.8, 22.68, 1.02, 5.8, 0.05, 0.06, C.brass);
-  core.box(8.8, 22.68, 3.12, 5.8, 0.08, 0.1, C.woodDark);
-  core.box(8.8, 22.68, 0.1, 5.8, 0.04, 0.2, C.woodDark);
+  trim.box(8.8, 22.68, 1.02, 5.8, 0.05, 0.06, C.brass);
+  trim.box(8.8, 22.68, 3.12, 5.8, 0.08, 0.1, C.woodDark);
+  trim.box(8.8, 22.68, 0.1, 5.8, 0.04, 0.2, C.woodDark);
   // Panneaux de papier peint rayé élégant au-dessus de la cimaise sur les murs de BIJOUX
   wear.quad(3.33, 18.0, 2.06, 8.8, 1.95, "E", 3, 1);
   wear.quad(11.67, 18.0, 2.06, 8.8, 1.95, "W", 3, 1);
@@ -974,8 +978,8 @@ export function buildRueDetails(material: THREE.Material): MapDetails {
   // 4. DISQUES (x = 14.5..23, y = 13..23) — Vinyles, pochettes, guitare, disques d'or, platines
   // =================================================================================================
 
-  shopDoorFrame(core, 15.3, 17.1, 13.15, C.woodDark, C.iron, 0xc98f62);
-  shopDoorFrame(core, 20.2, 22.0, 22.85, C.woodDark, C.iron, 0xc98f62);
+  shopDoorFrame(trim, 15.3, 17.1, 13.15, C.woodDark, C.iron, 0xc98f62);
+  shopDoorFrame(trim, 20.2, 22.0, 22.85, C.woodDark, C.iron, 0xc98f62);
 
   // ÉTAGÈRE DISQUES TRANSFORMÉE (x = 16.1..16.7, y = 15.4..19.8, face E) : rangées de vinyles 33T !
   wrapShelf(core, 16.4, 15.4, 19.8, "E", C.woodDark, C.wood);
@@ -1022,15 +1026,15 @@ export function buildRueDetails(material: THREE.Material): MapDetails {
   // 5. BAR (x = 25.5..34, y = 13..23) — Bouteilles sur l'étagère, lambris, miroir, expresso, ardoise
   // =================================================================================================
 
-  shopDoorFrame(core, 31.4, 33.2, 13.15, C.woodDark, C.brass, 0x8ba0a8);
-  shopDoorFrame(core, 26.1, 27.9, 22.85, C.woodDark, C.wood, 0x8ba0a8);
+  shopDoorFrame(trim, 31.4, 33.2, 13.15, C.woodDark, C.brass, 0x8ba0a8);
+  shopDoorFrame(trim, 26.1, 27.9, 22.85, C.woodDark, C.wood, 0x8ba0a8);
 
   // Cimaises bois découpées autour des bouches d'aération (y=18.75..19.75), poutres de plafond & miroir
-  core.box(25.82, 15.95, 1.02, 0.05, 5.1, 0.06, C.wood);
-  core.box(25.82, 21.3, 1.02, 0.05, 2.6, 0.06, C.wood);
-  core.box(33.68, 15.95, 1.02, 0.05, 5.1, 0.06, C.wood);
-  core.box(33.68, 21.3, 1.02, 0.05, 2.6, 0.06, C.wood);
-  for (const by of [15.5, 18.0, 20.5]) core.box(29.75, by, 3.14, 8.2, 0.18, 0.14, C.woodDark); // Poutres plafond
+  trim.box(25.82, 15.95, 1.02, 0.05, 5.1, 0.06, C.wood);
+  trim.box(25.82, 21.3, 1.02, 0.05, 2.6, 0.06, C.wood);
+  trim.box(33.68, 15.95, 1.02, 0.05, 5.1, 0.06, C.wood);
+  trim.box(33.68, 21.3, 1.02, 0.05, 2.6, 0.06, C.wood);
+  for (const by of [15.5, 18.0, 20.5]) trim.box(29.75, by, 3.14, 8.2, 0.18, 0.14, C.woodDark); // Poutres plafond
 
   // ÉTAGÈRE BAR TRANSFORMÉE (x = 31.8..32.4, y = 15.4..19.8, face W) : bar à bouteilles et verres !
   wrapShelf(core, 32.1, 15.4, 19.8, "W", C.woodDark, C.wood);
@@ -1047,12 +1051,12 @@ export function buildRueDetails(material: THREE.Material): MapDetails {
   // Rangée de verres & boîtes à café sur le dessus de l'étagère (z = 1.72)
   for (let k = 0; k < 6; k++) rich.cyl(31.79, 16.0 + k * 0.55, 1.78, 0.035, 0.04, 0.11, 8, C.glass);
 
-  // Comptoir BAR (28.1..31.1, y = 17.35, z = 1.1)
-  core.box(28.7, 17.35, 1.3, 0.48, 0.38, 0.4, C.copper);
-  core.cyl(29.65, 17.35, 1.32, 0.045, 0.04, 0.4, 8, C.brass);
-  core.cyl(30.45, 17.35, 1.22, 0.14, 0.1, 0.22, 10, C.glass);
-  for (let k = 0; k < 4; k++) rich.cyl(29.1 + k * 0.12, 17.52, 1.22, 0.03, 0.02, 0.24, 6, k % 2 ? C.green : C.terracotta);
-  for (const cx of [28.35, 29.2, 30.1]) rich.cyl(cx, 17.16, 1.14, 0.032, 0.036, 0.07, 8, C.paper);
+  // Comptoir du BAR, de part et d'autre de la vitrine (27.56..28.18 et 29.42..30.3, y = 17.35, z = 1.1)
+  core.box(29.72, 17.35, 1.3, 0.48, 0.38, 0.4, C.copper);
+  core.cyl(30.12, 17.35, 1.32, 0.045, 0.04, 0.4, 8, C.brass);
+  core.cyl(27.98, 17.3, 1.22, 0.14, 0.1, 0.22, 10, C.glass);
+  for (let k = 0; k < 4; k++) rich.cyl(27.62 + k * 0.1, 17.56, 1.22, 0.03, 0.02, 0.24, 6, k % 2 ? C.green : C.terracotta);
+  for (const cx of [27.7, 30.02, 30.2]) rich.cyl(cx, 17.16, 1.14, 0.032, 0.036, 0.07, 8, C.paper);
   frame(core, decals, 25.82, 18.0, 1.95, 1.35, 1.25, "E", 3, 0, C.wood);
   frame(core, decals, 25.82, 20.6, 1.95, 0.95, 1.2, "E", 2, 3, C.wood); // Miroir bistrot
   frame(core, decals, 30.6, 22.68, 1.95, 1.15, 1.25, "S", 3, 1, C.wood);
@@ -1065,8 +1069,8 @@ export function buildRueDetails(material: THREE.Material): MapDetails {
   // 6. OCCASION / BROCANTE (x = 36..45, y = 13..23) — Radios rétro, livres anciens, chandeliers
   // =================================================================================================
 
-  shopDoorFrame(core, 36.8, 38.6, 13.15, C.woodDark, C.wood, 0xd8b878);
-  shopDoorFrame(core, 42.2, 44.0, 22.85, C.woodDark, C.wood, 0xd8b878);
+  shopDoorFrame(trim, 36.8, 38.6, 13.15, C.woodDark, C.wood, 0xd8b878);
+  shopDoorFrame(trim, 42.2, 44.0, 22.85, C.woodDark, C.wood, 0xd8b878);
 
   // ÉTAGÈRE OCCASION TRANSFORMÉE (x = 37.6..38.2, y = 15.4..19.8, face E) : radios, piles de livres, curiosités
   wrapShelf(core, 37.9, 15.4, 19.8, "E", C.woodDark, C.wood);
@@ -1105,8 +1109,8 @@ export function buildRueDetails(material: THREE.Material): MapDetails {
     }
   });
   // Caillebotis bois à lattes sur la terrasse (au lieu d'une dalle unie)
-  for (const bx of [26.4, 28.0]) rich.box(bx, 15.6, 3.41, 0.08, 1.55, 0.02, C.woodDark);
-  for (let k = 0; k < 6; k++) rich.box(27.2, 14.95 + k * 0.26, 3.428, 2.1, 0.19, 0.018, C.wood);
+  for (const bx of [26.4, 28.0]) trim.box(bx, 15.6, 3.41, 0.08, 1.55, 0.02, C.woodDark);
+  for (let k = 0; k < 6; k++) trim.box(27.2, 14.95 + k * 0.26, 3.428, 2.1, 0.19, 0.018, C.wood);
   rich.box(25.72, 17.5, 3.58, 0.24, 3.4, 0.28, C.terracotta);
   rich.box(25.72, 17.5, 3.76, 0.2, 3.2, 0.14, C.green);
   wear.quad(31.2, 16.5, 3.412, 1.6, 1.3, "U", 1, 0); // Petite flaque de pluie sur le béton terrasse
@@ -1121,16 +1125,17 @@ export function buildRueDetails(material: THREE.Material): MapDetails {
   core.cyl(10.2, 23.06, 3.06, 0.032, 0.032, 8.4, 6, C.zincDark, 0, 0, Math.PI / 2);
   frame(core, decals, 8.85, 23.02, 2.15, 0.42, 0.42, "N", 0, 2, C.iron);
   // Gouttières verticales aux angles arrière des boutiques (habillent aussi les raccords verticaux)
-  for (const bx of [3.04, 11.96, 14.54, 22.96, 25.54, 33.96, 36.04, 44.96]) {
-    core.cyl(bx, 23.04, 1.6, 0.04, 0.04, 3.2, 6, C.zinc);
-    wear.quad(bx, 23.03, 0.45, 0.55, 0.85, "N", 2, 0);
+  for (const [k, bx] of [3.04, 11.96, 14.54, 22.96, 25.54, 33.96, 36.04, 44.96].entries()) {
+    trim.cyl(bx, 23.04, 1.6, 0.04, 0.04, 3.2, 6, C.zinc);
+    // Du côté du mur : au milieu du tuyau, la tache dépasserait du coin.
+    wear.quad(bx + (k % 2 ? -0.24 : 0.24), 23.03, 0.45, 0.55, 0.85, "N", 2, 0);
   }
-  // Tuyaux, affiches, bouches d'aération, briques abîmées & taches d'humidité sur le mur nord de ruelle
+  // Tuyaux, affiches, briques abîmées & taches d'humidité sur le mur nord de ruelle
   core.cyl(15.0, 27.44, 2.25, 0.035, 0.035, 24.0, 6, C.copper, 0, 0, Math.PI / 2);
-  for (const ax of [5.5, 13.8, 17.6, 32.5, 43.2]) frame(core, decals, ax, 27.48, 1.55, 1.25, 1.1, "S", 3, 1, C.iron);
-  for (const vx of [11.5, 24.5, 36.2]) frame(core, decals, vx, 27.48, 2.15, 0.56, 0.38, "S", 3, 3, C.zincDark);
-  for (const ex of [7.2, 15.8, 28.5, 39.0]) wear.quad(ex, 27.46, 1.25, 1.1, 0.8, "S", 3, 0); // Enduit / briques abîmées
-  for (const mx of [12.0, 22.5, 34.5]) wear.quad(mx, 27.46, 0.52, 1.4, 1.0, "S", 2, 0); // Humidité bas de mur
+  for (const ax of [5.5, 13.8, 17.6, 32.5, 44.2]) frame(core, decals, ax, 27.48, 1.55, 1.25, 1.1, "S", 3, 1, C.iron);
+  // Pas de fausse bouche d'aération à hauteur d'homme : une grille dessinée se prend pour un passage.
+  for (const ex of [2.2, 15.8, 30.6, 36.2]) wear.quad(ex, 27.46, 1.25, 1.1, 0.8, "S", 3, 0); // Enduit / briques abîmées, là où il y a un mur : un passage s'ouvre entre deux
+  for (const mx of [12.0, 24.0, 34.5]) wear.quad(mx, 27.46, 0.52, 1.4, 1.0, "S", 2, 0); // Humidité bas de mur
   // Eau / flaques sombres dans le caniveau de la ruelle, fissures & mégots
   for (const [wx, wy, ww, wh] of [[10.8, 25.3, 2.4, 1.4], [19.2, 25.6, 2.8, 1.5], [35.2, 25.4, 2.4, 1.3]] as const) {
     wear.quad(wx, wy, 0.015, ww, wh, "U", 1, 0, 0.15);
@@ -1149,20 +1154,20 @@ export function buildRueDetails(material: THREE.Material): MapDetails {
 
   // Habillage des nouveaux bacs bas de la rue et des cours (bbf85f4) : bordure bois + feuillage à facettes
   const rueBacs: readonly [number, number, number, number][] = [
-    [3.0, 6.6, 5.0, 7.2], [12.6, 10.0, 14.6, 10.6], [20.6, 5.2, 22.0, 5.8], [26.8, 9.6, 27.4, 11.4], [41.8, 10.0, 43.8, 10.6],
+    [3.0, 6.6, 5.0, 7.2], [20.6, 5.2, 22.0, 5.8], [26.8, 9.6, 27.4, 11.4], [41.8, 10.0, 43.8, 10.6],
     [12.4, 26.6, 14.0, 27.2], [37.4, 28.6, 38.0, 30.0], [19.4, 28.6, 20.0, 30.0], [24.6, 31.4, 26.2, 32.0],
   ];
   const leafPal = [0x2c5c3a, 0x386e44, 0x244d31];
   for (const [x0, y0, x1, y1] of rueBacs) {
     const cx = (x0 + x1) * 0.5, cy = (y0 + y1) * 0.5, dx = x1 - x0, dy = y1 - y0;
-    core.box(cx, cy, 1.01, dx + 0.05, dy + 0.05, 0.04, C.woodDark);
+    trim.box(cx, cy, 1.01, dx + 0.05, dy + 0.05, 0.04, C.woodDark);
     const alongX = dx > dy;
     const len = alongX ? dx : dy;
     const n = Math.max(3, Math.round(len * 2.2));
     for (let k = 0; k < n; k++) {
       const u = -len * 0.36 + (len * 0.72 * k) / (n - 1);
       const off = ((k % 2) * 2 - 1) * 0.05;
-      core.ball(alongX ? cx + u : cx + off, alongX ? cy + off : cy + u, 1.08 + (k % 2) * 0.04, 0.14 + (k % 3) * 0.025, 7, leafPal[k % 3]!);
+      trim.ball(alongX ? cx + u : cx + off, alongX ? cy + off : cy + u, 1.08 + (k % 2) * 0.04, 0.14 + (k % 3) * 0.025, 7, leafPal[k % 3]!);
     }
   }
 
@@ -1172,7 +1177,7 @@ export function buildRueDetails(material: THREE.Material): MapDetails {
 
   // Habillage du mur de brique séparateur (x = 23.36, face est de 10_cour) : tuyau, affiche, humidité
   core.cyl(23.37, 27.95, 1.3, 0.04, 0.04, 2.6, 6, C.zinc);
-  frame(core, decals, 23.36, 30.2, 1.55, 1.0, 0.95, "E", 3, 1, C.iron);
+  frame(core, decals, 23.36, 32.4, 1.55, 1.0, 0.95, "E", 3, 1, C.iron);
   wear.quad(23.36, 28.8, 0.52, 1.3, 0.95, "E", 2, 0);
 
   frame(core, decals, 31.2, 33.36, 2.2, 0.95, 1.15, "S", 2, 2, C.iron);
@@ -1269,7 +1274,8 @@ export function buildRueDetails(material: THREE.Material): MapDetails {
 
   const group = new THREE.Group();
   group.name = "details-rue";
-  group.add(coreMesh, decalMesh, wearMesh, glowMesh, richMesh, live);
+  group.add(coreMesh, decalMesh, glowMesh, richMesh, live);
+  if (!neuve) group.add(wearMesh);
 
   let elapsed = 0;
   let isLow = false;

@@ -5,9 +5,11 @@ import type { ClientState } from "../net/client.js";
 import { COLOR_NAMES } from "./account.js";
 import { clear, dot, h, hex } from "./dom.js";
 import { settingControl } from "./fields.js";
-import { GUEST_TAG, awaitingHost, doorTools, kickButton } from "./host.js";
+import { GUEST_TAG, awaitingHost, doorTools, kickButton, steady } from "./host.js";
 import { poster } from "./home.js";
 import type { Screen, Shell } from "./screen.js";
+import { youTag } from "./you.js";
+import { changed, unready, type Seen } from "./unready.js";
 
 /* Salle d'attente : l'affiche du jeu à gauche ; joueurs, invitation et règles à droite. */
 
@@ -15,6 +17,8 @@ export function roomScreen(shell: Shell): Screen {
   let room: RoomView | null = null;
   let fieldsFor = "";
   let artFor = "";
+  /** Le lieu de TheHeist déjà demandé pendant l'attente. */
+  let placeFor = "";
   /** Entraînement ouvert à la place de l'affiche. */
   let training: { el: HTMLElement; destroy: () => void } | null = null;
   const train = (on: boolean) => {
@@ -22,7 +26,7 @@ export function roomScreen(shell: Shell): Screen {
     training = null;
     const me = room?.players.find((p) => p.id === shell.me()?.id);
     const game = PRACTICE[artFor as keyof typeof PRACTICE];
-    if (on && me && game) training = game.open({ name: me.name, color: me.color });
+    if (on && me && game) training = game.open({ name: me.name, color: me.color }, { map: room && "map" in room.settings ? String(room.settings.map) : "", close: () => train(false) });
     drawArt();
   };
   const drawArt = () => {
@@ -33,6 +37,11 @@ export function roomScreen(shell: Shell): Screen {
     art.replaceChildren(poster(g.id), h("div", { class: "room-art-text" }, h("strong", {}, g.name), h("span", {}, g.tagline), ...(PRACTICE[g.id] ? [toggle("S'entraîner en attendant", true)] : [])));
   };
   const controls = new Map<string, (v: unknown, enabled: boolean) => void>();
+  const fields = new Map<string, HTMLElement>();
+  /** Ce que j'ai vu à la mise à jour d'avant, pour savoir ce qui a fait sauter mon « prêt ». */
+  let seen: Seen | null = null;
+  let notice = "";
+  let moved = new Set<string>();
 
   const art = h("div", { class: "room-art" });
   const name = h("input", { class: "room-name", attrs: { maxlength: 40, "aria-label": "Nom de la salle", title: "Renommer la salle" } });
@@ -46,7 +55,8 @@ export function roomScreen(shell: Shell): Screen {
   const tools = doorTools(shell);
   const invite = h("div", { class: "room-invite" }, h("h2", {}, "Inviter"), code, copied, link, tools.el);
   /** Un compte a sa couleur préférée ; un invité choisit ici. */
-  const colors = h("div", { class: "colors", attrs: { role: "radiogroup", "aria-label": "Ma couleur" } });
+  const colors = h("div", { class: "colors", attrs: { role: "radiogroup", "aria-label": "Ta couleur" } });
+  const myColor = h("div", { class: "my-color" }, h("h3", {}, "Ta couleur"), colors);
   let colorsFor = "";
   let playersFor = "";
   const readyBtn = h("button", { class: "btn primary big" });
@@ -99,7 +109,7 @@ export function roomScreen(shell: Shell): Screen {
         h(
           "div",
           { class: "room-cols" },
-          h("div", { class: "room-people" }, h("h2", {}, "À table"), players, colors, invite),
+          h("div", { class: "room-people" }, h("h2", {}, "À table"), players, myColor, shell.carrierSlot, invite),
           h("div", { class: "room-rules" }, h("h2", {}, "Règles de la partie"), picker, settings),
         ),
         h("footer", {}, leave, waiting, readyBtn, startBtn),
@@ -135,7 +145,7 @@ export function roomScreen(shell: Shell): Screen {
           }),
         );
       }
-      colors.hidden = mine === undefined;
+      myColor.hidden = mine === undefined;
       if (code.textContent !== room.code) code.textContent = room.code;
 
       // Choix du jeu (hôte), affiché tout de suite.
@@ -143,10 +153,14 @@ export function roomScreen(shell: Shell): Screen {
       const shown = pending?.action.t === "room.game" ? pending.action.game : room.game;
       if (artFor !== shown) {
         artFor = shown;
-        // Le jeu le plus lourd arrive pendant qu'on attend les autres.
-        if (shown === "theheist") void import("../games/theheist/preload.js").then((m) => m.preload()).catch(() => {});
         // La première fois, l'entraînement s'ouvre tout seul : on découvre les touches avant le combat.
         train(!FAST && PRACTICE[shown]?.ready() === false);
+      }
+      // Le jeu le plus lourd arrive pendant qu'on attend les autres, avec le lieu choisi et lui seul.
+      const place = shown === "theheist" && room.game === shown && "map" in room.settings ? room.settings.map : "";
+      if (place && placeFor !== place) {
+        placeFor = place;
+        void import("../games/theheist/preload.js").then((m) => m.preload(place)).catch(() => {});
       }
       picker.replaceChildren(
         ...GAME_IDS.map((id) => h("button", { class: id === shown ? "seg active" : "seg", attrs: { disabled: !isHost, "data-game": id }, on: { click: () => shell.act({ t: "room.game", game: id }) } }, GAMES[id].name)),
@@ -155,18 +169,33 @@ export function roomScreen(shell: Shell): Screen {
       if (key !== fieldsFor) {
         fieldsFor = key;
         controls.clear();
+        fields.clear();
         clear(settings);
         for (const f of SETTINGS_FIELDS[room.game]) {
           const [el, set] = settingControl(f, (k, value) => shell.act({ t: "room.settings", settings: { [k]: value } }));
           controls.set(f.key, set);
+          fields.set(f.key, el);
           settings.append(el);
         }
       }
       const values = settingsNow(room.settings, s) as Record<string, unknown>;
       for (const [k, set] of controls) set(values[k], isHost);
+      const cash = fields.get("bankCash");
+      if (cash) cash.hidden = values.bankMode !== "custom";
 
-      // Refaite seulement si elle change : un bouton remplacé sous la souris perdrait le clic.
-      const list = JSON.stringify([room.players, room.waiting, isHost, me && readyNow(s, me.id, me.ready)]);
+      // Mon « prêt » a sauté : on dit pourquoi, et l'on entoure ce qui a changé jusqu'à ce que je confirme.
+      const now: Seen = { game: room.game, settings: room.settings, ready: !!room.players.find((p) => p.id === me?.id)?.ready };
+      const lost = isHost ? null : unready(seen, now);
+      if (lost) {
+        notice = lost.game ? "L'hôte a changé de jeu, confirme que tu es prêt." : "L'hôte a changé une règle, confirme que tu es prêt.";
+        moved = new Set(lost.keys);
+      } else if (notice && seen) for (const k of changed(seen, now)) moved.add(k);
+      if (isHost || now.ready) (notice = ""), moved.clear();
+      seen = now;
+      for (const [k, el] of fields) el.classList.toggle("changed", moved.has(k));
+
+      // Refaite seulement si elle change, ping mis à part : un bouton remplacé sous la souris perdrait le clic.
+      const list = JSON.stringify([steady(room), room.waiting, isHost, me && readyNow(s, me.id, me.ready)]);
       if (list !== playersFor) {
         playersFor = list;
         players.replaceChildren(
@@ -178,12 +207,13 @@ export function roomScreen(shell: Shell): Screen {
               { class: `${p.connected ? "" : "away"}${p.id === me?.id ? " me" : ""}` },
               dot(p.color),
               h("span", { class: "pname" }, p.name),
+              p.id === me?.id ? youTag() : null,
               p.guest ? h("span", { class: "tag" }, GUEST_TAG) : null,
+              h("span", { class: ready && p.connected ? "ok state" : "muted state" }, state),
               isHost && p.id !== me?.id ? kickButton(shell, p) : null,
-              h("span", { class: ready && p.connected ? "ok" : "muted" }, state),
             );
           }),
-          ...room.waiting.map((p) => h("li", { class: p.connected ? "" : "away" }, h("span", { class: "pname" }, p.name), p.guest ? h("span", { class: "tag" }, GUEST_TAG) : null, isHost && !p.host ? kickButton(shell, p) : null, h("span", { class: "muted" }, p.host ? "hôte" : "attend une place"))),
+          ...room.waiting.map((p) => h("li", { class: p.connected ? "" : "away" }, h("span", { class: "pname" }, p.name), p.id === me?.id ? youTag() : null, p.guest ? h("span", { class: "tag" }, GUEST_TAG) : null, h("span", { class: "muted state" }, p.host ? "hôte" : "attend une place"), isHost && !p.host ? kickButton(shell, p) : null)),
         );
       }
       const min = GAMES[room.game].minPlayers;
@@ -193,9 +223,10 @@ export function roomScreen(shell: Shell): Screen {
       if (me) readyBtn.textContent = readyNow(s, me.id, me.ready) ? "Finalement, attends" : "Je suis prêt";
       startBtn.hidden = !isHost;
       startBtn.disabled = late.length > 0 || !enough;
-      waiting.textContent = !enough ? `Il faut au moins ${min} joueurs.` : late.length ? `On attend ${late.join(", ")}.` : isHost ? "Tout le monde est prêt." : "L'hôte lance la partie.";
+      waiting.textContent = notice || (!enough ? `Il faut au moins ${min} joueurs.` : late.length ? `On attend ${late.join(", ")}.` : isHost ? "Tout le monde est prêt." : "L'hôte lance la partie.");
+      waiting.classList.toggle("warn", !!notice);
       const away = awaitingHost(room, "La partie se lancera");
-      if (away && !isHost) waiting.textContent = away;
+      if (away && !isHost && !notice) waiting.textContent = away;
     },
   };
 }

@@ -47,4 +47,16 @@ describe("pseudos et codes", () => {
     expect(normalizeRoomCode("ABCD0")).toBeNull(); // 0 exclu (ambigu)
     expect(normalizeRoomCode("ABCD")).toBeNull();
   });
+
+  it("une salle de TheHeist gardée du temps des deux règles d'objets et des robots s'ouvre, avec tous ses autres réglages", () => {
+    const base = defaultSettings("theheist");
+    for (const objets of ["tous", "vrai"]) {
+      const old = { ...base, map: "rue", rounds: 2, objets, robots: "peu" };
+      expect(parseSettings("theheist", old)).toEqual({ ok: true, value: { ...base, map: "rue", rounds: 2 } });
+      expect(parseSettings("theheist", { rounds: 3 }, old as typeof base)).toEqual({ ok: true, value: { ...base, map: "rue", rounds: 3 } });
+    }
+    expect(parseSettings("theheist", { ...base, inconnu: 1 }).ok).toBe(false);
+    // Une salle pour une personne : on y joue à deux.
+    expect(parseSettings("theheist", { ...base, maxPlayers: 1 })).toEqual({ ok: true, value: { ...base, maxPlayers: 2 } });
+  });
 });

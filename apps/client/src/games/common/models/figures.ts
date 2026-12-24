@@ -57,6 +57,8 @@ function sample(clip: Clip, t: number, n: number, out: Float32Array): void {
 }
 
 const sa = new Float32Array(256);
+/** Phase de la foulée au départ : le pied gauche finit son appui, le droit part devant. */
+const START = 0.15;
 
 /** `out` = p × q, quaternions rangés à la suite. */
 function times(out: Float32Array, o: number, p: Float32Array, a: number, q: Float32Array, b: number): void {
@@ -96,7 +98,9 @@ const [q0, q1, q2, q3, q4] = Array.from({ length: 5 }, () => new THREE.Quaternio
 export class Animator {
   /** Pose finale : rotations locales, puis décalage du bassin. */
   readonly pose: Float32Array;
+  /** Écart entre la pose d'avant et celle d'après, par os : il s'efface pendant que le nouveau geste avance déjà. */
   private readonly from: Float32Array;
+  private late = false;
   /** Pose sans le regard ni le sac : c'est d'elle que partent les fondus. */
   private readonly plain: Float32Array;
   private readonly n: number;
@@ -104,13 +108,19 @@ export class Animator {
   private clip: Clip | null = null;
   private t = 0;
   private rate = 1;
-  /** Reste du fondu depuis la pose figée, de 1 à 0. */
+  /** Reste du fondu, de 1 à 0. */
   private blend = 0;
   private fade = 0.15;
   private gait = 0;
   private pace = 0;
-  /** Vitesse lissée : un départ brusque ne fait pas sauter la pose. */
-  private eased = 0;
+  /** Vitesse lissée, devant et à gauche : un départ brusque ne fait pas sauter la pose. */
+  private ahead = 0;
+  private aside = 0;
+  /** Allures dans les huit directions, si le fichier les a : `run`, `run_45` à gauche en avant… */
+  private readonly gaits = new Map<string, Clip[]>();
+  /** Réception d'un saut en pleine course : reste, de 1 à 0, et force. */
+  private dip = 0;
+  private dipK = 0;
   private top: Clip | null = null;
   private topT = 0;
   private topW = 0;
@@ -138,6 +148,8 @@ export class Animator {
   /** Regard ajouté à la pose, en radians : gauche, bas. Une arme tenue suit `lookPitch`. */
   lookYaw = 0;
   lookPitch = 0;
+  /** Buste tourné par rapport aux jambes (rad, à gauche) : on vise sans que les pieds pivotent. */
+  twist = 0;
 
   constructor(private readonly rig: Rig) {
     this.n = rig.names.length;
@@ -160,6 +172,7 @@ export class Animator {
       return { bones, up, l1: len(bones[1]), l2: len(bones[2]), palm: rig.palms?.get(limb) ?? PALM[limb], at: new THREE.Vector3(), k: 0 };
     };
     this.touches = { main_g: touch("main_g", ["bras", "avantbras"]), main_d: touch("main_d", ["bras", "avantbras"]), pied_g: touch("pied_g", ["cuisse", "tibia"]), pied_d: touch("pied_d", ["cuisse", "tibia"]) };
+    for (const k of ["walk", "jog", "run", "crouch_walk"]) this.gaits.set(k, [0, 45, 90, 135, 180, -135, -90, -45].map((d) => rig.clips.get(d ? `${k}_${d}` : k) ?? rig.clips.get(k)!));
     sample(rig.clips.get("idle")!, 0, this.n, this.pose);
     this.plain.set(this.pose);
   }
@@ -174,7 +187,7 @@ export class Animator {
   }
 
   private freeze(fade: number): void {
-    this.from.set(this.plain);
+    this.late = fade > 0;
     this.blend = fade > 0 ? 1 : 0;
     this.fade = fade;
   }
@@ -197,7 +210,7 @@ export class Animator {
    * Montre un geste à une phase imposée, de 0 à 1 : un franchissement suit la hauteur du bord, pas l'horloge. À rappeler
    * à chaque image, avant `update`.
    */
-  scrub(name: string, phase: number, fade = 0.06): void {
+  scrub(name: string, phase: number, fade = 0.1): void {
     if (this.clip?.name !== name) this.play(name, { fade });
     if (this.clip) (this.t = Math.max(0, Math.min(0.9999, phase)) * this.clip.info.duration), (this.rate = 0);
   }
@@ -210,6 +223,24 @@ export class Animator {
     const t = this.touches[limb];
     t.at.set(x, y, z);
     t.k = Math.max(0, Math.min(1, k));
+  }
+
+  /** Où en est la paume ou la boule d'un pied dans la pose en cours, dans le repère du personnage. */
+  ball(limb: Limb, out: { x: number; y: number; z: number }): void {
+    const t = this.touches[limb];
+    this.root(t);
+    for (const b of t.bones) {
+      t0.add(t1.fromArray(this.rig.offset, b * 3).applyQuaternion(q0));
+      q0.multiply(q1.fromArray(this.pose, b * 4));
+    }
+    t0.add(t1.copy(t.palm).applyQuaternion(q0));
+    (out.x = t0.x), (out.y = t0.y), (out.z = t0.z);
+  }
+  /** Y amène ce membre tout de suite, dans la pose en cours. */
+  pin(limb: Limb, x: number, y: number, z: number): void {
+    this.touch(limb, x, y, z, 1);
+    this.settle(this.touches[limb]);
+    this.touches[limb].k = 0;
   }
 
   /** Geste ajouté au reste (`tete_balaie`) : les mains gardent leur arme. Rejouer le même ne fait rien tant qu'il dure. */
@@ -271,8 +302,14 @@ export class Animator {
     this.joltSide = -this.joltSide;
   }
 
-  /** À appeler une fois par image. `speed` : vitesse au sol en m/s ; `dt` en secondes. */
-  update(dt: number, speed = 0, crouch = false): void {
+  /** Réception sans s'arrêter : les jambes encaissent, la course continue. `k` de 0 à 1. */
+  land(k: number): void {
+    this.dip = 1;
+    this.dipK = k;
+  }
+
+  /** À appeler une fois par image. `speed` : vitesse au sol en m/s, vers l'avant ; `side` : vers la gauche ; `dt` en secondes. */
+  update(dt: number, speed = 0, crouch = false, side = 0): void {
     const { n, pose } = this;
     if (this.clip) {
       this.t += dt * this.rate;
@@ -281,9 +318,16 @@ export class Animator {
     if (this.clip) sample(this.clip, this.t, n, pose);
     else {
       if (crouch !== this.crouched) this.freeze(0.14);
-      this.move(dt, speed, crouch);
+      this.move(dt, speed, side, crouch);
     }
     this.crouched = crouch;
+    if (this.dip > 0) {
+      this.dip = Math.max(0, this.dip - dt / 0.26);
+      // Plie en 60 ms, se redresse en 200.
+      const k = (this.dip > 0.77 ? (1 - this.dip) / 0.23 : this.dip / 0.77) * this.dipK;
+      const low = this.rig.clips.get("land");
+      if (low && k > 0) sample(low, low.info.duration * 0.3, n, sa), mix(pose, sa, k * k * (3 - 2 * k), null, n);
+    }
     // Haut du corps.
     if (this.brief() && this.topT + dt * this.topRate >= this.top!.info.duration) {
       const next = this.topNext;
@@ -308,10 +352,11 @@ export class Animator {
       mix(pose, sa, w, info.aplomb ? this.arms[String(info.bras)]! : this.masks, n);
       if (info.aplomb && !kept?.info.aplomb) this.upright(w);
     }
+    if (this.late) this.part();
     if (this.blend > 0) {
       this.blend = Math.max(0, this.blend - dt / Math.max(0.001, this.fade));
       const k = this.blend * this.blend * (3 - 2 * this.blend);
-      if (k > 0) mix(pose, this.from, k, null, n);
+      if (k > 0) this.join(k);
     }
     this.plain.set(pose);
     // Buste d'aplomb : la tête suit déjà la visée avec lui.
@@ -326,15 +371,52 @@ export class Animator {
       this.turn(this.head, -0.2 * k * this.joltSide, 0.34 * k);
     }
     // Le sac a son poids : il retarde sur les à-coups.
-    const push = Math.max(-40, Math.min(40, (speed - this.pace) / Math.max(dt, 0.004)));
-    this.pace = speed;
+    const pace = Math.hypot(speed, side);
+    const push = Math.max(-40, Math.min(40, (pace - this.pace) / Math.max(dt, 0.004)));
+    this.pace = pace;
     for (let left = Math.min(dt, 0.1); left > 0; left -= 0.008) {
       const h = Math.min(0.008, left);
       this.swingV += (-this.swing * 190 - this.swingV * 12 - push * 0.5) * h;
       this.swing += this.swingV * h;
     }
+    if (this.twist && !this.clip && !this.top?.info.aplomb) this.turn(this.spine[1], this.twist * 0.45, 0), this.turn(this.spine[2], this.twist * 0.55, 0);
     if (Math.abs(this.swing) > 0.002) this.turn(this.bag, 0, Math.max(-0.35, Math.min(0.35, this.swing)));
     for (const k in this.touches) if (this.touches[k as Limb].k > 0) this.settle(this.touches[k as Limb]);
+  }
+
+  /** Retient de combien chaque os s'écarte du nouveau geste, au moment d'en changer. */
+  private part(): void {
+    const { n, pose, plain, from } = this;
+    this.late = false;
+    for (let b = 0; b < n; b++) {
+      const j = b * 4;
+      // Ancienne × inverse de la nouvelle.
+      const bx = -pose[j]!, by = -pose[j + 1]!, bz = -pose[j + 2]!, bw = pose[j + 3]!;
+      const ax = plain[j]!, ay = plain[j + 1]!, az = plain[j + 2]!, aw = plain[j + 3]!;
+      const w = aw * bw - ax * bx - ay * by - az * bz;
+      const s = w < 0 ? -1 : 1;
+      from[j] = s * (aw * bx + ax * bw + ay * bz - az * by);
+      from[j + 1] = s * (aw * by - ax * bz + ay * bw + az * bx);
+      from[j + 2] = s * (aw * bz + ax * by - ay * bx + az * bw);
+      from[j + 3] = s * w;
+    }
+    for (let j = n * 4; j < n * 4 + 3; j++) from[j] = plain[j]! - pose[j]!;
+  }
+  /** Remet une part `k` de cet écart par-dessus le geste en cours. */
+  private join(k: number): void {
+    const { n, pose, from } = this;
+    for (let b = 0; b < n; b++) {
+      const j = b * 4;
+      let ax = from[j]! * k, ay = from[j + 1]! * k, az = from[j + 2]! * k, aw = 1 - k + from[j + 3]! * k;
+      const l = 1 / Math.sqrt(ax * ax + ay * ay + az * az + aw * aw);
+      (ax *= l), (ay *= l), (az *= l), (aw *= l);
+      const bx = pose[j]!, by = pose[j + 1]!, bz = pose[j + 2]!, bw = pose[j + 3]!;
+      pose[j] = aw * bx + ax * bw + ay * bz - az * by;
+      pose[j + 1] = aw * by - ax * bz + ay * bw + az * bx;
+      pose[j + 2] = aw * bz + ax * by - ay * bx + az * bw;
+      pose[j + 3] = aw * bw - ax * bx - ay * by - az * bz;
+    }
+    for (let j = n * 4; j < n * 4 + 3; j++) pose[j]! += from[j]! * k;
   }
 
   /** Ajoute l'écart entre le geste et sa première image, sur le tronc et la tête. */
@@ -352,10 +434,9 @@ export class Animator {
     }
   }
 
-  /** Deux os vers un point : la main ou le pied y va, le coude ou le genou reste dans son plan. */
-  private settle(t: Touch): void {
+  /** De la racine à l'attache d'un membre : q0 l'orientation, t0 la place. */
+  private root(t: Touch): void {
     const { rig, pose, n } = this;
-    // De la racine à l'attache du membre : q0 l'orientation, t0 la place.
     q0.identity();
     t0.set(0, 0, 0);
     for (const b of t.up) {
@@ -364,6 +445,11 @@ export class Animator {
       t0.add(t1.applyQuaternion(q0));
       q0.multiply(q1.fromArray(pose, b * 4));
     }
+  }
+  /** Deux os vers un point : la main ou le pied y va, le coude ou le genou reste dans son plan. */
+  private settle(t: Touch): void {
+    const { rig, pose } = this;
+    this.root(t);
     const [a, b, c] = t.bones;
     const off = (i: number, out: THREE.Vector3, q: THREE.Quaternion): THREE.Vector3 => out.fromArray(rig.offset, i * 3).applyQuaternion(q);
     t0.add(off(a, t1, q0)); // épaule
@@ -408,9 +494,12 @@ export class Animator {
     // Buste du geste, dans le repère du personnage.
     times(qa, 0, sa, a * 4, sa, b * 4);
     times(qa, 0, qa, 0, sa, c * 4);
-    qa[8] = Math.sin(this.lookPitch / 2);
-    qa[9] = qa[10] = 0;
-    qa[11] = Math.cos(this.lookPitch / 2);
+    // Lacet de la torsion, puis hausse.
+    const [cy, sy, cx, sx] = [Math.cos(this.twist / 2), Math.sin(this.twist / 2), Math.cos(this.lookPitch / 2), Math.sin(this.lookPitch / 2)];
+    qa[8] = cy * sx;
+    qa[9] = sy * cx;
+    qa[10] = -sy * sx;
+    qa[11] = cy * cx;
     times(qa, 0, qa, 8, qa, 0);
     // Moins le bassin et le dos tels que les mènent les jambes.
     times(qa, 4, this.pose, a * 4, this.pose, b * 4);
@@ -421,34 +510,47 @@ export class Animator {
     toward(this.pose, c * 4, qa, 0, w);
   }
 
-  /** Attente, marche, trot et course, mêlés selon la vitesse, pieds en phase. */
-  private move(dt: number, speed: number, crouch: boolean): void {
+  /**
+   * Attente, marche, trot et course, mêlés selon la vitesse et la direction, pieds en phase. Le cycle avance avec le sol : la foulée est
+   * celle que donnent vraiment les clips mêlés, le pied posé ne glisse pas.
+   */
+  private move(dt: number, forward: number, side: number, crouch: boolean): void {
     const { rig, n, pose } = this;
-    const c = (k: string) => rig.clips.get(k)!;
-    this.eased += Math.max(-dt * 28, Math.min(dt * 28, speed - this.eased));
-    const v = this.eased;
-    // Deux allures voisines se mêlent : marche et trot, ou trot et course. Accroupi, il n'y en a qu'une.
-    const jog = c("jog");
-    const quick = v > jog.info.speed!;
-    const slow = crouch ? c("crouch_walk") : quick ? jog : c("walk");
-    const fast = quick ? c("run") : jog;
-    const vs = slow.info.speed!;
-    const vf = fast.info.speed!;
-    const k = crouch ? 0 : Math.max(0, Math.min(1, (v - vs) / (vf - vs)));
-    // Longueur de foulée à cette vitesse : le cycle avance avec le sol, pas avec le temps.
-    const stride = vs * slow.info.duration * (1 - k) + vf * fast.info.duration * k;
-    this.gait = (this.gait + (Math.max(speed, 0) * dt) / stride) % 1;
+    const k = 1 - Math.exp(-dt / 0.045);
+    this.ahead += (forward - this.ahead) * k;
+    this.aside += (side - this.aside) * k;
+    const v = Math.hypot(this.ahead, this.aside);
     this.t += dt;
-    sample(c(crouch ? "crouch" : "idle"), this.t, n, pose);
-    const w = Math.min(1, v / (crouch ? 0.8 : 1.2));
-    if (w > 0) {
-      sample(slow, this.gait * slow.info.duration, n, sa);
-      mix(pose, sa, w, null, n);
+    sample(rig.clips.get(crouch ? "crouch" : "idle")!, this.t, n, pose);
+    // On part d'un pied déjà posé, qui pousse.
+    if (v < 0.05) return void (this.gait = START);
+    // Deux allures voisines : marche et trot, ou trot et course. Accroupi, il n'y en a qu'une.
+    const quick = v > this.gaits.get("jog")![0]!.info.speed!;
+    const slow = this.gaits.get(crouch ? "crouch_walk" : quick ? "jog" : "walk")!;
+    const fast = this.gaits.get(quick ? "run" : "jog")!;
+    const vs = slow[0]!.info.speed!;
+    const mixed = crouch ? 0 : Math.max(0, Math.min(1, (v - vs) / (fast[0]!.info.speed! - vs)));
+    // Deux directions voisines, à 45° l'une de l'autre.
+    const turn = (Math.atan2(this.aside, this.ahead) / (Math.PI / 4) + 8) % 8;
+    const one = Math.floor(turn) % 8;
+    const two = (one + 1) % 8;
+    const between = turn - Math.floor(turn);
+    const start = Math.min(1, 0.25 + v / (crouch ? 1 : 1.5));
+    // Somme des poids déjà posés : chaque clip prend sa part de ce qui reste.
+    let sum = 1 - start;
+    let [sx, sy] = [0, 0];
+    for (let i = 0; i < 4; i++) {
+      const w = start * (i & 1 ? between : 1 - between) * (i & 2 ? mixed : 1 - mixed);
+      if (w < 0.01) continue;
+      const c = (i & 2 ? fast : slow)[i & 1 ? two : one]!;
+      sample(c, this.gait * c.info.duration, n, sa);
+      sum += w;
+      mix(pose, sa, w / sum, null, n);
+      const long = c.info.speed! * c.info.duration * w;
+      const a = ((i & 1 ? two : one) * Math.PI) / 4;
+      (sx += Math.cos(a) * long), (sy += Math.sin(a) * long);
     }
-    if (k > 0) {
-      sample(fast, this.gait * fast.info.duration, n, sa);
-      mix(pose, sa, k, null, n);
-    }
+    this.gait = (this.gait + (Math.hypot(forward, side) * dt) / Math.max(0.4, Math.hypot(sx, sy))) % 1;
   }
 
   /** Tourne un os sur place (repère du jeu : y en haut, z devant). */
@@ -529,6 +631,10 @@ export class Figures implements SkinSource {
     this.batches.set(name, { mesh, row, lit, n: 0 });
     this.group.add(mesh);
     return mesh;
+  }
+
+  has(name: string): boolean {
+    return this.batches.has(name);
   }
 
   begin(): void {

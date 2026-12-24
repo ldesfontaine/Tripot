@@ -14,6 +14,9 @@ montant en euros est donc multiplié par dix.
 **Effort.** Petit : une valeur ou une règle à changer, avec son essai. Moyen : la règle, l'écran et les robots. Gros :
 un mécanisme nouveau.
 
+**Depuis.** Le reste de cette étude garde le texte d'avant les changements. L'état du code d'aujourd'hui est dans
+[Relecture contre le code](#relecture-contre-le-code), en fin de page.
+
 ## D'un coup d'œil
 
 | N° | Sujet | Type | Déjà réglable ? | Conseil | Effort |
@@ -395,3 +398,76 @@ c'est donc une source secondaire. Le loyer nu double si on a tout le groupe, dan
 **Côté jeu :** lu dans le code au commit `1e232a9`, dossier `packages/shared/src/games/monoflop/`. Les chiffres de
 parties de robots viennent de
 [`2026-12-22-monoflop-regles-classiques.md`](../playtests/2026-12-22-monoflop-regles-classiques.md).
+
+## La banque : ce que dit la règle, et l'option « Banque limitée »
+
+**La règle.** « La banque ne fait jamais faillite : elle peut mettre en circulation autant d'argent que nécessaire sous
+forme de reconnaissances de dettes écrites sur du papier ordinaire. » [B, « Préparation du jeu », point 4, page 2 du
+livret]. Seuls les bâtiments sont limités : 32 maisons, 12 hôtels, et « s'il ne reste plus de maisons à vendre, vous devez
+attendre » [B, « Crise du bâtiment », page 6]. Le jeu applique déjà cette pénurie.
+
+**Chez nous, le propriétaire du projet ne veut pas de banque sans fond.** Le réglage « Argent de la banque » a trois
+choix :
+
+- **Comme la boîte** (par défaut) : la caisse a l'argent d'une boîte, moins l'argent de départ distribué. Une boîte
+  d'avant 2008 contient 15 140 $ : 20 billets de 500 et de 100, 30 de 50, 50 de 20, 40 de 10, de 5 et de 1. Depuis 2008,
+  20 580 $. Sources non officielles : [monopolyland](https://www.monopolyland.com/how-much-money-in-monopoly-set/) et le
+  [wiki des passionnés](https://monopoly.fandom.com/wiki/Monopoly) ; pas de notice d'éditeur trouvée.
+- **Le change.** Dix francs pour un dollar, comme partout où l'argent passe par la banque : départ 15 000 F pour 1 500 $,
+  prime 2 000 F, amende 500 F, loyers et maisons des titres d'origine. La boîte vaut donc **151 400 F**, et la caisse
+  121 400 F à deux, 91 400 F à quatre, 61 400 F à six. (Nos terrains coûtent environ douze fois le prix d'origine, mais
+  c'est le choix de notre plateau, pas notre monnaie.)
+- **Montant libre**, ou **Illimitée** : la règle écrite.
+
+Quand la caisse est limitée :
+
+| N° | Cas | Ce qui se passe |
+|---:|---|---|
+| 1 | Entrées : achat, enchère, construction, taxe et amende, caution, gage levé, 10 % | La somme retourne dans la caisse. Avec la cagnotte, taxes et amendes vont dans la cagnotte, pas dans la caisse. |
+| 2 | Retour à Tontouta | La banque paie la prime, ou ce qu'il lui reste, même zéro. Le journal le dit. |
+| 3 | Carte qui fait gagner | Pareil. Si la carte paie plusieurs joueurs, celui qui l'a tirée est servi d'abord, puis les suivants dans l'ordre du tour. |
+| 4 | Hypothèque | La banque prête la moitié du prix, ou ce qu'il lui reste ; le bien est en gage et se récupère au prix du titre. Caisse vide : refusé, on ne gage pas un bien pour rien. |
+| 5 | Vente d'une maison, d'un hôtel ou d'une région | La banque paie la moitié du prix, ou ce qu'il lui reste, même zéro ; le bâtiment part quand même, ce qui libère le terrain pour un échange. |
+| 6 | Faillite | Les bâtiments rendus sont payés au ruiné dans la même limite, avant que son argent passe au créancier. |
+| 7 | Dette | « Couvrir ma dette » ne compte que ce que la banque peut vraiment payer. Si cela ne suffit pas, la faillite est permise. |
+| 8 | Argent entre joueurs, cagnotte | La banque n'y touche pas. |
+| 9 | Partie sauvegardée avant ce réglage | La banque reste sans limite. |
+
+Les essais de ces cas sont dans `packages/shared/src/games/monoflop/banque.test.ts`.
+
+## Relecture contre le code
+
+Faite après les vraies règles, ligne par ligne, sur la branche `ldesfontaine/monoflop-cartes`.
+
+| N° | Sujet | État dans le code |
+|---:|---|---|
+| 1 | Doubles | Fait : on relance, le troisième mène au Camp Est. |
+| 2 | Loyers et bâtiments | Fait : les 22 titres d'origine, quatre maisons puis un hôtel. |
+| 3 | Sortir de prison | Fait : 500 F, bon ou double ; au troisième essai raté on paie et on avance. |
+| 4 | Limite de tours | Changé : « aucune » par défaut. La limite reste une option. |
+| 5 | Faillite envers un joueur | Fait : il prend tout. |
+| 6 | Gendarmerie | Fait : toujours en prison. |
+| 7 | Tribus | Gardé : 4 % de l'argent du visiteur par tribu. |
+| 8 | Bus | Fait : enlevé. |
+| 9 | Cagnotte | Fait : éteinte par défaut. |
+| 10 | Prime de départ | Fait : 2 000 F. |
+| 11 | Hypothèque | Fait : moitié du prix, levée à 10 % de plus. |
+| 12 | Revente | Fait : moitié prix. |
+| 13 | Cartes | Gardé, sauf les bons « loyer offert » et « chantier offert » : ils venaient de deux cartes « Coutume » ajoutées par nous, ni du vrai jeu ni des cases Tribu. Retirées. « La maison de famille » (un étage offert tout de suite) reste, comme les autres effets à nous. |
+| 14 à 15 | Taxes, compagnies | Gardé. |
+| 16 | 32 maisons, 12 hôtels | Fait : dès qu'on en demande plus qu'il n'en reste, ils partent un à un aux enchères. « Demander » : ce que chacun peut poser et payer tout de suite, un bâtiment par terrain. |
+| 17 | Faillite envers la banque | Fait : biens vendus aux enchères (rien si les enchères sont coupées). |
+| 18 | Construire à tout moment | Fait, sauf pendant un achat, une dette ou une enchère. |
+| 19 | Enchères | Fait : première mise libre. Chronomètre et pas de 10 F gardés. |
+| 20 | Gage reçu | Fait : 10 % tout de suite. |
+| 21 | Don d'argent | Fait : ni don ni prêt. Un bien cédé pour 10 F reste possible. |
+| 22 à 23 | Plateau, écran | Gardé : loyer pris tout seul, ordre tiré au sort, gage compté pour moitié au compte final. |
+
+### Écarts qui restent, non corrigés parce qu'ils changent le jeu
+
+| | Règle | Chez nous |
+|---|---|---|
+| B | Un terrain du groupe en gage annule le loyer doublé des autres [B, 2001]. | Le double reste, comme en 2022 [C]. |
+| C | Le loyer se réclame ; oublié, il est perdu [B]. | Pris tout seul. |
+| D | La dernière maison s'enchérit à partir du prix le plus bas du titre [B]. | À partir du prix sur le titre de celui qui la demande. |
+| E | Faillite envers la banque : enchères obligatoires [B]. | L'option « sans enchères » les supprime aussi. |

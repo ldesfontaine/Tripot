@@ -103,8 +103,7 @@ export function measure(link: Link | readonly [Link, Link], arena: string, secon
       }
       const packet = c.tickInput(keys[i]!, now);
       post(i, () => host.input(players[i]!.id, packet));
-      // Toujours une touche par paquet : son numéro est celui de la dernière commande.
-      for (const _ of c.touches.splice(0)) claims[i]!.push((k + 1) & 0xffff), seenHits++;
+      for (const _ of c.touches.splice(0)) claims[i]!.push(c.lastSeq), seenHits++;
     });
     const events = host.step();
     if (events.some((e) => e.e === "swap")) swap = k;
@@ -125,6 +124,7 @@ export function measure(link: Link | readonly [Link, Link], arena: string, secon
           const n = c.corrections.length;
           const stunned = c.local?.act === Act.Stun;
           c.onSnapshot(bytes, now);
+          c.settle(now);
           // Un coup reçu déplace forcément : on ne juge que les moments sans projection.
           if (c.corrections.length > n || n >= 200) if (!stunned && c.local?.act !== Act.Stun && c.local?.act !== Act.Dead && k > 90 && c.corrections.at(-1)! < 400) errors.push(c.corrections.at(-1)!);
         });

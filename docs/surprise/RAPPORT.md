@@ -75,8 +75,8 @@ Plans vus de dessus : [`plans/`](plans/).
 | Métro, basse | 3,6 ms | 2,4 ms | 84 | 137 486 |
 
 Budgets : 6 ms, 130 appels et 280 000 triangles ; 100 appels et 200 000 triangles au cran bas. Dessins et triangles tiennent partout. **Le calcul
-dépasse 6 ms en médiane au cran haut, au casino et au métro** : la machine d'essai portait 25 tâches pour 10 cœurs, et le temps mesuré les
-compte aussi. Au mieux des six relevés, celui que le reste dérange le moins, tout tient. Mesurés dans la même place, les anciens personnages
+dépasse 6 ms en médiane au cran haut, au casino et au métro** : la machine d'essai était très chargée, et le temps mesuré
+compte aussi ces autres travaux. Au mieux des six relevés, celui que le reste dérange le moins, tout tient. Mesurés dans la même place, les anciens personnages
 donnent 9,2 ms au même endroit : les nouveaux ne sont pas en cause. À confirmer sur une machine calme.
 
 Entrer en partie télécharge 1,2 à 1,4 Mo, d'avance si l'on attend en salle.

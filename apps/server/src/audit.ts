@@ -1,5 +1,6 @@
 import { appendFileSync, chmodSync, existsSync, readFileSync, renameSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { scrubFile, scrubJson, type Scrub } from "./scrub.js";
 
 export interface AuditEntry {
   at: string;
@@ -60,6 +61,13 @@ export class AuditLog {
     this.recent.push(entry);
     if (this.recent.length > 200) this.recent.shift();
     return entry;
+  }
+
+  /** Compte supprimé : le journal garde ce qui s'est passé, plus son nom. */
+  forget(scrub: Scrub): void {
+    this.recent = this.recent.map((e) => ({ ...e, admin: scrub(e.admin), target: scrub(e.target) }));
+    for (const file of [this.file, `${this.file}.1`]) if (existsSync(file)) scrubFile(file, (t) => t.split("\n").map((l) => (l && scrub(l) !== l ? scrubJson(l, scrub) : l)).join("\n"));
+    if (existsSync(this.file)) this.size = statSync(this.file).size;
   }
 
   last(n = 50): AuditEntry[] {

@@ -10,6 +10,7 @@ import { pathToFileURL } from "node:url";
 import { launchBrowser } from "../lib/harness.mjs";
 import { blind, installBlinds } from "../lib/tape.mjs";
 import { VIEWS } from "./vues.ts";
+import { viteCache } from "../lib/cache.ts";
 
 const arg = (k: string, d: string) => process.argv.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3) ?? d;
 const ETATS = "lampes,coupe,torche";
@@ -17,7 +18,7 @@ const out = arg("out", "/tmp/lum");
 mkdirSync(out, { recursive: true });
 const viewport = { width: Number(arg("w", "1280")), height: Number(arg("h", "720")) };
 const { createServer } = await import(pathToFileURL(createRequire(resolve("apps/client/package.json")).resolve("vite")).href);
-const vite = await createServer({ root: "apps/client", configFile: false, server: { port: 0, host: "127.0.0.1", hmr: false, watch: null, fs: { allow: ["../.."] } }, optimizeDeps: { entries: ["src/art/lumiere.ts"] }, cacheDir: "/tmp/vite-lum", logLevel: "error" });
+const vite = await createServer({ root: "apps/client", configFile: false, server: { port: 0, host: "127.0.0.1", hmr: false, watch: null, fs: { allow: ["../.."] } }, optimizeDeps: { entries: ["src/art/lumiere.ts"] }, cacheDir: viteCache("lum"), logLevel: "error" });
 await vite.listen();
 const browser = await launchBrowser();
 try {
@@ -29,7 +30,7 @@ try {
     page.on("console", (m) => m.type() === "error" && console.error("page :", m.text().slice(0, 1500)));
     await page.goto(`${vite.resolvedUrls!.local[0]!}lumiere.html${process.argv.includes("--anciennes") ? "?anciennes" : ""}`);
     await page.waitForFunction(() => (window as any).__ready, null, { timeout: 90_000 });
-    const ready = await page.evaluate(([i, s, c, n, m]) => (window as any).__lumiere.open(i, s, c, n, m), [id, arg("zone", "petite") === "petite", q, JSON.parse(arg("nuit", "{}")), { ...(arg("relief", "") ? { relief: arg("relief", "") } : {}), ...(arg("brillance", "") ? { gloss: arg("brillance", "") } : {}) }] as const);
+    const ready = await page.evaluate(([i, s, c, n, m]) => (window as any).__lumiere.open(i, s, c, n, m), [id, arg("zone", "petite") === "petite", q, JSON.parse(arg("nuit", "{}")), { torch: Number(arg("torche", "0")), ...(arg("penombre", "") ? { sight: JSON.parse(arg("penombre", "")) } : {}), ...(arg("relief", "") ? { relief: arg("relief", "") } : {}), ...(arg("brillance", "") ? { gloss: arg("brillance", "") } : {}) }] as const);
     console.log(`${id} ${q} : prêt en ${ready.toFixed(0)} ms`);
     if (process.argv.includes("--matiere")) {
       // Trois matières tour à tour, dans la même page : la charge de la machine pèse autant sur chacune.

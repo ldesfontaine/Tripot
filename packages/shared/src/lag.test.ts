@@ -66,4 +66,19 @@ describe("LagQueue", () => {
     timers.reverse().forEach((t) => t());
     expect(out).toEqual(["salle", "partie"]);
   });
+
+  it("retard coupé en route : ce qui part ensuite ne double pas ce qui attend, puis tout redevient direct", () => {
+    const { deps, advance } = harness([0.5]);
+    const q = new LagQueue({ latencyMs: 450, jitterMs: 0, loss: 0 }, deps);
+    const out: string[] = [];
+    q.push(() => out.push("données"));
+    q.config.latencyMs = 0;
+    advance(100);
+    q.push(() => out.push("fermeture"));
+    expect(out).toEqual([]);
+    advance(350);
+    expect(out).toEqual(["données", "fermeture"]);
+    q.push(() => out.push("après"));
+    expect(out.at(-1)).toBe("après");
+  });
 });

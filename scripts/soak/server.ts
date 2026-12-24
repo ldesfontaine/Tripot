@@ -3,28 +3,55 @@
  * Endurance du serveur seul, dans l'image de production et sous limite mémoire : cinq salles de
  * trois robots enchaînent les parties sans temps mort, le conteneur est mesuré toutes les 10 s.
  *   pnpm soak:server --minutes=10 [--memory=160m] [--image=tripot:local]
+ *   pnpm soak:server --hours=4            plusieurs heures
+ *   --sans-construire  l'image existe déjà          --reseau-hote  sans interface réseau Docker (ne coupe pas les navigateurs
+ *   --port=8797        port d'écoute                    d'une machine partagée), à la place du port publié
+ * Le relevé (e2e-out/soak-serveur.md) est réécrit à chaque mesure ; les lignes d'erreur du serveur vont à côté, dans soak-serveur-erreurs.log.
  * La limite reste à 160 Mo, plus serrée que les 384 Mo de docker-run.sh : le banc cherche une mémoire qui
  * grossit en jouant. La marge de production sert aux rafales de connexions, qu'il ne simule pas.
  */
 import { execFileSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import type { GameId } from "../../packages/shared/src/index.ts";
 import { BotClient } from "../lib/bot-client.ts";
 
 const arg = (k: string, d: string) => process.argv.find((a) => a.startsWith(`--${k}=`))?.split("=")[1] ?? d;
-const minutes = Number(arg("minutes", "10"));
+const flag = (k: string) => process.argv.includes(`--${k}`);
+const minutes = arg("hours", "") ? Number(arg("hours", "")) * 60 : Number(arg("minutes", "10"));
 const memory = arg("memory", "160m");
 const IMAGE = arg("image", "tripot:local");
-const PORT = 8797;
+const PORT = Number(arg("port", "8797"));
 const NAME = "tripot-endurance";
 /** Un coup toutes les 80 ms : juste sous la limite de débit du serveur, bien plus vite que des humains. */
 const THINK = 80;
 const docker = (...a: string[]) => execFileSync("docker", a, { encoding: "utf8" }).trim();
 
-docker("build", "--pull", "-q", "-t", IMAGE, ".");
-docker("run", "-d", "--rm", "--name", NAME, "--init", "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--memory", memory, "--memory-swap", memory, "--pids-limit", "64", "--tmpfs", "/data:uid=65532,gid=65532", "-p", `127.0.0.1:${PORT}:8787`, "-e", `TRIPOT_PUBLIC_URL=http://127.0.0.1:${PORT}`, IMAGE);
+if (!flag("sans-construire")) docker("build", "--pull", "-q", "-t", IMAGE, ".");
+const net = flag("reseau-hote") ? ["--network", "host", "-e", "TRIPOT_HOST=127.0.0.1", "-e", `TRIPOT_PORT=${PORT}`] : ["-p", `127.0.0.1:${PORT}:8787`];
+// Pas de --rm : un conteneur tué (mémoire) garde son journal et son état pour le relevé.
+docker("run", "-d", "--name", NAME, "--init", "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--memory", memory, "--memory-swap", memory, "--pids-limit", "64", "--tmpfs", "/data:uid=65532,gid=65532", ...net, "-e", `TRIPOT_PUBLIC_URL=http://127.0.0.1:${PORT}`, IMAGE);
+
+mkdirSync("e2e-out", { recursive: true });
+const OUT = "e2e-out/soak-serveur.md";
+const ERRORS = "e2e-out/soak-serveur-erreurs.log";
+rmSync(ERRORS, { force: true });
+let errors = 0;
+let seen = 0;
+/** Les lignes d'erreur nouvelles du journal du serveur (journal.ts les écrit « ERREUR … » ; Node, avec la pile). */
+const collectErrors = (): void => {
+  const lines = execFileSync("sh", ["-c", `docker logs ${NAME} 2>&1`], { encoding: "utf8", maxBuffer: 1 << 28 }).split("\n");
+  const bad = lines.slice(seen).filter((l) => /ERREUR|\bError\b|TypeError|RangeError|Unhandled|unhandled|FATAL|heap out of memory/.test(l));
+  seen = Math.max(0, lines.length - 1);
+  if (!bad.length) return;
+  errors += bad.length;
+  appendFileSync(ERRORS, `${bad.join("\n")}\n`);
+};
 
 const rows: { min: number; mo: number; cpu: string }[] = [];
+const report = (head: string): void => {
+  const last = rows.at(-1);
+  writeFileSync(OUT, `${head}\n\nImage ${IMAGE}, limite ${memory}, prévu ${minutes} min, écoulé ${last ? last.min.toFixed(1) : 0} min.\n${totals.games} parties (${Object.entries(totals.byGame).map(([g, n]) => `${g} ${n}`).join(", ")}), erreurs dans le journal du serveur : ${errors}.\n\n| minute | mémoire (Mo) | processeur |\n|---|---|---|\n${rows.map((r) => `| ${r.min.toFixed(1)} | ${r.mo} | ${r.cpu} |`).join("\n")}\n`);
+};
 const totals = { games: 0, moves: 0, byGame: {} as Record<string, number> };
 let stop = false;
 try {
@@ -54,7 +81,7 @@ try {
       const game = games[g % games.length]!;
       await host.act({ t: "room.game", game });
       if (game === "monoflop") await host.act({ t: "room.settings", settings: { maxRounds: 25 } });
-      if (game === "theheist") await host.act({ t: "room.settings", settings: { rounds: 2, roundSec: 60 } });
+      if (game === "theheist") await host.act({ t: "room.settings", settings: { rounds: 1, roundSec: 240 } });
       if (game === "thestick") await host.act({ t: "room.settings", settings: { roundSec: 60 } });
       await host.until(() => host.room!.game === game && host.room!.players.length === 3 && host.room!.players.every((p) => p.host || p.ready));
       const refusal = await host.act({ t: "room.start" });
@@ -77,7 +104,10 @@ try {
     if (early !== undefined) throw early ?? new Error("les tables se sont arrêtées");
     const [mem, cpu] = docker("stats", "--no-stream", "--format", "{{.MemUsage}}|{{.CPUPerc}}", NAME).split("|") as [string, string];
     rows.push({ min: (Date.now() - started) / 60_000, mo: parseFloat(mem), cpu });
-    console.log(`${rows.at(-1)!.min.toFixed(1)} min, ${mem}, CPU ${cpu}, ${totals.games} parties`);
+    collectErrors();
+    if (docker("inspect", "-f", "{{.State.Running}} {{.State.OOMKilled}}", NAME) !== "true false") throw new Error(`le serveur s'est arrêté (${docker("inspect", "-f", "code {{.State.ExitCode}}, mémoire dépassée : {{.State.OOMKilled}}", NAME)})`);
+    console.log(`${rows.at(-1)!.min.toFixed(1)} min, ${mem}, CPU ${cpu}, ${totals.games} parties, ${errors} erreur(s)`);
+    report("En cours");
   }
   stop = true;
   await failure;
@@ -86,12 +116,18 @@ try {
     return s[Math.floor(s.length / 2)]!;
   };
   const [mid, end] = [part(0.25, 0.5), part(0.75, 1)];
-  const ok = end - mid <= Math.max(8, mid * 0.1);
-  const text = `Conteneur limité à ${memory}, ${minutes} min réelles : ${totals.games} parties (${Object.entries(totals.byGame).map(([g, n]) => `${g} ${n}`).join(", ")}), ${totals.moves} coups. Mémoire ${rows[0]!.mo} Mo au début, ${mid} Mo à mi-parcours, ${end} Mo à la fin : ${ok ? "stable" : "MONTE"}.`;
+  collectErrors();
+  const stable = end - mid <= Math.max(8, mid * 0.1);
+  const ok = stable && errors === 0;
+  const text = `Conteneur limité à ${memory}, ${minutes} min réelles : ${totals.games} parties (${Object.entries(totals.byGame).map(([g, n]) => `${g} ${n}`).join(", ")}), ${totals.moves} coups. Mémoire ${rows[0]!.mo} Mo au début, ${mid} Mo à mi-parcours, ${end} Mo à la fin : ${stable ? "stable" : "MONTE"}. Erreurs du serveur : ${errors}.`;
   console.log(text);
-  mkdirSync("e2e-out", { recursive: true });
-  writeFileSync("e2e-out/soak-serveur.md", `${text}\n`);
+  report(`Terminé : ${ok ? "bon" : "À REGARDER"}. ${text}`);
   process.exitCode = ok ? 0 : 1;
+} catch (e) {
+  collectErrors();
+  report(`Planté : ${(e as Error).message}`);
+  throw e;
 } finally {
   docker("stop", "-t", "3", NAME);
+  docker("rm", NAME);
 }

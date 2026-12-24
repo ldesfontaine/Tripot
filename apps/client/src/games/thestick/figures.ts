@@ -27,20 +27,6 @@ export function detach(b: Brush, p: Body, ground: number): void {
   b.disc(p.x(Pt.Head), p.y(Pt.Head), HEAD + 1.8, ground);
 }
 
-/** Les couleurs du salon, éclaircies : sur un décor sourd, les joueurs sont ce qu'il y a de plus clair. */
-export function bright(color: number): number {
-  // Le rose de la salle, si près de l'orange en petit, tire ici vers le magenta.
-  if (color === 0xe0607e) return 0xff74c0;
-  let [r, g, b] = [(color >> 16) & 255, (color >> 8) & 255, color & 255];
-  // On pousse la teinte avant de monter la lumière : un mauve reste mauve, il ne tourne pas au blanc.
-  const mid = (r + g + b) / 3;
-  const boost = (v: number) => Math.max(0, mid + (v - mid) * 1.75);
-  [r, g, b] = [boost(r), boost(g), boost(b)];
-  const k = 255 / Math.max(r, g, b, 1);
-  const lift = (v: number) => Math.round(v * k + (255 - v * k) * 0.12);
-  return (lift(r) << 16) | (lift(g) << 8) | lift(b);
-}
-
 export function drawStickman(b: Brush, f: RenderFighter, p: Body, color: number, now: number): void {
   b.home();
   // Au moment où il encaisse, il n'est plus qu'un trait blanc ; puis sa couleur revient, et l'on voit comment il se plie.
@@ -88,7 +74,16 @@ export function crescent(b: Brush, x: number, y: number, a: number, r: number, o
   b.close().fill(color, alpha);
 }
 
-/** Flèche au-dessus de mon bonhomme, le temps de se repérer. */
-export function marker(b: Brush, x: number, y: number, color: number, alpha: number): void {
-  b.at(x, y, 0, 8).points([-1, -0.7, 1, -0.7, 0, 0.7]).fill(color, alpha).home();
+/**
+ * Ma marque, une flèche au-dessus de la tête. Grande le temps de se repérer (`fresh` de 1 à 0), puis petite, et elle reste :
+ * les couleurs ne suffisent pas toujours à se retrouver dans la mêlée.
+ */
+export function marker(b: Brush, p: Body, feet: number, color: number, fresh: number, bob: number): void {
+  const x = p.x(Pt.Head);
+  // Au-dessus de la tête, ou du corps s'il est à la renverse.
+  const top = Math.min(p.y(Pt.Head), feet - 50) - HEAD;
+  const big = Math.max(0, Math.min(1, fresh));
+  if (big > 0) b.at(x, top - 18 + bob, 0, 8).points(ARROW).fill(color, big).home();
+  if (big < 1) b.at(x, top - 10, 0, 5.5).points(ARROW).fill(color, 0.9 * (1 - big)).home();
 }
+const ARROW = [-1, -0.7, 1, -0.7, 0, 0.7];

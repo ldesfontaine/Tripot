@@ -1,6 +1,7 @@
 import type { MapDef } from "./maps.js";
 import type { MapId } from "./props.js";
 import type { Solid, Space } from "./space.js";
+import { stopsOf } from "./volumes.js";
 
 /*
  * Quelle lumière reçoit ce point ? Un seul modèle, pour le serveur, qui décide qui se voit, et pour l'image.
@@ -106,8 +107,13 @@ export class Walls {
   /** Volume qui a arrêté le dernier rayon, ou -1. */
   by = -1;
 
-  constructor(w: number, d: number, solids: readonly Solid[]) {
-    const own = solids.filter((s) => !s.clear);
+  /** Pour chaque volume, le meuble dont il est une tranche ; son propre rang sinon. */
+  private readonly owner: Int32Array;
+
+  constructor(w: number, d: number, solids: readonly Solid[], owner?: readonly number[]) {
+    const kept = solids.map((_, i) => i).filter((i) => !solids[i]!.clear);
+    const own = kept.map((i) => solids[i]!);
+    this.owner = Int32Array.from(owner ? kept.map((i) => owner[i]!) : own.keys());
     this.n = own.length;
     this.cols = Math.ceil(w / BINS);
     this.rows = Math.ceil(d / BINS);
@@ -133,17 +139,22 @@ export class Walls {
     return -1;
   }
 
+  /** Le meuble dont ce volume est une tranche. */
+  owned(i: number): number {
+    return i < 0 ? -1 : this.owner[i]!;
+  }
+
   /** Ce volume-là se dresse-t-il entre ces deux points ? */
   stops(i: number, ax: number, ay: number, az: number, bx: number, by: number, bz: number): boolean {
     return crosses(this.box, i * 9, this.ramp[i]!, ax, ay, az, bx - ax, by - ay, bz - az);
   }
 
-  /** Quelque chose se dresse-t-il entre ces deux points ? `skip` : volume à ignorer (le mât d'un lampadaire). */
+  /** Quelque chose se dresse-t-il entre ces deux points ? `skip` : meuble à ignorer, toutes ses tranches (le mât d'un lampadaire). */
   blocks(ax: number, ay: number, az: number, bx: number, by: number, bz: number, skip = -1): boolean {
     const dx = bx - ax;
     const dy = by - ay;
     const dz = bz - az;
-    const { cols, rows, first, list, stamp, box, ramp } = this;
+    const { cols, rows, first, list, stamp, box, ramp, owner } = this;
     const run = ++this.run;
     let cx = Math.floor(ax / BINS);
     let cy = Math.floor(ay / BINS);
@@ -160,7 +171,7 @@ export class Walls {
         const c = cy * cols + cx;
         for (let e = first[c]!; e < first[c + 1]!; e++) {
           const i = list[e]!;
-          if (stamp[i] === run || i === skip) continue;
+          if (stamp[i] === run || owner[i] === skip) continue;
           stamp[i] = run;
           if (crosses(box, i * 9, ramp[i]!, ax, ay, az, dx, dy, dz)) return (this.by = i), true;
         }
@@ -277,7 +288,9 @@ function* grids(def: MapDef): Generator<void, Baked> {
   const cols = Math.ceil(def.w / CELL);
   const rows = Math.ceil(def.d / CELL);
   const plane = cols * rows;
-  const walls = new Walls(def.w, def.d, def.solids);
+  const { list: stops, owner } = stopsOf(def.solids);
+  const walls = new Walls(def.w, def.d, stops, owner);
+  const whole = new Walls(def.w, def.d, def.solids, def.solids.map((_, i) => i));
   const zs = Array.from({ length: layers }, (_, k) => sliceZ(slices, k));
   // Cases pleines, et cloisons entre deux cases voisines : le rebond ne les passe pas.
   const solid = new Uint8Array(plane * layers);
@@ -287,7 +300,7 @@ function* grids(def: MapDef): Generator<void, Baked> {
   const one = new Float64Array(9);
   const lo = (v: number): number => Math.max(0, Math.ceil(v / CELL - 0.5));
   const hi = (v: number, n: number): number => Math.min(n - 1, Math.floor(v / CELL - 0.5));
-  for (const s of def.solids) {
+  for (const s of stops) {
     if (s.clear) continue;
     write(s, one, 0);
     const [i0, i1, j0, j1] = [lo(one[0]!), hi(one[1]!, cols), lo(one[2]!), hi(one[3]!, rows)];
@@ -317,7 +330,8 @@ function* grids(def: MapDef): Generator<void, Baked> {
     while (k1 > k0 && zs[k1]! - l.z >= l.r) k1--;
     const n = k1 - k0 + 1;
     const flat = w * h;
-    const mast = walls.around(l.x, l.y, l.z);
+    // Le meuble entier qui porte la lampe : son pied ne lui fait pas d'ombre.
+    const mast = whole.owned(whole.around(l.x, l.y, l.z));
     const at = (i: number, j: number, k: number): number => (k + k0) * plane + (j + y0) * cols + i + x0;
     for (let k = 0; k < n; k++) {
       const z = zs[k + k0]!;

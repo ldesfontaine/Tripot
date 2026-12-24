@@ -2,7 +2,7 @@
  * Entrées et sorties des panneaux. Une sortie se joue sur une copie, déjà hors d'atteinte : l'interface
  * réelle change tout de suite, rien n'attend la fin d'une animation.
  */
-const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+import { CALM as reduced } from "../games/common/calm.js";
 const FAST = location.search.includes("fast");
 const still = (): boolean => FAST || document.hidden || reduced.matches;
 

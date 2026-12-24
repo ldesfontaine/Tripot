@@ -24,6 +24,8 @@ export default defineConfig({
       "/ws": { target: `http://127.0.0.1:${serverPort}`, ws: true },
     },
   },
+  // Un ouvrier charge à la demande le seul jeu dont il a besoin.
+  worker: { format: "es" },
   build: {
     target: "es2022",
     // Pas d'assets inline en data: (la CSP n'autorise data: que pour les images).

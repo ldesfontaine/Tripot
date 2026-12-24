@@ -3,16 +3,17 @@
  * Revue des classes de TheHeist, plusieurs planches en un seul navigateur.
  * Usage : tsx scripts/art/classes.ts <dossier> "nom|1600x700|f=tireur&clips=long_tenu:run" …   (paramètres : apps/client/src/art/classes.ts, ou scene=modeles&f=…)
  */
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { launchBrowser } from "../lib/harness.mjs";
+import { viteCache } from "../lib/cache.ts";
 
 const [out = "/tmp/classes", ...shots] = process.argv.slice(2);
 mkdirSync(out, { recursive: true });
 const { createServer } = await import(pathToFileURL(createRequire(resolve("apps/client/package.json")).resolve("vite")).href);
-const vite = await createServer({ root: "apps/client", configFile: false, server: { port: 0, host: "127.0.0.1", hmr: false, watch: null }, logLevel: "error", cacheDir: `/tmp/vite-classes-${process.pid}` });
+const vite = await createServer({ root: "apps/client", configFile: false, server: { port: 0, host: "127.0.0.1", hmr: false, watch: null }, logLevel: "error", cacheDir: viteCache("classes") });
 await vite.listen();
 const browser = await launchBrowser();
 try {
@@ -34,5 +35,4 @@ try {
   await browser.close();
   await vite.close();
   // Rien ne reste en mémoire vive.
-  rmSync(vite.config.cacheDir, { recursive: true, force: true });
 }

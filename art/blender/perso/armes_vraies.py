@@ -34,7 +34,7 @@ class Arme:
     def bloc(self, nom, d, mat, at, rot=(0, 0, 0), r=0.003, plus=(), faces="abcdef", **k):
         """Pavé aux arêtes rondes ; `plus` : ce qui se cuit dessus (vis, fentes)."""
         m = place(at, rot)
-        self.met(nom, [A.boite(nom, m, *d, self.M[mat], r, 4), *plus], A.boite_bas(m, d[0] - 0.0008, d[1] - 0.0008, d[2] - 0.0008, faces=faces), **k)
+        self.met(nom, [A.boite(nom, m, *d, self.M[mat], r, 4), *plus], (A.boite_ronde if r >= 0.005 else A.boite_bas)(m, *(q - 0.0008 for q in d), *((r,) if r >= 0.005 else ()), faces=faces), **k)
 
     def tour(self, nom, profil, mat, at, rot=(0, 90, 0), seg=10, points=None, plus=(), **k):
         """Pièce tournée autour de x. `profil` : [(rayon, le long, congé)] ; `points` : ce qu'en garde la version légère."""
@@ -43,7 +43,7 @@ class Arme:
         o.data.transform(Matrix(m))
         p = np.array([q[:2] for q in (points or profil)], float)
         s = U.longueurs(p)
-        b = U.tour_bas(p, seg, lambda a, q, S: (a / U.TAU * U.TAU * p[:, 0].max(), q))
+        b = U.tour_bas(p, round(seg * 1.8), lambda a, q, S: (a / U.TAU * U.TAU * p[:, 0].max(), q))
         b = U.bouge(b, m)
         a = b["pos"][b["tri"]]
         plein = np.linalg.norm(np.cross(a[:, 1] - a[:, 0], a[:, 2] - a[:, 0]), axis=1) > 1e-9

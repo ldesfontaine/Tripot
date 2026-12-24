@@ -18,8 +18,11 @@ import {
 } from "@tripot/shared";
 import { WebSocket, WebSocketServer, type RawData } from "ws";
 import type { ServerConfig } from "./config.js";
+import { COPY_MARK } from "@tripot/shared/carry";
+import { Carriers } from "./carry.js";
 import { createHttpHandler } from "./http.js";
-import { AccountStore, type Account } from "./accounts/accounts.js";
+import { createIce } from "./ice.js";
+import { AccountStore, nameKey, type Account } from "./accounts/accounts.js";
 import { createApi } from "./accounts/api.js";
 import { createGuests } from "./accounts/guests.js";
 import { readCookies } from "./accounts/cookies.js";
@@ -27,9 +30,11 @@ import { LoginStore, type Login } from "./accounts/logins.js";
 import { PasswordHasher } from "./accounts/password.js";
 import { LoginThrottle } from "./accounts/throttle.js";
 import { keepCopy, securePrivateDir } from "./files.js";
+import { scrubber, scrubCopies } from "./scrub.js";
 import { hashToken, inviteLink, type InviteStore } from "./invites.js";
 import { Lobby, cleanRoomName, type Rejection, type Room, type Session } from "./lobby.js";
 import { StateFile } from "./persist.js";
+import { SiteStore } from "./site.js";
 import { AuditLog } from "./audit.js";
 import { clearDemotion, pendingDemotions } from "./demotions.js";
 import { clientIp, isLoopback, networkOf, originAllowed } from "./net.js";
@@ -57,6 +62,11 @@ export const CLOSE_CODES: Record<ByeReason, number> = {
 /** Infractions tolérées d'affilée ; une est oubliée toutes les 30 s. */
 const MAX_STRIKES = 5;
 const HEARTBEAT_MS = 15_000;
+/**
+ * Après un gel du réseau, tout ce qu'un joueur a envoyé arrive d'un coup : 60 paquets par seconde de gel, et un lien
+ * muet est coupé au plus tard au deuxième battement. Le surplus se jette sans punir ; au-delà, ce n'est plus un gel.
+ */
+const MAX_BACKLOG = (2 * HEARTBEAT_MS * 60) / 1000 + 200;
 /** Connexions ouvertes et encore muettes, par invité assis. */
 const MAX_MUTE_PER_SEAT = 3;
 /** Après un au revoir, le temps laissé à la page pour raccrocher elle-même. */
@@ -79,8 +89,13 @@ interface Conn {
   session: Session | null;
   bucket: TokenBucket;
   binBucket: TokenBucket;
+  /** Paquets temps réel jetés sans punir. */
+  backlog: TokenBucket;
   strikes: TokenBucket;
   alive: boolean;
+  /** Dernier battement envoyé, et aller-retour mesuré avec lui (ms). */
+  beatAt: number;
+  trip: number | null;
   inLag: LagQueue;
   outLag: LagQueue;
   authTimer: NodeJS.Timeout | null;
@@ -98,6 +113,7 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, o
   const log = journal.say;
   /** Fichiers que le disque refuse d'écrire, montrés à l'administration. */
   const unsaved = new Set<string>();
+  const WIPE = "suppression d'un compte";
   /** `null` : l'écriture est passée. */
   const diskTrouble = (what: string) => (e: unknown) => {
     if (e === null) return void unsaved.delete(what);
@@ -204,23 +220,31 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, o
     return accountOf(s)?.admin ?? false;
   }
 
-  function adminView(): AdminView {
+  /** Pourquoi `by` ne peut pas supprimer `who` ; vide : il peut. Le compte d'hôte est le plus ancien administrateur : il en reste donc toujours un. */
+  function eraseRefusal(by: Account | undefined, who: Account): string {
+    const owner = accounts.owner()?.id;
+    if (who.id === by?.id) return "On ne supprime pas son propre compte.";
+    if (who.id === owner) return "Le compte d'hôte du site ne se supprime pas.";
+    return who.admin && by?.id !== owner ? "Seul l'hôte du site peut supprimer un administrateur." : "";
+  }
+
+  function adminView(by: Account | undefined): AdminView {
     return {
       rooms: lobby.adminRooms(),
       accounts: accounts.list().map((a) => {
         const mine = logins.of(a.id);
-        return { id: a.id, name: a.name, admin: a.admin, disabled: a.disabled, online: lobby.find(a.id)?.connected ?? false, sessions: mine.length, seenAt: mine.length ? Math.max(...mine.map((l) => l.seenAt)) : null };
+        return { id: a.id, name: a.name, admin: a.admin, disabled: a.disabled, erasable: !eraseRefusal(by, a), online: lobby.find(a.id)?.connected ?? false, sessions: mine.length, seenAt: mine.length ? Math.max(...mine.map((l) => l.seenAt)) : null };
       }),
       unsaved: [...unsaved],
       invites: invites.active().map((i) => ({ id: i.id, label: i.label, kind: i.account ? "password" : i.kind === "admin" ? "admin" : "account", createdAt: i.createdAt, expiresAt: i.expiresAt })),
+      site: { carry: site.carry, relay: config.ice.relay !== null },
       audit: audit.last(50),
     };
   }
 
   /** Envoie le tableau de bord à tous les administrateurs connectés. */
   function pushAdmin(): void {
-    const data = adminView();
-    for (const c of conns) if (c.session && c.adminOpen && isAdmin(c.session)) send(c, { t: "admin", data });
+    for (const c of conns) if (c.session && c.adminOpen && isAdmin(c.session)) send(c, { t: "admin", data: adminView(accountOf(c.session)) });
   }
 
   /**
@@ -271,7 +295,7 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, o
     if (a.t === "admin.list") {
       if (c) {
         c.adminOpen = true;
-        send(c, { t: "admin", data: adminView() });
+        send(c, { t: "admin", data: adminView(accountOf(s)) });
       }
       return null;
     }
@@ -283,6 +307,22 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, o
     } else if (a.t === "admin.revoke") {
       const inv = invites.active().find((i) => i.id === a.invite);
       res = { ok: !!inv && invites.revoke(a.invite), target: inv ? `lien « ${inv.label} »` : a.invite };
+    } else if (a.t === "admin.site") {
+      try {
+        site.set({ carry: a.carry });
+        unsaved.delete("réglages du site");
+      } catch (e) {
+        diskTrouble("réglages du site")(e);
+      }
+      for (const room of lobby.rooms.values()) lobby.refresh(room);
+      res = { ok: true, target: `hébergement par un joueur : ${a.carry ? "permis" : "coupé"}` };
+    } else if (a.t === "admin.erase") {
+      const who = accounts.get(a.account);
+      const no = who ? eraseRefusal(accountOf(s), who) : "";
+      if (no) return { code: "move_invalid", msg: no };
+      if (who) erase(who);
+      // Le journal dit qu'un compte a été supprimé, et par qui. Pas lequel : ce serait garder son nom.
+      res = { ok: !!who, target: "" };
     } else if (a.t === "admin.disable" || a.t === "admin.reset" || a.t === "admin.logout") {
       const who = accounts.get(a.account);
       // Un administrateur ne touche pas à un autre : cela se fait en console, par qui tient le serveur.
@@ -321,6 +361,49 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, o
     return true;
   }
 
+  /**
+   * Supprime un compte. Le compte d'abord : dès cet instant plus rien ne l'ouvre, et une panne au milieu ne laisse que des restes sans porte, que le
+   * prochain démarrage balaie. Chaque étape se fait même si la précédente a échoué.
+   */
+  function erase(who: Account): void {
+    try {
+      accounts.erase(who);
+      unsaved.delete("comptes");
+    } catch (e) {
+      // Il est parti quand même ; ce sera écrit dès que le disque le permettra.
+      diskTrouble("comptes")(e);
+    }
+    const scrub = scrubber(who.name, who.id);
+    // Ses pages tombent aussitôt.
+    logins.endAccount(who.id);
+    safely("salles d'un compte supprimé", () => lobby.erase(who.id, who.name));
+    wiping.push(
+      () => invites.forget(who.id, (label) => nameKey(label) === nameKey(who.name)),
+      () => clearDemotion(config.dataDir, who.id),
+      () => audit.forget(scrub),
+      () => scrubCopies(config.dataDir, scrub),
+    );
+    wipe();
+    dirty = true;
+    persist(true);
+  }
+
+  /** Ce qui reste à effacer des fichiers après une suppression : refait jusqu'à ce que le disque l'accepte. */
+  let wiping: (() => void)[] = [];
+  function wipe(): void {
+    if (!wiping.length) return;
+    wiping = wiping.filter((run) => {
+      try {
+        run();
+        return false;
+      } catch (e) {
+        diskTrouble(WIPE)(e);
+        return true;
+      }
+    });
+    if (!wiping.length) unsaved.delete(WIPE);
+  }
+
   /** Lien à usage unique, envoyé au seul administrateur qui l'a demandé. */
   function sendLink(c: Conn, made: ReturnType<InviteStore["create"]>, kind: "account" | "admin" | "password"): void {
     const url = inviteLink(config.publicUrlGiven ? config.publicUrl : c.origin, made.token);
@@ -352,8 +435,9 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, o
   function sendGame(c: Conn, room: Room, events: unknown[]): void {
     const def = getGame(room.game);
     // Qui attend la partie suivante ne voit pas celle-ci : il pourrait renseigner un joueur.
-    if (room.state === null || !c.session || room.waiting.has(c.session.id)) return;
-    send(c, { t: "game", seq: room.seq, state: (def.engine ?? def.realtime).view(room.state, c.session.id), events });
+    if (room.state === null || !c.session || room.waiting.has(c.session.id) || carry.away(room)) return;
+    const done = carry.doneOf(room, c.session.id);
+    send(c, { t: "game", seq: room.seq, state: (def.engine ?? def.realtime).view(room.state, c.session.id), events, ...(done === undefined ? {} : { done }) });
   }
 
   function sendBinary(c: Conn, data: Uint8Array): void {
@@ -385,6 +469,20 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, o
       });
     }
   }
+
+  const site = new SiteStore(config.dataDir);
+  const carry: Carriers = new Carriers({
+    lobby: () => lobby,
+    enabled: () => site.carry,
+    ice: createIce(config.ice, (e) => journal.trouble("relais", e)),
+    send: (id, msg) => {
+      const c = connBySession.get(id);
+      if (c) send(c, msg);
+    },
+    trip: (id) => connBySession.get(id)?.trip ?? null,
+    rng: (n) => randomInt(n),
+    say: log,
+  });
 
   const lobby = new Lobby(
     {
@@ -431,7 +529,7 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, o
         journal.trouble(where, error);
       },
     },
-    { maxRooms: config.limits.maxRooms, rng: (n) => randomInt(n), adminHandler: (s, a) => handleAdmin(s, a), isAdmin: (s) => isAdmin(s), reserved: (name) => accounts.lookalike(name) !== undefined },
+    { maxRooms: config.limits.maxRooms, rng: (n) => randomInt(n), adminHandler: (s, a) => handleAdmin(s, a), isAdmin: (s) => isAdmin(s), carry, trip: (id) => connBySession.get(id)?.trip ?? null, reserved: (name) => accounts.lookalike(name) !== undefined },
   );
   const saved = stateFile.load(log);
   // Rien n'a encore été réécrit : la copie est bien celle d'avant.
@@ -445,8 +543,9 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, o
     invites.addSeats(seats.flatMap((x) => (x.invite ? [] : [{ label: x.name, hash: x.resumeHash, seat: x.id }])));
     if (stateFile.oldSeats.length) stateFile.save(lobby.snapshot());
     // Un compte supprimé à la main dans le fichier ne laisse pas de joueur derrière lui.
-    for (const s of [...lobby.sessions.values()]) if (s.account && !accounts.get(s.account)) lobby.drop(s);
+    for (const s of [...lobby.sessions.values()]) if (s.account && !accounts.get(s.account)) lobby.erase(s.account, s.name);
   }
+  logins.endOrphans((id) => accounts.get(id) !== undefined);
 
   // Demandé pendant que le serveur était éteint.
   safely("retrait d'un rôle d'administrateur", applyDemotions);
@@ -520,6 +619,7 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, o
     c.session = session;
     connBySession.set(session.id, c);
     lobby.setConnected(session, true);
+    beat(c);
 
     send(c, {
       t: "welcome",
@@ -534,7 +634,8 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, o
     if (session.guest !== null) {
       const room = lobby.rooms.get(session.roomCode!)!;
       send(c, { t: "room", room: lobby.view(room, session) });
-      return sendGame(c, room, []);
+      sendGame(c, room, []);
+      return carry.greet(session);
     }
     const salonRoom = msg.salon ? lobby.roomBySalon(msg.salon) : undefined;
     if (msg.salon && !salonRoom) send(c, { t: "error", code: "room_closed" });
@@ -548,6 +649,7 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, o
     }
     send(c, { t: "room", room: room ? lobby.view(room, session) : null });
     if (room) sendGame(c, room, []);
+    carry.greet(session);
   }
 
   function onMessage(c: Conn, data: RawData, isBinary: boolean): void {
@@ -555,18 +657,26 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, o
     if (isBinary) {
       // Canal temps réel : ~60 paquets/s attendus, seau dédié.
       if (!c.session) return bye(c, "unauthorized");
-      if (!c.binBucket.take()) return strike(c, "rate_limited");
       const room = c.session.roomCode ? lobby.rooms.get(c.session.roomCode) : undefined;
       const rt = room ? getGame(room.game).realtime : undefined;
+      if (!c.binBucket.take()) {
+        const playing = !!room && !!rt && room.players.includes(c.session.id);
+        if (!playing || !c.backlog.take()) strike(c, "rate_limited");
+        return;
+      }
+      const bytes = Array.isArray(data) ? Buffer.concat(data) : Buffer.from(data as ArrayBuffer);
+      // Une copie de la partie, même en retard : ce n'est pas un geste, elle ne compte pas comme une faute.
+      if (room && (carry.away(room) || bytes[0] === COPY_MARK)) return void carry.binary(c.session, room, bytes);
       if (!room || !rt || room.state === null || room.paused || !room.players.includes(c.session.id)) return;
-      const buf = Array.isArray(data) ? Buffer.concat(data) : Buffer.from(data as ArrayBuffer);
-      if (!rt.input(room.state, c.session.id, new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength))) strike(c, "bad_message");
+      if (!rt.input(room.state, c.session.id, new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength))) strike(c, "bad_message");
       return;
     }
     if (!c.bucket.take()) return strike(c, "rate_limited");
 
     const parsed = parseClientMessage(data.toString());
     if (!parsed.ok) {
+      // Une page d'avant la mise à jour : on lui retire sa salle, sans quoi son voile « Partie en pause » reste posé sur « Recharger la page ».
+      if (!c.session && parsed.code === "bad_version") send(c, { t: "room", room: null });
       if (!c.session) return bye(c, parsed.code === "bad_version" ? "bad_version" : "unauthorized");
       return strike(c, parsed.code);
     }
@@ -578,6 +688,8 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, o
     }
     if (msg.t === "hello") return strike(c, "bad_message");
     if (msg.t === "ping") return send(c, { t: "pong", n: msg.n, serverTime: Date.now() });
+    // Compté à part : se relier demande des messages en rafale, et un voisin bavard ne doit pas faire couper celui qui lui répond.
+    if (msg.t === "signal" || msg.t === "links") return void (carry.hear(c.session, msg) && c.bucket.give());
     if (isAction(msg)) {
       const err = lobby.apply(c.session, msg);
       send(c, err ? { t: "ack", id: msg.id, ok: false, ...err } : { t: "ack", id: msg.id, ok: true });
@@ -663,8 +775,11 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, o
       session: null,
       bucket: new TokenBucket(30, 15),
       binBucket: new TokenBucket(240, 150),
+      backlog: new TokenBucket(MAX_BACKLOG, 10),
       strikes: new TokenBucket(MAX_STRIKES - 1, 1 / 30),
       alive: true,
+      beatAt: 0,
+      trip: null,
       inLag: new LagQueue({ ...config.lag }),
       outLag: new LagQueue({ ...config.lag }),
       authTimer: null,
@@ -675,7 +790,11 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, o
     perKey.set(key, (perKey.get(key) ?? 0) + 1);
     c.authTimer = setTimeout(() => bye(c, "timeout"), AUTH_TIMEOUT_MS);
 
-    ws.on("pong", () => (c.alive = true));
+    ws.on("pong", () => {
+      c.alive = true;
+      if (c.beatAt) c.trip = performance.now() - c.beatAt;
+      c.beatAt = 0;
+    });
     ws.on("message", (data, isBinary) => c.inLag.push(() => contained(c, isBinary ? "réception binaire" : "réception d'un message", () => onMessage(c, data, isBinary))));
     ws.on("error", () => ws.terminate());
     ws.on("close", () => {
@@ -689,6 +808,10 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, o
     });
   }
 
+  const beat = (c: Conn): void => {
+    c.beatAt = performance.now();
+    c.ws.ping();
+  };
   const heartbeat = setInterval(() => {
     for (const c of conns) {
       if (!c.alive) {
@@ -696,7 +819,7 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, o
         continue;
       }
       c.alive = false;
-      c.ws.ping();
+      beat(c);
     }
   }, HEARTBEAT_MS);
 
@@ -711,6 +834,7 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, o
     for (const c of conns) if (c.login) logins.touch(c.login);
     logins.sweep();
     if (logins.flush()) unsaved.delete("sessions");
+    wipe();
     safely("comptes en attente d'écriture", () => {
       accounts.flush();
       unsaved.delete("comptes");
@@ -719,6 +843,7 @@ export function createTripotServer(config: ServerConfig, invites: InviteStore, o
   const gameClock = setInterval(() => {
     safely("retrait d'un rôle d'administrateur", applyDemotions);
     lobby.tickGames();
+    safely("parties portées par un joueur", () => carry.tick());
   }, 250);
   const rtClock = setInterval(() => rtLoop.run(realtimeTick), 4);
   const saver = setInterval(() => persist(), 1_000);

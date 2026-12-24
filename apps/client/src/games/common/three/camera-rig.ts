@@ -160,6 +160,11 @@ export class CameraRig {
     this.orbit.yaw = this.orbit.pitch = 0;
   }
 
+  /** La caméra est venue plus près que la vue d'ensemble : le plateau passe sous la colonne des joueurs. */
+  get near(): boolean {
+    return (this.away ? this.goal.dist : this.home.dist) * this.zoom < this.home.dist * 0.92;
+  }
+
   get focusDistance(): number {
     return this.s.dist.x;
   }
@@ -205,6 +210,15 @@ export class CameraRig {
       s.x.near(g.target.x, 0.012) && s.y.near(g.target.y, 0.012) && s.z.near(g.target.z, 0.012) && s.dist.near(g.dist * this.zoom, 0.02) &&
       s.pitch.near(this.pitchGoal, 0.004) && s.yaw.near(g.yaw + this.orbit.yaw, 0.003) && this.pan.x.near(pan.x, 0.6) && this.pan.y.near(pan.y, 0.6)
     );
+  }
+
+  /** À quelle vitesse l'image glisse à l'écran, au plus (px/s), en comptant ce qui est à `reach` du point visé. */
+  glide(reach = 8): number {
+    if (!this.size) return Infinity;
+    const { s } = this;
+    const unit = this.size.h / (2 * s.dist.x * Math.tan((this.camera.fov * Math.PI) / 360));
+    const moved = Math.hypot(s.x.v, s.y.v, s.z.v) + (Math.abs(s.yaw.v) + Math.abs(s.pitch.v)) * reach;
+    return moved * unit + ((Math.abs(s.dist.v) / s.dist.x) * Math.max(this.size.w, this.size.h)) / 2 + Math.hypot(this.pan.x.v, this.pan.y.v);
   }
 
   /**

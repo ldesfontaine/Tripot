@@ -15,6 +15,16 @@ const TRIES = 14;
 /** Temps d'inspection par tick (ms) : le serveur a d'autres parties à faire avancer. */
 const BUDGET = 3;
 
+/** Le tirage, tel qu'il voyage avec une partie (voir carry.ts). */
+export interface DrawingState {
+  bag: string[];
+  last: string;
+  place: string;
+  worn: [kind: string, place: string][];
+  hand: number;
+  ready: string;
+}
+
 export class Drawing {
   private bag: string[] = [];
   private kind = "";
@@ -35,6 +45,15 @@ export class Drawing {
     private readonly seats: number,
     private readonly only = "",
   ) {}
+
+  /** De quoi continuer le tirage ailleurs. Une inspection en cours sera refaite. */
+  save(): DrawingState {
+    return { bag: [...this.bag], last: this.last, place: this.place, worn: [...this.worn], hand: this.hand, ready: this.ready };
+  }
+  load({ worn, ...rest }: DrawingState): void {
+    Object.assign(this, rest);
+    for (const [kind, place] of worn) this.worn.set(kind, place);
+  }
 
   private pick(): string {
     if (this.only) return this.only;

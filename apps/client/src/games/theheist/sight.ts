@@ -1,12 +1,12 @@
 import * as THREE from "three";
-import { PROPS, Walls, type MapDef, type Solid } from "@tripot/shared/theheist";
+import { PROPS, Walls, type GateDef, type MapDef, type Solid } from "@tripot/shared/theheist";
 
 /*
  * Ce qu'un mur cache n'a pas à être dessiné. Chaque pièce du mobilier, chaque objet et chaque pan d'habillage a quelques points d'essai : si aucun ne se
  * voit depuis la caméra, la pièce attend. Seuls comptent les volumes pleins et opaques du lieu : une vitre, une grille ou une palissade à claire-voie
  * ne cachent rien. Un vrai objet et un joueur déguisé passent par le même essai, à la même place : l'absence de l'un ne dit rien de plus que celle de l'autre.
  */
-const OPAQUE = new Set(["mur", "salon", "coulisse", "cloison", "dalle", "podium", "paravent", "ilot", "facade", "boutique", "edicule", "conteneur", "quai", "tunnel", "carrelage", "technique", "panneau"]);
+const OPAQUE = new Set(["mur", "salon", "coulisse", "cloison", "dalle", "podium", "paravent", "ilot", "facade", "boutique", "hotel", "cabane", "pigeonnier", "conteneur", "quai", "tunnel", "carrelage", "technique", "panneau"]);
 /** Marge : les bords libres des murs reculent d'autant, pour ce calcul seulement. Une pièce se dessine donc un peu avant de se voir, jamais après. */
 const MARGIN = 0.2;
 /** Un rayon arrêté si près du but l'est par ce que l'objet touche : il compte comme vu. */
@@ -45,12 +45,62 @@ interface Fixed {
   items: Item[];
   /** Instances dessinées à la dernière image. */
   drawn: string;
+  /** Ne sert que de tant à tant de mètres : un modèle et sa version de loin se partagent les mêmes places. */
+  band: readonly [number, number];
 }
+/** Un grand modèle d'un seul tenant, découpé en carreaux : seuls les triangles des carreaux visibles sont envoyés à la carte. */
+export interface Cell {
+  /** Place dans la liste des triangles, et longueurs : ce qui compte au-delà de chaque distance de THIN, puis au cran bas de près, puis tout. */
+  from: number;
+  n: readonly number[];
+}
+/** De loin, un filet plus fin qu'un pixel ne sert à rien : passé cette distance (m), les triangles plus minces que cela (m) ne partent plus. */
+export const THIN: readonly (readonly [number, number])[] = [[30, 0.05], [20, 0.03], [12, 0.02], [7.5, 0.0125]];
+/** Rang, dans THIN, de la distance où un lustre laisse la place à sa version de loin. */
+export const AWAY = 2;
+/** Au cran bas, l'image a au plus 1,3 million de points (stage.ts) au lieu de 2,1 : la même finesse, en pixels, se perd plus tôt. */
+const NEARER = 0.79;
+/** Au cran haut, le petit détail s'arrête là (m). */
+const FINE = 18;
+interface Tiled {
+  mesh: THREE.Mesh;
+  source: Uint32Array;
+  cells: readonly Cell[];
+  items: Item[];
+  /** Ce qui est parti de chaque carreau, et le poids du tout. */
+  sent: Uint32Array;
+  weight: number;
+  stale: boolean;
+  /** Ce qu'il fallait à la dernière image, et depuis combien d'images c'est pareil. */
+  need: number;
+  still: number;
+}
+/** Le même modèle sans ses triangles trop minces pour se voir au-delà de THIN[AWAY]. */
+export function thinned(g: THREE.BufferGeometry, count: number): THREE.BufferGeometry {
+  const { source, cells } = tile(g.getAttribute("position") as THREE.BufferAttribute, g.index!.array, [{ de: 0, bas: count, tout: count }], 1e3, 1e3);
+  const out = new THREE.BufferGeometry();
+  for (const [name, a] of Object.entries(g.attributes)) out.setAttribute(name, a);
+  const kept = cells.flatMap((c) => [...source.subarray(c.from, c.from + c.n[AWAY]!)]);
+  out.setIndex(new THREE.BufferAttribute(Uint32Array.from(kept), 1));
+  return out;
+}
+/** Un carreau qui ne se voit plus reste envoyé tant que le surplus ne pèse pas cette part de l'utile, ou tant que la vue bouge : on ne récrit pas la liste pour si peu. */
+const WASTE = 0.15;
+/** La vue ne change plus depuis ce nombre d'images : le surplus part. */
+const STILL = 12;
 const box = new THREE.Box3();
 const one = new THREE.Box3();
 const m = new THREE.Matrix4();
 const v = new THREE.Vector3();
 
+/** Où se pose le modèle d'un passage. */
+export const seatOf = (g: GateDef): THREE.Matrix4 =>
+  new THREE.Matrix4().makeRotationY(g.dir !== undefined ? g.dir + Math.PI / 2 : g.along === "x" ? 0 : Math.PI / 2).setPosition(g.x, g.kind === "trappe" ? g.z1 : g.z0, -g.y);
+/** Tout ce qu'un passage peut occuper : la grille rangée à côté de sa bouche, les battants d'une entrée des deux côtés du mur. */
+export function spanOf(g: GateDef, at = seatOf(g)): THREE.Box3 {
+  const [wide, deep] = g.kind === "entree" ? [0.5, 0.9] : [1.45, 0.35];
+  return new THREE.Box3(new THREE.Vector3(-wide * g.w, 0, -deep), new THREE.Vector3(wide * g.w, g.z1 - g.z0, deep)).applyMatrix4(at);
+}
 /** Points d'une boîte alignée, repère de l'image : coins un peu rentrés, milieu, et de quoi ne rien manquer sur une pièce longue. */
 function pointsOf(b: THREE.Box3, fine: number, most: number): Float32Array {
   const size = [b.max.x - b.min.x, b.max.y - b.min.y, b.max.z - b.min.z];
@@ -65,6 +115,55 @@ function pointsOf(b: THREE.Box3, fine: number, most: number): Float32Array {
   }
   return Float32Array.from(out);
 }
+/** Range les triangles d'un modèle par carreaux de `side` mètres. `parts` : bouts de l'index, leur début en triangles « bas », puis tous. */
+export function tile(at: THREE.BufferAttribute | THREE.InterleavedBufferAttribute, index: ArrayLike<number>, parts: readonly { de: number; bas: number; tout: number }[], side: number, tall: number): { source: Uint32Array; cells: Cell[] } {
+  const lists = new Map<string, number[][]>();
+  const [u, w, t] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+  /** Hauteur sur le plus grand côté. */
+  const thick = (a: number, b: number, c: number): number => {
+    u.fromBufferAttribute(at, a), w.fromBufferAttribute(at, b), t.fromBufferAttribute(at, c);
+    const most = Math.max(u.distanceTo(w), w.distanceTo(t), t.distanceTo(u));
+    return w.sub(u).cross(t.sub(u)).length() / Math.max(most, 1e-9);
+  };
+  for (const p of parts) for (let i = p.de; i < p.de + p.tout; i += 3) {
+    const [a, b, c] = [index[i]!, index[i + 1]!, index[i + 2]!];
+    const mid = (get: (k: number) => number, size: number): number => Math.floor((get(a) + get(b) + get(c)) / 3 / size);
+    const k = `${mid((q) => at.getX(q), side)};${mid((q) => at.getZ(q), side)};${mid((q) => at.getY(q), tall)}`;
+    let l = lists.get(k);
+    if (!l) lists.set(k, (l = Array.from({ length: THIN.length + 2 }, () => [])));
+    const h = i < p.de + p.bas ? thick(a, b, c) : -1;
+    // Du plus épais au plus mince ; le détail des crans hauts en dernier.
+    l[h < 0 ? THIN.length + 1 : THIN.filter(([, thin]) => h < thin).length]!.push(a, b, c);
+  }
+  const cells: Cell[] = [];
+  const source = new Uint32Array(parts.reduce((n, p) => n + p.tout, 0));
+  let n = 0;
+  for (const l of lists.values()) {
+    const from = n;
+    const ends = l.map((some) => (source.set(some, n), (n += some.length) - from));
+    cells.push({ from, n: ends });
+  }
+  return { source, cells };
+}
+/** Points d'essai d'un carreau : tous les 80 cm environ sur ses triangles, même les plus grands. */
+function spotsOf(at: THREE.BufferAttribute | THREE.InterleavedBufferAttribute, source: Uint32Array, c: Cell): { pts: Float32Array; ball: THREE.Sphere } {
+  const taken = new Set<string>();
+  const pts: number[] = [];
+  const [a, b, d] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+  one.makeEmpty();
+  for (let i = c.from; i < c.from + c.n[THIN.length + 1]!; i += 3) {
+    a.fromBufferAttribute(at, source[i]!), b.fromBufferAttribute(at, source[i + 1]!), d.fromBufferAttribute(at, source[i + 2]!);
+    one.expandByPoint(a).expandByPoint(b).expandByPoint(d);
+    const n = Math.min(12, Math.ceil(Math.max(a.distanceTo(b), b.distanceTo(d), d.distanceTo(a)) / 0.8));
+    for (let j = 0; j <= n; j++) for (let k = 0; k <= n - j; k++) {
+      v.copy(a).multiplyScalar(1 - (j + k) / n).addScaledVector(b, j / n).addScaledVector(d, k / n);
+      const key = `${Math.round(v.x / 0.8)};${Math.round(v.y / 0.8)};${Math.round(v.z / 0.8)}`;
+      if (!taken.has(key)) taken.add(key), pts.push(v.x, -v.z, v.y);
+    }
+  }
+  return { pts: Float32Array.from(pts), ball: one.getBoundingSphere(new THREE.Sphere()) };
+}
+
 /** Les volumes pleins, leurs bords libres rognés ; un bord qui touche un autre mur reste, sinon la lumière du jour passerait par les angles. */
 function trimmed(def: MapDef): Solid[] {
   const all = def.solids.filter((s) => OPAQUE.has(s.look) && !s.clear && !s.soft);
@@ -114,7 +213,10 @@ export function split(g: THREE.BufferGeometry, zone: (x: number, y: number, z: n
 export class Sight {
   private readonly walls: Walls;
   private readonly fixed: Fixed[] = [];
+  private readonly tiled: Tiled[] = [];
   private readonly parts: { mesh: THREE.Mesh; item: Item }[] = [];
+  /** Endroits dont un autre dessine l'habillage (`place`) ; relus par `retard.ts`. */
+  private readonly places: Item[] = [];
   private readonly things = new Map<string, Item & { x: number; y: number; z: number; k: number }>();
   private readonly all: Item[] = [];
   /** Tout ce qu'on essaie, objets compris ; refait quand un objet apparaît ou bouge. */
@@ -135,7 +237,7 @@ export class Sight {
   }
 
   /** Un modèle répété, posé une fois pour toutes. */
-  adopt(mesh: THREE.InstancedMesh): void {
+  adopt(mesh: THREE.InstancedMesh, band: readonly [number, number] = [0, Infinity]): void {
     const g = mesh.geometry;
     if (!g.boundingBox) g.computeBoundingBox();
     const items: Item[] = [];
@@ -149,7 +251,7 @@ export class Sight {
     }
     this.all.push(...items);
     this.list = null;
-    this.fixed.push({ mesh, at: Float32Array.from(mesh.instanceMatrix.array), color: mesh.instanceColor ? Float32Array.from(mesh.instanceColor.array) : null, items, drawn: "" });
+    this.fixed.push({ mesh, at: Float32Array.from(mesh.instanceMatrix.array), color: mesh.instanceColor ? Float32Array.from(mesh.instanceColor.array) : null, items, drawn: "", band });
     this.swap(mesh);
     // Le tri se fait ici, instance par instance.
     mesh.frustumCulled = false;
@@ -158,6 +260,7 @@ export class Sight {
   setLow(low: boolean): void {
     this.low = low;
     for (const f of this.fixed) this.swap(f.mesh);
+    for (const t of this.tiled) t.stale = true;
   }
   private swap(mesh: THREE.InstancedMesh): void {
     const u = mesh.userData as { light?: THREE.BufferGeometry; full?: THREE.BufferGeometry };
@@ -185,6 +288,31 @@ export class Sight {
     this.parts.push({ mesh, item });
   }
 
+  /** Un grand modèle rangé par `tile` : sa géométrie reçoit une liste de triangles à elle, refaite quand la vue change. */
+  tiles(mesh: THREE.Mesh, source: Uint32Array, cells: readonly Cell[]): void {
+    const at = mesh.geometry.getAttribute("position")!;
+    const items = cells.map((c) => {
+      const { pts, ball } = spotsOf(at, source, c);
+      return itemOf(pts, ball);
+    });
+    const index = new THREE.BufferAttribute(source.slice(), 1);
+    index.setUsage(THREE.DynamicDrawUsage);
+    mesh.geometry.setIndex(index);
+    mesh.frustumCulled = false;
+    this.all.push(...items);
+    this.list = null;
+    this.tiled.push({ mesh, source, cells, items, sent: new Uint32Array(cells.length), weight: 0, stale: true, need: 0, still: 0 });
+  }
+
+  /** Un endroit fixe dont l'habillage change (une bouche et sa grille) : rend de quoi savoir s'il se voit. */
+  place(b: THREE.Box3): () => boolean {
+    const item = itemOf(pointsOf(b, 0.5, 6), b.getBoundingSphere(new THREE.Sphere()));
+    this.all.push(item);
+    this.places.push(item);
+    this.list = null;
+    return () => this.off || (item.inside && item.shown);
+  }
+
   /** Cet objet se voit-il ? `at` : sa pose à l'image. */
   thing(key: string, k: number, x: number, y: number, z: number): boolean {
     if (this.off) return true;
@@ -202,7 +330,8 @@ export class Sight {
       this.things.set(key, t);
       this.list = null;
       t.inside = true;
-      this.look(t);
+      // Avant la première image, l'œil n'est nulle part : rien à chercher, tout se montre.
+      if (this.count) this.look(t);
     }
     return t.shown;
   }
@@ -241,6 +370,45 @@ export class Sight {
     }
     for (const p of this.parts) p.mesh.visible = this.off || p.item.shown;
     for (const f of this.fixed) this.fill(f);
+    for (const t of this.tiled) this.gather(t, now);
+  }
+
+  /** Refait la liste des triangles si un carreau manque, ou s'il y en a trop. */
+  private gather(t: Tiled, now: boolean): void {
+    const eye = this.eyes[0]!;
+    const size = (i: number): number => {
+      const { inside, shown, ball } = t.items[i]!;
+      const { n } = t.cells[i]!;
+      if (this.off) return n[THIN.length + (this.low ? 0 : 1)]!;
+      if (!inside || !shown) return 0;
+      const d = eye.distanceTo(ball.center) - ball.radius;
+      const k = THIN.findIndex(([far]) => d > far * (this.low ? NEARER : 1));
+      return n[k >= 0 ? k : this.low || d > FINE ? THIN.length : THIN.length + 1]!;
+    };
+    let [need, missing] = [0, t.stale];
+    for (let i = 0; i < t.cells.length; i++) {
+      const k = size(i);
+      need += k;
+      if (k > t.sent[i]!) missing = true;
+    }
+    t.still = need === t.need ? t.still + 1 : 0;
+    t.need = need;
+    const extra = t.weight - need;
+    if (!missing && (extra <= 0 || (!now && t.still < STILL && extra <= need * WASTE))) return;
+    const index = t.mesh.geometry.index!;
+    let n = 0;
+    for (let i = 0; i < t.cells.length; i++) {
+      const k = size(i);
+      const { from } = t.cells[i]!;
+      t.sent[i] = k;
+      if (k) (index.array as Uint32Array).set(t.source.subarray(from, from + k), n), (n += k);
+    }
+    t.stale = false;
+    t.weight = n;
+    t.mesh.geometry.setDrawRange(0, n);
+    t.mesh.visible = n > 0;
+    index.clearUpdateRanges();
+    if (n) index.addUpdateRange(0, n), (index.needsUpdate = true);
   }
 
   /** Une pièce cachée se voit-elle, d'ici ou de là où l'œil va ? */
@@ -284,7 +452,14 @@ export class Sight {
   /** Range en tête les instances à dessiner ; ne réécrit que si la liste change. */
   private fill(f: Fixed): void {
     let key = "";
-    for (let i = 0; i < f.items.length; i++) if (f.items[i]!.inside && (this.off || f.items[i]!.shown)) key += `${i},`;
+    const [near, far] = f.band;
+    const whole = near === 0 && far === Infinity;
+    for (let i = 0; i < f.items.length; i++) {
+      const { inside, shown, ball } = f.items[i]!;
+      if (!inside || !(this.off || shown)) continue;
+      const d = whole || this.off ? 0 : Math.max(0, this.eyes[0]!.distanceTo(ball.center) - ball.radius) / (this.low ? NEARER : 1);
+      if (d >= near && d < far) key += `${i},`;
+    }
     if (key === f.drawn) return;
     f.drawn = key;
     const to = f.mesh.instanceMatrix;

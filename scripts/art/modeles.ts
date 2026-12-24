@@ -4,11 +4,12 @@
  * Usage : pnpm modeles:voir <sortie.png> <modèle,modèle…> [--cran=bas] [--clips=walk,run] [--pose=run --t=0.2]
  *         [--pieces=acc_casque] [--cols=2] [--w=1600] [--h=300 par ligne]
  */
-import { rmSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { launchBrowser } from "../lib/harness.mjs";
+import { viteCache } from "../lib/cache.ts";
 
 const [out, files, ...rest] = process.argv.slice(2);
 if (!out || !files) throw new Error("Usage : pnpm modeles:voir sortie.png theheist/voleur[,…]");
@@ -18,7 +19,7 @@ const lines = opt.clips ? opt.clips.split(",").length : Math.ceil((paths.length 
 const viewport = { width: Number(opt.w ?? 1600), height: Number(opt.h ?? 300) * lines };
 
 const { createServer } = await import(pathToFileURL(createRequire(resolve("apps/client/package.json")).resolve("vite")).href);
-const vite = await createServer({ root: "apps/client", configFile: false, server: { port: 0, host: "127.0.0.1" }, logLevel: "error", cacheDir: `/tmp/vite-modeles-${process.pid}` });
+const vite = await createServer({ root: "apps/client", configFile: false, server: { port: 0, host: "127.0.0.1" }, logLevel: "error", cacheDir: viteCache("modeles") });
 await vite.listen();
 const browser = await launchBrowser();
 try {
@@ -33,5 +34,4 @@ try {
   await browser.close();
   await vite.close();
   // Rien ne reste en mémoire vive.
-  rmSync(vite.config.cacheDir, { recursive: true, force: true });
 }

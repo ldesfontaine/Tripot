@@ -4,6 +4,7 @@ import { modelMaterial } from "../common/models/material.js";
 import { buildCasinoLointain, type CasinoLointain } from "./lointain-casino.js";
 import { buildMetroLointain, type MetroLointain } from "./lointain-metro.js";
 import { buildRueLointain, type RueLointain } from "./lointain-rue.js";
+import { newRoom } from "./salle/plan.js";
 
 /*
  * Arrière-plans des trois lieux : hors du jeu, sans collision, un appel de dessin par module. Repère des maps :
@@ -53,6 +54,8 @@ const METRO: Record<string, Spot[]> = {
 
 /** Tous les modules GLB d'arrière-plan, pour les charger d'avance (la rue utilise son lointain hybride WebP + 3D). */
 export const backdropModels = (): string[] => [...Object.keys(CASINO), ...Object.keys(METRO)];
+/** Ce que la nouvelle salle apporte avec elle. */
+const BUILT_IN = new Set(["fond_caisson", "fond_verriere", "fond_nez", "fond_voute", "fond_tympan", "fond_chapiteau", "fond_tuyaux", "fond_direction"]);
 const SPOTS: Record<Exclude<MapId, "rue">, Record<string, Spot[]>> = { casino: CASINO, metro: METRO };
 /** Ce qui couvre le lieu : à cacher avec les plafonds pour les vues d'en haut. */
 const ROOF = new Set(["fond_caisson", "fond_verriere", "fond_voute"]);
@@ -118,7 +121,7 @@ export async function loadBackdrop(id: MapId, inside?: THREE.Material, low = fal
   const glbMeshes: THREE.InstancedMesh[] = [];
   let extra: CasinoLointain | MetroLointain | null = null;
   await Promise.all([
-    ...Object.entries(SPOTS[id]).map(async ([name, spots]) => {
+    ...Object.entries(SPOTS[id]).filter(([name]) => !(newRoom(id) && BUILT_IN.has(name))).map(async ([name, spots]) => {
       const model = await loadModel(`theheist/${name}`).catch(() => null);
       const geo = model?.parts.get(name);
       if (!geo) return;

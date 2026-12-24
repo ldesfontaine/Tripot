@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
+import { currentColor } from "@tripot/shared";
 import { writePrivate } from "../files.js";
 import { shortId } from "../ids.js";
 import { PASSWORD_HASH } from "./password.js";
@@ -19,7 +20,7 @@ const AccountSchema = z.object({
   admin: z.boolean(),
   disabled: z.boolean(),
   createdAt: z.string(),
-  color: z.number().nullable().default(null),
+  color: z.number().transform(currentColor).nullable().default(null),
 });
 const FileSchema = z.object({ v: z.literal(1), accounts: z.array(AccountSchema) });
 
@@ -108,6 +109,15 @@ export class AccountStore {
   remove(a: Account): void {
     this.unindex(a);
     this.stale = true;
+  }
+
+  /**
+   * Efface un compte. Si le disque refuse, il est parti quand même, tout de suite, et le fichier suivra dès que possible : l'erreur remonte pour
+   * que cela se sache.
+   */
+  erase(a: Account): void {
+    this.remove(a);
+    this.save();
   }
 
   private unindex(a: Account): void {

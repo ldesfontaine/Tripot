@@ -1,11 +1,11 @@
 {
   "name": "@tripot/shared",
-  "version": "0.8.0-beta.6",
+  "version": "0.8.0-beta.7",
   "private": true,
   "type": "module",
   "main": "./src/index.ts",
   "types": "./src/index.ts",
-  "exports": { ".": "./src/index.ts", "./theheist": "./src/games/theheist/index.ts" },
+  "exports": { ".": "./src/index.ts", "./theheist": "./src/games/theheist/index.ts", "./carry": "./src/carry/index.ts", "./carry/thestick": "./src/games/thestick/carry.ts", "./carry/theheist": "./src/games/theheist/carry.ts", "./carry/monoflop": "./src/games/monoflop/carry.ts", "./carry/jour-de-paie": "./src/games/jour-de-paie/carry.ts" },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"
   },

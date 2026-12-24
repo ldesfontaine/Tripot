@@ -1,5 +1,4 @@
 import * as THREE from "three";
-import { COOL, WARM } from "../../common/three/postfx.js";
 import { openOf } from "./openness.js";
 import { CELL, gridsOf, sliceZ, type MapDef, type MapId } from "@tripot/shared/theheist";
 
@@ -22,22 +21,30 @@ export interface Hush {
   lamp: { color: number; power: number; reach: number; cut: number };
   /** Étalonnage : contraste, force des teintes. */
   grade: readonly [number, number];
+  /** Teintes de l'étalonnage : ombres, lumières. */
+  cool: V3;
+  warm: V3;
   /** Sol mouillé par endroits : part de flaques, de 0 à 1 ; sous l'averse, tout le sol brille. */
   wet: number;
   /** Place au mur, et vers où elles regardent. */
   spots: readonly [x: number, y: number, z: number, to: "n" | "s" | "e" | "w"][];
+  /** Une veilleuse de plus à côté de chaque bouche d'aération, des deux côtés du mur : les passages suivent la map, elles aussi. */
+  vents?: boolean;
 }
 
 const L = 0.34;
+/** Sur les quais. */
+const Q = 1.1 + L;
 const UP = 3.94;
 export const HUSH: Partial<Record<MapId, Hush>> = {
   casino: {
-    sky: [0x9297a8, 0.31], ground: [0x8a6a62, 0.27],
-    fill: { color: 0xa2a9c2, power: 0.4, from: [0.75, -0.5, 0.35] },
-    moon: { color: 0xb6c4e2, power: 0.45, from: [0.44, -0.4, 0.8] },
+    // Presque neutre : du bleu sur du velours rouge donnerait du violet.
+    sky: [0x8693b4, 0.33], ground: [0x86705f, 0.30],
+    fill: { color: 0x9fa9c0, power: 0.5, from: [0.75, -0.5, 0.35] },
+    moon: { color: 0x9db6ec, power: 0.12, from: [0.44, -0.4, 0.8] },
     pane: { at: [23, 18.31, 6.75], hw: 10.3, hd: 6.7, cols: 6, rows: 4 },
-    lamp: { color: 0xff9c4a, power: 0.95, reach: 3.4, cut: 0.75 },
-    grade: [0.6, 1], wet: 0,
+    lamp: { color: 0xff9c4a, power: 0.3, reach: 2, cut: 0.75 },
+    grade: [0.85, 1], cool: [-0.04, 0, 0.055], warm: [0.12, 0.04, -0.1], wet: 0,
     spots: [
       // Grande salle.
       [14, 8.15, L, "n"], [18.8, 8.15, L, "n"], [28, 8.15, L, "n"], [33, 8.15, L, "n"], [16.4, 27.85, L, "s"], [20.6, 27.85, L, "s"], [25.4, 27.85, L, "s"], [30.4, 27.85, L, "s"],
@@ -45,28 +52,51 @@ export const HUSH: Partial<Record<MapId, Hush>> = {
       // Machines, bar, entrée, coulisses.
       [0.6, 11, L, "e"], [0.6, 18, L, "e"], [0.6, 25, L, "e"], [11.85, 9.6, L, "w"], [11.85, 16.2, L, "w"], [11.85, 21.4, L, "w"], [45.4, 11, L, "w"], [45.4, 24, L, "w"], [34.15, 10.4, L, "e"], [34.15, 26.4, L, "e"],
       [7, 0.6, L, "n"], [15, 0.6, L, "n"], [31, 0.6, L, "n"], [39, 0.6, L, "n"], [18.8, 7.85, L, "s"], [28, 7.85, L, "s"], [16.4, 28.15, L, "n"], [25.4, 28.15, L, "n"], [35.6, 28.15, L, "n"], [10, 39.4, L, "s"], [36, 39.4, L, "s"],
+      // Couloir de service, en quinconce : de loin en loin, un bas de mur sort du noir.
+      [3.4, 30.85, L, "s"], [11, 28.15, L, "n"], [12.8, 30.85, L, "s"], [19.6, 30.85, L, "s"], [27.4, 30.85, L, "s"], [30, 28.15, L, "n"], [33.2, 30.85, L, "s"], [42.6, 30.85, L, "s"],
+      // À côté des bouches des gaines : dans le noir, c'est ce qui les fait trouver.
+      [13.7, 7.85, L, "s"], [19.8, 7.85, L, "s"], [34.2, 7.85, L, "s"], [11.85, 14.5, L, "w"], [34.15, 14.7, L, "e"], [2.5, 28.15, L, "n"], [43.5, 30.85, L, "s"], [2.5, 31.15, L, "n"], [43.5, 31.15, L, "n"],
       // Balcon.
       [7, 0.6, UP, "n"], [15, 0.6, UP, "n"], [31, 0.6, UP, "n"], [39, 0.6, UP, "n"], [0.6, 16, UP, "e"], [45.4, 20, UP, "w"],
     ],
   },
   // Dehors, la nuit est bleue et claire en haut ; le pavé mouillé rend la lumière des lampadaires.
   rue: {
-    sky: [0x7d95c4, 0.36], ground: [0x7a7470, 0.2],
-    fill: { color: 0x93a9d6, power: 0.26, from: [0.8, -0.45, 0.3] },
-    moon: { color: 0xadc2ee, power: 0.36, from: [0.5, 0.42, 0.76] },
+    sky: [0x7d95c4, 0.3], ground: [0x7a7470, 0.2],
+    fill: { color: 0x93a9d6, power: 0.32, from: [0.8, -0.45, 0.3] },
+    moon: { color: 0xadc2ee, power: 0.07, from: [0.5, 0.42, 0.76] },
     pane: null,
-    lamp: { color: 0xffb066, power: 0.7, reach: 3, cut: 0.75 },
-    grade: [0.45, 0.8], wet: 0.5,
-    spots: [],
+    lamp: { color: 0xffa860, power: 0.3, reach: 2, cut: 0.75 },
+    grade: [0.8, 1], cool: [-0.04, 0, 0.1], warm: [0.13, 0.05, -0.1], wet: 0.5,
+    vents: true,
+    spots: [
+      // Grande rue et galerie.
+      [5, 4, L, "n"], [9.5, 4, L, "n"], [39, 4, L, "n"], [44, 4, L, "n"], [17, 1.8, L, "n"], [22, 1.8, L, "n"], [29, 1.8, L, "n"], [0.6, 10, L, "e"], [47.4, 10, L, "w"],
+      // Ruelle et cours.
+      [5, 27.5, L, "s"], [13, 27.5, L, "s"], [33, 27.5, L, "s"], [0.6, 25.2, L, "e"], [47.4, 25.2, L, "w"], [5, 33.4, L, "s"], [21, 33.4, L, "s"], [40, 33.4, L, "s"],
+      // Au pied des deux échelles de secours.
+      [3, 20.1, L, "w"], [39.5, 23, L, "n"],
+      // Le hall de l'hôtel.
+      [1.6, 0.6, L, "n"], [12.8, 0.6, L, "n"],
+    ],
   },
   // Sous terre, une pénombre froide et plate ; l'humidité fait briller le quai par plaques.
   metro: {
-    sky: [0x86a0aa, 0.34], ground: [0x66747a, 0.25],
-    fill: { color: 0xa4c0ca, power: 0.32, from: [0.7, -0.55, 0.35] },
+    // Le carrelage est blanc : au-delà, un quai dans l'ombre passe pour éclairé (`lumiere.ts --alentours`).
+    sky: [0x949fb4, 0.2], ground: [0x6e727e, 0.17],
+    fill: { color: 0xaab6cc, power: 0.26, from: [0.7, -0.55, 0.35] },
     moon: null, pane: null,
-    lamp: { color: 0xffb45e, power: 0.8, reach: 3.2, cut: 0.75 },
-    grade: [0.5, 0.5], wet: 0.28,
-    spots: [],
+    lamp: { color: 0xffac5c, power: 0.3, reach: 2, cut: 0.75 },
+    grade: [0.8, 1], cool: [-0.02, -0.01, 0.08], warm: [0.12, 0.05, -0.08], wet: 0.28,
+    vents: true,
+    spots: [
+      // Guichets et quai sud.
+      [5, 0.6, Q, "n"], [12, 0.6, Q, "n"], [44, 0.6, Q, "n"], [51, 0.6, Q, "n"], [17, 6.3, Q, "n"], [31, 6.3, Q, "n"], [48, 6.3, Q, "n"],
+      // Quai nord, couloir de service, locaux.
+      [3, 25, Q, "s"], [18, 25, Q, "s"], [38, 25, Q, "s"], [53, 25, Q, "s"], [0.6, 23, Q, "e"], [55.4, 23, Q, "w"], [0.6, 27, Q, "e"], [55.4, 27, Q, "w"], [6, 32.4, Q, "s"], [20, 32.4, Q, "s"], [46, 32.4, Q, "s"], [5, 28.5, Q, "s"], [15.6, 28.5, Q, "s"], [26, 25.3, Q, "n"], [30.6, 28.5, Q, "s"], [44, 28.5, Q, "s"],
+      // Dans les galeries, une à chaque coude : de là, on voit où l'on peut aller.
+      [21.75, 7.75, 0.5, "e"], [38.25, 8.25, 0.5, "s"], [22.25, 23.25, 0.5, "s"], [25.75, 22.25, 0.5, "n"], [4.75, 22.75, 0.5, "e"],
+    ],
   },
 };
 const TO = { n: [0, 1], s: [0, -1], e: [1, 0], w: [-1, 0] } as const;
@@ -75,16 +105,45 @@ const unit = ([x, y, z]: V3): V3 => {
   return [x / l, y / l, z / l];
 };
 
+interface Lamp {
+  x: number;
+  y: number;
+  z: number;
+  nx: number;
+  ny: number;
+}
+/** Du milieu d'une bouche d'aération à sa veilleuse (m) : hors de la grille, et assez près pour l'éclairer. */
+const ASIDE = [1.05, -1.05, 1.4, -1.4] as const;
+const HALF_WALL = 0.15;
+
 /** Veilleuses qui ont bien un mur derrière elles, et le champ libre devant : un plan qui bouge ne laisse pas de lampe en l'air. */
-export function nightLamps(def: MapDef): { x: number; y: number; z: number; nx: number; ny: number }[] {
+export function nightLamps(def: MapDef): Lamp[] {
+  const h = HUSH[def.id];
+  if (!h) return [];
+  const stands = standing(def);
+  const out = h.spots.map(([x, y, z, to]): Lamp => ({ x, y, z, nx: TO[to][0], ny: TO[to][1] })).filter(stands);
+  if (!h.vents) return out;
+  for (const g of def.gates) {
+    if (g.kind !== "grille") continue;
+    for (const n of [1, -1]) {
+      const [nx, ny] = g.along === "x" ? [0, n] : [n, 0];
+      // Une seule par côté, du premier endroit qui convient ; aucune si une autre veille déjà là.
+      const l = ASIDE.map((k): Lamp => ({ x: g.x + nx * HALF_WALL + (ny ? k : 0), y: g.y + ny * HALF_WALL + (nx ? k : 0), z: g.z0 + L, nx, ny })).find(stands);
+      if (l && out.every((o) => o.nx !== nx || o.ny !== ny || Math.hypot(o.x - l.x, o.y - l.y, o.z - l.z) > 1.8)) out.push(l);
+    }
+  }
+  return out;
+}
+/** Cette place tient-elle : un mur derrière, rien devant, hors des portes, des trappes et des échelles ? */
+function standing(def: MapDef): (l: Lamp) => boolean {
   const { walls } = gridsOf(def);
-  return (HUSH[def.id]?.spots ?? []).flatMap(([x, y, z, to]) => {
-    const [nx, ny] = TO[to];
+  return ({ x, y, z, nx, ny }) => {
     const held = [-0.12, 0.12].every((k) => walls.around(x - nx * 0.06 + ny * k, y - ny * 0.06 + nx * k, z) >= 0);
     const clear = [0.05, 0.3].every((k) => walls.around(x + nx * k, y + ny * k, z) < 0);
     const gate = def.gates.some((g) => Math.abs(g.z0 - (z - L)) < 1.5 && Math.hypot(g.x - x, g.y - y) < g.w / 2 + 0.25);
-    return held && clear && !gate ? [{ x, y, z, nx, ny }] : [];
-  });
+    const rung = def.ladders.some((o) => Math.hypot(o.x - x, o.y - y) < 0.6 && z > o.z0 - 0.2 && z < o.z1 + 0.6);
+    return held && clear && !gate && !rung;
+  };
 }
 
 const done = new WeakMap<MapDef, Uint8Array>();
@@ -230,7 +289,7 @@ export class Nightfall {
     this.uniforms = {
       uSky: u(v3(h.sky)), uGround: u(v3(h.ground)), uFill: u(v3([h.fill.color, h.fill.power])), uFillFrom: u(new THREE.Vector3(...unit(h.fill.from))),
       uHush: u(this.map), uPaneMap: u(this.pane), uPane: u(p ? new THREE.Vector4(p.at[0], p.at[1], 0.5 / p.hw, 0.5 / p.hd) : new THREE.Vector4()), uPaneZ: u(p?.at[2] ?? 0), uWet: u(this.wet),
-      uSilver: u(v3(h.moon ? [h.moon.color, h.moon.power] : [0, 0])), uSilverFrom: u(new THREE.Vector3(...unit(h.moon?.from ?? [0, 0, 1]))), uEmber: u(this.glow), uGrade: u(this.grade), uCool: u(COOL), uWarm: u(WARM),
+      uSilver: u(v3(h.moon ? [h.moon.color, h.moon.power] : [0, 0])), uSilverFrom: u(new THREE.Vector3(...unit(h.moon?.from ?? [0, 0, 1]))), uEmber: u(this.glow), uGrade: u(this.grade), uCool: u(new THREE.Vector3(...h.cool)), uWarm: u(new THREE.Vector3(...h.warm)),
     };
     this.wet.x = h.wet;
     this.frame(false, false, 9);

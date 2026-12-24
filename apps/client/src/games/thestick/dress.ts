@@ -21,11 +21,11 @@ export function seeded(id: string): (k: number) => number {
 }
 
 /** L'heure qu'il est : la même ambiance n'a pas toujours la même lumière. */
-const HOURS: readonly (readonly [color: number, sky: number, haze: number])[] = [
+export const HOURS: readonly (readonly [color: number, sky: number, haze: number])[] = [
   [0x000000, 0, 0],
-  [0x0b0d1c, 0.36, 0.42],
-  [0xc98a52, 0.16, 0.34],
-  [0xd8d4cc, 0.13, 0.2],
+  [0x2a2f47, 0.36, 0.42],
+  [0x7f4500, 0.16, 0.34],
+  [0x5d5952, 0.13, 0.2],
   [0x4a2630, 0.3, 0.22],
 ];
 
@@ -292,7 +292,8 @@ export function landmark(b: Brush, l: Look, place: string, tick: number): void {
     case "nuages": {
       const up = Math.sin(tick / 50) * 8;
       b.move(x - 5, y).line(x - 20, y - 210 + up).stroke(2.6, t.body).move(x + 5, y).line(x + 20, y - 210 + up).stroke(2.6, t.body);
-      b.oval(x, y - 290 + up, 72, 84, t.edge).oval(x, y - 290 + up, 24, 83, mixed(t.edge, 0xffffff, 0.18));
+      const cloth = mixed(t.edge, t.near, 0.3);
+      b.oval(x, y - 290 + up, 72, 84, cloth).oval(x, y - 290 + up, 24, 83, mixed(cloth, 0xffffff, 0.08));
     }
   }
 }

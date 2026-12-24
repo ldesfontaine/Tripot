@@ -68,7 +68,7 @@ void main() {
   // La matière du jeu, la vraie : theheist/light/surface.ts.
   vec3 o = surfaceHere(vTeinte.rgb);
   #ifdef CORPS
-  o += uLisere * pow(1.0 - max(0.0, dot(normalize(vFacing), normalize(cameraPosition - vPlace))), 3.0) * 0.16;
+  o += uLisere * pow(max(0.0, 1.0 - max(0.0, dot(normalize(vFacing), normalize(cameraPosition - vPlace)))), 3.0) * 0.16;
   #endif
   o = mix(o, vec3(0.0), min(vLueur, 1.0)) + vTeinte.rgb * vLueur;
   o = mix(o, uBrume, smoothstep(uLoin.x, uLoin.y, distance(vPlace, cameraPosition)));

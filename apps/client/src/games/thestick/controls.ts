@@ -1,6 +1,6 @@
 import { Btn } from "@tripot/shared";
-import { clear, h } from "../../ui/dom.js";
-import { isSoundKey } from "../../ui/sound-panel.js";
+import type { KeyBook } from "../../ui/keymap.js";
+import { onSetting, told } from "../common/prefs.js";
 
 /*
  * Commandes de TheStick. Les touches sont repérées par leur place sur le clavier (`code`), pas par la
@@ -12,14 +12,14 @@ export type Action = "left" | "right" | "up" | "down" | "jump" | "hit" | "use";
 type Keys = Record<Action, [string, string]>;
 
 const ACTIONS: { id: Action; btn: number; label: string; pad: string }[] = [
-  { id: "left", btn: Btn.Left, label: "Aller à gauche", pad: "Stick ou croix" },
-  { id: "right", btn: Btn.Right, label: "Aller à droite", pad: "Stick ou croix" },
+  { id: "left", btn: Btn.Left, label: "Gauche", pad: "Stick" },
+  { id: "right", btn: Btn.Right, label: "Droite", pad: "Stick" },
   // Au clavier, la touche du haut saute aussi : c'est la première que tout le monde essaie.
-  { id: "up", btn: Btn.Up | Btn.Jump, label: "Sauter, viser en haut", pad: "Stick ou croix (vise)" },
-  { id: "down", btn: Btn.Down, label: "Descendre, tomber plus vite", pad: "Stick ou croix" },
-  { id: "jump", btn: Btn.Jump, label: "Sauter (plus longtemps, plus haut)", pad: "Bouton du bas" },
-  { id: "hit", btn: Btn.Attack, label: "Frapper, ramasser", pad: "Bouton de gauche" },
-  { id: "use", btn: Btn.Use, label: "Lancer ce qu'on tient", pad: "Bouton de droite" },
+  { id: "up", btn: Btn.Up | Btn.Jump, label: "Sauter, viser en haut", pad: "Stick" },
+  { id: "down", btn: Btn.Down, label: "Descendre, tomber", pad: "Stick" },
+  { id: "jump", btn: Btn.Jump, label: "Sauter", pad: "A" },
+  { id: "hit", btn: Btn.Attack, label: "Frapper, ramasser", pad: "X" },
+  { id: "use", btn: Btn.Use, label: "Lancer", pad: "B" },
 ];
 
 /** Main gauche sur ZQSD ou main droite sur les flèches : dans les deux cas, l'autre main frappe. */
@@ -72,11 +72,19 @@ export class Controls {
   /** Une manette vient d'être reconnue. */
   onPad: (name: string) => void = () => {};
 
+  /** Les réglages ont changé. */
+  private readonly unset = onSetting(() => {
+    this.keys = load();
+    this.held.clear();
+    this.index();
+  });
+
   constructor() {
     this.index();
     window.addEventListener("keydown", this.onKey);
     window.addEventListener("keyup", this.onKey);
     window.addEventListener("blur", this.release);
+    document.addEventListener("focusin", this.typed);
   }
 
   private index(): void {
@@ -85,6 +93,8 @@ export class Controls {
   }
 
   private readonly release = (): void => this.held.clear();
+  /** Le chat s'ouvre : les touches tenues ne se relâcheront plus ici. */
+  private readonly typed = (e: FocusEvent): void => void (e.target instanceof HTMLInputElement && this.release());
 
   /** Souris sur la scène : gauche frappe, droite lance. */
   mouse(el: HTMLElement): void {
@@ -148,60 +158,38 @@ export class Controls {
     return keyName((this.side ? two || one : one || two) ?? "");
   }
 
-  /** Réglage des touches : cliquer une case, presser la touche voulue. */
-  editor(changed: () => void, refuse: (why: string) => void): HTMLElement {
-    const table = h("table", { class: "keymap" });
-    let waiting: (() => void) | null = null;
-    const draw = () => {
-      clear(table);
-      table.append(h("tr", {}, h("th", {}, ""), h("th", {}, "Touche"), h("th", {}, "Autre touche"), h("th", {}, "Manette")));
-      for (const a of ACTIONS) table.append(h("tr", {}, h("td", {}, a.label), cell(a.id, 0), cell(a.id, 1), h("td", { class: "muted" }, a.pad)));
-    };
-    const cell = (id: Action, slot: 0 | 1) => {
-      const b = h("button", { class: "key", attrs: { "aria-label": `Changer la touche, ${ACTIONS.find((a) => a.id === id)!.label}` } }, keyName(this.keys[id][slot]));
-      b.addEventListener("click", () => {
-        waiting?.();
-        b.textContent = "Presse une touche";
-        b.classList.add("wait");
-        const listen = (e: KeyboardEvent) => {
-          e.preventDefault();
-          e.stopImmediatePropagation();
-          stop();
-          if (e.key && e.key.length === 1) engraved.set(e.code, e.key.toLowerCase());
-          if (isSoundKey(e)) refuse("Cette touche sert déjà au son.");
-          else if (e.code !== "Escape") {
-            // Une touche ne sert qu'à une action : elle quitte l'ancienne.
-            for (const x of ACTIONS) this.keys[x.id] = this.keys[x.id].map((c) => (c === e.code ? "" : c)) as [string, string];
-            this.keys[id][slot] = e.code;
-            this.save();
-            changed();
-          }
-          draw();
-        };
-        const stop = () => {
-          window.removeEventListener("keydown", listen, true);
-          waiting = null;
-        };
-        waiting = () => (stop(), draw());
-        window.addEventListener("keydown", listen, true);
-      });
-      return h("td", {}, b);
-    };
-    draw();
-    const reset = h("button", { class: "link", on: { click: () => ((this.keys = structuredClone(DEFAULTS)), this.save(), changed(), draw()) } }, "Remettre les touches d'origine");
-    return h("div", {}, table, reset);
-  }
-
-  private save(): void {
-    localStorage.setItem(STORE, JSON.stringify(this.keys));
-    this.held.clear();
-    this.index();
-  }
-
   destroy(): void {
+    this.unset();
     window.removeEventListener("keydown", this.onKey);
     window.removeEventListener("keyup", this.onKey);
     window.removeEventListener("blur", this.release);
+    document.removeEventListener("focusin", this.typed);
     window.removeEventListener("mouseup", this.onUp);
   }
+}
+
+/** Les touches telles qu'elles sont gardées, pour l'écran des réglages. */
+export function stickKeys(): KeyBook {
+  let keys = load();
+  const save = (): void => (localStorage.setItem(STORE, JSON.stringify(keys)), told());
+  const ACTS: readonly Action[] = ["hit", "use"];
+  return {
+    groups: [
+      { title: "Déplacement", actions: ACTIONS.filter((a) => !ACTS.includes(a.id)) },
+      { title: "Actions", actions: ACTIONS.filter((a) => ACTS.includes(a.id)) },
+    ],
+    mouse: false,
+    reserved: new Set(["Escape", "F2", "F8"]),
+    code: (id, slot) => keys[id as Action][slot],
+    name: keyName,
+    learn: (e) => void (e.key && e.key.length === 1 && engraved.set(e.code, e.key.toLowerCase())),
+    bind(id, slot, code) {
+      const lost = code ? (ACTIONS.find((a) => a.id !== id && keys[a.id].includes(code))?.label ?? null) : null;
+      if (code) for (const x of ACTIONS) keys[x.id] = keys[x.id].map((c) => (c === code ? "" : c)) as [string, string];
+      keys[id as Action][slot] = code;
+      save();
+      return lost;
+    },
+    reset: () => ((keys = structuredClone(DEFAULTS)), save()),
+  };
 }

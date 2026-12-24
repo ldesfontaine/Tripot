@@ -5,7 +5,7 @@
  * Prérequis : pnpm build. Usage : pnpm e2e:jdp
  */
 import { JOUR_DE_PAIE, playMany } from "./lib/bots.mjs";
-import { OUT, click, createRoom, ready, setToLimit, start, withTripot } from "./lib/harness.mjs";
+import { click, createRoom, OUT, ready, reconnecting, setToLimit, start, withTripot } from "./lib/harness.mjs";
 import { lagProxy } from "./lib/lag-proxy.ts";
 import { installBlinds, installCut } from "./lib/tape.mjs";
 
@@ -31,10 +31,10 @@ const code = await withTripot("e2e:jdp", async ({ join, hostLink, log, base, res
   let n = await play(pages, 25);
   // Coupure de réseau : la table continue tant qu'elle n'attend pas Bob, puis il revient et reprend la main.
   await bob.evaluate(() => window.__net.cut());
-  await bob.locator(".banner:not([hidden])").waitFor();
+  await reconnecting(bob).waitFor();
   await host.waitForTimeout(1500);
   await bob.evaluate(() => window.__net.restore());
-  await bob.locator(".banner").waitFor({ state: "hidden", timeout: 20_000 });
+  await reconnecting(bob).waitFor({ state: "hidden", timeout: 20_000 });
   n += await play(pages, 25);
   log(`après la coupure de Bob : ${n} actions`);
 

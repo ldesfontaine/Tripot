@@ -28,6 +28,13 @@ export class BotClient {
   /** Dernier lien d'invitation reçu (robot administrateur). */
   private invitation: string | null = null;
   private readonly acks = new Map<number, (refusal: string | null) => void>();
+  /** TheHeist : assis à la table, il ne touche à rien. Il faut être deux, et l'essai porte sur l'autre. */
+  still = false;
+  /** Il se met à jouer. */
+  wake(): void {
+    this.still = false;
+    if (this.room?.game === "theheist" && this.game) this.playHeist(this.game as TheHeist.HeistView);
+  }
   private readonly waiters: { test: () => boolean; done: () => void }[] = [];
 
   private constructor(
@@ -168,7 +175,7 @@ export class BotClient {
   /** TheHeist : il court, saute et appuie un peu partout, en ne lisant que son écran. */
   private playHeist(v: TheHeist.HeistView): void {
     if (v.ended) return this.stopStick();
-    if (this.stickTimer) return;
+    if (this.stickTimer || this.still) return;
     const net = (this.heist = new TheHeist.HeistClient(v.players.find((p) => p.id === this.id)?.slot ?? 0));
     // Le même joueur automatique que dans les parcours : il ne lit que ce que son client reçoit.
     let play: ((s: TheHeist.Scene, me: TheHeist.ActorPose, net: TheHeist.HeistClient) => TheHeist.Input) | null = null;
@@ -194,7 +201,8 @@ export class BotClient {
       net.takeEvents(now);
       net.mine.length = 0;
       const me = s.actors.find((a) => a.local);
-      this.ws.send(net.tickInput(me && s.phase <= TheHeist.Phase.Play ? human(play!(s, me, net)) : { b: 0, dir: 0, yaw: 0, pitch: 0 }, now));
+      const bytes = net.tickInput(me && s.phase <= TheHeist.Phase.Play ? human(play!(s, me, net)) : { b: 0, dir: 0, yaw: 0, pitch: 0 }, now);
+      if (bytes) this.ws.send(bytes);
     }, TICK_MS);
   }
 

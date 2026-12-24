@@ -19,8 +19,8 @@ afterAll(() => {
   globalThis.fetch = real;
 });
 
-// Les objets vedettes ont leur chargeur et leur test (vedette.test.ts).
-const files = readdirSync(join(DIR, "models"), { recursive: true, encoding: "utf8" }).filter((f) => !f.startsWith("vedette")).filter((f) => f.endsWith(".glb") && !f.includes("animations")).map((f) => f.slice(0, -4));
+// Les objets vedettes, la grande salle, la rue, le métro et le dehors ont leur chargeur et leur test (vedette.test.ts, theheist/salle/*.test.ts).
+const files = readdirSync(join(DIR, "models"), { recursive: true, encoding: "utf8" }).filter((f) => !/^(vedette|salle|rue|metro|dehors)/.test(f)).filter((f) => f.endsWith(".glb") && !f.includes("animations")).map((f) => f.slice(0, -4));
 
 describe("modèles de l'atelier", () => {
   it.each(files)("%s : géométrie saine", async (f) => {

@@ -77,6 +77,8 @@ export interface RealtimeEngine<H = unknown> {
   snapshotFor(h: H, playerId: string): Uint8Array | null;
   view(h: H, playerId: string): unknown;
   forfeit?(h: H, playerId: string): void;
+  /** Ce joueur porte un autre nom (son compte a été supprimé). */
+  rename?(h: H, playerId: string, name: string): void;
   isOver(h: H): boolean;
 }
 

@@ -56,7 +56,8 @@ export class LagQueue {
   }
 
   push(fn: () => void): void {
-    if (!isLagActive(this.config)) {
+    // Retard coupé en route : ce qui attend encore passe d'abord.
+    if (!isLagActive(this.config) && !this.waiting.length) {
       fn();
       return;
     }

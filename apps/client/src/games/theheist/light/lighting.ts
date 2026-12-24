@@ -1,7 +1,8 @@
 import * as THREE from "three";
-import { CELL, TOP, bakeField, fieldOf, gridsOf, loadMap, sliceZ, train, type LightState, type MapDef, type MapId, type Torch } from "@tripot/shared/theheist";
+import { CELL, FEEL, PLATFORM, TICK_RATE, TOP, WARM_UP, bakeField, fieldOf, gridsOf, loadMap, sliceZ, train, type LightState, type MapDef, type MapId, type Torch } from "@tripot/shared/theheist";
 import type { SkinSource } from "../../common/models/material.js";
 import { AMBIANCES } from "../ambiance.js";
+import { CROWNS, crownLamps, crowns } from "../salle/plan.js";
 import { Air } from "./air.js";
 import { Dyn } from "./dyn.js";
 import { Eye } from "./eye.js";
@@ -24,6 +25,33 @@ const ACROSS = 4;
 /** Temps d'allumage et d'extinction d'une lampe (s) : un filament, pas un interrupteur logique. */
 const WARM = 0.07;
 const COOL = 0.13;
+/** Une torche qui se découvre s'allume à l'image en ce temps (s). */
+const BORN = 0.12;
+/** Une lampe qu'on rallume grésille : sa clarté, à parts égales du temps que les règles lui laissent (WARM_UP). */
+const CRACKLE = [0.32, 0.05, 0.42, 0.12, 0.3, 0.55] as const;
+/** Un rien plus long que l'attente des règles : l'état des lampes arrive à l'écran après l'annonce. */
+const CRACKLING = (WARM_UP + 5) / TICK_RATE;
+/** Le même avertissement, sans battement, pour qui préfère moins d'animations. */
+const STEADY = 0.3;
+/**
+ * Ce qu'on distingue sans lumière. Loin : presque rien, pour les deux camps, puisqu'un joueur peut y être sans être vu. Tout près, un peu : pour un
+ * vigile jusqu'où il devine un corps dans le noir (FEEL), pour un voleur quelques mètres, de quoi marcher. `far`, `near` : part de la pénombre ;
+ * `from`, `to` : distances (m) entre lesquelles elle tombe.
+ */
+interface Reach {
+  far?: number;
+  near: number;
+  from: number;
+  to: number;
+}
+export interface NightSight {
+  far: number;
+  thief: Reach;
+  guard: Reach;
+}
+export const NIGHT: NightSight = { far: 0.1, thief: { near: 0.62, from: 1.5, to: 7 }, guard: { near: 0.5, from: 1, to: FEEL + 0.6 } };
+/** La même pénombre, avec les yeux d'un voleur : il distingue le décor jusqu'à une douzaine de mètres. Pour le vigile, rien ne change : sa lampe est son arme. */
+export const SHARP_NIGHT: NightSight = { ...NIGHT, thief: { far: 0.45, near: 1.3, from: 3, to: 14 } };
 /** Retard de la main qui tient une torche (s). */
 const HAND = 0.055;
 const SLOTS = 16;
@@ -54,7 +82,7 @@ void main() {
   float straight = min(1.0, e / max(q * q * vAt.w, 1e-3));
   vec3 glow = uGlow[vLamp].rgb * uGlow[vLamp].a * e;
   oE = vec4(glow, 0.0);
-  oD = vec4(normalize(l) * dot(glow, vec3(0.3, 0.55, 0.15)) * straight * straight, 0.0);
+  oD = vec4(l * inversesqrt(max(dot(l, l), 1e-8)) * dot(glow, vec3(0.3, 0.55, 0.15)) * straight * straight, 0.0);
 }`;
 const BASE_VERT = "void main() { gl_Position = vec4(vec2(float(gl_VertexID == 1), float(gl_VertexID == 2)) * 4.0 - 1.0, 0.0, 1.0); }";
 const BASE_FRAG = /* glsl */ `
@@ -63,6 +91,7 @@ layout(location = 0) out vec4 oE; layout(location = 1) out vec4 oD;
 void main() { vec4 o = texelFetch(uOpen, ivec2(gl_FragCoord.xy), 0); oE = vec4(0.0, 0.0, 0.0, o.r); oD = vec4(0.0, 0.0, 0.0, o.g); }`;
 
 const c = new THREE.Color();
+const t2 = new THREE.Color();
 const u = <T>(value: T): { value: T } => ({ value });
 /** Une teinte à force égale : la couleur d'une lampe ne change pas la lumière qu'elle donne pour les règles. */
 function even(out: THREE.Vector4, hex: number, white = 0.35): THREE.Vector4 {
@@ -71,6 +100,14 @@ function even(out: THREE.Vector4, hex: number, white = 0.35): THREE.Vector4 {
   c.setRGB(c.r + (top - c.r) * white, c.g + (top - c.g) * white, c.b + (top - c.b) * white);
   const k = 1 / (c.r * 0.3 + c.g * 0.55 + c.b * 0.15);
   return out.set(c.r * k, c.g * k, c.b * k, out.w);
+}
+
+const tinted = (hex: number, tint: number): number => c.setHex(hex).multiply(t2.setHex(tint)).getHex();
+/** Une teinte ramenée à une clarté de 1. */
+function hue(hex: number): THREE.Vector3 {
+  c.setHex(hex);
+  const k = 1 / (c.r * 0.3 + c.g * 0.55 + c.b * 0.15);
+  return new THREE.Vector3(c.r * k, c.g * k, c.b * k);
 }
 
 /** Avance le calcul d'un lieu pendant `ms` au plus. Vrai quand il est prêt. */
@@ -101,10 +138,19 @@ export class Light {
   /** Force de chaque lampe à l'image, de 0 à 1. */
   readonly level: Float32Array;
   readonly time = u(0);
+  /** Temps écoulé depuis qu'une lampe grésille (s), -1 sinon. */
+  private readonly crackle: Float32Array;
+  private calm = false;
+  /** Prochaine image déjà établie : les torches y sont pleines, sans naître. */
+  private settled = false;
   /** Entrées de matière du décor (shader.ts) : relief et brillance, en GLSL. À fixer avant de bâtir le lieu. */
   matter: { relief?: string; gloss?: string } = {};
   /** Feuilles de matières et reflets (light/surface.ts) ; rien : les matières d'avant. À fixer avant de bâtir le lieu. */
   surface: Record<string, { value: unknown }> | null = null;
+  /** Rendu des torches. À fixer avant de bâtir le lieu. */
+  torch = 0;
+  /** Pour les essais : une autre pénombre. */
+  sight: NightSight = NIGHT;
   /** Corps de cette image, qui peuvent cacher l'éclat d'une torche : place, hauteur, rayon. */
   readonly crowd: { x: number; y: number; z: number; h: number; r: number }[] = [];
   /** Force des lampes à l'image seulement (le jackpot la fait battre). */
@@ -125,7 +171,7 @@ export class Light {
   private readonly shown: (Torch | null)[] = new Array<Torch | null>(TORCHES).fill(null);
   private readonly own = Array.from({ length: TORCHES }, (): Torch => ({ slot: 0, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, range: 1, cos: 0.9, power: 1 }));
   /** Par personnage : direction de sa main, image où on l'a vue, bout de sa lampe. */
-  private readonly hand = Array.from({ length: SLOTS }, () => ({ yaw: 0, pitch: 0, at: -9, lens: new THREE.Vector3(), held: -9 }));
+  private readonly hand = Array.from({ length: SLOTS }, () => ({ yaw: 0, pitch: 0, at: -9, glow: 0, lens: new THREE.Vector3(), held: -9 }));
   private count = 0;
   private readonly dyn: Dyn;
   /** Pour les mesures. */
@@ -136,7 +182,10 @@ export class Light {
   private stale = true;
   private ready = false;
 
+  private readonly hall: number[];
+
   constructor(readonly def: MapDef) {
+    this.hall = crownLamps(def);
     this.maps = new TorchMaps(def, def.event === "rame" ? train() : []);
     bakeSome(def.id, Infinity, def.small);
     const { cols, rows, layers, slices, grids } = gridsOf(def);
@@ -146,6 +195,7 @@ export class Light {
     const W = cols * ACROSS;
     const H = rows * down;
     this.level = new Float32Array(def.lamps.length);
+    this.crackle = new Float32Array(def.lamps.length).fill(-1);
 
     // Les grilles, rangées côte à côte dans une texture à étages.
     const order = grids.map((_, i) => i).sort((a, b) => grids[b]!.h - grids[a]!.h);
@@ -190,7 +240,7 @@ export class Light {
       const l = def.lamps[i];
       return l ? new THREE.Vector4(l.x, l.y, l.z, l.r) : new THREE.Vector4(0, 0, 0, 1);
     });
-    def.lamps.forEach((l, i) => even(this.glow[i]!, l.color));
+    def.lamps.forEach((l, i) => even(this.glow[i]!, tinted(l.color, night.tint), 0.1));
     const shared = { depthTest: false, depthWrite: false, glslVersion: THREE.GLSL3, toneMapped: false };
     const ground = new THREE.Mesh(blank(3), new THREE.ShaderMaterial({ ...shared, vertexShader: BASE_VERT, fragmentShader: BASE_FRAG, uniforms: { uOpen: u(this.base) }, blending: THREE.NoBlending }));
     const add = { ...shared, transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor } as const;
@@ -210,12 +260,13 @@ export class Light {
       uLow: u(new THREE.Vector3(slices.z0, slices.h0, slices.n0)), uHigh: u(new THREE.Vector3(slices.z1, slices.h1, slices.n1)),
       uSky: u(v3(...night.sky)), uGround: u(v3(...night.ground)), uFill: u(v3(night.fill.color, night.fill.power)), uFillFrom: u(new THREE.Vector3(...dirOf(night.fill.from))),
       uMoon: u(v3(night.moon?.color ?? 0, night.moon?.power ?? 0)), uMoonFrom: u(new THREE.Vector3(...(moon as [number, number, number]))),
-      uGains: u(new THREE.Vector4(night.lamps, 1, night.sight, slices.z1 - 0.2)), uNight: u(new THREE.Vector4(0, 0, 0, 0)),
-      uTorchAt: u(Array.from({ length: TORCHES }, () => new THREE.Vector4())), uTorchTo: u(Array.from({ length: TORCHES }, () => new THREE.Vector4())), uTorchGlow: u(Array.from({ length: TORCHES }, () => new THREE.Vector4())), uTorchHit: u(Array.from({ length: TORCHES }, () => new THREE.Vector4(0, 0, -99, 0))),
+      uFar: u(new THREE.Vector4(...hue(night.far).toArray(), def.id === "metro" ? PLATFORM : 0)), uNear: u(hue(night.near)),
+      uGains: u(new THREE.Vector4(night.lamps, 1, 0, slices.z1 - 0.2)), uDeep: u(new THREE.Vector4()), uNight: u(new THREE.Vector4(0, 0, 0, 0)),
+      uTorchAt: u(Array.from({ length: TORCHES }, () => new THREE.Vector4())), uTorchTo: u(Array.from({ length: TORCHES }, () => new THREE.Vector4())), uTorchGlow: u(Array.from({ length: TORCHES }, () => new THREE.Vector4())), uTorchHit: u(Array.from({ length: TORCHES }, () => new THREE.Vector4(0, 0, -99, 0))), uTorchFace: u(Array.from({ length: TORCHES }, () => new THREE.Vector4(0, 0, 1, 1.45))),
       uTorchMap: u(this.maps.texture), uTorchMat: u(this.maps.mats), uSoft: u(0), uLens: u(Array.from({ length: TORCHES }, () => new THREE.Vector3())),
       uLevel: u(new Float32Array(MAX_LAMPS)), uTime: this.time, uRim: u(new THREE.Color(amb.rim)),
     };
-    this.air = new Air(this.uniforms, def.lamps.map((l, i) => ({ x: l.x, y: l.y, z: l.z, size: 0.5 + l.r * 0.14, glow: new THREE.Vector3(this.glow[i]!.x, this.glow[i]!.y, this.glow[i]!.z).multiplyScalar(0.16 * l.power) })), night.haze);
+    this.air = new Air(this.uniforms, def.lamps.map((l, i) => ({ x: l.x, y: l.y, z: l.z, size: 0.6 + l.r * 0.18, glow: new THREE.Vector3(this.glow[i]!.x, this.glow[i]!.y, this.glow[i]!.z).multiplyScalar(0.24 * l.power), of: i })).concat(crowns(def.id).map(([x, y, z, k], n) => ({ x, y, z: z + 0.5 * k, size: 1.5 * k, glow: new THREE.Vector3(this.glow[0]!.x, this.glow[0]!.y, this.glow[0]!.z).multiplyScalar(0.10), of: n ? CROWNS : 0 }))), night.haze);
     this.eye = new Eye(fieldOf(def));
     const patches = grids.map((g, i) => ({ x0: g.x0, y0: g.y0, sx: place.get(i)![0], sy: place.get(i)![1], w: g.w, h: g.h }));
     this.internals = { masks: this.masks, patches, bytes: bytes.length + flat.length + W * H * 16 + Dyn.bytes(layers) };
@@ -242,18 +293,28 @@ export class Light {
   frame(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera, s: LightState, me: Viewpoint, sec: number): void {
     const { level, glow, uniforms: v } = this;
     for (let i = 0; i < level.length; i++) {
-      const to = s.lamps[i] ? 1 : 0;
+      let to = s.lamps[i] ? 1 : 0;
       const was = level[i]!;
+      if (this.crackle[i]! >= 0) {
+        // Sa place dans le temps ; allumée pour de bon, ou jamais venue, elle rend la main.
+        const k = Math.floor((this.crackle[i]! / CRACKLING) * CRACKLE.length);
+        this.crackle[i] = to || k >= CRACKLE.length ? -1 : this.crackle[i]! + sec;
+        if (!to && k < CRACKLE.length) to = this.calm ? STEADY : CRACKLE[k]!;
+      }
       if (was === to) continue;
       const step = sec / (to ? WARM : COOL);
-      level[i] = to > was ? Math.min(1, was + step) : Math.max(0, was - step);
+      level[i] = to > was ? Math.min(to, was + step) : Math.max(to, was - step);
       glow[i]!.w = v.uLevel.value[i] = level[i]!;
       this.stale = true;
     }
+    this.crown();
     if (this.dyn.frame(s.flashes, this.time.value)) this.stale = true;
     v.uGains.value.x = AMBIANCES[this.def.id].night.lamps * this.gain;
     v.uNight.value.set(me.x, me.y, me.z + 1, me.night);
+    const n = me.night > 0 ? this.sight.thief : this.sight.guard;
+    v.uDeep.value.set(n.far ?? this.sight.far, n.near, n.from, n.to);
     this.torches(s.torches, me, sec);
+    this.settled = false;
     if (!this.ready) (this.ready = true), renderer.initRenderTarget(this.maps.map);
     if (this.stale) this.sum(renderer);
     this.view.setFromProjectionMatrix(this.seen.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
@@ -265,10 +326,21 @@ export class Light {
     v.uGains.value.y = this.eye.dusk;
     renderer.toneMappingExposure = this.eye.exposure;
   }
+  /** Ces lampes vont s'allumer : elles le disent. `calm` : sans battement. */
+  warm(which: (lamp: number) => boolean, calm: boolean): void {
+    this.calm = calm;
+    for (let i = 0; i < this.level.length; i++) if (which(i)) this.crackle[i] = 0;
+  }
+  /** Les lustres restés au plafond brûlent autant que la mieux allumée des lampes de la salle : le grand peut tomber sans les éteindre, une coupure les éteint. */
+  private crown(): void {
+    if (this.hall.length) this.uniforms.uLevel.value[CROWNS] = Math.max(...this.hall.map((i) => this.level[i]!));
+  }
   /** Allume tout d'un coup, sans fondu : à l'ouverture d'un lieu. */
   settle(s: LightState): void {
     s.lamps.forEach((on, i) => (this.glow[i]!.w = this.uniforms.uLevel.value[i] = this.level[i] = on ? 1 : 0));
-    this.stale = true;
+    this.crown();
+    this.stale = this.settled = true;
+    this.crackle.fill(-1);
     this.eye.reset();
   }
   /** Refait la somme des lampes à la prochaine image, même si rien n'a changé (carte graphique perdue, prise de vue). */
@@ -301,7 +373,7 @@ export class Light {
 
   /** Les trois torches qui comptent le plus, les plus proches d'abord. */
   private torches(all: readonly Torch[], me: Viewpoint, sec: number): void {
-    const { uTorchAt, uTorchTo, uTorchGlow, uTorchHit, uLens } = this.uniforms;
+    const { uTorchAt, uTorchTo, uTorchGlow, uTorchHit, uTorchFace, uLens } = this.uniforms;
     this.count++;
     const { torch } = AMBIANCES[this.def.id].night;
     // La couronne déborde du cône : la carte d'ombres aussi.
@@ -315,7 +387,9 @@ export class Light {
       }
       // La main suit le regard avec un temps de retard ; une torche qui s'allume part droit.
       const h = this.hand[t.slot % SLOTS]!;
-      const k = h.at === this.count - 1 ? 1 - Math.exp(-sec / HAND) : 1;
+      const held = h.at === this.count - 1;
+      const k = held ? 1 - Math.exp(-sec / HAND) : 1;
+      h.glow = this.settled ? 1 : Math.min(1, (held ? h.glow : 0) + sec / BORN);
       h.yaw += Math.atan2(Math.sin(t.yaw - h.yaw), Math.cos(t.yaw - h.yaw)) * k;
       h.pitch += (t.pitch - h.pitch) * k;
       h.at = this.count;
@@ -327,14 +401,19 @@ export class Light {
       uTorchAt.value[i]!.set(t.x, t.y, t.z, t.range);
       const to = uTorchTo.value[i]!;
       to.set(Math.cos(t.yaw) * cp, Math.sin(t.yaw) * cp, Math.sin(t.pitch), t.cos);
-      if (this.surface) this.hit(uTorchHit.value[i]!, t, to);
+      if (this.surface) this.hit(uTorchHit.value[i]!, t, to, uTorchFace.value[i]!);
+      if (this.torch) {
+        // La lueur s'étale jusqu'à 34 degrés de l'axe, ou un tiers de plus que le cône s'il est déjà large.
+        const half = Math.acos(t.cos);
+        uTorchFace.value[i]!.w = this.maps.wide = Math.max(1.35, 0.6 / half);
+      }
       this.maps.aim(i, t.x, t.z, -t.y, to.x, to.z, -to.y, t.cos, t.range);
-      even(uTorchGlow.value[i]!, torch.color, 0.2).multiplyScalar(t.power * torch.power);
+      even(uTorchGlow.value[i]!, torch.color, 0.2).multiplyScalar(t.power * torch.power * h.glow);
     }
   }
 
   /** Où l'axe d'une torche frappe le décor : la tache y renvoie un peu de lumière. */
-  private hit(out: THREE.Vector4, t: Torch, to: THREE.Vector4): void {
+  private hit(out: THREE.Vector4, t: Torch, to: THREE.Vector4, face: THREE.Vector4): void {
     const { walls } = gridsOf(this.def);
     let [a, b] = [0.3, t.range];
     const cut = (d: number): boolean => t.z + to.z * d < 0 || walls.blocks(t.x, t.y, t.z, t.x + to.x * d, t.y + to.y * d, t.z + to.z * d);
@@ -346,6 +425,17 @@ export class Light {
     }
     const d = Math.max(0.2, a - 0.45);
     out.set(t.x + to.x * d, t.y + to.y * d, t.z + to.z * d, 0.03 * (1 - a / t.range));
+    if (!this.torch) return;
+    // De quel côté renvoie ce mur : le premier axe où l'on peut reculer.
+    const [x, y, z] = [t.x + to.x * a, t.y + to.y * a, t.z + to.z * a];
+    const free = (dx: number, dy: number, dz: number): boolean => z + dz > 0 && !walls.blocks(x, y, z, x + dx, y + dy, z + dz);
+    const e = Math.max(0.35, b - a + 0.3);
+    const [sx, sy, sz] = [Math.sign(to.x) * e, Math.sign(to.y) * e, Math.sign(to.z) * e];
+    if (z + sz <= 0.02 || !free(0, 0, sz)) face.set(0, 0, -Math.sign(to.z) || 1, face.w);
+    else if (!free(sx, 0, 0)) face.set(-Math.sign(to.x), 0, 0, face.w);
+    else if (!free(0, sy, 0)) face.set(0, -Math.sign(to.y), 0, face.w);
+    else face.set(-to.x, -to.y, -to.z, face.w);
+    out.w = 0.44 * Math.max(0, 1 - (a / t.range) ** 2) / (1 + 0.02 * a * a);
   }
 
   private sum(renderer: THREE.WebGLRenderer): void {

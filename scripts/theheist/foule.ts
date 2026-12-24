@@ -20,8 +20,6 @@ try {
       const n = await s.page.evaluate(([x, y, z, yaw]) => {
         const w = (window as any).__world;
         const B = (window as any).__B;
-        // Deux vigiles robots de plus : huit en tout.
-        while (w.actors.length < 8) w.actors.push({ ...w.actors.at(-1), slot: w.actors.length, id: `r${w.actors.length}`, name: "Ronde", bot: { think: () => ({ b: 0, dir: 0, yaw: 0, pitch: 0 }), listen() {} }, body: { ...w.actors.at(-1).body } });
         w.actors.forEach((a: any, i: number) => {
           const [d, e] = i ? [3.2 + Math.floor((i - 1) / 2) * 1.5, ((i - 1) % 2 ? 1 : -1) * (0.7 + (i % 3) * 0.3)] : [0, 0];
           const cls = a.team === B.Team.Guard ? i % 2 : 2 + (i % 2);

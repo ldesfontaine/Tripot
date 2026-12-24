@@ -7,7 +7,7 @@ export const faults = (page: Page) =>
     const out: string[] = [];
     const box = (sel: string) => [...document.querySelectorAll<HTMLElement>(sel)].filter((e) => e.offsetParent && getComputedStyle(e).visibility !== "hidden" && e.getBoundingClientRect().width > 0);
     for (const e of box(".chip .pname, .chip .cash, .btn span, .turn-title h2")) if (e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== "inline") out.push(`coupé : ${e.textContent}`);
-    const parts = [".turn-title h2", ".seats", ".play > *", ".offers .offer", ".journal-panel", ".sheet", ".chat-toggle", ".bar nav"].flatMap((sel) => box(sel).map((e) => ({ sel, r: e.getBoundingClientRect() })));
+    const parts = [".turn-title h2", ".seats", ".play > *", ".offers .offer", ".journal-panel", ".sheet", ".chat-toggle", ".bar nav", ".corner-logo", ".corner-alert:not([hidden])"].flatMap((sel) => box(sel).map((e) => ({ sel, r: e.getBoundingClientRect() })));
     for (const { sel, r } of parts) if (r.left < 0 || r.top < 0 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1) out.push(`hors de l'écran : ${sel}`);
     parts.forEach((a, i) => parts.slice(i + 1).forEach((b) => {
       if (a.sel === b.sel) return;
@@ -17,7 +17,7 @@ export const faults = (page: Page) =>
   });
 
 
-const TEXTS = ".turn-title p, .turn-title h2, .turn-hint, .turn-clock:not([hidden]), .chip .pname, .chip .cash, .chip .tag, .actions .btn span, .btn-note, .caption:not([hidden]), .bar nav button, .chat-toggle, .sheet p, .sheet h2, .sheet td, .sheet th, .sheet li span:not(.swatch), .dossier-card p, .dossier-card span:not(.swatch), .play.sheeted p, .card-face p, .card-face h2, .card-face strong, .card-face span";
+const TEXTS = ".turn-title p, .turn-title h2, .turn-hint, .turn-clock:not([hidden]), .chip .pname, .chip .cash, .chip .tag, .actions .btn span, .btn-note, .caption:not([hidden]), .bar nav button, .corner-alert:not([hidden]), .chat-toggle, .sheet p, .sheet h2, .sheet td, .sheet th, .sheet li span:not(.swatch), .dossier-card p, .dossier-card span:not(.swatch), .play.sheeted p, .card-face p, .card-face h2, .card-face strong, .card-face span";
 
 export interface Read {
   text: string;

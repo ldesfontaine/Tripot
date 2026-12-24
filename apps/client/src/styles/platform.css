@@ -2,13 +2,9 @@
 .bar { flex: none; height: var(--bar); display: flex; align-items: center; gap: var(--s2); padding: 0 var(--s5); background: var(--ink); position: relative; z-index: 6; }
 .brand { font-family: var(--font-display); font-weight: 800; font-size: var(--t-l); letter-spacing: -0.02em; }
 .bar nav { flex: none; margin-left: auto; display: flex; align-items: center; gap: var(--s5); }
-.bar-tools { display: flex; gap: var(--s5); }
-.bar-tools:empty { display: none; }
-.bar-tools:not(:empty) { margin-right: var(--s5); }
 /* Fenêtre étroite, tous les boutons présents : ils se serrent pour que l'état du réseau se lise en entier. */
 @media (max-width: 1180px) {
-  .bar nav, .bar-tools { gap: var(--s3); }
-  .bar-tools:not(:empty) { margin-right: var(--s2); }
+  .bar nav { gap: var(--s3); }
 }
 .bar-btn { background: none; border: 0; padding: 0; font-size: var(--t-s); color: var(--muted); cursor: pointer; transition: color 0.2s var(--ease); }
 .bar-btn:hover { color: var(--text); }
@@ -17,6 +13,24 @@
 .ping[data-level="bad"] { color: var(--crit); }
 /* L'état du réseau tient dans la barre : il ne pousse ni ne recouvre jamais le jeu. */
 .banner { min-width: 0; margin-left: var(--s4); padding: 3px var(--s3); border-radius: 99px; background: var(--mauve); font-size: var(--t-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Réponses en retard : deux points qui respirent, avant tout message. */
+.banner.sign { display: flex; gap: 5px; padding: var(--s2); }
+.banner.sign[hidden] { display: none; }
+.banner.sign::before, .banner.sign::after { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; animation: souffle 0.9s ease-in-out infinite alternate; }
+.banner.sign::after { animation-delay: 0.45s; }
+@keyframes souffle { from { opacity: 0.25; } }
+
+/* En partie : un logo dans le coin, et le panneau qu'il ouvre. Rien d'autre ne reste sur le jeu tant que le réseau va bien. */
+#app.playing .bar, #app:not(.playing) .corner { display: none; }
+.corner { position: fixed; left: var(--s2); top: var(--s2); z-index: 35; display: flex; align-items: center; gap: var(--s2); pointer-events: none; }
+.corner > * { pointer-events: auto; }
+.corner-logo { flex: none; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: var(--r-ctl); background: rgb(24 19 31 / 0.6); cursor: pointer; position: relative; z-index: 1; transition: background 0.2s var(--ease); }
+.corner-logo:hover { background: var(--ink-high); }
+.corner-logo img { display: block; }
+/* Des groupes séparés par de l'air : le jeu, la machine, la salle, la sortie. */
+.corner-alert { padding: 3px var(--s3); border-radius: var(--r-ctl); background: rgb(24 19 31 / 0.92); color: var(--amber); font-size: var(--t-s); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* Ce qui se posait sous la barre se pose sous le logo. */
+#app.playing .perf { left: var(--s2); right: auto; top: calc(var(--corner) + var(--s1)); }
 
 .screen { flex: 1; min-height: calc(100vh - var(--bar)); position: relative; overflow: hidden; }
 .screen:not([data-screen="game"]) { background: #1a0f1d url("/art/den.webp") center / cover no-repeat; }
@@ -73,14 +87,16 @@
 .players .pname { font-size: var(--t-m); flex: none; max-width: calc(100% - var(--s5)); }
 .players li > .muted, .players li > .ok { white-space: nowrap; }
 .players li > :last-child { margin-left: auto; }
-.players .me .pname, .players .ok { color: var(--orange-hover); }
+/* L'état reste sur la ligne du nom : quand la place manque, c'est « Expulser » qui passe dessous. */
+.players li > .state { flex: 1 0 auto; text-align: right; }
+.players .ok { color: var(--orange-hover); }
 .players .away { opacity: 0.55; }
 .room-code { background: none; border: 0; padding: 0; margin: 0 0 var(--s1); font-family: var(--font-mono); font-size: 2.6rem; font-weight: 700; line-height: 1.1; letter-spacing: 0.12em; color: var(--text); cursor: pointer; transition: color 0.2s var(--ease); }
 .room-code:hover { color: var(--orange-hover); }
 .salon-link { font-family: var(--font-mono); font-size: var(--t-xs); padding: var(--s2) var(--s3); margin: var(--s3) 0 var(--s2); color: var(--text-soft); }
 .room-rules { display: flex; flex-direction: column; min-height: 0; }
 .room-rules > .segmented { margin: 0 0 var(--s2) calc(var(--s3) * -1); }
-.settings { overflow-y: auto; min-height: 0; padding-right: var(--s3); font-size: var(--t-s); scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
+.settings { overflow-y: auto; min-height: 0; margin-left: -6px; padding: 4px var(--s3) 4px 6px; font-size: var(--t-s); scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
 .settings .field { padding: 5px 0; }
 .room-side footer { display: flex; align-items: center; gap: var(--s5); }
 .room-side footer .link { margin-right: auto; color: var(--muted); }
@@ -89,12 +105,20 @@
 .steps li::marker { font-family: var(--font-display); font-weight: 800; color: var(--orange-hover); }
 
 /* Messages, chat, pause, mesures */
-.toasts { position: fixed; top: calc(var(--bar) + var(--s4)); left: 50%; translate: -50% 0; display: flex; flex-direction: column; gap: var(--s2); z-index: 50; pointer-events: none; }
+.toasts { position: fixed; top: 68px; left: 50%; translate: -50% 0; display: flex; flex-direction: column; gap: var(--s2); z-index: 50; pointer-events: none; }
 .toast { background: var(--paper); color: var(--paper-ink); font-weight: 600; font-size: var(--t-s); padding: var(--s2) var(--s4); border-radius: var(--r-ctl); box-shadow: 0 10px 24px rgb(10 4 12 / 0.5); animation: rise 0.3s var(--ease), fade 0.4s var(--ease) 3.2s reverse forwards; }
 .chat { position: fixed; left: var(--s4); bottom: var(--s4); z-index: 7; width: 310px; display: flex; flex-direction: column; gap: var(--s2); pointer-events: none; }
 .chat > * { pointer-events: auto; }
 .chat-toggle { align-self: flex-start; background: rgb(24 19 31 / 0.95); border: 0; border-radius: var(--r-ctl); padding: var(--s2) var(--s4); font-weight: 600; font-size: var(--t-s); cursor: pointer; }
 .chat-toggle.unread { background: var(--mauve); }
+/* En partie : rien, sinon le signe discret de celui qui vient d'écrire, réduit à un point ensuite. */
+.chat.play .chat-toggle { white-space: nowrap; background: rgb(24 19 31 / 0.72); padding: 3px var(--s3); font-size: var(--t-xs); color: var(--text-soft); animation: rise 0.3s var(--ease); }
+.chat.play .chat-toggle::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 7px; border-radius: 50%; background: var(--amber); }
+/* Au bout de quelques secondes il ne reste que la pastille et la touche qui ouvre. */
+.chat.play .chat-toggle.small { display: inline-flex; align-items: center; gap: 5px; padding: 0 2px; height: 18px; font-size: 0; background: none; }
+.chat.play .chat-toggle.small::before { margin: 0; }
+.chat.play .chat-toggle.small::after { content: "T"; font-size: var(--t-xs); font-weight: 700; text-shadow: 0 1px 3px rgb(10 6 14 / 0.9); }
+.chat.play .chat-list { max-height: 150px; }
 .chat-panel { background: rgb(24 19 31 / 0.96); border-radius: var(--r-float); padding: var(--s3); animation: rise 0.25s var(--ease); }
 .chat-list { list-style: none; margin: 0 0 var(--s2); padding: 0; max-height: 240px; overflow-y: auto; font-size: var(--t-s); line-height: 1.4; display: flex; flex-direction: column; gap: var(--s1); overflow-wrap: anywhere; }
 .chat-panel input { padding: var(--s2) var(--s3); }
@@ -104,6 +128,8 @@
 .perf dl { display: grid; grid-template-columns: 1fr auto; gap: 2px var(--s3); margin: 0 0 var(--s2); }
 .perf dt { color: var(--muted); }
 .perf dd { margin: 0; text-align: right; font-family: var(--font-mono); }
+.perf button, .perf textarea { pointer-events: auto; }
+.perf textarea { width: 100%; margin-top: var(--s2); font: inherit; font-family: var(--font-mono); }
 
 /* Administration */
 .admin { position: fixed; inset: var(--bar) 0 0 auto; width: min(620px, 100vw); z-index: 28; overflow-y: auto; padding: var(--s5) var(--s6) var(--s6); background: var(--ink-raised); box-shadow: -20px 0 50px rgb(10 4 12 / 0.5); font-size: var(--t-s); animation: fade 0.25s var(--ease); }
@@ -117,10 +143,11 @@
 .admin-rooms ul { margin: var(--s1) 0; }
 .admin-rooms ul li, .admin-list li { display: grid; grid-template-columns: 1fr 1fr auto; gap: var(--s3); padding: 3px 0; }
 .admin-rooms .admin-actions { gap: var(--s1) var(--s4); flex-wrap: wrap; margin-top: var(--s1); }
-.admin-list li { grid-template-columns: 9.5rem 1fr auto; }
+.admin-list li { grid-template-columns: minmax(0, auto) minmax(0, 1fr) auto; align-items: baseline; }
+.admin-list li > * { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .admin-list .ok { color: var(--orange-hover); }
 .admin-list .off > :first-child { text-decoration: line-through; color: var(--muted); }
-.admin-list .admin-actions { display: flex; gap: var(--s4); }
+.admin-list .admin-actions { display: flex; gap: var(--s3); overflow: visible; }
 .admin form { margin-bottom: var(--s3); }
 .admin form input { padding: var(--s2) var(--s3); }
 .admin form .btn { white-space: nowrap; }
@@ -143,17 +170,18 @@
 /* L'hôte et sa porte */
 .room-invite { width: 100%; display: flex; flex-direction: column; align-items: flex-start; }
 .room-people { overflow-y: auto; min-height: 0; scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
-.room-people .colors { margin: calc(var(--s5) * -1) 0 var(--s5); }
+.my-color { margin: calc(var(--s5) * -1) 0 var(--s5); }
+.my-color h3 { margin: 0 0 var(--s1); font-size: var(--t-s); font-weight: 600; color: var(--muted); }
+/* La marge garde entier l'anneau de la couleur choisie, que la colonne défilante couperait. */
+.my-color .colors { padding: 3px 5px; }
 .players .tag { font-size: var(--t-xs); color: var(--muted); border: 1px solid var(--line-strong); border-radius: var(--r-ctl); padding: 0 var(--s2); }
 .players .link { font-size: var(--t-xs); }
+/* Expulser reste à portée sans crier : le rouge attend la souris. */
+.players .kick:not(:hover, :focus-visible) { color: var(--muted); font-weight: 500; }
 .door-tools { width: 100%; font-size: var(--t-s); }
 .door-tools .row { gap: var(--s5); }
-.host-panel header { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s4); }
-.host-panel .players { margin: 0; max-height: 40vh; overflow-y: auto; }
 .claims { position: fixed; right: var(--s4); top: calc(var(--bar) + var(--s4)); z-index: 45; width: 360px; display: flex; flex-direction: column; gap: var(--s3); }
 .claims:empty { display: none; }
-/* Volet du son ouvert : la demande se range à sa gauche, ses boutons restent libres. */
-.son:not([hidden]) ~ .claims { right: calc(var(--s4) + 300px + var(--s3)); }
 .claim { background: var(--paper); color: var(--paper-ink); border-radius: var(--r-float); padding: var(--s4); display: flex; flex-direction: column; gap: var(--s2); font-size: var(--t-s); box-shadow: 0 16px 40px rgb(10 4 12 / 0.6); animation: rise 0.35s var(--ease); }
 .claim strong { font-size: var(--t-m); }
 .claim .btn:not(.primary):hover { background: rgb(42 27 44 / 0.08); }
@@ -161,14 +189,7 @@
 .pause-veil p { max-width: 60ch; text-align: center; }
 .admin h2 + p.muted, .admin > .door-keep { margin-bottom: var(--s3); }
 
-/* Réglage du son : un volet sous la barre, au-dessus des fenêtres et du voile de pause, sans rien assombrir. */
-.son { position: fixed; right: var(--s4); top: calc(var(--bar) + var(--s2)); z-index: 46; width: 300px; max-height: calc(100vh - var(--bar) - var(--s5)); overflow-y: auto; display: flex; flex-direction: column; gap: var(--s3); padding: var(--s4); background: var(--ink-raised); border: 1px solid var(--line); border-radius: var(--r-float); box-shadow: 0 18px 40px rgb(8 4 12 / 0.6); font-size: var(--t-s); }
-.son header { display: flex; justify-content: space-between; align-items: baseline; }
-.son-row { display: grid; grid-template-columns: 1fr auto; gap: 0 var(--s2); }
-.son-row output { font-variant-numeric: tabular-nums; color: var(--text-soft); }
-.son-row input { grid-column: 1 / -1; padding: 0; background: none; border: 0; accent-color: var(--orange); cursor: pointer; }
-.son-row small { grid-column: 1 / -1; color: var(--muted); font-size: var(--t-xs); line-height: 1.3; }
-.son.off .son-row { opacity: 0.55; }
-.son-check { display: flex; align-items: center; gap: var(--s2); cursor: pointer; }
-.son-check input { width: auto; accent-color: var(--orange); }
-.son p { font-size: var(--t-xs); }
+
+/* Un réglage que l'hôte vient de changer, tant que je n'ai pas redit « prêt ». */
+.room .field.changed { border-radius: var(--r-ctl); outline: 2px solid var(--amber); outline-offset: 2px; }
+.room footer .warn { color: var(--amber); font-weight: 600; }

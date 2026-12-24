@@ -7,11 +7,10 @@ import { createHash } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Visitor } from "./account.ts";
-import { getGame, parseSettings, type GameId } from "../../packages/shared/src/index.ts";
+import { PLAYER_COLORS as COLORS, getGame, parseSettings, type GameId } from "../../packages/shared/src/index.ts";
 import { seeded } from "../../packages/shared/src/games/test-utils.ts";
 
 const sha = (t: string) => createHash("sha256").update(t).digest("hex");
-const COLORS = [0xd96542, 0xb999c7, 0xe8b04a, 0xe0607e, 0x8c9cff, 0xf2e6d8];
 export const SALON = "salon-de-mise-en-scene-0001";
 
 export interface Scene<S> {
@@ -71,6 +70,7 @@ export async function beJoueur(page: import("playwright-core").Page, base: strin
   await page.context().addCookies(Object.entries(cookies(base, k)).map(([name, value]) => ({ name, value, url: base, httpOnly: true, sameSite: "Strict" as const })));
   await page.addInitScript((prefs) => {
     localStorage.setItem("tripot.onboarded", "1");
+    localStorage.setItem("tripot.avis.carte", "1");
     for (const [key, v] of Object.entries(prefs)) if (localStorage.getItem(key) === null) localStorage.setItem(key, v);
   }, prefs);
 }

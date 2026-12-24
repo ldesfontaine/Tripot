@@ -86,6 +86,11 @@ export class MonJeuScreen implements GameScreen {
     // deps.client.act({ t: "game.move", move: { … } }) : jouer un coup (fiable, idempotent)
     // deps.client.state.playerId / room : qui je suis, qui est là
   }
+  rules(): Node[] { … }                  // la page « Règles » du menu Échap
+  leaving(): string { … }                // « Quitter » : ce qu'on perd en partant maintenant
+  tools = [{ label: "Journal", run }];   // facultatif : des entrées de plus dans le menu
+  menuOpened(): void { … }               // facultatif, avec menuClosed : rendre la souris et les touches, puis les reprendre
+  escape(): boolean { … }                // facultatif : vrai si Échap vient de servir au jeu ; sinon le menu s'ouvre
   update(state: ClientState): void { … } // appelé à chaque changement (ping, présence, actions en attente)
   destroy(): void { … }
 }
@@ -98,7 +103,11 @@ export const GAME_SCREENS = { monoflop: …, "mon-jeu": (deps) => new MonJeuScre
 ```
 
 Fournis gratuitement par la plateforme : lobby, paramètres, lien d'invitation, pause (bouton
-hôte + voile), ping, reconnexion, toasts d'erreur (`ack.msg` du moteur), bouton son.
+hôte + voile), ping, reconnexion, toasts d'erreur (`ack.msg` du moteur), son, menu Échap et réglages. Un réglage propre au jeu
+s'ajoute dans `ui/settings.ts`, avec `only(["mon-jeu"], …)`.
+
+En partie il n'y a pas de barre : l'écran fait `calc(100vh - var(--bar))` de haut, donc toute la fenêtre, et laisse au logo un carré de
+`var(--corner)` en haut à gauche.
 
 ### Jeu de plateau : partir du socle
 

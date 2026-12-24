@@ -4,6 +4,7 @@ import {
   AUCTION_EXTEND_MS,
   AUCTION_MS,
   BID_STEP,
+  BOX_MONEY,
   CAFAT_MIN,
   CAFAT_PER_TILE,
   CAMP,
@@ -86,8 +87,6 @@ export interface Auction {
   deadline: number;
   /** Vente d'une maison : où chacun la poserait. */
   sites?: Record<string, number>;
-  /** Vente d'une maison : l'offre de départ se règle avec un bon de chantier. */
-  free?: boolean;
   /** Ce qui reprend après la vente. */
   back: Stage;
 }
@@ -137,9 +136,13 @@ export type MEvent =
   | { e: "move"; p: string; from: number; to: number; steps: number }
   /** pot : le montant entre dans la cagnotte, ou en sort. */
   | { e: "pay"; from: string | null; to: string | null; amount: number; why: string; pot?: boolean }
+  /** Banque limitée et caisse trop courte : `paid` versés au lieu de `due`. */
+  | { e: "dry"; p: string; why: string; due: number; paid: number }
   | { e: "buy"; p: string; tile: number; price: number }
   | { e: "card"; p: string; deck: Deck; card: number }
   | { e: "voucher"; p: string; v: Voucher; used: boolean }
+  /** Une taxe qui ne coûte rien : on le dit, sinon on arrive et il ne se passe rien. */
+  | { e: "exempt"; p: string; why: string }
   /** doubles : trois doubles de suite. */
   | { e: "camp"; p: string; doubles?: boolean }
   | { e: "free"; p: string; how: Freed }
@@ -161,7 +164,7 @@ export type MEvent =
   | { e: "end"; winner: string | null; reason: EndReason };
 
 export interface MState {
-  v: 3;
+  v: 4;
   settings: MonoFlopSettings;
   players: MPlayer[];
   tiles: Owned[];
@@ -174,6 +177,8 @@ export interface MState {
   stage: Stage;
   /** Cagnotte de la Place des Cocotiers. */
   pot: number;
+  /** Ce que contient la caisse de la banque ; absent : banque illimitée, elle ne fait jamais faillite. */
+  bank?: number;
   decks: Record<Deck, number[]>;
   /** Cartes de sortie gardées en main : elles ont quitté leur paquet. */
   exits: Partial<Record<Deck, string>>;
@@ -210,9 +215,9 @@ export function createGame(players: GamePlayer[], settings: MonoFlopSettings, ct
   // L'ordre de jeu est tiré au sort.
   const order = shuffle(players.length, ctx.rng).map((i) => players[i]!);
   return {
-    v: 3,
+    v: 4,
     settings,
-    players: order.map((p) => ({ ...p, cash: settings.startingCash, pos: 0, held: false, nights: 0, vouchers: { exit: 0, rent: 0, build: 0 }, bankrupt: false })),
+    players: order.map((p) => ({ ...p, cash: settings.startingCash, pos: 0, held: false, nights: 0, vouchers: { exit: 0 }, bankrupt: false })),
     tiles: TILES.map(() => ({ owner: null, level: 0, pledged: false })),
     turn: 0,
     round: 1,
@@ -221,6 +226,7 @@ export function createGame(players: GamePlayer[], settings: MonoFlopSettings, ct
     again: false,
     stage: { k: "roll" },
     pot: 0,
+    ...(settings.bankMode === "unlimited" ? {} : { bank: settings.bankMode === "custom" ? settings.bankCash : Math.max(0, BOX_MONEY - players.length * settings.startingCash) }),
     decks: { event: shuffle(CARDS.event.length, ctx.rng), custom: shuffle(CARDS.custom.length, ctx.rng) },
     exits: {},
     estate: [],
@@ -241,7 +247,8 @@ export function createGame(players: GamePlayer[], settings: MonoFlopSettings, ct
  */
 export function upgradeState(old: MState): MState | null {
   const s = old as Omit<MState, "v" | "stage"> & { v: number; stage: { k: string; p?: string; lot?: Lot; back?: Stage } };
-  if (s.v === 3) return old;
+  if (s.v === 4) return old;
+  if (s.v === 3) return dropPasses(old);
   // L'ancien plateau (avant 0.6) n'a pas d'équivalent : sa partie ne peut pas reprendre.
   if (s.v !== 2) return null;
   const { landedOwn: _gone, ...rest } = s as typeof s & { landedOwn?: number | null };
@@ -249,9 +256,9 @@ export function upgradeState(old: MState): MState | null {
   const st = s.stage;
   // Le bus n'existe plus : le tour se finit sur place.
   const stage = (st.k === "bus" ? { k: "done" } : st.k === "debt" ? { ...st, p: cur.id, back: { k: "done" } } : st.k === "auction" ? { ...st, lot: "land", back: { k: "done" } } : st) as Stage;
-  return {
+  return dropPasses({
     ...rest,
-    v: 3,
+    v: 4,
     settings: dropGone(s.settings) as MonoFlopSettings,
     tiles: s.tiles.map(({ owner, level, pledged }) => ({ owner, level: level === 4 ? MAX_LEVEL : level, pledged })),
     doubles: 0,
@@ -262,6 +269,24 @@ export function upgradeState(old: MState): MState | null {
     trades: [],
     stage,
     log: s.ended ? [] : [{ e: "turn", p: cur.id, round: s.round }],
+  });
+}
+
+/** Cartes retirées du paquet « Coutume » : les bons de loyer et de chantier n'étaient ni du vrai jeu ni des tribus. */
+const PASSES = [9, 10];
+
+/** Une partie qui les connaissait reprend sans eux : mains, paquet et journal. */
+function dropPasses(s: MState): MState {
+  const kept = (i: number) => !PASSES.includes(i);
+  const shift = (i: number) => i - PASSES.filter((g) => g < i).length;
+  return {
+    ...s,
+    v: 4,
+    players: s.players.map((p) => ({ ...p, vouchers: { exit: p.vouchers.exit } })),
+    decks: { ...s.decks, custom: s.decks.custom.filter(kept).map(shift) },
+    log: s.log
+      .filter((e) => !(e.e === "voucher" && e.v !== "exit") && !(e.e === "card" && e.deck === "custom" && !kept(e.card)))
+      .map((e) => (e.e === "card" && e.deck === "custom" ? { ...e, card: shift(e.card) } : e)),
   };
 }
 
@@ -341,14 +366,20 @@ export function buildRefusal(s: Pick<MState, "tiles" | "players">, pid: string, 
   const no = siteRefusal(s, pid, i);
   if (no || !p) return no ?? "Tu ne joues pas.";
   const cost = levelCost(TILES[i]!, s.tiles[i]!.level + 1);
-  return p.vouchers.build || p.cash >= cost ? null : `Il te manque ${cost - p.cash} ${CURRENCY}.`;
+  return p.cash >= cost ? null : `Il te manque ${cost - p.cash} ${CURRENCY}.`;
 }
 
 /** Où ce joueur poserait la maison (ou l'hôtel) mise en vente, du moins cher au plus cher. */
 export const sitesFor = (s: Holdings, pid: string, hotel: boolean): number[] =>
   ownedBy(s, pid).filter((i) => (s.tiles[i]!.level + 1 === MAX_LEVEL) === hotel && !siteRefusal(s, pid, i)).sort((a, b) => TILES[a]!.price! - TILES[b]!.price!);
 
-/** Ceux qui pourraient vouloir la même dernière maison, et surenchérir. */
+/** Combien de maisons (ou d'hôtels) ce joueur peut poser et payer tout de suite, un par terrain. */
+function wanted(s: Pick<MState, "tiles" | "players">, pid: string, hotel: boolean): number {
+  let cash = player(s, pid)!.cash;
+  return sitesFor(s, pid, hotel).filter((i) => (cash -= levelCost(TILES[i]!, s.tiles[i]!.level + 1)) >= 0).length;
+}
+
+/** Les autres joueurs qui en veulent aussi, et peuvent surenchérir. */
 const rivals = (s: Pick<MState, "tiles" | "players">, pid: string, hotel: boolean, cost: number): string[] =>
   s.players.filter((q) => q.id !== pid && !q.bankrupt && q.cash >= cost + BID_STEP && sitesFor(s, q.id, hotel).length).map((q) => q.id);
 
@@ -386,14 +417,16 @@ export interface CoverStep {
  * De quoi couvrir la dette en cours en perdant le moins possible : d'abord les gages (on ne perd que
  * 10 % du prêt), hors des régions complètes, puis les bâtiments. missing : ce qui manque même ainsi.
  */
-export function coverPlan(s: Pick<MState, "tiles" | "stage" | "players">): { steps: CoverStep[]; missing: number } | null {
+export function coverPlan(s: Pick<MState, "tiles" | "stage" | "players" | "bank">): { steps: CoverStep[]; missing: number } | null {
   if (s.stage.k !== "debt") return null;
   const p = player(s, s.stage.p)!;
   const tiles = s.tiles.map((o) => ({ ...o }));
   const mine = ownedBy({ tiles }, p.id);
   const steps: CoverStep[] = [];
   let missing = Math.max(0, s.stage.debts.reduce((a, d) => a + d.amount, 0) - p.cash);
-  while (missing > 0) {
+  /** Ce que la banque peut encore verser. */
+  let till = s.bank ?? Infinity;
+  while (missing > 0 && till > 0) {
     const bare = mine.filter((i) => !tiles[i]!.pledged && !regionBuilt({ tiles }, i));
     const kept = (i: number) => TILES[i]!.region !== undefined && ownsRegion({ tiles }, p.id, TILES[i]!.region!);
     const pledge = (list: number[]) => list.map((tile): CoverStep => ({ tile, how: "pledge", gain: pledgeOf(tile) }));
@@ -402,7 +435,7 @@ export function coverPlan(s: Pick<MState, "tiles" | "stage" | "players">): { ste
       pledge(bare.filter(kept)),
       mine.filter((i) => !sellRefusal({ tiles }, i)).map((tile): CoverStep => ({ tile, how: "sell", gain: resaleOf(TILES[tile]!, tiles[tile]!.level) })),
       mine.filter((i) => tiles[i]!.level).map((tile): CoverStep => ({ tile, how: "raze", gain: razeGain({ tiles }, tile) })),
-    ].find((l) => l.length);
+    ].find((l) => l.length)?.map((o) => ({ ...o, gain: Math.min(o.gain, till) }));
     if (!options) break;
     // Le plus petit qui suffit, sinon le plus gros.
     const enough = options.filter((o) => o.gain >= missing);
@@ -412,6 +445,7 @@ export function coverPlan(s: Pick<MState, "tiles" | "stage" | "players">): { ste
     else if (pick.how === "raze") for (const i of siblings({ tiles }, pick.tile)) tiles[i]!.level = 0;
     else tiles[pick.tile]!.pledged = true;
     missing -= pick.gain;
+    till -= pick.gain;
   }
   // Un gage devenu inutile (la suite suffisait) est épargné.
   for (const step of steps.filter((x) => x.how === "pledge").sort((a, b) => b.gain - a.gain))
@@ -514,9 +548,21 @@ class Engine {
   /** Mouvement d'argent (null = la banque). Un achat ou une construction ne touche jamais la cagnotte. */
   transfer(from: MPlayer | null, to: MPlayer | null, amount: number, why: string): void {
     if (amount <= 0) return;
+    if (!from && to) amount = this.draft(to, amount, why);
+    if (amount <= 0) return;
     if (from) from.cash -= amount;
     if (to) to.cash += amount;
+    else if (this.s.bank !== undefined) this.s.bank += amount;
     this.emit({ e: "pay", from: from?.id ?? null, to: to?.id ?? null, amount, why });
+  }
+
+  /** Ce que la caisse verse vraiment sur la somme due : tout, sauf avec la banque limitée et une caisse trop courte. */
+  draft(p: MPlayer, due: number, why: string): number {
+    if (this.s.bank === undefined) return due;
+    const paid = Math.min(due, this.s.bank);
+    this.s.bank -= paid;
+    if (paid < due) this.emit({ e: "dry", p: p.id, why, due, paid });
+    return paid;
   }
 
   /** Taxe ou amende : seule source de la cagnotte (si la règle est active). */
@@ -636,11 +682,6 @@ class Engine {
   rent(p: MPlayer, t: Tile, owner: string): void {
     const amount = rentFor(this.s, t.i, p.cash);
     if (amount <= 0) return;
-    if (p.vouchers.rent > 0) {
-      p.vouchers.rent--;
-      this.emit({ e: "voucher", p: p.id, v: "rent", used: true });
-      return;
-    }
     this.owe(p, [{ to: owner, amount }], t.kind === "tribe" ? `coutume, ${t.name}` : `loyer, ${t.name}`);
   }
 
@@ -649,9 +690,12 @@ class Engine {
     switch (t.tax) {
       case "cafat":
         return this.bank(p, -Math.max(CAFAT_MIN, CAFAT_PER_TILE * mine.length), t.name);
-      case "tgc":
+      case "tgc": {
         // 22 % du plus cher de ses biens.
-        return this.bank(p, -Math.round((Math.max(0, ...mine.map((i) => TILES[i]!.price ?? 0)) * 0.22) / 10) * 10, t.name);
+        const due = Math.round((Math.max(0, ...mine.map((i) => TILES[i]!.price ?? 0)) * 0.22) / 10) * 10;
+        if (!due) return this.emit({ e: "exempt", p: p.id, why: t.name });
+        return this.bank(p, -due, t.name);
+      }
       case "sugar":
         return this.bank(p, -SUGAR_TAX, t.name);
       case "ruamm": {
@@ -741,9 +785,12 @@ class Engine {
       }
       case "toTribes":
         return this.owe(p, others.map((q) => ({ to: q.id, amount: fx.amount * countTribes(this.s, q.id) })), why);
-      case "all":
-        for (const q of this.alive) this.transfer(null, q, fx.amount, why);
+      case "all": {
+        // Celui qui a tiré la carte est servi d'abord : la caisse peut ne pas suffire à tous.
+        const from = this.alive.indexOf(p);
+        for (const q of [...this.alive.slice(from), ...this.alive.slice(0, from)]) this.transfer(null, q, fx.amount, why);
         return;
+      }
       case "pity":
         return this.bank(p, others.every((q) => q.cash >= p.cash) ? fx.poorest : fx.other, why);
       case "familyHouse": {
@@ -822,7 +869,8 @@ class Engine {
     const creditors = debts.map((d) => ({ q: player(s, d.to), amount: d.amount })).filter((c): c is { q: MPlayer; amount: number } => !!c.q && !c.q.bankrupt);
     const heir = creditors.length === 1 && debts.length === 1 ? creditors[0]!.q : null;
     const mine = ownedBy(s, p.id);
-    p.cash += mine.reduce((a, i) => a + builtValue(TILES[i]!, s.tiles[i]!.level) / 2, 0);
+    const built = mine.reduce((a, i) => a + builtValue(TILES[i]!, s.tiles[i]!.level) / 2, 0);
+    if (built) p.cash += this.draft(p, built, "vente de bâtiment");
     if (heir) this.transfer(p, heir, p.cash, "faillite");
     else {
       // Plusieurs créanciers se partagent l'argent, chacun selon ce qui lui est dû.
@@ -837,7 +885,7 @@ class Engine {
       if (heir && o.pledged) interest += interestOf(i);
       Object.assign(o, { owner: heir?.id ?? null, level: 0, pledged: !!heir && o.pledged });
     }
-    Object.assign(p, { cash: 0, vouchers: { exit: 0, rent: 0, build: 0 }, bankrupt: true, held: false });
+    Object.assign(p, { cash: 0, vouchers: { exit: 0 }, bankrupt: true, held: false });
     s.bankruptOrder.push(p.id);
     // Une dette envers quelqu'un qui n'est plus là revient à la banque.
     for (let st: Stage | undefined = s.stage; st; st = "back" in st ? st.back : undefined) if (st.k === "debt") for (const d of st.debts) if (d.to === p.id) d.to = null;
@@ -880,10 +928,10 @@ class Engine {
     if (!over) return;
     const winner = player(this.s, st.bidder);
     this.s.stage = st.back;
-    if (!winner || winner.bankrupt || winner.cash < (st.free ? 0 : st.bid)) this.emit({ e: "sold", tile: st.tile, lot: st.lot, p: null, amount: 0 });
+    if (!winner || winner.bankrupt || winner.cash < st.bid) this.emit({ e: "sold", tile: st.tile, lot: st.lot, p: null, amount: 0 });
     else if (st.lot === "build") {
       this.emit({ e: "sold", tile: st.tile, lot: st.lot, p: winner.id, amount: st.bid });
-      this.raise(winner, st.tile, st.free ? null : st.bid);
+      this.raise(winner, st.tile, st.bid);
     } else {
       this.transfer(winner, null, st.bid, "enchère");
       this.s.tiles[st.tile]!.owner = winner.id;
@@ -904,7 +952,6 @@ class Engine {
       if (no) return no;
       if ((this.s.tiles[site]!.level + 1 === MAX_LEVEL) !== (this.s.tiles[st.tile]!.level + 1 === MAX_LEVEL)) return "Ce n'est pas ce qui est en vente.";
       st.sites![p.id] = st.tile = site;
-      delete st.free;
     }
     Object.assign(st, { bid: amount, bidder: p.id, deadline: Math.max(st.deadline, this.ctx.now + (st.lot === "land" ? AUCTION_EXTEND_MS : QUICK_EXTEND_MS)) });
     this.emit({ e: "bid", p: p.id, amount });
@@ -943,27 +990,25 @@ class Engine {
     const level = s.tiles[i]!.level + 1;
     const hotel = level === MAX_LEVEL;
     const left = stock(s);
-    const free = p.vouchers.build > 0;
     const cost = levelCost(TILES[i]!, level);
-    const others = s.settings.auctions && (hotel ? left.hotels : left.houses) === 1 ? rivals(s, p.id, hotel, cost) : [];
-    if (!others.length) {
-      this.raise(p, i, free ? null : cost);
+    const others = s.settings.auctions ? rivals(s, p.id, hotel, cost) : [];
+    // Pénurie : on en demande plus que la banque n'en a.
+    const short = [p.id, ...others].reduce((a, q) => a + wanted(s, q, hotel), 0) > (hotel ? left.hotels : left.houses);
+    if (!others.length || !short) {
+      this.raise(p, i, cost);
       return null;
     }
-    // La dernière, et un autre joueur pourrait la vouloir : elle va au plus offrant, en partant du prix du titre.
+    // Un bâtiment à la fois, au plus offrant, en partant du prix du titre.
     const sites = Object.fromEntries([[p.id, i], ...others.map((q) => [q, sitesFor(s, q, hotel)[0]!])]);
-    s.stage = { k: "auction", tile: i, lot: "build", bid: cost, bidder: p.id, active: [p.id, ...others], deadline: this.ctx.now + QUICK_AUCTION_MS, sites, back: s.stage, ...(free ? { free } : {}) };
+    s.stage = { k: "auction", tile: i, lot: "build", bid: cost, bidder: p.id, active: [p.id, ...others], deadline: this.ctx.now + QUICK_AUCTION_MS, sites, back: s.stage };
     this.emit({ e: "auction", tile: i, lot: "build", p: p.id });
     return null;
   }
 
-  /** Pose une maison ou un hôtel. `price` null : réglé avec un bon de chantier. */
-  raise(p: MPlayer, i: number, price: number | null): void {
+  /** Pose une maison ou un hôtel. */
+  raise(p: MPlayer, i: number, price: number): void {
     const o = this.s.tiles[i]!;
-    if (price === null) {
-      p.vouchers.build--;
-      this.emit({ e: "voucher", p: p.id, v: "build", used: true });
-    } else this.transfer(p, null, price, "construction");
+    this.transfer(p, null, price, "construction");
     o.level++;
     this.emit({ e: "build", p: p.id, tile: i, level: o.level });
   }
@@ -998,6 +1043,7 @@ class Engine {
     if (!isBuyable(i) || o.owner !== p.id) return "Ce bien n'est pas à toi.";
     if (o.pledged) return "Ce bien est déjà en gage.";
     if (regionBuilt(this.s, i)) return "Vends d'abord les bâtiments de la région.";
+    if (this.s.bank === 0) return "La banque est à sec : elle n'a rien à te prêter.";
     o.pledged = true;
     this.transfer(null, p, pledgeOf(i), "mise en gage");
     this.emit({ e: "pledge", p: p.id, tile: i, on: true });

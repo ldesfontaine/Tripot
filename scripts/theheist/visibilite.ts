@@ -4,13 +4,14 @@
  * ce qu'il cache, en niveaux sur 255. À l'ombre il doit rester faible ; sous une torche, vigile et voleur doivent se distinguer.
  *   tsx scripts/theheist/visibilite.ts [--out=/tmp/visi] [--lieu=rue,casino,metro] [--images=dossier d'autres images de personnages]
  */
-import { existsSync, mkdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import { basename, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { Rng, dress, loadMap, type MapId } from "../../packages/shared/src/games/theheist/index.ts";
 import type { Body, Shot, Who } from "../../apps/client/src/art/lumiere.ts";
 import { launchBrowser } from "../lib/harness.mjs";
+import { viteCache } from "../lib/cache.ts";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const arg = (k: string, d: string) => process.argv.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3) ?? d;
@@ -36,7 +37,7 @@ function line(id: MapId): [number, number, number, number] {
 const WHO: Who[] = ["ombre", "technicien", "tireur", "costaud"];
 const COLOR = 0xd96542;
 const { createServer } = await import(pathToFileURL(createRequire(resolve("apps/client/package.json")).resolve("vite")).href);
-const vite = await createServer({ root: "apps/client", configFile: false, server: { port: 0, host: "127.0.0.1", hmr: false, watch: null, fs: { allow: ["../.."] } }, optimizeDeps: { entries: ["src/art/lumiere.ts"] }, cacheDir: `/tmp/vite-visi-${process.pid}`, logLevel: "error" });
+const vite = await createServer({ root: "apps/client", configFile: false, server: { port: 0, host: "127.0.0.1", hmr: false, watch: null, fs: { allow: ["../.."] } }, optimizeDeps: { entries: ["src/art/lumiere.ts"] }, cacheDir: viteCache("visi"), logLevel: "error" });
 await vite.listen();
 const browser = await launchBrowser();
 try {
@@ -106,5 +107,4 @@ try {
 } finally {
   await browser.close();
   await vite.close();
-  rmSync(vite.config.cacheDir, { recursive: true, force: true });
 }

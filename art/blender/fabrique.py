@@ -4,7 +4,7 @@ Point d'entrée de l'atelier, lancé par atelier.sh dans Blender.
 Un modèle = un fichier modeles/<jeu>/<id>.py, trouvé tout seul, qui donne <jeu>/<id>.glb. Il contient :
   construire(m)   dessine dans un Modele vide ;          ou
   noeuds()        rend {nom: Modele} s'il y a plusieurs nœuds ;   ou   fichier(g) écrit tout lui-même
-  TAILLE          (largeur, profondeur, hauteur) en mètres : vérifiée à 2 cm près, posé au sol
+  TAILLE          (largeur, profondeur, hauteur) en mètres : vérifiée à 2 cm près, posé au sol ; ou par maillage, {nom: …}
   TAILLE_MAX      (largeur, hauteur) à ne pas dépasser, pour les pièces murales
   TRIANGLES       plafond, vérifié ; {"": 5000, "_bas": 1200} s'il dépend du cran
   HAUTEUR, RAYON  (min, max) et rayon au sol, pour les pièces de plateau
@@ -55,6 +55,8 @@ for p in choix:
     for nom, s in g.stats.items():
         l, h, d = s["taille"]
         t, plafond = getattr(mod, "TAILLE", None), getattr(mod, "TRIANGLES", None)
+        if isinstance(t, dict):
+            t = t.get(nom)
         faux = []
         if t and (abs(l - t[0]) > 0.02 or abs(d - t[1]) > 0.02 or abs(h - t[2]) > 0.02 or abs(s["bas"]) > 0.01):
             faux.append(f"ÉCART taille {l:.2f} × {d:.2f} × {h:.2f}, bas {s['bas']:.2f}, voulu {t}")

@@ -1,8 +1,10 @@
 import {
-  DOUBLES, FINE, HOTELS, HOUSES, LEVEL_NAMES, MonoFlop, NIGHTS, REGIONS, TILES, TRIBE_MIN, TRIBE_SHARE,
-  REGION_BONUS, levelCost, ownsRegion, pledgeOf, redeemOf, regionTiles, rentFor, type MView,
+  DOUBLES, FINE, HOTELS, HOUSES, LEVEL_NAMES, MonoFlop, NIGHTS, REGIONS, TILES,
+  REGION_BONUS, ownsRegion, regionTiles, rentFor, type MView,
 } from "@tripot/shared";
 import { dot, h } from "../../ui/dom.js";
+import { turnable } from "../common/flip-card.js";
+import { deed } from "./deed.js";
 
 /* Fiches de cases : tout ce qu'il faut pour décider (région, propriétaires, loyers, coûts). */
 
@@ -50,21 +52,16 @@ function regionRow(v: MView, region: number, here: number, me: string | null): H
 }
 
 /** Fiche d'un bien : loyers et coûts par niveau, avancée de la région. */
-export function propertyDetails(v: MView, i: number, me: string | null = null): HTMLElement[] {
-  const t = TILES[i]!;
-  const o = v.tiles[i]!;
-  if (t.kind === "tribe")
-    return [h("p", { class: "small" }, `Le visiteur fait la coutume : ${Math.round(TRIBE_SHARE * 100)} % de son argent par tribu que tu possèdes (${money(TRIBE_MIN)} au minimum).`)];
-  const full = !!o.owner && ownsRegion(v, o.owner, t.region!);
-  const table = h("table", { class: "rents" }, h("tr", {}, h("th", {}, "Niveau"), h("th", {}, "Coût"), h("th", {}, "Loyer")));
-  t.rents!.forEach((r, k) => {
-    table.append(h("tr", { class: o.owner && o.level === k ? "on" : "" }, h("td", {}, capital(LEVEL_NAMES[k]!)), h("td", {}, k ? money(levelCost(t, k)) : ""), h("td", {}, money(full && k === 0 ? r * REGION_BONUS : r))));
-  });
-  return [table, regionRow(v, t.region!, i, me), ...(full && o.level === 0 ? [h("p", { class: "small accent" }, "Région complète : le loyer d'un terrain nu est doublé.")] : [])];
-}
+/** Le titre lui-même, à retourner d'un clic (un bien en gage montre son dos). */
+export const titleCard = (v: MView, i: number): HTMLElement => turnable(deed(v, i), TILES[i]!.name, v.tiles[i]!.pledged);
 
-export function priceLine(i: number): string {
-  return `Prix ${money(TILES[i]!.price!)}, gage ${money(pledgeOf(i))}, rachat du gage ${money(redeemOf(i))}`;
+/** Ce qu'on lit autour du titre : la région, et le loyer doublé s'il court. */
+export function regionDetails(v: MView, i: number, me: string | null = null): HTMLElement[] {
+  const t = TILES[i]!;
+  if (t.region === undefined) return [];
+  const o = v.tiles[i]!;
+  const doubled = !!o.owner && !o.level && ownsRegion(v, o.owner, t.region);
+  return [regionRow(v, t.region, i, me), ...(doubled ? [h("p", { class: "small accent" }, `Région complète : le loyer de ce terrain nu est de ${money(t.rents![0]! * REGION_BONUS)}.`)] : [])];
 }
 
 /** Infobulle : l'essentiel en un coup d'œil. */
@@ -98,7 +95,7 @@ export function rules(v: MView): { title: string; items: [string, string][] } {
       ["Terrains", `Achète le terrain libre où tu t'arrêtes, au prix affiché.${S.auctions ? " Si tu le laisses, il part aux enchères : la première mise est libre, et tu peux miser aussi." : ""}`],
       ["Construire", "Il faut tous les terrains de la région, sans aucun gage. Quatre maisons, puis un hôtel, en montant toute la région ensemble. À tout moment, même pendant le tour d'un autre, sauf s'il achète, paie ou enchérit."],
       ["Région complète", "Le loyer d'un terrain encore nu y est doublé. S'il t'en manque un, propose un échange à son propriétaire."],
-      ["La banque", `Elle a ${HOUSES} maisons et ${HOTELS} hôtels, pas un de plus. S'il n'y en a plus, attends qu'un joueur en revende. Le dernier, si un autre joueur peut aussi le poser, va au plus offrant.`],
+      ["La banque", `${v.bank === undefined ? "Elle ne fait jamais faillite. " : "Sa caisse est limitée ; vide, elle ne paie plus, et la prime, les cartes, les gages et les ventes en souffrent. "}Elle a ${HOUSES} maisons et ${HOTELS} hôtels, pas un de plus. S'il n'y en a plus, attends qu'un joueur en revende. Le dernier, si un autre joueur peut aussi le poser, va au plus offrant.`],
       ["Tribus", "On y fait la coutume : une part de ton argent, selon le nombre de tribus du propriétaire. Les riches donnent plus."],
       ["Camp Est", `Pour sortir : un double, ${money(FINE)}, ou un bon de sortie. Au ${NIGHTS}e essai raté, tu paies et tu avances. Tu touches quand même tes loyers.`],
       ...(S.jackpot ? [["Cocotiers", "Variante : taxes et amendes, et rien d'autre, remplissent la cagnotte. S'y arrêter la rafle."] as [string, string]] : []),
@@ -106,7 +103,7 @@ export function rules(v: MView): { title: string; items: [string, string][] } {
       ["Dettes", "Un bouton gage et vend le strict nécessaire pour payer. Tu peux aussi choisir toi-même, ou céder un bien à ton créancier."],
       ["Faillite", "Seulement si tu ne peux plus payer. Le joueur à qui tu dois prend tout. Si c'est la banque, tes biens sont vendus un par un aux enchères."],
       ["Échanges", "À tout moment, sauf pour une région déjà bâtie : argent, biens et bons de sortie. Chacun apporte quelque chose : ni don, ni prêt. Un bien en gage coûte 10 % du prêt à celui qui le reçoit."],
-      ["Règles actives", `${list({ enchères: S.auctions, cagnotte: S.jackpot })}.`],
+      ["Règles actives", `${list({ enchères: S.auctions, cagnotte: S.jackpot, "banque limitée": v.bank !== undefined })}.`],
     ],
   };
 }

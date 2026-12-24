@@ -54,6 +54,8 @@ export async function stickStage(browser: Browser, arena: string, names: string[
   const page = await (await browser.newContext({ viewport: { width: o.width ?? 1280, height: o.height ?? 720 }, locale: "fr-FR" })).newPage();
   await page.addInitScript("globalThis.__name ??= (f) => f");
   await page.addInitScript((q) => localStorage.setItem("tripot.qualite", q), o.quality ?? "haute");
+  // Sans carte graphique ici : l'avis du jeu ne doit pas entrer dans l'image.
+  await page.addInitScript(() => localStorage.setItem("tripot.avis.carte", "1"));
   await installClock(page);
   page.setDefaultTimeout(120_000);
   page.on("pageerror", (e) => console.error("page :", e.stack ?? e.message));
@@ -165,10 +167,8 @@ export async function stickStage(browser: Browser, arena: string, names: string[
       world = match.world = createWorld(match.world.fighters.map(({ id, name, color }) => ({ id, name, color })), { ...match.world.settings, arena: to }, match.round * 97 + 13);
       match.round++;
       // Ce que le serveur fait entre deux manches.
-      const inner = match as unknown as { remotes: Map<string, object>; history: Map<number, unknown>; current: unknown; since: number };
-      for (const r of inner.remotes.values()) Object.assign(r, { queue: [], views: [], late: 0, away: false, fresh: 0, owed: 0, silent: 0, lastQueued: 0, ackSnap: 0xffff, started: false });
-      inner.history.clear();
-      inner.current = null;
+      const inner = match as unknown as { net: unknown; open(): unknown; since: number };
+      inner.net = inner.open();
       inner.since = 0;
       past.length = 0;
       await show();

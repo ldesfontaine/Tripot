@@ -5,7 +5,7 @@ import { BrHost } from "./net.js";
 import { ARENAS, ARENA_IDS, arenaOf, sealOf, type ArenaDef } from "./arenas.js";
 import { HANDMADE } from "./drawing.js";
 import { FAMILIES, FAMILY_IDS } from "./terrain.js";
-import { TICK_RATE } from "./sim.js";
+import { TICK_RATE, type BrSettings } from "./sim.js";
 
 const int = (min: number, max: number, def: number) => z.number().int().min(min).max(max).default(def);
 
@@ -43,13 +43,15 @@ export interface StickView {
   ended: { winner: number; team: number; ranking: number[]; kos: number[]; lives: number[] } | null;
 }
 
+/** Les réglages de la salle, tels que le match les lit. */
+export function matchOf(s: TheStickSettings): BrSettings {
+  const terrains = s.arena === "hasard" ? "" : FAMILIES[s.arena] ? s.arena : undefined;
+  return { mode: s.mode, lives: s.lives, roundSec: s.roundSec, items: s.items, events: s.events, rounds: s.rounds, arena: s.arena, ...(terrains === undefined ? {} : { terrains }) };
+}
+
 const realtime: RealtimeEngine<BrHost> = {
   tickRate: TICK_RATE,
-  create: (players, settings, ctx) => {
-    const s = settings as TheStickSettings;
-    const terrains = s.arena === "hasard" ? "" : FAMILIES[s.arena] ? s.arena : undefined;
-    return new BrHost(players, { mode: s.mode, lives: s.lives, roundSec: s.roundSec, items: s.items, events: s.events, rounds: s.rounds, arena: s.arena, ...(terrains === undefined ? {} : { terrains }) }, ctx.rng(2 ** 31));
-  },
+  create: (players, settings, ctx) => new BrHost(players, matchOf(settings), ctx.rng(2 ** 31)),
   input: (h, pid, data) => h.input(pid, data),
   step: (h) => (h.step(), { viewChanged: h.turned }),
   snapshotFor: (h, pid) => (h.hasFreshSnapshot ? h.snapshotFor(pid) : null),
@@ -71,6 +73,7 @@ const realtime: RealtimeEngine<BrHost> = {
     };
   },
   forfeit: (h, pid) => h.forfeit(pid),
+  rename: (h, pid, name) => h.world.fighters.forEach((f) => f.id === pid && (f.name = name)),
   isOver: (h) => h.done,
 };
 

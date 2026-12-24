@@ -1,10 +1,12 @@
 import type { ClientState } from "../../net/client.js";
 import { sfx } from "../../sound.js";
 import { clear, dot, h, typo } from "../../ui/dom.js";
-import { modal, segmented } from "../../ui/kit.js";
+import { modal } from "../../ui/kit.js";
+import type { MenuItem } from "../../ui/menu.js";
 import { enter, leave, reconcile, same } from "../../ui/motion.js";
+import { youTag } from "../../ui/you.js";
 import type { GameScreen, GameScreenDeps } from "../registry.js";
-import { FAST, SPEEDS, cameraPref, qualityPref, speedPref } from "./prefs.js";
+import { FAST, SPEEDS, onSetting, sizePref, speedPref } from "./prefs.js";
 import type { Stage3D } from "./three/stage3d.js";
 
 /*
@@ -63,6 +65,8 @@ export interface Tag {
 
 /** Ce qu'on montre d'un joueur : ses alertes en permanence, le reste dans son dossier. */
 export interface SeatInfo {
+  /** Ce qu'il tient en main, visible sous son argent. */
+  hand?: Node | null;
   /** Visibles en permanence, donc rares : absent, retenu, a fini. */
   tags: Tag[];
   out: boolean;
@@ -132,12 +136,15 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
   /** Où `renderActions` dépose ses boutons : un brouillon, comparé ensuite à ce qui est affiché. */
   protected actions = this.live;
   private readonly seatList = h("ul", { class: "seats" });
+  /** Ce que la table entière doit voir : la banque, par exemple. */
+  private readonly noteBox = h("p", { class: "table-note" });
   /** Offres reçues, au-dessus de l'action. */
   protected readonly extra = h("div", { class: "offers" });
   private readonly logBox = h("ol", { class: "journal" });
   private readonly journal = h("section", { class: "journal-panel", attrs: { hidden: true, "aria-label": "Journal" } });
   private readonly captionBox = h("button", { class: "caption", attrs: { hidden: true, title: "Ouvrir le journal" }, on: { click: () => this.toggleJournal(true) } });
   private captionTimer = 0;
+  private announced = false;
   private readonly turn = h("div", { class: "turn" });
   private readonly play = h("div", { class: "play" });
   /** À mettre à vrai dans renderActions quand l'action demande une vraie fiche (achat, enchère, vote). */
@@ -153,12 +160,9 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
   protected readonly overlay = h("div", { class: "table-overlay" });
   private readonly endBox = h("div", { class: "podium", attrs: { hidden: true } });
 
-  /** Boutons du jeu, rangés dans la barre du haut par la coquille. */
-  readonly tools: HTMLElement[];
+  readonly tools: readonly MenuItem[] = [{ label: "Journal", run: () => this.toggleJournal() }];
 
   protected constructor(protected readonly deps: GameScreenDeps) {
-    const tool = (label: string, run: () => void) => h("button", { class: "bar-btn", on: { click: run } }, label);
-    this.tools = [tool("Règles", () => this.showRules()), tool("Journal", () => this.toggleJournal()), tool("Affichage", () => this.showDisplay()), tool("Quitter", () => this.confirmQuit())];
     this.journal.append(h("header", {}, h("h3", {}, "Journal"), h("button", { class: "link", on: { click: () => this.toggleJournal(false) } }, "Fermer")), this.logBox);
     this.turn.append(this.turnBox, this.hintBox, this.clockBox);
     this.play.append(this.live);
@@ -166,7 +170,7 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
       "section",
       { class: "table" },
       this.stageBox,
-      h("div", { class: "column left" }, this.turn, this.seatList),
+      h("div", { class: "column left" }, this.turn, this.seatList, this.noteBox),
       h("div", { class: "column right" }, this.extra, this.journal, this.play),
       this.captionBox,
       this.overlay,
@@ -180,7 +184,7 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
     const clock = window.setInterval(() => this.renderClock(), 250);
     this.cleanups.push(() => clearInterval(clock));
     window.addEventListener("keydown", this.onKey);
-    this.cleanups.push(() => window.removeEventListener("keydown", this.onKey));
+    this.cleanups.push(() => window.removeEventListener("keydown", this.onKey), onSetting(() => this.reframe()));
     void this.open();
   }
 
@@ -203,9 +207,9 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
   protected abstract notable(ev: E): boolean;
   protected abstract tooltip(zone: number, v: V): (Node | null)[];
   protected abstract zoneClicked(zone: number | null): void;
-  protected abstract rules(v: V): { title: string; items: [string, string][] };
+  protected abstract rulesOf(v: V): { title: string; items: [string, string][] };
   protected abstract quitEffect(v: V | null): string;
-  protected abstract podium(v: V): { over: string; title: string; how: string; rows: [name: string, score: string][] };
+  protected abstract podium(v: V): { over: string; title: string; how: string; rows: [name: string, score: string, me: boolean][] };
   protected abstract money(n: number): string;
   /** Échéance propre au jeu (enchère) : texte du compte à rebours, ou null. */
   protected gameClock(_v: V, _now: number): string | null {
@@ -221,10 +225,36 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
 
   private async open(): Promise<void> {
     await document.fonts.ready;
-    const b = await this.createBoard(this.stageBox);
+    await this.raise();
     performance.measure("plateau prêt");
+  }
+
+  /** La carte graphique a été perdue puis rendue : le plateau est à refaire. */
+  private stale = false;
+
+  /**
+   * Après une perte, les dessins envoyés à la carte puis effacés d'ici, les reflets et les ombres n'existent plus : le plateau
+   * reviendrait noir. On le refait entier, comme à une reprise, une fois l'animation en cours soldée.
+   */
+  private rebuild(): void {
+    if (this.busy || !this.board) return;
+    this.stale = false;
+    this.unpin();
+    this.board.destroy();
+    this.board = null;
+    void this.raise();
+  }
+
+  /** Bâtit le plateau et le met à jour. */
+  private async raise(): Promise<void> {
+    const b = await this.createBoard(this.stageBox);
     if (this.destroyed) return b.destroy();
     this.board = b;
+    b.onRestored = () => {
+      this.stale = true;
+      this.catchUp();
+      this.rebuild();
+    };
     b.paused = !!this.deps.client.state.room?.paused;
     this.reframe();
     b.onZoneClick = (i) => {
@@ -232,6 +262,7 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
       this.zoneClicked(i);
     };
     b.onZoneHover = (i, x, y) => this.showTip(i, x, y);
+    b.onNear = (near) => this.el.classList.toggle("near", near);
     const g = this.deps.client.state.game;
     if (g) this.reset(g.view as V);
     void this.pump();
@@ -240,18 +271,11 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
   }
 
   private readonly onKey = (e: KeyboardEvent): void => {
-    // Échap ferme la fenêtre même quand on y remplit un champ.
-    if (e.target instanceof HTMLInputElement && !(e.key === "Escape" && this.closeModal)) return;
-    if (e.key === "Escape") {
-      if (this.closeModal) return this.closeModal();
-      this.unpin();
-      this.zoneClicked(null);
-      this.toggleJournal(false);
-    }
+    if (e.target instanceof HTMLInputElement) return;
     // Un bouton atteint au clavier garde ses touches ; sinon, elles font l'action principale.
     const focused = document.activeElement;
     if (focused instanceof HTMLButtonElement && focused.matches(":focus-visible")) return;
-    if ((e.key === " " || e.key === "Enter") && !this.closeModal) {
+    if ((e.key === " " || e.key === "Enter") && !document.querySelector(".veil")) {
       e.preventDefault();
       // Une touche gardée enfoncée ne joue pas toute seule.
       if (e.repeat) return;
@@ -259,6 +283,15 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
       else this.live.querySelector<HTMLButtonElement>("button:is(.primary, .pass):not(:disabled)")?.click();
     }
   };
+
+  /** Échap referme ce qui est ouvert : dossier, fiche d'une case, journal. */
+  escape(): boolean {
+    const open = !this.journal.hidden || !!this.seatList.querySelector(".pinned") || !!this.overlay.querySelector(":scope > :not(.ghost)");
+    this.unpin();
+    this.zoneClicked(null);
+    this.toggleJournal(false);
+    return open;
+  }
 
   protected get me(): string | null {
     return this.deps.client.state.playerId;
@@ -295,8 +328,13 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
     else this.anticipate(m);
   }
 
+  /** Quelque chose se raconte encore à l'écran, et n'a pas été passé. */
+  private get animating(): boolean {
+    return this.busy && [this.current, ...this.queue].some((b) => !!b && !b.skip && b.next < b.events.length);
+  }
+
   /** Solde ce qui reste à raconter : tout va droit au but, sans rien perdre du journal. */
-  private catchUp(): void {
+  protected catchUp(): void {
     if (!this.busy || !this.board) return;
     for (const b of this.queue) b.skip = true;
     if (this.current) this.current.skip = true;
@@ -336,7 +374,22 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
     this.renderAll();
   }
 
+  /** Un événement que l'écran ne sait pas montrer ne le fige pas : l'état qui le suit, lui, est bon. */
   private async pump(): Promise<void> {
+    try {
+      await this.unroll();
+    } catch (e) {
+      console.error(e);
+      const { latest } = this;
+      this.busy = false;
+      this.current = null;
+      this.queue = [];
+      this.el.setAttribute("aria-busy", "false");
+      if (!this.destroyed && latest) this.reset(latest);
+    }
+  }
+
+  private async unroll(): Promise<void> {
     if (this.busy || !this.board) return;
     this.busy = true;
     this.el.setAttribute("aria-busy", "true");
@@ -350,13 +403,14 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
         b.hurry = item.skip;
         // En retard (rafale, reconnexion) : on presse le pas, sans sauter d'étape.
         b.speed = SPEEDS[speedPref.get()] * HASTE[Math.min(HASTE.length - 1, this.queue.length)]!;
+        this.announced = false;
         if (!item.skip) await this.animate(ev, prev, item.view);
         if (this.destroyed) return;
         const wasHeld = this.held;
         item.next++;
         // Après l'animation : le journal n'annonce pas les dés avant qu'ils s'arrêtent.
         this.log(ev, item.view);
-        this.caption(ev, item.view);
+        if (!this.announced) this.caption(ev, item.view);
         if (wasHeld && !this.held) this.renderTurn();
       }
       b.hurry = false;
@@ -369,6 +423,7 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
     this.busy = false;
     this.el.setAttribute("aria-busy", "false");
     if (this.destroyed || !this.view) return;
+    if (this.stale) return this.rebuild();
     this.renderTurn();
     this.renderEnd(this.view);
   }
@@ -452,6 +507,12 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
   }
 
   /** Dernier événement marquant, en sous-titre, le temps de le lire. */
+  /** Message en haut de l'écran : le sous-titre du bas ne le redit pas. */
+  protected announce(text: string): void {
+    this.announced = true;
+    this.deps.toast(text);
+  }
+
   private caption(ev: E, view: V): void {
     const s = this.notable(ev) ? this.describe(ev, view) : null;
     if (!s) return;
@@ -475,7 +536,9 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
     // La fiche d'une case s'ouvre à droite, sauf si une décision y est déjà en cours.
     this.overlay.classList.toggle("aside", this.roomy);
     const wide = this.roomy || !this.journal.hidden || !!this.extra.querySelector(":scope > :not(.ghost)") || !!this.overlay.querySelector(":scope > :not(.ghost)");
-    this.board?.setInsets({ left: PLAYERS, right: wide ? SHEET : ACTION, top: 0, bottom: CAPTION });
+    // Les colonnes suivent la taille du texte.
+    const k = Number(sizePref.get()) / 100;
+    this.board?.setInsets({ left: PLAYERS * k, right: (wide ? SHEET : ACTION) * k, top: 0, bottom: CAPTION * k });
   }
 
   private toggleJournal(open = this.journal.hidden): void {
@@ -514,6 +577,7 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
     const v = this.view;
     if (!v) return;
     this.renderSeats(v);
+    this.noteBox.textContent = typo(this.tableNote(v));
     this.renderTurn();
     this.onView(v);
     this.reframe();
@@ -536,11 +600,18 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
     const next = this.latest!;
     if (!next.ended) this.renderActions(next);
     if (held) {
-      // La suite est pour moi, mais les dés roulent encore : libre à moi de ne pas attendre.
-      const mine = !!this.actions.querySelector("button:not(.aside)");
+      // La suite est à décider, mais les dés roulent encore : elle ne se montre pas avant eux.
       this.roomy = false;
       this.actions = h("div");
-      if (mine) this.actions.append(h("button", { class: "btn pass", on: { click: () => performance.now() - this.movedAt > SKIP_GUARD && this.catchUp() } }, "Passer l'animation"));
+    }
+    // Mon tour ou celui d'un autre, libre à moi de ne pas attendre : seul mon écran saute à la fin, la partie n'en sait rien.
+    if (this.animating) {
+      const skip = () => {
+        if (performance.now() - this.movedAt <= SKIP_GUARD) return;
+        this.catchUp();
+        this.renderTurn();
+      };
+      this.actions.append(h("button", { class: "btn pass", on: { click: skip } }, "Passer l'animation"));
     }
     const box = this.actions;
     this.actions = this.live;
@@ -589,6 +660,10 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
     if (text && this.clockBox.textContent !== text) this.clockBox.textContent = text;
   }
 
+  protected tableNote(_v: V): string {
+    return "";
+  }
+
   /** Signe du joueur, au coin de son portrait, quand le plateau s'en sert aussi. */
   protected badge(_p: V["players"][number], _v: V): Node | null {
     return null;
@@ -605,7 +680,7 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
         const made: Seat = { li: h("li", { class: "seat", attrs: { "data-pid": p.id } }), chip, face: h("span", { class: "face" }, dot(p.color)), tags: h("span", { class: "tags" }), cash, worth: h("p", { class: "worth" }), body: h("div", { class: "dossier-body" }), key: "" };
         // Survoler un joueur soulève ses terrains sur le plateau.
         for (const [ev, on] of [["pointerenter", p.id], ["focusin", p.id], ["pointerleave", null], ["focusout", null]] as const) made.li.addEventListener(ev, () => this.board?.spotlight?.(on));
-        chip.append(made.face, h("span", { class: "pname" }, p.name), cash, made.tags);
+        chip.append(made.face, h("span", { class: "who" }, h("span", { class: "pname" }, p.name), p.id === this.me ? youTag() : null), cash, made.tags);
         const badge = this.badge(p, v);
         if (badge) chip.append(badge);
         made.li.append(chip, h("div", { class: "dossier" }, h("div", { class: "dossier-card" }, h("h3", {}, p.name), made.worth, made.body)));
@@ -631,6 +706,8 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
       if (key === s.key) continue;
       s.key = key;
       s.tags.replaceChildren(...tags.map((t) => h("span", { class: t.warn ? "tag warn" : "tag", attrs: { title: t.title ?? "" } }, t.text)));
+      s.chip.querySelector(":scope > .hand")?.remove();
+      if (x.hand) s.chip.append(x.hand);
       s.body.replaceChildren(...x.body.filter((n): n is Node => n !== null));
     }
   }
@@ -673,44 +750,12 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
     this.closeModal?.();
   }
 
-  private showRules(): void {
-    if (!this.view) return;
-    const r = this.rules(this.view);
-    this.openModal(
-      "wide",
-      h("h2", {}, r.title),
-      h("dl", { class: "rules" }, ...r.items.flatMap(([k, d]) => [h("dt", {}, k), h("dd", {}, d)])),
-      h("p", { class: "muted small" }, "Espace ou Entrée : action principale. Échap : fermer. M : son. F2 : mesures de rendu."),
-      h("div", { class: "row end" }, h("button", { class: "btn primary", on: { click: () => this.dismissModal() } }, "Compris")),
-    );
+  rules(): Node[] {
+    return this.view ? [h("dl", { class: "rules" }, ...this.rulesOf(this.view).items.flatMap(([k, d]) => [h("dt", {}, k), h("dd", {}, d)]))] : [];
   }
 
-  private showDisplay(): void {
-    const row = (label: string, hint: string, control: HTMLElement) => h("div", { class: "field" }, h("div", {}, h("span", { class: "field-label" }, label), h("p", { class: "muted small" }, hint)), control);
-    this.openModal(
-      "",
-      h("h2", {}, "Affichage"),
-      row("Animations", "Lente par défaut, pour savourer.", segmented(["lente", "normale", "rapide"], speedPref.get(), speedPref.set)),
-      row("Caméra", "Cinéma : elle suit les dés et les pions.", segmented(["cinéma", "fixe"], cameraPref.get(), cameraPref.set)),
-      row("Qualité 3D", `Auto : s'adapte à la machine.${this.board && qualityPref.get() === "auto" ? ` En ce moment : ${this.board.qualityName}.` : ""}`, segmented(["auto", "haute", "moyenne", "basse"], qualityPref.get(), (q) => (qualityPref.set(q), this.board?.applyQuality()))),
-      h("p", { class: "muted small" }, "Molette : zoom. Glisser : tourner autour de la table. Double clic : recentrer."),
-      h("div", { class: "row end" }, h("button", { class: "btn primary", on: { click: () => this.dismissModal() } }, "Fermer")),
-    );
-  }
-
-  /** Quitter à tout moment, sans casser la partie des autres. */
-  private confirmQuit(): void {
-    this.openModal(
-      "",
-      h("h2", {}, "Quitter la partie ?"),
-      h("p", {}, this.quitEffect(this.view)),
-      h(
-        "div",
-        { class: "row end" },
-        h("button", { class: "btn ghost", on: { click: () => this.dismissModal() } }, "Rester"),
-        h("button", { class: "btn danger", on: { click: () => this.deps.client.act({ t: "room.leave" }) } }, "Quitter"),
-      ),
-    );
+  leaving(): string {
+    return this.quitEffect(this.view);
   }
 
   private renderEnd(v: V): void {
@@ -728,7 +773,7 @@ export abstract class BoardScreen<V extends BoardView<E>, E, M extends { k: stri
         { class: "podium-card" },
         h("p", { class: "muted" }, p.over),
         h("h1", {}, p.title),
-        h("ol", { class: "ranking" }, ...p.rows.map(([name, score]) => h("li", {}, h("span", { class: "pname" }, name), h("span", { class: "score" }, score)))),
+        h("ol", { class: "ranking" }, ...p.rows.map(([name, score, me]) => h("li", {}, h("span", { class: "pname" }, name), me ? youTag() : null, h("span", { class: "score" }, score)))),
         h("p", { class: "muted small" }, p.how),
         this.deps.isHost()
           ? h("button", { class: "btn primary", on: { click: () => this.deps.client.act({ t: "room.end" }) } }, "Retour à la salle")

@@ -6,7 +6,7 @@
 import type { Page } from "playwright-core";
 import type { GameId } from "../packages/shared/src/index.ts";
 import { BotClient } from "./lib/bot-client.ts";
-import { click, withTripot } from "./lib/harness.mjs";
+import { click, reconnecting, withTripot } from "./lib/harness.mjs";
 import { installCut } from "./lib/tape.mjs";
 
 type Settings = Record<string, string | number | boolean>;
@@ -59,12 +59,13 @@ const codes = await Promise.all(
       await page.waitForTimeout(from === "thestick" ? 8000 : 1000);
       const before = await seen(page);
 
+      const cut = reconnecting(page);
       await page.evaluate(() => (window as unknown as { __net: Cut }).__net.cut());
-      await page.locator(".banner:not([hidden])").waitFor();
+      await cut.waitFor();
       await must({ t: "room.end" });
       await launch(to, settings);
       await page.evaluate(() => (window as unknown as { __net: Cut }).__net.restore());
-      await page.locator(".banner").waitFor({ state: "hidden", timeout: 20_000 });
+      await cut.waitFor({ state: "hidden", timeout: 20_000 });
       await page.waitForTimeout(1500);
 
       const after = await seen(page);

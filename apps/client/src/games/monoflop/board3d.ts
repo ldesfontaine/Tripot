@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { CAMP, CURRENCY, SIZE, TILES, type Deck, type MView } from "@tripot/shared";
+import type { Living } from "../common/three/backdrop.js";
 import { Bills } from "../common/three/bills.js";
 import { Deck3D, coinGeometry } from "../common/three/decks.js";
 import { gentle } from "../common/prefs.js";
@@ -159,6 +160,7 @@ export class Board3D extends Stage3D {
     const from = this.coins.count;
     const to = this.coinsFor(pot);
     this.coins.count = to;
+    this.wake();
     if (to <= from) return;
     void this.tween(500 + (to - from) * 45, (k) => {
       for (let c = from; c < to; c++) {
@@ -519,9 +521,14 @@ export class Board3D extends Stage3D {
     this.lit = zone;
   }
 
-  protected tick(dt: number, clock: number, life: number): boolean {
+  protected override get living(): Living {
+    const { sea, afloat } = this.island;
+    return { surface: sea, things: [...afloat, this.pawns.breath] };
+  }
+
+  protected tick(dt: number, clock: number, life: number, slow: number): boolean {
     this.island.live(clock, life);
-    this.terrace.live(clock);
+    this.terrace.live(slow);
     const f = 1 - Math.exp(-dt * 11);
     let busy = false;
     for (let i = 0; i < SPOTS.length; i++) {

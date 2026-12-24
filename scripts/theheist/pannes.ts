@@ -13,7 +13,7 @@ const st = await studio();
 let bad = 0;
 const check = (name: string, ok: boolean, more = ""): void => ((bad += ok ? 0 : 1), console.log(`${ok ? "bon " : "RATÉ"} ${name} ${more}`));
 try {
-  const s = await st.open({ map: "casino", names: ["Ana"], play: true, calm: true, quality: "basse", width: 960, height: 540, learned: ["objet", "vitrine", "issue", "leurre", "tourne", "tir", "scanner", "fumee"] });
+  const s = await st.open({ map: "casino", names: ["Ana"], play: true, calm: true, quality: "basse", width: 960, height: 540 });
   await s.page.evaluate(() => Object.assign((window as any).__world.actors[0].body, { x: 32, y: 19, z: 0, vx: 0, vy: 0, yaw: 2.57, face: 2.57 }));
   await s.look(2.57, -0.16);
   const ready = (): Promise<boolean> => s.page.evaluate(() => !!(window as any).__heist.stage().surface?.sheets.ready);

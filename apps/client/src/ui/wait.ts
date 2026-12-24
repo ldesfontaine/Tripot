@@ -3,6 +3,7 @@ import { h } from "./dom.js";
 import { GUEST_TAG, awaitingHost, hostOf } from "./host.js";
 import { poster } from "./home.js";
 import type { Screen, Shell } from "./screen.js";
+import { youTag } from "./you.js";
 
 /* Dans la salle, mais pas à table : une partie est en cours, ou toutes les chaises sont prises. */
 
@@ -28,7 +29,7 @@ export function waitScreen(shell: Shell): Screen {
       note.textContent = awaitingHost(room, playing ? "La prochaine partie se lancera" : "La partie se lancera");
       const host = hostOf(room);
       const row = (p: { id: string; name: string; connected: boolean; guest: boolean }, state: string) =>
-        h("li", { class: `${p.connected ? "" : "away"}${p.id === playerId ? " me" : ""}` }, h("span", { class: "pname" }, p.name), h("span", { class: "muted" }, [p.id === host?.id ? "hôte" : "", p.guest ? GUEST_TAG : "", p.connected ? state : "absent"].filter(Boolean).join(", ")));
+        h("li", { class: `${p.connected ? "" : "away"}${p.id === playerId ? " me" : ""}` }, h("span", { class: "pname" }, p.name), p.id === playerId ? youTag() : null, h("span", { class: "muted" }, [p.id === host?.id ? "hôte" : "", p.guest ? GUEST_TAG : "", p.connected ? state : "absent"].filter(Boolean).join(", ")));
       people.replaceChildren(...room.players.map((p) => row(p, playing ? "joue" : "à table")), ...room.waiting.map((p) => row(p, "attend")));
     },
   };

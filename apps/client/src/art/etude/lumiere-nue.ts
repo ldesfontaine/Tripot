@@ -79,7 +79,7 @@ export function lumiereNue(def: MapDef, s: LightState): Nue {
     u: {
       uGrid: Float32Array.of(1 / CELL, cols, rows, layers), uAtlas: Float32Array.of(1 / w, 1 / h), uLow: Float32Array.of(slices.z0, slices.h0, slices.n0), uHigh: Float32Array.of(slices.z1, slices.h1, slices.n1),
       uSky: teinte(night.sky), uGround: teinte(night.ground), uFill: teinte([night.fill.color, night.fill.power]), uFillFrom: Float32Array.from(dirOf(night.fill.from)), uMoon: new Float32Array(3), uMoonFrom: Float32Array.of(0, 0, 1),
-      uGains: Float32Array.of(night.lamps, 1, night.sight, slices.z1 - 0.2), uNight: new Float32Array(4), "uTorchAt[0]": at, "uTorchTo[0]": to, "uTorchGlow[0]": glow,
+      uGains: Float32Array.of(night.lamps, 1, 0, slices.z1 - 0.2), uNight: new Float32Array(4), "uTorchAt[0]": at, "uTorchTo[0]": to, "uTorchGlow[0]": glow,
       uBrume: Float32Array.from(couleur(fog[0])), uLoin: Float32Array.of(fog[1], fog[2]), uLisere: Float32Array.from(couleur(rim)),
     },
   };

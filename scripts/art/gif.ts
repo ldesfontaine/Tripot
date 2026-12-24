@@ -3,11 +3,12 @@
  * GIF d'une scène d'atelier qui sait se dessiner à un instant donné (`window.__film(t)`).
  * Usage : tsx scripts/art/gif.ts <dossier> "nom|640x480|12|6|scene=perso&film=tour&v=haut" …   (images par seconde, durée en secondes)
  */
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { launchBrowser } from "../lib/harness.mjs";
+import { viteCache } from "../lib/cache.ts";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const MAX = 5_000_000;
@@ -15,7 +16,7 @@ const { GIFEncoder, applyPalette, quantize } = createRequire(import.meta.url)("g
 const [out = "/tmp/gif", ...films] = process.argv.slice(2);
 mkdirSync(out, { recursive: true });
 const { createServer } = await import(pathToFileURL(createRequire(resolve("apps/client/package.json")).resolve("vite")).href);
-const vite = await createServer({ root: "apps/client", configFile: false, server: { port: 0, host: "127.0.0.1", hmr: false, watch: null }, logLevel: "error", cacheDir: `/tmp/vite-gif-${process.pid}` });
+const vite = await createServer({ root: "apps/client", configFile: false, server: { port: 0, host: "127.0.0.1", hmr: false, watch: null }, logLevel: "error", cacheDir: viteCache("gif") });
 await vite.listen();
 const browser = await launchBrowser();
 try {
@@ -77,5 +78,4 @@ try {
 } finally {
   await browser.close();
   await vite.close();
-  rmSync(vite.config.cacheDir, { recursive: true, force: true });
 }

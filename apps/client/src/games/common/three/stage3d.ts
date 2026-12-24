@@ -1,7 +1,9 @@
 import * as THREE from "three";
 import { reportFrame, stopReporting, type FrameCost } from "../../../perf.js";
-import { FAST, cameraPref, gentle, qualityPref } from "../prefs.js";
-import { Pace, firstLevel, pixelRatio } from "./pace.js";
+import { FAST, cameraPref, gentle } from "../prefs.js";
+import { AutoQuality } from "../quality/auto.js";
+import { Backdrop, type Living } from "./backdrop.js";
+import { Display } from "./display.js";
 import { CARD } from "./decks.js";
 import { CameraRig, type Insets, type Shot } from "./camera-rig.js";
 import { smoothstep } from "./ease.js";
@@ -18,35 +20,37 @@ import { Tweens } from "./tweens.js";
  * Tenue dans la durée : un plateau crée ses objets à l'ouverture et les réutilise ; destroy() libère
  * géométries, matériaux, textures, cibles de rendu et contexte WebGL. Plus rien ne bouge : la vie du
  * décor s'apaise, puis la boucle s'arrête ; onglet caché : pareil, et les animations se terminent d'un coup.
+ *
+ * Entre les deux, quand seul le décor vit encore, tout ce qui est immobile est gardé en image (backdrop.ts) : on ne redessine que l'eau et ce qu'elle porte.
  */
 
 /**
- * Du plus beau au plus léger. Le dernier vise un laptop à puce graphique intégrée : pixels plafonnés,
- * pas de post-traitement, vernis éteints, et le plateau s'allège de lui-même (`detail`).
+ * Du plus beau au plus léger. Le dernier vise une petite puce graphique : pas de post-traitement, vernis éteints, et le plateau s'allège de lui-même
+ * (`detail`). Combien de pixels, et quand changer : quality/. `weight`, `floor`, `blind` : ce que le cran coûte et mérite, voir governor.ts.
  */
 const LEVELS = [
-  { name: "haute", post: true, ratio: 1.75, pixels: 9_000_000, shadow: 2048, rest: 45_000 },
-  { name: "moyenne", post: true, ratio: 1, pixels: 2_100_000, shadow: 1024, rest: 30_000 },
-  { name: "basse", post: false, ratio: 1, pixels: 1_300_000, shadow: 1024, rest: 10_000 },
+  { name: "haute", post: true, shadow: 2048, weight: 1.6, floor: 2_200_000, blind: 2_600_000 },
+  { name: "moyenne", post: true, shadow: 1024, weight: 1.5, floor: 1_600_000, blind: 2_100_000 },
+  { name: "basse", post: false, shadow: 1024, weight: 1, floor: 0, blind: 1_300_000 },
 ] as const;
 const LOWEST = LEVELS.length - 1;
-const LEVEL_OF = { auto: 0, haute: 0, moyenne: 1, basse: 2 } as const;
-/** Cran trouvé en automatique, gardé d'une partie à l'autre sur cette machine. */
-const AUTO_KEY = "tripot.3d.cran";
-/** Plus d'action depuis CALM_AFTER ms : une image toutes les CALM_FRAME ms suffit au décor, qui s'éteint après `rest`. */
-const CALM_AFTER = 1200;
-const CALM_FRAME = 1000 / 30;
+/**
+ * Un plateau ne se dessine que s'il change. Plus d'action depuis CALM_AFTER ms : le décor seul bouge encore, à CALM_FPS ; il s'apaise et s'arrête
+ * après ALIVE_REST. Il reprend vie dès qu'on joue, ou qu'on passe la souris dessus.
+ */
+const CALM_AFTER = 400;
+const CALM_FPS = 24;
+/** La caméra finit de se poser et rien d'autre ne bouge : tant que l'image glisse de moins d'un pixel d'une fois sur l'autre, cette cadence suffit. */
+const CREEP_FPS = 24;
+const ALIVE_REST = 6000;
 /** Un plateau sans décor vivant s'arrête presque aussitôt. */
 const STILL_REST = 900;
+/** Temps que met tout ce qui touche l'image entière à se poser, une fois l'action finie (s). */
+const SETTLE = 0.5;
 /** Temps que met le décor à s'apaiser avant l'arrêt. */
 const LULL = 2500;
 /** Plus long trou rattrapé d'un coup : les animations suivent l'horloge, même à quatre images par seconde. */
 const LONGEST_STEP = 250;
-/** Un changement de cran attend un moment calme, mais pas indéfiniment si l'image rame. */
-const HOLD_MS = 4000;
-/** Le temps laissé à la compilation du cran suivant. */
-const COMPILE_MS = 800;
-const FADE_MS = 450;
 /** Largeur de la carte lisible (voir .card-face.dealt). */
 const CARD_PX = 330;
 const FAST_FRAME = 500;
@@ -76,7 +80,7 @@ export abstract class Stage3D {
   private readonly raycaster = new THREE.Raycaster();
   private readonly ro: ResizeObserver;
   private post: PostFx | null = null;
-  private quality = 0;
+  private level = -1;
   private readonly tweens = new Tweens();
   private readonly shadows: ShadowCache;
   private looping = false;
@@ -85,11 +89,22 @@ export abstract class Stage3D {
   private life = 1;
   private still = false;
   private clock = 0;
+  /** Ce qui touche toute l'image (balancement de la caméra, lampe, ombres du décor) a son horloge : elle s'arrête la première, `drift` de 1 à 0. */
+  private slow = 0;
+  private drift = 1;
+  /** Le décor gardé en image, si ce plateau en a un vivant ; `kept` : la photo est bonne. */
+  private backdrop: Backdrop | null = null;
+  private kept = false;
+  /** La dernière image a tout redessiné. */
+  private whole = true;
+  /** Rien ne se joue, la caméra est posée : l'image peut se faire à partir de la photo. */
+  private posed = false;
+  private creeping = false;
   private last = performance.now();
   private activeAt = performance.now();
-  /** Régulateur du mode automatique ; null si le joueur a choisi un cran. */
-  private pace: Pace | null = null;
-  private pending: { level: number; urgent: boolean; since: number } | null = null;
+  private readonly display: Display;
+  private readonly quality: AutoQuality;
+  private spent = 0;
   private begun = false;
   private drag: { x: number; y: number; moved: boolean } | null = null;
   private hovered = -1;
@@ -101,13 +116,34 @@ export abstract class Stage3D {
   protected held: (() => void) | null = null;
   onZoneClick: (zone: number) => void = () => {};
   onZoneHover: (zone: number | null, x: number, y: number) => void = () => {};
+  /** La caméra s'approche ou s'éloigne : l'écran voile ou dévoile ce qui est écrit sur le plateau. */
+  onNear: (near: boolean) => void = () => {};
+  private near = false;
+  /** La carte graphique est revenue après une perte : ce plateau est à refaire (voir BoardScreen). */
+  onRestored: () => void = () => {};
 
   protected constructor(
     protected readonly host: HTMLElement,
     private readonly framing: StageView,
   ) {
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+    // L'anticrénelage est dans l'image à part (display.ts).
+    this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: "high-performance" });
     this.renderer.info.autoReset = false;
+    this.display = new Display(this.renderer);
+    this.quality = new AutoQuality(
+      {
+        rungs: LEVELS,
+        key: "tripot.auto.plateaux",
+        oldKey: "tripot.3d.cran",
+        density: 1.75,
+        humble: LOWEST,
+        room: () => this.room(),
+        set: (rung, pixels, clean) => this.setQuality(rung, pixels, clean),
+        warm: (rung) => this.warmUp(rung),
+        redraw: () => this.draw(),
+      },
+      this.renderer.getContext() as WebGL2RenderingContext,
+    );
     this.renderer.shadowMap.enabled = !FAST;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.shadowMap.autoUpdate = false;
@@ -117,15 +153,20 @@ export abstract class Stage3D {
     this.scene.add(this.fx);
     this.shadows = new ShadowCache(this.renderer, this.scene, this.studio.key);
     this.rig = new CameraRig(this.camera, { ...framing.shot, dist: 24 });
-    this.applyQuality();
+    this.quality.read();
 
     const el = this.renderer.domElement;
+    el.addEventListener("webglcontextrestored", () => {
+      // La photo du décor est partie avec la carte : plus rien ne se dessine d'après elle, même le temps de finir une animation.
+      this.kept = false;
+      this.onRestored();
+    });
     el.addEventListener("pointerdown", (e) => {
       this.drag = { x: e.clientX, y: e.clientY, moved: false };
       el.setPointerCapture(e.pointerId);
     });
     el.addEventListener("pointermove", (e) => {
-      if (framing.alive && !this.looping) this.wake();
+      if (framing.alive && !this.looping) this.rouse();
       this.onMove(e);
     });
     el.addEventListener("pointerup", (e) => {
@@ -152,7 +193,9 @@ export abstract class Stage3D {
   /** À appeler en fin de constructeur, quand les objets du plateau existent. */
   protected begin(): void {
     this.begun = true;
-    this.lighten(this.quality);
+    const { living } = this;
+    if (living) (this.backdrop = new Backdrop(this.scene, living)), Backdrop.open(this.camera);
+    this.lighten(this.level);
     this.ro.observe(this.host);
     this.resize();
     this.loop();
@@ -166,9 +209,9 @@ export abstract class Stage3D {
   }
 
   /** Boucle tenue ici, et non par Three.js : arrêtée depuis une image, la sienne en redemande une quand même. */
-  private readonly beat = (): void => {
+  private readonly beat = (at: number): void => {
     if (!this.looping) return;
-    this.frame();
+    this.frame(at);
     if (this.looping) this.ticket = requestAnimationFrame(this.beat);
   };
 
@@ -178,9 +221,13 @@ export abstract class Stage3D {
   protected abstract highlight(zone: number): void;
   /**
    * Vie propre du plateau, à chaque image : dt en secondes, horloge du décor en ms, ampleur de sa vie
-   * (0 à 1). Rend vrai tant qu'une pièce finit de bouger (dés secoués, pion qui se pose, lueur).
+   * (0 à 1), et `slow`, l'horloge de ce qui éclaire ou ombre tout le décor. Rend vrai tant qu'une pièce finit de bouger (dés secoués, pion qui se pose, lueur).
    */
-  protected abstract tick(dt: number, clock: number, life: number): boolean;
+  protected abstract tick(dt: number, clock: number, life: number, slow: number): boolean;
+  /** Ce qui vit encore quand plus rien ne se joue ; null : rien, le plateau s'arrête. */
+  protected get living(): Living | null {
+    return null;
+  }
   /** Pièces dont l'ombre bouge en jeu ; tout le reste garde la sienne. */
   protected abstract get movers(): readonly THREE.Object3D[];
 
@@ -191,41 +238,44 @@ export abstract class Stage3D {
 
   /** Le décor posé a changé : ses ombres sont à refaire, une fois. */
   protected reshade(): void {
+    this.kept = false;
     this.shadows.redo();
   }
 
   // --- Qualité et taille ---------------------------------------------------------------
 
-  /** Relit la préférence de qualité (au démarrage, ou quand le joueur la change). */
+  /** Relit la préférence de qualité. */
   applyQuality(): void {
-    const q = qualityPref.get();
-    this.pending = null;
-    let level = LEVEL_OF[q] as number;
-    if (q === "auto") {
-      const known = localStorage.getItem(AUTO_KEY);
-      level = known !== null && Number(known) in LEVELS ? Number(known) : firstLevel(this.gpuName(), LOWEST);
-    }
-    if (FAST) level = LOWEST;
-    this.pace = q === "auto" && !FAST ? new Pace(level, LOWEST) : null;
-    this.setQualityLevel(level);
+    this.quality.read();
     this.wake();
   }
 
-  /** Cran en cours, pour le menu Affichage et le panneau F2. */
+  /** Cran en cours, pour les réglages et le panneau F2. */
   get qualityName(): string {
-    return LEVELS[this.quality]!.name;
+    return LEVELS[Math.max(0, this.level)]!.name;
   }
 
-  private gpuName(): string {
-    const gl = this.renderer.getContext();
-    const info = gl.getExtension("WEBGL_debug_renderer_info");
-    return String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER) ?? "");
+  private room(): { w: number; h: number } {
+    return { w: Math.max(1, this.host.clientWidth), h: Math.max(1, this.host.clientHeight) };
   }
 
-  private setQualityLevel(level: number): void {
-    this.quality = level;
+  /** Prend ce cran et cette taille. Le cadrage n'en dépend pas : rien ne bouge à l'écran. */
+  private setQuality(level: number, pixels: number, clean: boolean): number {
+    if (level !== this.level) this.setLevel(level);
+    const { w, h } = this.room();
+    const { display } = this;
+    display.fit(w, h, FAST ? w * h * 0.04 : pixels, clean);
+    this.post?.setSize(display.size.x, display.size.y);
+    // La photo du décor n'est plus à la bonne taille.
+    this.kept = false;
+    if (this.begun) this.wake();
+    return display.size.x * display.size.y;
+  }
+
+  private setLevel(level: number): void {
+    this.level = level;
     const l = LEVELS[level]!;
-    if (l.post && !this.post) this.post = new PostFx(this.renderer);
+    if (l.post && !this.post) (this.post = new PostFx(this.renderer)), this.display.drop();
     if (!l.post) {
       this.post?.dispose();
       this.post = null;
@@ -239,7 +289,6 @@ export abstract class Stage3D {
       shadow.map = null;
     }
     if (this.begun) this.lighten(level);
-    this.resize();
   }
 
   /** Éteint ou rallume les vernis (un second reflet par pixel), puis laisse le plateau régler ses objets. */
@@ -263,15 +312,6 @@ export abstract class Stage3D {
   /** Allège (ou rétablit) les objets du plateau : moins de décor, moins d'ombres portées. */
   protected detail(_low: boolean): void {}
 
-  /** Mesure une image en mouvement et prépare un éventuel changement de cran. */
-  private watchSpeed(ms: number, now: number): void {
-    if (!this.pace || this.pending || ms > 400) return;
-    const next = this.pace.frame(ms);
-    if (!next) return;
-    this.pending = { ...next, since: now };
-    this.warmUp(next.level);
-  }
-
   /** Lance la compilation des programmes du cran voulu, sans rien afficher : la carte s'en charge entre les images. */
   private warmUp(level: number): void {
     const post = LEVELS[level]!.post;
@@ -281,29 +321,8 @@ export abstract class Stage3D {
     this.renderer.setRenderTarget(target);
     this.renderer.compile(this.scene, this.camera);
     this.renderer.setRenderTarget(null);
-    this.varnish(this.quality !== LOWEST);
+    this.varnish(this.level !== LOWEST);
     target?.dispose();
-  }
-
-  /** Change de cran entre deux images, à un moment calme, sous un court fondu. */
-  private switchLevel(now: number): void {
-    const p = this.pending;
-    if (!p || !this.pace || now - p.since < COMPILE_MS) return;
-    const quiet = !this.tweens.busy && !this.drag && this.rig.settled;
-    if (!quiet && !(p.level > this.quality && (p.urgent || now - p.since > HOLD_MS))) return;
-    this.pending = null;
-    this.draw();
-    const still = document.createElement("canvas");
-    const live = this.renderer.domElement;
-    still.width = live.width;
-    still.height = live.height;
-    still.getContext("2d")!.drawImage(live, 0, 0);
-    Object.assign(still.style, { position: "absolute", inset: "0", width: "100%", height: "100%", pointerEvents: "none" });
-    live.after(still);
-    void still.animate([{ opacity: 1 }, { opacity: 0 }], { duration: FADE_MS, easing: "ease-out" }).finished.finally(() => still.remove());
-    this.setQualityLevel(p.level);
-    this.pace.moved(p.level);
-    localStorage.setItem(AUTO_KEY, String(p.level));
   }
 
   /** Place prise par l'interface sur chaque bord : la vue d'ensemble glisse pour se centrer dans le reste. */
@@ -322,14 +341,8 @@ export abstract class Stage3D {
   }
 
   private resize(): void {
-    const w = Math.max(1, this.host.clientWidth);
-    const h = Math.max(1, this.host.clientHeight);
-    this.renderer.setPixelRatio(FAST ? 0.2 : pixelRatio(w, h, window.devicePixelRatio || 1, LEVELS[this.quality]!));
-    this.renderer.setSize(w, h, false);
-    this.renderer.domElement.style.width = `${w}px`;
-    this.renderer.domElement.style.height = `${h}px`;
-    const px = this.renderer.getDrawingBufferSize(new THREE.Vector2());
-    this.post?.setSize(px.x, px.y);
+    const { w, h } = this.room();
+    this.quality.refit();
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.reframe(true);
@@ -402,7 +415,14 @@ export abstract class Stage3D {
 
   /** Quelque chose a changé : retour à la cadence normale. */
   protected wake(): void {
+    this.kept = this.creeping = false;
     this.activeAt = performance.now();
+    this.loop();
+  }
+
+  /** Le décor reprend vie, sans qu'il se passe rien : sa cadence lente suffit, et la photo reste bonne. */
+  private rouse(): void {
+    this.activeAt = Math.max(this.activeAt, performance.now() - CALM_AFTER - 1);
     this.loop();
   }
 
@@ -500,33 +520,42 @@ export abstract class Stage3D {
 
   // --- Boucle --------------------------------------------------------------------------------
 
-  private readonly frame = (): void => {
+  /** `at` : l'heure du rafraîchissement, plus régulière que celle de l'appel. */
+  private readonly frame = (at = performance.now()): void => {
     const now = performance.now();
     const raw = now - this.last;
     const idle = now - this.activeAt;
     const calm = idle > CALM_AFTER;
-    if (raw < (FAST ? FAST_FRAME : calm ? CALM_FRAME - 4 : 0)) return;
+    const wish = calm ? CALM_FPS : this.creeping ? CREEP_FPS : Infinity;
+    const { quality } = this;
+    if (FAST ? raw < FAST_FRAME : !quality.cadence.due(at, wish)) return;
     this.last = now;
-    if (!calm) this.watchSpeed(raw, now);
-    if (this.pending) this.switchLevel(now);
+    quality.step(now, { dt: raw, paced: wish === Infinity, whole: this.whole, quiet: !this.tweens.busy && !this.drag && this.rig.settled, cpu: this.spent });
     const ms = Math.min(LONGEST_STEP, raw);
     const dt = ms / 1000;
     if (this.tweens.moving) this.shadows.stir();
     this.tweens.update(ms);
     // Le décor s'apaise avant l'arrêt, et reprend vie en douceur.
-    const rest = this.framing.alive && !this.still ? LEVELS[this.quality]!.rest : STILL_REST;
+    const rest = this.framing.alive && !this.still ? ALIVE_REST : STILL_REST;
     const wanted = gentle() ? 0 : 1 - smoothstep(rest - (this.framing.alive && !this.still ? LULL : STILL_REST), rest, idle);
     this.life += (wanted - this.life) * (1 - Math.exp(-dt * 4));
     this.clock += ms * this.life;
-    const alive = this.tick(dt, this.clock, this.life);
+    this.drift = calm ? Math.max(0, this.drift - dt / SETTLE) : Math.min(1, this.drift + dt / SETTLE);
+    this.slow += ms * this.life * this.drift;
+    const alive = this.tick(dt, this.clock, this.life, this.slow);
     if (alive) this.shadows.stir();
-    this.rig.update(dt, Math.sin(this.clock / 5200) * 0.012 * this.life);
+    // Une photo est prise : la caméra ne bouge plus d'un cheveu, sauf si quelque chose reprend.
+    if (!calm || alive || this.drag) this.kept = false;
+    if (!this.kept) this.rig.update(dt, Math.sin(this.slow / 5200) * 0.012);
+    if (this.rig.near !== this.near) this.onNear((this.near = this.rig.near));
     if (this.held) {
       this.camera.updateMatrixWorld();
       this.held();
     }
     const active = alive || this.tweens.busy || this.drag !== null || !this.rig.settled;
     if (active) this.activeAt = now;
+    this.posed = calm && !active && this.drift === 0;
+    this.creeping = !alive && !this.tweens.moving && !this.drag && this.rig.glide() < CREEP_FPS;
     this.draw();
     const { render, memory } = this.renderer.info;
     const c = this.cost;
@@ -535,22 +564,57 @@ export abstract class Stage3D {
     c.geometries = memory.geometries;
     c.textures = memory.textures;
     c.level = this.qualityName;
+    c.gpu = quality.clock.ms;
+    c.pixels = quality.pixels;
+    c.scale = this.display.scale;
+    c.auto = quality.auto;
+    const { fps, why } = quality.cadence.limit;
+    c.limit = fps;
+    c.why = why;
+    this.spent += (performance.now() - now - this.spent) * 0.1;
     reportFrame("plateau 3D", now, c);
     // Plus rien ne bouge : la dernière image reste affichée, la boucle s'arrête jusqu'au prochain événement.
-    if (!FAST && !active && idle > rest && this.life < 0.01 && !this.pending) this.looping = false;
+    if (!FAST && !active && idle > rest && this.life < 0.01 && !quality.waiting) this.looping = false;
   };
 
   private readonly cost: FrameCost = { calls: 0, triangles: 0, geometries: 0, textures: 0 };
 
   private draw(): void {
     this.renderer.info.reset();
-    this.shadows.prepare();
-    if (this.post) {
-      this.post.focus = this.focus ?? this.rig.focusDistance;
-      this.post.aperture = this.rig.aperture;
-      this.post.render(this.scene, this.camera);
-    } else this.renderer.render(this.scene, this.camera);
+    // Une image faite d'après la photo du décor coûte peu : elle ne dit rien de ce que coûte le plateau.
+    this.whole = !(this.posed && this.backdrop && this.kept);
+    this.quality.clock.around(this.paint, this.whole);
   }
+  private readonly paint = (): void => {
+    this.shadows.prepare();
+    const { post, scene, camera, renderer, display } = this;
+    const backdrop = this.posed ? this.backdrop : null;
+    if (post) {
+      post.focus = this.focus ?? this.rig.focusDistance;
+      post.aperture = this.rig.aperture;
+      post.out = display.after();
+      if (!backdrop) post.render(scene, camera);
+      else {
+        if (!this.kept) post.capture(scene, camera, backdrop);
+        post.renderKept(scene, camera, backdrop);
+      }
+      if (post.out) display.show(post.out);
+    } else {
+      if (backdrop && !this.kept) {
+        backdrop.capture(camera, display.size.x, display.size.y, true, (film) => {
+          renderer.setRenderTarget(film);
+          renderer.render(scene, camera);
+          renderer.setRenderTarget(null);
+        });
+      }
+      const image = FAST ? null : display.scene();
+      renderer.setRenderTarget(image);
+      if (backdrop) backdrop.live(camera, () => renderer.render(scene, camera));
+      else renderer.render(scene, camera);
+      if (image) display.show(image);
+    }
+    if (backdrop) this.kept = true;
+  };
 
   /** Ce que la scène ne montre pas au moment de fermer. */
   protected dismantle(): void {}
@@ -561,9 +625,12 @@ export abstract class Stage3D {
     cancelAnimationFrame(this.ticket);
     this.ro.disconnect();
     document.removeEventListener("visibilitychange", this.onVisibility);
+    this.quality.dispose();
     this.tweens.finish();
     this.shadows.dispose();
     this.post?.dispose();
+    this.display.dispose();
+    this.backdrop?.dispose();
     this.studio.dispose();
     this.scene.traverse((o) => {
       const m = o as THREE.Mesh;

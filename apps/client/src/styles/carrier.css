@@ -1,0 +1,23 @@
+/* Qui héberge la partie : le tableau de l'hôte, la demande faite à chacun, et la marque du résultat. */
+.carrier { display: flex; flex-direction: column; align-self: stretch; gap: var(--s2); padding: 0 0 var(--s4); }
+.carrier[hidden] { display: none; }
+.carrier h2, .carrier p { margin: 0; }
+/* Sans couleur à choisir, le tableau suit la liste des joueurs de près. */
+.my-color[hidden] + .carrier { margin-top: calc(var(--s5) * -1); }
+.carrier-status { color: var(--text-soft); }
+.host-row { display: grid; grid-template-columns: minmax(0, 1fr) 56px 104px; align-items: center; gap: var(--s2); width: 100%; min-height: 34px; padding: 0 var(--s2); border: 0; border-top: 1px solid var(--line); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.host-row:hover:not(:disabled, .host-head) { background: var(--ink-high); }
+.host-row:disabled { cursor: default; color: var(--text-soft); }
+.host-row[aria-checked="true"] { background: var(--ink-raised); box-shadow: inset 3px 0 0 var(--orange); font-weight: 600; }
+.host-head { min-height: 24px; border-top: 0; color: var(--text-soft); font-size: var(--t-s); cursor: default; }
+.host-name { display: flex; align-items: center; gap: var(--s2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.host-ms { text-align: right; font-size: var(--t-s); font-weight: 400; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.carrier > .link { align-self: flex-start; }
+/* Dans la salle, « Je suis prêt » et « Lancer » restent libres dessous. */
+.carrier-ask { top: auto; bottom: 104px; }
+#app.playing .carrier-ask { bottom: var(--s4); }
+.carrier-ask .claim p { margin: 0; }
+.carrier-ask .small { opacity: 0.75; }
+.carrier-answers { display: flex; flex-direction: column; gap: var(--s2); }
+.carrier-seal { position: fixed; left: 50%; bottom: var(--s4); translate: -50% 0; z-index: 30; margin: 0; padding: var(--s2) var(--s4); border-radius: var(--r-ctl); background: var(--ink-raised); color: var(--text-soft); font-size: var(--t-s); }
+.carrier-seal[hidden] { display: none; }

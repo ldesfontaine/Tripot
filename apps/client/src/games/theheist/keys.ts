@@ -1,5 +1,5 @@
-import { clear, h } from "../../ui/dom.js";
-import { isSoundKey } from "../../ui/sound-panel.js";
+import type { KeyBook } from "../../ui/keymap.js";
+import { choice, told } from "../common/prefs.js";
 
 /*
  * Commandes de TheHeist : clavier et souris, ou manette. Les touches sont repérées par leur place sur le
@@ -7,7 +7,7 @@ import { isSoundKey } from "../../ui/sound-panel.js";
  * modifiables, souris comprise.
  */
 
-export type Action = "up" | "left" | "down" | "right" | "jump" | "duck" | "walk" | "use" | "main" | "alt" | "drop";
+export type Action = "up" | "left" | "down" | "right" | "jump" | "duck" | "walk" | "use" | "main" | "alt" | "drop" | "plan" | "view";
 type Map_ = Record<Action, [string, string]>;
 
 const ACTIONS: { id: Action; label: string; pad: string }[] = [
@@ -16,13 +16,18 @@ const ACTIONS: { id: Action; label: string; pad: string }[] = [
   { id: "down", label: "Reculer", pad: "Stick gauche" },
   { id: "right", label: "Droite", pad: "Stick gauche" },
   { id: "jump", label: "Sauter", pad: "A" },
-  { id: "duck", label: "Glisser, s'accroupir", pad: "B" },
-  { id: "walk", label: "Marcher sans bruit", pad: "LB" },
-  { id: "use", label: "Agir : voler, interrupteur", pad: "X" },
-  { id: "main", label: "Arme", pad: "RT" },
+  { id: "duck", label: "S'accroupir, glisser", pad: "B" },
+  { id: "walk", label: "Marcher", pad: "LB" },
+  { id: "use", label: "Interagir", pad: "X" },
+  { id: "main", label: "Attaquer, tirer", pad: "RT" },
   { id: "alt", label: "Pouvoir", pad: "LT" },
-  { id: "drop", label: "Lampe, ou lancer la cible", pad: "Y" },
+  { id: "drop", label: "Lampe, lancer", pad: "Y" },
+  { id: "plan", label: "Plan", pad: "Select" },
+  { id: "view", label: "Changer de vue", pad: "Stick droit" },
 ];
+/** Rangement à l'écran ; une action oubliée ici va avec les actions. */
+const MOVES: readonly Action[] = ["up", "down", "left", "right", "jump", "duck", "walk"];
+const SCREEN: readonly Action[] = ["plan", "view"];
 const DEFAULTS: Map_ = {
   up: ["KeyW", "ArrowUp"],
   left: ["KeyA", "ArrowLeft"],
@@ -35,6 +40,8 @@ const DEFAULTS: Map_ = {
   main: ["Mouse0", ""],
   alt: ["Mouse2", ""],
   drop: ["KeyF", ""],
+  plan: ["Tab", ""],
+  view: ["KeyV", ""],
 };
 const STORE = "tripot.theheist.touches";
 /** Menu, mesures, simulation réseau : déjà pris par Tripot, comme les lettres du son. */
@@ -47,6 +54,8 @@ if (navigator.language.startsWith("fr")) for (const [code, key] of [["KeyA", "q"
 void (navigator as unknown as { keyboard?: { getLayoutMap(): Promise<Map<string, string>> } }).keyboard?.getLayoutMap().then((m) => m.forEach((key, code) => engraved.set(code, key))).catch(() => {});
 
 const nameOf = (code: string): string => (code ? (NAMES[code] ?? (engraved.get(code) ?? code.replace(/^(Key|Digit)/, "").replace(/^Numpad/, "Pavé ")).toUpperCase()) : "aucune");
+
+const learn = (e: KeyboardEvent): void => void (e.key && e.key.length === 1 && !e.ctrlKey && !e.altKey && engraved.set(e.code, e.key.toLowerCase()));
 
 function load(): Map_ {
   const keys = structuredClone(DEFAULTS);
@@ -69,13 +78,22 @@ export interface Pad {
   look: { x: number; y: number };
   held: Set<Action>;
 }
-const PAD: [Action, number[]][] = [["jump", [0]], ["duck", [1]], ["use", [2]], ["drop", [3]], ["walk", [4]], ["alt", [6]], ["main", [7]]];
+const PAD: [Action, number[]][] = [["jump", [0]], ["duck", [1]], ["use", [2]], ["drop", [3]], ["walk", [4]], ["alt", [6]], ["main", [7]], ["plan", [8]], ["view", [11]]];
+
+/** Tenir la touche, ou appuyer une fois pour commencer et une fois pour finir. */
+const HOLD = ["maintenir", "basculer"] as const;
+export const walkPref = choice<(typeof HOLD)[number]>("tripot.theheist.marcher", HOLD, "maintenir");
+export const duckPref = choice<(typeof HOLD)[number]>("tripot.theheist.accroupi", HOLD, "maintenir");
+const toggles = (): ReadonlySet<Action> => new Set<Action>([...(walkPref.get() === "basculer" ? ["walk" as const] : []), ...(duckPref.get() === "basculer" ? ["duck" as const] : [])]);
 
 export class Controls {
   private keys = load();
   private readonly held = new Set<Action>();
   /** Touches enfoncées depuis la dernière lecture : un appui très bref compte quand même. */
   private readonly tapped = new Set<Action>();
+  /** Marche ou accroupi, enclenchés d'un appui (réglage « basculer »). */
+  private readonly kept = new Set<Action>();
+  private toggles = toggles();
   /** Manette, telle que lue à la dernière image. */
   readonly pads: Pad = { move: null, look: { x: 0, y: 0 }, held: new Set() };
   private padSeen = "";
@@ -89,15 +107,37 @@ export class Controls {
     return ACTIONS.find((a) => this.keys[a.id].includes(code))?.id ?? null;
   }
 
+  /**
+   * L'action de cette frappe. Ctrl tenu, les raccourcis du navigateur (Ctrl et C, Ctrl et F) ne jouent pas, sauf si Ctrl sert lui-même au jeu ; et un
+   * relâchement compte toujours, sans quoi la touche resterait enfoncée.
+   */
+  strike(e: Pick<KeyboardEvent, "code" | "ctrlKey" | "metaKey">, down: boolean): Action | null {
+    const a = this.actionOf(e.code);
+    if (!a || !down) return a;
+    if (e.metaKey) return null;
+    return e.ctrlKey && !this.actionOf("ControlLeft") && !this.actionOf("ControlRight") ? null : a;
+  }
+
   press(a: Action, down: boolean): void {
     this.device = "clavier";
-    if (down && !this.held.has(a)) this.tapped.add(a);
+    if (down && !this.held.has(a)) {
+      if (this.toggles.has(a)) this.kept.delete(a) || this.kept.add(a);
+      else this.tapped.add(a);
+      // Sauter relève.
+      if (a === "jump") this.kept.delete("duck");
+    }
     if (down) this.held.add(a);
     else this.held.delete(a);
   }
 
-  learn(e: KeyboardEvent): void {
-    if (e.key && e.key.length === 1 && !e.ctrlKey && !e.altKey) engraved.set(e.code, e.key.toLowerCase());
+  readonly learn = learn;
+
+  /** Les réglages ont changé. */
+  reload(): void {
+    this.keys = load();
+    this.release();
+    this.toggles = toggles();
+    for (const a of this.kept) if (!this.toggles.has(a)) this.kept.delete(a);
   }
 
   release(): void {
@@ -106,7 +146,7 @@ export class Controls {
   }
 
   on(a: Action): boolean {
-    return this.held.has(a) || this.tapped.has(a) || this.pads.held.has(a);
+    return (this.toggles.has(a) ? this.kept.has(a) : this.held.has(a) || this.tapped.has(a)) || this.pads.held.has(a);
   }
   /** À appeler une fois les touches lues. */
   settle(): void {
@@ -150,66 +190,34 @@ export class Controls {
 
   /** Nom court de la commande, pour l'appareil en main. */
   label(a: Action): string {
-    if (this.device === "manette") return ({ jump: "A", duck: "B", use: "X", drop: "Y", walk: "LB", alt: "LT", main: "RT", up: "Stick", left: "Stick", down: "Stick", right: "Stick" } as const)[a];
+    if (this.device === "manette") return ({ jump: "A", duck: "B", use: "X", drop: "Y", walk: "LB", alt: "LT", main: "RT", plan: "Select", view: "Stick droit", up: "Stick", left: "Stick", down: "Stick", right: "Stick" } as const)[a];
     return nameOf(this.keys[a].find(Boolean) ?? "");
   }
+}
 
-  /** Réglage des touches : cliquer une case, presser la touche ou le bouton de souris voulu. */
-  editor(changed: () => void, refuse: (why: string) => void): HTMLElement {
-    const table = h("table", { class: "keymap" });
-    let cancel: (() => void) | null = null;
-    const draw = (): void => {
-      clear(table);
-      table.append(h("tr", {}, h("th", {}, ""), h("th", {}, "Touche"), h("th", {}, "Autre touche"), h("th", {}, "Manette")));
-      for (const a of ACTIONS) table.append(h("tr", {}, h("td", {}, a.label), cell(a.id, a.label, 0), cell(a.id, a.label, 1), h("td", { class: "muted" }, a.pad)));
-    };
-    const cell = (id: Action, label: string, slot: 0 | 1): HTMLElement => {
-      const b = h("button", { class: "key", attrs: { type: "button", "data-key": `${id}${slot}`, "aria-label": `Changer la touche, ${label}` } }, nameOf(this.keys[id][slot]));
-      b.addEventListener("click", () => {
-        cancel?.();
-        b.textContent = "Presse une touche";
-        b.classList.add("wait");
-        const take = (code: string, taken = RESERVED.has(code)): void => {
-          stop();
-          if (code !== "Escape" && taken) refuse("Cette touche sert déjà à Tripot.");
-          else if (code !== "Escape") {
-            // Une touche ne sert qu'à une action : elle quitte l'ancienne.
-            for (const x of ACTIONS) this.keys[x.id] = this.keys[x.id].map((c) => (c === code ? "" : c)) as [string, string];
-            this.keys[id][slot] = code;
-            this.save();
-            changed();
-          }
-          draw();
-        };
-        const onKey = (e: KeyboardEvent): void => {
-          e.preventDefault();
-          e.stopImmediatePropagation();
-          this.learn(e);
-          take(e.code, RESERVED.has(e.code) || isSoundKey(e));
-        };
-        const onMouse = (e: MouseEvent): void => {
-          e.preventDefault();
-          e.stopImmediatePropagation();
-          take(`Mouse${e.button}`);
-        };
-        const stop = (): void => {
-          window.removeEventListener("keydown", onKey, true);
-          window.removeEventListener("mousedown", onMouse, true);
-          cancel = null;
-        };
-        cancel = () => (stop(), draw());
-        window.addEventListener("keydown", onKey, true);
-        // Le clic qui ouvre la saisie ne doit pas la remplir.
-        window.setTimeout(() => cancel && window.addEventListener("mousedown", onMouse, true), 80);
-      });
-      return h("td", {}, b);
-    };
-    draw();
-    return h("div", {}, table, h("button", { class: "link", attrs: { type: "button" }, on: { click: () => ((this.keys = structuredClone(DEFAULTS)), this.save(), changed(), draw()) } }, "Remettre les touches d'origine"));
-  }
-
-  private save(): void {
-    localStorage.setItem(STORE, JSON.stringify(this.keys));
-    this.release();
-  }
+/** Les touches telles qu'elles sont gardées, pour l'écran des réglages. La partie ouverte les relit (`Controls.reload`). */
+export function heistKeys(): KeyBook {
+  let keys = load();
+  const save = (): void => (localStorage.setItem(STORE, JSON.stringify(keys)), told());
+  const of = (ids: readonly Action[]) => ids.map((id) => ACTIONS.find((a) => a.id === id)!);
+  return {
+    groups: [
+      { title: "Déplacement", actions: of(MOVES) },
+      { title: "Actions", actions: ACTIONS.filter((a) => !MOVES.includes(a.id) && !SCREEN.includes(a.id)) },
+      { title: "Interface", actions: of(SCREEN) },
+    ],
+    mouse: true,
+    reserved: RESERVED,
+    code: (id, slot) => keys[id as Action][slot],
+    name: nameOf,
+    learn,
+    bind(id, slot, code) {
+      const lost = code ? (ACTIONS.find((a) => a.id !== id && keys[a.id].includes(code))?.label ?? null) : null;
+      if (code) for (const x of ACTIONS) keys[x.id] = keys[x.id].map((c) => (c === code ? "" : c)) as [string, string];
+      keys[id as Action][slot] = code;
+      save();
+      return lost;
+    },
+    reset: () => ((keys = structuredClone(DEFAULTS)), save()),
+  };
 }

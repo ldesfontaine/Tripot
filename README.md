@@ -6,50 +6,21 @@ et les autres jouent avec un simple pseudo. Quatre jeux :
 - **MonoFlop** : le tour du Caillou, terrain par terrain. Plateau 3D, 2 à 6 joueurs.
 - **Jour de paie** : les règles de La Bonne Paye en euros sur la table de la cuisine : courrier, acquisitions, loterie, livret et prêts. 2 à 6 joueurs.
 - **TheStick** : baston de bonshommes bâtons en temps réel. 2 à 4 joueurs.
-- **TheHeist** : cambriolage en 3D, dans le noir. Des voleurs sortent une cible, des vigiles les cherchent à la lampe torche. 1 à 6 joueurs.
+- **TheHeist** : cambriolage en 3D, dans le noir. Des voleurs sortent une cible, des vigiles les cherchent à la lampe torche. 2 à 6 joueurs.
 
 ## En images
 
-### La porte, le lobby, la salle
+**TheHeist** : le casino, la rue, le métro, et le dehors d'où arrivent les voleurs.
 
-![La page de connexion : la porte du Tripot, et son judas](docs/showcase/porte.png)
+![Les trois lieux de TheHeist en pleine partie, et le parvis du casino vu de la rue](docs/showcase/accueil/theheist.jpg)
 
-| Le lobby | La salle d'attente |
+| TheStick, à quatre | Le même menu dans les quatre jeux, sous Échap |
 |---|---|
-| ![Le lobby](docs/showcase/lobby.png) | ![La salle d'attente](docs/showcase/salle.png) |
+| ![Un combat de TheStick : quatre bonshommes et leurs objets](docs/showcase/accueil/thestick.gif) | ![Le menu ouvert par-dessus un plateau](docs/showcase/accueil/menu.jpg) |
+| **MonoFlop** | **Jour de paie** |
+| ![Le plateau de MonoFlop en pleine partie](docs/showcase/accueil/monoflop.jpg) | ![Le plateau de Jour de paie en pleine partie](docs/showcase/accueil/jour-de-paie.jpg) |
 
-### MonoFlop
-
-![Un tour de MonoFlop](docs/showcase/monoflop.gif)
-
-### Jour de paie
-
-![Un tour de Jour de paie](docs/showcase/jour-de-paie.gif)
-
-### TheStick
-
-Des stickmen en trait, mous comme des pantins. Une vie par manche, un terrain neuf à chaque fois, et on repart
-tout de suite.
-
-| Les terrains | La balance |
-|---|---|
-| ![Des terrains tirés à la suite](docs/showcase/thestick-terrains.gif) | ![La balance](docs/showcase/thestick-balance.gif) |
-| **Les objets** | **Les événements** |
-| ![Les objets](docs/showcase/thestick-objets.gif) | ![Les événements](docs/showcase/thestick-evenements.gif) |
-
-### TheHeist (bêta)
-
-Des voleurs dans le noir, des vigiles avec une lampe, une seule cible. On ne voit que ce qui est éclairé.
-
-Voleur : une grille d'aération, un passage sous la scène, et la caisse de jetons.
-
-![Un voleur ouvre une grille d'aération, rampe sous la scène du casino, prend la caisse de jetons et repart](docs/showcase/theheist-aeration.gif)
-
-Vigile : la lampe trouve quelqu'un dans la ruelle.
-
-![Un vigile balaie une ruelle sombre à la lampe, y surprend un voleur et l'assomme](docs/showcase/theheist-torche.gif)
-
-Toutes les captures : [`docs/showcase/`](docs/showcase/README.md).
+Toutes les captures, version par version : [`docs/showcase/`](docs/showcase/README.md).
 
 ## Lancer
 
@@ -123,6 +94,9 @@ qu'on ne lui dit rien d'autre.
    Il sert une fois, pendant 24 heures ; un redémarrage en donne un autre tant que personne ne l'a utilisé.
 4. **Jouer** : ouvre une salle et envoie son lien, en privé : qui l'a peut entrer. Pour un second administrateur,
    « Administration », un prénom, « Créer un lien ».
+5. **Des amis loin du serveur mais proches entre eux ?** Dans « Administration », « Laisser les joueurs héberger » : l'hôte
+   d'une salle choisit alors, dans la salle ou en pleine partie, qui héberge. Éteint par défaut ; ce que cela change est dans
+   [`SECURITY.md`](docs/SECURITY.md#partie-portée-par-un-joueur).
 5. **Accès perdu** : `docker exec tripot-8790 /nodejs/bin/node apps/server/dist/invite-cli.js host` (sans
    conteneur, `pnpm invite host`) donne un lien d'une heure pour choisir un nouveau mot de passe d'hôte.
 6. **Sauvegarder** le dossier de données, serveur arrêté de préférence : comptes, invitations et parties en cours y

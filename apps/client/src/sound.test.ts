@@ -42,8 +42,13 @@ class Node_ {
     this.to.push(n);
     return n;
   }
-  start() {}
-  stop() {}
+  running = false;
+  start() {
+    this.running = true;
+  }
+  stop() {
+    this.running = false;
+  }
 }
 let made: Node_[] = [];
 const node = (kind: string) => {
@@ -58,18 +63,23 @@ class Context {
   createGain = () => node("gain");
   createOscillator = () => node("osc");
   createWaveShaper = () => node("écrêteur");
+  sampleRate = 10;
+  createBuffer = () => ({ getChannelData: () => new Float32Array(20) });
+  createBufferSource = () => node("tampon");
+  createBiquadFilter = () => node("filtre");
 }
 
 let stored: Map<string, string>;
-let page: { hidden: boolean; visibility: () => void };
+let page: { hidden: boolean; focus: boolean; visibility: () => void; blur: () => void };
 
 beforeEach(() => {
   made = [];
   stored = new Map();
-  page = { hidden: false, visibility: () => {} };
+  page = { hidden: false, focus: true, visibility: () => {}, blur: () => {} };
   vi.resetModules();
   vi.stubGlobal("localStorage", { getItem: (k: string) => stored.get(k) ?? null, setItem: (k: string, v: string) => void stored.set(k, v), removeItem: (k: string) => void stored.delete(k) });
-  vi.stubGlobal("document", { get hidden() { return page.hidden; }, addEventListener: (_: string, f: () => void) => (page.visibility = f) });
+  vi.stubGlobal("document", { get hidden() { return page.hidden; }, hasFocus: () => page.focus, addEventListener: (_: string, f: () => void) => (page.visibility = f) });
+  vi.stubGlobal("addEventListener", (e: string, f: () => void) => void (e === "blur" && (page.blur = f)));
   vi.stubGlobal("AudioContext", Context);
 });
 
@@ -94,7 +104,12 @@ describe("réglages", () => {
   it("ignore une préférence illisible ou hors bornes", async () => {
     stored.set("tripot.son", '{"master":900,"families":{"jeu":-4,"tour":"fort"}}');
     const s = await import("./sound.js");
-    expect(s.soundSettings()).toMatchObject({ master: 100, muted: false, quietHidden: true, families: { jeu: 0, annonces: 100, tour: 100 } });
+    expect(s.soundSettings()).toMatchObject({ master: 100, muted: false, away: "tour", families: { jeu: 0, ambiance: 100, annonces: 100, tour: 100 } });
+    // L'ancienne case « couper quand l'onglet est caché », décochée.
+    stored.set("tripot.son", '{"quietHidden":false}');
+    expect(s.loadSettings(localStorage).away).toBe("tout");
+    stored.set("tripot.son", '{"quietHidden":true}');
+    expect(s.loadSettings(localStorage).away).toBe("tour");
     stored.set("tripot.son", "{");
     expect(s.loadSettings(localStorage).master).toBe(100);
   });
@@ -125,16 +140,43 @@ describe("mélange", () => {
     expect(heard()).toBeCloseTo(0.25);
   });
 
-  it("onglet caché : tout se tait sauf « à toi de jouer », sauf si on a décoché", async () => {
+  it.each(["onglet caché", "autre fenêtre devant"])("%s : tout se tait sauf « à toi de jouer », sauf si on a choisi autrement", async (how) => {
     const s = await import("./sound.js");
-    page.hidden = true;
+    if (how === "onglet caché") page.hidden = true;
+    else page.focus = false;
     s.sfx.step();
     expect(heard()).toBe(0);
     s.sfx.turn();
     expect(heard()).toBe(1);
-    s.setQuietHidden(false);
+    s.setAway("rien");
+    s.sfx.turn();
+    expect(heard()).toBe(0);
+    s.setAway("tout");
     s.sfx.step();
     expect(heard()).toBe(1);
+  });
+
+  it("le fond d'un lieu ne tourne que s'il s'entend, et suit le curseur « ambiance »", async () => {
+    const s = await import("./sound.js");
+    const running = () => made.filter((n) => n.kind === "tampon" && n.running).length;
+    s.ambience([{ type: "lowpass", pitch: 120, gain: 0.02, sway: 0.1 }]);
+    expect(running()).toBe(1);
+    const bus = made.find((n) => n.kind === "tampon")!.to[0]!.to[0]!.to[0]!.to[0]!;
+    s.setFamily("ambiance", 50);
+    expect(bus.gain.value).toBeCloseTo(0.25);
+    expect(running()).toBe(1);
+    s.toggleMute();
+    expect(running()).toBe(0);
+    s.toggleMute();
+    expect(running()).toBe(1);
+    page.focus = false;
+    page.blur();
+    expect(running()).toBe(0);
+    page.focus = true;
+    page.blur();
+    expect(running()).toBe(1);
+    s.ambience(null);
+    expect(running()).toBe(0);
   });
 
   it("l'écrêteur laisse passer les sons seuls et ne dépasse jamais 1", async () => {

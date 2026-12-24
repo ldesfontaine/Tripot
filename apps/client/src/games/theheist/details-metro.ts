@@ -109,7 +109,32 @@ const dessins: Record<string, Dessin> = {
     }
     const wave = y + 0.05 * Math.sin(x * 7) + 0.03 * Math.sin(x * 15 + 1);
     const k = Math.floor(wave * 9);
-    return k % 3 === 0 ? [92, 170, 190] : k % 3 === 1 ? [44, 116, 152] : [28, 78, 122];
+    return k % 3 === 0 ? [128, 138, 158] : k % 3 === 1 ? [74, 88, 116] : [44, 54, 82];
+  }),
+  // Les murs des deux bouts, station refaite. Quai A : une voile, une montagne. Quai B : la lune, un arbre.
+  voile: mosaique(46, 26, 8, (x, y) => {
+    const [u, v] = [x - 0.9, y - 0.62];
+    if (y > 0.74 + 0.03 * Math.sin(x * 11)) return y > 0.88 + 0.02 * Math.sin(x * 13 + 1) ? [38, 46, 68] : [70, 84, 112];
+    if (u > 0.02 && u < 0.34 + v * 0.62 && v < 0.02) return [178, 58, 40];
+    if (u < -0.02 && u > -0.24 - v * 0.42 && v < 0.02) return [226, 168, 78];
+    if (Math.abs(u) < 0.30 - v && v > 0.05 && v < 0.13) return [58, 38, 30];
+    return Math.hypot(x - 1.42, y - 0.24) < 0.12 ? [246, 214, 140] : y < 0.4 ? [214, 186, 142] : [230, 208, 168];
+  }),
+  montagne: mosaique(46, 26, 8, (x, y) => {
+    const pic = (cx: number, top: number, k: number): number => y - top - Math.abs(x - cx) * k;
+    if (pic(1.25, 0.42, 0.9) > 0) return [52, 40, 46];
+    if (pic(0.72, 0.16, 1.05) > 0) return pic(0.72, 0.16, 1.05) < 0.16 + 0.05 * Math.sin(x * 40) ? [240, 230, 208] : [122, 74, 46];
+    return Math.hypot(x - 1.38, y - 0.22) < 0.11 ? [200, 66, 42] : y < 0.45 ? [222, 158, 96] : [234, 190, 130];
+  }),
+  lune: mosaique(46, 26, 8, (x, y) => {
+    if (y > 0.74 + 0.09 * Math.abs(((x * 3.4) % 2) - 1)) return Math.floor(x * 14) % 3 === 0 && y > 0.86 && y < 0.93 ? [240, 190, 96] : [58, 42, 52];
+    if (Math.hypot(x - 1.0, y - 0.38) < 0.25 && Math.hypot(x - 1.1, y - 0.33) > 0.22) return [244, 226, 176];
+    return sort(Math.floor(x * 26) * 3.1 + Math.floor(y * 26) * 17.7) > 0.965 ? [230, 214, 176] : [40, 42, 62];
+  }),
+  arbre: mosaique(46, 26, 8, (x, y) => {
+    if (y > 0.88) return [96, 62, 40];
+    for (const [cx, cy, q, c] of [[0.88, 0.32, 0.22, [184, 70, 44]], [0.66, 0.48, 0.16, [218, 142, 62]], [1.1, 0.5, 0.18, [148, 50, 40]], [0.92, 0.55, 0.15, [226, 172, 88]]] as const) if (Math.hypot(x - cx, y - cy) < q) return [c[0], c[1], c[2]];
+    return Math.abs(x - 0.88) < 0.035 ? [62, 42, 32] : [232, 216, 180];
   }),
   departs: {
     w: 636, h: 200, vues: 3, cadence: 7,
@@ -287,6 +312,13 @@ const dessins: Record<string, Dessin> = {
 
 const mur = ([y, dir]: readonly [number, number], z: number, ...xs: number[]): Pose[] => xs.map((x) => [x, y, z, dir]);
 const collages: Collage[] = [];
+/** Ce que la station refaite remplace : affiches et cadres de couleur, escaliers peints, lignes au sol. */
+const anciens = new Set<Collage>();
+const ancien = (pose: () => void): void => {
+  const n = collages.length;
+  pose();
+  for (const c of collages.slice(n)) anciens.add(c);
+};
 const colle = (image: string, x: number, y: number, z: number, dir: number, l: number, o: Partial<Collage> = {}): void => void collages.push({ image, x, y, z, dir, l, ...o });
 const sol = (image: string, x: number, y: number, l: number, dir = N, o: Partial<Collage> = {}): void => colle(image, x, y, P, dir, l, { plat: true, ...o });
 const cadres: Pose[] = [];
@@ -298,20 +330,22 @@ const placarde = ([y, dir]: readonly [number, number], ...list: [number, string]
   }
 };
 
-placarde(SUD, [13.6, "film"], [16.5, "cafe"], [38.6, "horloges"], [40.1, "cirque"]);
-placarde(HALL, [4.2, "trouves"], [17.0, "opera"], [22.6, "droite"], [30.2, "jardin"], [36.6, "film"], [50.6, "cafe"]);
-placarde(QUAI_A, [15.4, "cirque"], [16.9, "horloges"], [22.0, "jardin"], [24.6, "opera"], [31.2, "trouves"], [34.0, "cafe"], [38.4, "droite"], [48.0, "film"]);
-placarde(QUAI_B, [2.4, "opera"], [15.0, "droite"], [16.5, "film"], [26.2, "horloges"], [30.6, "cirque"], [32.1, "jardin"], [36.6, "trouves"], [43.6, "cafe"], [51.2, "horloges"]);
+ancien(() => {
+placarde(SUD, [13.8, "film"], [16.5, "cafe"], [38.6, "horloges"]);
+placarde(HALL, [4.2, "trouves"], [18.7, "opera"], [22.6, "droite"], [30.2, "jardin"], [38.6, "film"], [50.6, "cafe"]);
+placarde(QUAI_A, [15.4, "cirque"], [18.8, "horloges"], [22.0, "jardin"], [24.6, "opera"], [31.2, "trouves"], [34.0, "cafe"], [38.4, "droite"], [48.0, "film"]);
+placarde(QUAI_B, [2.4, "opera"], [13.7, "droite"], [17.2, "film"], [26.2, "horloges"], [36.6, "trouves"], [41.0, "cirque"], [43.6, "cafe"], [51.2, "horloges"], [52.9, "jardin"]);
+});
 
 // Salle des billets : deux mosaïques face à face avec les portiques, le tableau entre les deux.
-colle("soleil", 8.6, SUD[0], 4.55, N, 9.4);
-colle("poissons", 47.4, SUD[0], 4.55, N, 9.4);
+colle("soleil", 6.2, SUD[0], 4.55, N, 9);
+colle("poissons", 44.6, SUD[0], 4.55, N, 9);
 colle("departs", 27.6, SUD[0] + 0.246, 5.2, N, 4.2, { lueur: 0.85 });
 for (const [x, m] of [[7.6, HALL], [39.8, HALL], [29.95, QUAI_A], [12.6, QUAI_B], [34.4, QUAI_B]] as const) colle("horaires", x, m[0], P + 1.7, m[1], 0.74);
 for (const [x, z] of [[24.3, 1], [31.6, 1]] as const) colle("avis", x, SUD[0], P + 1.75 * z, N, 0.36);
 
 // Quais : lignes, noms, arrêts.
-for (const [x, y, dir, image] of [[19.4, ...QUAI_A, "quaiA"], [36.2, ...QUAI_A, "quaiA"], [51.6, ...QUAI_A, "quaiA"], [28.4, ...QUAI_B, "quaiB"], [53.0, ...QUAI_B, "quaiB"]] as const) colle(image, x, y + Math.sin(dir) * 0.036, 3.75, dir, 2.28);
+for (const [x, y, dir, image] of [[19.4, ...QUAI_A, "quaiA"], [39.4, ...QUAI_A, "quaiA"], [51.6, ...QUAI_A, "quaiA"], [28.4, ...QUAI_B, "quaiB"], [53.0, ...QUAI_B, "quaiB"]] as const) colle(image, x, y + Math.sin(dir) * 0.036, 3.75, dir, 2.28);
 for (const [x, y, dir] of [[23.3, ...QUAI_A], [32.6, ...QUAI_A], [18.0, ...QUAI_B], [44.6, ...QUAI_B]] as const) colle("arrets", x, y, 3.95, dir, 3.4);
 
 // L'escalier piano (sud) : une octave et demie de marches, une portée sur chaque flanc.
@@ -320,6 +354,7 @@ const PAS = 7.4 / MARCHES;
 /** Noire entre cette touche et la suivante, de do à si. */
 const DIESE = [true, true, false, true, true, true, false];
 const marche = (k: number): number => P + ((k + 0.75) / MARCHES) * 4;
+ancien(() => {
 for (let k = 0; k < MARCHES; k++) {
   const [avant, apres] = [k > 0 && DIESE[(k + 6) % 7]!, DIESE[k % 7]!];
   colle(`touche_${apres ? "h" : ""}${avant ? "b" : ""}`, 18.6 + (k + 0.5) * PAS, 10.6, marche(k), E, 2, { plat: true, h: PAS });
@@ -349,16 +384,19 @@ for (const [c, d] of [[LIGNES.a, 0], [LIGNES.b, 0.24]] as const) {
   ligne(11.5, 7.1, 11.5, 8.7 + d, c), ligne(11.5, 8.7 + d, 17.4, 8.7 + d, c), ligne(17.4, 8.7 + d, 17.4, 10.4 + d, c);
   ligne(43.5, 7.1, 43.5, 8.7 + d, c), ligne(43.5, 8.7 + d, 32.4, 8.7 + d, c);
 }
-ligne(38.4, 20.4, 40.4, 20.4, LIGNES.b), ligne(40.4, 20.4, 40.4, 24.0, LIGNES.b), ligne(40.4, 24.0, 47.6, 24.0, LIGNES.b), ligne(22.5, 24.9, 22.5, 22.6, LIGNES.b), ligne(22.5, 22.6, 38.4, 22.6, LIGNES.b);
+ligne(38.4, 20.4, 39.6, 20.4, LIGNES.b), ligne(39.6, 20.4, 39.6, 24.0, LIGNES.b), ligne(39.6, 24.0, 47.6, 24.0, LIGNES.b), ligne(22.5, 24.9, 22.5, 22.6, LIGNES.b), ligne(22.5, 22.6, 38.4, 22.6, LIGNES.b);
+});
 
 // Les murs des deux bouts.
-for (const [x, dir, y, image] of [[0.6, E, 12.3, "jardin"], [0.6, E, 22.2, "cirque"], [0.6, E, 3.0, "horloges"], [55.4, W, 12.0, "opera"], [55.4, W, 21.6, "cafe"], [55.4, W, 3.0, "trouves"]] as const) {
+ancien(() => {
+for (const [x, dir, y, image] of [[0.6, E, 12.3, "jardin"], [0.6, E, 21.3, "cirque"], [0.6, E, 3.0, "horloges"], [55.4, W, 12.0, "opera"], [55.4, W, 19.2, "cafe"], [55.4, W, 3.0, "trouves"]] as const) {
   cadres.push([x, y, P + 1.6, dir]);
   colle(image, x + Math.cos(dir) * 0.024, y, P + 1.6, dir, 1.2);
 }
+});
 colle("quaiB", 0.636, 23.4, 3.75, E, 2.28), colle("quaiB", 55.364, 23.2, 3.75, W, 2.28);
 colle("n1", 0.6, 26.9, P + 1.7, E, 1.3, { teinte: 0xe9b33a }), colle("n4", 55.4, 26.9, P + 1.7, W, 1.3, { teinte: 0x9fd08a });
-colle("tableau_craie", 55.4, 30.4, P + 1.7, W, 1.3), colle("horaires", 0.6, 30.6, P + 1.7, E, 0.74), colle("fissure", 0.6, 20.8, 3.4, E, 1.2, { tourne: 0.3 }), colle("coulure", 55.4, 20.4, 3.6, W, 0.62);
+colle("tableau_craie", 55.4, 31.7, P + 1.7, W, 1.3), colle("horaires", 0.6, 31.6, P + 1.7, E, 0.74), colle("fissure", 0.6, 20.8, 3.4, E, 1.2, { tourne: 0.3 }), colle("coulure", 55.4, 20.4, 3.6, W, 0.62);
 
 // Couloir : un grand numéro devant et à côté de chaque local, une flèche vers le suivant.
 for (const [n, x, c] of [[1, 7.6, 0xe9b33a], [2, 19.8, 0x7fc1d8], [3, 35.2, 0xe98a7a], [4, 50.8, 0x9fd08a]] as const) {
@@ -369,7 +407,7 @@ for (const [n, x, c] of [[1, 7.6, 0xe9b33a], [2, 19.8, 0x7fc1d8], [3, 35.2, 0xe9
   colle(`n${n}`, x + (n === 3 ? -5.3 : n === 2 ? -4.6 : n === 4 ? 3.6 : -5.2), FOND[0], P + 1.7, S, 1.3, { teinte: c });
 }
 for (const [x, dir] of [[14, E], [27.5, W], [30, E], [43.5, W]] as const) sol("fleche", x, 26.0, 1.1, dir + N, { teinte: LIGNES.service });
-for (const [x, m] of [[17.4, COULOIR_N], [31.8, COULOIR_N], [18.5, QUAI_B]] as const) colle("danger", x, m[0], P + 1.75, m[1], 0.36);
+for (const [x, m] of [[17.4, COULOIR_N], [31.8, COULOIR_N], [35.4, QUAI_B]] as const) colle("danger", x, m[0], P + 1.75, m[1], 0.36);
 colle("interdit", 24.6, QUAI_B[0], P + 1.8, S, 0.42), colle("interdit", 7.0, QUAI_B[0], P + 1.8, S, 0.42), colle("interdit", 46.1, QUAI_B[0], P + 1.8, S, 0.42);
 colle("tableau_craie", 3.2, FOND[0], P + 1.7, S, 1.2), colle("avis", 13.85, 31.9, P + 1.6, W, 0.36), colle("avis", 26.4, FOND[0], P + 1.6, S, 0.36), colle("horaires", 53.4, FOND[0], P + 1.6, S, 0.7);
 
@@ -379,15 +417,15 @@ for (let i = 0; i < 6; i++) colle(i % 2 ? "ecran_quai" : "ecran_plan", 47 + ((i 
 // Ce que le temps et les gens laissent : taches, coulures sous les joints, fissures, journaux, tickets, traces.
 for (const [x, y, l, r] of [[6, 3.4, 1.4, 0], [24.6, 3.2, 1.8, 1], [44, 4.4, 1.5, 2], [12, 8.2, 1.6, 3], [33, 12.2, 1.9, 1], [50.4, 12, 1.4, 5], [6.4, 22.4, 1.7, 2], [27, 24, 1.8, 0], [43, 18.6, 1.5, 4], [4, 27, 1.6, 1], [31, 27.6, 1.9, 2], [46, 27, 1.5, 3], [18, 30, 2, 2], [38, 30.4, 1.6, 1], [11, 30, 1.4, 5]] as const) sol("tache", x, y, l, r);
 for (const [x, m, z] of [[12.4, SUD, 7.0], [21.0, SUD, 6.6], [35.6, SUD, 7.2], [43.4, SUD, 6.8], [20.7, QUAI_A, 3.5], [53.6, QUAI_A, 3.5], [20.9, QUAI_B, 3.5], [38.0, QUAI_B, 3.0], [9.4, COULOIR_S, 3.4], [29.8, COULOIR_S, 3.4], [50.6, COULOIR_S, 3.4], [12.2, FOND, 3.4], [28.7, FOND, 3.4]] as const) colle("coulure", x, m[0], z, m[1], 0.62);
-for (const [x, m, z, t] of [[18.6, SUD, 5.4, 0.3], [52.8, SUD, 2.2, -0.4], [3.4, QUAI_A, 3.2, 0.2], [27.0, COULOIR_N, 2.6, -0.2], [15.2, COULOIR_S, 2.8, 0.5], [44.2, FOND, 3.7, 0.1], [40.2, QUAI_B, 2.6, 0.4]] as const) colle("fissure", x, m[0], z, m[1], 1.3, { tourne: t });
+for (const [x, m, z, t] of [[18.6, SUD, 5.4, 0.3], [52.8, SUD, 2.2, -0.4], [3.4, QUAI_A, 3.2, 0.2], [27.0, COULOIR_N, 2.6, -0.2], [17.2, COULOIR_S, 2.8, 0.5], [44.2, FOND, 3.7, 0.1], [40.2, QUAI_B, 2.6, 0.4]] as const) colle("fissure", x, m[0], z, m[1], 1.3, { tourne: t });
 for (const [x, y, r] of [[22.4, 4.6, 0.6], [39.2, 2.4, 2.2], [15.8, 13.0, 1.1], [46.6, 11.4, 2.7], [10.4, 23.4, 0.3], [36.8, 18.2, 1.9], [54, 28, 0.8], [23.6, 31.6, 2.4]] as const) sol("journal", x, y, 0.38, r);
 for (const [x, y, r] of [[11.8, 5.0, 0.4], [12.6, 7.3, 2.1], [10.3, 7.6, 1.2], [43.0, 5.1, 2.9], [44.4, 7.2, 0.9], [27.4, 4.2, 1.7], [25.6, 2.6, 0.2], [30.9, 3.0, 2.5], [19.4, 4.6, 1.0], [35.0, 4.7, 0.5]] as const) sol("ticket", x, y, 0.11, r);
 for (const [x, y, dir] of [[8.2, 25.9, E], [22.5, 24.2, S], [35.2, 28.0, N], [5.4, 24.0, S]] as const) sol("pas", x, y, 0.55, dir);
 sol("flaque", 27.2, 27.5, 1.7), sol("flaque", 1.9, 13.0, 1.2, E), sol("flaque", 39.6, 30.4, 1.3, E);
-for (const [x, y] of [[20, 7.6], [40.4, 8.0], [10.6, 22.6], [30, 22.9], [25, 26.9], [45.2, 26.9]] as const) sol("regard", x, y, 0.72);
+// Plus de plaque d'égout peinte : il y a de vraies trappes de visite, une fausse se prendrait pour l'une d'elles.
 // Dans la fosse : ce que seuls les rats et les tagueurs voient.
 colle("tag1", 16, 17, 0.55, S, 2.6), colle("tag2", 38.4, 17, 0.55, S, 1.5), colle("tag2", 9.2, 14, 0.55, N, 1.4), colle("tag1", 45.2, 14, 0.55, N, 2.4, { teinte: 0xbfe0ea });
-for (let x = 6; x < 54; x += 8) colle("rayures", x, 17, 0.97, S, 1.1);
+for (let x = 6; x < 54; x += 8) if (x !== 22) colle("rayures", x, 17, 0.97, S, 1.1); // là, c'est la bouche de la galerie nord
 
 // L'heure de la station est la vraie.
 const now = new Date();
@@ -423,22 +461,23 @@ export const METRO: Details = {
     guichet: mur(SUD, P, 23.2, 25.3, 30.4, 32.4),
     pendule: PENDULES,
     cadre: cadres,
-    plaque_quai: [...mur(QUAI_A, 3.75, 19.4, 36.2, 51.6), ...mur(QUAI_B, 3.75, 28.4, 53.0), [0.6, 23.4, 3.75, E], [55.4, 23.2, 3.75, W]],
+    plaque_quai: [...mur(QUAI_A, 3.75, 19.4, 39.4, 51.6), ...mur(QUAI_B, 3.75, 28.4, 53.0), [0.6, 23.4, 3.75, E], [55.4, 23.2, 3.75, W]],
     pause: [[10.9, 31.55, P + 1.2, S]],
     chantier: [[23.6, 30.0, P + 1.7, S], [32.8, 31.7, P + 1.7, S]],
     presse: [[19.7, 3.74, P + 1.01, N, 0.95]],
     cafe: [[35.3, 3.72, P + 1.01, N, 0.95]],
     camera: [[0.6, 5.2, 4.3, E], [55.4, 5.2, 4.3, W], ...mur(QUAI_A, 4.3, 26.6, 29.2), ...mur(QUAI_B, 4.3, 24.0, 45.9), ...mur(COULOIR_S, 4.2, 20.4, 49.4), [55.4, 30.4, 4.2, W]],
-    haut_parleur: [...mur(QUAI_A, 4.35, 14.6, 40.4), ...mur(QUAI_B, 4.35, 3.4, 37.9), ...mur(SUD, 6.3, 14.4, 41.6)],
-    aeration: [...mur(SUD, 7.3, 4, 16.4, 24, 31.2, 39.4, 51.6), ...mur(COULOIR_S, 3.9, 8.4, 18.0, 33.0, 52.0), ...mur(FOND, 4.0, 6.6, 23.0, 44.4)],
+    haut_parleur: [...mur(QUAI_A, 4.35, 14.6, 40.4), ...mur(QUAI_B, 4.35, 3.4, 37.9), ...mur(SUD, 6.3, 14.4, 39.4)],
+    // Sept mètres de haut, dans la grande salle seulement : plus bas, on les prendrait pour des passages.
+    aeration: mur(SUD, 7.3, 4, 16.4, 24, 31.2, 39.4, 51.6),
     interphone: [...mur(HALL, P + 1.35, 15.2, 47.2).map(([x, y, z, d]): Pose => [x, y, z, d, 1, PILE]), ...mur(QUAI_A, P + 1.35, 29.2, 40.3).map(([x, y, z, d]): Pose => [x, y, z, d, 1, PILE]), ...mur(QUAI_B, P + 1.35, 11.6, 42.2).map(([x, y, z, d]): Pose => [x, y, z, d, 1, PILE])],
-    lance: [...mur(SUD, P + 1.3, 13.2, 42.0), ...mur(QUAI_B, P + 1.3, 45.2, 49.6), ...mur(COULOIR_S, P + 1.3, 26.0)],
+    lance: [...mur(SUD, P + 1.3, 17.7, 54.2), ...mur(QUAI_B, P + 1.3, 45.2, 54.3), ...mur(COULOIR_S, P + 1.3, 26.0)],
     secours: [[13.85, 29.3, P + 1.6, W], ...mur(FOND, P + 1.6, 52.2), ...mur(HALL, P + 1.6, 25.0)],
     secoursbloc: ([[9.9, 6.0, 4.15, S], [27.9, 6.0, 4.15, S], [42.1, 6.0, 4.15, S], [22.5, 25.0, 3.72, S], [5.4, 25.0, 3.72, S], [47.6, 25.0, 3.72, S], [7.6, 28.5, 3.5, S], [19.8, 28.5, 3.5, S], [35.2, 28.5, 3.5, S], [50.8, 28.5, 3.5, S]] as const).map(([x, y, z, d]): Pose => [x, y, z, d, 1, PILE]),
-    boitier: [...mur(COULOIR_S, P + 1.5, 3.0, 16.4, 28.0, 38.2, 45.0), ...mur(QUAI_B, P + 1.6, 19.1), ...mur(FOND, P + 1.5, 13.0, 41.2)],
+    boitier: [...mur(COULOIR_S, P + 1.5, 3.0, 16.4, 28.0, 37.2, 45.0), ...mur(QUAI_B, P + 1.6, 19.1), ...mur(FOND, P + 1.5, 13.0, 41.2)],
     gaine: [...mur(COULOIR_S, 4.28, 4, 15, 23, 31, 44), ...mur(FOND, 4.25, 16.6, 33.0)],
     descente: [...mur(SUD, P, 21.9, 38.0), [0.6, 24.2, P, E], [55.4, 24.2, P, W], [0.6, 7.2, P, E], [55.4, 10.0, P, W]],
-    prise: [...mur(SUD, P + 0.35, 14.2, 22.2, 37.4), ...mur(COULOIR_S, P + 0.35, 7.6, 34.6), ...mur(FOND, P + 1.2, 10.0, 16.0, 45.0), ...mur(QUAI_B, P + 0.35, 10.6, 39.4)],
+    prise: [...mur(SUD, P + 0.35, 14.2, 22.2, 37.4), ...mur(COULOIR_S, P + 0.35, 7.6, 34.6), ...mur(FOND, P + 1.2, 10.0, 16.0, 45.0), ...mur(QUAI_B, P + 0.35, 10.6, 40.2)],
     pateres: mur(FOND, P + 1.85, 5.6, 8.1),
     etagere: [...mur(FOND, P + 1.45, 11.0, 21.4), ...mur(FOND, P + 1.35, 43.6)],
     outils: mur(FOND, P + 1.55, 18.4),
@@ -446,7 +485,7 @@ export const METRO: Details = {
     manometres: mur(FOND, 2.75, 25.0, 34.9),
     pupitre: mur(FOND, 2.78, 47),
     cles: mur(FOND, P + 1.6, 50.4),
-    velo: mur(COULOIR_S, 2.86, 39.6, 40.9, 42.2),
+    velo: mur(COULOIR_S, 2.86, 40.9, 42.2, 43.5),
     cadenas: [[26, 13.0, 6.0, E], [30, 12.4, 6.0, E], [30, 16.4, 6.0, E]],
   },
   dessins,
@@ -463,4 +502,17 @@ export const METRO: Details = {
     ...pigeon(43.2, 18.4, 0.2, [45, 19.2, 5.03], 0.6), ...pigeon(17.6, 23.6, 1.1, [11, 20.6, 5.03], 1.8),
   ],
   vapeurs: [[27.3, 28.0, 3.75, 0.7], [20, 15.5, 0.1, 1.9], [41, 15.5, 0.1, 1.9], [34.9, 32.0, 3.6, 0.8]],
+};
+
+/** La même station, refaite d'un seul tenant (art/blender/metro/kit.py) : elle apporte ses affiches et ses escaliers ; aux deux bouts des quais, une mosaïque à nommer. */
+const JOUETS = /^(parapluie|montgolfiere|manege|linge)/;
+export const STATION: Details = {
+  ...METRO,
+  pieces: { ...METRO.pieces, cadre: [] },
+  collages: [
+    ...collages.filter((c) => !anciens.has(c)),
+    { image: "voile", x: 0.6, y: 7.6, z: 5.05, dir: E, l: 4.6 }, { image: "montagne", x: 55.4, y: 7.4, z: 5.05, dir: W, l: 4.6 },
+    { image: "lune", x: 0.6, y: 20, z: 5.35, dir: E, l: 4 }, { image: "arbre", x: 55.4, y: 20, z: 5.35, dir: W, l: 4 },
+  ],
+  mobiles: METRO.mobiles.filter((m) => !JOUETS.test(m.piece)),
 };

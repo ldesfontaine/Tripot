@@ -123,7 +123,7 @@ export class Air {
   private readonly shown = { value: 0 };
   private readonly haze: { value: THREE.Vector3 };
 
-  constructor(shared: AirUniforms, lamps: { x: number; y: number; z: number; size: number; glow: THREE.Vector3 }[], haze: number) {
+  constructor(shared: AirUniforms, lamps: { x: number; y: number; z: number; size: number; glow: THREE.Vector3; of: number }[], haze: number) {
     this.haze = { value: new THREE.Vector3(haze, haze, haze) };
     const common = { transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, glslVersion: THREE.GLSL3, side: THREE.DoubleSide } as const;
     const card = (n: number): THREE.InstancedBufferGeometry => {
@@ -140,7 +140,7 @@ export class Air {
       this.group.add(m);
     };
     add(card(MOST * TORCHES), 20, { vertexShader: BEAM_VERT, fragmentShader: BEAM_FRAG, uniforms: { ...shared, uCuts: this.cuts, uHaze: this.haze, uShown: this.shown } });
-    const halos = quads([...lamps.flatMap((l, i) => [l.glow.x, l.glow.y, l.glow.z, i])], new Float32Array(lamps.length * 4), [...lamps.flatMap((l) => [l.x, l.y, l.z, l.size])]);
+    const halos = quads([...lamps.flatMap((l) => [l.glow.x, l.glow.y, l.glow.z, l.of])], new Float32Array(lamps.length * 4), [...lamps.flatMap((l) => [l.x, l.y, l.z, l.size])]);
     halos.setAttribute("position", card(1).getAttribute("position"));
     add(halos, 19, { vertexShader: HALO_VERT, fragmentShader: HALO_FRAG, uniforms: { uLevel: shared.uLevel!, uShown: this.shown } });
     add(card(TORCHES), 30, { vertexShader: GLARE_VERT, fragmentShader: GLARE_FRAG, depthTest: false, uniforms: { ...shared, uGlare: { value: this.glare }, uShown: this.shown } });
@@ -150,6 +150,11 @@ export class Air {
   detail(cuts: number, raw: boolean): void {
     this.shown.value = raw ? 1 : 0;
     this.cuts.value = Math.min(MOST, cuts);
+  }
+
+  /** Les tranches des faisceaux, inutiles quand la chaîne d'images les dessine (haze.ts). */
+  set slices(on: boolean) {
+    this.group.children[0]!.visible = on;
   }
 
   dispose(): void {

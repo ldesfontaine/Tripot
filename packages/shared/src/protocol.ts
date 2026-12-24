@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { MAX_MESSAGE_BYTES, PROTOCOL_VERSION, ROOM_CODE_LENGTH } from "./constants.js";
+import { LinksSchema, SignalSchema, type CarryView, type IceServer, type Signal } from "./carry/protocol.js";
 import { GameIdSchema, type AnySettings, type GameId } from "./games.js";
 
 /*
@@ -63,6 +64,12 @@ export const ActionSchema = z.discriminatedUnion("t", [
   action("room.color", { color: z.number().int().min(0).max(0xffffff) }),
   /** Message dans le chat du salon. */
   action("room.chat", { text: z.string().min(1).max(300) }),
+  /** Qui porte la partie (hôte) : un joueur, ou "" pour le serveur. */
+  action("room.carrier", { who: z.string().max(32) }),
+  /** Demander à chacun de se relier, pour mesurer les pings entre joueurs (hôte). */
+  action("room.measure", {}),
+  /** Ma réponse : me relier directement aux autres, et porter la partie si on me le demande. */
+  action("room.link", { link: z.boolean(), carry: z.boolean() }),
   /** Observer une partie sans jouer (administrateurs : maître du jeu des playtests). */
   action("room.watch", { code: z.string().max(8) }),
   // Administration (compte administrateur requis). Chaque action est journalisée.
@@ -79,6 +86,10 @@ export const ActionSchema = z.discriminatedUnion("t", [
   /** Lien à usage unique pour choisir un nouveau mot de passe. */
   action("admin.reset", { account: z.string().max(32) }),
   action("admin.logout", { account: z.string().max(32) }),
+  /** Supprimer un compte pour de bon : rien de lui ne reste (voir docs/SECURITY.md). */
+  action("admin.erase", { account: z.string().max(32) }),
+  /** Autoriser, pour tout le site, qu'un joueur porte une partie. */
+  action("admin.site", { carry: z.boolean() }),
   /** Coup de jeu : forme validée ensuite par le schéma du jeu (ex. MonoFlopMoveSchema). */
   action("game.move", { move: z.unknown() }),
 ]);
@@ -86,6 +97,8 @@ export const ActionSchema = z.discriminatedUnion("t", [
 export const ClientMessageSchema = z.discriminatedUnion("t", [
   HelloSchema,
   PingSchema,
+  SignalSchema,
+  LinksSchema,
   ...ActionSchema.options,
 ]);
 
@@ -94,6 +107,8 @@ export type Action = z.infer<typeof ActionSchema>;
 export type ClientMessage = z.infer<typeof ClientMessageSchema>;
 /** Action sans son id (l'id est attribué par l'outbox du client). */
 export type ActionInput = Action extends infer A ? (A extends { id: number } ? Omit<A, "id"> : never) : never;
+
+export type { CarryView, GroupPing, IceServer, LinksReport, Signal } from "./carry/protocol.js";
 
 export const ERROR_CODES = [
   "bad_message",
@@ -114,6 +129,7 @@ export const ERROR_CODES = [
   "door_closed",
   "room_closed",
   "kicked",
+  "elsewhere",
   "internal",
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
@@ -127,6 +143,8 @@ export interface PlayerView {
   host: boolean;
   /** Entré par le lien, sans compte. */
   guest: boolean;
+  /** Ping avec qui héberge en ce moment (ms) ; null : pas encore mesuré. */
+  ping: number | null;
 }
 
 export interface RoomView {
@@ -155,6 +173,8 @@ export interface RoomView {
   /** Joueurs absents attendus par la partie → heure serveur du tour automatique. */
   afk: Record<string, number>;
   players: PlayerView[];
+  /** Partie portée par un joueur ; null : l'option du site est éteinte. */
+  carry: CarryView | null;
   /** Révision monotone : le client ignore un état plus ancien que celui affiché. */
   rev: number;
 }
@@ -172,9 +192,18 @@ export type ServerMessage =
   | { t: "ack"; id: number; ok: true }
   | { t: "ack"; id: number; ok: false; code: ErrorCode; msg?: string }
   /** État de partie (vue propre au destinataire) + événements à animer, opaques pour le cœur. */
-  | { t: "game"; seq: number; state: unknown; events: unknown[] }
+  /** `done` : dernier coup de ce joueur que contient une partie revenue d'un porteur ; les suivants sont à renvoyer. */
+  | { t: "game"; seq: number; state: unknown; events: unknown[]; done?: number }
   | { t: "room"; room: RoomView | null }
   | { t: "pong"; n: number; serverTime: number }
+  /** Mise en relation venue d'un autre joueur de la salle. */
+  | (Omit<Signal, "to"> & { from: string })
+  /** Où apprendre son adresse publique, une fois d'accord pour se relier. */
+  | { t: "ice"; servers: IceServer[] }
+  /** À toi de porter la partie. `copy` : son état, comprimé, en base64, et le passage où il a été copié ; `from` : qui t'envoie sa dernière copie en direct, "" : personne. `known` : le numéro où en est chacun, vu du serveur. */
+  | { t: "carry"; term: number; copy: string; made: number; from: string; known: Record<string, number> }
+  /** Donne-moi la copie que tu as reçue en direct pendant ce passage. */
+  | { t: "spare"; term: number }
   | { t: "error"; code: ErrorCode }
   | { t: "admin"; data: AdminView }
   /** Lien demandé par cet administrateur, montré une seule fois. */
@@ -190,11 +219,13 @@ export interface AdminView {
     paused: boolean;
     players: { id: string; name: string; connected: boolean; host: boolean; guest: boolean }[];
   }[];
-  accounts: { id: string; name: string; admin: boolean; disabled: boolean; online: boolean; sessions: number; seenAt: number | null }[];
+  accounts: { id: string; name: string; admin: boolean; disabled: boolean; /** Celui qui regarde peut le supprimer. */ erasable: boolean; online: boolean; sessions: number; seenAt: number | null }[];
   /** Ce que le serveur n'arrive plus à enregistrer (disque plein) ; vide en temps normal. */
   unsaved: string[];
   /** Liens à usage unique encore valables. */
   invites: { id: string; label: string; kind: "account" | "admin" | "password"; createdAt: string; expiresAt: string | null }[];
+  /** Réglages du site. `relay` : un relais est configuré. */
+  site: { carry: boolean; relay: boolean };
   audit: { at: string; admin: string; action: string; target: string; ok: boolean }[];
 }
 
@@ -218,7 +249,7 @@ export function parseClientMessage(raw: string): ParseResult {
 }
 
 export function isAction(msg: ClientMessage): msg is Action {
-  return msg.t !== "hello" && msg.t !== "ping";
+  return msg.t !== "hello" && msg.t !== "ping" && msg.t !== "signal" && msg.t !== "links";
 }
 
 export const ERROR_LABELS: Record<ErrorCode, string> = {
@@ -240,5 +271,6 @@ export const ERROR_LABELS: Record<ErrorCode, string> = {
   door_closed: "L'hôte ne laisse plus entrer personne.",
   room_closed: "Cette salle est fermée, demande un nouveau lien.",
   kicked: "Tu as été retiré de la salle.",
+  elsewhere: "Un joueur héberge la partie.",
   internal: "Erreur du serveur : cette action n'a pas été prise en compte.",
 };

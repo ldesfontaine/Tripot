@@ -40,6 +40,8 @@
   --r-ctl: 7px;
   --r-float: 12px;
   --bar: 52px;
+  /* En partie, la barre s'efface : ce carré, en haut à gauche, reste au logo. */
+  --corner: 52px;
   --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
   color-scheme: dark;
 }
@@ -54,6 +56,7 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 #app { min-height: 100%; display: flex; flex-direction: column; }
+#app.playing { --bar: 0px; }
 button, input { font: inherit; color: inherit; }
 h1, h2, h3, p { margin: 0; }
 h1, h2 { font-family: var(--font-display); font-weight: 700; line-height: 1.08; letter-spacing: -0.02em; }
@@ -124,6 +127,11 @@ input:focus { border-color: var(--orange-hover); }
 
 @keyframes fade { from { opacity: 0; } }
 @keyframes rise { from { opacity: 0; transform: translateY(10px); } }
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
-}
+/* « Réduire les animations », choisi ici ou par le système : voir games/common/calm.ts. */
+.calm *, .calm *::before, .calm *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+
+/* « toi », à côté de mon nom : voir ui/you.ts. */
+.you { flex: none; align-self: center; padding: 0 0.45em; border: 1px solid currentColor; border-radius: var(--r-ctl); color: var(--text-soft); font-family: var(--font-sans); font-size: var(--t-xs); font-weight: 600; line-height: 1.35; letter-spacing: 0; white-space: nowrap; }
+
+/* Une longue fenêtre de règles : son bouton reste à l'écran, et le texte se fond dessous, ce qui dit qu'il y en a encore. */
+.modal-card.rules-card > .row.end:last-child { position: sticky; bottom: calc(-1 * var(--s5)); margin: 0 calc(-1 * var(--s5)) calc(-1 * var(--s5)); padding: var(--s3) var(--s5) var(--s5); background: var(--ink-raised); box-shadow: 0 -22px 22px -6px var(--ink-raised); }

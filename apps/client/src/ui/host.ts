@@ -1,11 +1,16 @@
 import type { RoomView } from "@tripot/shared";
-import { h } from "./dom.js";
-import { modal } from "./kit.js";
+import { dot, h } from "./dom.js";
+import { nameIn } from "./hosting.js";
+import type { MenuPart } from "./menu.js";
 import type { Shell } from "./screen.js";
+import { youTag } from "./you.js";
 
 /* Ce que l'hôte fait de sa salle : le lien, la porte, les expulsions, la fermeture, et rendre sa place à quelqu'un. */
 
 export const GUEST_TAG = "invité";
+
+/** Les joueurs sans leur ping, qui bouge sans cesse : de quoi savoir s'il faut refaire une liste où l'on clique. */
+export const steady = (room: RoomView) => room.players.map((p) => ({ ...p, ping: null }));
 
 export const hostOf = (room: RoomView) => [...room.players, ...room.waiting].find((p) => p.host) ?? null;
 
@@ -20,7 +25,7 @@ export const kickButton = (shell: Shell, p: { id: string; name: string; guest: b
   h(
     "button",
     {
-      class: "link danger",
+      class: "link danger kick",
       on: {
         click: () =>
           shell.confirm(
@@ -55,51 +60,81 @@ export function doorTools(shell: Shell): { el: HTMLElement; update: (room: RoomV
   };
 }
 
-/** La salle, vue par l'hôte pendant une partie. */
-export class HostPanel {
-  private shut: (() => void) | null = null;
-  private refresh: ((room: RoomView) => void) | null = null;
+/** Copier le lien d'invitation ; refusé par le navigateur, il se montre à copier à la main. */
+function copyLink(link: HTMLInputElement, b: HTMLElement): void {
+  link.select();
+  navigator.clipboard?.writeText(link.value).then(() => {
+    b.textContent = "Lien copié";
+    setTimeout(() => (b.textContent = "Copier le lien"), 1500);
+  }, () => {});
+}
 
-  constructor(
-    private readonly root: HTMLElement,
-    private readonly shell: Shell,
-  ) {}
+const linkField = (): HTMLInputElement => {
+  const link = h("input", { class: "salon-link", attrs: { readonly: true, "aria-label": "Lien d'invitation de la salle" } });
+  link.addEventListener("focus", () => link.select());
+  return link;
+};
 
-  open(): void {
-    const people = h("ul", { class: "players" });
-    const link = h("input", { class: "salon-link", attrs: { readonly: true, "aria-label": "Lien d'invitation de la salle" } });
-    link.addEventListener("focus", () => link.select());
-    const tools = doorTools(this.shell);
-    const end = h("button", { class: "link danger" }, "Arrêter la partie");
-    end.addEventListener("click", () => this.shell.confirm("Arrêter la partie ?", "Tout le monde revient dans la salle, et ceux qui attendent prennent place.", "Arrêter", () => this.shell.act({ t: "room.end" })));
-    let key = "";
-    this.refresh = (room) => {
-      const next = JSON.stringify([room.players, room.waiting, room.salon, room.closed]);
+/** La salle en bref, à côté de la liste du menu : qui est là, le ping de chacun, qui héberge, et le lien pour inviter. */
+export function roomCard(shell: Shell): MenuPart {
+  const people = h("ul", { class: "menu-people" });
+  const name = h("h2", {});
+  const where = h("p", { class: "muted" });
+  const link = linkField();
+  const copy = h("button", { class: "btn small", attrs: { type: "button" } }, "Copier le lien");
+  copy.addEventListener("click", () => copyLink(link, copy));
+  const invite = h("div", { class: "menu-invite" }, h("h2", {}, "Inviter"), link, copy);
+  let key = "";
+  return {
+    el: h("aside", { class: "menu-room" }, name, people, where, invite),
+    update() {
+      const room = shell.state()?.room;
+      if (!room) return;
+      const next = JSON.stringify([room.name, room.players, room.waiting, room.spectators, room.salon, room.carry?.by]);
+      if (next === key) return;
+      key = next;
+      name.textContent = room.name;
+      const me = shell.state()?.playerId;
+      const row = (p: RoomView["waiting"][number], color: number | null, right: string) =>
+        h("li", { class: p.connected ? "" : "away" }, color === null ? h("span", {}) : dot(color), h("span", { class: "pname" }, p.name), p.id === me ? youTag() : p.host ? h("span", { class: "muted" }, "hôte") : h("span", {}), h("span", { class: "ms" }, p.connected ? right : "absent"));
+      people.replaceChildren(
+        ...room.players.map((p) => row(p, p.color, p.ping === null ? "" : `${p.ping} ms`)),
+        ...room.waiting.map((p) => row(p, null, "attend")),
+        ...room.spectators.map((p) => row({ ...p, connected: true, host: false, guest: false }, null, "observe")),
+      );
+      where.textContent = !room.carry?.by ? "" : room.carry.by === me ? "Ton ordinateur fait tourner la partie : garde Tripot ouvert." : `${nameIn(room, room.carry.by)} héberge la partie.`;
+      where.hidden = !where.textContent;
+      invite.hidden = !room.salon;
+      link.value = `${location.origin}/#salon=${room.salon}`;
+    },
+  };
+}
+
+/** La salle, pour qui la mène : expulser, choisir qui héberge, inviter, ouvrir ou fermer. */
+export function roomPage(shell: Shell): MenuPart {
+  const people = h("ul", { class: "players" });
+  const link = linkField();
+  const copy = h("button", { class: "btn small", attrs: { type: "button" } }, "Copier le lien");
+  copy.addEventListener("click", () => copyLink(link, copy));
+  const tools = doorTools(shell);
+  const end = h("button", { class: "link danger" }, "Arrêter la partie");
+  end.addEventListener("click", () => shell.confirm("Arrêter la partie ?", "Tout le monde revient dans la salle, et ceux qui attendent prennent place.", "Arrêter", () => shell.act({ t: "room.end" })));
+  let key = "";
+  return {
+    el: h("div", { class: "host-panel" }, h("section", {}, h("h2", {}, "Joueurs"), people), shell.carrierSlot, h("section", {}, h("h2", {}, "Inviter"), h("div", { class: "row" }, link, copy), tools.el, h("p", {}, end))),
+    update() {
+      const room = shell.state()?.room;
+      if (!room) return;
+      const next = JSON.stringify([steady(room), room.waiting, room.salon, room.closed]);
       if (next === key) return;
       key = next;
       link.value = `${location.origin}/#salon=${room.salon}`;
       tools.update(room);
       const row = (p: RoomView["waiting"][number], state: string) =>
-        h("li", { class: p.connected ? "" : "away" }, h("span", { class: "pname" }, p.name), h("span", { class: "muted" }, [p.guest ? GUEST_TAG : "", state, p.connected ? "" : "absent"].filter(Boolean).join(", ")), p.host ? h("span") : kickButton(this.shell, p));
+        h("li", { class: p.connected ? "" : "away" }, h("span", { class: "pname" }, p.name), p.id === shell.state()?.playerId ? youTag() : null, h("span", { class: "muted" }, [p.guest ? GUEST_TAG : "", state, p.connected ? "" : "absent"].filter(Boolean).join(", ")), p.host ? h("span") : kickButton(shell, p));
       people.replaceChildren(...room.players.map((p) => row(p, p.host ? "hôte" : "")), ...room.waiting.map((p) => row(p, p.host ? "hôte" : "attend la prochaine partie")));
-    };
-    this.shut = modal(
-      this.root,
-      "host-panel",
-      [h("header", {}, h("h1", {}, "La salle"), h("button", { class: "link", on: { click: () => this.close() } }, "Fermer")), people, h("h2", {}, "Inviter"), link, tools.el, h("p", {}, end)],
-      () => ((this.shut = null), (this.refresh = null)),
-    );
-    this.update(this.shell.state()?.room ?? null);
-  }
-
-  close(): void {
-    this.shut?.();
-  }
-
-  update(room: RoomView | null): void {
-    if (!room || room.phase !== "playing" || !this.shell.me()?.host) return this.close();
-    this.refresh?.(room);
-  }
+    },
+  };
 }
 
 /** Demandes de reprise : elles s'affichent où que soit l'hôte, partie comprise, jusqu'à sa réponse. */

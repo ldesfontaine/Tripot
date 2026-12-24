@@ -269,11 +269,14 @@ def boite(nom, m, l, p, h, mat, r=0.006, n=5):
     return U.maillage(nom, pos, f, np.array(uv), mat)
 
 
+FACES = lambda l, p, h: (("a", (0, 1, 0), (-1, 0, 0), (0, 0, 1), l, h, p), ("b", (1, 0, 0), (0, 1, 0), (0, 0, 1), p, h, l), ("c", (-1, 0, 0), (0, -1, 0), (0, 0, 1), p, h, l), ("d", (0, 0, 1), (1, 0, 0), (0, 1, 0), l, p, h), ("e", (0, 0, -1), (-1, 0, 0), (0, 1, 0), l, p, h), ("f", (0, -1, 0), (1, 0, 0), (0, 0, 1), l, h, p))
+
+
 def boite_bas(m, l, p, h, k=0.86, faces="abcdef"):
     """Pavé léger (arêtes adoucies par les normales), développé en croix. `faces` : lesquelles garder (avant y+, haut z+…)."""
     m = np.asarray(m, float)
     out, x0 = [], 0.0
-    for nom, n, a, b, da, db, dn in (("a", (0, 1, 0), (-1, 0, 0), (0, 0, 1), l, h, p), ("b", (1, 0, 0), (0, 1, 0), (0, 0, 1), p, h, l), ("c", (-1, 0, 0), (0, -1, 0), (0, 0, 1), p, h, l), ("d", (0, 0, 1), (1, 0, 0), (0, 1, 0), l, p, h), ("e", (0, 0, -1), (-1, 0, 0), (0, 1, 0), l, p, h), ("f", (0, -1, 0), (1, 0, 0), (0, 0, 1), l, h, p)):
+    for nom, n, a, b, da, db, dn in FACES(l, p, h):
         if nom not in faces:
             continue
         n, a, b = map(np.array, (n, a, b))
@@ -283,6 +286,28 @@ def boite_bas(m, l, p, h, k=0.86, faces="abcdef"):
         uv = (s + 1) / 2 * (da, db) + (x0, 0)
         x0 += da + 0.004
         out.append(U.piece(pos @ m[:3, :3].T + m[:3, 3], nor @ m[:3, :3].T, uv, [[0, 1, 2], [0, 2, 3]]))
+    return U.reunit(*out)
+
+
+def boite_ronde(m, l, p, h, r, faces="abcdef"):
+    """Le même pavé, arêtes vraiment rondes, développé pareil : de près et par les yeux, un angle vif se voit."""
+    m = np.asarray(m, float)
+    out, x0 = [], 0.0
+    r = min(r, 0.45 * min(l, p, h))
+    for nom, n, a, b, da, db, dn in FACES(l, p, h):
+        if nom not in faces:
+            continue
+        n, a, b = (np.array(q, float) for q in (n, a, b))
+        g = np.array([-1.0, -1.0, 1.0, 1.0])
+        bord = np.array([1.0, 0.0, 0.0, 1.0])
+        s, t = (q.ravel()[:, None] for q in np.meshgrid(g, g))
+        es, et = (q.ravel()[:, None] for q in np.meshgrid(bord, bord))
+        nor = unit(n + es * s * a + et * t * b)
+        pos = n * (dn / 2 - r) + s * a * (da / 2 - r) + t * b * (db / 2 - r) + nor * r
+        us, ut = s * (da / 2 - r * (1 - es)), t * (db / 2 - r * (1 - et))
+        q = (np.arange(3)[:, None] * 4 + np.arange(3)[None]).ravel()
+        out.append(U.piece(pos @ m[:3, :3].T + m[:3, 3], nor @ m[:3, :3].T, np.concatenate([us + da / 2 + x0, ut + db / 2], 1), np.concatenate([np.stack([q, q + 1, q + 5], 1), np.stack([q, q + 5, q + 4], 1)])))
+        x0 += da + 0.004
     return U.reunit(*out)
 
 

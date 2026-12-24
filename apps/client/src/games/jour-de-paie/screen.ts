@@ -7,6 +7,7 @@ import { FAST } from "../common/prefs.js";
 import type { GameScreenDeps } from "../registry.js";
 import { faceOf } from "./card-art.js";
 import type { Calendar3D } from "./calendar3d.js";
+import { standing } from "./rank.js";
 
 /* Écran de Jour de paie : dé, choix, livret, prêts, loterie, jour de paye, enchères ; le calendrier fait le reste. */
 
@@ -179,7 +180,7 @@ export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove,
         await b.turnPage(ev.month, next.settings.months);
         return;
       case "auto":
-        this.deps.toast(describeEvent(ev, next));
+        this.announce(describeEvent(ev, next));
         return;
       case "bill":
         if (ev.p === this.me) return b.deliver(ev.p);
@@ -193,7 +194,7 @@ export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove,
   /** L'argent trouvé d'office pour payer une case : à moi, on l'explique ; chez un autre, le sous-titre suffit. */
   private forced(p: string, name: string, mine: string, theirs: string, why: string): Promise<void> {
     if (p === this.me) return this.showCard({ over: "Pas assez d'argent en poche", title: mine, text: why, tone: "rose", ms: 3600 });
-    this.deps.toast(`${name} : ${lcfirst(theirs)}.`);
+    this.announce(`${name} : ${lcfirst(theirs)}.`);
     return Promise.resolve();
   }
 
@@ -203,8 +204,9 @@ export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove,
     const cur = v.players[v.turn]!;
     if (v.ended) return { over: "Partie terminée", title: `${nameOf(v, v.ended.winner)} gagne`, mine: false, hint: "" };
     const mine = cur.id === this.me;
-    const rank = v.players.filter((p) => !p.left).sort((a, b) => score(b) - score(a)).findIndex((p) => p.id === this.me) + 1;
-    const over = `Mois ${cur.month} sur ${v.settings.months}${v.pot ? `, cagnotte ${money(v.pot)}` : ""}${rank ? `\nTu es ${rank === 1 ? "en tête" : `${rank}e`}` : ""}`;
+    const here = v.players.filter((p) => !p.left);
+    const me = here.find((p) => p.id === this.me);
+    const over = `Mois ${cur.month} sur ${v.settings.months}${v.pot ? `, cagnotte ${money(v.pot)}` : ""}${me ? `\n${standing(here.map(score), score(me))}` : ""}`;
     // Un changement d'heure ou une enchère peut m'attendre pendant le tour d'un autre.
     const asked = !mine && waitingFor(v).includes(this.me ?? "");
     return { over, title: mine ? "À toi de jouer" : asked ? "À toi de choisir" : `Au tour de ${cur.name}`, mine: mine || asked, hint: this.hint(v) };
@@ -321,7 +323,7 @@ export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove,
     // Toujours sous la limite : la plus haute mise proposée est la plus haute permise, en sommes rondes.
     const list = [100, 200, MAX_STAKE - 10].filter((n) => n <= me.cash);
     return [
-      h("p", {}, h("strong", {}, `${NAMES.need}.`), ` Sur un 5 ou un 6, la banque te paie ${STAKE_WIN} fois ta mise. Sinon, elle va à la cagnotte. La carte ne sert qu'une fois.`),
+      h("p", {}, h("strong", {}, NAMES.need), ` Sur un 5 ou un 6, la banque te paie ${STAKE_WIN} fois ta mise. Sinon, elle va à la cagnotte. La carte ne sert qu'une fois.`),
       h("div", { class: "bids" }, ...(list.length ? list : [me.cash]).map((amount) => this.button(`Miser ${money(amount)}`, { k: "gamble", amount }))),
     ];
   }
@@ -496,7 +498,7 @@ export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove,
   /** L'infobulle dit déjà tout d'un jour : rien de plus au clic. */
   protected zoneClicked(): void {}
 
-  protected rules(v: JView): { title: string; items: [string, string][] } {
+  protected rulesOf(v: JView): { title: string; items: [string, string][] } {
     const S = v.settings;
     const sales = DAYS.filter((d) => d.kind === "acheteur").map((d) => d.d).join(", ").replace(/, (\d+)$/, " et $1");
     return {
@@ -528,7 +530,7 @@ export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove,
     return v.settings.leaveMode === "auto" ? "La partie continue : tes tours seront joués automatiquement et prudemment." : "Tu abandonnes : tu seras classé dernier et la partie continue.";
   }
 
-  protected podium(v: JView): { over: string; title: string; how: string; rows: [string, string][] } {
+  protected podium(v: JView): { over: string; title: string; how: string; rows: [string, string, boolean][] } {
     const end = v.ended!;
     return {
       over: v.settings.months > 1 ? `Après ${v.settings.months} mois` : "Fin du mois",
@@ -536,7 +538,7 @@ export class JourDePaieScreen extends BoardScreen<JView, JEvent, JourDePaieMove,
       how: `Bilan : argent et livret, moins les prêts. Les ${NAMES.deals} gardées ne comptent pas.`,
       rows: end.ranking.map((id) => {
         const p = v.players.find((x) => x.id === id)!;
-        return [`${p.name}${id === this.me ? " (toi)" : ""}`, p.left ? "a quitté" : money(end.scores[id] ?? 0)];
+        return [p.name, p.left ? "a quitté" : money(end.scores[id] ?? 0), id === this.me];
       }),
     };
   }

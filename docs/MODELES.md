@@ -101,18 +101,25 @@ def construire(m):
   `acc_foulard`, `acc_oreilles`, `acc_frontale`.
 - `vigile.glb` : `vigile`, `vigile_bas`, `lampe` (main gauche), `scanner` (main droite).
 
+Les allures et les gestes de base viennent d'une bibliothèque libre, adaptée une fois pour toutes par `scripts/art/mouvements.ts` dans
+`art/blender/mouvement/theheist.json` ; l'atelier relit ce fichier, et ses gestes remplacent ceux du même nom écrits à la main. Pour en changer :
+`tsx scripts/art/mouvements.ts <archives ouvertes>`, puis `pnpm modeles animations`, deux fois (la seconde avec `ATELIER_CORPS=vrai`).
+`walk`, `jog`, `run` et `crouch_walk` existent aussi vers sept autres directions : `run_90` court à gauche, `run_180` recule, `run_-45` part à
+droite en avant. Le pied posé recule exactement à `speed` ; `Animator.update(dt, devant, accroupi, àGauche)` mêle les deux directions voisines.
+
 | Clip | Durée | Boucle | Repère utile |
 |---|---:|:---:|---|
 | `idle` | 4,0 s | oui | |
-| `walk` | 0,70 s | oui | pieds calés à 2,2 m/s ; `steps` : phases où un pied se pose |
-| `jog` | 0,64 s | oui | 3,8 m/s ; entre marche et course |
-| `run` | 0,58 s | oui | 5,6 m/s, 3,4 pas par seconde |
-| `crouch`, `crouch_walk` | 3,0 s, 0,72 s | oui | marche accroupie à 1,5 m/s |
+| `walk` | 0,80 s | oui | pieds calés à 2,2 m/s ; `steps` : phases où un pied se pose |
+| `jog` | 0,72 s | oui | 3,8 m/s ; entre marche et course |
+| `run` | 0,64 s | oui | 5,6 m/s, 3,1 pas par seconde |
+| `crouch`, `crouch_walk` | 2,9 s, 0,86 s | oui | marche accroupie à 1,8 m/s |
 | `start`, `stop` | 0,24 s, 0,42 s | non | départ et arrêt |
-| `jump` | 0,32 s | tient la fin | la hauteur vient du jeu |
-| `fall` | 0,6 s | oui | |
-| `land` | 0,36 s | non | |
-| `slide` | 0,4 s | oui | |
+| `jump` | 0,30 s | tient la fin | l'appel, puis le genou qui monte ; la hauteur vient du jeu |
+| `bond` | 0,20 s | tient la fin | le saut en pleine course : la foulée s'ouvre |
+| `fall` | 2,5 s | oui | |
+| `land` | 0,34 s | non | à l'arrêt ; en course, `Animator.land(force)` plie les jambes sans arrêter la foulée |
+| `slide` | 0,2 s | tient la fin | |
 | `search` | 2,0 s | oui | fouille debout |
 | `throw` | 0,62 s | non | `release` : l'objet part à 0,31 s |
 | `aim`, `shoot` | 2,0 s, 0,34 s | oui, non | `fire` : le tir part à 0 s |
@@ -210,6 +217,15 @@ réalistes. Les quatre changent ensemble. Au cran haut, un corps à plus de cinq
 Trois contrôles : `zones.test.ts` (le corps visible tient dans la zone touchée par les tirs ; allongé, trois cylindres en couvrent 97 %), `scripts/theheist/visibilite.ts` (contraste à
 l'ombre, de dos lampe éteinte et sous une torche) et `scripts/theheist/foule.ts` (huit personnages à l'écran, par lieu et par cran).
 
+**Leur lumière** (`theheist/light/perso.glsl.ts`) est celle des matières du lieu : mêmes lampes, mêmes torches, mêmes reflets sur le cuir et le métal.
+Un corps ne luit jamais de lui-même : ni liseré, ni voile. Dans la pénombre il garde sa couleur, resserrée, et une torche ne blanchit pas un vêtement noir.
+De près, l'étoffe et le cuir prennent la trame des feuilles du lieu, déjà en mémoire. Son propre corps est un peu plus clair, sur son écran seulement
+(`uMine`). Après tout réglage : `visibilite.ts`, car un corps ne doit ni disparaître ni se détacher davantage qu'avant.
+
+**Par ses yeux** (`AHEAD` dans `people.ts`) : regard droit, le corps s'avance pour que l'arme et les mains entrent dans l'image, et son buste ne se dessine
+pas. Yeux baissés, sur une échelle ou en glissade, il est entier, un peu en retrait. La tête ne se dessine jamais. La caméra et les règles n'en savent rien.
+`tsx scripts/theheist/gens.ts --out=<dossier>` photographie les quatre classes par les yeux, de dos, de face et à vingt mètres.
+
 Le détail (`atours.py`, `mannequin.py`) et la version légère naissent de la même fonction : ils tombent toujours au même endroit. Les
 images d'un rangement ne servent pas à un autre : `emballe` le vérifie et demande de recuire.
 
@@ -241,7 +257,8 @@ main qui rampe à 0,4 cm du sol, glisse 0,17 m/s.
 
 | Fichier | Nœuds | Origine et taille |
 |---|---|---|
-| `socle_collier`, `socle_jetons`, `socle_mallette` | `plein`, `vide` | au sol, 1,20 × 0,60 × 1,10 m |
+| `socle_collier`, `socle_mallette` | `plein`, `vide` | au sol, 1,20 × 0,60 × 1,10 m |
+| `socle_jetons` | `plein`, `vide`, `meuble` | de même ; `plein` et `vide` sans le meuble, que `salle/caisse.glb` remplace dans la salle peinte |
 | `cible_collier`, `cible_jetons`, `cible_mallette` | un seul | posée ; 0,5 m au plus ; dans le dos : os `sac`, base à (0, -0,29, -0,10) m, tournée d'un demi-tour |
 | `sortie_rue`, `sortie_casino`, `sortie_metro` | `ferme`, `ouvert` | au sol, dos au mur (le mur est à l'arrière de l'origine) ; 2,0 × 2,4 m au plus, 0,33 de saillie |
 | `tableau` | `allume`, `coupe` | au pied du mur ; le coffret va de 1 à 1,90 m, saillie 0,15 |
@@ -280,6 +297,85 @@ blanc cassé, et la fenêtre en bois sombre. Les planches sont rendues avec `0x9
 Les battants ouverts, le vantail enfoncé et les débris dépassent du mur : à l'image seulement, les collisions sont celles
 du plan. Le verre de la fenêtre est opaque.
 
+### La grande salle du casino
+
+Un seul fichier, `models/salle/casino.glb`, bâti d'un coup par `art/blender/salle/kit.py` : sol, murs, paravents, scène, colonnes, escaliers, tables, plafond, lustres.
+Il remplace, dans ce rectangle, ce que `place.ts`, `furnish.ts`, `fonds.ts` et `details-casino.ts` dessinaient. `?salle=avant` dans l'adresse ramène l'ancienne
+sur cet appareil, `?salle=neuve` la nouvelle. **Aucune collision n'en dépend** : elles restent dans `maps.ts`, et `salle.test.ts` vérifie que chaque volume a son habillage.
+
+```sh
+sh art/blender/salle/sources.sh            # photos libres, hors du dépôt
+sh art/blender/salle.sh matieres [feuille…]   # les douze feuilles, huit secondes chacune
+sh art/blender/salle.sh kit                # assemble, cuit, écrit le fichier : une minute et demie
+sh art/blender/salle.sh kit --autour       # seulement l'entrée, les ailes et le côté service
+sh art/blender/salle.sh kit --poids        # où partent les triangles, sans rien écrire
+sh art/blender/salle.sh vue /atelier/sortie/a.jpg table,ilot [--torche]   # aperçu dans Blender, sans le jeu
+tsx scripts/theheist/salle.ts --out=<dossier>   # photos dans le jeu, toujours aux mêmes places
+```
+
+| Fichier | Rôle |
+|---|---|
+| `salle/matieres.py` | Douze feuilles carrées qui se répètent : couleur, relief, rugosité, creux et métal. Les formes sont modelées en hauteur. |
+| `salle/outils.py` | `Kit` : `face`, `pave`, `baguette` (moulure), `tour`, `tube`, `nappe`, `drape`. Les coordonnées sont en mètres ; `bande=` choisit une moulure de la feuille `moulures`. |
+| `salle/kit.py` | La salle, pièce par pièce. `k.avec(detail=True)` : absent au cran bas. `k.avec(haut=True)` : éclairé par les lustres. |
+| `salle/entree.py`, `salle/ailes.py` | Le reste du rez-de-chaussée, dans `autour.glb` : entrée, machines, bar, couloir de service, coffre, réserves. Mêmes feuilles, creux cuits, aucune lumière cuite. |
+
+**Les lustres**, `models/salle/lustre.glb`, sont une pièce posée six fois (`Salle.crown`, un `InstancedMesh` nommé `lustre`, directement dans le lieu). Le premier
+exemplaire est le grand : `lustre.ts` le retrouve par ce nom et le fait tomber. Sa lumière est cuite à part ; chaque sommet de la salle garde la part qu'il en
+reçoit. Il suit la première lampe de la map, les cinq autres et les appliques suivent le secteur de la salle (`CROWNS`, `crownLamps`).
+
+**Ce qui est cuit, et pourquoi cela reste juste**
+
+- *Les creux*, partout, par sommet : ils ne font qu'assombrir. Lampe éteinte, ils sont toujours vrais.
+- *La lumière des lustres et des appliques*, rebonds compris, seulement au-dessus de 2,2 m : plus haut qu'un joueur debout. Elle est multipliée par la lampe de
+  la salle, et s'éteint avec elle. Plus bas, rien ne s'ajoute à la lumière des règles.
+- *Aucun objet mobile* n'entre dans la cuisson : il ne laisse ni ombre ni trace.
+
+Un long panneau n'a que les creux de ses sommets : `cadre` le découpe près des bords, sinon l'ombre des angles noircit tout le milieu.
+
+**La rue** suit la même méthode, avec les mêmes outils : `models/rue/rue.glb`, `art/blender/rue/kit.py` et `matieres.py`.
+
+```sh
+sh art/blender/rue.sh matieres [feuille…]   # dix feuilles ; `moulures` et `ivoire` viennent du casino
+sh art/blender/rue.sh kit [--poids]         # assemble, cuit les creux, écrit le fichier : une demi-minute
+sh art/blender/rue.sh vue                   # aperçu dans Blender
+tsx scripts/theheist/salle.ts --lieu=rue --out=<dossier> [--grande]
+```
+
+Trois différences. Aucune lumière cuite : la rue n'a que celle des règles. Le fichier a quatre secteurs : murs et sols, toits (retirés pour le survol), puis ce
+que la petite zone bouche en plus. Et la pénombre dépend du ciel : bleue et presque sans couleur dehors, plus chaude sous un toit (`outAt`, `hallAt`, `salle.glsl.ts`).
+`lieux.test.ts` vérifie que chaque volume a son habillage dans les deux zones, et que rien de dessiné ne barre le passage sans volume.
+
+**Le métro** aussi : `art/blender/metro/kit.py` et `matieres.py`, `sh art/blender/metro.sh matieres | kit`. Deux nouveautés. Le script lit les volumes de `maps.ts`
+(`scripts/theheist/volumes.ts`) : si un mur bouge, il suffit de relancer `kit`. Et la rame est un fichier à part, `models/metro/rame.glb`, une voiture posée trois fois
+(`Salle.train`) que `place.ts` fait rouler. Ses globes et ses phares suivent la lampe des règles la plus proche (`uSalleRame`).
+
+Après avoir touché à un sol, passer `tsx scripts/theheist/lumiere.ts --sols --lieu=<lieu> --cran=moyenne --pas=3.4 --w=640 --h=360` : aucun sol à l'ombre ne doit paraître éclairé.
+
+**Agrandir un lieu.** Les trois modèles lisent leurs murs et leurs meubles dans `maps.ts` (`salle/plan.py`, par `scripts/theheist/volumes.ts`).
+
+- *Une porte percée* s'ouvre dans l'habillage, avec son chambranle. Au métro, l'affiche qui gênait s'en va.
+- *Un meuble ajouté* prend l'habit de sa sorte. Ceux qui existaient gardent leur tirage au sort, donc leur image.
+- *Une pièce ajoutée*, au-delà des murs actuels, s'habille d'office : murs, sol, plafond (`neuf` dans chaque `kit.py`). `connu.json` garde ce que la main a déjà dessiné.
+- *Un volume retiré* de `maps.ts` disparaît du modèle, et le script le dit.
+
+Pour juger d'un plan avant de l'écrire dans `maps.ts` :
+
+```sh
+tsx scripts/theheist/volumes.ts casino > essai.json     # puis modifier essai.json
+VOLUMES=essai.json sh art/blender/salle.sh kit --poids --maquette=/atelier/sortie/essai.jpg --oeil=30,41,1.6 --vers=20,44,1.4
+```
+
+Sans `--poids`, la même commande remplace les modèles du dépôt. Au casino et dans la rue, un trou propre à la petite zone se ferme avec un volume `rideau`, que le jeu dessine : un mur
+plein n'aurait pas d'habit.
+
+**Ce qui part à la carte graphique** (`tile`, `Sight.tiles`, dans `theheist/sight.ts`). Ces grands modèles sont découpés en carreaux de quatre mètres. À chaque
+image, seuls partent ceux qui se voient : dans le champ, et pas cachés par un mur. Un triangle trop mince pour couvrir un pixel et demi ne part
+pas : moins de 1,25 cm au-delà de 7,5 m, 2 cm au-delà de 12, 3 au-delà de 20, 5 au-delà de 30. Au cran bas, dont l'image a moins de points, ces distances sont réduites d'un cinquième. La liste n'est récrite que si un carreau manque ou si trop ne servent plus. `scripts/theheist/charge.ts`
+donne la vue la plus lourde, `retard.ts` vérifie que rien n'apparaît en retard.
+
+La sonde des reflets (`Stage.probe`) se prend une fois, au chargement. Chacune de ses six faces ne dessine que ce qu'elle voit.
+
 ### Arrière-plans
 
 Fichiers `theheist/fond_*.glb`, posés par `games/theheist/fonds.ts` : hors du jeu, sans collision, un appel de
@@ -299,7 +395,7 @@ disposeBackdrop(fond, matiereDuLieu);
 
 ### Petits détails
 
-La rue et le casino sont habillés en code (`details-rue.ts`, `details-casino.ts`). Le métro pose les pièces de
+Les petits détails de la rue et du casino sont en code (`details-rue.ts`, `details-casino.ts`). Le métro pose les pièces de
 `theheist/details_metro.glb`, un nœud par pièce, aux places de `details-metro.ts` ; `details.ts` les fond en peu de maillages.
 Images, écrans et affiches sont dessinés au chargement. Une pièce ou une image peut suivre une lampe de la map
 (son rang), le secteur (par défaut) ou sa pile (`PILE`) : `details.setLamps(lampes, secteur)`.

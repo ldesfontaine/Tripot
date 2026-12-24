@@ -5,7 +5,7 @@ import type { Art, CardFace } from "../common/card-art.js";
 
 export const CARD_ART: Record<Deck, Art[]> = {
   event: ["vitesse", "cle", "voiture", "verre", "soleil", "route", "cle", "photo", "case", "cerf", "panier", "plante", "soin", "pluie", "outil"],
-  custom: ["barbecue", "cadenas", "cadeau", "tissu", "pack", "verre", "gateau", "bocal", "billet", "bouteille", "papier", "canape", "maison", "enveloppe", "couronne"],
+  custom: ["barbecue", "cadenas", "cadeau", "tissu", "pack", "verre", "gateau", "bocal", "billet", "canape", "maison", "enveloppe", "couronne"],
 };
 
 /** Une somme fixe se montre en grand ; celle qui dépend des dés ou des biens reste dans la phrase. */

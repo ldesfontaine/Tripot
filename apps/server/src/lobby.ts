@@ -4,6 +4,7 @@ import {
   GAME_TITLES,
   NAME_MAX,
   PLAYER_COLORS,
+  currentColor,
   RECONNECT_GRACE_MS,
   defaultSettings,
   getGame,
@@ -18,8 +19,11 @@ import {
   type TableInfo,
 } from "@tripot/shared";
 import { nameLook } from "./accounts/accounts.js";
+import type { Table } from "@tripot/shared/carry";
+import type { Carriers, KeptCarry } from "./carry.js";
 import { roomCode, shortId, token } from "./ids.js";
 import { TokenBucket } from "./rateLimit.js";
+import { GONE, scrubber } from "./scrub.js";
 
 /** Espace entre deux coups automatiques, pour laisser les animations se jouer. */
 /** Délai d'un joueur connecté mais endormi : assez pour se réveiller, pas assez pour bloquer la table. */
@@ -41,7 +45,7 @@ const CLAIM_SILENT_MS = 30_000;
 const NO_SHOW_MS = 20_000;
 
 /** Tout ce que peut demander qui n'est pas administrateur. Le reste est refusé dans exec(), avant tout traitement. */
-const ANYONE_MAY: ReadonlySet<Action["t"]> = new Set<Action["t"]>(["room.leave", "room.ready", "room.color", "room.chat", "game.move"]);
+const ANYONE_MAY: ReadonlySet<Action["t"]> = new Set<Action["t"]>(["room.leave", "room.ready", "room.color", "room.chat", "room.link", "game.move"]);
 /** Actions d'hôte qui touchent à l'accès : inscrites au journal d'administration. */
 const DOOR_ACTIONS: ReadonlySet<Action["t"]> = new Set<Action["t"]>(["room.relink", "room.door", "room.kick", "room.admit", "room.close"]);
 
@@ -138,6 +142,8 @@ export interface Room {
   awaitSince: Map<string, number>;
   /** Connectés mais endormis : leurs tours passent vite, jusqu'à leur prochaine action. */
   asleep: Set<string>;
+  /** Dernier coup de chacun que la partie a traité, où qu'elle ait tourné : c'est ce qui dit à une page quels coups renvoyer. */
+  done: Record<string, number>;
   lastAuto: number;
 }
 
@@ -162,6 +168,10 @@ export interface LobbyOptions {
   /** Actions admin.* (le serveur détient comptes, invitations et journal). */
   adminHandler?: (s: Session, a: Extract<Action, { t: `admin.${string}` }>) => Rejection;
   isAdmin: (s: Session) => boolean;
+  /** L'arbitre des parties portées par un joueur ; absent : elles sont toutes ici. */
+  carry?: Carriers;
+  /** Aller-retour d'un joueur avec le serveur (ms). */
+  trip?: (session: string) => number | null;
   /** Pseudo réservé (celui d'un compte, ou un sosie) : aucun invité ne peut le prendre. */
   reserved?: (name: string) => boolean;
   now?: () => number;
@@ -180,6 +190,23 @@ export function cleanChat(raw: string): string | null {
 export function cleanRoomName(raw: string): string | null {
   const n = raw.normalize("NFC").replace(/[\p{C}]/gu, "").replace(/\s+/g, " ").trim().slice(0, 40);
   return n.length >= 1 ? n : null;
+}
+
+/** Les couleurs d'un salon repris : celles d'avant sont remplacées ; si deux tombent sur la même, la suivante prend une libre. */
+function seatColors(saved: [string, number][]): Map<string, number> {
+  const colors = new Map<string, number>();
+  for (const [id, old] of saved) {
+    const used = new Set(colors.values());
+    const c = currentColor(old);
+    colors.set(id, used.has(c) ? (PLAYER_COLORS.find((x) => !used.has(x)) ?? c) : c);
+  }
+  return colors;
+}
+
+/** Une partie commencée garde les couleurs de ses joueurs dans son état : celles d'avant sont remplacées, comme dans la salle. */
+function recolored(state: unknown): unknown {
+  const players = (state as { players?: { color: number }[] } | null)?.players;
+  return players ? { ...(state as object), players: players.map((p) => ({ ...p, color: currentColor(p.color) })) } : state;
 }
 
 /** Logique pure des sessions, salons et parties (aucune E/S réseau) : testable unitairement. */
@@ -326,6 +353,7 @@ export class Lobby {
   }
 
   private bump(room: Room): void {
+    this.opts.carry?.changed(room);
     room.rev++;
     this.hooks.roomChanged(room);
     this.dirty();
@@ -363,7 +391,7 @@ export class Lobby {
   /** Heure du tour automatique pour chaque joueur attendu : parti, déconnecté, ou connecté mais inactif. */
   private afkDeadlines(room: Room): Record<string, number> {
     const out: Record<string, number> = {};
-    if (room.paused || room.state === null) return out;
+    if (room.paused || room.state === null || this.opts.carry?.away(room)) return out;
     for (const [id, since] of room.awaitSince) {
       // Parti en cours de partie : joué tout de suite.
       if (room.departed.has(id)) {
@@ -391,6 +419,10 @@ export class Lobby {
       this.hooks.failed?.(`${action.t} de ${s.name}`, e);
       result = { code: "internal" };
     }
+    if (action.t === "game.move" && result?.code !== "elsewhere") {
+      const room = s.roomCode ? this.rooms.get(s.roomCode) : undefined;
+      if (room) room.done[s.id] = action.id;
+    }
     s.lastActionId = action.id;
     s.recentAcks.set(action.id, result);
     if (s.recentAcks.size > RECENT_ACKS) s.recentAcks.delete(s.recentAcks.keys().next().value as number);
@@ -411,6 +443,7 @@ export class Lobby {
         const room = this.rooms.get(normalizeRoomCode(a.code) ?? "");
         if (!room) return r("room_not_found");
         if (s.roomCode) return r("already_in_room");
+        if (this.opts.carry?.away(room)) return r("move_invalid", "Un joueur héberge cette partie : elle ne s'observe pas.");
         room.spectators.add(s.id);
         s.roomCode = room.code;
         this.bump(room);
@@ -446,6 +479,8 @@ export class Lobby {
         if (!seated) return r("move_invalid", "Tu joueras la prochaine partie.");
         if (room.phase !== "playing" || !engine || room.state === null) return r("move_invalid", "Aucune partie en cours.");
         if (room.paused) return r("move_invalid", "La partie est en pause.");
+        // Son coup n'est pas perdu : sa page le renvoie à celui qui porte.
+        if (this.opts.carry?.away(room)) return r("elsewhere");
         const parsed = engine.moveSchema.safeParse(a.move);
         if (!parsed.success) return r("bad_message");
         const res = engine.apply(room.state, s.id, parsed.data, this.ctx());
@@ -455,6 +490,14 @@ export class Lobby {
         room.asleep.delete(s.id);
         this.commitGame(room, res.state, res.events);
         return null;
+      }
+      case "room.carrier":
+      case "room.measure":
+      case "room.link": {
+        if (a.t !== "room.link" && room.hostId !== s.id) return r("not_host");
+        const refusal = this.opts.carry ? this.opts.carry.act(room, s, a) : r("move_invalid");
+        if (refusal) return refusal;
+        break;
       }
       case "room.rename": {
         if (room.hostId !== s.id) return r("not_host");
@@ -518,6 +561,7 @@ export class Lobby {
         room.state = null;
         room.paused = false;
         room.departed.clear();
+        room.done = {};
         const players = room.players.map((id) => ({
           id,
           name: this.sessions.get(id)?.name ?? "?",
@@ -525,6 +569,7 @@ export class Lobby {
         }));
         this.bump(room);
         this.commitGame(room, (def.engine ?? def.realtime).create(players, room.settings as never, this.ctx()), []);
+        this.opts.carry?.started(room, players);
         return null;
       }
       case "room.end":
@@ -596,6 +641,8 @@ export class Lobby {
       return true;
     }
     const engine = getGame(room.game).engine;
+    // Portée par un joueur, la partie décale elle-même ses échéances.
+    if (this.opts.carry?.away(room)) return true;
     if (engine?.shiftTime) this.commitGame(room, engine.shiftTime(room.state, this.now() - room.pausedAt), []);
     for (const id of room.awaitSince.keys()) room.awaitSince.set(id, this.now());
     return true;
@@ -610,7 +657,54 @@ export class Lobby {
     room.ready.clear();
     room.awaitSince.clear();
     room.asleep.clear();
+    this.opts.carry?.stopped(room);
     this.seatWaiting(room);
+  }
+
+  // --- Partie portée par un joueur (voir carry.ts) ----------------------------------------------------
+
+  /** Redit la salle à tout le monde. */
+  refresh(room: Room): void {
+    this.bump(room);
+  }
+
+  /** Un plateau et ce que la salle tient autour de lui, prêts à voyager. */
+  tableOf(room: Room): Table {
+    return {
+      game: room.state, seq: room.seq, done: { ...room.done },
+      since: Object.fromEntries(room.awaitSince), asleep: [...room.asleep], pausedAt: room.paused ? room.pausedAt : 0,
+    };
+  }
+
+  /** La partie revient ici, dans cet état. `table` : un plateau, avec ses délais et le numéro des coups de chacun. */
+  adopt(room: Room, state: unknown, table?: Table): void {
+    if (room.state === null) return;
+    room.state = state;
+    if (table) {
+      room.seq = Math.max(room.seq, table.seq);
+      room.awaitSince = new Map(Object.entries(table.since));
+      room.asleep = new Set(table.asleep);
+      room.done = { ...table.done };
+      if (room.paused) room.pausedAt = table.pausedAt || this.now();
+    }
+    this.bump(room);
+    this.commitGame(room, state, []);
+  }
+
+  /** Une copie est arrivée de qui porte : elle est à enregistrer. */
+  noted(): void {
+    this.dirty();
+  }
+
+  /** Numéro le plus haut qu'on connaît à chacun, coup ou autre action. */
+  numbers(room: Room): Record<string, number> {
+    return Object.fromEntries(room.players.map((id) => [id, Math.max(room.done[id] ?? 0, this.sessions.get(id)?.lastActionId ?? 0)]));
+  }
+
+  /** Un mot de la table elle-même dans le chat. */
+  say(room: Room, text: string): void {
+    room.chat = [...room.chat, { at: this.now(), from: "", name: "Tripot", text }].slice(-50);
+    this.bump(room);
   }
 
   /** Assied ceux qui attendent, dans l'ordre d'arrivée, tant qu'il y a des chaises. */
@@ -681,6 +775,7 @@ export class Lobby {
       pausedAt: 0,
       awaitSince: new Map(),
       asleep: new Set(),
+      done: {},
       lastAuto: 0,
     };
     this.rooms.set(code, room);
@@ -942,7 +1037,7 @@ export class Lobby {
       const mode = (room.settings as { leaveMode?: string }).leaveMode;
       if (mode !== "bankrupt" && engine.autoPlay && engine.waitingFor) {
         room.departed.add(s.id);
-      } else if (engine.forfeit) {
+      } else if (engine.forfeit && !this.opts.carry?.away(room)) {
         const f = engine.forfeit(room.state, s.id, this.ctx());
         if (f) this.commitGame(room, f.state, f.events);
       }
@@ -1040,7 +1135,7 @@ export class Lobby {
 
   private tickGame(room: Room): void {
     const engine = getGame(room.game).engine;
-    if (room.state === null || room.paused || !engine) return;
+    if (room.state === null || room.paused || !engine || this.opts.carry?.away(room)) return;
     const t = engine.tick?.(room.state, this.ctx());
     if (t) this.commitGame(room, t.state, t.events);
     // Joueur absent trop longtemps : la partie joue prudemment à sa place.
@@ -1094,7 +1189,13 @@ export class Lobby {
       const was = room.hostId;
       this.settleHost(room);
       if (room.hostId !== was) this.bump(room);
+      // Un ping a vraiment bougé, ou vient d'être mesuré : on le montre.
+      else if (room.players.some((id) => {
+        const shown = this.pings.get(id) ?? null;
+        return this.sessions.get(id)?.connected && this.pingOf(room, id) !== shown;
+      })) this.bump(room);
     }
+    for (const id of this.pings.keys()) if (!this.sessions.has(id)) this.pings.delete(id);
     for (const s of [...this.sessions.values()]) {
       if (s.expected && s.disconnectedAt < now - NO_SHOW_MS && !(s.roomCode && this.rooms.get(s.roomCode)?.phase === "playing" && this.rooms.get(s.roomCode)!.players.includes(s.id))) {
         this.drop(s);
@@ -1122,6 +1223,52 @@ export class Lobby {
   dropAccount(account: string): void {
     const s = this.byAccount.get(account);
     if (s) this.drop(s);
+  }
+
+  /**
+   * Compte supprimé : plus rien de lui dans les salles. Il en sort, ses messages s'effacent, une partie en cours l'appelle autrement. La salle qu'il
+   * menait passe à un autre administrateur présent dedans ; sans personne pour la mener, elle ferme.
+   */
+  erase(account: string, name: string): void {
+    const s = this.byAccount.get(account);
+    const his = [...this.rooms.values()].filter((r) => r.owner === account || r.elder === account || (s !== undefined && r.hostId === s.id));
+    for (const room of this.rooms.values()) {
+      room.banned.delete(account);
+      if (room.owner === account) room.owner = null;
+      if (room.elder === account) room.elder = null;
+      room.chat = room.chat.filter((m) => m.name !== name && m.from !== s?.id);
+      if (s && room.state !== null) this.guard(room, () => this.unname(room, s.id));
+      if (s) this.opts.carry?.forget(room, s.id, name, GONE);
+    }
+    if (s) this.drop(s);
+    const alone = scrubber(name, account);
+    for (const room of [...this.rooms.values()]) {
+      if (his.includes(room) && !this.members(room).some((m) => this.leads(m, room))) {
+        this.deleteRoom(room, "");
+        continue;
+      }
+      if (his.includes(room)) this.settleHost(room);
+      // « Salon de Ana », ou tout autre nom qui la cite.
+      if (alone(room.name) !== room.name) room.name = `Salon de ${this.sessions.get(room.hostId)?.name ?? "personne"}`;
+      room.chat = room.chat.map((m) => (m.from === "" ? { ...m, text: alone(m.text) } : m));
+      this.bump(room);
+    }
+    this.dirty();
+  }
+
+  /** Une partie en cours garde le nom de ses joueurs : celui-ci le perd. */
+  private unname(room: Room, id: string): void {
+    const { engine, realtime } = getGame(room.game);
+    if (realtime) {
+      realtime.rename?.(room.state as never, id, GONE);
+      return this.hooks.gameChanged(room, []);
+    }
+    const state = room.state as { players?: { id: string; name: string }[] };
+    if (!engine || !state.players?.some((p) => p.id === id)) return;
+    const next = { ...state, players: state.players.map((p) => (p.id === id ? { ...p, name: GONE } : p)) };
+    // Partie portée par un joueur : ce n'est ici qu'une copie, personne ne l'attend.
+    if (this.opts.carry?.away(room)) room.state = next;
+    else this.commitGame(room, next, []);
   }
 
   drop(s: Session): void {
@@ -1152,6 +1299,7 @@ export class Lobby {
       match: room.match,
       paused: room.paused,
       afk: this.afkDeadlines(room),
+      carry: this.opts.carry?.view(room) ?? null,
       rev: room.rev,
       players: room.players.map((id) => {
         const p = this.sessions.get(id);
@@ -1163,9 +1311,21 @@ export class Lobby {
           connected: p?.connected ?? false,
           host: room.hostId === id,
           guest: (p?.guest ?? null) !== null,
+          ping: p?.connected ? this.pingOf(room, id) : null,
         };
       }),
     };
+  }
+
+  /** Ping montré dans chaque salle : il ne bouge que s'il a vraiment changé, pour ne pas renvoyer la salle pour quelques millisecondes. */
+  private readonly pings = new Map<string, number>();
+  private pingOf(room: Room, id: string): number | null {
+    const ms = this.opts.carry?.pingOf(room, id) ?? this.opts.trip?.(id) ?? null;
+    const was = this.pings.get(id);
+    if (ms === null) return was ?? null;
+    if (was !== undefined && Math.abs(ms - was) <= Math.max(8, was * 0.25)) return was;
+    this.pings.set(id, Math.round(ms));
+    return Math.round(ms);
   }
 
   // --- Persistance -----------------------------------------------------------
@@ -1203,6 +1363,8 @@ export class Lobby {
         closed: r.closed,
         guests: [...r.guests.values()].map(({ net: _, ...g }) => g),
         rev: r.rev,
+        done: r.done,
+        carry: this.opts.carry?.keep(this.rooms.get(r.code)!) ?? null,
         state: r.state,
         seq: r.seq,
         paused: r.paused,
@@ -1217,13 +1379,15 @@ export class Lobby {
 
   /** Un match temps réel vit en mémoire seulement : sauvegardé, le salon repart en attente. */
   private persistable(r: Room): Room {
+    const back = this.opts.carry?.saved(r);
+    if (back) return { ...r, state: back.game, seq: Math.max(r.seq, back.seq), done: back.done, pausedAt: back.pausedAt || r.pausedAt };
     if (!getGame(r.game).realtime || r.state === null) return r;
     return { ...r, state: null, phase: "lobby", paused: false };
   }
 
   /** Salons dont le match temps réel doit avancer. */
   realtimeRooms(): Room[] {
-    return [...this.rooms.values()].filter((r) => r.state !== null && r.phase === "playing" && !r.paused && getGame(r.game).realtime);
+    return [...this.rooms.values()].filter((r) => r.state !== null && r.phase === "playing" && !r.paused && getGame(r.game).realtime && !this.opts.carry?.away(r));
   }
 
   /** Restaure après redémarrage : tout le monde est « déconnecté » et peut reprendre sa place. */
@@ -1258,7 +1422,7 @@ export class Lobby {
     if (!GAME_IDS.includes(x.game)) throw new Error(`jeu inconnu : ${String(x.game)}`);
     const { engine } = getGame(x.game);
     const settings = parseSettings(x.game, x.settings);
-    const state = x.state !== null && engine?.upgrade ? engine.upgrade(x.state) : x.state;
+    const state = recolored(x.state !== null && engine?.upgrade ? engine.upgrade(x.state) : x.state);
     // Une place sans joueur connu bloquerait la salle : personne ne pourrait ni la tenir, ni l'en sortir.
     const here = (id: string) => {
       const s = this.sessions.get(id);
@@ -1275,7 +1439,7 @@ export class Lobby {
       spectators: new Set(x.spectators ?? []),
       departed: new Set([...x.departed, ...(x.phase === "playing" ? x.players.filter((id) => !here(id)) : [])]),
       ready: new Set(x.ready.filter(here)),
-      colors: new Map(x.colors.filter(([id]) => here(id))),
+      colors: seatColors(x.colors.filter(([id]) => here(id))),
       banned: new Set(x.banned ?? []),
       // Absents des sauvegardes d'avant les invités : l'hôte d'alors le reste, même sans être administrateur.
       elder: x.elder !== undefined ? x.elder : (this.sessions.get(x.hostId)?.account ?? null),
@@ -1286,6 +1450,7 @@ export class Lobby {
       claims: new Map(),
       awaitSince: new Map(),
       asleep: new Set(),
+      done: x.done ?? {},
       lastAuto: 0,
     };
     if (x.state !== null && state === null) {
@@ -1295,14 +1460,15 @@ export class Lobby {
     if (room.state === null) room.paused = false;
     else {
       for (const id of engine?.waitingFor?.(room.state) ?? []) room.awaitSince.set(id, now);
-      // Après un redémarrage, une partie reprend en pause : l'hôte relance quand tout le monde est là.
-      if (!room.paused) {
+      // Après un redémarrage, une partie reprend en pause : l'hôte relance quand tout le monde est là. Portée par un joueur, elle n'a pas cessé.
+      if (!room.paused && !x.carry?.by) {
         room.paused = true;
         room.pausedAt = now;
       }
     }
     this.rooms.set(room.code, room);
     this.bySalon.set(room.salon, room);
+    if (x.carry) this.opts.carry?.restored(room, x.carry);
     // Un match temps réel ne survit pas à un redémarrage : la salle est revenue en attente.
     this.seatWaiting(room);
   }
@@ -1311,7 +1477,7 @@ export class Lobby {
 export interface LobbySnapshot {
   v: 2;
   sessions: (Omit<Session, "recentAcks" | "connected" | "disconnectedAt" | "chatBucket" | "doorBucket" | "guest"> & { recentAcks: [number, Rejection][]; guest?: string | null })[];
-  rooms: (Omit<Room, "ready" | "colors" | "awaitSince" | "asleep" | "lastAuto" | "departed" | "spectators" | "match" | "banned" | "owner" | "elder" | "waiting" | "closed" | "guests" | "claims"> & {
+  rooms: (Omit<Room, "ready" | "colors" | "awaitSince" | "asleep" | "lastAuto" | "done" | "departed" | "spectators" | "match" | "banned" | "owner" | "elder" | "waiting" | "closed" | "guests" | "claims"> & {
     ready: string[];
     colors: [string, number][];
     departed: string[];
@@ -1326,5 +1492,8 @@ export interface LobbySnapshot {
     guests?: Omit<Guest, "net">[];
     /** Absent des sauvegardes d'avant la 0.6.2. */
     match?: number;
+    /** Absents des sauvegardes d'avant les parties portées par un joueur. */
+    done?: Record<string, number>;
+    carry?: KeptCarry | null;
   })[];
 }

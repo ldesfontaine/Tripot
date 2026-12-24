@@ -42,7 +42,7 @@ void main() {
   float h = mix(vSize.z, 0.10, vSize.w);
   float touch = mix(0.34, 0.58, vSize.w) * exp(-gap / (0.05 + 0.22 * h)) * (1.0 - smoothstep(0.0, 0.85, gap));
   vec4 e; vec4 d; lampsAt(vOn + vec3(0.0, 0.0, 0.5), e, d);
-  float all = dot(e.rgb, vec3(0.3, 0.55, 0.15)) * uGains.x + dot(uSky, vec3(0.33)) * uGains.y * 0.8;
+  float all = dot(e.rgb, vec3(0.3, 0.55, 0.15)) * uGains.x + dot(uSky, vec3(0.33)) * uGains.y * uDeep.x;
   float dark = castBy(vLampA, vPower.x, all) + castBy(vLampB, vPower.y, all);
   float rim = 1.0 - smoothstep(0.45, 0.88, max(abs(at.x) - vSize.x, abs(at.y) - vSize.y));
   // Un plancher : on devine toujours le tapis dans l'ombre.

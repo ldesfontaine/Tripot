@@ -1,11 +1,13 @@
+import { CALM } from "../common/calm.js";
 import * as THREE from "three";
 import type { MapId } from "@tripot/shared/theheist";
 import { loadModel } from "../common/models/glb.js";
 import { dressMaterial } from "../common/models/material.js";
 import { SECTEUR, type Details, type Dessin, type Pose } from "./details-base.js";
-import { METRO } from "./details-metro.js";
+import { METRO, STATION } from "./details-metro.js";
 import { pose } from "./objects.js";
 import { placeMaterial, type Light } from "./place.js";
+import { newRoom } from "./salle/plan.js";
 
 /*
  * Les petits détails d'un lieu : ce qu'on pose sur les meubles, ce qu'on colle aux murs, ce qui bouge un peu. Rien ici
@@ -29,7 +31,6 @@ interface Commun {
   lampes: { value: Float32Array };
 }
 
-const CALM = matchMedia("(prefers-reduced-motion: reduce)");
 const ATLAS = 2048;
 const m = new THREE.Matrix4();
 const v = new THREE.Vector3();
@@ -235,7 +236,7 @@ export interface DetailSet {
  * quand il arrive.
  */
 export function buildDetails(id: MapId, light: Light): DetailSet {
-  const d = LIEUX[id];
+  const d = id === "metro" && newRoom(id) ? STATION : LIEUX[id];
   const group = new THREE.Group();
   const fins = new THREE.Group();
   group.add(fins);

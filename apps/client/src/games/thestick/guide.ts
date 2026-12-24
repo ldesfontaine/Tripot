@@ -1,5 +1,8 @@
 import { Act, Btn, HEAVY, Item, THROWN, type Env, type RenderFighter, type RenderState } from "@tripot/shared";
 import { clear, h } from "../../ui/dom.js";
+import { Lessons } from "../common/lessons.js";
+import { advicePref } from "../common/prefs.js";
+import type { CardBox } from "./card.js";
 import type { Action, Controls } from "./controls.js";
 
 /*
@@ -13,28 +16,17 @@ type Skill = "move" | "jump" | "hit" | "take" | "toss" | "up" | "air" | "hang";
 const ENOUGH: Record<Skill, number> = { move: 1, jump: 1, hit: 2, take: 4, toss: 3, up: 1, air: 3, hang: 4 };
 const STORE = "tripot.stick.appris";
 
-/** A-t-il déjà joué, ici ou à l'entraînement ? */
-export function knowsHow(): boolean {
-  return read().hit >= 1;
-}
+const lessons = (): Lessons<Skill> => new Lessons(STORE, ENOUGH);
 
-function read(): Record<Skill, number> {
-  const known = { move: 0, jump: 0, hit: 0, take: 0, toss: 0, up: 0, air: 0, hang: 0 };
-  try {
-    const saved = JSON.parse(localStorage.getItem(STORE) ?? "{}") as Partial<Record<Skill, unknown>>;
-    for (const k of Object.keys(known) as Skill[]) if (typeof saved[k] === "number") known[k] = saved[k];
-  } catch {
-    // Mémoire illisible : on réexplique.
-  }
-  return known;
-}
+/** A-t-il déjà joué, ici ou à l'entraînement ? */
+export const knowsHow = (): boolean => lessons().count("hit") >= 1;
 
 const key = (text: string) => h("kbd", {}, text);
 
 export class Guide {
   readonly card = h("div", { class: "stick-keys" });
   readonly bubble = h("p", { class: "stick-hint", attrs: { hidden: true } });
-  private readonly known = read();
+  private readonly known = lessons();
   private readonly rows: { row: HTMLElement; bit: number }[] = [];
   private readonly started = performance.now();
   /** Un grand moment se joue : aucun rappel par-dessus. */
@@ -65,19 +57,37 @@ export class Guide {
     };
     row(Btn.Left | Btn.Right, "bouger", "left", "right");
     row(Btn.Jump, "sauter, deux fois", "up");
+    row(Btn.Down, "descendre", "down");
     row(Btn.Attack, "frapper, ramasser", "hit");
     row(Btn.Use, "lancer", "use");
-    this.card.append(h("p", {}, "À la souris aussi : clic gauche frappe, clic droit lance. Plus tu prends de coups, plus tu voles loin."));
+    // La carte montre la main qui joue : l'autre marche aussi.
+    const other = c.side ? "Les lettres marchent aussi. " : "Les flèches marchent aussi. ";
+    this.card.append(h("p", {}, `${other}À la souris : clic gauche frappe, clic droit lance. Plus tu prends de coups, plus tu voles loin.`));
   }
 
-  private learn(s: Skill): void {
-    if (this.known[s] >= ENOUGH[s]) return;
-    this.known[s]++;
-    localStorage.setItem(STORE, JSON.stringify(this.known));
+  /** La carte est encore là. */
+  get open(): boolean {
+    return !this.gone;
   }
 
-  private needs(s: Skill): boolean {
-    return this.known[s] < ENOUGH[s];
+  /** Sa place sur l'écran, ou null tant qu'elle n'est pas posée. */
+  box(): CardBox | null {
+    const { offsetWidth: w, offsetHeight: h_, offsetLeft: left, offsetTop: top } = this.card;
+    // Centrée par `translate` : la mise en page la donne à sa gauche.
+    return w ? { left: left - w / 2, right: left + w / 2, bottom: top + h_ } : null;
+  }
+
+  /** Un bonhomme passe derrière : elle s'efface le temps qu'il y est. */
+  veil(on: boolean): void {
+    this.card.classList.toggle("under", on);
+  }
+
+  /** La partie est finie : plus de carte, plus de rappel. */
+  close(): void {
+    this.gone = true;
+    this.card.classList.add("gone");
+    this.shownFor = "";
+    this.bubble.hidden = true;
   }
 
   /** `x`, `y` : où est ma tête sur l'écran. */
@@ -92,7 +102,7 @@ export class Guide {
         if (!done) left++;
       }
       const age = now - this.started;
-      if (!me || age > (knowsHow() ? 6000 : 22_000) || (!left && age > 2500)) {
+      if (!me || advicePref.get() === "non" || age > (knowsHow() ? 6000 : 22_000) || (!left && age > 2500)) {
         this.gone = true;
         this.card.classList.add("gone");
       }
@@ -114,16 +124,16 @@ export class Guide {
 
   /** Ce qu'il vient de réussir. */
   private watch(f: RenderFighter, now: number): void {
-    if (Math.abs(f.vx) > 200 && f.act === Act.Free) this.learn("move");
-    if (f.act === Act.Attack && this.act !== Act.Attack) this.learn(f.actDir ? "up" : "hit");
-    if (!f.ground && f.vy < -500 && f.act === Act.Free && this.jumps === 1) this.learn("jump");
-    if (f.jumps < this.jumps) this.learn("air");
-    if (f.act !== Act.Hang && this.act === Act.Hang && f.vy < 0) this.learn("hang");
+    if (Math.abs(f.vx) > 200 && f.act === Act.Free) this.known.learn("move");
+    if (f.act === Act.Attack && this.act !== Act.Attack) this.known.learn(f.actDir ? "up" : "hit");
+    if (!f.ground && f.vy < -500 && f.act === Act.Free && this.jumps === 1) this.known.learn("jump");
+    if (f.jumps < this.jumps) this.known.learn("air");
+    if (f.act !== Act.Hang && this.act === Act.Hang && f.vy < 0) this.known.learn("hang");
     if (f.item && !this.item) {
-      this.learn("take");
+      this.known.learn("take");
       this.itemSince = now;
     }
-    if (!f.item && this.item && f.cd > 0) this.learn("toss");
+    if (!f.item && this.item && f.cd > 0) this.known.learn("toss");
     this.item = f.item;
     this.act = f.act;
     this.jumps = f.jumps;
@@ -131,10 +141,10 @@ export class Guide {
 
   /** Le rappel utile maintenant, s'il y en a un : « * » devant une touche, « | » entre les morceaux. */
   private pick(rs: RenderState, f: RenderFighter, env: Env, now: number): string {
-    if (f.act === Act.Hang) return this.needs("hang") ? "*up| remonte" : "";
-    if (!f.ground && f.vy > 150 && f.jumps > 0 && this.needs("air") && !env.solids.some((s) => f.x > s.x - 10 && f.x < s.x + s.w + 10 && s.y > f.y - 4)) return "*up| ressaute";
-    if (!f.item && this.needs("take") && rs.items.some((i) => i.kind < HEAVY && Math.abs(i.x - f.x) < 44 && Math.abs(i.y - f.y) < 60)) return "*hit| ramasse";
-    if (f.item && this.needs("toss") && now - this.itemSince < 4200) {
+    if (f.act === Act.Hang) return this.known.needs("hang") ? "*up| remonte" : "";
+    if (!f.ground && f.vy > 150 && f.jumps > 0 && this.known.needs("air") && !env.solids.some((s) => f.x > s.x - 10 && f.x < s.x + s.w + 10 && s.y > f.y - 4)) return "*up| ressaute";
+    if (!f.item && this.known.needs("take") && rs.items.some((i) => i.kind < HEAVY && Math.abs(i.x - f.x) < 44 && Math.abs(i.y - f.y) < 60)) return "*hit| ramasse";
+    if (f.item && this.known.needs("toss") && now - this.itemSince < 4200) {
       if (THROWN[f.item]) return "*hit| lance";
       if (f.item === Item.Arc) return "*hit| tiens, puis lâche";
       if (f.item === Item.Canon) return "*hit| tire";
@@ -143,10 +153,10 @@ export class Guide {
     for (const o of rs.fighters) {
       if (o.slot === f.slot || o.act === Act.Dead || o.lives <= 0) continue;
       const [dx, dy] = [Math.abs(o.x - f.x), o.y - f.y];
-      if (dx < 110 && Math.abs(dy) < 60 && this.needs("hit")) return "*hit| frappe";
-      if (dx < 60 && dy < -80 && dy > -230 && !this.needs("hit") && this.needs("up")) return "*up| + |*hit| frappe en haut";
+      if (dx < 110 && Math.abs(dy) < 60 && this.known.needs("hit")) return "*hit| frappe";
+      if (dx < 60 && dy < -80 && dy > -230 && !this.known.needs("hit") && this.known.needs("up")) return "*up| + |*hit| frappe en haut";
     }
-    if (this.needs("move") && now - this.started > 900) return "*left|*right| bouge";
+    if (this.known.needs("move") && now - this.started > 900) return "*left|*right| bouge";
     return "";
   }
 }

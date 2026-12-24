@@ -26,6 +26,8 @@ const BUDGET: Record<"monoflop" | "jour-de-paie" | "theheist", { full: Budget; l
   thestick: { cpu: 4, calls: 40, triangles: 20_000 },
   theheist: { full: { cpu: 6, calls: 130, triangles: 280_000 }, low: { cpu: 6, calls: 100, triangles: 200_000 } },
 };
+/** La grande salle du casino, d'un seul tenant : plus de triangles, pas plus de dessins (docs/surprise/ART.md). */
+const CASINO = { full: { cpu: 6, calls: 130, triangles: 400_000 }, low: { cpu: 6, calls: 100, triangles: 260_000 } } satisfies { full: Budget; low: Budget };
 const names = ["Ana", "Bob", "Cleo", "Dan"];
 const read = (p: Page) => p.evaluate(() => (window as unknown as { tripotPerf(): Perf }).tripotPerf());
 const VIEW = { width: 1920, height: 1080 };
@@ -118,7 +120,7 @@ for (const game of ["monoflop", "jour-de-paie"] as const)
   if (wanted(game)) for (const q of ["haute", "moyenne", "basse"] as const) rows.push([`${GAME_TITLES[game]}, ${q}`, q === "basse" ? BUDGET[game].low : BUDGET[game].full, await board(game, q, SCENES[game])]);
 if (wanted("thestick")) rows.push([GAME_TITLES.thestick, BUDGET.thestick, await stick()]);
 if (wanted("theheist"))
-  for (const map of Object.keys(WHERE) as (keyof typeof WHERE)[]) if (!place || place === map) (await theheist(map)).forEach((p, i) => rows.push([`${GAME_TITLES.theheist}, ${WHERE[map].toLowerCase()}, ${LEVELS[i]}`, i === 2 ? BUDGET.theheist.low : BUDGET.theheist.full, p]));
+  for (const map of Object.keys(WHERE) as (keyof typeof WHERE)[]) if (!place || place === map) (await theheist(map)).forEach((p, i) => rows.push([`${GAME_TITLES.theheist}, ${WHERE[map].toLowerCase()}, ${LEVELS[i]}`, (map === "casino" ? CASINO : BUDGET.theheist)[i === 2 ? "low" : "full"], p]));
 // Le temps de calcul ne vaut que sur une machine calme : la charge se lit avec lui.
 console.log(`Charge de la machine : ${loadavg().map((v) => v.toFixed(1)).join(", ")} pour ${cpus().length} cœurs.`);
 let ok = true;

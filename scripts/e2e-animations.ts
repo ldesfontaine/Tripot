@@ -20,7 +20,7 @@ const names = ["Ana", "Bob", "Cleo"];
 const SEED: Record<Game, (d: string) => unknown> = {
   monoflop: (d) => writeScene<MonoFlop.MState>(d, { game: "monoflop", names, seed: 7, settings: { idleSec: 0 }, step: monoflopStep, until: (s) => s.round >= 6 && s.players[s.turn]!.name === "Ana" && s.stage.k === "roll" && !s.players[s.turn]!.held }),
   // La veille de la paie : quel que soit le dé, il mène au 31, donc à une décision d'Ana. Ailleurs, bien des cases finissent le tour toutes seules.
-  "jour-de-paie": (d) => writeScene<JourDePaie.JState>(d, { game: "jour-de-paie", names, seed: 8, settings: { idleSec: 0 }, step: jourDePaieStep, until: (s) => s.players[s.turn]!.name === "Ana" && s.stage.k === "roll" && s.players[s.turn]!.pos === 30 }),
+  "jour-de-paie": (d) => writeScene<JourDePaie.JState>(d, { game: "jour-de-paie", names, seed: 3, settings: { idleSec: 0 }, step: jourDePaieStep, until: (s) => s.players[s.turn]!.name === "Ana" && s.stage.k === "roll" && s.players[s.turn]!.pos === 30 }),
 };
 
 const button = (page: Page) => page.evaluate(() => document.querySelector<HTMLButtonElement>(".actions button")?.textContent ?? "");

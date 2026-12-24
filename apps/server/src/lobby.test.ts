@@ -1,6 +1,7 @@
 import type { Action, ActionInput } from "@tripot/shared";
+import type { HeistHost } from "@tripot/shared/theheist";
 import { describe, expect, it, vi } from "vitest";
-import { sameMatch, type MState } from "@tripot/shared";
+import { getGame, sameMatch, type MState } from "@tripot/shared";
 import { Lobby, type Session } from "./lobby.js";
 
 function setup(now = () => 0) {
@@ -156,17 +157,17 @@ describe("Lobby", () => {
 
   it("donne la couleur préférée si elle est libre, et la change dans la salle d'attente", () => {
     const { lobby, act, mk } = setup();
-    const a = lobby.sessionOf("a", "Ana", 0x9a6bff);
-    const b = lobby.sessionOf("b", "Bob", 0x9a6bff);
+    const a = lobby.sessionOf("a", "Ana", 0xa58cfb);
+    const b = lobby.sessionOf("b", "Bob", 0xa58cfb);
     act(a, { t: "room.create", game: "monoflop" });
     act(b, { t: "room.join", code: a.roomCode! });
     const colors = lobby.rooms.get(a.roomCode!)!.colors;
-    expect(colors.get(a.id)).toBe(0x9a6bff);
-    expect(colors.get(b.id)).toBe(0xd96542);
-    lobby.recolor("b", 0x8c9cff);
-    expect(colors.get(b.id)).toBe(0x8c9cff);
-    lobby.recolor("b", 0x9a6bff);
-    expect(colors.get(b.id)).toBe(0x8c9cff);
+    expect(colors.get(a.id)).toBe(0xa58cfb);
+    expect(colors.get(b.id)).toBe(0xef9614);
+    lobby.recolor("b", 0x4e71d9);
+    expect(colors.get(b.id)).toBe(0x4e71d9);
+    lobby.recolor("b", 0xa58cfb);
+    expect(colors.get(b.id)).toBe(0x4e71d9);
     expect(mk("Cy").color).toBeNull();
   });
 
@@ -328,6 +329,16 @@ describe("Lobby : parties de MonoFlop", () => {
     const fresh = new Lobby({ roomChanged() {}, leftRoom() {}, gameChanged() {} }, { maxRooms: 3, rng: () => 0, isAdmin: () => true });
     fresh.restore(JSON.parse(JSON.stringify(lobby.snapshot())));
     expect(fresh.rooms.get(room.code)!.paused).toBe(true);
+  });
+
+  it("une partie commencée avec les anciennes couleurs reprend avec les nouvelles, les mêmes que dans la salle", () => {
+    const { lobby, room } = started();
+    const saved = JSON.parse(JSON.stringify(lobby.snapshot()));
+    const old = [0xd96542, 0xb999c7];
+    saved.rooms[0].state.players.forEach((p: { color: number }, k: number) => (p.color = old[k]!));
+    const fresh = new Lobby({ roomChanged() {}, leftRoom() {}, gameChanged() {} }, { maxRooms: 3, rng: () => 0, isAdmin: () => true });
+    fresh.restore(saved);
+    expect((fresh.rooms.get(room.code)!.state as MState).players.map((p) => p.color)).toEqual([0xef9614, 0xd4ade9]);
   });
 });
 
@@ -677,6 +688,47 @@ describe("Lobby : confinement des pannes", () => {
     expect(broken.room.paused).toBe(true);
     expect(sane.room.paused).toBe(false);
     expect(failed).toHaveBeenCalledTimes(2);
+  });
+
+  it("TheHeist à deux : une connexion perdue garde sa place et la manche ; seul un vrai départ arrête la partie", () => {
+    let now = 0;
+    const { lobby, mk, act } = setup(() => now);
+    const [a, b] = [mk("Ana"), mk("Bob")];
+    act(a, { t: "room.create", game: "theheist" });
+    const room = lobby.rooms.get(a.roomCode!)!;
+    expect(act(a, { t: "room.start" })).toBe("not_ready");
+    act(b, { t: "room.join", code: room.code });
+    for (const s of [a, b]) lobby.setConnected(s, true);
+    act(b, { t: "room.ready", ready: true });
+    expect(act(a, { t: "room.start" })).toBeNull();
+    const rt = getGame("theheist").realtime!;
+    room.state ??= rt.create(room.players.map((id) => ({ id, name: id, color: 0 })), room.settings as never, { rng: () => 0, now }) as never;
+    const host = room.state as unknown as HeistHost;
+    const play = (sec: number): void => {
+      for (let t = 0; t < sec * 60; t++) host.step();
+      now += sec * 1000;
+      lobby.sweep();
+    };
+    while (host.world.phase === 0) play(1);
+    lobby.setConnected(b, false);
+    // Bien plus que la seconde de grâce de ce salon, et que les dix secondes après lesquelles le jeu le dit absent.
+    play(20);
+    const seat = host.world.actors.find((x) => x.id === b.id)!;
+    expect(seat).toMatchObject({ away: true, left: false, gone: false });
+    expect([host.world.phase, host.world.results.length, rt.isOver(host as never)]).toEqual([1, 0, false]);
+    expect(room.players).toEqual([a.id, b.id]);
+    lobby.setConnected(b, true);
+    play(1);
+    expect(host.world.phase).toBe(1);
+    // Il part juste après une image : la partie n'est finie qu'une fois sa fin envoyée à celle qui reste.
+    while (!host.fresh) host.step();
+    act(b, { t: "room.leave" });
+    let [told, shown] = [false, false];
+    for (let t = 0; t < 6 && !rt.isOver(host as never); t++) {
+      told = rt.step(host as never).viewChanged || told;
+      shown = !!rt.snapshotFor(host as never, a.id) || shown;
+    }
+    expect([rt.isOver(host as never), told, shown]).toEqual([true, true, true]);
   });
 
   it("restaure les salons sains même si l'un d'eux est illisible", () => {

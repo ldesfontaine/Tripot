@@ -25,6 +25,11 @@ les palettes et les repères ; pour la lumière, c'est le bloc `night` de chaque
 Aucune de ces valeurs ne change qui se voit. Cela, ce sont les lampes de `maps.ts` (place, portée `r`, force `power`) et les torches de
 `classes.ts` : y toucher change les règles.
 
+**Hors lumière, il fait noir** (`NIGHT`, `lighting.ts`), pour les deux camps : là où un joueur peut être sans être vu, on ne distingue presque rien. Il reste
+un peu de pénombre autour de soi : trois mètres pour un vigile, jusqu'où il devine un corps dans le noir ; sept, de moins en moins, pour un voleur, de quoi
+marcher. Un îlot s'arrête net au seuil des règles. Repère, mesuré par `lumiere.ts --sols` : un sol éclairé est au moins quarante fois plus clair qu'un sol à l'ombre.
+D'où cela vient : [`etudes/ogat-image.md`](etudes/ogat-image.md).
+
 **Avec les nouvelles matières**, la pénombre a une direction. Elle se règle lieu par lieu dans `light/night.ts` (`HUSH`) :
 
 | Réglage | Effet |
@@ -35,7 +40,7 @@ Aucune de ces valeurs ne change qui se voit. Cela, ce sont les lampes de `maps.t
 | `wet` | Flaques, à ciel ouvert dans la rue, par plaques au métro ; l'averse mouille tout. L'eau fonce à peine le sol et rend peu les lampes : elle ne doit passer ni pour une ombre, ni pour un endroit éclairé. |
 | `grade` | Contraste et teintes de l'image finale. |
 
-Ces lueurs n'éclairent personne pour les règles. `night.test.ts` les tient sous 60 % de la clarté d'une surface juste au seuil où l'on se fait voir. La couronne d'une
+Ces lueurs n'éclairent personne pour les règles. `night.test.ts` les tient sous 20 % de la clarté d'une surface juste au seuil où l'on se fait voir. La couronne d'une
 torche et son rebond suivent la même idée : le cône des règles reste la seule zone franche.
 
 Pour essayer sans rien écrire :
@@ -45,8 +50,7 @@ pnpm exec tsx scripts/theheist/lumiere.ts --lieu=casino,rue,metro --cran=haute,b
   --etat=lampes,coupe,torches,fusee,nuit --nuit='{"lamps":3,"haze":0.05}' --out=/tmp/lum
 ```
 
-La planche est dans `/tmp/lum/planche.jpg`. Trois repères à garder : la pénombre reste lisible courant coupé (`--lisible` la juge sur un écran
-terne), un îlot de lumière se distingue d'un coup d'œil, et une surface claire en pleine torche garde son motif.
+La planche est dans `/tmp/lum/planche.jpg`. Trois repères à garder : hors lumière, l'image est noire et c'est voulu, un îlot de lumière se distingue d'un coup d'œil, et une surface claire en pleine torche garde son motif.
 
 ---
 

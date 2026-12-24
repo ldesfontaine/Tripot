@@ -4,7 +4,7 @@ import type { SettingField } from "../types.js";
 const int = (min: number, max: number, def: number) => z.number().int().min(min).max(max).default(def);
 
 /** Réglages disparus avec les règles classiques : une salle ou une partie sauvegardée peut encore les porter. */
-const GONE = ["buyBuilt", "buildOnLanding", "regionBonus"];
+const GONE = ["buyBuilt", "buildOnLanding", "regionBonus", "bankLimit"];
 export const dropGone = (o: unknown): unknown => (typeof o === "object" && o !== null ? Object.fromEntries(Object.entries(o).filter(([k]) => !GONE.includes(k))) : o);
 
 const Schema = z.strictObject({
@@ -13,12 +13,16 @@ const Schema = z.strictObject({
   /** Prime à chaque retour à Tontouta. */
   lapBonus: int(0, 5000, 2000),
   auctions: z.boolean().default(true),
+  /** box : la caisse a l'argent d'une boîte, moins la distribution. unlimited : la règle écrite, jamais de faillite. */
+  bankMode: z.enum(["box", "custom", "unlimited"]).default("box"),
+  /** La caisse au début, avec « Montant libre ». */
+  bankCash: int(0, 500_000, 50_000),
   /** Variante maison : taxes et amendes (et rien d'autre) remplissent la cagnotte de la Place des Cocotiers. */
   jackpot: z.boolean().default(false),
   /** Joueur qui quitte une partie en cours : tour automatique (défaut) ou faillite immédiate. */
   leaveMode: z.enum(["auto", "bankrupt"]).default("auto"),
-  /** 0 = illimité : la partie peut alors durer toute la nuit. */
-  maxRounds: int(0, 500, 40),
+  /** 0 = illimité, la vraie règle : la partie finit quand il ne reste qu'un joueur. */
+  maxRounds: int(0, 500, 0),
   timeLimitMin: int(0, 600, 0),
   /** Tour joué automatiquement (prudemment) pour un joueur absent après ce délai. 0 = jamais. */
   afkSec: int(0, 600, 90),
@@ -35,6 +39,18 @@ export const MONOFLOP_FIELDS: SettingField[] = [
   { key: "lapBonus", label: "Prime de retour à Tontouta", type: "int", min: 0, max: 5000, step: 250, unit: "F" },
   { key: "auctions", label: "Enchères si personne n'achète", type: "bool", hint: "La vraie règle. Sans enchères, un terrain refusé reste libre et peut bloquer une région." },
   { key: "jackpot", label: "Cagnotte de la Place des Cocotiers", type: "bool", hint: "Variante maison : taxes et amendes s'y accumulent ; qui s'y arrête rafle tout." },
+  {
+    key: "bankMode",
+    label: "Argent de la banque",
+    type: "enum",
+    options: [
+      { value: "box", label: "Comme la boîte" },
+      { value: "custom", label: "Montant libre" },
+      { value: "unlimited", label: "Illimitée" },
+    ],
+    hint: "Comme la boîte : 151 400 F moins l'argent de départ distribué. Caisse vide, la banque ne paie plus.",
+  },
+  { key: "bankCash", label: "Montant libre de la banque", type: "int", min: 0, max: 500_000, step: 5000, unit: "F", hint: "Ne sert qu'avec « Montant libre »." },
   {
     key: "leaveMode",
     label: "Si un joueur quitte la partie",

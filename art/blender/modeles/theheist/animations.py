@@ -679,6 +679,41 @@ clip("tete_balaie", 1.2, {
 del miroir
 
 
+# --- Gestes adaptés d'une bibliothèque libre (scripts/art/mouvements.ts, docs/CREDITS.md) --------------------------
+# Ils remplacent ceux du même nom écrits plus haut, et ajoutent les allures de côté et en reculant.
+
+
+def adaptes():
+    import base64
+    import json
+    import pathlib
+    import struct
+
+    from mathutils import Quaternion, Vector
+
+    from tripot.anim import CLIPS
+    from tripot.squelette import CORPS
+
+    tout = json.loads((pathlib.Path(__file__).parents[2] / "mouvement" / "theheist.json").read_text())
+    corps = tout["vrai" if VRAI else "jouet"]
+    ici = json.loads(json.dumps(CORPS))
+    if corps["corps"] != ici:
+        raise ValueError("mouvement/theheist.json n'est pas fait pour ce squelette : relancer scripts/art/mouvements.ts")
+    os_ = tout["os"]
+    for nom, c in corps["clips"].items():
+        octets = base64.b64decode(c["rot"])
+        v = struct.unpack(f"<{len(octets) // 2}h", octets)
+        n = len(c["bassin"])
+        rot = []
+        for i in range(n):
+            a = i * len(os_) * 4
+            rot.append({o: Quaternion((v[a + k * 4 + 3], *v[a + k * 4 : a + k * 4 + 3])).normalized() for k, o in enumerate(os_)})
+        CLIPS[nom] = {"rot": rot, "bassin": [Vector(b) for b in c["bassin"]], "ips": c["ips"], "extras": {**{k: x for k, x in CLIPS.get(nom, {}).get("extras", {}).items() if k not in ("hold", "speed", "steps", "height")}, **c["extras"]}}
+
+
+adaptes()
+
+
 def fichier(g):
     from tripot.anim import CLIPS
     from tripot.squelette import CHEVILLE, ORTEILS, PAUME

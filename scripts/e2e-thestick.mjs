@@ -6,7 +6,7 @@
  * Prérequis : pnpm build. Usage : pnpm e2e:thestick
  */
 import { pilotFight } from "./lib/bots.mjs";
-import { OUT, click, createRoom, ready, setToLimit, start, withTripot } from "./lib/harness.mjs";
+import { OUT, click, createRoom, closeMenu, menu, ready, setToLimit, start, withTripot } from "./lib/harness.mjs";
 import { installBlinds } from "./lib/tape.mjs";
 
 const code = await withTripot(
@@ -54,21 +54,21 @@ const code = await withTripot(
     if (mine >= theirs) throw new Error("la prédiction locale devrait précéder la vue distante");
 
     // 2. Commandes : une touche changée sert tout de suite, l'ancienne ne fait plus rien, la manette marche.
-    await a.locator(".bar-tools button", { hasText: "Commandes" }).click();
-    await a.locator("button[aria-label='Changer la touche, Aller à droite']").first().click();
+    await menu(a, "Commandes");
+    await a.locator('[data-key="right0"]').click();
     await a.keyboard.press("p");
     await a.locator(".key", { hasText: "P" }).first().waitFor();
     // N et M règlent le son : elles ne se donnent pas à un coup.
     for (const key of ["n", "m"]) {
-      const last = a.locator(".keymap .key").last();
+      const last = a.locator('[data-key="use1"]');
       const before = await last.textContent();
       await last.dispatchEvent("click");
       await a.keyboard.press(key);
       if ((await last.textContent()) !== before) throw new Error(`la touche ${key} sert au son et à un coup`);
-      if (await a.locator(".son").isVisible()) throw new Error("régler une touche ouvre le volet du son");
+      if (!(await a.locator('[data-tab="commandes"][aria-selected="true"]').isVisible())) throw new Error("régler une touche ouvre les réglages du son");
     }
     await a.screenshot({ path: `${OUT}/stick-commandes.png` });
-    await a.locator("button:has-text(\"C'est bon\")").click();
+    await closeMenu(a);
     const buttons = async (act) => {
       const x = () => a.evaluate(() => window.__thestick.local()?.x ?? 0);
       const before = await x();
@@ -93,9 +93,9 @@ const code = await withTripot(
     });
     if (pad > -10) throw new Error("la manette n'agit pas");
     await a.evaluate(() => localStorage.removeItem("tripot.stick.touches"));
-    await a.locator(".bar-tools button", { hasText: "Commandes" }).click();
-    await a.locator("text=Remettre les touches d'origine").click();
-    await a.locator("button:has-text(\"C'est bon\")").click();
+    await menu(a, "Commandes");
+    await a.locator("text=Valeurs par défaut").click();
+    await closeMenu(a);
     log("touches modifiables et manette");
 
     // 3. Combat jusqu'au bout : deux robots, au clavier.
@@ -108,6 +108,38 @@ const code = await withTripot(
     const c = (await a.evaluate(() => window.__thestick.corrections())).sort((x, y) => x - y);
     log(`fin : ${await a.locator(".podium h1").textContent()}, correction médiane ${(c[Math.floor(c.length / 2)] ?? 0).toFixed(1)} px`);
     await a.screenshot({ path: `${OUT}/stick-fin.png` });
+
+    // Au classement, plus rien ne se dessine, et ni le mot de la fin ni la carte des touches ne restent.
+    const quiet = async (p, quand) => {
+      await p.waitForSelector(".stick-word", { state: "hidden" });
+      if (!(await p.evaluate(() => document.querySelector(".stick-keys").classList.contains("gone")))) throw new Error(`${quand} : la carte des touches reste`);
+      const drawn = () => p.evaluate(() => window.tripotPerf().drawn);
+      const before = await drawn();
+      await p.waitForTimeout(3000);
+      if ((await drawn()) !== before) throw new Error(`${quand} : ${(await drawn()) - before} images dessinées derrière le classement`);
+    };
+    for (const p of [a, b]) await quiet(p, "au classement");
+
+    // Rechargée après la fin, la page montre le lieu, pas un écran noir : aucun instantané n'arrive plus.
+    await a.reload();
+    await a.waitForSelector(".podium:not([hidden])", { timeout: 30_000 });
+    await a.waitForTimeout(1500);
+    await quiet(a, "après rechargement");
+    const png = (await a.locator(".stick-stage canvas").screenshot()).toString("base64");
+    const blank = await a.context().newPage();
+    // Clarté moyenne du quart haut : le décor, au-dessus de la carte du classement.
+    const light = await blank.evaluate(async (data) => {
+      const img = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
+      const c = new OffscreenCanvas(img.width, img.height).getContext("2d");
+      c.drawImage(img, 0, 0);
+      const px = c.getImageData(0, 0, img.width, Math.floor(img.height / 4)).data;
+      let sum = 0;
+      for (let i = 0; i < px.length; i += 4) sum += px[i] + px[i + 1] + px[i + 2];
+      return sum / ((px.length / 4) * 3);
+    }, png);
+    await blank.close();
+    if (light < 15) throw new Error(`après rechargement : le lieu est noir (clarté ${light.toFixed(0)} sur 255)`);
+    log("classement au repos, et lieu dessiné après rechargement");
     await click(a, ".podium button");
     for (const p of [a, b]) await p.waitForSelector(".room");
     log("retour à la salle");

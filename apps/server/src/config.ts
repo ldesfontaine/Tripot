@@ -2,6 +2,7 @@ import { isIP } from "node:net";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { NO_LAG, type LagConfig } from "@tripot/shared";
+import { iceConfig, type IceConfig } from "./ice.js";
 import { isLoopback, isPrivateAddress, trustedProxies, type TrustedProxies } from "./net.js";
 
 export interface ServerConfig {
@@ -20,6 +21,8 @@ export interface ServerConfig {
   /** Dossier du client buildé. null = ne sert pas de fichiers (mode dev, Vite s'en charge). */
   staticDir: string | null;
   lag: LagConfig;
+  /** Pour relier deux joueurs directement ; ne sert que si l'option est allumée dans l'administration. */
+  ice: IceConfig;
   limits: {
     maxConnections: number;
     maxConnectionsPerIp: number;
@@ -91,6 +94,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, cwd = REPO_ROOT
       jitterMs: num(env.TRIPOT_JITTER_MS, NO_LAG.jitterMs, 0, 2000),
       loss: num(env.TRIPOT_LOSS, NO_LAG.loss, 0, 0.5),
     },
+    ice: iceConfig(env),
     limits: {
       maxConnections: num(env.TRIPOT_MAX_CONNECTIONS, 200, 1, 10_000),
       maxConnectionsPerIp: num(env.TRIPOT_MAX_CONNECTIONS_PER_IP, 12, 1, 1000),

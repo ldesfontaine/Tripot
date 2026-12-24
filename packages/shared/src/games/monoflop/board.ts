@@ -43,6 +43,11 @@ export const REGIONS: readonly Region[] = [
 /** Quatre maisons, puis un hôtel qui les remplace. */
 export const LEVEL_NAMES = ["terrain nu", "1 maison", "2 maisons", "3 maisons", "4 maisons", "hôtel"] as const;
 export const MAX_LEVEL = LEVEL_NAMES.length - 1;
+/**
+ * L'argent d'une boîte d'avant 2008 : 15 140 $, dix francs pour un dollar comme le départ, la prime et les maisons.
+ * La distribution en sort ; la caisse garde le reste.
+ */
+export const BOX_MONEY = 151_400;
 /** Ce que la banque possède en début de partie. */
 export const HOUSES = 32;
 export const HOTELS = 12;

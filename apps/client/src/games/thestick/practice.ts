@@ -19,7 +19,7 @@ export function practice(me: { name: string; color: number }): { el: HTMLElement
   const view: StickView = { arena: ground.id, seal: sealOf(ground), ground, mode: "ffa", roundSec: 3600, ended: null, round: 0, wins: [0, 0], goal: 1, last: -1, how: { by: -1, src: 0 }, players: host.world.fighters.map((f) => ({ id: f.id, slot: f.slot, name: f.name, color: f.color, team: f.team })) };
   let feed: (bytes: Uint8Array) => void = () => {};
   const client = {
-    state: { playerId: "moi", room: null, game: { view } },
+    state: { playerId: "moi", room: null, resumed: 0, game: { view } },
     onGame: () => () => {},
     onBinary: (fn: (bytes: Uint8Array) => void) => ((feed = fn), () => (feed = () => {})),
     sendBinary: (bytes: Uint8Array) => void host.input("moi", bytes),

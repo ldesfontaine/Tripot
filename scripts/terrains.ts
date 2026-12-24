@@ -8,10 +8,10 @@ import { writeFileSync } from "node:fs";
 import { Raster, sheet } from "./lib/raster.ts";
 import { Body } from "../apps/client/src/games/thestick/body.ts";
 import { Brush } from "../apps/client/src/games/thestick/brush.ts";
-import { bright, drawStickman } from "../apps/client/src/games/thestick/figures.ts";
+import { drawStickman } from "../apps/client/src/games/thestick/figures.ts";
 import { backdrop, foreground, stage, toneFor, viewOf } from "../apps/client/src/games/thestick/flat.ts";
 import { drawLoose } from "../apps/client/src/games/thestick/things.ts";
-import { Drawing, FAMILIES, FAMILY_IDS, arenaOf, clocked, createWorld, envAt, stepWorld, terrainId } from "../packages/shared/src/index.ts";
+import { Drawing, FAMILIES, FAMILY_IDS, PLAYER_COLORS, arenaOf, clocked, createWorld, envAt, stepWorld, terrainId } from "../packages/shared/src/index.ts";
 
 const [mode = "silhouettes", out = "terrains.png", count = "", players = "4", chosen = "", from = "1", share = "0/1"] = process.argv.slice(2);
 const seats = Number(players);
@@ -24,7 +24,7 @@ function silhouette(id: string, W: number, H: number): Uint8Array {
   b.begin();
   b.home().rect(-900, -900, 3400, 2800, 0xd8d2c4);
   envAt(a, null, 60, clocked(a) ? 60 : 0).solids.forEach((s, i) => b.rect(s.x, s.y, s.w, Math.max(s.h, 14), a.fragile?.includes(i) ? 0xb0523c : s.bounce ? 0x4a6fc0 : s.slide ? 0x6b5a3a : 0x14120f));
-  for (const s of a.spawns.slice(0, seats)) b.disc(s.x, s.y - 40, 13, 0xd96542);
+  for (const s of a.spawns.slice(0, seats)) b.disc(s.x, s.y - 40, 13, PLAYER_COLORS[0]);
   const r = new Raster(W, H, 2);
   r.paint(b, { x: 800, y: 450, z: W / 1800 }, 0xd8d2c4);
   return r.pixels(0, 0);
@@ -33,7 +33,7 @@ function silhouette(id: string, W: number, H: number): Uint8Array {
 /** Le terrain tel qu'on le voit en jeu, une seconde après le départ. */
 function scene(id: string, W: number, H: number): Uint8Array {
   const a = arenaOf({ arena: id });
-  const w = createWorld(Array.from({ length: seats }, (_, k) => ({ id: `p${k}`, name: "", color: [0xd96542, 0xa58cd8, 0xe8b04a, 0xe0607e, 0x7fa8e0, 0xf0ece4][k]! })), { mode: "ffa", lives: 1, roundSec: 60, items: true, events: "aucun", arena: id }, 7);
+  const w = createWorld(Array.from({ length: seats }, (_, k) => ({ id: `p${k}`, name: "", color: PLAYER_COLORS[k]! })), { mode: "ffa", lives: 1, roundSec: 60, items: true, events: "aucun", arena: id }, 7);
   const bodies = w.fighters.map(() => new Body());
   for (let t = 0; t < 60; t++) {
     stepWorld(w, w.fighters.map(() => 0));
@@ -46,7 +46,7 @@ function scene(id: string, W: number, H: number): Uint8Array {
   backdrop(b, a, frame, w.tick);
   stage(b, a, envAt(a, null, w.tick, w.wheel, w.cracks), w.tick, null, w.cracks);
   for (const it of w.items) drawLoose(b, { ...it, sub: 0, by: 0, age: 99, rest: 0 }, it.x, it.y, 0);
-  w.fighters.forEach((f, k) => drawStickman(b, { ...f, local: false }, bodies[k]!, bright(f.color), 0));
+  w.fighters.forEach((f, k) => drawStickman(b, { ...f, local: false }, bodies[k]!, f.color, 0));
   foreground(b, a, w.tick);
   const r = new Raster(W, H, 2);
   r.paint(b, { x: frame.x, y: frame.y, z: frame.z }, toneFor(a).sky);

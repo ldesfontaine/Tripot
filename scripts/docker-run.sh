@@ -10,7 +10,8 @@
 #   terminal fermé                       → le serveur continue ;
 #   serveur tombé                        → relance en arrière-plan, la commande rend la main (`docker logs -f tripot-8790`).
 # Relancer ce script met à jour : il reconstruit l'image, puis remplace le conteneur. Le volume n'est pas touché.
-# Variables : TRIPOT_PORT (8790 par défaut), TRIPOT_MEMORY (384m par défaut), et les deux ci-dessus.
+# Variables : TRIPOT_PORT (8790 par défaut), TRIPOT_MEMORY (384m par défaut), et les deux ci-dessus. Pour les parties portées par
+# un joueur, TRIPOT_STUN et TRIPOT_TURN_* (docs/ARCHITECTURE.md, § 6 bis) : données par leur nom, elles ne passent que si elles existent.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 PORT="${TRIPOT_PORT:-8790}"
@@ -36,7 +37,8 @@ docker run -d --restart unless-stopped --name "$NAME" --init \
   --log-opt max-size=5m --log-opt max-file=2 \
   -p "127.0.0.1:$PORT:8787" -v tripot-data:/data \
   -e "TRIPOT_PUBLIC_URL=${TRIPOT_PUBLIC_URL:-http://127.0.0.1:$PORT}" \
-  -e "TRIPOT_TRUSTED_PROXIES=${TRIPOT_TRUSTED_PROXIES:-}" tripot:local >/dev/null
+  -e "TRIPOT_TRUSTED_PROXIES=${TRIPOT_TRUSTED_PROXIES:-}" \
+  -e TRIPOT_STUN -e TRIPOT_TURN_KEY_ID -e TRIPOT_TURN_KEY_TOKEN tripot:local >/dev/null
 trap 'docker stop "$NAME" >/dev/null; wait; exit 0' INT TERM
 docker logs -f "$NAME" &
 wait $!
